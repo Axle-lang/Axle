@@ -2,9 +2,8 @@
 //! frame gives up because of it.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    ArgHandover, CountSource, HandedRelease, HirExpr, HirExprKind, HirProgram, HirStmtKind,
-};
+use axle_hir::{ArgHandover, HirExpr, HirExprKind, HirProgram, HirStmtKind};
+use axle_hir_core::{CountSource, HandedRelease};
 
 use crate::tests;
 

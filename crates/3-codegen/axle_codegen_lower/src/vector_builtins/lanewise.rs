@@ -14,7 +14,8 @@
 //! is the lane's, read off the shape sema built the call on.
 
 use axle_common::IntBits;
-use axle_hir::{HirExpr, VectorOp, VectorShape};
+use axle_hir::HirExpr;
+use axle_hir_core::{VectorOp, VectorShape};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::Signedness;

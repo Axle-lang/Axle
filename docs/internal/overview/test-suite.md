@@ -75,4 +75,4 @@ A test is not trusted until it has been **seen red** without the fix.
 - [`watchdogs.md`](watchdogs.md) — the gates and their fixture harness
 - [`doc-integrity.md`](doc-integrity.md) — what `axle_doccheck` resolves
 - [`commits.md`](commits.md) — verifying a series
-- [`../../rules/CONVENTIONS.md`](../../../.claude/rules/CONVENTIONS.md) — CONV-032…034 and the doctrine
+- [`../../rules/CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) — CONV-032…034 and the doctrine

@@ -24,11 +24,10 @@
 //! Exit: unchanged program; one E0789 per offending `share`.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
+use axle_hir::{pretty, HirExpr, HirExprKind, HirProgram};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use axle_hir::pretty;
 
 /// Refuse every `share` whose operand is a `struct` or `enum` value.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

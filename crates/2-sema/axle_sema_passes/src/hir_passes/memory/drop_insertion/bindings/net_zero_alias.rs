@@ -18,8 +18,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{HirExpr, HirFunction, HirStmt, HirStmtKind, LocalId};
+use axle_hir::visitor::HirVisit;
+use axle_hir::{visitor, HirExpr, HirFunction, HirStmt, HirStmtKind};
+use axle_hir_core::LocalId;
 
 use axle_sema_kernel::ownership::Reach;
 

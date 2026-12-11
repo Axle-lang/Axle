@@ -13,7 +13,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{FunctionId, TypeId};
 
 /// `(trait, method index, value type)` → the body the value type runs.
 #[derive(Default)]

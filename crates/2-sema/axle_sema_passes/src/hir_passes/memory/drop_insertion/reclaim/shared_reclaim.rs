@@ -29,9 +29,8 @@
 //! Entry: the author's body, with `refcount_balance` already run. Exit: every
 //! qualifying store is followed by the release of the reference it displaced.
 
-use axle_hir::{
-    CastKind, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirType, LocalId, NodeBuilder,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, NodeBuilder};
+use axle_hir_core::{CastKind, HirType, LocalId};
 use axle_hir_facts::ownership::rc::{
     branch_owns_its_count, classify_init, is_inc_balanced_shared, RcInitSource,
 };

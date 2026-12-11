@@ -24,11 +24,12 @@
 
 use std::collections::HashMap;
 
+use axle_hir_core::naming;
+
 use super::{
     exports_named, HirClassExport, HirConstExport, HirFunctionExport, HirTraitExport,
     HirTypeExport, HirTypeExportKind, StdlibKind, StdlibMetadata,
 };
-use crate::naming;
 
 impl StdlibMetadata {
     /// Locate a function by its fully-qualified name. Returns

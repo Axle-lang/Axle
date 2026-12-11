@@ -43,9 +43,11 @@ use std::mem;
 
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    CtorDisposition, DtorOrigin, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction,
-    HirFunctionKind, HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    NodeIdAllocator, ParamId, TypeId,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirTypeDef, NodeIdAllocator,
+};
+use axle_hir_core::{
+    CtorDisposition, DtorOrigin, FunctionId, HirFunctionKind, HirNodeId, HirType, ParamId, TypeId,
 };
 
 use substitute::CtorSubst;
@@ -422,9 +424,11 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField,
-        HirLValue, HirNodeId, HirParameter, HirStmt, HirVariableDecl, InlineRequest, LocalId,
-        ParamId, Visibility,
+        HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField, HirLValue, HirParameter,
+        HirStmt, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        AccessBytes, FunctionId, HirNodeId, InlineRequest, LocalId, ParamId, Visibility,
     };
 
     use super::*;

@@ -2,9 +2,8 @@
 //! reads, and whether the block it sits in may run again. Read by the rules
 //! (`last_use`) and by the walks that answer them (`appearances`).
 
-use axle_hir::{
-    CaptureSource, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, ParamId,
-};
+use axle_hir::{CaptureSource, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir_core::{LocalId, ParamId};
 
 /// What a launch argument names: a local, or an `own` parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

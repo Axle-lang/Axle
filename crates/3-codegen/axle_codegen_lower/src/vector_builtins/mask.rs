@@ -14,7 +14,8 @@
 //! shorthand). A float surface would need a bitcast to the
 //! integer-lane shape before the compare.
 
-use axle_hir::{HirExpr, VectorShape};
+use axle_hir::HirExpr;
+use axle_hir_core::VectorShape;
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_llvm_kernel::downcast;
@@ -49,7 +50,7 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
     pack_lane_bits(cg, shape, cmp)
 }
 
-/// `a.eq(b).movemask()` fused — [`axle_hir::VectorOp::EqMovemask`], built by
+/// `a.eq(b).movemask()` fused — [`axle_hir_core::VectorOp::EqMovemask`], built by
 /// `hir_passes::peephole`.
 ///
 /// The `icmp eq` already produces the `<lanes x i1>` the pack step wants, so
@@ -119,9 +120,10 @@ fn pack_lane_bits<'ctx>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, ParamId, VectorElem, VectorOp, VectorShape,
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
+        HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{HirNodeId, HirType, ParamId, VectorElem, VectorOp, VectorShape};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

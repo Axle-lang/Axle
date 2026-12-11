@@ -1,6 +1,6 @@
 ---
 name: axle-hunt-hir
-description: "Bug-hunt map of the shared vocabulary every phase reads — `axle_hir` (the HIR, ids, stamps, verdicts, the serialised stdlib metadata blob, the visitor), `axle_ast`, `axle_common` (ABI symbols, limits, layout, shared language enums), `axle_diagnostics` and `axle_hir_facts` (the ownership/call/cfg/place fact crates). Where ids collide, sentinels lie, a field has two writers, a serialised layout drifts, or a 'conservative' default runs the wrong way. Use when auditing or changing the HIR model or a fact crate."
+description: "Bug-hunt map of the shared vocabulary every phase reads — `axle_hir_core` (ids, types, stamps, verdicts, the decision journal, the builtin tables), `axle_hir` (the tree, the program, the serialised stdlib metadata blob, the visitor), `axle_ast`, `axle_common` (ABI symbols, limits, layout, shared language enums), `axle_diagnostics` and `axle_hir_facts` (the ownership/call/cfg/place fact crates). Where ids collide, sentinels lie, a field has two writers, a serialised layout drifts, or a 'conservative' default runs the wrong way. Use when auditing or changing the HIR model or a fact crate."
 ---
 
 # Hunting in the HIR and its vocabulary
@@ -10,7 +10,8 @@ every pass, and a *rich* HIR is the cheapest bug prevention there is.
 
 ## The region
 
-- `axle_hir/src/`: `build/` (node and id construction), `decision/` (the journal), `expr/`, `stmt/`, `ty/`, `program/` (tables, model, `push_*` doors, fingerprint), `stamp/`, `verdict/`, `query/`, `tables/`, `naming/`, `stdlib_metadata/`, `visitor/`.
+- `axle_hir_core/src/`: `ids.rs`, `ops/`, `ty/`, `stamp/`, `verdict/`, `vector/`, `decision/` (the journal), `tables/`, `naming/`.
+- `axle_hir/src/`: `build/` (node and id construction), `pattern.rs`, `expr/`, `stmt/`, `program/` (tables, model, `push_*` doors, fingerprint), `query/`, `integrity/`, `pretty/`, `stdlib_metadata/`, `suspension.rs`, `visitor/`.
 - `axle_ast`, `axle_common` (`abi`, `limits`, `layout`, `lang`, `word_access`, …), `axle_diagnostics`.
 - `axle_hir_facts/src/{ownership,call,cfg,int,loops,place}`: the fact crates sema consults.
 

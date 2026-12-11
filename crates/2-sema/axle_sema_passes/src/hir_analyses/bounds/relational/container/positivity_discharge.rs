@@ -25,9 +25,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    CmpOp, FunctionId, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirProgram, HirStmt,
-    HirStmtKind, MethodId, ParamId, TypeId,
+    HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{CmpOp, FunctionId, MethodId, ParamId, TypeId};
 
 use super::positivity::{expr_ge_one, ClassScope, PosCtx};
 use crate::hir_analyses::relational::domain::decompose::is_self;
@@ -255,13 +255,14 @@ fn resolve_method_fid(program: &HirProgram, class: TypeId, method: MethodId) -> 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirProgram, HirTypeDef, MethodId};
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirTypeDef};
+    use axle_hir_core::MethodId;
 
     use super::resolve_method_fid;
 
     /// A program holding one class and one exception, each with a single
     /// method, plus a spare function so the two method ids differ.
-    fn fixture() -> (HirProgram, axle_hir::TypeId, axle_hir::TypeId) {
+    fn fixture() -> (HirProgram, axle_hir_core::TypeId, axle_hir_core::TypeId) {
         let mut p = HirProgram::new();
         let filler = p.push_function(HirFunction {
             name: "filler".into(),

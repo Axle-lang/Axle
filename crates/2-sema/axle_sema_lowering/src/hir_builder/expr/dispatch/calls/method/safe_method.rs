@@ -16,7 +16,8 @@
 //! (`R | null`), pointer-shaped and value-primitive `R` alike.
 
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind, NodeId};
-use axle_hir::{HirExpr, HirType};
+use axle_hir::HirExpr;
+use axle_hir_core::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;

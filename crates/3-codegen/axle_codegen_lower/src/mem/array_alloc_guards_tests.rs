@@ -1,12 +1,14 @@
 //! Unit tests of the `array_alloc_guards` module.
 
-use axle_common::{abi, IntBits};
+use axle_common::{abi, DataInit, IntBits};
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ArrayCountCheck, ArrayCountProof, CountCeiling, DataInit, HirAllocStrategy, HirBlock, HirExpr,
-    HirExprKind, HirFunction, HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirType, ParamId,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirNewArray, HirParameter, HirProgram, HirStmt,
+    HirStmtKind,
+};
+use axle_hir_core::{
+    ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy, HirNodeId, HirType, ParamId,
 };
 
 use axle_codegen_llvm_kernel::calls::FnParams;

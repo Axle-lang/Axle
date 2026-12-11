@@ -9,7 +9,8 @@
 //! [`HirGlobal`]: axle_hir::HirGlobal
 
 use axle_common::IntBits;
-use axle_hir::{GlobalId, HirConstValue};
+use axle_hir::HirConstValue;
+use axle_hir_core::GlobalId;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::widths::SignFill;

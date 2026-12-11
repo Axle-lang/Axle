@@ -4,9 +4,8 @@
 //! ones the language actually lowers.
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    BoundsCheckPolicy, HirBoundsPrecheck, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-};
+use axle_hir::{HirBoundsPrecheck, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir_core::BoundsCheckPolicy;
 
 use axle_sema::Transform;
 

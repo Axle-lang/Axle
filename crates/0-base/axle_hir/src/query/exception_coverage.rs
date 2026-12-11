@@ -15,7 +15,9 @@
 
 use std::collections::HashSet;
 
-use crate::{primitive_methods, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir_core::{primitive_methods, HirType, TypeId};
+
+use crate::{HirProgram, HirTypeDef};
 
 /// The ancestry of a thrown exception type, most-derived first.
 ///

@@ -6,9 +6,8 @@
 //! here and is shared with [`super::inc_dec`], the single-step special case of
 //! the compound path.
 
-use axle_hir::{
-    ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirLValue, HirType, OverflowSafety,
-};
+use axle_hir::{HirAssignExpr, HirCompoundExpr, HirLValue};
+use axle_hir_core::{ArithOp, BitOp, CompoundOp, HirType, OverflowSafety};
 
 use axle_codegen_llvm_kernel::compare::Signedness;
 use axle_codegen_llvm_kernel::downcast;

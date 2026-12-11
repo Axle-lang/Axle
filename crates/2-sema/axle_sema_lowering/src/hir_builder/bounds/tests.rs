@@ -1,6 +1,7 @@
 //! Unit tests of the `bounds` module.
 
-use axle_hir::{ArraySize, BoundsCheckPolicy, HirExprKind, HirNodeId, LocalId, ParamId};
+use axle_hir::HirExprKind;
+use axle_hir_core::{ArraySize, BoundsCheckPolicy, HirNodeId, LocalId, ParamId};
 
 use super::scope::PlaceKey;
 use super::*;
@@ -60,7 +61,7 @@ fn run(recv: &HirType, idx: &HirExpr, scope: &BoundsScope) -> (BoundsCheckPolicy
 /// is decided from the receiver alone. Goes through the whole
 /// `check_index_access` rather than the classifier directly, so it also
 /// proves the two travel together off the same call.
-fn stamped_len_source(recv: &HirType) -> axle_hir::HirLenSource {
+fn stamped_len_source(recv: &HirType) -> axle_hir_core::HirLenSource {
     let mut errs = Vec::new();
     check_index_access(
         &recv_of(recv),

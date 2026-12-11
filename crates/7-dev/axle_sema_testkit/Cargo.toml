@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 axle_hir.workspace = true
+axle_hir_core.workspace = true
 axle_lexer.workspace = true
 axle_parser.workspace = true
 axle_runtime.workspace = true

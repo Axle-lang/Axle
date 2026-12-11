@@ -5,9 +5,9 @@
 //! live in the type *definition*, so they sit on the program beside the other
 //! value-type queries.
 
-use crate::ids::TypeId;
+use axle_hir_core::{ArraySize, HirType, TypeId};
+
 use crate::program::{HirProgram, HirTypeDef};
-use crate::ty::{ArraySize, HirType};
 
 impl HirProgram {
     /// Whether two values of `ty` can be the **same object**: a class, an

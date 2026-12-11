@@ -1,7 +1,8 @@
 //! The pass body: candidate fields, the scan that qualifies them, and the
 //! cycle filter, written to `HirProgram::inline_fields`.
 
-use axle_hir::{FieldSlot, HirProgram, TypeId};
+use axle_hir::HirProgram;
+use axle_hir_core::{FieldSlot, TypeId};
 
 /// Fill [`HirProgram::inline_fields`] with every field whose child can live
 /// inside its parent. Idempotent over an unchanged program.

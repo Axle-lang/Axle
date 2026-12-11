@@ -8,11 +8,11 @@
 use tower_lsp::lsp_types::{Location, Position, Url};
 
 use axle_diagnostics::Span;
-use axle_hir::ids::TypeId;
 use axle_hir::{
-    walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-    HirProgram, HirType, HirTypeDef, HirVisit, LocalId, ParamId,
+    walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
+    HirTypeDef, HirVisit,
 };
+use axle_hir_core::{HirNodeId, HirType, LocalId, ParamId, TypeId};
 
 use super::references::classify_cursor;
 use super::unit_view::UnitView;
@@ -146,8 +146,8 @@ pub(crate) fn find_expr_with_fn(
 struct Finder {
     target: HirNodeId,
     found: Option<HirExpr>,
-    fn_of_match: Option<axle_hir::FunctionId>,
-    current_fn: Option<axle_hir::FunctionId>,
+    fn_of_match: Option<axle_hir_core::FunctionId>,
+    current_fn: Option<axle_hir_core::FunctionId>,
 }
 
 impl HirVisit for Finder {

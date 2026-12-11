@@ -5,14 +5,14 @@
 //! seed the function-scoped heap-pointer cache so later indexed accesses skip a
 //! redundant `load ptr, ptr %arr`.
 
-use axle_hir::{HirExpr, HirType, LocalId, SlotClass};
+use axle_hir::HirExpr;
+use axle_hir_core::{HirType, LocalId, SlotClass};
 
 use axle_codegen_llvm_kernel::ir::{Addr, Value};
 
 use super::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
-use crate::nullable;
-use crate::read;
+use crate::{nullable, read};
 
 /// The declaration a variable lowering binds: the local, how it reads in
 /// diagnostics and labels, its type, and the optional initialiser.

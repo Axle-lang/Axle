@@ -10,10 +10,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{
-    naming, FunctionId, HirFunction, HirProgram, HirType, HirTypeDef, PassId, Reason, Stamped,
-    TypeId, TypeIndices,
-};
+use axle_hir::{HirFunction, HirProgram, HirTypeDef, TypeIndices};
+use axle_hir_core::{naming, FunctionId, HirType, PassId, Reason, Stamped, TypeId};
 use axle_hir_facts::ownership::reclaim::CleanMoveIns;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 

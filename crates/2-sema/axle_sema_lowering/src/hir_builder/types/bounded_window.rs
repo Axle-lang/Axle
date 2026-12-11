@@ -14,7 +14,8 @@ use std::borrow::Cow;
 
 use axle_ast::{AxleType, TypeBound};
 use axle_common::IntKind;
-use axle_hir::{BoundedWindow, HirConstValue, HirType};
+use axle_hir::HirConstValue;
+use axle_hir_core::{BoundedWindow, HirType};
 
 use super::resolve_ctx::ResolveCtx;
 use crate::error::SemanticError;

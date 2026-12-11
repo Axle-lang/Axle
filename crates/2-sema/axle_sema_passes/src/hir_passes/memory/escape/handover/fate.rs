@@ -12,10 +12,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{
-    ArgHandover, CountSource, FunctionId, HandedRelease, HirExpr, HirExprKind, HirType, LocalId,
-    TypeId,
-};
+use axle_hir::{ArgHandover, HirExpr, HirExprKind};
+use axle_hir_core::{CountSource, FunctionId, HandedRelease, HirType, LocalId, TypeId};
 
 use axle_hir_facts::ownership::rc::{classify_init, RcInitSource};
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;

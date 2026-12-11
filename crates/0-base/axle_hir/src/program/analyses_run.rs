@@ -103,8 +103,8 @@ analyses_run! {
         /// anywhere.
         hash_key_usage,
         /// The escape stamp has been written: every allocation and closure
-        /// carries [`crate::AllocEscape::Escapes`] or
-        /// [`crate::AllocEscape::Confined`], and none is left `Unproven`.
+        /// carries [`axle_hir_core::AllocEscape::Escapes`] or
+        /// [`axle_hir_core::AllocEscape::Confined`], and none is left `Unproven`.
         ///
         /// Read by `drop_insertion`, which decides from exactly that whether a
         /// `new T()` local owes a scope-exit release. The *shape* proves nothing:

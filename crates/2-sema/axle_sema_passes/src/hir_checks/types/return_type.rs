@@ -6,13 +6,14 @@
 //! `assignability::is_assignable_checked` so `User↔User`
 //! honours the class `base` chain.
 
+use axle_hir::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::HirType;
 
 use crate::assignability::{is_assignable_in_program, AssignContext};
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use axle_hir::pretty::pretty_type;
 
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     harness::for_each_user_function(program, errors, |f, errors| {
@@ -97,10 +98,8 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirTypeDef, StringId,
-        TypeId,
-    };
+    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirTypeDef};
+    use axle_hir_core::{HirAllocStrategy, HirNodeId, StringId, TypeId};
 
     use super::*;
     use crate::error::ErrorCode;

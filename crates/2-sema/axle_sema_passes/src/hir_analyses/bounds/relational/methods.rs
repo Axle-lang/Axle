@@ -11,7 +11,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{FunctionId, HirCallExpr, HirProgram, HirTypeDef, MethodId, TypeId};
+use axle_hir::{HirCallExpr, HirProgram, HirTypeDef};
+use axle_hir_core::{FunctionId, MethodId, TypeId};
 
 /// A `(class, method-slot) -> FunctionId` resolution table.
 ///

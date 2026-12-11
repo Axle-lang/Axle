@@ -23,7 +23,7 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{AbandonedBlockRelease, AsyncDropKind, HirType};
+use axle_hir_core::{AbandonedBlockRelease, AsyncDropKind, HirType};
 
 use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_llvm_kernel::ir::{Function, Int, Pointer, Value};
@@ -435,14 +435,14 @@ fn box_composite_result<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::{ArraySize, FunctionId, HirNodeId, HirType, TypeId};
+
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::types::Packing;
-    use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{
-        ArraySize, FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType, TypeId,
-    };
+    use axle_hir::{HirExpr, HirExprKind, HirProgram};
 
     use super::*;
     use crate::CodegenOptions;

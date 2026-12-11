@@ -11,7 +11,8 @@
 //! dangling pointer, so each refusal below is a shape that *looks* inlinable
 //! and is not, sitting next to the one that is.
 
-use axle_hir::{HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::TypeId;
 
 use crate::hir_analyses::field_inline;
 use crate::tests::analyze_code;

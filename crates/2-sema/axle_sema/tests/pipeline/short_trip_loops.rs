@@ -8,7 +8,8 @@
 //! is read against the acceptance that proves the pass was running.
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{CmpOp, HirExprKind, HirProgram, HirStmt, HirStmtKind, LoopUnrollDirective};
+use axle_hir::{HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{CmpOp, LoopUnrollDirective};
 
 use super::analyze_code;
 
@@ -104,7 +105,7 @@ fn test_short_trip_source_annotated_loop_keeps_the_annotation() {
     assert_eq!(
         directives_for(&source(10, "@vectorize(disable)", "")),
         vec![LoopUnrollDirective::Source(
-            axle_hir::VectorizeHint::Disable
+            axle_common::VectorizeHint::Disable
         )]
     );
 }

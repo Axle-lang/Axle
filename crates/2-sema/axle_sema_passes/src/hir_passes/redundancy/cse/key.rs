@@ -20,9 +20,9 @@
 use std::collections::HashMap;
 use std::ptr;
 
-use axle_hir::{
-    ArithOp, ArithOverflow, BitOp, CmpOp, HirArithBinary, HirExpr, HirExprKind, HirType, LocalId,
-    ParamId, PlainOverflow, UnaryOp,
+use axle_hir::{HirArithBinary, HirExpr, HirExprKind};
+use axle_hir_core::{
+    ArithOp, ArithOverflow, BitOp, CmpOp, HirType, LocalId, ParamId, PlainOverflow, UnaryOp,
 };
 
 use super::writes::BlockWrites;
@@ -294,9 +294,9 @@ fn key_reads_written(key: &Key, writes: &BlockWrites) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        ArithFit, HirCmpBinary, HirNodeId, OverflowSafety, PassId, Reason, ScalarSignedness,
-        Stamped,
+    use axle_hir::HirCmpBinary;
+    use axle_hir_core::{
+        ArithFit, HirNodeId, OverflowSafety, PassId, Reason, ScalarSignedness, Stamped,
     };
 
     use super::*;

@@ -9,7 +9,9 @@
 //! them. Exit: the buffer pointer as an SSA value, allocated in the stamped tier
 //! and filled (or deliberately not) per the plan.
 
-use axle_hir::{ArrayCountProof, DataInit, HirAllocStrategy, HirExpr};
+use axle_common::DataInit;
+use axle_hir::HirExpr;
+use axle_hir_core::{ArrayCountProof, HirAllocStrategy};
 
 use axle_codegen_llvm_kernel::ir::Value;
 

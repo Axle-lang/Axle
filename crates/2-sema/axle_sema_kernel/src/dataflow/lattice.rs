@@ -403,7 +403,7 @@ mod tests {
     // behaviour of its own — it only re-exposes the algebra to the solvers.
     // ─────────────────────────────────────────────────────────────────
 
-    /// Endpoint ladder mirroring `interval.rs`: small finite values plus the
+    /// Endpoint ladder mirroring the one in `axle_interval`: small finite values plus the
     /// two ∓∞ sentinels.
     const LADDER: [i128; 7] = [NEG_INF, -2, -1, 0, 1, 2, POS_INF];
 

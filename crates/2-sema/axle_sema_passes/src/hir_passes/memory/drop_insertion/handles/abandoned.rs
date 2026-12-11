@@ -31,8 +31,8 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     CaptureSource, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
-    LocalId,
 };
+use axle_hir_core::LocalId;
 
 use crate::hir_analyses::shared::handle_flow::{self, Unread};
 use crate::hir_passes::memory::drop_insertion::walk::block_tail::DiscardedShape;
@@ -349,10 +349,10 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
     use axle_hir::{
-        AccessBytes, FunctionId, HirAssignExpr, HirBlock, HirCoroCreate, HirExpr, HirExprKind,
-        HirFunction, HirLValue, HirMatch, HirMatchArm, HirNodeId, HirPattern, HirProgram, HirStmt,
-        HirStmtKind, HirType, HirVariableDecl, LocalId, TypeId,
+        HirAssignExpr, HirBlock, HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirLValue,
+        HirMatch, HirMatchArm, HirPattern, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
     };
+    use axle_hir_core::{AccessBytes, FunctionId, HirNodeId, HirType, LocalId, TypeId};
 
     use super::HandleStoreScan;
     use crate::tests;

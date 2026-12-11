@@ -2,10 +2,8 @@
 
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
-use axle_hir::{
-    builtins, BuiltinId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, StringId,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{builtins, BuiltinId, HirNodeId, HirType, StringId};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

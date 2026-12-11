@@ -582,7 +582,7 @@ bounds.
 ### Why the witness carries its provenance
 
 `narrowing_fit` is written by two passes, from premises that cannot see each
-other. The field is wrapped in `Stamped<T>` (`axle_hir/src/stamp/mod.rs`), which
+other. The field is wrapped in `Stamped<T>` (`axle_hir_core/src/stamp/mod.rs`), which
 records the writer:
 
 - `range` proves a *value* premise and rewrites its verdict every round, negative

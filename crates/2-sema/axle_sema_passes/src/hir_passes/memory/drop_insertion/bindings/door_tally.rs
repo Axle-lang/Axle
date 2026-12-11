@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::LocalId;
+use axle_hir_core::LocalId;
 
 use super::departure_doors::{Door, Markable};
 

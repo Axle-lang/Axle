@@ -1,7 +1,8 @@
 //! What the pass copies, read off the `__string_clone` calls it leaves.
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram};
+use axle_hir_core::FunctionId;
 
 use crate::hir_passes::memory::exception_message::ExceptionMessages;
 use crate::tests;

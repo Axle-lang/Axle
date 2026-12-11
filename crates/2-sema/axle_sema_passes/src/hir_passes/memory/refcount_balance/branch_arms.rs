@@ -85,9 +85,10 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         HirConditional, HirFunction, HirLocal, HirMatch, HirMatchArm, HirMatchType,
-        HirMatchTypeArm, HirMatchTypePattern, HirNodeId, HirNullCoalesce, HirPattern, HirProgram,
-        HirType, HirVariableDecl, LocalId,
+        HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirPattern, HirProgram,
+        HirVariableDecl,
     };
+    use axle_hir_core::{HirNodeId, HirType, LocalId};
 
     use super::super::run;
     use super::*;
@@ -119,7 +120,7 @@ mod tests {
         expr(
             shared_ty(),
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: axle_hir::HirCallTarget::Function(axle_hir_core::FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),

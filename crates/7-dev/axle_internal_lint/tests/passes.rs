@@ -3243,7 +3243,7 @@ impl HirLValue {
 
 // ── every decision axis is answered ────────────────────────────────────────
 
-const SUBJECT_DEF: &str = "crates/0-base/axle_hir/src/decision/subject.rs";
+const SUBJECT_DEF: &str = "crates/0-base/axle_hir_core/src/decision/subject.rs";
 const A_PASS: &str = "crates/2-sema/axle_sema_passes/src/hir_passes/tail.rs";
 
 /// A variant nobody files. A reader asking about it gets empty, which is
@@ -3303,7 +3303,7 @@ fn test_a_missing_subject_definition_is_reported() {
 
 // ── every refusal a pass can file is filed by some pass ────────────────────
 
-const BLOCKER_DEF: &str = "crates/0-base/axle_hir/src/decision/blocker.rs";
+const BLOCKER_DEF: &str = "crates/0-base/axle_hir_core/src/decision/blocker.rs";
 
 /// A `Blocker` variant nobody produces. A reader told this premise was missing
 /// can never be told it by any pass: the answer is empty forever, which reads
@@ -4962,7 +4962,7 @@ mod tests {
 
 // ── the handle-slot list sweeps every classified variant ───────────────────
 
-const SLOT_CLASSIFIER_PATH: &str = "crates/0-base/axle_hir/src/ty/classify/storage.rs";
+const SLOT_CLASSIFIER_PATH: &str = "crates/0-base/axle_hir_core/src/ty/classify/storage.rs";
 const SLOT_LIST_PATH: &str =
     "crates/3-codegen/axle_codegen_lower/src/concurrency/contract_tests.rs";
 
@@ -5170,7 +5170,7 @@ fn test_handle_slot_list_reads_the_real_classifier_and_list() {
     let t = tree_at(&[
         (
             SLOT_CLASSIFIER_PATH,
-            include_str!("../../../0-base/axle_hir/src/ty/classify/storage.rs"),
+            include_str!("../../../0-base/axle_hir_core/src/ty/classify/storage.rs"),
         ),
         (
             SLOT_LIST_PATH,

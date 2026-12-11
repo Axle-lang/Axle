@@ -232,7 +232,7 @@ after the other.
 
 Where two spawns land is a property of the machine, so a sample that asserts it
 asserts the machine. The corpus's determinism rule — assert an invariant, or
-arrange the order — is [`tests/samples/README.md`](../../../tests/samples/README.md).
+arrange the order — is [`tests/samples/README.md`](/tests/samples/README.md).
 
 ### Which waits leave the carrier
 

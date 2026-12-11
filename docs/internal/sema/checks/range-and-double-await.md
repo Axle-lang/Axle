@@ -250,11 +250,11 @@ iteration is a new one, so a `VariableDecl` (and each `for … of` element
 binding) clears its slot. A first declaration clears nothing, so the rule
 cannot mask a genuine second `await` on a handle declared outside the body.
 
-Samples: [`tests/samples/compile_pass/concurrency/loop_body_declares_fresh_future.axle`](../../../../tests/samples/compile_pass/concurrency/loop_body_declares_fresh_future.axle)
+Samples: [`tests/samples/compile_pass/concurrency/loop_body_declares_fresh_future.axle`](/tests/samples/compile_pass/concurrency/loop_body_declares_fresh_future.axle)
 is the shape the rule admits, and
-[`tests/samples/compile_fail/concurrency/loop_awaits_handle_declared_outside.axle`](../../../../tests/samples/compile_fail/concurrency/loop_awaits_handle_declared_outside.axle)
+[`tests/samples/compile_fail/concurrency/loop_awaits_handle_declared_outside.axle`](/tests/samples/compile_fail/concurrency/loop_awaits_handle_declared_outside.axle)
 is the one it still refuses.
-[`tests/samples/compile_pass/concurrency/await_once_per_handle_in_loops.axle`](../../../../tests/samples/compile_pass/concurrency/await_once_per_handle_in_loops.axle)
+[`tests/samples/compile_pass/concurrency/await_once_per_handle_in_loops.axle`](/tests/samples/compile_pass/concurrency/await_once_per_handle_in_loops.axle)
 holds the `break` and the `for … of` element. The copy, the draining call,
 the element and the join are refused by
 `tests/samples/compile_fail/concurrency/double_await_through_a_copy.axle`,

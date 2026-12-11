@@ -10,7 +10,8 @@ use tower_lsp::lsp_types::{
     ParameterInformation, ParameterLabel, SignatureHelp, SignatureInformation,
 };
 
-use axle_hir::{naming, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{naming, TypeId};
 
 use crate::hover::render;
 

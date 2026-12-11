@@ -21,9 +21,10 @@ use std::collections::HashSet;
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    naming, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
-    HirSuperCall, HirTraitMethod, ParamId, RootBinding,
+    HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
+    HirSuperCall, HirTraitMethod, RootBinding,
 };
+use axle_hir_core::{naming, ParamId};
 
 use axle_hir_facts::place::result_sources::ResultSources;
 use axle_hir_facts::place::storage_names::{StorageName, StorageNames};
@@ -199,9 +200,10 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue,
-        HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirParameter, HirStmt,
+        HirStmtKind,
     };
+    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType, ParamId, TypeId};
 
     use super::*;
     use crate::error::ErrorCode;

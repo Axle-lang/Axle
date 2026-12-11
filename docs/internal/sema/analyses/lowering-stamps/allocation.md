@@ -115,7 +115,7 @@ for the header routing.
 **Ordering.** `alloc_routing` runs after the `unzeroed_alloc` transform, so it sees
 the final `ArrayRepeat.uninit_ok` and `HirNewArray.data_init`: the huge flavour
 is picked from the second. The schedule
-([`../../../../../crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs`](../../../../../crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs))
+([`crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs`](/crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs))
 states the dependency.
 
 **Inline `T[N]` places need no tier.** A `T[N]` field is not a buffer slot: its

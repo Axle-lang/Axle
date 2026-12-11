@@ -44,11 +44,10 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
-use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, ParamRcConvention, Reason,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::decision::{record, recording, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{FunctionId, ParamRcConvention, Reason};
 
 use axle_hir_facts::ownership::param::capture::{
     capture_channels, captured_params, CaptureChannel,
@@ -375,11 +374,13 @@ impl UnstableArgument {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
     use axle_hir::{
-        AccessBytes, CastKind, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCastExpr,
-        HirFieldExpr, HirFunction, HirIndexExpr, HirLValue, HirNodeId, HirParameter, HirSpawn,
-        HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId, TypeId,
+        HirAssignExpr, HirBlock, HirCallExpr, HirCastExpr, HirFieldExpr, HirFunction, HirIndexExpr,
+        HirLValue, HirParameter, HirSpawn, HirStmt, HirStmtKind, HirVariableDecl,
+    };
+    use axle_hir_core::decision::{Blocker, Decision, Outcome, Subject};
+    use axle_hir_core::{
+        AccessBytes, CastKind, FunctionId, HirNodeId, HirType, LocalId, ParamId, TypeId,
     };
 
     use super::*;
@@ -485,7 +486,8 @@ mod tests {
     /// Run the pass over `prog` with a journal open and return what it filed
     /// about the callee's parameter 0.
     fn journal_for_callee(prog: &mut HirProgram) -> Decision {
-        let recording = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let recording =
+            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         run(prog);
         recording
             .take()
@@ -769,7 +771,7 @@ mod tests {
         for (body, arg) in fixtures {
             let quiet = stamp_callee(body.clone(), arg.clone());
             let recording =
-                axle_hir::decision::recorder().expect("a fresh thread is not recording");
+                axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
             let noisy = stamp_callee(body, arg);
             drop(recording);
             assert_eq!(quiet, noisy);

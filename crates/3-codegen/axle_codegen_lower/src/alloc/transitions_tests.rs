@@ -3,9 +3,11 @@
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirFunctionKind, HirNodeId,
-    HirParameter, HirProgram, HirStmt, HirStmtKind, HirTryUnwrap, HirType, HirTypeDef, ParamId,
-    PointerNullability, TypeId, Visibility,
+    HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirTryUnwrap, HirTypeDef,
+};
+use axle_hir_core::{
+    HirFunctionKind, HirNodeId, HirType, ParamId, PointerNullability, TypeId, Visibility,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

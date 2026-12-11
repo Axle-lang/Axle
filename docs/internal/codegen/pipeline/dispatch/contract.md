@@ -44,7 +44,7 @@ permits the match only in these **8 files**:
 | `read/place.rs` | addressing unpacker | recover `(class, field)` pair from stamped layout; `receiver_form`: the place a receiver names |
 
 The fixed-size test an addressing path needs is the predicate
-`HirType::is_static_array()` (`crates/0-base/axle_hir/src/ty/classify/storage.rs`), so a
+`HirType::is_static_array()` (`crates/0-base/axle_hir_core/src/ty/classify/storage.rs`), so a
 caller asks the type rather than re-matching its shape. The Limits table below
 records which unpacker reaches it.
 

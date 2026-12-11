@@ -6,7 +6,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind};
+use axle_hir_core::LocalId;
 
 use axle_hir_facts::loops::counted;
 use axle_hir_facts::place::addr_taken::AddressTaken;

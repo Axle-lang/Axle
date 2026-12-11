@@ -64,7 +64,7 @@ dispatch, `throws` matching), `stdlib_symbol::*` the mangled stdlib set,
 `abi::RUNTIME_FUNCTIONS` is the table codegen's `declare_runtime` reads a
 symbol's `FunctionType` off, so a call site cannot state a shape the callee does
 not have; `abi::resolve_symbol` is the Axle-name → LLVM-symbol lookup derived
-from it. [`contract_tests.rs`](../../../crates/0-base/axle_common/src/contract_tests.rs)
+from it. [`contract_tests.rs`](/crates/0-base/axle_common/src/contract_tests.rs)
 locks what a `const` assert cannot reach — every row round-trips, names and
 symbols are unique, the non-libc symbols carry the runtime prefix. Whether the
 runtime's own `#[no_mangle]` spelling still agrees with the constant is held by

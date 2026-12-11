@@ -32,7 +32,7 @@
 use axle_ast::declaration::VariableDecl;
 use axle_ast::{AxleType, BinaryOp, Expression, ExpressionKind, UnaryOp};
 use axle_diagnostics::Span;
-use axle_hir::HirType;
+use axle_hir_core::HirType;
 
 use super::folded_const::FoldedConst;
 use super::global_const_fold as fold;

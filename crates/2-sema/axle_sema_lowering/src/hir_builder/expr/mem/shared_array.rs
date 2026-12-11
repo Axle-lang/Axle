@@ -14,10 +14,8 @@
 //! handle's count is the one that keeps the array alive.
 
 use axle_common::limits;
-use axle_hir::{
-    ArraySize, CastKind, HirCastExpr, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef,
-    ScalarSignedness,
-};
+use axle_hir::{HirCastExpr, HirExpr, HirExprKind, HirProgram, HirTypeDef};
+use axle_hir_core::{ArraySize, CastKind, HirType, ScalarSignedness};
 
 use crate::hir_builder::ctx::LowerCtx;
 

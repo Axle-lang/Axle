@@ -41,11 +41,11 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::NodeBuilder;
 use axle_hir::{
-    refresh_stmt_ids, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, LocalId, MutationRef, NodeIdAllocator,
+    refresh_stmt_ids, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    HirVariableDecl, MutationRef, NodeBuilder, NodeIdAllocator,
 };
+use axle_hir_core::{HirType, LocalId};
 
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
@@ -367,10 +367,12 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        builtins, AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CallEffect, CmpOp, DivGuard,
-        HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirIfStmt, HirIndexExpr,
-        HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness, PassId, Reason,
-        ScalarSignedness, Stamped,
+        CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirIfStmt,
+        HirIndexExpr, HirLValue, HirLocal,
+    };
+    use axle_hir_core::{
+        builtins, AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, DivGuard,
+        HirLenSource, HirNodeId, IndexSignedness, PassId, Reason, ScalarSignedness, Stamped,
     };
 
     use super::*;
@@ -835,8 +837,8 @@ mod tests {
                     hi: Box::new(int(4)),
                     signedness: Default::default(),
                 },
-                lower_mode: axle_hir::ArrayBulkMode::RuntimeIntrinsic,
-                bounds: axle_hir::BulkBounds::Proven,
+                lower_mode: axle_hir_core::ArrayBulkMode::RuntimeIntrinsic,
+                bounds: axle_hir_core::BulkBounds::Proven,
             }),
             Span::new(0, 1),
         )

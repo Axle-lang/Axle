@@ -23,9 +23,10 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    walk_hir_lambda, walk_hir_stmt, HirIfStmt, HirLambda, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirVisit,
+    walk_hir_lambda, walk_hir_stmt, HirIfStmt, HirLambda, HirProgram, HirStmt, HirStmtKind,
+    HirVisit,
 };
+use axle_hir_core::HirNodeId;
 
 /// Stamp every user function and lambda body of `program`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -73,12 +74,11 @@ impl UnpredictableIfs {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::stmt::BranchPredictability;
     use axle_hir::{
-        CmpOp, HirAssignExpr, HirBlock, HirCmpBinary, HirDoWhileStmt, HirExpr, HirExprKind,
-        HirForOfStmt, HirForPattern, HirFunction, HirIndexExpr, HirLValue, HirType, HirWhileStmt,
-        LocalId,
+        HirAssignExpr, HirBlock, HirCmpBinary, HirDoWhileStmt, HirExpr, HirExprKind, HirForOfStmt,
+        HirForPattern, HirFunction, HirIndexExpr, HirLValue, HirWhileStmt,
     };
+    use axle_hir_core::{BranchPredictability, CmpOp, HirType, LocalId};
 
     use super::*;
 

@@ -249,9 +249,10 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{
-        builtins, BuiltinId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
+        HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{builtins, BuiltinId, HirNodeId, HirType};
 
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::module::int_intrinsic_symbol;

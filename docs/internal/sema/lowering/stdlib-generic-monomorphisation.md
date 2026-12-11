@@ -172,7 +172,7 @@ gets no `RefcountInc` (the element was an abstract `TypeParam` at the stdlib
 build).
 
 The per-instance pass
-[`instantiate::element_ownership`](../../../../crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_ownership.rs)
+[`instantiate::element_ownership`](/crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_ownership.rs)
 restores it: after `BodySubstituter` makes the element type concrete, it
 prepends a `RefcountInc` before each backing-array store whose value is a
 parameter read (`self.data[i] = value`). The instance's synthesised destructor

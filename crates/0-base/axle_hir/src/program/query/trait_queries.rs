@@ -6,9 +6,10 @@
 //! same set. Entry: a type table (or a program). Exit: a membership answer or
 //! the closure in visit order, each trait once.
 
+use axle_hir_core::TypeId;
+
 use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
-use crate::ids::TypeId;
 use crate::program::{HirProgram, HirTypeDef};
 
 /// `true` iff `class_id` (or any base class) implements `iface`,

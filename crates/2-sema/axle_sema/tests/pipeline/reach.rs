@@ -8,12 +8,14 @@
 //! arm, a destructor, a function taken as a value — and the first by its
 //! simplest case.
 
-use axle_hir::{HirFunction, HirProgram, Reach};
+use axle_hir::{HirFunction, HirProgram};
+use axle_hir_core::Reach;
 use axle_lexer::tokenize;
 use axle_parser::parse;
 
-use super::{analyze_code, stdlib_metadata};
 use axle_sema::{analyze_with_opts, AnalyzeOptions, UnreachedBodies};
+
+use super::{analyze_code, stdlib_metadata};
 
 /// Analyse `source` the way a build that links a binary does.
 fn analyze_for_a_binary(source: &str) -> HirProgram {

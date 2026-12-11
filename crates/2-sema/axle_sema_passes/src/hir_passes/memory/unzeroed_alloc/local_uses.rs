@@ -2,11 +2,12 @@
 //! gates. Rides `HirVisit` so every HIR variant is covered without
 //! re-implementing walker logic here.
 
-use axle_hir::visitor::{self, HirVisit};
+use axle_hir::visitor::HirVisit;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, RootBinding,
+    visitor, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, RootBinding,
     WriteReach,
 };
+use axle_hir_core::LocalId;
 
 /// Visitor that flips `found = true` the first time it sees a
 /// reference to `target`.

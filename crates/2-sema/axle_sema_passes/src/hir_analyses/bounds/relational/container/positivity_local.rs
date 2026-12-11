@@ -197,10 +197,10 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, Capture, CaptureMode, CompoundOp, EnvTier, FunctionId, HirAssignExpr,
-        HirCompoundExpr, HirExpr, HirIncDecExpr, HirNodeId, HirType, HirVariableDecl, IncDecOp,
-        LocalId,
+        Capture, CaptureMode, EnvTier, HirAssignExpr, HirCompoundExpr, HirExpr, HirIncDecExpr,
+        HirVariableDecl,
     };
+    use axle_hir_core::{ArithOp, CompoundOp, FunctionId, HirNodeId, HirType, IncDecOp, LocalId};
 
     use super::*;
 

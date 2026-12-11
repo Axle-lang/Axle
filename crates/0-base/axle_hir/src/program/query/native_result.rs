@@ -10,7 +10,8 @@
 //! Entry: the tables `stdlib_class` filled from each export. Exit: one
 //! verdict per function.
 
-use crate::ids::FunctionId;
+use axle_hir_core::FunctionId;
+
 use crate::program::HirProgram;
 
 /// What a bodiless function's result is, as the stdlib build declared it.

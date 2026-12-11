@@ -8,7 +8,8 @@
 
 use axle_ast::{Declaration, DeclarationKind, FunctionDecl};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType, NestedItemRef};
+use axle_hir::{HirExpr, HirStmt, HirStmtKind, NestedItemRef};
+use axle_hir_core::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, LowerFnCtx};

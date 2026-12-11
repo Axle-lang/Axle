@@ -75,14 +75,14 @@
 
 use std::collections::HashMap;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{
     walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
 };
 use axle_hir::{
-    BulkBounds, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirLenSource, HirProgram,
-    HirStmt, HirStmtKind, LocalId, Reason,
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{BulkBounds, HirLenSource, LocalId, Reason};
 
 use axle_hir_facts::place::counts::{BufferCount, BufferCounts};
 

@@ -1,15 +1,17 @@
 //! The pass over hand-built bodies: each shape a fill can take, and each way
 //! the proof can fail and keep the zeroing.
 
-use axle_common::Mutability;
+use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, BoundsCheckPolicy, CallEffect, CastKind, CmpOp, DataInit, FunctionId,
-    HirAllocStrategy, HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCastExpr,
-    HirCmpBinary, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr,
-    HirIndexExpr, HirLValue, HirLenSource, HirNewArray, HirNodeId, HirRangeBinary, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, IncDecOp, IndexSignedness, LocalId,
-    ParamId, RangeSignedness, ScalarSignedness, Stamped,
+    CallEffect, HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCastExpr, HirCmpBinary,
+    HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr,
+    HirLValue, HirNewArray, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
+};
+use axle_hir_core::{
+    AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, CmpOp, FunctionId, HirAllocStrategy,
+    HirLenSource, HirNodeId, HirType, IncDecOp, IndexSignedness, LocalId, ParamId, RangeSignedness,
+    ScalarSignedness, Stamped,
 };
 
 use axle_hir_facts::place::addr_taken;
@@ -609,8 +611,8 @@ fn test_unzeroed_alloc_store_through_method_call_keeps_calloc() {
     let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
     let method = call_of(
         HirCallTarget::Method {
-            class: axle_hir::TypeId::new(1),
-            method: axle_hir::MethodId::new(0),
+            class: axle_hir_core::TypeId::new(1),
+            method: axle_hir_core::MethodId::new(0),
         },
         vec![local_expr(2)],
     );

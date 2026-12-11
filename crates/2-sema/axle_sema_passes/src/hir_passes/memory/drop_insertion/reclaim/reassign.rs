@@ -21,7 +21,8 @@
 //! free a superseded buffer stands down.
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirExpr, HirExprKind, LocalId};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::LocalId;
 
 use super::store_rebind::StoreSite;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
@@ -164,7 +165,8 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirType, LocalId};
+    use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
+    use axle_hir_core::{HirNodeId, HirType, LocalId};
 
     use axle_sema_kernel::ownership::Origin;
 

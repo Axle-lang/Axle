@@ -13,8 +13,8 @@
 //! a reclaimed slot left non-null would be released twice.
 
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
-use axle_common::IntBits;
-use axle_hir::{ArraySize, DataInit, HirAllocStrategy, HirType};
+use axle_common::{DataInit, IntBits};
+use axle_hir_core::{ArraySize, HirAllocStrategy, HirType};
 
 use axle_codegen_llvm_kernel::bounds::SplitLabels;
 use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
@@ -325,7 +325,8 @@ mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{HirExpr, HirExprKind, HirJoinCreate, HirNodeId, HirProgram, HirType};
+    use axle_hir::{HirExpr, HirExprKind, HirJoinCreate, HirProgram};
+    use axle_hir_core::{HirNodeId, HirType};
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;

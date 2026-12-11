@@ -107,7 +107,7 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
 3. `construct_into` runs the constructor and stamps the RTTI `TypeId`. It
    calls `call_ctor` (user-defined constructor or default). The call is
    **skipped** when the node carries
-   [`CtorDisposition::InlinedAtSite`](../../../../crates/0-base/axle_hir/src/verdict/class/ctor.rs)
+   [`CtorDisposition::InlinedAtSite`](/crates/0-base/axle_hir_core/src/verdict/class/ctor.rs)
    — sema's `ctor_inline` pass already spliced the constructor body in as
    explicit statements at the site (the owned-graph arena promotion), so
    re-invoking it would double-construct; the alloca / zero-init / RTTI

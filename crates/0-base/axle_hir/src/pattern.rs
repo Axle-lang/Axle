@@ -9,8 +9,9 @@
 //! surfaces `CodegenError::Unsupported` instead of silently evaluating
 //! to `false`.
 
+use axle_hir_core::{LocalId, StringId, TypeId};
+
 use crate::expr::HirExpr;
-use crate::ids::{LocalId, StringId, TypeId};
 
 /// A pattern that appears as the left-hand side of a match arm.
 ///

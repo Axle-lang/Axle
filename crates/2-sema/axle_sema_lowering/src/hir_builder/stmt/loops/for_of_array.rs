@@ -34,10 +34,8 @@
 use axle_ast::statement::Block as AstBlock;
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
-use axle_hir::{
-    naming, HirBlock, HirExpr, HirExprKind, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind,
-    HirType, LocalId, LocalRole, RangeSignedness,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind};
+use axle_hir_core::{naming, HirType, LocalId, LocalRole, RangeSignedness};
 
 use super::synthetic::LoopLocal;
 use crate::hir_builder::ctx::LowerCtx;

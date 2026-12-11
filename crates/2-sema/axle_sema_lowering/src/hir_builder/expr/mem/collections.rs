@@ -12,9 +12,9 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{
-    AccessBytes, ArraySize, HirAllocStrategy, HirArraySegment, HirExpr, HirExprKind, HirIndexExpr,
-    HirType, HirTypeDef, IndexSignedness, TupleShape,
+use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirTypeDef};
+use axle_hir_core::{
+    AccessBytes, ArraySize, HirAllocStrategy, HirType, IndexSignedness, TupleShape,
 };
 use axle_hir_facts::cfg::unwind;
 

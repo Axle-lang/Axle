@@ -11,9 +11,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    record_binding_write, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
-    MutationRef,
+    record_binding_write, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, MutationRef,
 };
+use axle_hir_core::LocalId;
 
 use super::path_verdict::{path_storage, PathCtx};
 use super::returns_fresh::ReturnedStorage;

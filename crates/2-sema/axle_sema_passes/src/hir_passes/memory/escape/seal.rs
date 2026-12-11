@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirNodeId, LocalId};
+use axle_hir_core::{HirNodeId, LocalId};
 
 use axle_sema_kernel::dataflow::propagate_bounded;
 
@@ -168,9 +168,10 @@ impl EdgeIndex {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt,
-        HirStmtKind, HirType, HirVariableDecl, LocalId, TypeId,
+        HirAllocation, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+        HirVariableDecl,
     };
+    use axle_hir_core::{HirAllocStrategy, HirType, LocalId, TypeId};
     use axle_hir_facts::ownership::retention::OwnershipFacts;
 
     use super::*;

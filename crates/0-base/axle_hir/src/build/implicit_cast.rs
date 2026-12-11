@@ -11,9 +11,9 @@
 
 use std::mem;
 
-use crate::ops::CastKind;
-use crate::ty::HirType;
-use crate::{HirCastExpr, HirExpr, HirExprKind, NodeIdAllocator, ScalarSignedness};
+use axle_hir_core::{CastKind, HirType, ScalarSignedness};
+
+use crate::{HirCastExpr, HirExpr, HirExprKind, NodeIdAllocator};
 
 impl HirExpr {
     /// Wrap a numeric value in the cast that converts it to the numeric
@@ -72,9 +72,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::HirNodeId;
 
     use super::*;
-    use crate::HirNodeId;
 
     /// The id the value under test carries before any wrap.
     const OPERAND_ID: u32 = 7;

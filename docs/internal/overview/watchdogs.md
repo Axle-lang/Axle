@@ -9,7 +9,7 @@ below, then read the gate's header before changing its pattern.
 The gates in `tools/watchdogs/`, and the harness that proves each one still
 looks for something. The rule-to-mechanism mapping lives with the rules, in the
 `Enforcement:` line each one carries in
-[`CONVENTIONS.md`](../../../.claude/rules/CONVENTIONS.md); this page is the list a reader
+[`CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md); this page is the list a reader
 consults instead of `ls`.
 
 Gates not tied to a single CONV. **Each one carries its own rationale in its
@@ -20,7 +20,7 @@ this list exists so nothing is reachable only by `ls`.
 | Gate | Holds |
 |---|---|
 | `axle_internal_lint` `unsupported-ratchet` | holds the count of `CodegenError::Unsupported` sites to a baseline in both directions — each site is a feature sema should have refused upstream with an E0xxx, and a removed site must lower the baseline |
-| `check_layers.sh` | R-01…R-09: no `[dependencies]` edge reaches a higher layer |
+| `check_layers.sh` | R-01…R-09: no `[dependencies]` edge reaches a higher layer, plus the enumerated edges a layer would allow and a role forbids (`axle_interval` and `axle_hir_core` name no `axle_sema_kernel`, `axle_hir_core` carries no span) |
 | `check_l0_purity.sh` | R-09: the L0 kernels name no Axle domain type |
 | `check_layer_declaration.sh` | R-07: every library `lib.rs` declares its layer and its dependencies, cross-checked against the manifest. The declaration is the paragraph that starts at `Depends on:` and ends at the first blank `//!` line, so a header may wrap, and prose after it names nothing |
 | `axle_internal_lint` `hir-read-outside-reading-surface` | `cg.hir` is reachable only from `axle_codegen_lower/src/read/`, and so is any field of a `HirLocal` / `HirParameter` / `HirFunction` — the access-level half of CONV-001, anchored on the node's type rather than on how the value was obtained |
@@ -68,7 +68,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_toolchain_llvm_matches.sh` | the `rust-toolchain.toml` pin, the dated nightly `tools/scripts/build-libs.sh` names, and the LLVM `axle_codegen` links all carry one major — a divergence still links (the archives carry native COFF beside their bitcode) and only stops cross-language LTO, silently |
 | `check_program_tables_pushed_through_one_door.sh` | `HirProgram::{functions,types,globals}` grow only through `push_*`, which mints the id from the table length — the append-only half of CONV-027. A direct `.push` on the `pub` field is the one write that can compute its own id and shift a slot every consumer has indexed |
 | `axle_internal_lint` `runtime-module-cycle` | no two top-level modules of `axle_runtime` name each other in production code — every mention of `crate::<module>`, or of a name the crate root re-exports from a module, in a `use` tree, an expression, a type or a macro body, read off the syntax tree through the module tree `lib.rs` declares, so a file counts for the module that owns it (`#[path]` included) and test-gated code is no edge. A pair already present is a row of the pass's `LISTED` table with the reason it exists, and the table only shrinks: a new pair fails, and so does a listed pair no code names any more. A file the module tree does not reach, or an empty graph, is reported rather than certified. Nothing else stops two modules of one crate growing a mutual edge, because the compiler accepts it. A rule of code rather than a gate of text: the parse sees no edge in a comment or a string literal, where a text scan would count every `crate::<module>` spelled there |
-| `axle_internal_lint` `hir-module-direction` | no top-level module of `axle_hir` reads one in a layer above its own. The pass's `LAYERS` table ranks the modules, lowest first (identities and operators, the stamp, the type language, the verdicts and static tables, the tree, the program model, the walk, what reads a finished program), and modules of one layer may name each other. The edges come from the same module graph as `runtime-module-cycle`, so a name reached through a root re-export counts and test-gated code does not. The rule lists no exception: every climb fails. A module no layer names, a layer row naming no module, and a root glob are each reported, because each leaves part of the crate unjudged. Nothing else holds a direction inside one crate: the compiler accepts a type that names an expression |
+| `axle_internal_lint` `hir-module-direction` | no top-level module of `axle_hir_core` or of `axle_hir` reads one in a layer above its own. The pass holds one table per crate, lowest first: `CORE_LAYERS` (identities, operators and names; the stamp; the type language; the verdicts, static tables and decision journal) and `HIR_LAYERS` (the tree; the program model; the walk; what builds, queries, prints or checks a program). Modules of one layer may name each other. The edges come from the same module graph as `runtime-module-cycle`, so a name reached through a root re-export counts and test-gated code does not. The rule lists no exception: every climb fails. A module no layer names, a layer row naming no module, and a root glob are each reported, because each leaves part of the crate unjudged. Between the two crates cargo holds the direction; nothing else holds one inside a crate: the compiler accepts a type that names an expression |
 | `axle_internal_lint` `test-module-is-last` | an inline test module is the last item in its file, so the length gate is not measuring blind |
 | `track_hardcoded_strings.sh` | informational literal tracking, supports the single-source-of-truth rules CONV-005…009 |
 | `report_large_files.sh` | informational companion to `axle_internal_lint` `file-too-long` |
@@ -130,7 +130,7 @@ ones a reader of this page is most likely to go looking for:
   the shared `target/debug`: the hook fires while a session's `cargo test` may
   be running, and on Windows the lint executable it is running is a file that
   build cannot replace. The corpus-wide suites stay the deliberate act in
-  [`CONTRIBUTING.md`](../../../CONTRIBUTING.md).
+  [`CONTRIBUTING.md`](/CONTRIBUTING.md).
 - `tools/scripts/ram_scratch.sh` prints a RAM-backed scratch directory for the
   compile-and-run corpus to point `TMPDIR` at, or prints **nothing** when the
   host has none — which is the normal answer, and how every way the shortcut
@@ -139,7 +139,7 @@ ones a reader of this page is most likely to go looking for:
 
 ## See also
 
-- [`../../rules/CONVENTIONS.md`](../../../.claude/rules/CONVENTIONS.md) — each rule's
+- [`../../rules/CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) — each rule's
   `Enforcement:` line, the mapping the gates above hold
 - [`doc-integrity.md`](doc-integrity.md) — `axle_doccheck`, the reading the
   documentation itself is held to

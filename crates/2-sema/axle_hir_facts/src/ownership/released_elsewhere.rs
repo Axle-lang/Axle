@@ -48,7 +48,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir_core::LocalId;
 
 use super::retention::OwnershipFacts;
 
@@ -66,7 +67,7 @@ pub struct ReleasedElsewhere {
 
 impl ReleasedElsewhere {
     /// Walk `body` once. `raw_index_fns` holds the callees keyed off
-    /// [`axle_hir::naming::HANDLE_RAW_INDEX_METHOD`]: the operation is named, not
+    /// [`axle_hir_core::naming::HANDLE_RAW_INDEX_METHOD`]: the operation is named, not
     /// shaped, because it is defined by what it does to ownership and not by any
     /// signature.
     pub fn of_body(body: &HirBlock, facts: &OwnershipFacts, raw_index_fns: &HashSet<u32>) -> Self {
@@ -254,9 +255,10 @@ impl HirVisit for FreedLocals {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType, HirVariableDecl, LocalId,
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+        HirVariableDecl,
     };
+    use axle_hir_core::{HirNodeId, HirType, LocalId};
 
     use std::collections::HashSet;
 

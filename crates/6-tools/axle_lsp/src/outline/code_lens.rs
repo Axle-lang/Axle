@@ -17,7 +17,8 @@ use std::collections::HashSet;
 
 use tower_lsp::lsp_types::{CodeLens, Command, Location, Range, Url};
 
-use axle_hir::{naming, FunctionId, HirFunctionKind, HirTypeDef, MethodId, TypeId};
+use axle_hir::HirTypeDef;
+use axle_hir_core::{naming, FunctionId, HirFunctionKind, MethodId, TypeId};
 
 use crate::navigation::references::{collect_reference_spans, declaration_span, RefTarget};
 use crate::navigation::type_nav;

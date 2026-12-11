@@ -18,10 +18,8 @@ use std::mem;
 use axle_ast::OwnershipKind;
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
-use axle_hir::{
-    naming, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirParameter,
-    HirStmt, HirStmtKind, HirType, ParamId, TypeId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirStmt, HirStmtKind};
+use axle_hir_core::{naming, FunctionId, HirFunctionKind, HirType, ParamId, TypeId};
 
 use super::contract::{self, WholeRead};
 use super::copy_source::CopySource;

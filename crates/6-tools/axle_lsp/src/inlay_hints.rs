@@ -38,10 +38,10 @@ use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, R
 
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{
-    naming, walk_hir_program, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
-    HirExprKind, HirFunction, HirLambda, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVisit,
-    TypeId,
+    walk_hir_program, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirLambda, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVisit,
 };
+use axle_hir_core::{naming, FunctionId, TypeId};
 
 use crate::hover::render;
 use crate::session::conversions;

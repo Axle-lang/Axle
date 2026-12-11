@@ -24,7 +24,7 @@
 use std::mem;
 
 use axle_common::abi::symbol;
-use axle_hir::HirType;
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::Value;

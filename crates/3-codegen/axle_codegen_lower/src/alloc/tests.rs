@@ -12,9 +12,10 @@
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
-    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, Visibility,
+    HirAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirProgram, HirStmt,
+    HirStmtKind, HirTypeDef,
 };
+use axle_hir_core::{HirAllocStrategy, HirNodeId, HirType, ParamId, Visibility};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -170,7 +171,7 @@ rc.drop:",
 }
 
 /// Register `class Cell { pub(file) n : i32 }` (no ctor) and return its id.
-fn add_cell_class(hir: &mut HirProgram) -> axle_hir::TypeId {
+fn add_cell_class(hir: &mut HirProgram) -> axle_hir_core::TypeId {
     hir.add_type(HirTypeDef::Class {
         name: "Cell".into(),
         base: None,

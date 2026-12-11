@@ -33,9 +33,8 @@
 //! is entitled to assume away.
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
-use axle_hir::{
-    AccessBytes, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram,
-};
+use axle_hir::{HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram};
+use axle_hir_core::AccessBytes;
 
 use super::access_align::AlignedBases;
 
@@ -225,13 +224,17 @@ fn reaches_raw_bytes(place: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir::visitor::HirVisit;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, CallEffect, CastKind, DataInit, FunctionId, HirAssignExpr,
-        HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr, HirIndexExpr, HirLenSource,
-        HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, IndexSignedness, LocalId,
-        ProvenAlign, ScalarSignedness, Stamped, TypeId, VectorElem, VectorOp, VectorShape,
+        CallEffect, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr,
+        HirIndexExpr, HirStmt, HirStmtKind, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        ArraySize, BoundsCheckPolicy, CastKind, FunctionId, HirLenSource, HirNodeId, HirType,
+        IndexSignedness, LocalId, ProvenAlign, ScalarSignedness, Stamped, TypeId, VectorElem,
+        VectorOp, VectorShape,
     };
 
     use super::*;
@@ -568,7 +571,7 @@ mod tests {
             HirExprKind::NewArray(axle_hir::HirNewArray {
                 elem: HirType::I8,
                 count: Box::new(leaf(HirType::I32)),
-                strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+                strategy: axle_hir_core::HirAllocStrategy::LibcMalloc,
                 count_proof: Box::default(),
                 data_init: DataInit::default(),
                 supersedes: None,

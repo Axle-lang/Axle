@@ -33,7 +33,8 @@
 //! carried (`hir_passes::loops::auto_vectorize::bounds`), so `Elided`
 //! transcribes the caller's verified precondition.
 
-use axle_hir::{AccessBytes, HirExpr, VectorShape};
+use axle_hir::HirExpr;
+use axle_hir_core::{AccessBytes, VectorShape};
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 use axle_codegen_llvm_kernel::calls::CallArgs;

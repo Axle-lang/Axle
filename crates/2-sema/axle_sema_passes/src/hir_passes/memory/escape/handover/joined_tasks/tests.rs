@@ -3,7 +3,8 @@
 //! and the verdict that allocation carries once the escape row has run.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{AllocEscape, HirExpr, HirExprKind, LaunchJoins};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::{AllocEscape, LaunchJoins};
 
 use crate::tests;
 

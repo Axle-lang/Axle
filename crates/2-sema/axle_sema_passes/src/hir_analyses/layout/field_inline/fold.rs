@@ -17,9 +17,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, TypeId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::TypeId;
 
 use axle_hir_facts::cfg::unwind;
 
@@ -111,9 +110,12 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
     use axle_hir::{
-        AccessBytes, ArenaId, CtorDisposition, FunctionId, HirAllocStrategy, HirArenaAllocation,
-        HirAssignExpr, HirBlock, HirFieldExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind,
-        HirType, LocalId,
+        HirArenaAllocation, HirAssignExpr, HirBlock, HirFieldExpr, HirFunction, HirStmt,
+        HirStmtKind,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArenaId, CtorDisposition, FunctionId, HirAllocStrategy, HirNodeId, HirType,
+        LocalId,
     };
 
     use super::*;

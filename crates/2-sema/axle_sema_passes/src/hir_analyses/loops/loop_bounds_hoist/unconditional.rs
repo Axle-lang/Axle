@@ -29,9 +29,9 @@ use std::collections::HashSet;
 use axle_common::word_access::{WordGuard, WordOp};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    builtins, BoundsCheckPolicy, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-    HirLValue, HirLenSource, HirStmt, HirStmtKind,
+    HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{builtins, BoundsCheckPolicy, HirLenSource};
 
 use axle_hir_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_kernel::graph::dominance::{BlockId, PostDomTree};
@@ -223,13 +223,12 @@ impl HirVisit for OwnExprs {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, ArraySize, HirIfStmt, HirIndexExpr, HirNodeId, HirType, IndexSignedness,
-        LocalId,
+    use axle_hir::{HirElse, HirIfStmt, HirIndexExpr};
+    use axle_hir_core::{
+        AccessBytes, ArraySize, HirNodeId, HirType, IndexSignedness, LocalId, Stamped,
     };
 
     use super::*;
-    use axle_hir::{HirElse, Stamped};
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

@@ -11,7 +11,7 @@
 //! Exit: the ledger files `x` on its new backing and the scope stack registers
 //! the release where the ledger says it lives.
 
-use axle_hir::{HirType, LocalId};
+use axle_hir_core::{HirType, LocalId};
 
 use axle_sema_kernel::ownership::Repointed;
 

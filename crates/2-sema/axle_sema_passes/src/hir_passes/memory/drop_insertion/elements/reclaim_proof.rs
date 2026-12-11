@@ -28,9 +28,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
-    ParamId, SlotFill, TypeId,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, SlotFill,
 };
+use axle_hir_core::{LocalId, ParamId, TypeId};
 
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_hir_facts::place::escape::FrameEscapes;

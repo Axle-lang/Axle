@@ -21,8 +21,8 @@ use std::collections::HashMap;
 use axle_ast::declaration::{ClassBody, ClassMember};
 use axle_ast::{AxleType, FunctionDecl, Visibility};
 use axle_diagnostics::Span;
-use axle_hir::naming::is_internal;
-use axle_hir::{naming, FunctionId, MethodId};
+use axle_hir_core::naming::is_internal;
+use axle_hir_core::{naming, FunctionId, MethodId};
 
 use crate::error::msg::internal::pre_pass_label;
 use crate::error::SemanticError;

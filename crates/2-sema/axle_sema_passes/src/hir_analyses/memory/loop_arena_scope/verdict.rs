@@ -12,7 +12,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::walk_hir_block;
-use axle_hir::{HirBlock, LocalId};
+use axle_hir::HirBlock;
+use axle_hir_core::LocalId;
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 

@@ -15,7 +15,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::{FieldSlot, FunctionId, HirField, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirField, HirTypeDef};
+use axle_hir_core::{FieldSlot, FunctionId, HirType, TypeId};
 
 use super::method_clone::{clone_method_for_instance, Instantiation};
 use super::mint::{self, TemplateShape};

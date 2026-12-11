@@ -23,11 +23,12 @@
 
 use std::num::NonZeroU32;
 
-use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, HirStmtKind, HirTripCount, LocalId};
+use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, HirStmtKind};
+use axle_hir_core::{HirTripCount, LocalId};
+use axle_interval::{Interval, RangeInclusion, NEG_INF, POS_INF};
 
 use axle_hir_facts::loops::counted::writes_in_block;
 use axle_hir_facts::loops::cursor::whole_statement_step;
-use axle_interval::{Interval, RangeInclusion, NEG_INF, POS_INF};
 
 use super::env::{env_get, env_set, Env};
 use super::eval_pure::eval_pure;
@@ -161,7 +162,8 @@ mod tests {
     use std::num::NonZeroU32;
 
     use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-    use axle_hir::{ArithFit, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirTripCount, UnaryOp};
+    use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+    use axle_hir_core::{ArithFit, HirTripCount, UnaryOp};
 
     use super::tightened;
     use crate::tests::analyze_code_without_transforms;

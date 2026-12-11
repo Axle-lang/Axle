@@ -1,22 +1,9 @@
 //! What an expression allocates where it is written, read off its shape by
 //! every pass that must tell a fresh buffer from one that already existed.
 
-use crate::expr::{HirExpr, HirExprKind, StorageOrigin};
-use crate::HirAllocStrategy;
+use axle_hir_core::{AllocationShape, HirAllocStrategy};
 
-/// What an expression allocates where it is written — see
-/// [`HirExpr::allocation_shape`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AllocationShape {
-    /// A single owned object (`new T(..)`).
-    Object,
-    /// A new array buffer built from nothing: `new T[n]`, a literal, a repeat.
-    ArrayBuffer,
-    /// A new array buffer copied from other arrays (`[...a, b]`, `a + b`).
-    ArrayConcat,
-    /// A new `string` buffer copied from other strings.
-    StringConcat,
-}
+use crate::expr::{HirExpr, HirExprKind, StorageOrigin};
 
 impl HirExpr {
     /// `true` when `self`, past any cast, is an expression that allocates a new

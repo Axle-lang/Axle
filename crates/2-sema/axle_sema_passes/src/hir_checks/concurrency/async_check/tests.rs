@@ -2,9 +2,10 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArenaId, FunctionId, HirAllocStrategy, HirAwait, HirBlock, HirExpr, HirExprKind, HirFunction,
-    HirNodeId, HirSpawn, HirStmt, HirStmtKind, HirType, HirWhileStmt, LocalId, TypeId,
+    HirAwait, HirBlock, HirExpr, HirExprKind, HirFunction, HirSpawn, HirStmt, HirStmtKind,
+    HirWhileStmt,
 };
+use axle_hir_core::{ArenaId, FunctionId, HirAllocStrategy, HirNodeId, HirType, LocalId, TypeId};
 use axle_hir_facts::call::suspending::FrameSuspension;
 
 use super::*;
@@ -724,7 +725,8 @@ fn test_async_check_future_handed_to_a_launch_emits_e0729() {
 /// Build a `caller` fn whose body launches, through `Thread::run`, a call
 /// typed `call_ty` — a launch whose fate construction seeds as discarded.
 fn thread_launching(call_ty: HirType) -> HirProgram {
-    use axle_hir::{HirCallExpr, HirCallTarget, SpawnRuntime};
+    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir_core::SpawnRuntime;
     let call = HirExpr::new(
         HirNodeId::new(0),
         sp(),
@@ -808,7 +810,7 @@ fn test_async_check_allocating_a_class_whose_ctor_awaits_emits_e0767() {
     let ctor = hir
         .functions
         .iter()
-        .find(|f| f.name.ends_with(&axle_hir::naming::ctor_of("Worker")))
+        .find(|f| f.name.ends_with(&axle_hir_core::naming::ctor_of("Worker")))
         .map(|f| f.id)
         .expect("the fixture declares `Worker`'s constructor");
     let frames =
@@ -848,7 +850,7 @@ fn test_async_check_spawning_a_class_whose_ctor_awaits_emits_nothing() {
     let ctor = hir
         .functions
         .iter()
-        .find(|f| f.name.ends_with(&axle_hir::naming::ctor_of("Worker")))
+        .find(|f| f.name.ends_with(&axle_hir_core::naming::ctor_of("Worker")))
         .map(|f| f.id)
         .expect("the fixture declares `Worker`'s constructor");
     let outer = hir
@@ -940,7 +942,7 @@ fn test_async_check_stack_local_with_a_parking_destructor_emits_e0767() {
     let dtor = hir
         .functions
         .iter()
-        .find(|f| f.name == axle_hir::naming::dtor_of("Guard"))
+        .find(|f| f.name == axle_hir_core::naming::dtor_of("Guard"))
         .map(|f| f.id)
         .expect("the fixture declares `Guard`'s destructor");
     let frames =
@@ -1034,8 +1036,7 @@ mod source_tests {
     /// The latch wait parks the caller on the machine's stack, which an `async fn`
     /// may not do.
     const ASYNC_WAITS_ON_A_LATCH: &str = r#"
-use std::concurrent::Async;
-use std::concurrent::CountDownLatch;
+use std::concurrent::{Async, CountDownLatch};
 async fn gate(latch : CountDownLatch) : i32 ! InterruptedException {
     await Async::sleep(1);
     latch.waitFor();

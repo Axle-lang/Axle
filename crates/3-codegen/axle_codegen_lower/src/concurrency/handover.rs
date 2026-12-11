@@ -14,7 +14,8 @@
 //! Entry: the arguments' values, in the order the block lays them out. Exit:
 //! the builder sits after the last raise or release.
 
-use axle_hir::{ArgHandover, CountSource, HandedRelease, HirType, RefcountAtomicity};
+use axle_hir::ArgHandover;
+use axle_hir_core::{CountSource, HandedRelease, HirType, RefcountAtomicity};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::Value;
@@ -29,8 +30,7 @@ use crate::alloc::refcount::{
 use crate::alloc::trait_drop;
 use crate::ctx::llvm_helpers::ExpectPointer;
 use crate::error::{msg, CodegenError};
-use crate::labels;
-use crate::ProgramCodegen;
+use crate::{labels, ProgramCodegen};
 
 /// One argument as both halves see it: its handover, its value, and the two
 /// shapes a release may need.

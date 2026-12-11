@@ -16,11 +16,11 @@
 //! and codegen transcribes the `PrintRendering` it returns.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{builtins, HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{pretty, HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::builtins;
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use axle_hir::pretty;
 
 /// Walk every user function and refuse each argument of a rendering builtin
 /// whose type has no rendering.

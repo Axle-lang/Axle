@@ -20,9 +20,8 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{
-    CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeDef, ScalarSignedness,
-};
+use axle_hir::{HirCastExpr, HirExpr, HirExprKind, HirTypeDef};
+use axle_hir_core::{CastKind, FunctionId, HirType, ScalarSignedness};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

@@ -1,6 +1,6 @@
 //! `StackPromoter` — `HirVisitMut` that rewrites every confined `HeapAlloc` to
 //! `StackAlloc`. Driven by [`super::promote_stack_allocations`]; reads the
-//! [`axle_hir::AllocEscape`] stamp [`super::stamp_escapes`] wrote, never an
+//! [`axle_hir_core::AllocEscape`] stamp [`super::stamp_escapes`] wrote, never an
 //! escape set of its own.
 //!
 //! **Optional.** Skipping it costs an allocation left on the heap and nothing
@@ -9,11 +9,10 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::walk_hir_expr_mut;
-use axle_hir::{
-    EnvTier, HirClosure, HirExpr, HirExprKind, HirNodeId, HirType, HirVisitMut, Reason, TypeId,
-};
+use axle_hir::{EnvTier, HirClosure, HirExpr, HirExprKind, HirVisitMut};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{HirNodeId, HirType, Reason, TypeId};
 
 /// File this pass's verdict for one allocation or one closure environment.
 ///

@@ -22,14 +22,14 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirSpawn, HirStmt, HirStmtKind,
-    HirType, LocalId,
+    pretty, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirSpawn, HirStmt,
+    HirStmtKind,
 };
+use axle_hir_core::{HirType, LocalId};
 
 use super::type_reach::TypeReach;
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use axle_hir::pretty;
 
 /// Run the capturing-closure concurrency check on every user function.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -205,10 +205,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        Capture, CaptureMode, CaptureSource, EnvTier, FnAbi, FunctionId, HirBlock, HirCallExpr,
-        HirCallTarget, HirClosure, HirExpr, HirExprKind, HirFunction, HirLocal, HirNodeId,
-        HirSpawn, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
+        Capture, CaptureMode, CaptureSource, EnvTier, HirBlock, HirCallExpr, HirCallTarget,
+        HirClosure, HirExpr, HirExprKind, HirFunction, HirLocal, HirSpawn, HirStmt, HirStmtKind,
+        HirVariableDecl,
     };
+    use axle_hir_core::{FnAbi, FunctionId, HirNodeId, HirType, LocalId};
 
     use super::*;
     use crate::error::ErrorCode;
@@ -219,7 +220,7 @@ mod tests {
     }
 
     fn fn_type() -> HirType {
-        HirType::Function(axle_hir::FunctionSig {
+        HirType::Function(axle_hir_core::FunctionSig {
             params: vec![],
             return_type: Box::new(HirType::I32),
             is_async: false,

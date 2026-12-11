@@ -14,9 +14,8 @@
 //!     `ContainerSize` forget at every call keeps that fail-closed.
 
 use axle_common::limits;
-use axle_hir::{
-    CmpOp, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp, ParamId, UnaryOp,
-};
+use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir_core::{CmpOp, LogicOp, ParamId, UnaryOp};
 
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
@@ -215,7 +214,7 @@ impl<'a> SizeCtx<'a> {
         c: &HirCallExpr,
         keys: &mut KeyMap,
         recv: Option<ParamId>,
-    ) -> Option<(axle_hir::FunctionId, Vec<ArgKeys>, Vec<FieldKeys>)> {
+    ) -> Option<(axle_hir_core::FunctionId, Vec<ArgKeys>, Vec<FieldKeys>)> {
         let callee = self.table.callee(c)?;
         // The width the receiver's logical size fits in — the gate for peeling a
         // narrowing index cast `idx as TP` (sound iff `TP >= size width`, so an
@@ -346,7 +345,7 @@ impl<'a> SizeCtx<'a> {
 /// The container class a method call's receiver has — the class whose `.size()`
 /// width gates a narrowing index-cast peel. `None` for a free-function call
 /// (no receiver container).
-fn callee_class(c: &HirCallExpr) -> Option<axle_hir::TypeId> {
+fn callee_class(c: &HirCallExpr) -> Option<axle_hir_core::TypeId> {
     match &c.target {
         HirCallTarget::Method { class, .. } => Some(*class),
         _ => None,
@@ -367,7 +366,7 @@ fn mirror(op: CmpOp) -> CmpOp {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::CmpOp;
+    use axle_hir_core::CmpOp;
 
     use super::mirror;
 

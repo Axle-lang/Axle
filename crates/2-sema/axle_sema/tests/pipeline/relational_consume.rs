@@ -18,10 +18,12 @@
 //! (`x & mask` is only bounded when `mask >= 0`).
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram, PassId, Stamped};
+use axle_hir::{HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::{BoundsCheckPolicy, PassId, Stamped};
+
+use axle_sema::Transform;
 
 use super::{analyze_code, analyze_code_without_transforms};
-use axle_sema::Transform;
 
 /// The number of `Elided` index accesses in the user function the needle
 /// names — `needle` itself for a free function, its last segment for a method

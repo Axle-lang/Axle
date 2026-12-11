@@ -16,13 +16,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ArraySize, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    LocalId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir_core::{ArraySize, HirType, LocalId};
+use axle_interval::Interval;
 
 use axle_hir_facts::int::ty_range::int_type_range;
-use axle_interval::Interval;
 
 use super::unbound::interval_unbound;
 use crate::hir_analyses::range::RangeCtx;

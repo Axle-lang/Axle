@@ -14,10 +14,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{self, walk_hir_block, walk_hir_expr, HirVisit, HirVisitMut};
-use axle_hir::{
-    FunctionId, HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirProgram, ParamId, ProvenRange,
-};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit, HirVisitMut};
+use axle_hir::{visitor, HirCallExpr, HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::{FunctionId, HirNodeId, ParamId, ProvenRange};
 
 use super::verdict::ParamUses;
 

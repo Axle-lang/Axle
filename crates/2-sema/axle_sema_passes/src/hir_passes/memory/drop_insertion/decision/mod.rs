@@ -36,7 +36,8 @@ pub(super) mod sites;
 pub(super) mod store_sites;
 pub(super) mod table;
 
-use axle_hir::{FunctionId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::{FunctionId, HirNodeId, LocalId, TypeId};
+
 use axle_sema_kernel::ownership::decide::{Decision, ReleaseOwner};
 
 /// The facts one site is decided from, keyed by the names this pass uses: the

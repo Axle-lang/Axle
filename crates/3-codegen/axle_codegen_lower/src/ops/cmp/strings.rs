@@ -5,7 +5,7 @@
 //! path when an operand is a `String` or a `Nullable<String>`.
 
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
-use axle_hir::{CmpOp, HirType};
+use axle_hir_core::{CmpOp, HirType};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;

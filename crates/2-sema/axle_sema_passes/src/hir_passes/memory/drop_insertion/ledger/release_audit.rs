@@ -34,7 +34,9 @@ use std::fmt;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use axle_diagnostics::Span;
-use axle_hir::{HirFunction, HirNodeId, HirTypeDef, TypeId};
+use axle_hir_core::{HirNodeId, TypeId};
+
+use axle_hir::{HirFunction, HirTypeDef};
 use axle_sema_kernel::ownership::Closed;
 
 use super::release::Backed;
@@ -181,7 +183,8 @@ const UNNAMED: &str = "<undeclared>";
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::LocalId;
+    use axle_hir_core::LocalId;
+
     use axle_sema_kernel::ownership::{Origin, ReleaseLedger};
 
     use super::*;

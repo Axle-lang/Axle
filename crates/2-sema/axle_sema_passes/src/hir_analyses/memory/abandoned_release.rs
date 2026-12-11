@@ -1,5 +1,5 @@
 //! Stamp, on every allocation's unwind edge, what it releases of the block a
-//! raising constructor abandons ([`axle_hir::AbandonedBlockRelease`]).
+//! raising constructor abandons ([`axle_hir_core::AbandonedBlockRelease`]).
 //!
 //! The verdict joins two facts sema already holds: the storage tier the node's
 //! variant pins, and the constructor's `HirFunction::unwind_owner`. Only a
@@ -21,9 +21,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    AbandonedBlockRelease, CtorDisposition, FunctionId, HirExpr, HirProgram, UnwindOwner,
-};
+use axle_hir::{HirExpr, HirProgram, UnwindOwner};
+use axle_hir_core::{AbandonedBlockRelease, CtorDisposition, FunctionId};
 
 /// Stamp the abandoned-block release on every allocation of every body.
 pub(crate) fn run(program: &mut HirProgram) {

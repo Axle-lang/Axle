@@ -105,6 +105,16 @@ is the shape to copy.
 
 ## It is linked, or it is invisible
 
+A link has two forms, and which one is decided by where it lands.
+
+| The target is | Write | Why |
+|---|---|---|
+| a page of the same tree (`docs/internal/` to `docs/internal/`) | relative: `../sema/tree.md` | navigation moves with the pages |
+| anything in another tree: a source file, a crate README, a rule, a tool | from the repository root: `/crates/0-base/axle_hir/README.md` | a `..` chain counts the page's depth and breaks when the page moves |
+
+`axle_doccheck` resolves both and refuses the chain that leaves its tree
+(`climbing-link`).
+
 A page reachable only by somebody who already knows its path is a page nobody
 reads. A new page joins its area's row in the tree index in the same commit,
 and a new area gains its row too — the mesh reading in `--full` reports what

@@ -26,9 +26,10 @@ use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirAssignExpr, HirAwait, HirBlock, HirElse, HirExpr, HirExprKind, HirIfStmt, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirWhileStmt, NodeBuilder,
-    NodeIdAllocator, UnaryOp, UnwindEdge,
+    HirProgram, HirStmt, HirStmtKind, HirUnaryExpr, HirWhileStmt, NodeBuilder, NodeIdAllocator,
+    UnwindEdge,
 };
+use axle_hir_core::{HirType, UnaryOp};
 
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
@@ -389,11 +390,11 @@ impl<'a> Segmenter<'a> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::naming::ASYNC_STATE_FIELD_INDEX;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirElse, HirFunction,
-        HirNodeId, HirTypeDef, LocalId,
+        HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirElse, HirFunction, HirTypeDef,
     };
+    use axle_hir_core::naming::ASYNC_STATE_FIELD_INDEX;
+    use axle_hir_core::{FunctionId, HirNodeId, LocalId};
 
     use super::*;
     use crate::error::ErrorCode;
@@ -667,7 +668,7 @@ mod tests {
         let mut unwind = UnwindEdge::default();
         unwind.set(
             vec![HirStmt::new(HirStmtKind::Break, sp())],
-            axle_hir::CleanupSetId::UNSHAREABLE,
+            axle_hir_core::CleanupSetId::UNSHAREABLE,
         );
         let stmt = await_stmt_carrying(0, 1, unwind);
 

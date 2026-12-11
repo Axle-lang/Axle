@@ -45,7 +45,9 @@
 mod rewrite;
 mod verify;
 
-use axle_hir::{ArraySize, FunctionId, HirField, HirType, HirTypeDef, TypeId, Visibility};
+use axle_hir_core::{ArraySize, FunctionId, HirType, TypeId, Visibility};
+
+use axle_hir::{HirField, HirTypeDef};
 pub(super) use rewrite::rewrite;
 
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
@@ -256,7 +258,7 @@ pub(super) fn install_field_layout(ctx: &mut LowerCtx, instance_id: TypeId, plan
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::Visibility;
+    use axle_hir_core::Visibility;
 
     use super::*;
 

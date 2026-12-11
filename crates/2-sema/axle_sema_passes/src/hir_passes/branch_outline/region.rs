@@ -25,9 +25,9 @@ use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ExprWrite, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirForPattern, HirFunction,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, ParamId, RootBinding,
-    SelfAbiKind,
+    HirLValue, HirProgram, HirStmt, HirStmtKind, RootBinding,
 };
+use axle_hir_core::{HirType, LocalId, ParamId, SelfAbiKind};
 
 /// Where the region sits in the body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

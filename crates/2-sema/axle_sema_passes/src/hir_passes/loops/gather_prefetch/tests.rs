@@ -5,10 +5,11 @@
 //! The recognition half asserts the emitted shape, because the pass has no stamp
 //! to check: the rewritten HIR is the only witness there is.
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::{
-    visitor, ArraySize, BoundsCheckPolicy, CastKind, DataInit, FunctionId, HirCallTarget,
-    HirForOfStmt, HirForPattern, HirFunction, HirNodeId, HirRangeBinary, ScalarSignedness,
+use axle_hir::{visitor, HirCallTarget, HirForOfStmt, HirForPattern, HirFunction, HirRangeBinary};
+use axle_hir_core::{
+    ArraySize, BoundsCheckPolicy, CastKind, FunctionId, HirNodeId, ScalarSignedness,
 };
 
 use super::*;
@@ -651,7 +652,7 @@ fn test_gather_prefetch_refuses_a_receiver_whose_length_is_unstamped() {
 // that names nothing reads like a query nobody asked — the failure
 // `subject-has-no-producer` exists to stop.
 
-use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
 
 /// Run the pass over a function whose body is `stmts`, under a recorder, and
 /// hand back the prefetch verdicts it filed.

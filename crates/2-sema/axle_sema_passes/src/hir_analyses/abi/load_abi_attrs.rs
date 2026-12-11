@@ -39,10 +39,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    visitor, HirExpr, HirExprKind, HirFieldExpr, HirProgram, HirStmtKind, HirType,
-    PointerNullability, TypeId,
-};
+use axle_hir::{visitor, HirExpr, HirExprKind, HirFieldExpr, HirProgram, HirStmtKind};
+use axle_hir_core::{HirType, PointerNullability, TypeId};
 
 /// The pointee class id when `ty` is an `own` / `shared` / `borrow` /
 /// `arenaref` of a user class — the deref-eligible set. `weak` is
@@ -232,9 +230,9 @@ fn refcount_statement(stmt: &axle_hir::HirStmt) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirNodeId,
-        HirProgram, HirType, HirTypeDef, TypeId,
+        HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirProgram, HirTypeDef,
     };
+    use axle_hir_core::{AccessBytes, HirNodeId, HirType, TypeId};
 
     use super::*;
 
@@ -431,7 +429,8 @@ mod tests {
     /// binding; a primitive local is not. Mirrors the field-load rule.
     #[test]
     fn local_load_nonnull_stamped_from_binding_type() {
-        use axle_hir::{HirLocal, LocalId};
+        use axle_hir::HirLocal;
+        use axle_hir_core::LocalId;
         let mut p = HirProgram::new();
         let mut f = HirFunction::default();
         f.locals.push(HirLocal {
@@ -459,7 +458,8 @@ mod tests {
 
     #[test]
     fn test_local_load_nonnull_unproven_pointer_local_is_not_stamped() {
-        use axle_hir::{HirLocal, LocalId};
+        use axle_hir::HirLocal;
+        use axle_hir_core::LocalId;
         let mut p = HirProgram::new();
         let mut f = HirFunction::default();
         f.locals.push(HirLocal {

@@ -59,13 +59,13 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, FunctionId, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget,
-        HirConditional, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId,
-        HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, LocalId,
-        MethodId, ParamId, StringId, TypeId,
+        HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget, HirConditional, HirExpr,
+        HirExprKind, HirFunction, HirLValue, HirLocal, HirNullCoalesce, HirParameter, HirProgram,
+        HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
     };
-
-    use axle_hir::{HirProgram, HirType};
+    use axle_hir_core::{
+        AccessBytes, FunctionId, HirNodeId, HirType, LocalId, MethodId, ParamId, StringId, TypeId,
+    };
 
     use super::*;
 
@@ -363,7 +363,7 @@ mod tests {
                     HirNodeId::new(2),
                     sp(),
                     HirType::String,
-                    HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+                    HirExprKind::StringLiteral(axle_hir_core::StringId::new(0)),
                 )),
             }),
         );
@@ -420,7 +420,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::String,
-            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+            HirExprKind::StringLiteral(axle_hir_core::StringId::new(0)),
         );
         let body = HirBlock::new(vec![local_decl_stmt(0, init, HirType::String)], sp());
         let mut user = dummy_fn("main", body, false, HirType::Unit);
@@ -619,7 +619,7 @@ mod tests {
             sp(),
             HirType::Unit,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Builtin(axle_hir::BuiltinId(0)),
+                target: HirCallTarget::Builtin(axle_hir_core::BuiltinId(0)),
                 args: vec![HirExpr::new(
                     HirNodeId::new(16),
                     sp(),

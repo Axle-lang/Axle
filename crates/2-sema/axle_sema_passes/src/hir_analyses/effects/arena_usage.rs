@@ -49,9 +49,10 @@ pub(crate) fn compute(program: &mut HirProgram) {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArenaId, FunctionId, HirAllocStrategy, HirBlock, HirElse, HirExpr, HirExprKind,
-        HirFunction, HirIfStmt, HirNodeId, HirStmt, HirStmtKind, HirType, HirWhileStmt, TypeId,
+        HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirStmt, HirStmtKind,
+        HirWhileStmt,
     };
+    use axle_hir_core::{ArenaId, FunctionId, HirAllocStrategy, HirNodeId, HirType, TypeId};
 
     use super::*;
 
@@ -108,7 +109,8 @@ mod tests {
     /// of the same shape takes the heap and leaves the frame arena-free.
     #[test]
     fn test_arena_usage_counts_a_buffer_living_in_the_arena_before_routing() {
-        use axle_hir::{FrameConfinement, HirNewArray, LocalId};
+        use axle_hir::HirNewArray;
+        use axle_hir_core::{FrameConfinement, LocalId};
         let buffer = |confinement| {
             let count = HirExpr::new(
                 HirNodeId::new(0),

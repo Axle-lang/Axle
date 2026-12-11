@@ -1,6 +1,7 @@
 //! `T.from`, `T.clamp`, `T.exact`, `T.MIN`, `T.MAX` and `c.code`, lowered.
 
-use axle_hir::{CastKind, HirCastExpr, HirExprKind, HirType};
+use axle_hir::{HirCastExpr, HirExprKind};
+use axle_hir_core::{CastKind, HirType};
 
 use crate::error::ErrorCode;
 use crate::tests::analyze_code;

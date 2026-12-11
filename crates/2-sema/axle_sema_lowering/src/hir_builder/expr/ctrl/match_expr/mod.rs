@@ -23,7 +23,8 @@ use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern};
+use axle_hir_core::HirType;
 
 use crate::assignability::{join_branch_types, AssignContext};
 use crate::error::SemanticError;
@@ -279,7 +280,7 @@ enum LiteralKey {
     Int(i128),
     Bool(bool),
     Char(char),
-    Str(axle_hir::StringId),
+    Str(axle_hir_core::StringId),
 }
 
 /// Every value `pat` claims, or `None` when the pattern is not made of

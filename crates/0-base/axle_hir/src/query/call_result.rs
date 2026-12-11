@@ -9,7 +9,9 @@
 //! argument may this value name? — answers nothing, and the view the awaiter
 //! holds would read as a value of its own.
 
-use crate::{HirCallExpr, HirExpr, HirExprKind, HirType};
+use axle_hir_core::HirType;
+
+use crate::{HirCallExpr, HirExpr, HirExprKind};
 
 /// A call's result as a value holds it.
 #[derive(Debug, Clone, Copy)]
@@ -59,10 +61,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{FunctionId, HirNodeId, HirType};
 
-    use crate::{
-        FunctionId, HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType,
-    };
+    use crate::{HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

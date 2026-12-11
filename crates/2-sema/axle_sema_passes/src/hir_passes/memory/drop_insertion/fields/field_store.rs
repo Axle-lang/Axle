@@ -299,10 +299,9 @@ fn is_pure_place(expr: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirNodeId, HirStmtKind, HirType, LocalId, ParamId, TypeId,
-    };
+    use axle_hir_core::{AccessBytes, FunctionId, HirNodeId, HirType, LocalId, ParamId, TypeId};
+
+    use axle_hir::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirStmtKind};
     use axle_sema_kernel::ownership::decide::{LeakReason, ReleaseOwner};
     use axle_sema_kernel::ownership::Origin;
 

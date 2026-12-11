@@ -78,7 +78,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 
 | Page | Topic |
 |---|---|
-| [`vec-types.md`](vec-types.md) | `HirType::Vec` shape, the ten lane elem kinds (signed/unsigned ints + floats), the `parse_simd_vec_name` grammar (lane bit-widths × total bit-width), `VectorElem` / `VectorShape` helpers in `axle_hir::expr::vector_shape` |
+| [`vec-types.md`](vec-types.md) | `HirType::Vec` shape, the ten lane elem kinds (signed/unsigned ints + floats), the `parse_simd_vec_name` grammar (lane bit-widths × total bit-width), the `VectorElem` and `VectorShape` helpers, held in `axle_hir_core` |
 | [`builtins.md`](builtins.md) | Every `VectorOp` variant — arity, sema validators, codegen lowering, LLVM intrinsics, error codes |
 | [`vector-arith.md`](vector-arith.md) | `+ - * / %` and `& \| ^ ~ << >> >>>` on `Vec<elem, lanes>` — shape rule, the scalar shift count's `Splat`, sema check + codegen path |
 | [`cpu-dispatch.md`](cpu-dispatch.md) | `axle_runtime::simd_dispatch` — `cpuid` probe, `CpuLevel` (Baseline / V2 / V3 / V4), per-shape `AtomicPtr<()>` install/load, trampoline ABI, `uses_simd` gate |
@@ -89,7 +89,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 
 | Concern | Authoritative location |
 |---|---|
-| Lane elem + shape types | `axle_hir::expr::vector_shape::{VectorElem, VectorShape}`, `axle_hir::expr::vector_op::VectorOp` |
+| Lane elem + shape types | `axle_hir_core::{VectorElem, VectorShape}`, `axle_hir_core::VectorOp` |
 | HIR call-target variant | `axle_hir::HirCallTarget::VectorBuiltin { shape, op }` |
 | Type-name parser (`f32x8` → `HirType::Vec`) | `axle_sema_lowering::hir_builder::types::parse_simd_vec_name` |
 | Sema method dispatch | `axle_sema_lowering::hir_builder::expr::dispatch::calls::vector_builtins::*` |
@@ -114,7 +114,7 @@ The gain is largest where a kernel is dominated by lane-wise work that the wired
 - [`../sema/analyses/lowering-stamps/loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md) — `loop_unroll` directive feeding auto-vectorize
 - [`../errors/codes/simd.md`](../errors/codes/simd.md) — SIMD vector method dispatch (E0714-E0718) and the `@vectorize` width gate
 
-[`HirCallTarget::VectorBuiltin`]: ../../../crates/0-base/axle_hir/src/expr/call_target.rs
+[`HirCallTarget::VectorBuiltin`]: /crates/0-base/axle_hir/src/expr/call_target.rs
 
 ## Limits / Uncabled
 

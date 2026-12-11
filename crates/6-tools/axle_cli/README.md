@@ -138,5 +138,5 @@ workspace build can never read one another's stamp.
 
 ## See also
 
-- [`docs/internal/overview/pipeline.md`](../../../docs/internal/overview/pipeline.md) — the phases this driver threads
-- [`docs/internal/codegen/binary/linker.md`](../../../docs/internal/codegen/binary/linker.md) — the link line, and the order it depends on
+- [`docs/internal/overview/pipeline.md`](/docs/internal/overview/pipeline.md) — the phases this driver threads
+- [`docs/internal/codegen/binary/linker.md`](/docs/internal/codegen/binary/linker.md) — the link line, and the order it depends on

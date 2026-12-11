@@ -17,7 +17,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use axle_common::abi::symbol;
-use axle_hir::naming;
+use axle_hir_core::naming;
 
 const MIN_EXPECTED: usize = 50;
 
@@ -403,7 +403,7 @@ fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
 /// The reserved `Closeable` contract is declared in the runtime source exactly
 /// as the compiler spells it.
 ///
-/// `axle_hir::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` are
+/// `axle_hir_core::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` are
 /// reserved language names, the way `AutoCloseable` is in Java — the leak check
 /// (E0511) finds the trait by the first and a release call by the second, and a
 /// stdlib handle class gets its scope-exit teardown from the same pair.
@@ -416,8 +416,8 @@ fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
 /// against each other.
 #[test]
 fn the_reserved_closeable_contract_is_declared_as_written() {
-    use axle_hir::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
     use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir_core::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
 
     let meta = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
         .expect("RUNTIME_METADATA must deserialize as StdlibMetadata");
@@ -448,7 +448,7 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
 /// The iteration protocol is declared in the stdlib exactly as the compiler
 /// spells it.
 ///
-/// `axle_hir::naming::{ITERATOR_TRAIT_NAME, HAS_NEXT_METHOD, NEXT_METHOD,
+/// `axle_hir_core::naming::{ITERATOR_TRAIT_NAME, HAS_NEXT_METHOD, NEXT_METHOD,
 /// ITERABLE_TRAIT_NAME, NEXT_SLOT_METHOD, ELEMENT_AT_METHOD}` are the names
 /// `for (x of it)` recognises a type by and writes its loop in. **Nothing else
 /// would notice them drifting**: rename a method on one side and the loop is
@@ -456,11 +456,11 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
 /// other check still green.
 #[test]
 fn test_reserved_iteration_contract_is_declared_as_written() {
-    use axle_hir::naming::{
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir_core::naming::{
         ELEMENT_AT_METHOD, HAS_NEXT_METHOD, ITERABLE_TRAIT_NAME, ITERATOR_TRAIT_NAME, NEXT_METHOD,
         NEXT_SLOT_METHOD,
     };
-    use axle_hir::stdlib_metadata::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
         .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
@@ -505,7 +505,7 @@ fn test_reserved_iteration_contract_is_declared_as_written() {
 /// The reserved `Thread.join` verb is declared with the exact spelling the
 /// compiler keys its `may_throw` seed on.
 ///
-/// `axle_hir::naming::{THREAD_TYPE_NAME, THREAD_JOIN_METHOD}` are the pair
+/// `axle_hir_core::naming::{THREAD_TYPE_NAME, THREAD_JOIN_METHOD}` are the pair
 /// `hir_builder::stdlib_class::native_fn` matches to register a call in
 /// [`HirProgram::reraises_captured_exception`](axle_hir::HirProgram::reraises_captured_exception),
 /// which is what puts the post-call poll after a `join`. The declaration names
@@ -517,8 +517,8 @@ fn test_reserved_iteration_contract_is_declared_as_written() {
 /// declaration.
 #[test]
 fn the_reserved_thread_join_verb_is_declared_as_written() {
-    use axle_hir::naming::{THREAD_JOIN_METHOD, THREAD_TYPE_NAME};
     use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir_core::naming::{THREAD_JOIN_METHOD, THREAD_TYPE_NAME};
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
         .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
@@ -554,8 +554,8 @@ fn the_reserved_thread_join_verb_is_declared_as_written() {
 /// control: its `Process` is minted for the call.
 #[test]
 fn test_returned_argument_chained_setters_export_their_receiver() {
-    use axle_hir::naming;
     use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir_core::naming;
 
     /// A method's receiver is its argument at this position.
     const RECEIVER: usize = 0;
@@ -663,7 +663,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         // every following local of every carried body without moving any pinned
         // struct — the shape a size canary is least able to see on its own.
         ("HirLocal", size_of::<axle_hir::HirLocal>()),
-        ("HirType", size_of::<axle_hir::HirType>()),
+        ("HirType", size_of::<axle_hir_core::HirType>()),
         ("HirBlock", size_of::<axle_hir::HirBlock>()),
         ("HirStmt", size_of::<axle_hir::HirStmt>()),
         ("HirExpr", size_of::<axle_hir::HirExpr>()),

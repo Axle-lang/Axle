@@ -46,9 +46,9 @@
 //! hands to `licm`, `cse` and `scalar_signedness` behind it.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    ArithOp, ArithOverflow, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr,
-    PlainOverflow, ScalarSignedness, UnaryOp,
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirUnaryExpr};
+use axle_hir_core::{
+    ArithOp, ArithOverflow, BitOp, CmpOp, HirType, PlainOverflow, ScalarSignedness, UnaryOp,
 };
 
 mod bool_literal;
@@ -416,10 +416,8 @@ fn is_droppable_arith_under(expr: &HirExpr, policy: PlainOverflow) -> bool {
 mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        builtins, CallEffect, FunctionId, HirArithBinary, HirBitBinary, HirCallTarget, HirNodeId,
-        LocalId, LogicOp, OverflowSafety,
-    };
+    use axle_hir::{CallEffect, HirArithBinary, HirBitBinary, HirCallTarget};
+    use axle_hir_core::{builtins, FunctionId, HirNodeId, LocalId, LogicOp, OverflowSafety};
 
     use super::*;
 

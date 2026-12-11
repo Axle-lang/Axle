@@ -220,7 +220,7 @@ Read from the tree, not assumed.
    walkers ask it), so a "no" becomes `Counted` instead of a silent leak and the
    two copies cannot drift.
 2. **Who may be promoted is already a fact.** `ClassOrigin::layout_is_mutable_here()`
-   (`axle_hir/src/verdict/class/definition.rs`) is false for every stdlib class, whose layout
+   (`axle_hir_core/src/verdict/class/definition.rs`) is false for every stdlib class, whose layout
    is frozen into the embedded bitcode. The gate is that call, not a new list.
    Exceptions and structs carry no `ClassFacts` (`class_facts()` is `None`).
 3. **The ordering has a consequence.** `synth_destructors` (stage 2) precedes the

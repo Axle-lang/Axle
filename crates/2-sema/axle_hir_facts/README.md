@@ -2,7 +2,7 @@
 
 **Layer L2** — the facts several pass families of sema read, derived once.
 
-Depends on `axle_common`, `axle_diagnostics`, `axle_hir`, `axle_sema_kernel`.
+Depends on `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_hir`, `axle_interval`, `axle_sema_kernel`.
 Never on `axle_sema`, `axle_sema_base`, `axle_sema_lowering` or
 `axle_sema_passes`: this layer sits **below** every pass family.
 
@@ -24,7 +24,7 @@ Three things a fact is **not**, because the distinction is what keeps this crate
 coherent:
 
 - **Not a verdict.** A verdict — `DivGuard`, `PointerNullability`, `SlotClass` — is
-  stamped as a *field on the node it is about* and lives in `axle_hir::verdict`.
+  stamped as a *field on the node it is about* and lives in `axle_hir_core::verdict`.
   A consumer holding the node holds the answer, and the two cannot come apart. A
   fact here is computed on demand from a program and keyed by nothing.
 - **Not a decision.** A pass that decides how something will be emitted, or
@@ -242,7 +242,7 @@ function and never persisted; an inverted window, a written or address-taken slo
 and an id declared twice each answer `None`, which costs an optimisation and never
 a guard.
 
-### `scope/` — which locals a name can resolve to
+### `scope.rs` — which locals a name can resolve to
 
 `ScopePoint { source, offset }.visible_locals(function)` answers it from the tree around the declarations: a `let` of a closed block is out, and a `for-of`, C-style `for`, `catch` or `match` binder is in only inside what it scopes. It errs towards admitting a local no binder form claims. It lives here, not as a method on `HirFunction`, because it is a walk — a visitor override in `axle_hir` would enter the call graph codegen is forbidden to read facts from.
 
@@ -274,7 +274,7 @@ What the rule refuses is the useful half:
 | A scheduled pass that stamps a field (`may_throw`, `purity`, `alloc_routing`) | (2) | `axle_sema_passes::hir_analyses` |
 | The schedule's invalidation domain, its diagnostic sink, its observer | (1) — they name what a rewrite *spoils* and what the driver did, never a property of a program | `axle_sema_passes::pass` |
 | An evaluator carrying its own overflow policy (`int_eval`) | (2) — a policy is a decision | `axle_sema_base::int_eval` |
-| A verdict a node **carries** (`DivGuard`, `PointerNullability`, …) | (1) — carried, not derived | `axle_hir::verdict` |
+| A verdict a node **carries** (`DivGuard`, `PointerNullability`, …) | (1) — carried, not derived | `axle_hir_core::verdict` |
 | A classifier that names a fact but has one reader | (3) — one reader cannot disagree with itself | with its reader |
 
 A crate named for its *relationship* to others — shared, common, utils — admits

@@ -5,7 +5,8 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind};
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirAwait, HirExpr, HirExprKind, HirSpawn, HirType, TypeId};
+use axle_hir::{HirAwait, HirExpr, HirExprKind, HirSpawn};
+use axle_hir_core::{naming, HirType, TypeId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -157,7 +158,8 @@ fn flag_borrowed_caller_locals(ctx: &mut LowerCtx, arg: &HirExpr) {
 #[cfg(test)]
 mod tests {
     use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir::{FunctionId, HirTypeDef};
+    use axle_hir::HirTypeDef;
+    use axle_hir_core::FunctionId;
 
     use super::*;
     use crate::error::ErrorCode;
@@ -247,7 +249,8 @@ mod tests {
     /// invariant we want to assert.
     #[test]
     fn spawn_with_addrof_local_emits_e0509() {
-        use axle_hir::{HirCallExpr, HirCallTarget, HirNodeId, LocalId};
+        use axle_hir::{HirCallExpr, HirCallTarget};
+        use axle_hir_core::{HirNodeId, LocalId};
         let mut ctx = LowerCtx::new();
         let local = HirExpr::new(
             HirNodeId::new(0),
@@ -285,7 +288,8 @@ mod tests {
     /// pass-by-value is the canonical safe shape.
     #[test]
     fn spawn_with_value_arg_is_clean() {
-        use axle_hir::{HirCallExpr, HirCallTarget, HirNodeId, LocalId};
+        use axle_hir::{HirCallExpr, HirCallTarget};
+        use axle_hir_core::{HirNodeId, LocalId};
         let mut ctx = LowerCtx::new();
         let local = HirExpr::new(
             HirNodeId::new(0),

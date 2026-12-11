@@ -11,9 +11,9 @@
 //! Entry invariant: `reach` and `address_taken` are stamped. Exit invariant: none
 //! (a pure read, and one write door).
 
+use axle_hir_core::{FunctionAddress, SlotWindow};
+
 use super::function::HirFunction;
-use super::function_hints::FunctionAddress;
-use crate::ty::SlotWindow;
 
 impl HirFunction {
     /// `true` when every caller of this function is a call this program checked
@@ -46,9 +46,9 @@ impl HirFunction {
 #[cfg(test)]
 mod tests {
     use axle_common::abi::fn_name;
+    use axle_hir_core::Reach;
 
     use super::*;
-    use crate::program::Reach;
 
     /// A free function the program judged and only direct calls reach.
     fn kept() -> HirFunction {

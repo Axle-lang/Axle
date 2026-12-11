@@ -867,7 +867,7 @@ aliasable with a simple scalar). The same raw IR re-run through `opt -passes='de
 distinct type `axle_elem_i64` for elements loses the load and gains `nuw nsw`; a second
 `default<O3>` on the current module changes nothing there, so this is not §310.
 
-**Where.** `crates/0-base/axle_hir/src/ty/alias.rs` (`AliasClass`, `alias_class`);
+**Where.** `crates/0-base/axle_hir_core/src/ty/alias.rs` (`AliasClass`, `alias_class`);
 `crates/3-codegen/axle_codegen_lower/src/optimization/metadata/tbaa/{class,tree}.rs`
 (`leaf_label`, `attach_load`, `attach_store`, `attach_lane_access`, `attach_byte_buffer_word`);
 `crates/0-base/axle_common/src/abi/llvm_md.rs` (the leaf names); `axle_codegen_lower/src/ctx/llvm_helpers.rs`
@@ -1032,7 +1032,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 **What LLVM does with it, and why it is not enough.** At `-O3` the sized class cache is folded into the loop, but the allocation remains: the shared allocator is an opaque `declare`, chosen so that it can be called from several threads. The remaining cost is the allocation elision (the owned path of a `new T()` pays none of it) plus two atomic stores per instance.
 
 **Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_locality/stamp.rs`
-(`atomicity_for`); `crates/0-base/axle_hir/src/verdict/memory/refcount_atomicity.rs`
+(`atomicity_for`); `crates/0-base/axle_hir_core/src/verdict/memory/refcount_atomicity.rs`
 (`RefcountAtomicity`); the lowerer of `share new` on the codegen side.
 
 **Docs.** `docs/internal/sema/analyses/lowering-stamps/layout-and-dispatch.md`
@@ -2269,7 +2269,7 @@ the place cited, the identifiers exist, and the named guard exists.
 | `§325` | open | Measurement above; `realloc_idiom/mod.rs:120`: `!program.is_stdlib_build \|\| body_stays_in_this_compilation(...)`. |
 | `§328` | open | `ctor_init.rs:68` refuses `has_base`; `read::class::needs_zero_init` (`policy.rs:37`); measurement above. |
 | `§330` | open | `simd_dispatch/cpu_features.rs` selects only the explicit kernels (`CpuLevel { Baseline, V2, V3, V4 }`); no function multiversioning. |
-| `§119` | open | `RefcountAtomicity` (`axle_hir/src/verdict/memory/refcount_atomicity.rs`) is read for the counters, not for the choice of allocator; samples `shared_rc_thread_local_no_spawn.axle` and `_spawn_escapes.axle`. |
+| `§119` | open | `RefcountAtomicity` (`axle_hir_core/src/verdict/memory/refcount_atomicity.rs`) is read for the counters, not for the choice of allocator; samples `shared_rc_thread_local_no_spawn.axle` and `_spawn_escapes.axle`. |
 | `§185` | open | `current_or_mint` mints "unconditionally at the first switch" (`mem/arena/slot.rs:191-205`); `slot_of` l. 217. |
 | `§6.1` | open | `escape/owned_graph.rs` (gate shared by `owned_stack` and `owned_arena`): a child with a destructor blocks promotion (`test_non_leaf_child_blocks_promotion`, `test_child_with_a_destructor_keeps_the_heap_and_the_finalizer`). |
 | `§672` | open | `escape/owned_arena.rs`: only an inlined container (`CtorDisposition::InlinedAtSite`) is admitted; `test_unspliced_container_registers_its_destructor_and_keeps_its_child_on_the_heap`. |
@@ -2697,7 +2697,7 @@ What already works: LLVM recognises the libm symbols and turns them into intrins
 **What remains.**
 
 - **From `-O1`, via the sema rewrite.** The path above depends on LLVM's vectoriser, hence on `-O2`. The pass `hir_passes::loops::auto_vectorize` must accept `a[i].sin()` as a leaf of `d[i] = <expr>` (function `@float(fast)`, lane count capped at those a kernel covers), emit it as a vector operation of the HIR, and codegen transcribes it into a direct call of the kernel. The folding of the kernels (`Compiler::vector_kernels`) is today conditioned on `runs_optimiser`: to be opened at `-O1`, where `always-inline` is already in the pipeline. Guard: the same loop, read at `-O1`, contains the vector arithmetic.
-- **The rest of the family**: `tan`, `asin`, `acos`, `atan`, `exp`, `ln`, `log2`, `log10`, `pow`, `sinh`, `cosh`, `tanh`, `cbrt`. One line in `axle_hir::VectorMath` and one kernel in `vmath.rs` each.
+- **The rest of the family**: `tan`, `asin`, `acos`, `atan`, `exp`, `ln`, `log2`, `log10`, `pow`, `sinh`, `cosh`, `tanh`, `cbrt`. One line in `axle_hir_core::VectorMath` and one kernel in `vmath.rs` each.
 - **The other forms**: two `f64` lanes, then eight `f32` lanes and four `f64` lanes on an AVX2 target (the lowerer already filters the lanes by `SimdCapabilities::max_lane_bits`).
 - **A direct call to `libm::sinf`** receives no kernel: the stamp is set at method resolution, not on the binding.
 - **Outside `@float(fast)`** nothing changes: the precision of a kernel is not that of libm, and a loop would compute its vector turns and its scalar remainder with two roundings.
@@ -2708,7 +2708,7 @@ What already works: LLVM recognises the libm symbols and turns them into intrins
 
 **Cost** 🟡 (what a program writes by hand instead: comparisons, shift loops, a separate multiplication and addition).
 
-**The fact.** The table of primitive methods (`crates/0-base/axle_hir/src/tables/primitive_methods.rs`) offers, for numbers: `sqrt`, `cbrt`, `pow`, `exp`, the logarithms, the trigonometry, `floor`, `ceil`, `trunc`, `round`, the three `…ToInt` conversions, `abs`, `sign`, `min`, `max`, and the predicates `isNaN`, `isFinite`, `isInfinite`. It does not have:
+**The fact.** The table of primitive methods (`crates/0-base/axle_hir_core/src/tables/primitive_methods.rs`) offers, for numbers: `sqrt`, `cbrt`, `pow`, `exp`, the logarithms, the trigonometry, `floor`, `ceil`, `trunc`, `round`, the three `…ToInt` conversions, `abs`, `sign`, `min`, `max`, and the predicates `isNaN`, `isFinite`, `isInfinite`. It does not have:
 
 | Missing | LLVM intrinsic | x86 instruction |
 |---|---|---|
@@ -3010,7 +3010,7 @@ Repro: a loop reading `a[idx[i]]` (or `a[16 * i]`) and summing into an integer a
 
 **Guard**: an IR test in `axle_cli` (or a sema test of `auto_vectorize`) asserting the gather loop vectorises once the op exists, and an `axle_sema` test asserting the index-bounds precondition is still required on the index vector.
 
-**Where**: `crates/0-base/axle_hir/src/expr/vector_op.rs` (`VectorOp`); `crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/` (`build_vec`, `legality.rs`); the codegen lowering of `VectorOp` under `crates/3-codegen/axle_codegen_lower/src/`.
+**Where**: `crates/0-base/axle_hir_core/src/vector/op.rs` (`VectorOp`); `crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/` (`build_vec`, `legality.rs`); the codegen lowering of `VectorOp` under `crates/3-codegen/axle_codegen_lower/src/`.
 
 **Size**: L
 
@@ -3024,7 +3024,7 @@ Repro: `for (i of 0..n) out[i] = src[i] as i32;` over an `i8` array stays scalar
 
 **Guard**: an IR test asserting the widening map vectorises once the conversion exists, and a legality test asserting the lane count follows `select_lanes` for the widened element.
 
-**Where**: `crates/0-base/axle_hir/src/expr/vector_op.rs`; `crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/` (`build_vec`, `legality::select_lanes`); the codegen lowering under `crates/3-codegen/axle_codegen_lower/src/`.
+**Where**: `crates/0-base/axle_hir_core/src/vector/op.rs`; `crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/` (`build_vec`, `legality::select_lanes`); the codegen lowering under `crates/3-codegen/axle_codegen_lower/src/`.
 
 **Size**: L
 
@@ -3122,7 +3122,7 @@ Repro: `let r : Range<i32>? = …; for (i of r) { … }` is refused with E0517 a
 
 **Guard**: a sema test beside `for_of_range_iterable_is_silent` (`hir_checks/types/range_check.rs`) with a `Nullable(Range(I32))` iterable asserting the chosen behaviour, and a `compile_fail` sample that keeps the reject when no narrowing proof exists.
 
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/types/range_check.rs` (`check_for_of_iterable`); `crates/0-base/axle_hir/src/ty/peel.rs` (`peel_nullable`).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/types/range_check.rs` (`check_for_of_iterable`); `crates/0-base/axle_hir_core/src/ty/peel.rs` (`peel_nullable`).
 
 **Size**: S
 

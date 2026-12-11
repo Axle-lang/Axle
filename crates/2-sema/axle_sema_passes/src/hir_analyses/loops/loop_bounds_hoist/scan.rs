@@ -13,12 +13,13 @@
 
 use std::collections::HashSet;
 
-use axle_hir::builtins::builtin_writes_caller_memory;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FieldSlot, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind,
-    LocalId, NodeEffect, StmtSideEffect,
+    HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind, NodeEffect,
+    StmtSideEffect,
 };
+use axle_hir_core::builtins::builtin_writes_caller_memory;
+use axle_hir_core::{FieldSlot, LocalId};
 
 use super::keys::{array_key, ArrayKey};
 use super::run::ProgramFacts;
@@ -245,17 +246,18 @@ pub(super) fn runs_user_code(target: &HirCallTarget) -> bool {
 mod tests {
     use std::collections::HashMap;
 
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArraySize, BoundsCheckPolicy, BuiltinId, CallEffect, FunctionId,
-        HirAssignExpr, HirExprKind, HirIndexExpr, HirLenSource, HirNodeId, HirSynchronizedStmt,
-        HirType, IndexSignedness, MethodId, MonitorExclusion, TypeId,
+        CallEffect, HirAssignExpr, HirExprKind, HirIndexExpr, HirSynchronizedStmt, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArraySize, BoundsCheckPolicy, BuiltinId, FunctionId, HirLenSource, HirNodeId,
+        HirType, IndexSignedness, MethodId, MonitorExclusion, ParamId, Stamped, TypeId,
     };
 
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::stable_callees::StableCallees;
-    use axle_common::Mutability;
-    use axle_hir::{HirVariableDecl, ParamId, Stamped};
 
     fn no_pure_callees() -> ProgramFacts {
         ProgramFacts::default()

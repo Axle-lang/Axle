@@ -33,7 +33,9 @@
 //! whoever places the store.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
+use axle_hir_core::LocalId;
+
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
 use axle_sema_kernel::ownership::decide::LeakReason;
 
 use super::drop_flags::FlagState;
@@ -162,7 +164,8 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir::{naming, HirAssignExpr, HirNodeId, HirStmtKind, HirType};
+    use axle_hir::{HirAssignExpr, HirStmtKind};
+    use axle_hir_core::{naming, HirNodeId, HirType};
 
     use axle_sema_kernel::ownership::Origin;
 

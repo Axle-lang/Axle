@@ -23,9 +23,9 @@ use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::ExternLink;
 use axle_diagnostics::Span;
-use axle_hir::{
-    FunctionId, Heat, HirFunction, HirFunctionKind, HirParameter, HirType, InlineRequest, TypeId,
-    Visibility,
+use axle_hir::{HirFunction, HirParameter};
+use axle_hir_core::{
+    FunctionId, Heat, HirFunctionKind, HirType, InlineRequest, TypeId, Visibility,
 };
 
 use super::declared::Declared;

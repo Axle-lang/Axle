@@ -4,9 +4,9 @@
 
 use axle_common::Mutability;
 use axle_hir::{
-    HirBlock, HirConditional, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, LocalId, TypeId,
+    HirBlock, HirConditional, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl,
 };
+use axle_hir_core::{HirNodeId, HirType, LocalId, TypeId};
 
 use super::tests::{
     analyse_then_promote, heap_node, make_program_with_body, sp, tiers, HEAP, STACK,

@@ -10,11 +10,9 @@
 use axle_common::abi::fn_name;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir_core::{naming, HirType, LocalId, ParamAbiAttrs, ParamId, TypeId};
 
-use crate::ids::{LocalId, ParamId, TypeId};
-use crate::naming;
-use crate::program::{HirLocal, HirParameter, ParamAbiAttrs};
-use crate::ty::HirType;
+use crate::program::{HirLocal, HirParameter};
 
 impl HirParameter {
     /// `true` for an `own` parameter of a dynamic array type: the only slot whose

@@ -9,7 +9,7 @@ The Axle source formatter. `axle fmt`, the LSP's
 | Depends on | `axle_common`, `axle_ast`, `axle_lexer`, `axle_parser`, `axle_project` |
 | Depended on by | `axle_cli`, `axle_lsp`, `axle_mcp` |
 | `unsafe` | none |
-| Design pages | [`docs/internal/fmt/README.md`](../../../docs/internal/fmt/README.md) |
+| Design pages | [`docs/internal/fmt/README.md`](/docs/internal/fmt/README.md) |
 
 ## Where it stops
 
@@ -84,4 +84,4 @@ line endings, `files/` the directory walk and byte-offset queries, and
 
 ## See also
 
-- [`docs/internal/fmt/README.md`](../../../docs/internal/fmt/README.md) — the `Doc` variants, the `fits` lookahead, and the lowering rules per construct
+- [`docs/internal/fmt/README.md`](/docs/internal/fmt/README.md) — the `Doc` variants, the `fits` lookahead, and the lowering rules per construct

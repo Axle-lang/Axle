@@ -11,7 +11,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FieldSlot, HirBlock, HirProgram, TypeId};
+use axle_hir::{HirBlock, HirProgram};
+use axle_hir_core::{FieldSlot, TypeId};
 
 /// Every field store in the program, read once and asked once per class.
 ///

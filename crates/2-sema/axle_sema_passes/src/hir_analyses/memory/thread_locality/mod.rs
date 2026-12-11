@@ -13,7 +13,7 @@
 //! The fact reaches codegen two ways, both derived from the same `thread_local`
 //! set so they cannot disagree — the `atomicity` field stamped in place on
 //! every [`axle_hir::HirExprKind::RefcountInc`] / `RefcountDec` node and
-//! [`axle_hir::ArrayElementCleanup::RefcountDec`] slot cleanup
+//! [`axle_hir_core::ArrayElementCleanup::RefcountDec`] slot cleanup
 //! ([`stamp::stamp_atomicity`]), and `HirProgram::thread_local_shared_classes`
 //! for the handful of sites with no HIR refcount node to stamp.
 //!
@@ -63,13 +63,15 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, FnAbi, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirField, HirFunction, HirFunctionKind, HirNodeId, HirParameter, HirSpawn, HirStmt,
-        HirStmtKind, HirType, HirTypeDef, ParamId, Visibility,
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirField, HirFunction,
+        HirParameter, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirTypeDef,
+    };
+    use axle_hir_core::{
+        ArraySize, FnAbi, FunctionId, HirFunctionKind, HirNodeId, HirType, ParamId, TypeId,
+        Visibility,
     };
 
     use super::*;
-    use axle_hir::{HirProgram, TypeId};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -429,7 +431,7 @@ mod tests {
     /// (a captured `Shared` lives in the closure's separate env class).
     #[test]
     fn test_collect_shared_weak_does_not_descend_function_signature() {
-        let sig = axle_hir::FunctionSig {
+        let sig = axle_hir_core::FunctionSig {
             params: vec![HirType::HeapShared(Box::new(user(4)))],
             return_type: Box::new(HirType::Unit),
             is_async: false,
@@ -657,16 +659,17 @@ mod tests {
     #[test]
     fn test_thread_locality_refusal_names_the_field_edge_that_escaped_the_class() {
         let (mut p, _, _) = program_spawning_a_container_holding_a_shared_node();
-        let recording = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let recording =
+            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         run(&mut p);
         let log = recording.take();
         let refusal = log
             .iter()
             .find(|d| {
-                d.subject == axle_hir::decision::Subject::RefcountAtomicity
+                d.subject == axle_hir_core::decision::Subject::RefcountAtomicity
                     && d.outcome
-                        == axle_hir::decision::Outcome::Declined(
-                            axle_hir::decision::Blocker::EscapesFrame,
+                        == axle_hir_core::decision::Outcome::Declined(
+                            axle_hir_core::decision::Blocker::EscapesFrame,
                         )
             })
             .expect("the escaping class files a refusal at its refcount site");
@@ -707,7 +710,8 @@ mod tests {
             HirStmtKind::Expression(inc_on_container),
             sp(),
         ));
-        let recording = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let recording =
+            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         run(&mut p);
         let log = recording.take();
         let refusal = log
@@ -732,7 +736,8 @@ mod tests {
         run(&mut quiet);
 
         let (mut noisy, _, _) = program_spawning_a_container_holding_a_shared_node();
-        let recording = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let recording =
+            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         run(&mut noisy);
         drop(recording);
 
@@ -957,7 +962,8 @@ mod tests {
         let work = p.push_type(class_under("Work", None, vec![job], Vec::new()));
         launch_a_worker_taking(&mut p, trait_object(job), work);
 
-        let recording = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let recording =
+            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         run(&mut p);
         let log = recording.take();
         assert!(!p.thread_local_shared_classes.contains(&work));
@@ -1057,7 +1063,7 @@ mod tests {
 
     /// A `FreeArray` statement whose slots are released by `RefcountDec` on
     /// `class` at `atomicity`.
-    fn free_array_stmt(class: TypeId, atomicity: axle_hir::RefcountAtomicity) -> HirStmt {
+    fn free_array_stmt(class: TypeId, atomicity: axle_hir_core::RefcountAtomicity) -> HirStmt {
         HirStmt::new(
             HirStmtKind::FreeArray {
                 ptr: HirExpr::new(
@@ -1066,14 +1072,17 @@ mod tests {
                     HirType::Unit,
                     HirExprKind::NullLiteral,
                 ),
-                element_cleanup: axle_hir::ArrayElementCleanup::RefcountDec(Some(class), atomicity),
+                element_cleanup: axle_hir_core::ArrayElementCleanup::RefcountDec(
+                    Some(class),
+                    atomicity,
+                ),
             },
             sp(),
         )
     }
 
     /// The `ReclaimSlot` form of `free_array_stmt`: one overwritten slot.
-    fn reclaim_slot_stmt(class: TypeId, atomicity: axle_hir::RefcountAtomicity) -> HirStmt {
+    fn reclaim_slot_stmt(class: TypeId, atomicity: axle_hir_core::RefcountAtomicity) -> HirStmt {
         HirStmt::new(
             HirStmtKind::ReclaimSlot {
                 place: HirExpr::new(
@@ -1082,7 +1091,7 @@ mod tests {
                     HirType::Unit,
                     HirExprKind::NullLiteral,
                 ),
-                cleanup: axle_hir::ArrayElementCleanup::RefcountDec(Some(class), atomicity),
+                cleanup: axle_hir_core::ArrayElementCleanup::RefcountDec(Some(class), atomicity),
             },
             sp(),
         )
@@ -1387,7 +1396,10 @@ mod tests {
         p.push_function(HirFunction {
             name: "main".into(),
             body: HirBlock::new(
-                vec![free_array_stmt(table, axle_hir::RefcountAtomicity::Atomic)],
+                vec![free_array_stmt(
+                    table,
+                    axle_hir_core::RefcountAtomicity::Atomic,
+                )],
                 sp(),
             ),
             span: sp(),
@@ -1411,7 +1423,10 @@ mod tests {
         p.push_function(HirFunction {
             name: "main".into(),
             body: HirBlock::new(
-                vec![free_array_stmt(table, axle_hir::RefcountAtomicity::Atomic)],
+                vec![free_array_stmt(
+                    table,
+                    axle_hir_core::RefcountAtomicity::Atomic,
+                )],
                 sp(),
             ),
             span: sp(),
@@ -1425,10 +1440,10 @@ mod tests {
         else {
             panic!("expected a FreeArray statement");
         };
-        let axle_hir::ArrayElementCleanup::RefcountDec(_, atomicity) = element_cleanup else {
+        let axle_hir_core::ArrayElementCleanup::RefcountDec(_, atomicity) = element_cleanup else {
             panic!("expected a RefcountDec slot cleanup");
         };
-        assert_eq!(*atomicity, axle_hir::RefcountAtomicity::Plain);
+        assert_eq!(*atomicity, axle_hir_core::RefcountAtomicity::Plain);
     }
 
     /// The same statement over a class that escapes keeps `Atomic`. It is seeded
@@ -1443,10 +1458,10 @@ mod tests {
             HirType::HeapShared(Box::new(HirType::User(table))),
             table,
         );
-        p.functions[1]
-            .body
-            .stmts
-            .push(free_array_stmt(table, axle_hir::RefcountAtomicity::Plain));
+        p.functions[1].body.stmts.push(free_array_stmt(
+            table,
+            axle_hir_core::RefcountAtomicity::Plain,
+        ));
 
         run(&mut p);
         let HirStmtKind::FreeArray {
@@ -1455,10 +1470,10 @@ mod tests {
         else {
             panic!("expected a FreeArray statement");
         };
-        let axle_hir::ArrayElementCleanup::RefcountDec(_, atomicity) = element_cleanup else {
+        let axle_hir_core::ArrayElementCleanup::RefcountDec(_, atomicity) = element_cleanup else {
             panic!("expected a RefcountDec slot cleanup");
         };
-        assert_eq!(*atomicity, axle_hir::RefcountAtomicity::Atomic);
+        assert_eq!(*atomicity, axle_hir_core::RefcountAtomicity::Atomic);
     }
 
     /// The `ReclaimSlot` statement is stamped by the same walk as `FreeArray`:
@@ -1472,7 +1487,7 @@ mod tests {
             body: HirBlock::new(
                 vec![reclaim_slot_stmt(
                     table,
-                    axle_hir::RefcountAtomicity::Atomic,
+                    axle_hir_core::RefcountAtomicity::Atomic,
                 )],
                 sp(),
             ),
@@ -1484,10 +1499,10 @@ mod tests {
         let HirStmtKind::ReclaimSlot { cleanup, .. } = &p.functions[0].body.stmts[0].kind else {
             panic!("expected a ReclaimSlot statement");
         };
-        let axle_hir::ArrayElementCleanup::RefcountDec(_, atomicity) = cleanup else {
+        let axle_hir_core::ArrayElementCleanup::RefcountDec(_, atomicity) = cleanup else {
             panic!("expected a RefcountDec slot cleanup");
         };
-        assert_eq!(*atomicity, axle_hir::RefcountAtomicity::Plain);
+        assert_eq!(*atomicity, axle_hir_core::RefcountAtomicity::Plain);
     }
 
     /// A borrowed launched parameter carries its class like an owned one: the

@@ -14,7 +14,7 @@
 
 use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
 use axle_common::NodeId;
-use axle_hir::TypeId;
+use axle_hir_core::TypeId;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::mem::ctor_check;

@@ -21,7 +21,8 @@
 //! that branch is intentionally skipped (matches the choice made by
 //! [`crate::hir_builder::bounds::propagate`]).
 
-use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::{CmpOp, LogicOp, UnaryOp};
 
 use super::null_scope::{NullKey, NullScope};
 
@@ -109,10 +110,8 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, HirCmpBinary, HirLogicBinary, HirNodeId, HirType, LocalId, ParamId,
-        ScalarSignedness,
-    };
+    use axle_hir::{HirCmpBinary, HirLogicBinary};
+    use axle_hir_core::{AccessBytes, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness};
 
     use super::*;
 
@@ -278,7 +277,8 @@ mod tests {
         // second read of `obj.f` could observe a different value if
         // `f` is a mutable field, so the proof would be unsound
         // without a purity analysis.
-        use axle_hir::{HirFieldExpr, TypeId};
+        use axle_hir::HirFieldExpr;
+        use axle_hir_core::TypeId;
         let field = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

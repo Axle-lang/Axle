@@ -4,7 +4,7 @@
 //! Split from [`super::predicates`] because the question here is *which leaf is
 //! this*, not *what shape does the tree have*.
 
-use crate::ids::{LocalId, ParamId};
+use axle_hir_core::{LocalId, ParamId};
 
 use super::{HirExpr, HirExprKind};
 

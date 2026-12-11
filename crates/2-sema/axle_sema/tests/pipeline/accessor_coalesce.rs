@@ -8,7 +8,8 @@
 //! `get` at all.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{CmpOp, HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::CmpOp;
 
 use super::{analyze_code, user_fn};
 

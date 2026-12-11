@@ -4,12 +4,12 @@
 //! by the call-site lowerers that need to know what the callee promises, and by
 //! the function-exit path for the shape of the body being emitted.
 
-use axle_hir::verdict::{PurityInfo, TerminationInfo};
-use axle_hir::{
+use axle_hir::{ClosureEnvLayout, HirBlock, HirFunction, HirParameter};
+use axle_hir_core::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, CallConvention,
-    ClosureEnvLayout, FailureRecord, FunctionId, HirBlock, HirFunction, HirFunctionKind,
-    HirParameter, HirType, InlineHint, InlineRequest, IntrinsicLowering, ReturnPointerClaim,
-    SelfAbiKind, SlotWindow, TraitReleaseBody, TypeId,
+    FailureRecord, FunctionId, HirFunctionKind, HirType, InlineHint, InlineRequest,
+    IntrinsicLowering, PurityInfo, ReturnPointerClaim, SelfAbiKind, SlotWindow, TerminationInfo,
+    TraitReleaseBody, TypeId,
 };
 
 use crate::optimization::attrs::call_conv;
@@ -321,7 +321,8 @@ pub(crate) fn termination<'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirFunction, HirParameter, HirType, ParamId, SelfAbiKind, TypeId};
+    use axle_hir::{HirFunction, HirParameter};
+    use axle_hir_core::{HirType, ParamId, SelfAbiKind, TypeId};
 
     use super::{abi_params, async_frame, effective_return_type, return_type, tail_expr_returns};
 

@@ -11,9 +11,9 @@
 
 use std::collections::HashSet;
 
-use crate::ids::TypeId;
+use axle_hir_core::{HirFunctionKind, TypeId};
+
 use crate::program::HirProgram;
-use crate::HirFunctionKind;
 
 impl HirProgram {
     /// Class `TypeId`s declaring a destructor, user-written **or**

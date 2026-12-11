@@ -22,7 +22,6 @@ mod bounds_precheck;
 mod bulk_array;
 mod inclusive_step;
 mod kind;
-mod loop_unroll;
 mod loops;
 mod once_evaluated;
 mod payloads;
@@ -30,23 +29,19 @@ mod released_object;
 mod scope_state;
 mod select_diamond;
 mod side_effect;
-mod trip_count;
 
-pub use bounds_precheck::{HirBoundsPrecheck, HirPrecheckLevel, HirPrecheckWindow};
+pub use bounds_precheck::{HirBoundsPrecheck, HirPrecheckLevel};
 pub use bulk_array::BulkArrayOperands;
 pub use inclusive_step::InclusiveStep;
 pub use kind::HirStmtKind;
-pub use loop_unroll::LoopUnrollDirective;
 pub use loops::{HirLoop, HirLoopMut};
 pub use payloads::{
-    ArrayBulkMode, BulkBounds, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
-    HirArrayMoveStmt, HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt,
-    HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta, HirSuperCall, HirSynchronizedStmt,
-    HirThrowStmt, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
+    FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirCatchClause, HirDoWhileStmt,
+    HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta,
+    HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirVariableDecl,
+    HirWhileStmt, NestedItemRef,
 };
-pub use select_diamond::BranchPredictability;
 pub use side_effect::StmtSideEffect;
-pub use trip_count::HirTripCount;
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
@@ -130,10 +125,10 @@ impl HirStmt {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::{HirNodeId, HirType, LocalId};
+
     use super::*;
     use crate::expr::{HirAssignExpr, HirExprKind};
-    use crate::ids::{HirNodeId, LocalId};
-    use crate::ty::HirType;
     use crate::HirLValue;
 
     #[test]

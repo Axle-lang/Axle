@@ -2,7 +2,8 @@
 
 use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::{Expression, ExpressionKind, NodeId};
-use axle_hir::{GlobalId, HirConstValue, HirGlobal, HirNodeId, HirTypeDef, LocalId, TypeId};
+use axle_hir::{HirConstValue, HirGlobal, HirTypeDef};
+use axle_hir_core::{GlobalId, HirNodeId, LocalId, TypeId};
 
 use super::exhaustive::pattern_is_irrefutable;
 use super::*;

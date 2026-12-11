@@ -1,11 +1,11 @@
 ---
 name: axle-region-hir
-description: "Home page of the HIR region (`axle_hir`, `axle_common`, `axle_diagnostics`, `axle_hir_facts`): what it owns, where its knowledge lives, and its standing missions for correctness (one writer per fact, ids from allocators, the metadata schema version), performance (a missing optimisation is a missing field), consolidation (behaviour as methods on the owning type, facts in `axle_hir_facts` instead of re-derived) and proof. Load first when a change adds or reads a HIR field, a variant, an id, a shared constant or an ABI symbol."
+description: "Home page of the HIR region (`axle_hir_core`, `axle_hir`, `axle_common`, `axle_diagnostics`, `axle_hir_facts`): what it owns, where its knowledge lives, and its standing missions for correctness (one writer per fact, ids from allocators, the metadata schema version), performance (a missing optimisation is a missing field), consolidation (behaviour as methods on the owning type, facts in `axle_hir_facts` instead of re-derived) and proof. Load first when a change adds or reads a HIR field, a variant, an id, a shared constant or an ABI symbol."
 ---
 
 # Region: the HIR and its vocabulary
 
-**Owns** `crates/0-base/` (`axle_hir`, `axle_common`, `axle_diagnostics`) and `crates/2-sema/axle_hir_facts/`.
+**Owns** `crates/0-base/` (`axle_hir_core`, `axle_hir`, `axle_common`, `axle_diagnostics`) and `crates/2-sema/axle_hir_facts/`.
 
 **Contract.** The HIR **carries decisions**. A fact a pass concludes is a field, written through its one `set_<fact>` door and read bare; tables grow through `push_*`; ids come from their allocator.
 

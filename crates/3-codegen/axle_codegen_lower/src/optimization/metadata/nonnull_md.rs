@@ -13,7 +13,7 @@
 //! and are tracked separately.
 
 use axle_common::abi::llvm_md;
-use axle_hir::LoadAbiAttrs;
+use axle_hir_core::LoadAbiAttrs;
 
 use axle_codegen_llvm_kernel::annotate::MdBuilder;
 use axle_codegen_llvm_kernel::ir::Value;
@@ -43,7 +43,7 @@ pub(crate) fn attach_from_stamp<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirType;
+    use axle_hir_core::HirType;
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;

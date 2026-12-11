@@ -22,7 +22,7 @@
 use std::ffi::CString;
 
 use axle_common::{limits, IntBits};
-use axle_hir::StringId;
+use axle_hir_core::StringId;
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 use axle_codegen_llvm_kernel::ir::{Global, Pointer, Value};

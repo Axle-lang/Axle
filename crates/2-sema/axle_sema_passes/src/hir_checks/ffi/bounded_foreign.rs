@@ -11,10 +11,10 @@
 //! would be one nobody holds. The result of an import is the same hole in the
 //! other direction: the foreign body stores into nothing the compiler checks.
 
+use axle_hir::pretty::pretty_type;
 use axle_hir::HirProgram;
 
 use crate::error::SemanticError;
-use axle_hir::pretty::pretty_type;
 
 /// Refuse every bounded parameter or result on an `extern` declaration or an
 /// `extern "C"` export.

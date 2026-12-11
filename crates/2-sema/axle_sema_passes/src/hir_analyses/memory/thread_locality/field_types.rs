@@ -1,7 +1,8 @@
 //! Field and payload type enumeration shared by the seeding closure and the
 //! stamping universe.
 
-use axle_hir::{HirField, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirField, HirTypeDef};
+use axle_hir_core::{HirType, TypeId};
 
 /// One field of a type definition, as the thread-locality walks read it.
 pub(in crate::hir_analyses) struct FieldType<'a> {

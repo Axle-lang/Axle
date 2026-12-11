@@ -12,7 +12,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{CtorDisposition, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{CtorDisposition, LocalId};
 
 use super::tier_probe::loop_scopes;
 use super::{analyze_code, analyze_code_uninlined, user_fn};

@@ -5,7 +5,8 @@
 //! strong reference released and the heap buffer freed — or nothing at all for
 //! a stack environment, which the frame reclaims.
 
-use axle_hir::{EnvTier, HirType, LocalId, OwnedEnvField};
+use axle_hir::{EnvTier, OwnedEnvField};
+use axle_hir_core::{HirType, LocalId};
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Pointer;

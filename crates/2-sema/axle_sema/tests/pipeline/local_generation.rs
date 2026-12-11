@@ -6,7 +6,8 @@
 //! which locals they name. The shapes are the ones a growing buffer is written
 //! in.
 
-use axle_hir::{HirFunction, HirProgram, LocalId};
+use axle_hir::{HirFunction, HirProgram};
+use axle_hir_core::LocalId;
 
 use super::tier_probe::{Placements, Releases};
 use super::{analyze_code_uninlined, user_fn};

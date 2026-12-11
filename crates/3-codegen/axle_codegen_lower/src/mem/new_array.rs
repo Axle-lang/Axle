@@ -31,10 +31,10 @@
 //! from the node.
 
 use axle_common::limits::{ALLOCATION_ALIGN, ARRAY_HEADER_SIZE};
-use axle_common::IntBits;
-use axle_hir::{
-    ArrayCountCheck, ArrayCountProof, CopyBounds, CountCeiling, DataInit, HirAllocStrategy,
-    HirExpr, HirReallocSource, HirType,
+use axle_common::{DataInit, IntBits};
+use axle_hir::{HirExpr, HirReallocSource};
+use axle_hir_core::{
+    ArrayCountCheck, ArrayCountProof, CopyBounds, CountCeiling, HirAllocStrategy, HirType,
 };
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
@@ -363,11 +363,14 @@ pub(super) fn write_array_header<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_common::abi::symbol;
+    use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, ArrayCountProof, CopyBounds, DataInit, HirAllocStrategy, HirBlock,
-        HirExpr, HirExprKind, HirFunction, HirNewArray, HirNodeId, HirParameter, HirProgram,
-        HirReallocSource, HirStmt, HirStmtKind, HirType, ParamId,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNewArray, HirParameter, HirProgram,
+        HirReallocSource, HirStmt, HirStmtKind,
+    };
+    use axle_hir_core::{
+        ArrayCountCheck, ArrayCountProof, CopyBounds, HirAllocStrategy, HirNodeId, HirType, ParamId,
     };
 
     use axle_codegen_llvm_kernel::ir::Context;

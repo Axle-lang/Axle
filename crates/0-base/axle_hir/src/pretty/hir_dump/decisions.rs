@@ -28,7 +28,7 @@
 //!
 //! ## Provenance
 //!
-//! A [`Stamped`](crate::Stamped) field also carries which pass concluded it
+//! A [`Stamped`](axle_hir_core::Stamped) field also carries which pass concluded it
 //! and under which rule, rendered as `[Pass: Reason]` by
 //! `Stamped::provenance()`. A bare field has no such record — the value is all
 //! there is — and the absence of a provenance tag is therefore itself

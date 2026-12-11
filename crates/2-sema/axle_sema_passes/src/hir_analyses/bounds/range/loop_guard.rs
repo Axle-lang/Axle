@@ -95,8 +95,8 @@ fn operands(ctx: &RangeCtx, env: &Env, guard: &mut HirExpr) -> Option<GuardOpera
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{CmpOp, HirCmpBinary, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness};
-
+    use axle_hir::HirCmpBinary;
+    use axle_hir_core::{CmpOp, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness};
     use axle_interval::Interval;
 
     use super::*;

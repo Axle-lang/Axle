@@ -19,9 +19,8 @@
 //! all read them.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    CallEffect, CleanupSetId, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, UnwindEdge,
-};
+use axle_hir::{CallEffect, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, UnwindEdge};
+use axle_hir_core::CleanupSetId;
 
 use crate::ownership::retention::OwnershipFacts;
 
@@ -414,9 +413,11 @@ fn stamped_cleanups(edge: &UnwindEdge) -> Option<&[HirStmt]> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArenaId, ArithOp, CallEffect, FunctionId, HirAllocStrategy, HirAllocation,
-        HirArenaAllocation, HirArithBinary, HirAwait, HirAwaitTimeout, HirBlock, HirCallExpr,
-        HirCallTarget, HirNodeId, HirSpawn, HirStmtKind, HirType, TypeId,
+        CallEffect, HirAllocation, HirArenaAllocation, HirArithBinary, HirAwait, HirAwaitTimeout,
+        HirBlock, HirCallExpr, HirCallTarget, HirSpawn, HirStmtKind,
+    };
+    use axle_hir_core::{
+        ArenaId, ArithOp, FunctionId, HirAllocStrategy, HirNodeId, HirType, TypeId,
     };
 
     use super::*;

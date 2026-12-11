@@ -4,7 +4,8 @@
 //! branching pattern, not a bitwise op.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLogicBinary, HirType, LogicOp};
+use axle_hir::{HirExpr, HirExprKind, HirLogicBinary};
+use axle_hir_core::{HirType, LogicOp};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -42,7 +43,7 @@ pub(crate) fn check(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirNodeId;
+    use axle_hir_core::HirNodeId;
 
     use super::*;
     use crate::hir_builder::expr::leaves::literals;

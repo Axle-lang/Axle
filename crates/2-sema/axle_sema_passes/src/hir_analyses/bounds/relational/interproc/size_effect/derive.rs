@@ -8,9 +8,10 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FieldSlot, FunctionId, HirBlock, HirCallExpr, HirElse, HirExpr, HirExprKind, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, TypeId,
+    HirBlock, HirCallExpr, HirElse, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt,
+    HirStmtKind,
 };
+use axle_hir_core::{FieldSlot, FunctionId, TypeId};
 
 use axle_hir_facts::call::writes;
 

@@ -215,7 +215,7 @@ is not yet cabled.
 
 16. **A method on a primitive receiver is an ordinary call by the time codegen
     looks.** `x.sqrt()`, `n.abs()`, `s.toI32()` resolve through the
-    `axle_hir::primitive_methods` tables — the single source of truth shared
+    `axle_hir_core::primitive_methods` tables — the single source of truth shared
     with the LSP's member completion — and lower to
     `HirCallTarget::Function(fid)` on a stdlib free function with the receiver
     as argument 0. Nothing in `axle_codegen` reads the table, and a call minted

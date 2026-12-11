@@ -25,7 +25,7 @@ pub(super) fn is_small_const_zero_to_n(iter: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType, LocalId, RangeSignedness};
+    use axle_hir_core::{HirNodeId, HirType, LocalId, RangeSignedness};
 
     use super::*;
 

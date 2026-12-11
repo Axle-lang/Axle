@@ -10,9 +10,9 @@
 //! `switch` and the checks that refuse an arm it could not emit (E0610) read
 //! the same answer here.
 
-use crate::ids::{FunctionId, TypeId};
+use axle_hir_core::{FunctionId, HirType, TypeId};
+
 use crate::program::HirProgram;
-use crate::ty::HirType;
 
 /// One arm of a trait dispatch: the implementing class and the body it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

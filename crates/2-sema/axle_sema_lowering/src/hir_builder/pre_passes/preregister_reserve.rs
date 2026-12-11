@@ -7,7 +7,8 @@
 
 use axle_ast::declaration::ClassMember;
 use axle_diagnostics::Span;
-use axle_hir::{naming, DeclaredKind, FunctionId, HirFunction, TypeId};
+use axle_hir::{DeclaredKind, HirFunction};
+use axle_hir_core::{naming, FunctionId, TypeId};
 
 use super::preregister_ids::RegisterVisitor;
 use super::{class_statics, reg_fn, reg_type};

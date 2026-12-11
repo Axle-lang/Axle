@@ -10,10 +10,13 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirDoWhileStmt, HirExpr,
-    HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirLValue,
-    HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind, HirType,
-    HirWhileStmt, IncDecOp, LocalId, RangeSignedness, ScalarSignedness, Stamped,
+    HirArithBinary, HirAssignExpr, HirDoWhileStmt, HirExpr, HirExprKind, HirForLoopStmt,
+    HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirLValue, HirLoopMeta, HirRangeBinary,
+    HirStmt, HirStmtKind, HirWhileStmt,
+};
+use axle_hir_core::{
+    ArithOp, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId,
+    RangeSignedness, ScalarSignedness, Stamped,
 };
 
 use super::*;

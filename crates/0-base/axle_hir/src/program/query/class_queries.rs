@@ -8,9 +8,9 @@
 
 use std::collections::HashSet;
 
-use crate::ids::TypeId;
+use axle_hir_core::{BoundedWindow, HirType, TypeId};
+
 use crate::program::{HirProgram, HirTypeDef};
-use crate::ty::{BoundedWindow, HirType};
 
 impl HirProgram {
     /// Every class-like definition, with its id — [`HirTypeDef::Class`] and
@@ -144,13 +144,11 @@ impl HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{ArraySize, HirFunctionKind, HirType, ParamId, Visibility};
 
     use super::*;
-    use crate::ids::ParamId;
-    use crate::naming::Visibility;
-    use crate::program::{ClassFacts, HirField, HirFunction, HirFunctionKind};
+    use crate::program::{ClassFacts, HirField, HirFunction};
     use crate::stmt::HirBlock;
-    use crate::ty::{ArraySize, HirType};
 
     fn dyn_arr() -> HirType {
         HirType::Array {

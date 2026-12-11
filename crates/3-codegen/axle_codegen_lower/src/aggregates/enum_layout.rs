@@ -6,7 +6,7 @@
 //! so a payload offset cannot drift between them. The layout comes from the
 //! variant's declared field types mapped through the type mapper.
 
-use axle_hir::TypeId;
+use axle_hir_core::TypeId;
 
 use axle_codegen_llvm_kernel::types::{Packing, Repr, StructRepr};
 

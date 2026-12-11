@@ -14,11 +14,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir::{
-    ArithOp, BitOp, CaptureMode, CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId,
-    ParamId,
-};
-
+use axle_hir::{CaptureMode, CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue};
+use axle_hir_core::{ArithOp, BitOp, LocalId, ParamId};
 use axle_interval::{Interval, NEG_INF, POS_INF};
 
 use super::callees::CalleeSummaries;
@@ -196,10 +193,8 @@ impl HirVisit for ThresholdCollector<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        Capture, EnvTier, FunctionId, HirAssignExpr, HirClosure, HirNodeId, HirStmt, HirStmtKind,
-        HirType,
-    };
+    use axle_hir::{Capture, EnvTier, HirAssignExpr, HirClosure, HirStmt, HirStmtKind};
+    use axle_hir_core::{FunctionId, HirNodeId, HirType};
 
     use super::*;
 

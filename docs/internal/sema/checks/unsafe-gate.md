@@ -198,7 +198,7 @@ Two consequences the regression samples lock down:
 
 ## Adjacent array memory-safety rules (E0001, not E0707)
 
-These live in `CastKind::between` (`crates/0-base/axle_hir/src/cast_between.rs`) +
+These live in `CastKind::between` (`crates/0-base/axle_hir_core/src/cast_between.rs`) +
 `assignability::rules` (see [`../typing/assignability.md`](../typing/assignability.md))
 and close the same hole — an out-of-bounds write in "safe" code — from
 the array side. They are *invalid casts* (**E0001**), a strictly stronger

@@ -32,9 +32,10 @@ use std::{fs, mem};
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    naming, walk_hir_expr, walk_hir_expr_mut, walk_hir_function, walk_hir_lambda, HirExpr,
-    HirNodeId, HirProgram, HirType, HirVisit, HirVisitMut,
+    walk_hir_expr, walk_hir_expr_mut, walk_hir_function, walk_hir_lambda, HirExpr, HirProgram,
+    HirVisit, HirVisitMut,
 };
+use axle_hir_core::{naming, HirNodeId, HirType};
 
 use axle_parser::Parser;
 use axle_sema::AnalyzeOptions;

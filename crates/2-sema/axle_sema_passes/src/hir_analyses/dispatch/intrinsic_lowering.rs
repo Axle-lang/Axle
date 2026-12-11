@@ -19,7 +19,8 @@
 //! only the link symbol and the declared signature, source facts settled at
 //! HIR-build time).
 
-use axle_hir::{HirFunction, HirProgram, HirType, IntrinsicLowering};
+use axle_hir::{HirFunction, HirProgram};
+use axle_hir_core::{HirType, IntrinsicLowering};
 
 /// Stamp `intrinsic` on every faithful-libm binding in `program`.
 pub(crate) fn run(program: &mut HirProgram) {

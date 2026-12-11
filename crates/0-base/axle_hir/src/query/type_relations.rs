@@ -5,10 +5,9 @@
 //! on it; each answers from stamped variants and rows, never from a name.
 
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
+use axle_hir_core::{naming, FunctionId, HirType, TypeId};
 
-use crate::{
-    naming, FunctionId, HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, TypeId,
-};
+use crate::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef};
 
 impl HirProgram {
     /// The name `owner` declares for the field at `index` — a field expression

@@ -12,7 +12,8 @@ use dashmap::DashMap;
 use tower_lsp::lsp_types::{SymbolInformation, SymbolKind, Url};
 
 use axle_diagnostics::{SourceMap, Span};
-use axle_hir::{naming, HirTypeDef};
+use axle_hir::HirTypeDef;
+use axle_hir_core::naming;
 
 use crate::navigation::unit_view::UnitView;
 use crate::session::document::Document;

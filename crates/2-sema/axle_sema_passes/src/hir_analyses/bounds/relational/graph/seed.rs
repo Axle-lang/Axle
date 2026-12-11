@@ -7,7 +7,8 @@
 //! CFG builder ([`super::cfg`]) owns the node / mode context and only calls this
 //! in `Build`.
 
-use axle_hir::{ArithOp, CompoundOp, HirExpr, HirExprKind, HirLValue, IncDecOp, ParamId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir_core::{ArithOp, CompoundOp, IncDecOp, ParamId};
 
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 

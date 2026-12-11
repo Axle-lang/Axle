@@ -5,7 +5,8 @@
 //! would be a second opinion about inheritance, diverging at the first class
 //! minted after the analysis.
 
-use axle_hir::{FunctionId, HirType, HirTypeDef, TypeId};
+use axle_hir::HirTypeDef;
+use axle_hir_core::{FunctionId, HirType, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::ProgramCodegen;

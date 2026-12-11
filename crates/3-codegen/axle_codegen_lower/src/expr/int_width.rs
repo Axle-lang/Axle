@@ -5,7 +5,7 @@
 //! enum tag reconciliation all route here so two paths cannot pick different
 //! opcodes for the same widening.
 
-use axle_hir::ScalarSignedness;
+use axle_hir_core::ScalarSignedness;
 
 use axle_codegen_llvm_kernel::ir::Int;
 use axle_codegen_llvm_kernel::types::IntRepr;

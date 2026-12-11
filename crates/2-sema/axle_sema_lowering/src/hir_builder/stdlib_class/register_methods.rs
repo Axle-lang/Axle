@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirClassExport;
-use axle_hir::{naming, FunctionId, MethodId, TypeId};
+use axle_hir_core::{naming, FunctionId, MethodId, TypeId};
 
 use super::generic_template::synthesise_generic_template_fn;
 use super::native_fn::{synthesise_native_fn, NativeMethod};

@@ -28,7 +28,7 @@ The rule is asked of the syntax tree rather than of the text: a text scanner is
 written against one spelling of a shape, and rustfmt produces another by
 splitting a chain across lines, so a reformatted violation reads as compliance.
 Its fixtures are in
-[`crates/7-dev/axle_internal_lint/tests/passes.rs`](../../7-dev/axle_internal_lint/tests/passes.rs).
+[`crates/7-dev/axle_internal_lint/tests/passes.rs`](/crates/7-dev/axle_internal_lint/tests/passes.rs).
 
 ## `unsafe`
 
@@ -289,7 +289,7 @@ of them forgot to set.
 
 `link` folds one module into another, `link_bitcodes_by_need` folds only what a
 module reaches of a set of blobs and lays it out as the whole fold would
-([`docs/internal/codegen/pipeline/bitcode-fold.md`](../../../docs/internal/codegen/pipeline/bitcode-fold.md)),
+([`docs/internal/codegen/pipeline/bitcode-fold.md`](/docs/internal/codegen/pipeline/bitcode-fold.md)),
 `lld` drives the linker over a set of
 objects, `redirect` points every call to one function at another, and
 `native_ir` is the registry behind folding a named Rust leaf into the IR.

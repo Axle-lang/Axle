@@ -1,7 +1,7 @@
 //! `Namespace::name` resolution: an enum variant as a constant of the enum's
 //! own layout. A path on a non-enum is an internal error, never a silent zero.
 
-use axle_hir::TypeId;
+use axle_hir_core::TypeId;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::types;

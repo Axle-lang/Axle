@@ -25,14 +25,17 @@ use axle_ast::declaration::{
 };
 use axle_ast::{AxleType, Block};
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirFunction, HirType, HirTypeDef, ImplMethod, TypeId};
+use axle_hir_core::{naming, HirType, TypeId};
+
+use axle_hir::{HirFunction, HirTypeDef, ImplMethod};
 use axle_sema_kernel::claim::ClaimTable;
+
+use axle_hir::pretty;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::{self, ImplReceiver};
 use crate::hir_builder::types::resolve_type;
-use axle_hir::pretty;
 
 /// Lowers one trait's impl blocks. The declaration, its blocks and the context
 /// every body needs are the carrier's state.

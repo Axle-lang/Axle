@@ -19,12 +19,12 @@ mod resource;
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
-use axle_hir::naming::{self, CLOSEABLE_TRAIT_NAME};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, LocalId, TypeId,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
 };
+use axle_hir_core::naming::CLOSEABLE_TRAIT_NAME;
+use axle_hir_core::{naming, FunctionId, HirType, LocalId, TypeId};
 use axle_hir_facts::place::result_sources::ResultSources;
 
 use self::flow::Walk;
@@ -232,10 +232,13 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirField, HirFunction, HirFunctionKind,
-        HirLocal, HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNodeId, HirParameter,
-        HirStmt, HirStmtKind, HirTraitMethod, HirType, HirTypeDef, HirVariableDecl, MethodId,
-        ParamId, SlotClass, TypeId, Visibility,
+        HirBlock, HirCallExpr, HirCallTarget, HirField, HirFunction, HirLocal, HirMatchType,
+        HirMatchTypeArm, HirMatchTypePattern, HirParameter, HirStmt, HirStmtKind, HirTraitMethod,
+        HirTypeDef, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        FunctionId, HirFunctionKind, HirNodeId, HirType, MethodId, ParamId, SlotClass, TypeId,
+        Visibility,
     };
 
     use super::*;

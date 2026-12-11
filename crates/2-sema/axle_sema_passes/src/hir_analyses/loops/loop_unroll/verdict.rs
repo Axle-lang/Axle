@@ -6,8 +6,8 @@
 //! short trip count from a strided scatter (both end in `NoVectorize`) nor a
 //! gather body from the vector main loop (both end in `Boost`).
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{HirNodeId, LoopUnrollDirective, Reason};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{HirNodeId, LoopUnrollDirective, Reason};
 
 /// The rule that fixed a loop's directive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,7 +105,7 @@ impl Verdict {
 mod tests {
     use std::num::NonZeroU32;
 
-    use axle_hir::decision::recorder;
+    use axle_hir_core::decision::recorder;
 
     use super::*;
 

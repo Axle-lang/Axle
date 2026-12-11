@@ -9,7 +9,12 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::SimdCapabilities;
+use axle_hir_core::{
+    ColdArm, ErrorRanks, FunctionId, HirNodeId, LayoutRepr, PurityInfo, StringId, TerminationInfo,
+    TypeId,
+};
 use axle_interval::Interval;
+
 use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;
@@ -24,11 +29,7 @@ use super::model::function::HirFunction;
 use super::model::lambda::HirLambda;
 use super::model::type_def::{HirGlobal, HirTypeDef};
 use super::query::trait_call_arms::TraitCallSlot;
-use super::{AnalysesRun, ErrorRanks};
-use crate::ids::{FunctionId, HirNodeId, StringId, TypeId};
-use crate::stmt::ColdArm;
-use crate::ty::LayoutRepr;
-use crate::verdict::{PurityInfo, TerminationInfo};
+use super::AnalysesRun;
 
 /// Top-level HIR container.
 ///
@@ -60,7 +61,7 @@ pub struct HirProgram {
     /// [`Self::reserve_type`], emptied by [`Self::set_type`].
     pub reserved_types: HashSet<TypeId>,
     pub lambdas: Vec<HirLambda>,
-    /// Top-level `let` / `const` bindings, addressed by [`crate::GlobalId`].
+    /// Top-level `let` / `const` bindings, addressed by [`axle_hir_core::GlobalId`].
     pub globals: Vec<HirGlobal>,
     /// Interned string literals addressed by `StringId`.
     pub strings: Vec<String>,
@@ -172,7 +173,7 @@ pub struct HirProgram {
     /// by comparing two loaded values inside a loop, keyed like
     /// [`Self::cold_if_arms`]. Filled by `hir_analyses::loops::unpredictable_branch`;
     /// codegen attaches `!unpredictable` so the choice stays a conditional move.
-    /// Advisory; absent is [`crate::stmt::BranchPredictability::Unknown`]. Written
+    /// Advisory; absent is [`axle_hir_core::BranchPredictability::Unknown`]. Written
     /// through [`Self::set_unpredictable_branches`].
     pub unpredictable_branches: HashSet<HirNodeId>,
     /// Per-function memory-effect summary from `hir_analyses::purity`, driving
@@ -418,14 +419,14 @@ pub struct HirProgram {
     /// without the bitmask a program reaching codegen with an analysis missing
     /// would silently consume the conservative-but-wrong default.
     pub analyses_run: AnalysesRun,
-    /// The [`crate::FieldSlot`] of every generic-collection instance whose
+    /// The [`axle_hir_core::FieldSlot`] of every generic-collection instance whose
     /// backing array holds **owned** `string` elements — a template field `T[]`
     /// monomorphised to `string[]` (`HashMap<string, _>.keys`). Stamped by
     /// `stdlib_class::instantiate`; `synth_destructors` classifies the field as
-    /// [`crate::ArrayElementCleanup::FreeString`] so the instance destructor
+    /// [`axle_hir_core::ArrayElementCleanup::FreeString`] so the instance destructor
     /// frees each live slot. A plain user `string[]` field is never stamped, so
     /// its possibly aliased elements are left alone.
-    pub owned_string_array_fields: HashSet<crate::FieldSlot>,
+    pub owned_string_array_fields: HashSet<axle_hir_core::FieldSlot>,
     /// Class `TypeId`s whose `Shared<T>` handle is **proven** never to cross a
     /// `spawn` boundary: never captured into a `spawn` argument or retained
     /// parameter/return, never handed to a body-less `extern "C"` function, and
@@ -433,7 +434,7 @@ pub struct HirProgram {
     /// Per-**class**, so aliases of one class cannot inc atomically at one site
     /// and non-atomically at another.
     ///
-    /// [`crate::RefcountAtomicity`] is stamped directly on every `RefcountInc` /
+    /// [`axle_hir_core::RefcountAtomicity`] is stamped directly on every `RefcountInc` /
     /// `RefcountDec` node and `ArrayElementCleanup::RefcountDec` cleanup from this
     /// set (CONV-001). The set stays here for the codegen sites with **no** HIR
     /// refcount node — a bare-pointer inc/dec in a closure capture, an env-drop,
@@ -449,9 +450,9 @@ pub struct HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::FunctionId;
 
     use super::*;
-    use crate::ids::FunctionId;
     use crate::program::{DeclaredKind, HirFunction};
     use crate::stmt::HirBlock;
 

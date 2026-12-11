@@ -148,10 +148,8 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{
-        CallEffect, FunctionId, HirCallExpr, HirCallTarget, HirExprKind, HirNodeId, HirType,
-        HirVariableDecl, LocalId,
-    };
+    use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExprKind, HirVariableDecl};
+    use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;

@@ -10,7 +10,8 @@
 //! element's *value* into a temporary, would hand out a pointer the write path
 //! never agrees with.
 
-use axle_hir::{HirExpr, HirLValue, TypeId};
+use axle_hir::{HirExpr, HirLValue};
+use axle_hir_core::TypeId;
 
 use axle_codegen_llvm_kernel::ir::Addr;
 
@@ -107,7 +108,7 @@ pub(super) fn field_place_ptr<'ctx, 'hir>(
 /// one, so a second source would put a `[8 x i32]` in front of a pointer slot.
 fn local_place_addr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    id: axle_hir::LocalId,
+    id: axle_hir_core::LocalId,
 ) -> Result<Addr<'ctx>, CodegenError> {
     cg.resolve_local(id, ctx_hint::LVALUE)?.as_alloca()
 }
@@ -115,7 +116,7 @@ fn local_place_addr<'ctx, 'hir>(
 /// [`local_place_addr`] for a parameter, for the same reason.
 fn param_place_addr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    id: axle_hir::ParamId,
+    id: axle_hir_core::ParamId,
 ) -> Result<Addr<'ctx>, CodegenError> {
     cg.resolve_param(id, ctx_hint::LVALUE)?.as_alloca()
 }

@@ -4,8 +4,9 @@
 //!
 //! A generic template body is skipped: codegen emits its instances, not it.
 
+use axle_hir_core::FunctionId;
+
 use crate::expr::HirExpr;
-use crate::ids::FunctionId;
 use crate::program::HirProgram;
 use crate::stmt::HirStmt;
 use crate::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -76,12 +77,10 @@ impl<I: BodyInventory> HirVisit for Walk<'_, I> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType};
 
     use super::*;
-    use crate::{
-        HirBlock, HirExprKind, HirFunction, HirLoopMeta, HirNodeId, HirStmtKind, HirType,
-        HirWhileStmt,
-    };
+    use crate::{HirBlock, HirExprKind, HirFunction, HirLoopMeta, HirStmtKind, HirWhileStmt};
 
     const TEMPLATE_NODE: u32 = 1;
     const INNER_NODE: u32 = 2;

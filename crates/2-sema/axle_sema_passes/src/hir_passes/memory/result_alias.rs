@@ -36,7 +36,8 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir::{DeclaredNativeResult, FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram};
+use axle_hir::{DeclaredNativeResult, HirExpr, HirExprKind, HirFunction, HirProgram};
+use axle_hir_core::FunctionId;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
@@ -201,7 +202,7 @@ fn main() : i32 {
     /// The verdict `run` leaves on a native returning an owned object, after
     /// `declare` states what the stdlib says of its result.
     fn native_verdict(declare: impl FnOnce(&mut HirProgram, FunctionId)) -> ResultAlias {
-        use axle_hir::{HirType, TypeId};
+        use axle_hir_core::{HirType, TypeId};
 
         let mut program = HirProgram::new();
         let native = program.push_function(HirFunction {

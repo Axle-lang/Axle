@@ -98,6 +98,8 @@ RULES=(
     "axle_sema_kernel         axle_sema                L0 kernel sits below sema (R-09)"
     "axle_sema_kernel         axle_diagnostics         L0 kernel depends only on axle_common (R-09)"
     "axle_interval            axle_sema_kernel         The interval algebra sits below the engines that solve over it"
+    "axle_hir_core            axle_sema_kernel         The vocabulary of the HIR names no engine of sema"
+    "axle_hir_core            axle_diagnostics         The vocabulary carries no span: a span belongs to a node"
     "axle_codegen_llvm_kernel axle_hir                 L0 kernel must not depend on the HIR (R-09)"
     "axle_codegen_llvm_kernel axle_ast                 L0 kernel must not depend on the AST (R-09)"
     "axle_codegen_llvm_kernel axle_sema                L0 kernel sits below sema (R-09)"

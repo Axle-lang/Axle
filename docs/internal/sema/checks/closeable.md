@@ -145,7 +145,7 @@ because the only binding holding it is the temp.
 Both are reserved **by the language**, the way `AutoCloseable` is in Java: the
 trait ships with the runtime (`crates/4-runtime/axle_runtime/axle/lang.axle`)
 and a type opts in by implementing it. `closeable_check.rs` therefore holds the
-two names (`axle_hir::naming::CLOSEABLE_TRAIT_NAME` /
+two names (`axle_hir_core::naming::CLOSEABLE_TRAIT_NAME` /
 `CLOSEABLE_RELEASE_METHOD`) rather than discovering which trait plays the part
 from an annotation on the declaration.
 

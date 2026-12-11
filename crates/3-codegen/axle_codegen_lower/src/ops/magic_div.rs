@@ -1,7 +1,7 @@
 //! Loop-invariant runtime-divisor `/` `%` strength reduction: replaces the
 //! in-loop hardware `idiv` on a divisor sema proved loop-invariant (the node's
-//! [`axle_hir::DivGuard`], read through
-//! [`axle_hir::DivGuard::uses_magic_multiply`]) with a magic-multiply whose
+//! [`axle_hir_core::DivGuard`], read through
+//! [`axle_hir_core::DivGuard::uses_magic_multiply`]) with a magic-multiply whose
 //! `(M, shift, add)` come from the pure runtime helper `axle_sdiv_magic(d)`.
 //! Being `memory(none)`, that call is lifted out of the loop by LLVM's LICM.
 //! LLVM never strength-reduces a *runtime* divisor on its own, so this fills the
@@ -35,7 +35,8 @@ use axle_common::strength_reduce::{
     SDIV_AUX_ADD_BIAS, SDIV_AUX_ADD_OFFSET_BITS, SDIV_AUX_FIELD_BITS,
 };
 use axle_common::IntBits;
-use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
+use axle_hir::HirArithBinary;
+use axle_hir_core::{ArithOp, HirType, ScalarSignedness};
 
 use axle_codegen_llvm_kernel::calls::ShapedReturn;
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
@@ -71,7 +72,7 @@ pub(crate) struct IntArithNode<'a, 'ctx> {
 /// keeps the hardware `idiv` (`None`). The magic applies only to a signed `i64`
 /// `/` `%` whose:
 ///
-/// * node carries a [`axle_hir::DivGuard`] that `uses_magic_multiply` (the
+/// * node carries a [`axle_hir_core::DivGuard`] that `uses_magic_multiply` (the
 ///   divisor is invariant in its loop);
 /// * divisor is *not* a compile-time constant (a constant lowers better, at
 ///   every opt level, through `const_int_div_strength_reduce`);

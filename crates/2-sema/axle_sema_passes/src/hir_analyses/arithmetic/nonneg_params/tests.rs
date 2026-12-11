@@ -4,10 +4,10 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    ArithOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
+    HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
+    HirProgram, HirStmt, HirStmtKind,
 };
-
+use axle_hir_core::{ArithOp, FunctionId, HirNodeId, HirType, ParamId};
 use axle_interval::Interval;
 
 use super::plan::SeedingPlan;

@@ -234,15 +234,14 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType, LocalId, TypeId};
 
     use super::*;
     use crate::expr::{HirExprKind, HirMatchType, HirMatchTypeArm, HirMatchTypePattern};
-    use crate::ids::{HirNodeId, LocalId, TypeId};
     use crate::stmt::{
         HirCatchClause, HirElse, HirForLoopStmt, HirIfStmt, HirSynchronizedStmt, HirTryCatchStmt,
         HirWhileStmt,
     };
-    use crate::ty::HirType;
 
     fn int_expr() -> HirExpr {
         HirExpr::new(

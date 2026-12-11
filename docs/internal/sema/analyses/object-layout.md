@@ -252,7 +252,7 @@ learn, and the position says what it governs — a call there, a layout here.
 
 `hir_builder::type_def` records the type in `HirProgram::layout_repr` at
 the single point the declaration is read. The value is a
-[`LayoutRepr`](../../../../crates/0-base/axle_hir/src/ty/layout_repr.rs) —
+[`LayoutRepr`](/crates/0-base/axle_hir_core/src/ty/layout_repr.rs) —
 `C` for the marker alone, `CPacked` when `@layout(packed)` refuses the padding too —
 and an absent entry is the ordinary, permutable layout. Both passes consult
 it:

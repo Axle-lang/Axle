@@ -4,7 +4,7 @@
 //! # Pipeline role
 //!
 //! Entry: the two lowered operands of an operation and the
-//! [`axle_hir::OverflowSafety`] the node carries — the meaning lowering wrote
+//! [`axle_hir_core::OverflowSafety`] the node carries — the meaning lowering wrote
 //! from the source, the verdict the range engine stamped. Exit: the value the
 //! meaning calls for. Nothing here decides whether the result fits; it reads the
 //! stamp and transcribes it.
@@ -21,7 +21,7 @@
 //! The flag of a proven operation follows the node's signedness, because a flag
 //! the proof does not back turns an overflow into `poison`: a signed type is
 //! proven against `nsw`, an unsigned one against `nuw`. A signed sum the engine
-//! proved in the unsigned window too ([`axle_hir::ArithFit::ProvenBothWays`])
+//! proved in the unsigned window too ([`axle_hir_core::ArithFit::ProvenBothWays`])
 //! carries both. A proven product carries no flag, the kernel's flagged builder
 //! covering only `+` and `-`.
 //!
@@ -30,7 +30,9 @@
 //! builds one from an operation that wraps or is proven in range.
 
 use axle_common::IntKind;
-use axle_hir::{ArithFit, ArithOp, ArithOverflow, OverflowSafety, PlainOverflow, ScalarSignedness};
+use axle_hir_core::{
+    ArithFit, ArithOp, ArithOverflow, OverflowSafety, PlainOverflow, ScalarSignedness,
+};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};

@@ -13,7 +13,6 @@
 //! [`HirCastExpr::discharge_window_check`].
 
 use axle_hir::HirCastExpr;
-
 use axle_interval::arith_fit::{value_verdict, FitVerdict, ValueObligation};
 use axle_interval::Interval;
 
@@ -38,9 +37,8 @@ pub(super) fn discharge_proven_window(cast: &mut HirCastExpr, operand: Interval)
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        BoundedWindow, CastKind, HirExpr, HirExprKind, HirNodeId, HirType, ScalarSignedness,
-    };
+    use axle_hir::{HirExpr, HirExprKind};
+    use axle_hir_core::{BoundedWindow, CastKind, HirNodeId, HirType, ScalarSignedness};
 
     use super::*;
 

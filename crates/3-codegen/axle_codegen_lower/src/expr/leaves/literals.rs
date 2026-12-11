@@ -5,7 +5,7 @@
 //! for the one-line bool / char / null constants.
 
 use axle_common::IntBits;
-use axle_hir::HirType;
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::types::FloatBits;

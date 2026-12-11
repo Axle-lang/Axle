@@ -10,10 +10,8 @@
 use std::sync::OnceLock;
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirExpr, HirExprKind, HirIfStmt, HirLoopMeta, HirNodeId, HirStmt, HirThrowStmt, HirType,
-    HirWhileStmt,
-};
+use axle_hir::{HirExpr, HirExprKind, HirIfStmt, HirLoopMeta, HirStmt, HirThrowStmt, HirWhileStmt};
+use axle_hir_core::{HirNodeId, HirType};
 
 use super::*;
 

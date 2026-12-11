@@ -1,5 +1,5 @@
 //! Layer: L1 — Data / core — types and traits, no side effects.
-//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_interval (L0), axle_sema_kernel (L0).
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir_core (L1), axle_interval (L0), axle_sema_kernel (L0).
 //!
 //! High-level IR — the typed contract between `axle_sema` (producer)
 //! and `axle_codegen` (consumer).
@@ -14,49 +14,25 @@
 //!
 //! # Module layout
 //!
-//! - [`ids`] — typed newtypes for every domain
-//!   ([`TypeId`], [`FunctionId`], [`LocalId`], [`ParamId`], [`HirNodeId`],
-//!   [`ArenaId`], [`StringId`], [`MethodId`], [`BuiltinId`], [`ImportId`],
-//!   [`LambdaId`]). `NodeId` lives in `axle_common`; `SourceId` lives in
-//!   `axle_diagnostics`.
-//! - `ops` — operator enums partitioned by family ([`ArithOp`],
-//!   [`CmpOp`], [`LogicOp`], [`BitOp`], [`UnaryOp`], [`CastKind`]).
-//! - [`ty`] — [`HirType`] and its helpers ([`ArraySize`],
-//!   [`FunctionSig`]).
+//! The vocabulary a node is typed by and stamped with (ids, [`HirType`],
+//! operators, verdicts, stamps, the decision journal, the builtin tables, the
+//! names) is `axle_hir_core`. This crate depends on it and re-exports none of
+//! it: a reader names the crate that defines the thing.
+//!
+//! The tree, read bottom-up:
+//!
 //! - [`expr`] — [`HirExpr`], [`HirExprKind`], [`HirLValue`],
-//!   [`HirCallTarget`], [`HirMatchArm`], [`HirFieldInit`], [`IncDecOp`].
+//!   [`HirCallTarget`], [`HirMatchArm`], [`HirFieldInit`] and the payload of
+//!   each variant.
 //! - [`stmt`] — [`HirStmt`], [`HirStmtKind`], [`HirBlock`], plus ancillary
 //!   [`HirCatchClause`] / [`HirForPattern`] / [`NestedItemRef`].
 //! - [`pattern`] — [`HirPattern`], the match-arm pattern model.
-//! - [`pretty`] — the user-facing rendering of types and the `--emit=hir` dump:
-//!   a read-only view of the program, so it sits beside the data it prints.
 //! - [`program`] — [`HirProgram`] top-level container plus
 //!   [`HirFunction`], [`HirParameter`], [`HirLocal`], [`HirLambda`],
-//!   `HirField`, `HirTypeDef`, `HirTraitMethod`,
-//!   `HirEnumVariant`.
-//! - [`decision`] — the decision journal: what each pass concluded *and what
-//!   it refused*, queried by subject rather than streamed to stderr.
-//! - [`integrity`] — what reads a finished program whole: the pass-effect
-//!   fingerprint, the debug-only structural invariants and the node-id census.
-//! - [`suspension`] — what a form does to the native **frame** running it
-//!   (`await` gives it up and takes it back, `spawn` mints its own,
-//!   `synchronized` parks it), exhaustive over each kind so a new form cannot
-//!   read as non-parking in silence.
-//! - [`verdict`] — the total enums a node **carries** for a decision sema makes
-//!   and codegen transcribes ([`DivGuard`], [`CtorDisposition`], [`ClassOrigin`],
-//!   [`PointerNullability`], …), each with a documented conservative `Default`. A
-//!   verdict rides on the node it is about, which is what distinguishes it from
-//!   a fact `axle_hir_facts` *derives* by walking the program.
-//! - `stamp` — `Stamped<T>`: a fact plus the pass and rule that proved it, so
-//!   a wrong decision is traceable to the pass that made it.
-//! - [`naming`] — HIR-internal name conventions (ctor/dtor keys,
-//!   async-frame and temp labels) shared across the sema/codegen
-//!   boundary.
-//! - [`stdlib_metadata`] — the serialised stdlib-export blob
-//!   (`stdlib_meta.bin`) codec and lookup table.
+//!   `HirField`, `HirTypeDef`, `HirTraitMethod`, `HirEnumVariant`, and the
+//!   analysis side tables a program owns.
 //!
-//! Helper bases (grouped by responsibility, re-exported at the crate root
-//! so `axle_hir::<module>::…` paths stay stable):
+//! What walks, rebuilds or reads it:
 //!
 //! - [`visitor`] — the traversal machinery: [`HirVisit`] / [`HirVisitMut`]
 //!   traits with exhaustive `walk_hir_*` defaults.
@@ -66,39 +42,36 @@
 //!   `local_collect` (read/write sets), `probes` (subtree shape probes),
 //!   `control_flow` (predicates over `HirStmt`), `array_fill` (memset-shape
 //!   predicate), `indices` ([`TypeIndices`]), `span_index` (LSP span lookup).
-//! - [`tables`] — static lookup tables: `builtins` ([`BuiltinId`] → name),
-//!   `primitive_methods` (primitive-type method table), `intrinsics`
-//!   (faithful libm symbol → `@llvm` intrinsic).
+//! - [`pretty`] — the user-facing rendering of types and the `--emit=hir` dump:
+//!   a read-only view of the program, so it sits beside the data it prints.
+//! - [`integrity`] — what reads a finished program whole: the pass-effect
+//!   fingerprint, the debug-only structural invariants and the node-id census.
+//! - [`suspension`] — what a form does to the native **frame** running it
+//!   (`await` gives it up and takes it back, `spawn` mints its own,
+//!   `synchronized` parks it), exhaustive over each kind so a new form cannot
+//!   read as non-parking in silence.
+//! - [`stdlib_metadata`] — the serialised stdlib-export blob
+//!   (`stdlib_meta.bin`) codec and lookup table.
+//!
+//! A node asks nothing of the program and the program nothing of what walks it:
+//! the order above is held by the `hir-module-direction` lint rule.
 //!
 // === HIR modules ===
 pub mod build;
-mod cast_between;
-pub mod decision;
 pub mod expr;
-pub mod ids;
 pub mod integrity;
-pub mod naming;
-mod ops;
 pub mod pattern;
 pub mod pretty;
 pub mod program;
 pub mod query;
-mod stamp;
 pub mod stdlib_metadata;
 pub mod stmt;
 pub mod suspension;
-pub mod tables;
-pub mod ty;
-pub mod verdict;
 pub mod visitor;
 
 // Module re-exports keep the `axle_hir::<module>::…` paths stable after
 // the `query/` + `tables/` grouping, so external consumers are untouched.
 pub use query::{array_fill, control_flow, span_index};
-pub use tables::vector_math::{VectorLane, VectorMath};
-pub use tables::{
-    builtin_properties, builtins, integer_intents, intrinsics, primitive_methods, vector_math,
-};
 
 // === Re-exports: new HIR ===
 pub use build::{
@@ -107,41 +80,27 @@ pub use build::{
     LocalRename, NodeBuilder, NodeIdRemap, ParamRename, PositionalArgs, SpliceMap,
 };
 pub use expr::{
-    AccessBytes, AggregateFlow, AllocationShape, ArgHandover, CallEffect, CallReturn,
-    CallerBuffers, Capture, CaptureMode, CaptureSource, ClosureEnvLayout, CompoundOp,
-    ControlFlowRef, CopyBounds, CountSource, EnvTier, ExprWrite, FieldReceiverStorage, FieldWrite,
-    FoldedRoundTrip, HandedRelease, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen,
-    HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr,
-    HirCallTarget, HirCastExpr, HirClosure, HirCmpBinary, HirCompoundExpr, HirConditional,
-    HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
-    HirJoinCreate, HirLValue, HirLayoutQuery, HirLenSource, HirLogicBinary, HirMatch, HirMatchArm,
-    HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce,
-    HirRangeBinary, HirReallocSource, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck,
-    HirUnaryExpr, IncDecOp, IntExtremum, LiteralRef, LoadAbiAttrs, MutationRef, NodeEffect,
+    AggregateFlow, ArgHandover, CallEffect, Capture, CaptureMode, CaptureSource, ClosureEnvLayout,
+    ControlFlowRef, EnvTier, ExprWrite, FieldWrite, FoldedRoundTrip, HirAllocation,
+    HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
+    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
+    HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
+    HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLValue,
+    HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm,
+    HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirReallocSource, HirSpawn,
+    HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, LiteralRef, MutationRef, NodeEffect,
     ObjectAllocRef, OperatorRef, OwnedEnvField, PlaceRef, PlaceStep, PlaceSteps, RootBinding,
-    SlotFill, SpawnResult, SpawnRuntime, StorageOrigin, StoreShape, TailPosition, UnwindCleanups,
-    UnwindEdge, UnwindReplay, VectorElem, VectorOp, VectorShape, WithheldLevel, WriteReach,
-};
-pub use ids::{
-    ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,
-    LocalId, MethodId, ParamId, StringId, TypeId,
+    SlotFill, StorageOrigin, UnwindCleanups, UnwindEdge, UnwindReplay, WithheldLevel, WriteReach,
 };
 pub use integrity::duplicate_node_ids;
-pub use naming::Visibility;
-pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    AnnotationValue, ArrayFormWrite, AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering,
-    BodyKeep, CallConvention, CalleeReceiver, CallerElements, ClassFacts, ClauseInstalled,
-    ContainerMove, DeclaredKind, DeclaredNativeResult, ErrorMask, ErrorRanks, FailureRecord,
-    FieldPayloadOwnership, FpMode, FunctionAddress, GuardOperands, Heat, HirAccessor,
-    HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
-    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter, HirProgram,
-    HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
-    IntrinsicLowering, LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator, ObjectAddress,
-    OwnedChild, ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow,
-    TraitCallArm, TraitCallSlot, TraitDefaultImpl, TraitEdgeArgs, TraitRowTooShort, UpsertRole,
-    Wait, WhenMethod,
+    AnnotationValue, ArrayFormWrite, CalleeReceiver, ClassFacts, ClauseInstalled, DeclaredKind,
+    DeclaredNativeResult, FieldPayloadOwnership, GuardOperands, HirAccessor, HirClassInvariant,
+    HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirGlobal, HirLambda,
+    HirLocal, HirLoopGuardRanges, HirParameter, HirProgram, HirReturnBound, HirTraitMethod,
+    HirTypeDef, ImplMethod, NodeIdAllocator, ObjectAddress, OwnedChild, TraitBoxRow, TraitCallArm,
+    TraitCallSlot, TraitDefaultImpl, TraitEdgeArgs, TraitRowTooShort, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
@@ -150,46 +109,21 @@ pub use query::{
     record_binding_write, value_escapes_block, BindingReads, BindingWrites, FieldSlotWrites,
     MemoryEffects, ParamCopy,
 };
-pub use stamp::{PassId, Reason, Stamped};
 pub use stmt::{
-    ArrayBulkMode, BulkBounds, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
-    HirArrayMoveStmt, HirBlock, HirBoundsPrecheck, HirCatchClause, HirDoWhileStmt, HirElse,
-    HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoop, HirLoopMeta,
-    HirLoopMut, HirPrecheckLevel, HirPrecheckWindow, HirStmt, HirStmtKind, HirSuperCall,
-    HirSynchronizedStmt, HirThrowStmt, HirTripCount, HirTryCatchStmt, HirVariableDecl,
-    HirWhileStmt, InclusiveStep, LoopUnrollDirective, NestedItemRef, StmtSideEffect,
-};
-pub use ty::nullable;
-pub use ty::Conversion;
-pub use ty::{
-    AliasClass, ArraySize, BoundedWindow, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr,
-    PrintRendering, ProvenAlign, RecordPacking, ScalarSignedness, SlotWindow, TupleLabels,
-    TupleShape,
-};
-pub use verdict::{
-    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithFit, ArithOverflow, ArrayCountCheck,
-    ArrayCountProof, ArrayElementCleanup, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop,
-    AsyncFrameDrop, BoundsCheckPolicy, CalleeWrites, ClassOrigin, ClassSharing, CountCeiling,
-    CtorDisposition, DivFacts, DivGuard, DtorOrigin, ElementOwnership, FieldSlot, Finalization,
-    FrameConfinement, HirAllocStrategy, IndexSignedness, LastDrop, MemoryEffect, MonitorExclusion,
-    NarrowingFit, OverflowSafety, PlainOverflow, PointerNullability, ProvenRange, PurityInfo,
-    RangeSignedness, RefcountAtomicity, Rethrow, ReturnPointerClaim, RttiLayout, SelfAbiKind,
-    SharingSite, SharingWitness, SharingWitnessKind, SlotOwnership, TerminationInfo,
-    TraitReleaseBody,
+    FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirBoundsPrecheck,
+    HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
+    HirForPattern, HirIfStmt, HirLoop, HirLoopMeta, HirLoopMut, HirPrecheckLevel, HirStmt,
+    HirStmtKind, HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirVariableDecl,
+    HirWhileStmt, InclusiveStep, NestedItemRef, StmtSideEffect,
 };
 
-pub use axle_common::{DataInit, VectorizeHint};
-// Re-exported so `axle_codegen` never takes a direct `axle_sema_kernel`
-// dependency: `HirFunction::receiver_retention`, `HirFunction::result_alias`
-// and `HirFunction::unwind_owner` carry the ownership kernel's verdicts, and
-// their readers reach them through this one path.
+// The one re-export of another crate's names, and the layer law is why: the
+// ownership kernel's verdicts ride on `HirFunction` (`receiver_retention`,
+// `result_alias`, `unwind_owner`), codegen reads them, and codegen may not
+// depend on `axle_sema_kernel`.
 pub use axle_sema_kernel::ownership::decide::{
     KeptAt, LeakReason, ResultAlias, Retention, UnwindOwner,
 };
-// The layout solver, re-exported so `axle_sema`'s driver reaches it through
-// the same path every other shared L0 type takes. The *result* type comes with
-// it, but nothing stores one: the arrangement is a decision (`field_slots`),
-// and the bytes are the target's answer, read at the codegen boundary.
 pub use visitor::{
     walk_block_rewrite, walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause,
     walk_hir_catch_clause_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init,
@@ -199,11 +133,10 @@ pub use visitor::{
     walk_hir_stmt_mut, walk_stmt_rewrite, HirStmtRewrite, HirVisit, HirVisitMut,
 };
 
-pub use axle_common::layout::{solve as layout_solve, FieldShape, LayoutPolicy, RecordLayout};
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{FunctionId, HirNodeId, HirType};
 
     use super::*;
 

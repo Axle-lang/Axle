@@ -10,7 +10,8 @@
 //! type — see [`LatchOverflow`].
 
 use axle_common::VectorizeHint;
-use axle_hir::{HirRangeBinary, InclusiveStep, RangeSignedness, ScalarSignedness};
+use axle_hir::{HirRangeBinary, InclusiveStep};
+use axle_hir_core::{RangeSignedness, ScalarSignedness};
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::downcast;
@@ -274,9 +275,12 @@ mod tests {
 
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirNodeId,
-        HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirType, InclusiveStep,
-        LocalId, LoopUnrollDirective, ParamId, RangeSignedness, ScalarSignedness,
+        HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirParameter,
+        HirProgram, HirRangeBinary, HirStmt, HirStmtKind, InclusiveStep,
+    };
+    use axle_hir_core::{
+        HirNodeId, HirType, LocalId, LoopUnrollDirective, ParamId, RangeSignedness,
+        ScalarSignedness,
     };
 
     use axle_codegen_llvm_kernel::compare::Signedness;

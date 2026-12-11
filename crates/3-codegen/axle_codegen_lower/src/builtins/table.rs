@@ -1,11 +1,12 @@
 //! The table of wired builtins and the dispatcher built from it.
 //!
 //! Entry: the `(reserved name, lowering fn)` rows of [`codegen_builtins`], each
-//! resolved against the L1 `axle_hir::builtins::BUILTINS` spec. Exit: one
+//! resolved against the L1 `axle_hir_core::builtins::BUILTINS` spec. Exit: one
 //! [`BuiltinRouter`] per compilation, refusing a row the spec does not know.
 
 use axle_common::abi::fn_name;
-use axle_hir::{builtins, HirExpr};
+use axle_hir::HirExpr;
+use axle_hir_core::builtins;
 
 use axle_codegen_core::dispatch::{Arity, BuiltinDispatcher};
 use axle_codegen_llvm_kernel::ir::Value;
@@ -30,7 +31,7 @@ pub(crate) type BuiltinRouter<'ctx, 'hir> =
 
 /// The wired builtins: one `(reserved dispatch name, lowering fn)` row each.
 /// A new builtin is one row here, its lowering fn and its L1
-/// `axle_hir::builtins::BUILTINS` spec (the name, arity and return sema reads).
+/// `axle_hir_core::builtins::BUILTINS` spec (the name, arity and return sema reads).
 /// Keyed by name so a `BUILTINS` reorder resolves through `id_for` instead of
 /// misrouting a raw index. The word accesses are not rows: [`lower_builtin_call`]
 /// routes them first, one lowering over the access the table names. The `; N`

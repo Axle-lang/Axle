@@ -26,7 +26,7 @@
 //! is the one `DropTraitObject` lowered here. [`release`] is the one door —
 //! call the shared function when the program has one, inline otherwise.
 
-use axle_hir::TypeId;
+use axle_hir_core::TypeId;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::Pointer;

@@ -176,9 +176,9 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirFunction, HirLocal, HirProgram, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, LocalId,
+        HirBlock, HirFunction, HirLocal, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
     };
+    use axle_hir_core::{HirType, LocalId};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

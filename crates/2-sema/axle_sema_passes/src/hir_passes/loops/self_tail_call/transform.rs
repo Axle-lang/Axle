@@ -9,11 +9,12 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
-use axle_hir::decision::{recording, Outcome};
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, HirWhileStmt, LocalId, NodeIdAllocator, ParamId, Reason,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirVariableDecl,
+    HirWhileStmt, NodeIdAllocator,
 };
+use axle_hir_core::decision::{recording, Outcome};
+use axle_hir_core::{FunctionId, HirType, LocalId, ParamId, Reason};
 
 use crate::hir_passes::{self, LocalMinter};
 

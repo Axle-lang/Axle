@@ -19,7 +19,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{FunctionId, TypeId};
 
 use axle_hir_facts::call::trait_rows;
 
@@ -102,7 +103,8 @@ impl Descendants {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{naming, HirBlock, HirFunction, HirTraitMethod, HirType};
+    use axle_hir::{HirBlock, HirFunction, HirTraitMethod};
+    use axle_hir_core::{naming, HirType};
 
     use super::*;
 

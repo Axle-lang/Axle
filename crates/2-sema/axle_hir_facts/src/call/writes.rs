@@ -35,13 +35,13 @@
 
 use std::collections::HashSet;
 
-use axle_hir::builtins::builtin_writes_caller_memory;
-use axle_hir::verdict::PurityInfo;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    CalleeWrites, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
-    HirStmt, NodeEffect, ParamId, ParamPassing, StmtSideEffect, StoreShape,
+    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, NodeEffect,
+    StmtSideEffect,
 };
+use axle_hir_core::builtins::builtin_writes_caller_memory;
+use axle_hir_core::{CalleeWrites, ParamId, ParamPassing, PurityInfo, StoreShape};
 
 use axle_sema_kernel::dataflow::{propagate_joined, ExpansionCap, Unsettled};
 use axle_sema_kernel::graph::cfg::CfgError;

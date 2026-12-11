@@ -109,8 +109,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         HirDoWhileStmt, HirElse, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
-        HirIfStmt, HirNodeId, HirType, HirWhileStmt, LocalId,
+        HirIfStmt, HirWhileStmt,
     };
+    use axle_hir_core::{HirNodeId, HirType, LocalId};
 
     use super::*;
 

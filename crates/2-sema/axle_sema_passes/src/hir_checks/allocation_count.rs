@@ -29,13 +29,15 @@
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::HirType;
 
 use axle_hir_facts::int::const_eval::const_int;
 
+use axle_hir::pretty;
+
 use super::harness;
 use crate::error::SemanticError;
-use axle_hir::pretty;
 
 /// Walk every user function and refuse each allocation count that cannot
 /// describe a buffer.

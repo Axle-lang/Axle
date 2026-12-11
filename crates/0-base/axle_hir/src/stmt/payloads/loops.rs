@@ -1,8 +1,9 @@
 //! Loop statement payloads and the metadata sema stamps on every loop.
 
+use axle_hir_core::{LocalId, LoopUnrollDirective};
+
 use crate::expr::HirExpr;
-use crate::ids::LocalId;
-use crate::stmt::{HirBlock, HirBoundsPrecheck, HirStmt, LoopUnrollDirective};
+use crate::stmt::{HirBlock, HirBoundsPrecheck, HirStmt};
 
 /// Optimisation metadata shared by the four loop payloads
 /// (`While` / `DoWhile` / `ForLoop` / `ForOf`).
@@ -44,7 +45,7 @@ pub struct HirLoopMeta {
     /// is a function of it: `Unknown` keeps the untightened default,
     /// a proven bound weights the back-edge by the bound itself.
     ///
-    /// Defaults to [`crate::HirTripCount::Unknown`], which is exactly the
+    /// Defaults to [`axle_hir_core::HirTripCount::Unknown`], which is exactly the
     /// weighting every loop carried before the analysis existed — so an
     /// un-run pass costs the refinement and nothing else.
     ///
@@ -53,7 +54,7 @@ pub struct HirLoopMeta {
     /// `CURRENT_SCHEMA_VERSION` bump, because bincode is positional and
     /// never learns a field was absent.
     #[serde(default)]
-    pub trip_count: crate::HirTripCount,
+    pub trip_count: axle_hir_core::HirTripCount,
     /// Whether the last step of an inclusive range loop stays inside the
     /// counter type, decided by sema's `trip_count` analysis. Codegen's latch
     /// is unconditional when it does and wrap-guarded otherwise; the default

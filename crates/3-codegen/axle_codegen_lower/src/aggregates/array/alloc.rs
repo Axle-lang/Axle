@@ -16,7 +16,7 @@
 //! decision would pair mismatched deallocators.
 
 use axle_common::IntBits;
-use axle_hir::{HirAllocStrategy, HirType};
+use axle_hir_core::{HirAllocStrategy, HirType};
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 use axle_codegen_llvm_kernel::calls::CallArgs;

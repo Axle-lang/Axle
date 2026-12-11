@@ -48,9 +48,10 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    Finalization, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirLValue, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, HirVariableDecl, LocalId, TypeId,
+    HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirLValue, HirStmt, HirStmtKind, HirTypeDef,
+    HirVariableDecl,
 };
+use axle_hir_core::{Finalization, HirType, LocalId, TypeId};
 
 /// One field of an object a local holds: the place a `return` empties.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

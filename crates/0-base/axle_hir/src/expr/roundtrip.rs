@@ -16,11 +16,9 @@
 
 use std::mem;
 
+use axle_hir_core::{CastKind, NarrowingFit, Reason, ScalarSignedness};
+
 use crate::expr::{HirExpr, HirExprKind};
-use crate::ops::CastKind;
-use crate::stamp::Reason;
-use crate::ty::ScalarSignedness;
-use crate::verdict::NarrowingFit;
 
 /// The operand a proven round trip hands back, and the rule that proved it.
 #[derive(Debug)]
@@ -71,12 +69,10 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType, LocalId, PassId, Stamped};
 
     use super::*;
     use crate::expr::HirCastExpr;
-    use crate::ids::{HirNodeId, LocalId};
-    use crate::stamp::{PassId, Stamped};
-    use crate::ty::HirType;
 
     const OPERAND_ID: u32 = 7;
     const INNER_ID: u32 = 8;

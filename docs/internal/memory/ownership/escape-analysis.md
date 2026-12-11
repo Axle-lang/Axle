@@ -974,4 +974,4 @@ Readers of the fact:
 | A buffer passed to a borrowing callee | Not frame-confined: any appearance beyond an index or `.length` names the local. | A per-callee retention proof in `frame_confinement`, reading `OwnershipFacts` as `collect_escaped_block` does. |
 
 [`AllocEscape`]: ../../sema/transforms/escape-promote.md
-[`FrameConfinement`]: ../../../../crates/0-base/axle_hir/src/verdict/memory/confinement.rs
+[`FrameConfinement`]: /crates/0-base/axle_hir_core/src/verdict/memory/confinement.rs

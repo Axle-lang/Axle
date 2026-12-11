@@ -29,7 +29,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{ControlFlowRef, HirExpr, HirStmt, HirStmtKind, LocalId, OperatorRef};
+use axle_hir::{ControlFlowRef, HirExpr, HirStmt, HirStmtKind, OperatorRef};
+use axle_hir_core::LocalId;
 
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::dataflow::loop_cycle::{CycleVerdict, TurnBound};
@@ -410,7 +411,8 @@ fn keep_first_report_per_site(reported: &mut Vec<SemanticError>, from: usize) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType};
+    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
+    use axle_hir_core::{HirNodeId, HirType};
 
     use super::*;
 

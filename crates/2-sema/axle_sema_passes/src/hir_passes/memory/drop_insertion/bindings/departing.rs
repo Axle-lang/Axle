@@ -53,9 +53,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    AllocEscape, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt,
-    HirStmtKind, LocalId,
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{AllocEscape, LocalId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::drop_flags::DropFlags;

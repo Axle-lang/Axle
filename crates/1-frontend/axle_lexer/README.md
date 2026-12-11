@@ -41,5 +41,5 @@ the token stream — but it does belong to the position it was written at.
 
 ## See also
 
-- [`docs/internal/overview/pipeline.md`](../../../docs/internal/overview/pipeline.md) — where the lexer sits
+- [`docs/internal/overview/pipeline.md`](/docs/internal/overview/pipeline.md) — where the lexer sits
 - [`axle_parser`](../axle_parser/) — what consumes the stream

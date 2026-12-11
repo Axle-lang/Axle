@@ -8,10 +8,11 @@
 //! function's implicit return value, so it counts as termination.
 
 use axle_hir::control_flow::TailExpression;
-use axle_hir::{HirFunction, HirTypeDef, TypeId};
+use axle_hir::pretty::pretty_type;
+use axle_hir::{HirFunction, HirTypeDef};
+use axle_hir_core::TypeId;
 
 use crate::error::SemanticError;
-use axle_hir::pretty::pretty_type;
 
 /// Emit `E0009 missing return statement` if the function body
 /// doesn't terminate on every path.
@@ -36,10 +37,8 @@ pub(super) fn check_function(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirIfStmt,
-        HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
-    };
+    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirStmt, HirStmtKind};
+    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId};
 
     use super::*;
 
@@ -368,7 +367,7 @@ mod tests {
                         HirExprKind::IntLiteral(0),
                     ),
                     body: HirBlock::new(vec![return_one()], sp()),
-                    exclusion: axle_hir::MonitorExclusion::default(),
+                    exclusion: axle_hir_core::MonitorExclusion::default(),
                 }),
                 sp(),
             )],

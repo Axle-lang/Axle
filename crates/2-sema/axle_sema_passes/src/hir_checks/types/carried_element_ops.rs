@@ -24,15 +24,14 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{
-    builtins, ArraySize, BuiltinId, CmpOp, FunctionId, HirCallTarget, HirExpr, HirExprKind,
-    HirFunction, HirProgram, HirType, HirTypeDef,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirTypeDef};
+use axle_hir_core::{builtins, ArraySize, BuiltinId, CmpOp, FunctionId, HirType};
 
 use axle_sema_kernel::dataflow::propagate;
 
-use crate::error::SemanticError;
 use axle_hir::pretty;
+
+use crate::error::SemanticError;
 
 /// What a carried body does to a value that cannot take it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

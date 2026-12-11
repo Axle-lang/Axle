@@ -154,8 +154,9 @@ fn record_stage_maxima(prof: Option<&Profiler>, worst: UnitTimings) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_codegen_lower::error::llvm_err;
+
+    use super::*;
 
     fn millis(n: u64) -> Duration {
         Duration::from_millis(n)

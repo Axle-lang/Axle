@@ -12,7 +12,7 @@
 //! Every test asserts the buffer exists before it asserts where it landed.
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
-use axle_hir::HirAllocStrategy;
+use axle_hir_core::HirAllocStrategy;
 
 use super::tier_probe::{loop_scopes, program_with_classes, Placements, Releases};
 use super::user_fn;

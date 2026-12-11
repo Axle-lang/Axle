@@ -5,13 +5,17 @@
 //! `tests/samples/compile_pass/bounds/field_len_*.axle` (which must still trap)
 //! and `optimize/field_len_*.axle` (the IR-text pair).
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts, DataInit, FunctionId,
-    HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirBlock,
-    HirConstValue, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind,
-    HirGlobal, HirIndexExpr, HirLValue, HirLenSource, HirNewArray, HirNodeId, HirParameter,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, ParamId, Stamped, TypeId,
+    ClassFacts, HirAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirBlock,
+    HirConstValue, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirGlobal,
+    HirIndexExpr, HirLValue, HirNewArray, HirParameter, HirProgram, HirStmt, HirStmtKind,
+    HirTypeDef,
+};
+use axle_hir_core::{
+    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirAllocStrategy,
+    HirFunctionKind, HirLenSource, HirNodeId, HirType, LocalId, ParamId, Stamped, TypeId,
     Visibility,
 };
 

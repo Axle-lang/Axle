@@ -14,12 +14,12 @@
 use std::collections::HashSet;
 use std::slice;
 
+use axle_hir_core::LocalId;
+
 use crate::visitor::{
     walk_hir_block, walk_hir_catch_clause, walk_hir_match_arm, walk_hir_stmt, HirVisit,
 };
-use crate::{
-    HirBlock, HirCatchClause, HirExpr, HirForPattern, HirMatchArm, HirStmt, HirStmtKind, LocalId,
-};
+use crate::{HirBlock, HirCatchClause, HirExpr, HirForPattern, HirMatchArm, HirStmt, HirStmtKind};
 
 impl HirBlock {
     /// Every local this block binds, at any depth.

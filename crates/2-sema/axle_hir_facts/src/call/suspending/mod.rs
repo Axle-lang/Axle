@@ -32,7 +32,8 @@ pub use derive::{derive, derive_with_known_parks};
 
 use std::collections::HashSet;
 
-use axle_hir::{FunctionId, HirCallExpr, HirExpr, HirProgram, HirStmt, TypeId};
+use axle_hir::{HirCallExpr, HirExpr, HirProgram, HirStmt};
+use axle_hir_core::{FunctionId, TypeId};
 
 use crate::call::edge::CallEdge;
 use crate::call::from_hir::{shares_caller_frame, EdgeSemantics, TraitPolicy};

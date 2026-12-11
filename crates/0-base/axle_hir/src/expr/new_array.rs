@@ -19,9 +19,9 @@
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, STACK_ALLOC_BYTES_MAX};
 use axle_common::DataInit;
+use axle_hir_core::FrameConfinement;
 
 use super::HirNewArray;
-use crate::verdict::FrameConfinement;
 
 impl HirNewArray {
     /// The byte size of the `[capacity|length]` header plus data region this
@@ -135,12 +135,10 @@ impl HirNewArray {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirAllocStrategy, HirNodeId, HirType};
 
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
-    use crate::ids::HirNodeId;
-    use crate::ty::HirType;
-    use crate::verdict::HirAllocStrategy;
 
     /// The element count the fixtures allocate.
     const SLOTS: u64 = 16;
@@ -216,7 +214,7 @@ mod tests {
     fn test_frame_region_bytes_refuses_a_dynamic_or_negative_count() {
         let dynamic = buffer(
             HirType::I64,
-            HirExprKind::Local(crate::ids::LocalId::new(0)),
+            HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
         );
         assert_eq!(dynamic.frame_region_bytes(), None);
         let negative = buffer(HirType::I64, HirExprKind::IntLiteral(-1));
@@ -242,7 +240,7 @@ mod tests {
     }
 
     fn dynamic_count() -> HirExprKind {
-        HirExprKind::Local(crate::ids::LocalId::new(0))
+        HirExprKind::Local(axle_hir_core::ids::LocalId::new(0))
     }
 
     #[test]
@@ -299,7 +297,7 @@ mod tests {
         m.supersedes = Some(Box::new(crate::expr::HirReallocSource {
             old: local(),
             preserved: local(),
-            copy_bounds: crate::expr::CopyBounds::Proven,
+            copy_bounds: axle_hir_core::CopyBounds::Proven,
         }));
         assert!(!m.lives_in_arena());
     }

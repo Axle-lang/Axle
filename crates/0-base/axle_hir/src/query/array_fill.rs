@@ -12,7 +12,9 @@
 //! the always-typed predicates onto the HIR data shapes, which
 //! is the layering boundary `axle_hir` already owns.
 
-use crate::{HirExpr, HirExprKind, HirType};
+use axle_hir_core::HirType;
+
+use crate::{HirExpr, HirExprKind};
 
 /// Storage byte size of a primitive element type that fits the
 /// array-fill fast path. Returns `None` for composites, pointer-

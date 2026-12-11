@@ -7,7 +7,8 @@ mod linking;
 mod target;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirFunction, HirProgram, HirType, ParamAbiAttrs, SlotClass, Stamped};
+use axle_hir::{HirBlock, HirFunction, HirProgram};
+use axle_hir_core::{HirType, ParamAbiAttrs, SlotClass, Stamped};
 
 use axle_codegen_llvm_kernel::machine;
 use axle_codegen_llvm_kernel::machine::Reloc;
@@ -18,10 +19,8 @@ use super::*;
 /// care about the declaration shape (linkage, target attrs) and not the body.
 fn trivial_int_return_fn(name: &str, id: u32, is_native: bool) -> axle_hir::HirFunction {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind,
-        HirType,
-    };
+    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
+    use axle_hir_core::{FunctionId, HirNodeId, HirType};
 
     let sp = Span::dummy();
     HirFunction {

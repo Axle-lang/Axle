@@ -32,10 +32,10 @@ use std::hash::Hash;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirForPattern, HirFunction,
-    HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, LocalId, SpawnRuntime, TypeId,
-    TypeIndices,
+    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirForPattern, HirFunction, HirProgram,
+    HirSpawn, HirStmt, HirStmtKind, TypeIndices,
 };
+use axle_hir_core::{FunctionId, HirType, LocalId, SpawnRuntime, TypeId};
 
 /// What the launches a handle is made of stand for — the one axis on which the
 /// readers of [`HandleOrigins`] differ. The tracing through locals, elements,

@@ -12,7 +12,8 @@
 //! hide the keyword colour the lexical layer gives it.
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{naming, HirField, HirFunction, HirFunctionKind, HirProgram, HirTypeDef};
+use axle_hir::{HirField, HirFunction, HirProgram, HirTypeDef};
+use axle_hir_core::{naming, HirFunctionKind};
 
 use axle_lexer::Token;
 

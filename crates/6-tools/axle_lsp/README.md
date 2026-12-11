@@ -20,7 +20,7 @@ cross-cutting tripwires.
 
 ## Capabilities
 
-[`docs/internal/lsp/capabilities.md`](../../../docs/internal/lsp/capabilities.md)
+[`docs/internal/lsp/capabilities.md`](/docs/internal/lsp/capabilities.md)
 holds the matrix, request by request, with what each is wired to and what is
 deliberately not planned. It is the only copy: a second table here would be a
 second thing to keep true, and the one that was here had drifted into calling
@@ -55,7 +55,7 @@ folders are an internal grouping and not part of the public path.
 - **Identifier spans, not expression spans.** A per-identifier handler reads
   `HirCallExpr.callee_span`, `HirStructInit.name_span` or `HirTypeDef.span` —
   never the enclosing `expr.span`, which would highlight and rename the whole
-  expression. See [`docs/internal/lsp/identifier-spans.md`](../../../docs/internal/lsp/identifier-spans.md).
+  expression. See [`docs/internal/lsp/identifier-spans.md`](/docs/internal/lsp/identifier-spans.md).
 - **A crash is non-fatal.** Each request handler runs under
   `panic::catch_unwind` and a panic returns that request's fallback; the
   document store's writes and the re-analysis go through `dispatch::trapped`,
@@ -76,6 +76,6 @@ cargo run -p axle_lsp --bin axle-lsp
 
 ## See also
 
-- [`docs/internal/lsp/`](../../../docs/internal/lsp/) — capabilities, semantic tokens, completion, identifier spans, the VS Code extension
-- [`docs/internal/sema/pipeline/config.md`](../../../docs/internal/sema/pipeline/config.md) — the `for_lsp` preset and what each toggle costs
-- [`editors/vscode/`](../../../editors/vscode/) — the reference client
+- [`docs/internal/lsp/`](/docs/internal/lsp) — capabilities, semantic tokens, completion, identifier spans, the VS Code extension
+- [`docs/internal/sema/pipeline/config.md`](/docs/internal/sema/pipeline/config.md) — the `for_lsp` preset and what each toggle costs
+- [`editors/vscode/`](/editors/vscode) — the reference client

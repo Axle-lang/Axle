@@ -10,10 +10,8 @@
 //! The worker-side entry lives in [`super::thunk`]; [`resolve_target`] builds
 //! the [`SpawnKind`] and [`SpawnArgsPlan`] it consumes.
 
-use axle_hir::{
-    AbandonedBlockRelease, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
-    HirType, SpawnResult, TypeId,
-};
+use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
+use axle_hir_core::{AbandonedBlockRelease, FunctionId, HirType, SpawnResult, TypeId};
 
 use axle_codegen_llvm_kernel::ir::{Function, Value};
 use axle_codegen_llvm_kernel::types::StructRepr;
@@ -337,9 +335,8 @@ mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{
-        ArgHandover, HirExpr, HirExprKind, HirNodeId, HirProgram, HirSpawn, HirType, SpawnRuntime,
-    };
+    use axle_hir::{ArgHandover, HirExpr, HirExprKind, HirProgram, HirSpawn};
+    use axle_hir_core::{HirNodeId, HirType, SpawnRuntime};
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;

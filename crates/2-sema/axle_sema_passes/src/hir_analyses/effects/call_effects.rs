@@ -34,9 +34,11 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
-    CallerBuffers, ErrorMask, ErrorRanks, FunctionId, HirCallTarget, HirCatchClause, HirExpr,
-    HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, MethodId, Rethrow,
-    TypeId,
+    HirCallTarget, HirCatchClause, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    HirTryCatchStmt,
+};
+use axle_hir_core::{
+    CallerBuffers, ErrorMask, ErrorRanks, FunctionId, HirType, MethodId, Rethrow, TypeId,
 };
 
 use super::call_effects_tables::{catch_ranks, handle_ctors, inherited_ctors};
@@ -378,7 +380,7 @@ impl HirVisitMut for CallEffectPass<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-    use axle_hir::{
+    use axle_hir_core::{
         HirNodeId, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp, VectorShape,
     };
 

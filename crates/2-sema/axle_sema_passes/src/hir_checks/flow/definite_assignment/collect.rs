@@ -11,9 +11,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType,
-    LocalId,
+    visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{HirType, LocalId};
 
 /// The locals eligible for the rule: declared without an initialiser
 /// AND never address-taken in the body. An address-taken local is
@@ -64,7 +64,7 @@ fn collect_uninit_decls(block: &HirBlock, out: &mut HashSet<LocalId>) {
 /// `Unit` and `Error` are excluded: a `Unit` slot carries no value to
 /// read uninitialised, and an `Error`-typed sub-tree was already
 /// diagnosed upstream — flagging a read of it would only cascade.
-fn is_trackable_ty(ty: &axle_hir::HirType) -> bool {
+fn is_trackable_ty(ty: &axle_hir_core::HirType) -> bool {
     !matches!(ty, HirType::Unit | HirType::Error) && ty.fits_in_ssa_value()
 }
 
@@ -146,10 +146,8 @@ impl HirVisit for AssignedAnywhereScan {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        ArraySize, FunctionId, HirAssignExpr, HirBlock, HirFunction, HirNodeId, HirType,
-        HirVariableDecl, LocalId,
-    };
+    use axle_hir::{HirAssignExpr, HirBlock, HirFunction, HirVariableDecl};
+    use axle_hir_core::{ArraySize, FunctionId, HirNodeId, HirType, LocalId};
 
     use super::*;
 

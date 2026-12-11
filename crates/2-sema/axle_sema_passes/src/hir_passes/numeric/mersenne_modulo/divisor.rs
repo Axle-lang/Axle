@@ -7,7 +7,6 @@
 //! exact on.
 
 use axle_common::IntKind;
-
 use axle_interval::Interval;
 
 /// Smallest `k` worth folding. `M = 1` (`k = 1`) is a remainder by one, which is

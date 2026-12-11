@@ -4,9 +4,12 @@ use axle_common::abi::{rtti, symbol};
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, CallConvention, HirBlock, HirExpr, HirExprKind, HirField,
-    HirFunction, HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, ParamId, TraitReleaseBody, TypeId, Visibility,
+    HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirTypeDef,
+};
+use axle_hir_core::{
+    ArrayElementCleanup, ArraySize, CallConvention, HirFunctionKind, HirNodeId, HirType, ParamId,
+    TraitReleaseBody, TypeId, Visibility,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

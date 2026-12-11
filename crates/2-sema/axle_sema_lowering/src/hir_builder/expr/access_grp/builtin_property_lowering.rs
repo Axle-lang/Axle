@@ -3,21 +3,22 @@
 //!
 //! A built-in property is neither a user field nor a method, and the three
 //! that exist lower through three different mechanisms. The decision of
-//! *which* is not taken here: `axle_hir::builtin_properties` is the table that
+//! *which* is not taken here: `axle_hir_core::builtin_properties` is the table that
 //! resolves a name against a receiver type and answers with a
 //! [`PropertyLowering`], and this module only transcribes that answer into
 //! HIR. Adding a property is a row there, not a branch here.
 //!
 //! Entry: [`lower_builtin_property`], called by the member-access lowering
-//! once [`builtin_property`](axle_hir::builtin_properties::builtin_property)
+//! once [`builtin_property`](axle_hir_core::builtin_properties::builtin_property)
 //! has resolved the name. Exit: a typed `HirExpr` — an error node of the
 //! property's own return type when a call form's callee is not in scope
 //! (the bootstrap harness), never a node of the wrong type.
 
 use axle_diagnostics::Span;
-use axle_hir::builtin_properties::PropertyLowering;
-use axle_hir::builtins::id_for as builtin_id;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir_core::builtin_properties::PropertyLowering;
+use axle_hir_core::builtins::id_for as builtin_id;
+use axle_hir_core::HirType;
 
 use crate::hir_builder::bounds::len_source_of;
 use crate::hir_builder::ctx::LowerCtx;
@@ -73,7 +74,7 @@ pub(super) fn lower_builtin_property(
 /// `receiver.<property>` answered by a compiler builtin.
 ///
 /// Nothing to synthesise, look up or widen against: a builtin has no
-/// `HirFunction`, its arity and return come from `axle_hir::builtins`' spec,
+/// `HirFunction`, its arity and return come from `axle_hir_core::builtins`' spec,
 /// and codegen intercepts the target by id. The receiver is argument 0, as on
 /// the stdlib-function path — the two differ in who answers, not in the shape.
 fn lower_property_builtin(

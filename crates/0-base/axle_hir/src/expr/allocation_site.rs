@@ -5,9 +5,10 @@
 //! through the one classifier here. It is enumerated with no wildcard, so the
 //! tier view and the constructor view cannot drift apart.
 
+use axle_hir_core::ty::Tier;
+use axle_hir_core::{FunctionId, TypeId};
+
 use crate::expr::{HirExpr, HirExprKind, UnwindEdge};
-use crate::ids::{FunctionId, TypeId};
-use crate::ty::Tier;
 
 /// The parts of a `new`-allocation a pass rewrites in place, borrowed from
 /// whichever payload the tier's variant carries.
@@ -260,13 +261,12 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{
+        AbandonedBlockRelease, ArenaId, FunctionId, HirAllocStrategy, HirNodeId, HirType, TypeId,
+    };
 
     use super::*;
     use crate::expr::{HirAllocation, HirArenaAllocation};
-    use crate::ids::{ArenaId, FunctionId};
-    use crate::ty::HirType;
-    use crate::verdict::AbandonedBlockRelease;
-    use crate::{HirAllocStrategy, HirNodeId, TypeId};
 
     fn dummy_alloc(kind_ctor: impl Fn(HirAllocation) -> HirExprKind) -> HirExpr {
         HirExpr::new(

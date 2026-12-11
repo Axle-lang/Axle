@@ -210,12 +210,14 @@ mod tests {
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::module::{Linkage, Module};
 
+    use axle_common::target::{Arch, Platform, Target};
+
+    use axle_codegen_llvm_kernel::widths::SignFill;
+
     use super::{
         apply_section_partitioning, internalize_post_link, link_visible_symbols,
         normalize_module_attrs, prune_dead_externals, stamp_stack_probes, stamp_unwind_tables,
     };
-    use axle_codegen_llvm_kernel::widths::SignFill;
-    use axle_common::target::{Arch, Platform, Target};
 
     /// `prune_dead_externals` deletes exactly the bodyless declares with
     /// no remaining uses: a *used* declare is kept (an operand dangle

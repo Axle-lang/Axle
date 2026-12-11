@@ -32,7 +32,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirCallTarget, HirExprKind, HirFunction, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirCallTarget, HirExprKind, HirFunction, HirProgram, HirTypeDef};
+use axle_hir_core::TypeId;
 use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 

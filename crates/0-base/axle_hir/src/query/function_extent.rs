@@ -9,8 +9,9 @@
 //! that source, never a synthesised constructor or destructor.
 
 use axle_diagnostics::SourceId;
+use axle_hir_core::naming;
 
-use crate::{naming, HirFunction, HirProgram};
+use crate::{HirFunction, HirProgram};
 
 /// A function's declaration-plus-body byte range, `start..=end`: the end is
 /// inclusive so a cursor right after the closing brace is still in the function.

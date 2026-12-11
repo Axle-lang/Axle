@@ -26,9 +26,9 @@ use serde::{Deserialize, Serialize};
 
 use axle_common::span_width::SpanWidth;
 use axle_common::IntKind;
+use axle_hir_core::{HirLenSource, HirPrecheckWindow};
 
 use crate::expr::HirExpr;
-use crate::HirLenSource;
 
 /// One array access group's hoisted bounds obligation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,16 +78,6 @@ pub struct HirPrecheckLevel {
     /// How far one iteration of this level moves the group's index; negative
     /// when it runs down, 0 when the index does not depend on this level.
     pub stride: i64,
-}
-
-/// The literal offsets `[lo, hi]` past the reference index one iteration of
-/// the group reaches, `0 ≤ lo ≤ hi`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct HirPrecheckWindow {
-    /// The smallest offset an iteration reaches.
-    pub lo: i64,
-    /// The largest offset an iteration reaches.
-    pub hi: i64,
 }
 
 impl HirBoundsPrecheck {

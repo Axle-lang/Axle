@@ -14,8 +14,10 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    CrateId, ElementOwnership, FieldSlot, HirBlock, HirExpr, HirExprKind, HirField, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
+    HirBlock, HirExpr, HirExprKind, HirField, HirStmt, HirStmtKind, HirTypeDef, NodeIdAllocator,
+};
+use axle_hir_core::{
+    CrateId, ElementOwnership, FieldSlot, HirType, ParamId, SlotOwnership, TypeId,
 };
 
 use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};

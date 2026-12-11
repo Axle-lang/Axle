@@ -31,7 +31,7 @@ is also why the halves are never edited apart.
 - @.claude/rules/CONVENTIONS.md §10 — CONV-035: a stdlib change is user-visible, so `docs/` and the CHANGELOG move in the same commit as the `.axle` file.
 
 A stdlib method is reached by a user, which makes it part of the language's
-public surface: the reference page under [`docs/public/stdlib/`](../../../docs/public/stdlib/)
+public surface: the reference page under [`docs/public/stdlib/`](/docs/public/stdlib)
 is generated from the metadata in the build, while the prose that says *why* a
 module works the way it does belongs in `docs/internal/stdlib/`.
 

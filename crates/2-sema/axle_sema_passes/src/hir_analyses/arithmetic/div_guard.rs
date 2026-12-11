@@ -51,12 +51,13 @@
 
 use std::collections::HashSet;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram, Reason};
+use axle_hir::{HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{ArithOp, HirNodeId, Reason};
+use axle_interval::Interval;
 
 use axle_hir_facts::int::bounded_slots::BoundedSlots;
-use axle_interval::Interval;
 
 use crate::hir_analyses::div_facts;
 use crate::hir_analyses::nonneg_facts::{interval_proves_positive, SRC_DECLARED_WINDOW};
@@ -173,9 +174,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundedWindow, CompoundOp, DivGuard, FunctionId, HirArithBinary, HirAssignExpr, HirBlock,
-        HirCallTarget, HirCompoundExpr, HirExpr, HirFunction, HirLValue, HirLocal, HirNodeId,
-        HirParameter, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId,
+        HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCompoundExpr, HirExpr,
+        HirFunction, HirLValue, HirLocal, HirParameter, HirStmt, HirStmtKind, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        BoundedWindow, CompoundOp, DivGuard, FunctionId, HirNodeId, HirType, LocalId, ParamId,
         ScalarSignedness,
     };
 
@@ -263,7 +266,7 @@ mod tests {
     fn proven_positive_nodes(p: &HirProgram) -> HashSet<HirNodeId> {
         div_guards(p)
             .into_iter()
-            .filter(|(_, g)| *g == axle_hir::DivGuard::ProvenPositiveDivisor)
+            .filter(|(_, g)| *g == axle_hir_core::DivGuard::ProvenPositiveDivisor)
             .map(|(id, _)| id)
             .collect()
     }
@@ -277,8 +280,8 @@ mod tests {
 
     /// Every `Div` / `Mod` node in the program, paired with the guard plan it
     /// carries — the node-side answer the table must agree with.
-    fn div_guards(p: &HirProgram) -> Vec<(HirNodeId, axle_hir::DivGuard)> {
-        struct DivGuardCollector(Vec<(HirNodeId, axle_hir::DivGuard)>);
+    fn div_guards(p: &HirProgram) -> Vec<(HirNodeId, axle_hir_core::DivGuard)> {
+        struct DivGuardCollector(Vec<(HirNodeId, axle_hir_core::DivGuard)>);
         impl HirVisit for DivGuardCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::ArithBinary(a) = &e.kind {
@@ -554,7 +557,7 @@ mod tests {
     /// pass's own source.
     #[test]
     fn test_run_records_why_a_division_was_declined() {
-        use axle_hir::decision::{recorder, Blocker, Outcome};
+        use axle_hir_core::decision::{recorder, Blocker, Outcome};
 
         // `x / 2` qualifies; `x / y` does not, and the two must be
         // distinguishable in the record, not just in the set.
@@ -641,7 +644,7 @@ mod tests {
     /// blocker would hide that the literal was seen and refused.
     #[test]
     fn test_run_records_a_non_positive_literal_divisor_as_not_proven_positive() {
-        use axle_hir::decision::{recorder, Blocker, Outcome};
+        use axle_hir_core::decision::{recorder, Blocker, Outcome};
 
         let f = fn_with(vec![ret(div_mod(
             1,
@@ -823,7 +826,7 @@ mod tests {
     /// named when it declines.
     #[test]
     fn test_run_records_a_window_divisor_on_both_paths() {
-        use axle_hir::decision::{recorder, Blocker, Decision, Outcome};
+        use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome};
 
         /// The verdicts one run files. The recorder is held for the run alone,
         /// so a second call finds it free.
@@ -849,7 +852,7 @@ mod tests {
     /// so the journal answers "why is this unguarded" with the proof.
     #[test]
     fn test_run_records_a_positive_literal_divisor_as_applied_on_its_node() {
-        use axle_hir::decision::recorder;
+        use axle_hir_core::decision::recorder;
 
         let f = fn_with(vec![ret(div_mod(
             1,

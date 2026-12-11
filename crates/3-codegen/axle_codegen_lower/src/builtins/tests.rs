@@ -3,9 +3,9 @@
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
 use axle_hir::{
-    builtins, BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, StringId, TupleShape,
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{builtins, BuiltinId, HirNodeId, HirType, StringId, TupleShape};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -629,7 +629,7 @@ fn unknown_builtin_id_errors() {
 /// exhaustive: an `Exact`/`AtLeast` transposition would still compile.
 #[test]
 fn kernel_arity_bridges_every_variant_in_phase() {
-    use axle_hir::builtins::Arity as H;
+    use axle_hir_core::builtins::Arity as H;
 
     use super::table::ToKernelArity;
 
@@ -748,7 +748,8 @@ fn test_lower_bswap_i64_emits_exact_intrinsic_call() {
 /// would fold the zext into a bare constant, hiding the widening
 /// instruction the rotate lowering is supposed to emit).
 fn compile_rotate_with_param_count(name: &str) -> String {
-    use axle_hir::{HirParameter, ParamId};
+    use axle_hir::HirParameter;
+    use axle_hir_core::ParamId;
 
     let n_param = HirExpr::new(
         HirNodeId::new(0),

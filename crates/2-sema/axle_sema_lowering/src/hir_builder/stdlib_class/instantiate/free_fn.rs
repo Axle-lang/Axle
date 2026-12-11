@@ -19,7 +19,8 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirExpr, HirFunction, HirType, TypeId};
+use axle_hir::{HirExpr, HirFunction};
+use axle_hir_core::{FunctionId, HirType, TypeId};
 
 use super::body_subst::BodySubstituter;
 use super::rebinding::Rebinding;

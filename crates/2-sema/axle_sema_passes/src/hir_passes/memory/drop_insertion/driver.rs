@@ -23,7 +23,8 @@
 use std::collections::HashMap;
 
 use axle_hir::visitor::HirStmtRewrite;
-use axle_hir::{HirFunction, HirNodeId, HirProgram, NodeIdAllocator, UnwindCleanups};
+use axle_hir::{HirFunction, HirProgram, NodeIdAllocator, UnwindCleanups};
+use axle_hir_core::HirNodeId;
 
 use super::bindings::own_param_binding::PartialHandOffBinder;
 use super::bindings::reclaimable_ty::ReclaimableTypes;

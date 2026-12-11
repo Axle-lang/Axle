@@ -763,7 +763,7 @@ of N times. Three things have to hold, and they are checked, not assumed.
 **The sites must replay one list, and sema says which.** `walker_ops.rs` mints
 fresh node ids per site, so a `HirNodeId` is not an identity; and `drop_insertion`
 interns the entry list it built the statements from — the released locals, in
-order — into a `CleanupSetId` (`crates/0-base/axle_hir/src/ids.rs`) that two
+order — into a `CleanupSetId` (`crates/0-base/axle_hir_core/src/ids.rs`) that two
 sites with the same list share. A list holding a `defer` body is never
 interned, because that body is user code a second site would run against its own
 frame. The statements need no fingerprint at interning time: they are a function

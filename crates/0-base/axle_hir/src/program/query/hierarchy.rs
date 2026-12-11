@@ -6,10 +6,10 @@
 //! carries the other's bulk.
 
 use axle_common::limits;
+use axle_hir_core::TypeId;
 
 use axle_sema_kernel::graph::chain::{walk_chain, Chain};
 
-use crate::ids::TypeId;
 use crate::program::HirProgram;
 use crate::HirTypeDef;
 

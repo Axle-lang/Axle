@@ -14,9 +14,10 @@ use axle_ast::{OwnershipKind, Visibility};
 use axle_common::abi::stdlib_naming::{factory_name_for, CTOR_METHOD_KEY};
 use axle_common::abi::symbol_dispatch::mangle_method;
 use axle_diagnostics::Span;
-use axle_hir::naming::{ctor_of, CTOR_NAME};
 use axle_hir::stdlib_metadata::{HirClassExport, HirTypeRef};
-use axle_hir::{AccessBytes, FunctionId, HirParameter, HirType, MethodId, TypeId};
+use axle_hir::HirParameter;
+use axle_hir_core::naming::{ctor_of, CTOR_NAME};
+use axle_hir_core::{AccessBytes, FunctionId, HirType, MethodId, TypeId};
 
 use super::ctor_shape::{
     ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params, restate_ctor_conventions,
@@ -135,9 +136,9 @@ pub(super) fn register_exception_ctor(
         span,
     } = *site;
     use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-        HirStmt, HirStmtKind,
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::HirFunctionKind;
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
         let msg_id = ctx.alloc_param_id();
@@ -270,7 +271,8 @@ pub(super) fn register_external_ctor(
         method_idx,
         span,
     } = *site;
-    use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
+    use axle_hir::{HirBlock, HirFunction};
+    use axle_hir_core::HirFunctionKind;
     let ffi_symbol = mangle_method(module_path, class_name, CTOR_NAME);
 
     // The declaration's own error set, resolved from names: a stdlib module is
@@ -350,7 +352,8 @@ pub(super) fn register_empty_ctor(
         method_idx,
         span,
     } = *site;
-    use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
+    use axle_hir::{HirBlock, HirFunction};
+    use axle_hir_core::HirFunctionKind;
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
@@ -380,7 +383,7 @@ pub(super) fn register_empty_ctor(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirFunctionKind, ParamId, SelfAbiKind};
+    use axle_hir_core::{HirFunctionKind, ParamId, SelfAbiKind};
 
     use super::*;
 

@@ -6,7 +6,8 @@
 //! holds the "what does this HIR shape mean" queries — one responsibility each.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, ParamId};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::ParamId;
 
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Place, Term};
 use crate::hir_analyses::relational::graph::cfg_types::{CsEffect, PendingCall};
@@ -75,7 +76,7 @@ pub(super) fn place_of_binding(t: Term) -> Option<Place> {
 /// The class an allocation expression `new C()` constructs (`stack`/`heap`/
 /// `shared` alloc), or `None` for any other rhs. (Arena allocation carries a
 /// different payload; its constructions are not seeded here.)
-pub(super) fn alloc_class(e: &HirExpr) -> Option<axle_hir::TypeId> {
+pub(super) fn alloc_class(e: &HirExpr) -> Option<axle_hir_core::TypeId> {
     match &e.kind {
         HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
             Some(a.ty)

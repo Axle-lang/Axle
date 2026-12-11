@@ -12,7 +12,7 @@
 //! `own` / `shared` / `borrow` / `arenaref` field of a sized user
 //! class, `weak` excluded) is decided by sema
 //! (`hir_analyses::load_abi_attrs`) and carried as the pointee class id
-//! on [`axle_hir::LoadAbiAttrs::dereferenceable`]; the *size* `N` is
+//! on [`axle_hir_core::LoadAbiAttrs::dereferenceable`]; the *size* `N` is
 //! projected here from codegen's authoritative `TargetData` layout, so
 //! the two can never drift on `N`.
 

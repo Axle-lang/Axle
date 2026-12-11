@@ -9,7 +9,7 @@
 
 use axle_ast::declaration::{UseItem, UseTree};
 use axle_diagnostics::Span;
-use axle_hir::naming;
+use axle_hir_core::naming;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

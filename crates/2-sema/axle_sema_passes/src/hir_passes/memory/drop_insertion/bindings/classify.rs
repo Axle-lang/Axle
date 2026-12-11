@@ -15,9 +15,10 @@
 //! answer is a shape the emitters can lower, and a `None` means *no* cleanup is
 //! owed here — never "one is owed but unclassified".
 
-use axle_hir::ty::ElementClassFacts;
-use axle_hir::{
-    ArrayElementCleanup, ElementOwnership, HirExprKind, HirType, LocalId, SlotOwnership, TypeId,
+use axle_hir::HirExprKind;
+use axle_hir_core::ty::ElementClassFacts;
+use axle_hir_core::{
+    ArrayElementCleanup, ElementOwnership, HirType, LocalId, SlotOwnership, TypeId,
 };
 
 use crate::hir_passes::memory::drop_insertion::program::owned_object::{self, OwnedObjectDrop};
@@ -106,7 +107,7 @@ impl Walker<'_> {
 
     /// Per-slot cleanup for a local `T[]`'s element type, resolved
     /// against this walker's destructor registry via the shared
-    /// [`axle_hir::ArrayElementCleanup::classify`].
+    /// [`axle_hir_core::ArrayElementCleanup::classify`].
     ///
     /// Both faces of the evidence are answered here, and neither is answered
     /// by the element type.
@@ -132,7 +133,7 @@ impl Walker<'_> {
         &self,
         elem: &HirType,
         local: LocalId,
-    ) -> axle_hir::ArrayElementCleanup {
+    ) -> axle_hir_core::ArrayElementCleanup {
         let slots = if self.sole_object_owners.contains(&local) {
             SlotOwnership::Owned
         } else {

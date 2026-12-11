@@ -32,8 +32,9 @@
 use std::collections::HashSet;
 
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{FunctionId, Heat, HirFunction, HirProgram, InlineHint, InlineRequest, Reason};
+use axle_hir::{HirFunction, HirProgram};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{FunctionId, Heat, InlineHint, InlineRequest, Reason};
 
 use crate::hir_analyses::call_graph;
 use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
@@ -425,7 +426,8 @@ mod tests {
     /// small, so it falls back to `Hint`, not `Always`.
     #[test]
     fn test_decide_direct_self_recursive_wrapper_is_not_always() {
-        use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirType};
+        use axle_hir::{HirCallExpr, HirExpr, HirExprKind};
+        use axle_hir_core::{HirNodeId, HirType};
 
         let self_id = FunctionId::new(7);
         let arg = HirExpr::new(
@@ -472,7 +474,8 @@ mod tests {
     /// stays `Always` — only self-recursion is excluded.
     #[test]
     fn test_decide_thin_wrapper_to_other_fn_stays_always() {
-        use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirType};
+        use axle_hir::{HirCallExpr, HirExpr, HirExprKind};
+        use axle_hir_core::{HirNodeId, HirType};
 
         let self_id = FunctionId::new(7);
         let other = FunctionId::new(8);
@@ -562,7 +565,8 @@ mod tests {
     #[test]
     fn test_over_budget_counts_sites_past_the_first() {
         use axle_common::limits::INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD;
-        use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirType};
+        use axle_hir::{HirCallExpr, HirExpr, HirExprKind};
+        use axle_hir_core::{HirNodeId, HirType};
 
         fn body(n: usize) -> HirBlock {
             HirBlock::new(

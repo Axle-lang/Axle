@@ -9,7 +9,8 @@
 //! Entry: a stamped `HirSpawn` (its handover vector is written by sema). Exit:
 //! the plan, or a typed codegen error from the type mapper.
 
-use axle_hir::{ArgHandover, HirExpr, HirSpawn, HirType, LocalId};
+use axle_hir::{ArgHandover, HirExpr, HirSpawn};
+use axle_hir_core::{HirType, LocalId};
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::types::Repr;

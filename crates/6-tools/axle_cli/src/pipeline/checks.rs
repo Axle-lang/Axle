@@ -27,12 +27,12 @@ use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 
 use axle_diagnostics::Span;
-use axle_hir::decision::{Decision, Outcome, Subject};
-use axle_hir::pretty;
 use axle_hir::query::emitted_bodies::BodyPosition;
 use axle_hir::query::guard_sites::{GuardKind, GuardSite};
 use axle_hir::query::indexed_accesses::{AccessKind, IndexedAccess};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirLenSource, HirNodeId, HirProgram, IndexSignedness};
+use axle_hir::{pretty, HirExpr, HirProgram};
+use axle_hir_core::decision::{Decision, Outcome, Subject};
+use axle_hir_core::{BoundsCheckPolicy, HirLenSource, HirNodeId, IndexSignedness};
 
 use crate::errors::SourceIndex;
 
@@ -326,11 +326,11 @@ impl Verdicts {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::SourceId;
-    use axle_hir::decision::Blocker;
     use axle_hir::{
-        builtins, CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirExprKind, HirFunction,
-        HirIndexExpr, HirType, LocalId, PassId, Reason, Stamped,
+        CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirExprKind, HirFunction, HirIndexExpr,
     };
+    use axle_hir_core::decision::Blocker;
+    use axle_hir_core::{builtins, HirType, LocalId, PassId, Reason, Stamped};
 
     use super::*;
 

@@ -20,10 +20,9 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
+use axle_hir_core::{ArraySize, HirType, TypeId};
 
-use crate::ids::TypeId;
 use crate::program::{HirProgram, HirTypeDef};
-use crate::ty::{ArraySize, HirType};
 
 impl HirProgram {
     /// `true` when `id` names a **value** type — a `struct` or an `enum`.
@@ -108,7 +107,7 @@ impl HirProgram {
     ///
     /// Ownership must honour ([`OwnershipKind::honours`]) **and** the two must
     /// cross the call boundary alike: a `mut` struct travels by address and every
-    /// other shape by value ([`ParamPassing`](super::param_passing::ParamPassing)), so a read-only body under a `mut`
+    /// other shape by value ([`ParamPassing`](axle_hir_core::ParamPassing)), so a read-only body under a `mut`
     /// struct contract would read an address as the value it declared. The
     /// structural check reads that convention off the stamped parameters; an
     /// `impl` block is judged before the stamp, so it asks the type here.
@@ -192,7 +191,7 @@ impl HirProgram {
     /// handle classes, whose runtime value is an `i64` with `0` as its own
     /// sentinel.
     ///
-    /// Built once and handed to [`crate::nullable::is_tagged`] by a
+    /// Built once and handed to [`axle_hir_core::nullable::is_tagged`] by a
     /// consumer that cannot reach the program — codegen's type mapper
     /// answers this question on every `map`, long after the type table is
     /// out of reach. The set is the *answer*; the rule stays in one place.
@@ -427,9 +426,9 @@ impl HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::Visibility;
 
     use super::*;
-    use crate::naming::Visibility;
     use crate::program::{DeclaredKind, HirEnumVariant, HirField};
 
     /// A reservation carries its **kind** — that is what a lowering-time rule
@@ -526,7 +525,7 @@ mod tests {
             p.structs_laid_out_in(&HirType::User(outer)),
             vec![outer, inner]
         );
-        let pair = HirType::Tuple(crate::TupleShape::unlabelled(vec![
+        let pair = HirType::Tuple(axle_hir_core::TupleShape::unlabelled(vec![
             HirType::I32,
             HirType::User(inner),
         ]));
@@ -726,12 +725,9 @@ mod tests {
             elem: Box::new(HirType::I32),
             size: ArraySize::Static(4),
         }));
-        assert!(
-            !p.is_supported_enum_payload(&HirType::Tuple(crate::TupleShape::unlabelled(vec![
-                HirType::I32,
-                HirType::I32
-            ])))
-        );
+        assert!(!p.is_supported_enum_payload(&HirType::Tuple(
+            axle_hir_core::TupleShape::unlabelled(vec![HirType::I32, HirType::I32])
+        )));
         assert!(!p.is_supported_enum_payload(&HirType::User(s)));
     }
 

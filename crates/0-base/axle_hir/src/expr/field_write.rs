@@ -6,9 +6,9 @@
 //! of an object, or hands out the address of one. A caller still descends into
 //! subexpressions to reach nested writes.
 
+use axle_hir_core::{FieldSlot, TypeId};
+
 use crate::expr::{ExprWrite, HirExpr, HirLValue, MutationRef};
-use crate::ids::TypeId;
-use crate::FieldSlot;
 
 /// One write to a field of an object, as the node spells it.
 #[derive(Debug, Clone, Copy)]
@@ -80,11 +80,10 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType, LocalId};
 
     use super::*;
     use crate::expr::{HirAssignExpr, HirExprKind, HirFieldExpr};
-    use crate::ids::{HirNodeId, LocalId};
-    use crate::ty::HirType;
 
     const CLASS: TypeId = TypeId::new(2);
     const FIELD: u32 = 1;

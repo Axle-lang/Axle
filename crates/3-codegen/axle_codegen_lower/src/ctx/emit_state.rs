@@ -93,7 +93,7 @@ pub(crate) struct BindingState<'ctx> {
     pub(crate) params: DenseMap<slot::ParamSlot<'ctx>>,
     /// The body being emitted, so helpers read its `HirLocal` stamps directly
     /// rather than mirroring them.
-    pub(crate) current_fn_id: Option<axle_hir::FunctionId>,
+    pub(crate) current_fn_id: Option<axle_hir_core::FunctionId>,
     /// `LocalId.0 → position in f.locals`, rebuilt per function so
     /// `current_local` is an index, not a scan. It holds an offset into the
     /// HIR's table, not a copy of a stamped field.

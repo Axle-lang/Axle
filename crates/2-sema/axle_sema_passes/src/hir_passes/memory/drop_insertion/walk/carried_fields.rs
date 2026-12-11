@@ -34,9 +34,10 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    AccessBytes, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, TypeId,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt, HirStmtKind,
+    HirVariableDecl, NodeBuilder,
 };
+use axle_hir_core::{AccessBytes, HirType, LocalId, TypeId};
 
 use axle_hir_facts::ownership::reclaim::{self, LiteralTakeover};
 

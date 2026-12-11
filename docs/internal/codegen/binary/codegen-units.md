@@ -160,7 +160,7 @@ pool hand out overlapping memory; two hash keys mean a key inserted in one
 module is unfindable from the other. Both are valid IR with no diagnostic.
 
 So the linkage follows the unit's
-[`GlobalScope`](../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/module/globals.rs):
+[`GlobalScope`](/crates/3-codegen/axle_codegen_llvm_kernel/src/module/globals.rs):
 `Module` (`internal`) when one module is the whole binary, and one
 `BinaryOwner` (`external`, with the initializer) plus N `BinaryImport`
 (`external`, declaration only) when it is not. Unit 0 is the owner, and it

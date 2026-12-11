@@ -1,8 +1,8 @@
 //! The exit-state readers of the class-invariant tiers, over hand-built stores.
 
 use axle_common::IntKind;
-
 use axle_interval::Interval;
+
 use axle_sema_kernel::relational::TypeWindows;
 
 use super::{build_dbc, field_edges};

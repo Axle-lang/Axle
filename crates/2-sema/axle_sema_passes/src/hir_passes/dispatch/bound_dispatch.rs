@@ -41,9 +41,10 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef,
-    ImplMethod, NodeIdAllocator, TypeId,
+    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef, ImplMethod,
+    NodeIdAllocator,
 };
+use axle_hir_core::{FunctionId, HirType, TypeId};
 
 use super::sole_class_bodies::SoleClassBodies;
 use super::value_type_bodies::ValueTypeBodies;
@@ -253,9 +254,9 @@ impl HirVisitMut for Retargeter<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirCallExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind,
-        HirTraitMethod, HirType, HirTypeDef, TypeId,
+        HirBlock, HirCallExpr, HirFunction, HirStmt, HirStmtKind, HirTraitMethod, HirTypeDef,
     };
+    use axle_hir_core::{FunctionId, HirNodeId, HirType, TypeId};
 
     use super::*;
 
@@ -436,7 +437,7 @@ mod tests {
         let mut p = HirProgram::new();
         let trait_id = p.push_type(trait_def());
         let mark = p.push_function(HirFunction {
-            name: axle_hir::naming::llvm_name("Base", "mark"),
+            name: axle_hir_core::naming::llvm_name("Base", "mark"),
             ..Default::default()
         });
         let base = p.push_type(HirTypeDef::Class {
@@ -453,7 +454,7 @@ mod tests {
         });
         let derived_methods = if overrides {
             vec![p.push_function(HirFunction {
-                name: axle_hir::naming::llvm_name("Derived", "mark"),
+                name: axle_hir_core::naming::llvm_name("Derived", "mark"),
                 ..Default::default()
             })]
         } else {

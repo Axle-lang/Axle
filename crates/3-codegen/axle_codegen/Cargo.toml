@@ -11,6 +11,7 @@ axle_codegen_llvm_kernel.workspace = true
 axle_link.workspace = true
 axle_common.workspace = true
 axle_hir.workspace = true
+axle_hir_core.workspace = true
 
 [dev-dependencies]
 # axle_ast is retired from dev-deps — every in-crate

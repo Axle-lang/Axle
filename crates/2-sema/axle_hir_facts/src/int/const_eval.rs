@@ -28,9 +28,8 @@
 //! that answered any of them would describe a run that cannot happen.
 
 use axle_common::IntKind;
-use axle_hir::{
-    ArithOp, ArithOverflow, BitOp, HirConstValue, HirExpr, HirExprKind, HirGlobal, UnaryOp,
-};
+use axle_hir::{HirConstValue, HirExpr, HirExprKind, HirGlobal};
+use axle_hir_core::{ArithOp, ArithOverflow, BitOp, UnaryOp};
 
 /// The compile-time value of an integer expression, or `None` when the
 /// expression does not name exactly one.
@@ -136,10 +135,8 @@ fn pattern(kind: IntKind, l: i128) -> i128 {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        ArithOp, BitOp, CastKind, GlobalId, HirArithBinary, HirBitBinary, HirCastExpr, HirNodeId,
-        HirType, LocalId,
-    };
+    use axle_hir::{HirArithBinary, HirBitBinary, HirCastExpr};
+    use axle_hir_core::{ArithOp, BitOp, CastKind, GlobalId, HirNodeId, HirType, LocalId};
 
     use super::*;
 
@@ -387,7 +384,7 @@ mod tests {
                 lit(HirType::I32, 2),
             );
             if let HirExprKind::ArithBinary(b) = &mut node.kind {
-                b.exactness = axle_hir::OverflowSafety::of(meaning);
+                b.exactness = axle_hir_core::OverflowSafety::of(meaning);
             }
             const_int(&[], &node)
         };

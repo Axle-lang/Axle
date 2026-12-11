@@ -49,10 +49,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::{HirType, LocalId, ParamId};
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirExpr, HirExprKind, HirForPattern, HirFunction, HirLValue, HirMatch, HirProgram, HirStmt,
-    HirStmtKind, HirType, LocalId, ParamId, PlaceRef,
+    HirStmtKind, PlaceRef,
 };
 use axle_sema_kernel::ownership::Reach;
 

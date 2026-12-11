@@ -48,7 +48,8 @@
 
 use axle_common::abi::host_symbol;
 use axle_common::IntBits;
-use axle_hir::{HirExpr, HirIndexExpr, HirLenSource};
+use axle_hir::{HirExpr, HirIndexExpr};
+use axle_hir_core::HirLenSource;
 
 use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
@@ -59,8 +60,7 @@ use axle_codegen_llvm_kernel::{downcast, module};
 
 use crate::aggregates::array::elem_size_bytes;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
-use crate::{mem, read, ProgramCodegen};
+use crate::{labels, mem, read, ProgramCodegen};
 
 /// Emit the guarded prefetch and answer the unit placeholder.
 ///
@@ -110,7 +110,7 @@ pub(crate) fn lower<'ctx, 'hir>(
 fn table_exceeds_last_level_cache<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ix: &HirIndexExpr,
-    elem: &axle_hir::HirType,
+    elem: &axle_hir_core::HirType,
 ) -> Result<Cond<'ctx>, CodegenError> {
     if ix.len_source == HirLenSource::Unknown {
         return Err(internal_err(msg::PREFETCH_TABLE_LENGTH_UNSTAMPED));

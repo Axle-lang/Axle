@@ -15,7 +15,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::program::collect_trait_closure;
-use axle_hir::{HirCallTarget, HirExpr, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirTypeDef};
+use axle_hir_core::{HirType, TypeId};
 
 use super::trait_dispatch;
 use crate::error::SemanticError;

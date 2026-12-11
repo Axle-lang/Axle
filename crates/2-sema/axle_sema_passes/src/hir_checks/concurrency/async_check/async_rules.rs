@@ -24,24 +24,24 @@
 
 use axle_common::abi::fn_name::MAIN;
 use axle_diagnostics::Span;
-use axle_hir::naming::{AWAIT_KEYWORD, TIMEOUT_METHOD};
-use axle_hir::suspension::SuspensionKind;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirCallExpr, HirExpr, HirExprKind, HirFunction, HirProgram, HirSpawn, HirStmt, HirStmtKind,
-    HirType, SpawnResult, TypeId,
 };
+use axle_hir_core::naming::{AWAIT_KEYWORD, TIMEOUT_METHOD};
+use axle_hir_core::{HirType, SpawnResult, SuspensionKind, TypeId};
 
 use axle_hir_facts::call::from_hir::TraitPolicy;
 use axle_hir_facts::call::suspending::{FrameReach, SuspendingFrames};
 use axle_hir_facts::call::trait_rows::TraitRows;
+
+use axle_hir::pretty;
 
 use super::async_callee_name::{callee_display_name, function_display_name};
 use super::async_cleanup as cleanup;
 use crate::error::msg::async_rules::ProtectedScope;
 use crate::error::SemanticError;
 use crate::hir_checks::concurrency::type_reach::TypeReach;
-use axle_hir::pretty;
 
 /// Walk one user function's body, pushing every rule it violates. `frames` is
 /// `None` when the suspension graph could not be built: the caller has

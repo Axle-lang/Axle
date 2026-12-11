@@ -29,7 +29,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
+use axle_hir_core::HirType;
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, FreshTemps};
 use axle_hir_facts::ownership::retention::OwnershipFacts;

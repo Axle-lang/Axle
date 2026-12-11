@@ -26,9 +26,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    ExprWrite, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirStmtKind, LocalId, RootBinding,
-    WriteReach,
+    ExprWrite, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirStmtKind, RootBinding, WriteReach,
 };
+use axle_hir_core::LocalId;
 
 use axle_hir_facts::loops::counted::{self, CountedFor};
 use axle_hir_facts::place::addr_taken::AddressTaken;

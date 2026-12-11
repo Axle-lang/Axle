@@ -22,7 +22,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
-use axle_hir::{DtorOrigin, Finalization, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{DtorOrigin, Finalization, TypeId};
 
 /// Record on each class definition where its destructor comes from.
 ///

@@ -5,7 +5,8 @@
 //! span-collision bugs: two HIR expressions sharing `span.start` must
 //! carry distinct resolved types.
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmtKind, HirType};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmtKind};
+use axle_hir_core::HirType;
 
 use super::analyze_code;
 use crate::error::ErrorCode;

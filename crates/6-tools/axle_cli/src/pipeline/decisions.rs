@@ -1,7 +1,7 @@
 //! Rendering the decision journal to the artefact `--emit=decisions` writes.
 //!
 //! The journal is produced while sema runs — [`Decision`]s are filed through
-//! `axle_hir::decision::record`, which does nothing unless a recorder is live —
+//! `axle_hir_core::decision::record`, which does nothing unless a recorder is live —
 //! so the CLI opens one around the analysis and hands the log here. A refusal
 //! prints the premise that was missing *and* what would supply it: that half is
 //! why the journal exists, and a dump that stopped at "declined" would send the
@@ -17,7 +17,7 @@
 
 use std::fmt::Write as _;
 
-use axle_hir::decision::{Decision, Outcome};
+use axle_hir_core::decision::{Decision, Outcome};
 
 /// One record per line, in the order the passes filed them.
 ///

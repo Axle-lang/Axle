@@ -12,7 +12,8 @@
 //! `size_param <= recv.size()`).
 
 use axle_common::limits;
-use axle_hir::{CmpOp, HirExpr, HirExprKind, HirNodeId, ParamId, RootBinding};
+use axle_hir::{HirExpr, HirExprKind, RootBinding};
+use axle_hir_core::{CmpOp, HirNodeId, ParamId};
 
 use axle_sema_kernel::relational::query_diff;
 
@@ -148,7 +149,9 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     use axle_diagnostics::Span;
-    use axle_hir::{CastKind, HirCastExpr, HirNodeId, HirType, LocalId, NodeIdAllocator, TypeId};
+    use axle_hir_core::{CastKind, HirNodeId, HirType, LocalId, TypeId};
+
+    use axle_hir::{HirCastExpr, NodeIdAllocator};
     use axle_sema_kernel::relational::Dbc;
 
     use crate::hir_analyses::relational::fault::fault_lower::lower::ProgramIndexes;

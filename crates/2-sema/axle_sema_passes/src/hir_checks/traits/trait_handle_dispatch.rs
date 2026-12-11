@@ -51,11 +51,12 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
+use axle_hir::pretty::type_name;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::{HirType, TypeId};
 
 use crate::error::SemanticError;
-use axle_hir::pretty::type_name;
 
 /// Reject every `(trait, handle class)` pair a call site dispatches to. One
 /// E0610 per pair, at the first call that reaches it.
@@ -126,9 +127,8 @@ impl HirVisit for DispatchCollector<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::{HirBlock, HirCallExpr, HirFunction, HirStmt, HirStmtKind, HirTypeDef};
+    use axle_hir_core::HirNodeId;
 
     use super::*;
     use crate::error::ErrorCode;

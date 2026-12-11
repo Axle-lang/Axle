@@ -58,8 +58,8 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) -> 
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::naming::ctor_of;
     use axle_hir::{HirFunction, LeakReason, UnwindOwner};
+    use axle_hir_core::naming::ctor_of;
 
     use axle_sema_kernel::ownership::decide::{KeptAt, Retention};
 

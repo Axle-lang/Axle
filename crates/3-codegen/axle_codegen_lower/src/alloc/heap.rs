@@ -20,7 +20,8 @@
 //! address — see [`stdlib_handle_new`].
 
 use axle_common::abi::symbol;
-use axle_hir::{FunctionId, HirExpr, HirTypeDef, TypeId, UnwindReplay};
+use axle_hir::{HirExpr, HirTypeDef, UnwindReplay};
+use axle_hir_core::{FunctionId, TypeId};
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 use axle_codegen_llvm_kernel::calls::CallArgs;
@@ -352,10 +353,12 @@ mod tests {
     use axle_common::{abi::symbol, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        naming, AbandonedBlockRelease, ArenaId, CtorDisposition, ErrorMask, HirAllocStrategy,
         HirAllocation, HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
-        HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId,
-        Visibility,
+        HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+    };
+    use axle_hir_core::{
+        naming, AbandonedBlockRelease, ArenaId, CtorDisposition, ErrorMask, HirAllocStrategy,
+        HirNodeId, HirType, ParamId, Visibility,
     };
 
     use axle_codegen_llvm_kernel::ir::Context;

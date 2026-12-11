@@ -26,7 +26,8 @@
 //! Entry: the initialiser as the author wrote it, transparent wrappers included.
 //! Exit: an [`Acquisition`], or `None`.
 
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, LocalId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir_core::{HirType, LocalId};
 
 use axle_hir_facts::ownership::literal_block::block_tail_binding_init;
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_alloc_with};
@@ -223,10 +224,8 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, CallEffect, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirFieldExpr, HirNodeId, HirType, LocalId, TypeId,
-    };
+    use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr};
+    use axle_hir_core::{AccessBytes, FunctionId, HirNodeId, HirType, LocalId, TypeId};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, Fixture};

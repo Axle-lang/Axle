@@ -10,7 +10,8 @@
 //! was reported.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirConstValue, HirType};
+use axle_hir::HirConstValue;
+use axle_hir_core::HirType;
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;

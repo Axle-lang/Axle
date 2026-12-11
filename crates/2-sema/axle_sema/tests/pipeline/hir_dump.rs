@@ -6,8 +6,9 @@
 /// construction, so each rendering arm is exercised by a real lowering.
 #[cfg(test)]
 mod source_dump_tests {
-    use crate::{analyze_code, analyze_code_recovering};
     use axle_hir::pretty::pretty_hir;
+
+    use crate::{analyze_code, analyze_code_recovering};
 
     const MIXED_PROGRAM: &str = "class Wrap {\n\
         pub a : i32;\n\
@@ -76,8 +77,9 @@ mod source_dump_tests {
 
 #[cfg(test)]
 mod decision_dump_tests {
-    use crate::analyze_code;
     use axle_hir::pretty::{pretty_hir, pretty_hir_with, DumpDetail};
+
+    use crate::analyze_code;
 
     /// The annotated dump states the decision **and** who proved it, where the
     /// field carries provenance. `parent` is bounded by the quotient rule, so

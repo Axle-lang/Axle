@@ -34,9 +34,10 @@
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    CalleeReceiver, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirParameter, HirProgram,
+    CalleeReceiver, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirParameter,
+    HirProgram,
 };
+use axle_hir_core::HirFunctionKind;
 use axle_hir_facts::place::result_sources::ResultSources;
 use axle_hir_facts::place::storage_names::{StorageName, StorageNames};
 

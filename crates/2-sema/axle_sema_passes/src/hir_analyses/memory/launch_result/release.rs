@@ -9,7 +9,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{ArrayElementCleanup, ArraySize, ElementOwnership, HandedRelease, HirType, TypeId};
+use axle_hir_core::{
+    ArrayElementCleanup, ArraySize, ElementOwnership, HandedRelease, HirType, TypeId,
+};
 
 /// The type tables [`release_of`] reads, borrowed.
 #[derive(Clone, Copy)]

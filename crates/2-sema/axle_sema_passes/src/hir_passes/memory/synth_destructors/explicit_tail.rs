@@ -24,9 +24,10 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
-    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirProgram, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId, TypeId,
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmtKind,
+    HirTypeDef, NodeIdAllocator,
 };
+use axle_hir_core::{HirFunctionKind, HirType, ParamId, TypeId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 

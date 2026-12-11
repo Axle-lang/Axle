@@ -131,12 +131,10 @@ impl HirVisit for MemoryEffects {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId, TypeId};
 
     use super::*;
-    use crate::{
-        FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirNodeId, HirStmt, HirStmtKind,
-        HirType, LocalId, TypeId,
-    };
+    use crate::{HirAssignExpr, HirCallExpr, HirCallTarget, HirStmt, HirStmtKind};
 
     const OBJECT: u32 = 3;
     const OWNER: u32 = 1;
@@ -292,7 +290,7 @@ mod tests {
     fn test_reads_an_element_finds_a_nested_load_and_refuses_a_name() {
         let load = expr(HirExprKind::Deref(object()));
         let nested = expr(HirExprKind::Unary(crate::HirUnaryExpr {
-            op: crate::UnaryOp::Neg,
+            op: axle_hir_core::UnaryOp::Neg,
             operand: Box::new(load),
             exactness: Default::default(),
         }));

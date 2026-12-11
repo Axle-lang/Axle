@@ -19,9 +19,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ExprWrite, FunctionId, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-};
+use axle_hir::{ExprWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir_core::FunctionId;
 
 use super::lower::{LenGuard, Lower};
 use crate::hir_analyses::relational::methods::MethodTable;
@@ -210,11 +209,14 @@ mod tests {
     use std::collections::HashMap;
 
     use axle_diagnostics::Span;
+    use axle_hir_core::{
+        AccessBytes, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IncDecOp,
+        IndexSignedness, LocalId, ParamId, SpawnRuntime, Stamped, TypeId,
+    };
+
     use axle_hir::{
-        AccessBytes, BoundsCheckPolicy, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBlock,
-        HirCallTarget, HirCoroCreate, HirIncDecExpr, HirJoinCreate, HirLenSource, HirNodeId,
-        HirSpawn, HirSuperCall, HirType, IncDecOp, IndexSignedness, LocalId, NodeIdAllocator,
-        ParamId, RootBinding, SpawnRuntime, Stamped, TypeId,
+        HirAssignExpr, HirAwait, HirAwaitTimeout, HirBlock, HirCallTarget, HirCoroCreate,
+        HirIncDecExpr, HirJoinCreate, HirSpawn, HirSuperCall, NodeIdAllocator, RootBinding,
     };
     use axle_sema_kernel::relational::Dbc;
 

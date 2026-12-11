@@ -29,8 +29,9 @@
 //! `Sole` would reject a program on an unsupported claim.
 
 use axle_common::OwnershipKind;
-use axle_hir::builtins::builtin_retains_arg;
-use axle_hir::{BodyKeep, BuiltinId, HirParameter, HirProgram, HirType, TypeId};
+use axle_hir::{HirParameter, HirProgram};
+use axle_hir_core::builtins::builtin_retains_arg;
+use axle_hir_core::{BodyKeep, BuiltinId, HirType, TypeId};
 
 /// The type-definition questions [`Keep::of_stored_type`] cannot answer from
 /// the `HirType` alone.
@@ -207,7 +208,8 @@ fn is_string(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{ArraySize, HirProgram, TypeId};
+    use axle_hir::HirProgram;
+    use axle_hir_core::{ArraySize, TypeId};
 
     use crate::test_support::analyze_code;
 

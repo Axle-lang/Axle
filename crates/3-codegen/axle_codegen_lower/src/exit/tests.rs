@@ -5,9 +5,8 @@
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{HirNodeId, HirType};
 
 use axle_codegen_llvm_kernel::calls::FnParams;
 use axle_codegen_llvm_kernel::ir::Context;

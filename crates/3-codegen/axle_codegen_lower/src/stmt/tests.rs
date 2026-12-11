@@ -3,9 +3,9 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, ScalarSignedness, SlotClass,
+    HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{ArithOp, HirNodeId, HirType, ScalarSignedness, SlotClass};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -90,7 +90,8 @@ fn while_with_break_compiles() {
 /// user-facing refusal.
 #[test]
 fn test_for_of_non_range_reports_internal_err() {
-    use axle_hir::{HirForOfStmt, HirForPattern, LocalId};
+    use axle_hir::{HirForOfStmt, HirForPattern};
+    use axle_hir_core::LocalId;
 
     use crate::error::CodegenError;
 
@@ -138,7 +139,8 @@ fn test_for_of_non_range_reports_internal_err() {
 /// malformed IR (or fail `verify`).
 #[test]
 fn sparse_local_ids_resolve_to_correct_binding() {
-    use axle_hir::{HirLocal, HirVariableDecl, LocalId};
+    use axle_hir::{HirLocal, HirVariableDecl};
+    use axle_hir_core::LocalId;
 
     let decl = |id: u32, init: i128| {
         HirStmt::new(
@@ -230,7 +232,8 @@ fn test_dispatch_defer_returns_internal_err() {
 /// surface a typed `internal_err`.
 #[test]
 fn test_dispatch_nested_type_returns_internal_err() {
-    use axle_hir::{NestedItemRef, TypeId};
+    use axle_hir::NestedItemRef;
+    use axle_hir_core::TypeId;
 
     let stmts = vec![HirStmt::new(
         HirStmtKind::NestedItem(NestedItemRef::Type(TypeId::new(1))),
@@ -290,7 +293,7 @@ fn errors_of(f: HirFunction) -> Vec<CodegenError> {
 fn dead_let_two() -> HirStmt {
     HirStmt::new(
         HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
-            local: axle_hir::LocalId::new(0),
+            local: axle_hir_core::LocalId::new(0),
             name: "dead".into(),
             ty: HirType::I32,
             init: Some(int_lit(2)),

@@ -10,8 +10,9 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     CaptureSource, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue,
-    HirStmtKind, HirType, HirUnaryExpr, LocalId, UnaryOp,
+    HirStmtKind, HirUnaryExpr,
 };
+use axle_hir_core::{HirType, LocalId, UnaryOp};
 
 /// Walks the function body once and records every `LocalId` that:
 ///

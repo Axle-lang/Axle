@@ -17,8 +17,9 @@
 //! Entry: any expression kind. Exit: [`None`] / a no-op for every kind that does
 //! not allocate from a count.
 
+use axle_hir_core::ArrayCountProof;
+
 use super::{HirExpr, HirExprKind};
-use crate::verdict::ArrayCountProof;
 
 impl HirExprKind {
     /// The element-count expression of a counted array allocation, or `None` for
@@ -44,7 +45,7 @@ impl HirExprKind {
     /// tightens: a proof that adds nothing leaves whatever the allocation
     /// already records. A kind that allocates from no count is left untouched.
     ///
-    /// [`ArrayCountCheck::None`]: crate::ArrayCountCheck::None
+    /// [`ArrayCountCheck::None`]: axle_hir_core::ArrayCountCheck::None
     pub fn set_array_count_proof(&mut self, proof: ArrayCountProof) {
         if let Some(slot) = self.count_proof_slot_mut() {
             *slot = slot.concluded_by(proof);
@@ -76,11 +77,9 @@ impl HirExprKind {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirNodeId, HirType};
 
     use crate::expr::{HirExpr, HirExprKind, HirNewArray};
-    use crate::ids::HirNodeId;
-    use crate::ty::HirType;
-    use crate::verdict::{ArrayCountCheck, ArrayCountProof, CountCeiling};
 
     /// The ceiling the first proof establishes.
     const FIRST_CEILING: u64 = 64;

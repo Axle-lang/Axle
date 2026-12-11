@@ -14,9 +14,10 @@ use std::collections::HashSet;
 
 use axle_common::limits;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, ParamId};
-
+use axle_hir::{HirBlock, HirExpr};
+use axle_hir_core::ParamId;
 use axle_interval::Interval;
+
 use axle_sema_kernel::relational::TypeWindows;
 
 use super::Cfg;

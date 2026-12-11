@@ -15,7 +15,8 @@
 //! the `and`; the narrower widths pay one instruction.
 
 use axle_diagnostics::Span;
-use axle_hir::{BitOp, HirExpr, HirExprKind, HirType, VectorShape};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::{BitOp, HirType, VectorShape};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

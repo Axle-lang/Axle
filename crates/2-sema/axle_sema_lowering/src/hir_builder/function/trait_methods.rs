@@ -10,7 +10,8 @@ use axle_ast::declaration::{Parameter, TraitMethod};
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{AxleType, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirFunction, HirTraitMethod, HirType, TypeId};
+use axle_hir::{HirFunction, HirTraitMethod};
+use axle_hir_core::{naming, HirType, TypeId};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::builder::{HirFunctionBuilder, KindTemplate};

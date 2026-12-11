@@ -11,9 +11,10 @@
 use axle_ast::OwnershipKind;
 use axle_common::abi::stdlib_naming::CTOR_METHOD_KEY;
 use axle_diagnostics::Span;
-use axle_hir::naming::{synthetic_arg_name, CTOR_NAME};
 use axle_hir::stdlib_metadata::HirTypeRef;
-use axle_hir::{BodyKeep, HirParameter, ParamId, SelfAbiKind, TypeId};
+use axle_hir::HirParameter;
+use axle_hir_core::naming::{synthetic_arg_name, CTOR_NAME};
+use axle_hir_core::{BodyKeep, ParamId, SelfAbiKind, TypeId};
 
 use super::type_ref::lower_type_ref;
 use crate::hir_builder::ctx::LowerCtx;

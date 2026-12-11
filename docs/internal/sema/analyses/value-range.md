@@ -253,7 +253,8 @@ precheck type on a vector main loop.
   stamps (`index_signedness` feeds the same GEP path; `scalar_signedness`
   the same wrap-aware signedness discipline)
 - [`../../overview/crate-layout.md`](../../overview/crate-layout.md) — the
-  L0 `axle_sema_kernel` (interval lattice + dataflow engines) and R-09
+  L0 `axle_interval` (the interval lattice), `axle_sema_kernel` (the dataflow
+  engines) and R-09
 - [`shape.md`](shape.md) · [`effects.md`](effects.md) — the other analyses
 - `crates/3-codegen/axle_codegen_lower/src/mem/index/gep.rs` — the `Elided`
   consumer (bounds-check emission)

@@ -17,7 +17,7 @@ const BUF: &str = "struct Buf { pub buf : i32[]; pub n : i32; }\n";
 /// The functions `function`'s body calls directly, in source order.
 fn callees_of<'p>(program: &'p HirProgram, function: &str) -> Vec<&'p HirFunction> {
     struct Calls {
-        found: Vec<axle_hir::FunctionId>,
+        found: Vec<axle_hir_core::FunctionId>,
     }
     impl HirVisit for Calls {
         fn visit_expr(&mut self, e: &HirExpr) {

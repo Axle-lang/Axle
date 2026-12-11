@@ -51,9 +51,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal,
-        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, SlotClass,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirLocal, HirProgram, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId, SlotClass};
 
     use super::*;
     use crate::error::ErrorCode;

@@ -5,15 +5,18 @@
 //! exists to avoid and is invisible from the stamp alone.
 
 use axle_common::lang::Mutability;
+use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir::{
+    HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirBoundsPrecheck, HirCallExpr, HirCallTarget,
+    HirCmpBinary, HirExpr, HirFieldExpr, HirForOfStmt, HirForPattern, HirIndexExpr, HirLValue,
+    HirLoopMeta, HirNewArray, HirRangeBinary, HirTypeDef, HirVariableDecl, HirWhileStmt,
+};
+use axle_hir_core::{
     AccessBytes, ArithOp, ArrayBulkMode, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup,
-    ArraySize, BoundsCheckPolicy, BulkBounds, CmpOp, CopyBounds, DataInit, FunctionId,
-    HirAllocStrategy, HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirBoundsPrecheck,
-    HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr, HirForOfStmt, HirForPattern,
-    HirFunctionKind, HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNewArray, HirNodeId,
-    HirRangeBinary, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId,
-    ParamId, PassId, Reason, RefcountAtomicity, Stamped, TypeId,
+    ArraySize, BoundsCheckPolicy, BulkBounds, CmpOp, CopyBounds, FunctionId, HirAllocStrategy,
+    HirFunctionKind, HirLenSource, HirNodeId, HirType, IndexSignedness, LocalId, ParamId, PassId,
+    Reason, RefcountAtomicity, Stamped, TypeId,
 };
 
 use super::*;

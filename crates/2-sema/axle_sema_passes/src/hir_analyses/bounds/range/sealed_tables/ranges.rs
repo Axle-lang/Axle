@@ -15,8 +15,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirBlock, LocalId};
-
+use axle_hir::HirBlock;
+use axle_hir_core::LocalId;
 use axle_interval::Interval;
 
 use super::declared::{Declaration, Declarations};

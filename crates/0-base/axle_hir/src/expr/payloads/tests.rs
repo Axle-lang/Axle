@@ -2,17 +2,16 @@
 //! spawn result fate is seeded and serialised.
 
 use axle_diagnostics::Span;
+use axle_hir_core::{AsyncDropKind, HirAllocStrategy, HirType, SpawnResult, SpawnRuntime, TypeId};
 
 use super::*;
 use crate::expr::HirExpr;
-use crate::ids::TypeId;
-use crate::ty::HirType;
-use crate::verdict::{AsyncDropKind, HirAllocStrategy};
 
 mod unwind_carrier_tests {
+    use axle_hir_core::{ArenaId, HirNodeId};
+
     use super::*;
     use crate::expr::HirExprKind;
-    use crate::ids::{ArenaId, HirNodeId};
     use crate::stmt::{HirStmt, HirStmtKind};
 
     fn a_cleanup() -> HirStmt {
@@ -77,7 +76,7 @@ mod unwind_carrier_tests {
         let mut alloc = an_allocation();
         alloc
             .unwind
-            .set(vec![a_cleanup()], crate::CleanupSetId::UNSHAREABLE);
+            .set(vec![a_cleanup()], axle_hir_core::CleanupSetId::UNSHAREABLE);
         let clone = alloc.clone();
         assert_eq!(clone.unwind.cleanups().len(), 1);
     }
@@ -90,7 +89,7 @@ mod unwind_carrier_tests {
         let mut alloc = an_allocation();
         alloc
             .unwind
-            .set(vec![a_cleanup()], crate::CleanupSetId::UNSHAREABLE);
+            .set(vec![a_cleanup()], axle_hir_core::CleanupSetId::UNSHAREABLE);
 
         let cfg = bincode::config::standard();
         let bytes = bincode::serde::encode_to_vec(&alloc, cfg).expect("encode");
@@ -103,9 +102,10 @@ mod unwind_carrier_tests {
 }
 
 mod spawn_result_tests {
+    use axle_hir_core::HirNodeId;
+
     use super::*;
     use crate::expr::HirExprKind;
-    use crate::ids::HirNodeId;
 
     fn a_call() -> Box<HirExpr> {
         Box::new(HirExpr::new(

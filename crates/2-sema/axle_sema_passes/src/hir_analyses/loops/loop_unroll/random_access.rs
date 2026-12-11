@@ -38,7 +38,8 @@
 //! bearing, missing one is benign — the trade-off is intentional, not
 //! an oversight.
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir_core::LocalId;
 
 use axle_hir_facts::place::index::{classify, IndexClass};
 
@@ -395,9 +396,10 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, CompoundOp, HirIndexExpr, HirLenSource, HirNodeId,
-        HirStmt, HirType, IncDecOp, IndexSignedness, ScalarSignedness, Stamped, TypeId,
+    use axle_hir::{HirIndexExpr, HirStmt};
+    use axle_hir_core::{
+        AccessBytes, ArithOp, BoundsCheckPolicy, CompoundOp, HirLenSource, HirNodeId, HirType,
+        IncDecOp, IndexSignedness, ScalarSignedness, Stamped, TypeId,
     };
 
     use super::*;

@@ -17,7 +17,8 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::{DeclaredKind, TypeId};
+use axle_hir::DeclaredKind;
+use axle_hir_core::TypeId;
 
 use super::LowerCtx;
 use crate::error::msg::internal::pre_pass_label;

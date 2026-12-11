@@ -26,9 +26,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLocal, HirPattern, HirProgram, HirType, HirTypeDef, LocalId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLocal, HirPattern, HirProgram, HirTypeDef};
+use axle_hir_core::{HirType, LocalId};
 
 use super::state::BindingKey;
 

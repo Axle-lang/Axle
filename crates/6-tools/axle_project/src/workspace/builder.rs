@@ -6,7 +6,7 @@ use std::mem;
 use std::path::{Path, PathBuf};
 
 use axle_common::target::{self, TargetFacts};
-use axle_hir::CrateId;
+use axle_hir_core::CrateId;
 
 use super::model::{CrateNode, Workspace, WorkspaceError, MAX_DEP_GRAPH_DEPTH};
 use crate::graph::canon;

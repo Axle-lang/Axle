@@ -35,6 +35,7 @@ cargo run -p axle_doccheck -- --write  # regenerate the tree.md inventory blocks
 | Check | Question | Closed domain that makes it decidable |
 |---|---|---|
 | `dead-link` | does the link land? | the file system |
+| `climbing-link` | does a link that leaves its tree start at the repository root? | the first path component of the page and of the target |
 | `dead-anchor` | does `page.md#heading` exist? | the headings of the target page |
 | `dead-section` | does `§"Title"` name a section? | the headings and bold lead-ins of the linked pages, and of the page itself |
 | `dead-line-ref` | does `file.rs:120` have 120 lines? | the file's length |

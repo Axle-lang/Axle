@@ -25,9 +25,9 @@ use axle_ast::expression::FieldInit;
 use axle_ast::{Expression as AstExpression, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, HirBlock, HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStmtKind, HirStructInit,
-    HirType, HirTypeDef, TypeId,
+    HirBlock, HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStmtKind, HirStructInit, HirTypeDef,
 };
+use axle_hir_core::{AccessBytes, HirType, TypeId};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -406,7 +406,7 @@ fn check_field_assignable(
 #[cfg(test)]
 mod tests {
     use axle_ast::{ExpressionKind, NodeId, Visibility};
-    use axle_hir::TypeId;
+    use axle_hir_core::TypeId;
 
     use super::*;
     use crate::hir_builder::ctx::FieldLayoutEntry;

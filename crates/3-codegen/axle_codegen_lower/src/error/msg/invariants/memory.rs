@@ -215,7 +215,7 @@ pub fn expected_pointer_at(site: &'static str, ty: impl Display) -> String {
 /// A `StackDtor` for a class with no registered destructor. Sema's cleanup
 /// pass emits it only for a class that has one, so the registry drifted from
 /// the cleanup classifier.
-pub fn stack_dtor_no_destructor(class: axle_hir::TypeId) -> String {
+pub fn stack_dtor_no_destructor(class: axle_hir_core::TypeId) -> String {
     format!(
         "StackDtor reached codegen for class TypeId({}) but no destructor \
          is registered — sema cleanup classifier drifted",

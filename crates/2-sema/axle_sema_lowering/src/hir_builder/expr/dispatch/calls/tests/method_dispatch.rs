@@ -1,7 +1,8 @@
 //! `recv.method(args)` lowering: tables, overloads, inheritance, statics.
 
-use super::*;
 use std::collections::HashMap;
+
+use super::*;
 
 #[test]
 fn method_call_emits_error_when_receiver_has_no_method() {
@@ -28,7 +29,7 @@ fn method_call_emits_error_when_receiver_has_no_method() {
 #[test]
 fn builtin_class_method_call_uses_real_return_type() {
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::HirType;
+    use axle_hir_core::HirType;
 
     let mut meta = StdlibMetadata::empty();
     // Register a builtin class named `Bytes` (the value maps to its
@@ -77,9 +78,8 @@ fn builtin_class_method_call_uses_real_return_type() {
 /// `B` where an `A` was expected — a silent miscompile.
 #[test]
 fn method_call_picks_overload_by_unrelated_class_arg() {
-    use axle_hir::{
-        HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
-    };
+    use axle_hir::{HirFunction, HirParameter, HirTypeDef};
+    use axle_hir_core::{HirFunctionKind, HirType, LocalId, ParamId};
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -239,9 +239,8 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
 /// leaves the return type as `TypeParam(0)`.
 #[test]
 fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
-    use axle_hir::{
-        HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
-    };
+    use axle_hir::{HirFunction, HirParameter, HirTypeDef};
+    use axle_hir_core::{HirFunctionKind, HirType, LocalId, ParamId};
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -376,9 +375,8 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
 /// ABI / signature mismatch downstream.
 #[test]
 fn method_call_static_method_injects_no_receiver() {
-    use axle_hir::{
-        HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
-    };
+    use axle_hir::{HirFunction, HirParameter, HirTypeDef};
+    use axle_hir_core::{HirFunctionKind, HirType, LocalId, ParamId};
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -478,7 +476,7 @@ fn method_call_static_method_injects_no_receiver() {
 
 #[test]
 fn method_call_resolves_class_and_method_from_tables() {
-    use axle_hir::{HirType, LocalId};
+    use axle_hir_core::{HirType, LocalId};
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};

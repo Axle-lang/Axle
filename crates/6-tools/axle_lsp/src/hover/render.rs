@@ -8,9 +8,8 @@
 //! onto it, so the two can never drift (`Point*`, `Array<T>`, `null` are
 //! spelled once).
 
-use axle_hir::{naming, HirFunction, HirFunctionKind, HirProgram, HirType, TypeId};
-
-use axle_hir::pretty;
+use axle_hir::{pretty, HirFunction, HirProgram};
+use axle_hir_core::{naming, HirFunctionKind, HirType, TypeId};
 
 /// Render a resolved [`HirType`] to its Axle surface spelling.
 pub fn render_type(hir: &HirProgram, ty: &HirType) -> String {

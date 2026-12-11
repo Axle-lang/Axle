@@ -47,7 +47,8 @@
 
 use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{builtins, HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::builtins;
 
 /// Set [`HirProgram::uses_hash_key`] — `true` iff a `hash_key` builtin
 /// call survives anywhere in the program.
@@ -96,9 +97,10 @@ impl HirVisit for HashKeyScanner {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, CallEffect, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirFunction,
-        HirFunctionKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
+        CallEffect, HirAssignExpr, HirBlock, HirCallExpr, HirFunction, HirLValue, HirStmt,
+        HirStmtKind,
     };
+    use axle_hir_core::{BuiltinId, FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId};
 
     use super::*;
 

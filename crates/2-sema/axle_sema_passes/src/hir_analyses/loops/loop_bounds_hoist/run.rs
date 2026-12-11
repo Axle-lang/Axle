@@ -3,12 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::decision::Blocker;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt_mut, HirVisit, HirVisitMut};
-use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirType, LocalId,
-    MethodId, NodeIdAllocator, TypeId,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, NodeIdAllocator};
+use axle_hir_core::decision::Blocker;
+use axle_hir_core::{FunctionId, HirType, LocalId, MethodId, TypeId};
 
 use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};

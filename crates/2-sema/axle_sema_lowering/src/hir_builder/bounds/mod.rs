@@ -11,7 +11,7 @@
 //! - [`infer`] — range inference over an `HirExpr`.
 //! - [`propagate`] — constraint propagation from `if` / loop conditions.
 //! - this module — [`check_index_access`], the single point that reads the
-//!   scope and finalises each index's [`axle_hir::BoundsCheckPolicy`].
+//!   scope and finalises each index's [`axle_hir_core::BoundsCheckPolicy`].
 //!
 //! Consumed by [`crate::hir_builder::expr::collections::index_access`] and
 //! `expr::lvalue::convert` for the `arr[idx]` proof, and seeded by
@@ -25,9 +25,8 @@ pub mod scope;
 pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArraySize, BoundsCheckPolicy, HirExpr, HirLenSource, HirType, PassId, Reason, Stamped,
-};
+use axle_hir::HirExpr;
+use axle_hir_core::{ArraySize, BoundsCheckPolicy, HirLenSource, HirType, PassId, Reason, Stamped};
 
 use axle_sema_kernel::bounds::{window_standing, WindowStanding};
 

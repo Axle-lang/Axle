@@ -10,10 +10,11 @@
 //! body did not choose.
 
 use axle_diagnostics::Span;
-use axle_hir::naming::ASYNC_FRAME_PARAM_ID;
-use axle_hir::{
-    AccessBytes, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, HirAssignExpr,
-    HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder, ParamId, TypeId,
+use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
+use axle_hir_core::{
+    AccessBytes, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, HirType,
+    ParamId, TypeId,
 };
 
 /// The coroutine frame a rewritten body reads and writes: the type its fields
@@ -306,7 +307,7 @@ impl FrameSlots {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArrayElementCleanup;
+    use axle_hir_core::ArrayElementCleanup;
 
     use super::*;
 

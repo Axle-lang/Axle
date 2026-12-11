@@ -13,7 +13,8 @@ use std::rc::Rc;
 use axle_ast::Program;
 use axle_common::target::TargetFacts;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{CrateId, HirProgram};
+use axle_hir::HirProgram;
+use axle_hir_core::CrateId;
 
 use axle_sema_base::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
 use axle_sema_lowering::lowering::{

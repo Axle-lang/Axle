@@ -9,11 +9,11 @@
 //! `ownership`) or a precise write-target walk — nothing is re-derived.
 
 use axle_common::OwnershipKind;
-use axle_hir::ty::Tier;
 use axle_hir::{
-    walk_hir_expr, walk_hir_function, HirExpr, HirExprKind, HirFunction, HirLValue, HirType,
-    HirVisit, LocalId, ParamId, SlotClass,
+    walk_hir_expr, walk_hir_function, HirExpr, HirExprKind, HirFunction, HirLValue, HirVisit,
 };
+use axle_hir_core::ty::Tier;
+use axle_hir_core::{HirType, LocalId, ParamId, SlotClass};
 
 /// Which binding a hover is about.
 #[derive(Clone, Copy, PartialEq, Eq)]

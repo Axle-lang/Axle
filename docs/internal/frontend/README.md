@@ -1,7 +1,7 @@
 # Front end — source text to AST
 
 **What.** `axle_lexer` turns bytes into tokens and `axle_parser` turns tokens into an
-[`axle_ast::Program`](../../../crates/0-base/axle_ast/README.md). **Why.** A phase that decides nothing about
+[`axle_ast::Program`](/crates/0-base/axle_ast/README.md). **Why.** A phase that decides nothing about
 meaning can be total: it returns a tree and every error it found, never a panic, never a hang, and it
 leaves every semantic question to sema. **How.** A `logos` lexer that recovers, a recursive-descent
 parser with a Pratt table for expressions, a recovering driver, and a speculation primitive for the places
@@ -136,4 +136,4 @@ a fixed point.
 - [`../language.md`](../language.md) — the surface the grammar accepts
 - [`../fmt/README.md`](../fmt/README.md) — the main consumer of the extents
 - [`../overview/pipeline.md`](../overview/pipeline.md) — where the front end sits
-- [`../../../crates/1-frontend/axle_lexer/README.md`](../../../crates/1-frontend/axle_lexer/README.md) and [`../../../crates/1-frontend/axle_parser/README.md`](../../../crates/1-frontend/axle_parser/README.md) — the two crates as shipped
+- [`crates/1-frontend/axle_lexer/README.md`](/crates/1-frontend/axle_lexer/README.md) and [`crates/1-frontend/axle_parser/README.md`](/crates/1-frontend/axle_parser/README.md) — the two crates as shipped

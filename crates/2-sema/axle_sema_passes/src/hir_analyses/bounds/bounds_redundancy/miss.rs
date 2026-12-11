@@ -1,8 +1,8 @@
 //! Why a dominating access did not cover another, and the journal entries that
 //! carry the verdict.
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{FunctionId, HirNodeId, Reason};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{FunctionId, HirNodeId, Reason};
 
 /// Why a dominating access did not cover this one — the premise a reader can
 /// supply, in place of the one word the stamp's default left.

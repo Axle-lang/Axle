@@ -33,7 +33,7 @@
 //! `axle_common::abi`, never inline.
 
 use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
-use axle_hir::verdict::MemoryEffect;
+use axle_hir_core::MemoryEffect;
 
 use axle_codegen_llvm_kernel::annotate::{AllocFnKind, AllocSizePlan};
 

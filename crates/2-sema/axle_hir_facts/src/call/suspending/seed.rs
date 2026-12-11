@@ -8,9 +8,9 @@
 //! through a `spawn`, whose arguments are evaluated on this frame, and stops at
 //! an `async { }` block, a body with a frame of its own.
 
-use axle_hir::suspension::SuspensionKind;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirFunction, HirStmt, Wait};
+use axle_hir::{HirBlock, HirExpr, HirFunction, HirStmt};
+use axle_hir_core::{SuspensionKind, Wait};
 
 /// Whether `f`'s own frame parks without calling anything that does: it says
 /// so, or its body awaits.
@@ -65,9 +65,10 @@ impl HirVisit for FrameScan {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAwait, HirCallExpr, HirCallTarget, HirExprKind, HirNodeId, HirSpawn,
-        HirStmt, HirStmtKind, HirType, LocalId, UnwindEdge,
+        HirAwait, HirCallExpr, HirCallTarget, HirExprKind, HirSpawn, HirStmt, HirStmtKind,
+        UnwindEdge,
     };
+    use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId};
 
     use super::*;
 

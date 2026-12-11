@@ -6,11 +6,11 @@
 
 **How.** Call the factory; never format the string at the call site. The two separators below are deliberately different.
 
-**This page covers** the factories and constants of `axle_hir::naming`, grouped by what they name. LLVM value and block labels are a separate family: [`labels.md`](labels.md).
+**This page covers** the factories and constants of `axle_hir_core::naming`, grouped by what they name. LLVM value and block labels are a separate family: [`labels.md`](labels.md).
 
 ## Where the names live
 
-`axle_hir::naming` (`crates/0-base/axle_hir/src/naming.rs`) is wiring: it declares five siblings under `crates/0-base/axle_hir/src/naming/` and re-exports every name flat, so a caller writes `naming::ctor_of` and never names a sibling.
+`axle_hir_core::naming` (`crates/0-base/axle_hir_core/src/naming.rs`) is wiring: it declares six siblings under `crates/0-base/axle_hir_core/src/naming/` and re-exports every name flat, so a caller writes `naming::ctor_of` and never names a sibling.
 
 | Sibling | Holds |
 |---|---|
@@ -118,13 +118,13 @@ The handle-class method names are not ordinary names: the compiler matches each 
 
 ## Why centralise
 
-If mangling were hand-typed at each call site (`format!("{}::__ctor", class)`), a convention refactor (e.g. changing `__ctor` to `__init`) would require modifying dozens of sites with risk of omission. With `axle_hir::naming::ctor_of`, the change is local to one function.
+If mangling were hand-typed at each call site (`format!("{}::__ctor", class)`), a convention refactor (e.g. changing `__ctor` to `__init`) would require modifying dozens of sites with risk of omission. With `axle_hir_core::naming::ctor_of`, the change is local to one function.
 
 A grep for the literal `::__ctor` finds `naming/member_keys.rs` and, beside it, unit tests, doc comments and test fixtures that spell a constructor name; nothing runs that grep.
 
 ## Convention enforcement
 
-Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::…", class)`) are caught in review: `@reviewer` flags any call site that builds a mangled name itself instead of going through an `axle_hir::naming::*` factory. No gate checks for them.
+Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::…", class)`) are caught in review: `@reviewer` flags any call site that builds a mangled name itself instead of going through an `axle_hir_core::naming::*` factory. No gate checks for them.
 
 The rule that a name is not an identity is a gate, though. `axle_internal_lint`'s confinement table holds it as `Rule::FunctionNameAsIdentity` (`crates/7-dev/axle_internal_lint/src/passes/confine/table.rs`): a comparison of a function table entry's `name` against a bare spelling is a finding, and the remedy it prints is `HirFunction::member_name` or the `FunctionId`.
 
@@ -138,6 +138,6 @@ The rule that a name is not an identity is a gate, though. `axle_internal_lint`'
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A hand-built mangled name is caught only in review, not by a gate | Review-only | A confinement row in `crates/7-dev/axle_internal_lint/src/passes/confine/table.rs` for the `::__ctor` and `$`-joined spellings outside `axle_hir::naming` |
+| A hand-built mangled name is caught only in review, not by a gate | Review-only | A confinement row in `crates/7-dev/axle_internal_lint/src/passes/confine/table.rs` for the `::__ctor` and `$`-joined spellings outside `axle_hir_core::naming` |
 | The `"::__ctor"` literal is checked by a manual `grep`, not by a watchdog | Manual check | A `tools/watchdogs/check_*.sh` gate with a fixture that must be rejected |
 | `ctor_of` and `ctor_of_indexed` have no separate gate that a constructor key is built only through them | Covered by unit tests in `naming.rs` | A confinement row over the constructor key spelling |

@@ -3,10 +3,13 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::{
+    HirFunctionKind, HirNodeId, HirType, LocalId, LocalRole, ParamId, TypeId, Visibility,
+};
+
 use axle_hir::{
-    HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction,
-    HirFunctionKind, HirLocal, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, HirVariableDecl, LocalId, LocalRole, ParamId, TypeId, Visibility,
+    HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirLocal,
+    HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
 };
 use axle_sema_kernel::ownership::decide::{FieldClaimCheck, FieldClaims};
 

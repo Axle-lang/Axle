@@ -15,7 +15,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{HirType, TypeId};
 
 /// The reachability questions a launch operand is asked, over one program.
 pub(crate) struct TypeReach<'p> {
@@ -137,7 +138,8 @@ fn reaches_user(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{FnAbi, FunctionSig, HirField};
+    use axle_hir::HirField;
+    use axle_hir_core::{FnAbi, FunctionSig};
 
     use super::*;
 

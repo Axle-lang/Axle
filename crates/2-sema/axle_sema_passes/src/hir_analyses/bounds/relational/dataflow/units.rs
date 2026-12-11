@@ -52,7 +52,7 @@ impl Tier {
 pub(crate) struct UnitSources<'a> {
     pub(crate) size_ctx: &'a size_ctx::SizeCtx<'a>,
     /// The verified class invariants, by class.
-    pub(crate) invariants: &'a HashMap<axle_hir::TypeId, Vec<invariant::InvEdge>>,
+    pub(crate) invariants: &'a HashMap<axle_hir_core::TypeId, Vec<invariant::InvEdge>>,
     pub(crate) helper_preconditions: &'a invariant::HelperPreconditions,
     /// The stamped no-write proofs: a call to a callee proven to write and free
     /// nothing cannot rebind a field, so it does not kill the field relations.
@@ -131,7 +131,7 @@ impl<'a> UnitSources<'a> {
 /// consumes them.
 fn entry_facts_of(
     f: &axle_hir::HirFunction,
-    invariants: &HashMap<axle_hir::TypeId, Vec<invariant::InvEdge>>,
+    invariants: &HashMap<axle_hir_core::TypeId, Vec<invariant::InvEdge>>,
     helper_preconditions: &invariant::HelperPreconditions,
     reaches_param_fields: bool,
 ) -> Vec<invariant::InvEdge> {
@@ -151,7 +151,7 @@ fn entry_facts_of(
 /// entry.
 fn instantiated_invariants(
     f: &axle_hir::HirFunction,
-    invariants: &HashMap<axle_hir::TypeId, Vec<invariant::InvEdge>>,
+    invariants: &HashMap<axle_hir_core::TypeId, Vec<invariant::InvEdge>>,
     reaches_param_fields: bool,
 ) -> Vec<invariant::InvEdge> {
     // The class's own invariant is stated over `self`-rooted `Field` terms, so it
@@ -204,10 +204,10 @@ fn instantiated_invariants(
 /// state the whole-program fixpoint re-solves every round, and a body that only
 /// calls methods on its container (`v.get(i)`) never names `v.data`, so they
 /// bound nothing. `dijkstra_heap`'s `main` is the shape.
-fn indexes_a_place_field(body: &axle_hir::HirBlock, recv: Option<axle_hir::ParamId>) -> bool {
+fn indexes_a_place_field(body: &axle_hir::HirBlock, recv: Option<axle_hir_core::ParamId>) -> bool {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     struct PlaceFieldIndexing {
-        recv: Option<axle_hir::ParamId>,
+        recv: Option<axle_hir_core::ParamId>,
         found: bool,
     }
     impl HirVisit for PlaceFieldIndexing {

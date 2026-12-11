@@ -2,8 +2,9 @@
 //! `{ start, end, inclusive }` struct a range materialises as.
 
 use axle_diagnostics::Span;
-use axle_hir::naming::{RANGE_FIELD_NAMES, RANGE_INCLUSIVE_FIELD};
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::naming::{RANGE_FIELD_NAMES, RANGE_INCLUSIVE_FIELD};
+use axle_hir_core::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 

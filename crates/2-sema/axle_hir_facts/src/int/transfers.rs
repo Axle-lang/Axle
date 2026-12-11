@@ -43,8 +43,8 @@
 //!   that excludes the value it bounds is not a wider bound — it is a licence to
 //!   elide a guard the value needs.
 
-use axle_hir::{ArithOp, BitOp, CastKind, HirBitBinary, HirCastExpr};
-
+use axle_hir::{HirBitBinary, HirCastExpr};
+use axle_hir_core::{ArithOp, BitOp, CastKind};
 use axle_interval::{IntConversion, Interval, OutOfRange};
 
 use crate::int::ty_range::fit_or_top;
@@ -190,7 +190,8 @@ pub fn cast_keeps_value(c: &HirCastExpr) -> bool {
 #[cfg(test)]
 mod cast_tests {
     use axle_diagnostics::Span;
-    use axle_hir::{BoundedWindow, HirExpr, HirExprKind, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir::{HirExpr, HirExprKind};
+    use axle_hir_core::{BoundedWindow, HirNodeId, HirType, ScalarSignedness};
 
     use super::*;
 
@@ -253,7 +254,7 @@ mod cast_tests {
 
 #[cfg(test)]
 mod unsigned_tests {
-    use axle_hir::HirType;
+    use axle_hir_core::HirType;
 
     use super::*;
     use crate::int::ty_range::int_type_range;

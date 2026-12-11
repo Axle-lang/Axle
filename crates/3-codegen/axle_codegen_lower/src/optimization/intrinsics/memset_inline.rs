@@ -96,9 +96,10 @@ mod tests {
 
     use axle_codegen_llvm_kernel::ir::Context;
 
+    use axle_codegen_llvm_kernel::widths::SignFill;
+
     use super::*;
     use crate::{CodegenOptions, ProgramCodegen};
-    use axle_codegen_llvm_kernel::widths::SignFill;
 
     /// The element proof the emitter carries in production, minted here from a
     /// literal for the fixture below.

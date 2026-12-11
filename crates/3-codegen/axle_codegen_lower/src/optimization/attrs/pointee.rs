@@ -10,7 +10,7 @@
 //! the type names no class codegen can size.
 
 use axle_common::limits;
-use axle_hir::HirType;
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::annotate;
 

@@ -4,10 +4,10 @@
 use serde::{Deserialize, Serialize};
 
 use axle_common::OwnershipKind;
+use axle_hir_core::Visibility;
 
 use super::function_export::GenericBodyRefs;
 use super::type_ref::HirTypeRef;
-use crate::naming::Visibility;
 
 /// A class declared in a stdlib module, carrying its method
 /// table.
@@ -80,7 +80,7 @@ pub struct HirClassExport {
     /// carried here because a constructor is not one of the module's function
     /// exports.
     #[serde(default)]
-    pub ctor_kept_params: Vec<crate::BodyKeep>,
+    pub ctor_kept_params: Vec<axle_hir_core::BodyKeep>,
     /// The convention each constructor argument is declared with,
     /// index-aligned with `ctor_params` (no receiver); see
     /// [`super::function_export::HirFunctionExport::param_ownership`].

@@ -59,10 +59,10 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
-    naming, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, HirVariableDecl, LocalId, LocalRole, NodeIdAllocator,
-    RootBinding,
+    HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirLValue,
+    HirProgram, HirStmt, HirStmtKind, HirVariableDecl, NodeIdAllocator, RootBinding,
 };
+use axle_hir_core::{naming, LocalId, LocalRole};
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use crate::hir_passes::LocalMinter;

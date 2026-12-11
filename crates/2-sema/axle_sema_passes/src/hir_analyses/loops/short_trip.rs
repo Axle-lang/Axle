@@ -42,17 +42,17 @@
 use std::collections::HashMap;
 
 use axle_common::limits::AUTOVEC_MIN_TRIP_COUNT;
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
-    CmpOp, HirExpr, HirExprKind, HirLoopGuardRanges, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-    HirTripCount, HirWhileStmt, LocalId,
+    HirExpr, HirExprKind, HirLoopGuardRanges, HirProgram, HirStmt, HirStmtKind, HirWhileStmt,
 };
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{CmpOp, HirNodeId, HirTripCount, LocalId};
+use axle_interval::{Interval, POS_INF};
 
 use axle_hir_facts::int::ty_range::int_type_range;
 use axle_hir_facts::loops::counted::{step_delta, trailing_step, writes_in_expr, writes_to};
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
-use axle_interval::{Interval, POS_INF};
 
 /// Walk every function body and refine each counting `while` the guard
 /// intervals bound below the vector floor.

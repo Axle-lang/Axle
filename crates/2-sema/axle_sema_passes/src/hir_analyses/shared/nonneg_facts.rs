@@ -29,6 +29,7 @@
 //! depositor dropped.
 
 use axle_interval::Interval;
+
 use axle_sema_kernel::bounds::{self, Bound, FactStore, Index, Obligation};
 use axle_sema_kernel::provenance::SourceTag;
 use axle_sema_kernel::relational::{Dbc, SENTINEL_KEY};
@@ -196,8 +197,8 @@ fn lone(interval: Interval, source: SourceTag) -> NonNegFacts {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirNodeId, HirType};
-
+    use axle_hir::HirExpr;
+    use axle_hir_core::{HirNodeId, HirType};
     use axle_interval::{NEG_INF, POS_INF};
 
     use super::*;
@@ -339,7 +340,8 @@ mod tests {
     /// wider source. Reddens if the arm ever starts folding.
     #[test]
     fn test_literal_proves_nonneg_non_literal_proves_nothing() {
-        use axle_hir::{HirExprKind, LocalId};
+        use axle_hir::HirExprKind;
+        use axle_hir_core::LocalId;
         let local = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

@@ -12,7 +12,8 @@
 //! elision back into a runtime-guarded access, never the reverse — so a
 //! missed invalidation is unsound and a spurious one is merely slower.
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir_core::HirType;
 
 use crate::hir_builder::bounds::PlaceKey;
 use crate::hir_builder::ctx::LowerCtx;

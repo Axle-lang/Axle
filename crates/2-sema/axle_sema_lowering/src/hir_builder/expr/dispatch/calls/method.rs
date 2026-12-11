@@ -28,10 +28,8 @@ pub(crate) use safe_method::safe_method_call;
 
 use axle_ast::{Expression as AstExpression, ExpressionKind, TRAIT_PATH_SEP};
 use axle_diagnostics::Span;
-use axle_hir::{
-    primitive_methods, HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType,
-    HirTypeDef, TypeId,
-};
+use axle_hir::{HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirTypeDef};
+use axle_hir_core::{primitive_methods, HirType, TypeId};
 
 use super::CalledMethod;
 use super::{named_args, trait_dispatch, trait_fallback};

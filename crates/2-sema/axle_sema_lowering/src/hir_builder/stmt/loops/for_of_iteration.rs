@@ -64,7 +64,8 @@ use axle_ast::types::AxleType;
 use axle_ast::DestructureBinding;
 use axle_common::NodeId;
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirBlock, HirExpr, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
+use axle_hir_core::naming;
 
 use super::for_of_protocol::IterationProtocol;
 use super::synthetic::LoopLocal;

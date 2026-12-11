@@ -3,8 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::decision::recording;
-use axle_hir::{HirProgram, TypeId};
+use axle_hir::HirProgram;
+use axle_hir_core::decision::recording;
+use axle_hir_core::TypeId;
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 

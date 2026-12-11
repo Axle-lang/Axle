@@ -12,9 +12,10 @@
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
 use axle_hir::{
-    builtins, CmpOp, HirArraySegment, HirCallTarget, HirCmpBinary, HirConditional, HirExpr,
-    HirExprKind, HirFieldInit, HirStructInit, HirType, ScalarSignedness, TypeId,
+    HirArraySegment, HirCallTarget, HirCmpBinary, HirConditional, HirExpr, HirExprKind,
+    HirFieldInit, HirStructInit,
 };
+use axle_hir_core::{builtins, CmpOp, HirType, ScalarSignedness, TypeId};
 
 use super::array_copy;
 use super::copy_shape::{CopyShape, CLONE_METHOD};

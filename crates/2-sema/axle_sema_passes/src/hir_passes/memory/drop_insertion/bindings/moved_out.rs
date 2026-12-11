@@ -20,7 +20,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, LocalId, TypeId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind};
+use axle_hir_core::{LocalId, TypeId};
 
 use super::call_moves::CallMoves;
 use super::departure_doors::{DepartureDoors, Door};

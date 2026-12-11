@@ -39,10 +39,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, LocalId, ParamId, TypeId,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{FunctionId, HirType, LocalId, ParamId, TypeId};
 
 use axle_sema_kernel::dataflow::{propagate_joined, ExpansionCap, Unsettled};
 
@@ -192,7 +190,7 @@ struct Scan<'a> {
     /// forwarding edges.
     trait_rows: &'a TraitRows,
     /// The local binders whose declared type owns a resource
-    /// ([`HirType::enum_payload_owns_resource`](axle_hir::HirType::enum_payload_owns_resource))
+    /// ([`HirType::enum_payload_owns_resource`](axle_hir_core::HirType::enum_payload_owns_resource))
     /// — the only arm values whose yield takes a payload out of its enum.
     payload_binders: HashSet<LocalId>,
     /// The receiver's parameter, so a `self` scrutinee names the parameter it
@@ -452,9 +450,9 @@ mod tests {
         HirProgram::default()
     }
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, ArraySize, BodyKeep, HirNodeId, HirParameter, HirType, LocalId, ParamId,
-        TypeId,
+    use axle_hir::HirParameter;
+    use axle_hir_core::{
+        AccessBytes, ArraySize, BodyKeep, HirNodeId, HirType, LocalId, ParamId, TypeId,
     };
 
     fn param(id: u32) -> HirExpr {

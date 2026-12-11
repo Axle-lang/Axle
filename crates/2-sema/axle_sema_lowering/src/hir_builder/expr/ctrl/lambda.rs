@@ -29,12 +29,13 @@ use std::mem;
 
 use axle_ast::expression::{LambdaBody, LambdaParam};
 use axle_ast::OwnershipKind;
+use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, FnAbi, FunctionId,
-    FunctionSig, HirBlock, HirClosure, HirExpr, HirExprKind, HirFunctionKind, HirParameter,
-    HirType,
+    Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirBlock, HirClosure, HirExpr,
+    HirExprKind, HirParameter,
 };
+use axle_hir_core::{FnAbi, FunctionId, FunctionSig, HirFunctionKind, HirType};
 
 use super::lambda_capture::{
     reject_capture, rewrite_body_captures, scan_captures, LambdaNesting, OuterBindings,
@@ -226,7 +227,7 @@ impl LambdaFunction {
 
         let name = format!(
             "{}lambda_{}",
-            naming::INTERNAL_PREFIX,
+            stdlib_naming::INTERNAL_PREFIX,
             ctx.program.functions.len()
         );
         let function = axle_hir::HirFunction {

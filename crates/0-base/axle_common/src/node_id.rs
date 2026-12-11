@@ -7,7 +7,7 @@
 /// Assigned sequentially by the parser via its own counter.
 /// NodeId is a pure immutable value type; the parser manages the counter separately.
 ///
-/// Aligned with [`axle_hir::ids`]' newtype style (`pub u32` field +
+/// Aligned with [`axle_hir_core::ids`]' newtype style (`pub u32` field +
 /// `const fn new`) so every id in the project reads the same. The
 /// [`raw`](Self::raw) accessor is a sugar for callers that prefer a
 /// semantic name over the tuple field index.

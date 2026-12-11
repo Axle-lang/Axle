@@ -204,9 +204,9 @@ impl StdlibMetadata {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::{Visibility, Wait};
+
     use super::*;
-    use crate::naming::Visibility;
-    use crate::Wait;
 
     fn fixture() -> StdlibMetadata {
         let mut m = StdlibMetadata::empty();

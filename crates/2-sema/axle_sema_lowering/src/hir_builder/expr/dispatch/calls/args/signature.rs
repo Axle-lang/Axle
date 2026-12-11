@@ -5,7 +5,8 @@ use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{builtins, FunctionId, HirExpr, HirType, ParamId};
+use axle_hir::HirExpr;
+use axle_hir_core::{builtins, FunctionId, HirType, ParamId};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -19,7 +20,7 @@ use crate::hir_builder::stdlib_class;
 
 /// Check a builtin call against the arity its own table entry declares.
 ///
-/// [`axle_hir::builtins::arity_for`] and not the builtin's *name*: `BUILTINS`
+/// [`axle_hir_core::builtins::arity_for`] and not the builtin's *name*: `BUILTINS`
 /// is where a builtin's shape is stated, and its header says every lookup —
 /// name, id, return type, arity — derives from that one table so the pieces
 /// cannot drift apart.
@@ -29,11 +30,11 @@ use crate::hir_builder::stdlib_class;
 /// and nothing else, without saying so.
 pub(crate) fn check_builtin_signature(
     ctx: &mut LowerCtx,
-    id: axle_hir::BuiltinId,
+    id: axle_hir_core::BuiltinId,
     args: &[HirExpr],
     span: Span,
 ) {
-    use axle_hir::builtins::Arity;
+    use axle_hir_core::builtins::Arity;
     // An id past the table is not this check's business — resolution never
     // produced one, and inventing a diagnostic for it would report the
     // compiler's own bug as the user's.
@@ -223,7 +224,7 @@ pub(crate) fn hold_to_window(ctx: &mut LowerCtx, arg: &mut HirExpr, pty: &HirTyp
 /// count is a straight E0006.
 pub(crate) fn check_indirect_signature(
     ctx: &mut LowerCtx,
-    sig: &axle_hir::FunctionSig,
+    sig: &axle_hir_core::FunctionSig,
     args: &mut [HirExpr],
     call_span: Span,
 ) {
@@ -241,8 +242,9 @@ pub(crate) fn check_indirect_signature(
 #[cfg(test)]
 mod tests {
     use axle_common::abi::fn_name;
-    use axle_hir::builtins::{id_for, Arity};
-    use axle_hir::{BuiltinId, HirExprKind, HirNodeId};
+    use axle_hir::HirExprKind;
+    use axle_hir_core::builtins::{id_for, Arity};
+    use axle_hir_core::{BuiltinId, HirNodeId};
 
     use super::*;
 
@@ -288,7 +290,7 @@ mod tests {
 
     /// A builtin the table declares `Exact(n)`, with that `n`. Found by its
     /// declared arity so the test does not name a builtin either.
-    fn fixed_arity_builtin() -> (axle_hir::BuiltinId, usize) {
+    fn fixed_arity_builtin() -> (axle_hir_core::BuiltinId, usize) {
         for i in 0.. {
             let id = BuiltinId::new(i);
             match builtins::arity_for(id) {

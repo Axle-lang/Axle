@@ -13,7 +13,7 @@
 //! builder sits in the walk's exit block, the destination buffer filled.
 
 use axle_common::IntBits;
-use axle_hir::HirType;
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::compare::Signedness;

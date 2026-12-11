@@ -16,7 +16,8 @@
 //! edge the convention makes unreachable in practice.
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{walk_hir_expr, walk_hir_program, HirExpr, HirProgram, HirVisit, TypeId};
+use axle_hir::{walk_hir_expr, walk_hir_program, HirExpr, HirProgram, HirVisit};
+use axle_hir_core::TypeId;
 
 use axle_lexer::Token;
 

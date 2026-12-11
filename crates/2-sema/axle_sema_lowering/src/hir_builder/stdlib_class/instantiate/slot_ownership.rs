@@ -12,7 +12,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{ArrayElementCleanup, HirExpr, HirExprKind, HirType, TypeId};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::{ArrayElementCleanup, HirType, TypeId};
 
 /// What the slot owes for an element of type `elem`, `receiver` being the backing
 /// array it sits in.

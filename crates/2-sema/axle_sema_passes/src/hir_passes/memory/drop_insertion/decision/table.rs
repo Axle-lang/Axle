@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir::{HirNodeId, LocalId};
+use axle_hir_core::{HirNodeId, LocalId};
 
 use axle_sema_kernel::ownership::decide::{DecisionTable, Filed, Refusal, ReleaseOwner};
 

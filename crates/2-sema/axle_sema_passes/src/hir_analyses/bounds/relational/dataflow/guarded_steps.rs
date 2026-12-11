@@ -16,7 +16,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirNodeId, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
+use axle_hir_core::HirNodeId;
 
 use axle_hir_facts::loops::counted::{self, CountedShape};
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
@@ -87,7 +88,8 @@ impl HirVisit for Scan {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExprKind, HirType};
+    use axle_hir::HirExprKind;
+    use axle_hir_core::HirType;
 
     use super::*;
 

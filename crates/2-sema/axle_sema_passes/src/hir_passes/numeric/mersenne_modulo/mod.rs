@@ -32,7 +32,8 @@ use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{ArithOp, HirExpr, HirExprKind, HirProgram, NodeIdAllocator};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, NodeIdAllocator};
+use axle_hir_core::ArithOp;
 
 use dividend::Dividend;
 use divisor::MersenneDivisor;

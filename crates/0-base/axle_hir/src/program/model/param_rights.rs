@@ -6,8 +6,9 @@
 //! (E0797) and by the call site (E0798, E0795) alike, so it is answered once,
 //! here.
 
+use axle_hir_core::{ArraySize, HirType};
+
 use crate::program::{HirProgram, HirTypeDef};
-use crate::ty::{ArraySize, HirType};
 
 impl HirProgram {
     /// Whether a callee granted `mut` over a value of `ty` has something to

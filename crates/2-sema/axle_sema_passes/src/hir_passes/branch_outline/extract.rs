@@ -16,10 +16,10 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
-    naming, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind,
-    HirFunction, HirLValue, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-    NodeIdAllocator, ParamId, SelfAbiKind,
+    HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind, HirFunction, HirLValue,
+    HirParameter, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
 };
+use axle_hir_core::{naming, FunctionId, HirType, ParamId, SelfAbiKind};
 
 use super::region::{Capture, Region, RegionAt};
 

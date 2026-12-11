@@ -1,8 +1,8 @@
 //! The pass body: files each bound the callee provably never uses and narrows
 //! the announcement on its argument.
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::HirProgram;
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 
 use super::{filter, tested};
 

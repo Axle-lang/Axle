@@ -2,9 +2,10 @@
 
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArenaId, HirAllocStrategy, HirBlock, HirFunction, HirProgram, HirType, HirTypeDef, LocalId,
-    ParamAbiAttrs, ParamId, SelfAbiKind, SlotClass, Visibility,
+use axle_hir::{HirBlock, HirFunction, HirProgram, HirTypeDef};
+use axle_hir_core::{
+    ArenaId, HirAllocStrategy, HirType, LocalId, ParamAbiAttrs, ParamId, SelfAbiKind, SlotClass,
+    Visibility,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;
@@ -164,7 +165,8 @@ fn void_function_returns_void() {
 
 // Expression + statement lowering coverage.
 
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir_core::HirNodeId;
 
 fn fn_with_body(name: &str, ret: HirType, body: HirBlock) -> HirFunction {
     HirFunction {
@@ -292,7 +294,7 @@ fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
 }
 
 /// Build the handle class `File` and register it as a stdlib handle.
-fn handle_class(hir: &mut HirProgram) -> axle_hir::TypeId {
+fn handle_class(hir: &mut HirProgram) -> axle_hir_core::TypeId {
     let ty = hir.push_type(HirTypeDef::Struct {
         name: "File".into(),
         fields: vec![axle_hir::HirField {
@@ -440,10 +442,10 @@ fn param_passthrough_compiles() {
 }
 
 use axle_common::abi::symbol;
+use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use crate::error::CodegenError;
 use crate::{compile_hir_to_module_with_meta_and_opts, CodegenOptions};
-use axle_hir::stdlib_metadata::StdlibMetadata;
 
 /// Lowers `hir` under `opts`, verifies the module and returns its IR text.
 fn ir_under(hir: &HirProgram, opts: CodegenOptions) -> String {
@@ -669,7 +671,7 @@ fn test_main_skips_the_class_registry_when_no_exceptions_are_used() {
 #[test]
 fn test_by_address_param_with_direct_slot_is_internal_err() {
     let mut p = param(0, "x", HirType::I32);
-    p.passing = axle_hir::ParamPassing::ByAddress;
+    p.passing = axle_hir_core::ParamPassing::ByAddress;
     p.slot_class = SlotClass::Direct;
     let mut f = fn_with_body(
         "probe_by_address",
@@ -717,7 +719,7 @@ fn test_alloca_by_value_param_is_stored_into_an_entry_alloca() {
 // the stamp sema writes, and every place it must print nothing.
 
 use axle_common::IntKind;
-use axle_hir::{BoundedWindow, SlotWindow};
+use axle_hir_core::{BoundedWindow, SlotWindow};
 
 /// The `range` spelling of the window `0..28` on an `i32`, which every positive
 /// case below prints.

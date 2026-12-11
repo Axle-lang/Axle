@@ -23,9 +23,8 @@
 //! let go.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir_core::{HirType, IncDecOp, LocalId};
 
 use super::counted::{step_delta, writes_in_block};
 use crate::place::addr_taken::AddressTaken;

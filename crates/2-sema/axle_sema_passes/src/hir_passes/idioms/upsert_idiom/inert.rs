@@ -18,7 +18,8 @@
 //! neither the map nor the key.
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir_core::LocalId;
 
 /// Whether `stmt` may sit between the pair without changing what the fused form
 /// computes.
@@ -157,9 +158,9 @@ fn target_is_watched(target: &HirLValue, is_watched: impl Fn(LocalId) -> bool) -
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, ArithOp, CompoundOp, FunctionId, HirBlock, HirCallTarget, HirNodeId, HirType,
-        StringId, TypeId, UnaryOp,
+    use axle_hir::{HirBlock, HirCallTarget};
+    use axle_hir_core::{
+        AccessBytes, ArithOp, CompoundOp, FunctionId, HirNodeId, HirType, StringId, TypeId, UnaryOp,
     };
 
     use super::*;

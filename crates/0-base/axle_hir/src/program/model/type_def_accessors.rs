@@ -6,8 +6,8 @@
 //! sub-shapes live in [`super::type_def`].
 
 use axle_diagnostics::Span;
+use axle_hir_core::{FunctionId, TypeId};
 
-use crate::ids::{FunctionId, TypeId};
 use crate::program::ClassFacts;
 
 use super::type_def::{DeclaredKind, HirField, HirTypeDef};
@@ -17,7 +17,7 @@ impl HirTypeDef {
     /// Empty for a trait, whose `methods` are contract signatures rather than
     /// bodies, and for an alias.
     ///
-    /// [`MethodId`]: crate::ids::MethodId
+    /// [`MethodId`]: axle_hir_core::ids::MethodId
     pub fn method_slots(&self) -> &[FunctionId] {
         match self {
             HirTypeDef::Class { methods, .. }
@@ -108,7 +108,7 @@ impl HirTypeDef {
                 // lowering; a reservation has not seen it. Nothing may read it
                 // from here — `scalar_signedness` collects it from the
                 // completed table, which is the only place it is true.
-                backing: crate::HirType::I32,
+                backing: axle_hir_core::HirType::I32,
                 variants: Vec::new(),
                 implements: Vec::new(),
                 methods: Vec::new(),
@@ -116,7 +116,7 @@ impl HirTypeDef {
             },
             DeclaredKind::Alias => HirTypeDef::Alias {
                 name,
-                target: crate::HirType::Error,
+                target: axle_hir_core::HirType::Error,
                 span,
             },
         }

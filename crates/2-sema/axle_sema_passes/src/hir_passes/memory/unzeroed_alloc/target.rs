@@ -2,9 +2,9 @@
 //! `let buffer = new T[count]` whose zeroing a loop could replace, and its
 //! element count in the terms a loop bound is matched against.
 
-use axle_hir::{
-    DataInit, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, LocalId, RootBinding,
-};
+use axle_common::DataInit;
+use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, RootBinding};
+use axle_hir_core::LocalId;
 
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 

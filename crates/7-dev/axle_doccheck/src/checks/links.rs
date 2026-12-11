@@ -10,6 +10,12 @@
 //! saying "the pages under here", and pointing a reader at a folder that
 //! exists is a reference that works. Only a target that resolves to nothing
 //! at all is a finding.
+//!
+//! A target that begins with `/` is read from the repository root. That is the
+//! form a link takes when it leaves its page's tree — a design page pointing
+//! at a source file, a crate README pointing at a design page: the `..` chain
+//! saying the same thing counts the page's depth, breaks when the page moves,
+//! and is reported as a **climbing link** with the root form as its repair.
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -43,7 +49,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
                 verify_anchor(scan, page, page, anchor, &target, line, &mut findings);
                 continue;
             }
-            let resolved = resolve(page.dir(), path_part);
+            let resolved = page.resolve_link(path_part);
             if !scan.exists(&resolved) {
                 if scan.exceptions.permits(Rule::DeadLink, &page.rel, &target) {
                     continue;
@@ -56,6 +62,26 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
                     suggest(scan, path_part),
                 ));
                 continue;
+            }
+            if let Some(from_root) = scan.climbs_out_of_its_tree(page.dir(), path_part, &resolved) {
+                if !scan
+                    .exceptions
+                    .permits(Rule::ClimbingLink, &page.rel, &target)
+                {
+                    findings.push(Finding::new(
+                        Rule::ClimbingLink,
+                        &page.rel,
+                        line,
+                        &target,
+                        format!(
+                            "write it from the repository root: `{}`",
+                            match anchor.is_empty() {
+                                true => from_root,
+                                false => format!("{from_root}#{anchor}"),
+                            }
+                        ),
+                    ));
+                }
             }
             if anchor.is_empty() {
                 continue;
@@ -127,27 +153,25 @@ fn split_anchor(target: &str) -> (&str, &str) {
     }
 }
 
-/// Resolve a link target against the linking page's directory, decoding the
-/// one escape that appears in practice.
-fn resolve(dir: &Path, target: &str) -> PathBuf {
-    let decoded = target.replace("%20", " ");
-    normalise(&dir.join(decoded))
-}
-
-/// Collapse `.` and `..` textually — `Path::canonicalize` would need the file
-/// to exist, which is exactly what is in question.
-fn normalise(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for part in p.components() {
-        match part {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other.as_os_str()),
+impl Scan {
+    /// The root form of a relative link that leaves its page's top-level tree
+    /// through `..`, or `None` for a link that stays inside it. Two pages of
+    /// one tree link each other relatively: that is navigation, and it moves
+    /// with them.
+    fn climbs_out_of_its_tree(&self, dir: &Path, target: &str, resolved: &Path) -> Option<String> {
+        if !Path::new(target)
+            .components()
+            .any(|part| part == Component::ParentDir)
+        {
+            return None;
+        }
+        let home = dir.strip_prefix(&self.repo).ok()?.components().next()?;
+        let landed = resolved.strip_prefix(&self.repo).ok()?;
+        match landed.components().next() == Some(home) {
+            true => None,
+            false => Some(format!("/{}", landed.to_string_lossy().replace('\\', "/"))),
         }
     }
-    out
 }
 
 /// A page elsewhere in the corpus with the same file name is almost always
@@ -198,7 +222,7 @@ pub fn outgoing_pages<'a>(page: &Page, index: &BTreeMap<&PathBuf, &'a Page>) -> 
         if path_part.is_empty() {
             continue;
         }
-        let resolved = resolve(page.dir(), path_part);
+        let resolved = page.resolve_link(path_part);
         if let Some(hit) = index.get(&resolved) {
             out.push(hit.rel.as_str());
             continue;

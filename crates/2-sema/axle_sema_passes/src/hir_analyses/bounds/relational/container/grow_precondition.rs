@@ -30,9 +30,10 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    visitor, CmpOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr,
-    HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, ParamId, TypeId,
+    visitor, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind, HirFunction,
+    HirProgram, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{CmpOp, FunctionId, ParamId, TypeId};
 
 use super::field_write::{FieldOwner, SelfFieldWrites};
 use super::grow::{scaled_self_field, GrowHelper};

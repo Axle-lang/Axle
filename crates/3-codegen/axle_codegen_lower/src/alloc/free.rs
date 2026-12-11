@@ -1,7 +1,8 @@
 //! `drop expr` statement — manual heap deallocation via the libc
 //! `free` FFI symbol.
 
-use axle_hir::{HirExpr, TypeId};
+use axle_hir::HirExpr;
+use axle_hir_core::TypeId;
 
 use axle_codegen_llvm_kernel::ir::Pointer;
 use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};

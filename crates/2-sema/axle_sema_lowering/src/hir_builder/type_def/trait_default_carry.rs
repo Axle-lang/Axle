@@ -22,7 +22,8 @@ use axle_ast::declaration::TraitMethod;
 use axle_ast::statement::{Block, Statement, StatementKind};
 use axle_ast::{Expression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirFunction, HirTraitMethod, HirTypeDef, TypeId};
+use axle_hir::{HirFunction, HirTraitMethod, HirTypeDef};
+use axle_hir_core::{naming, TypeId};
 
 use crate::error::msg::oop::carry_reason;
 use crate::error::SemanticError;

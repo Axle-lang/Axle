@@ -8,10 +8,10 @@
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ErrorMask, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr,
-    HirExprKind, HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirThrowStmt,
-    HirTryCatchStmt, HirType, HirTypeDef, LocalId, Rethrow, TypeId, WithheldLevel,
+    HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr, HirExprKind, HirProgram,
+    HirSpawn, HirStmt, HirStmtKind, HirThrowStmt, HirTryCatchStmt, HirTypeDef, WithheldLevel,
 };
+use axle_hir_core::{ErrorMask, FunctionId, HirNodeId, HirType, LocalId, Rethrow, TypeId};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -599,7 +599,7 @@ fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
     if let HirExprKind::Call(c) = &mut call.kind {
         c.effect.site_mut().unwind_cleanups = axle_hir::UnwindCleanups {
             stmts: vec![expr_stmt(unit_call(1))],
-            id: axle_hir::CleanupSetId::UNSHAREABLE,
+            id: axle_hir_core::CleanupSetId::UNSHAREABLE,
             ..Default::default()
         };
     }
@@ -1252,7 +1252,7 @@ fn test_post_call_unwind_replays_spawn_stamped_releases() {
     if let HirExprKind::Spawn(s) = &mut spawn.kind {
         s.unwind.set(
             vec![expr_stmt(unit_call(1))],
-            axle_hir::CleanupSetId::UNSHAREABLE,
+            axle_hir_core::CleanupSetId::UNSHAREABLE,
         );
     }
     hir.push_function(fn_from_stmts(

@@ -8,7 +8,8 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
+use axle_hir::{pretty, HirCallTarget, HirExpr};
+use axle_hir_core::{HirType, TypeId};
 
 use super::contract;
 use super::functions;
@@ -16,7 +17,6 @@ use super::grants::ArgumentGrant;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use axle_hir::pretty;
 
 /// The two gestures a caller writes over a struct value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

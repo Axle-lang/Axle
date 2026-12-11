@@ -11,7 +11,8 @@
 //! an unnamed subject, rather than with a placeholder printed as if it were a
 //! name.
 
-use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirProgram, HirTypeDef};
+use axle_hir::{HirCallExpr, HirCallTarget, HirProgram, HirTypeDef};
+use axle_hir_core::FunctionId;
 
 /// The name of a function the caller resolved by id — the callee whose frame
 /// holds a call the program cannot name.

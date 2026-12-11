@@ -10,14 +10,13 @@
 use std::sync::OnceLock;
 
 use axle_common::word_access::WordGuard;
+use axle_hir_core::tables::builtins::word_intrinsic;
+use axle_hir_core::{
+    AccessBytes, BoundsCheckPolicy, BuiltinId, FunctionId, HirLenSource, ImportId, IndexSignedness,
+    LocalId, MethodId, ParamId, Stamped, TypeId, VectorOp, VectorShape,
+};
 
-use super::vector_op::VectorOp;
-use super::vector_shape::VectorShape;
-use super::{AccessBytes, HirExpr, HirExprKind, HirLenSource};
-use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
-use crate::stamp::Stamped;
-use crate::tables::builtins::word_intrinsic;
-use crate::verdict::{BoundsCheckPolicy, IndexSignedness};
+use super::{HirExpr, HirExprKind};
 
 /// Which callable a `Call` resolves to.
 ///
@@ -188,14 +187,14 @@ impl HirCallTarget {
 fn string_clone_builtin() -> Option<BuiltinId> {
     static STRING_CLONE_ID: OnceLock<Option<BuiltinId>> = OnceLock::new();
     *STRING_CLONE_ID
-        .get_or_init(|| crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE))
+        .get_or_init(|| axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE))
 }
 
 /// The id of `__string_byte_len`, resolved once for the same reason.
 fn string_byte_len_builtin() -> Option<BuiltinId> {
     static STRING_BYTE_LEN_ID: OnceLock<Option<BuiltinId>> = OnceLock::new();
     *STRING_BYTE_LEN_ID
-        .get_or_init(|| crate::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN))
+        .get_or_init(|| axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN))
 }
 
 /// Left-hand side of an assignment / compound-assignment / inc-dec.
@@ -322,13 +321,10 @@ impl HirLValue {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{ArraySize, HirNodeId, HirType, VectorElem, VectorOp, VectorShape};
 
     use super::*;
-    use crate::expr::vector_op::VectorOp;
-    use crate::expr::vector_shape::{VectorElem, VectorShape};
     use crate::expr::{HirFieldExpr, HirIndexExpr};
-    use crate::ids::HirNodeId;
-    use crate::ty::{ArraySize, HirType};
 
     #[test]
     fn referenceable_function_id_only_for_function_target() {
@@ -522,9 +518,9 @@ mod tests {
 
     #[test]
     fn test_is_string_byte_length_only_the_length_builtin_answers_true() {
-        let length_id = crate::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN)
+        let length_id = axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN)
             .expect("the byte-length builtin is registered");
-        let clone_id = crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
+        let clone_id = axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
             .expect("the clone builtin is registered");
         assert!(HirCallTarget::Builtin(length_id).is_string_byte_length());
         assert!(!HirCallTarget::Builtin(clone_id).is_string_byte_length());
@@ -533,9 +529,9 @@ mod tests {
 
     #[test]
     fn test_is_string_clone_only_the_clone_builtin_answers_true() {
-        let clone_id = crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
+        let clone_id = axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
             .expect("the clone builtin is registered");
-        let other_id = crate::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_AT)
+        let other_id = axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_AT)
             .expect("the byte-at builtin is registered");
         assert!(HirCallTarget::Builtin(clone_id).is_string_clone());
         assert!(!HirCallTarget::Builtin(other_id).is_string_clone());

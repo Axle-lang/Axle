@@ -18,9 +18,10 @@
 //! caller still descends into its expressions and nested blocks to reach what
 //! they do.
 
+use axle_hir_core::HirType;
+
 use super::HirStmtKind;
 use crate::expr::HirExpr;
-use crate::ty::HirType;
 
 /// The effect of executing one statement, its expressions and blocks excluded.
 #[derive(Debug, Clone, Copy)]

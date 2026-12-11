@@ -64,9 +64,10 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut};
 use axle_hir::{
-    FrameConfinement, HirBlock, HirExpr, HirExprKind, HirLoopMeta, HirProgram, HirStmt,
-    HirStmtKind, HirVariableDecl, HirVisitMut, LocalId,
+    HirBlock, HirExpr, HirExprKind, HirLoopMeta, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
+    HirVisitMut,
 };
+use axle_hir_core::{FrameConfinement, LocalId};
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
@@ -233,11 +234,12 @@ impl IterationScopes for IterationConfiner<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::Mutability;
+    use axle_common::{DataInit, Mutability};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        ArraySize, DataInit, FunctionId, HirAllocStrategy, HirFunction, HirFunctionKind,
-        HirIndexExpr, HirLenSource, HirNewArray, HirNodeId, HirType, TypeId,
+    use axle_hir::{HirFunction, HirIndexExpr, HirNewArray};
+    use axle_hir_core::{
+        ArraySize, FunctionId, HirAllocStrategy, HirFunctionKind, HirLenSource, HirNodeId, HirType,
+        TypeId,
     };
 
     use super::*;
@@ -641,7 +643,8 @@ mod tests {
     /// A field of some object taking the buffer keeps it beyond the frame.
     #[test]
     fn test_stamp_leaves_a_buffer_stored_into_a_field_on_the_heap() {
-        use axle_hir::{AccessBytes, HirAssignExpr, HirLValue};
+        use axle_hir::{HirAssignExpr, HirLValue};
+        use axle_hir_core::AccessBytes;
         let store = expr(
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
@@ -680,7 +683,8 @@ mod tests {
     /// An element store is a write through the buffer, not a re-binding of it.
     #[test]
     fn test_stamp_confines_a_buffer_that_is_only_written_through_an_index() {
-        use axle_hir::{AccessBytes, HirAssignExpr, HirLValue};
+        use axle_hir::{HirAssignExpr, HirLValue};
+        use axle_hir_core::AccessBytes;
         let store = expr(
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {

@@ -15,7 +15,8 @@
 //! uncharged too: the direction that errs is a missed E0502, never a refusal
 //! of a valid program.
 
-use axle_hir::{HirExpr, PlaceStep, RootBinding, TypeId};
+use axle_hir::{HirExpr, PlaceStep, RootBinding};
+use axle_hir_core::TypeId;
 
 /// The deepest field chain the lattice keys. A design bound on the key set,
 /// not a measurement: a deeper chain is left uncharged.
@@ -86,9 +87,8 @@ impl FieldChain {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, HirExprKind, HirFieldExpr, HirNodeId, HirType, LoadAbiAttrs, LocalId, ParamId,
-    };
+    use axle_hir::{HirExprKind, HirFieldExpr};
+    use axle_hir_core::{AccessBytes, HirNodeId, HirType, LoadAbiAttrs, LocalId, ParamId};
 
     use super::*;
 

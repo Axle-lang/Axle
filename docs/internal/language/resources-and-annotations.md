@@ -102,7 +102,7 @@ looked-up value, typically. Anything else is left exactly as written.
 | Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
 |---|---|---|---|
 | a `Closeable` local some path ends without closing or handing on | the resource leaks on that path | E0511 (`closeable_not_closed`) | `compile_fail/ownership/resource_local_not_released.axle`, `compile_fail/ownership/resource_released_on_one_branch_only.axle` |
-| `@upsert("…")` with a word the language does not have | the fusion was asked for and cannot be read | E0001 (`malformed_upsert_role`) | none; the five words are `UpsertRole::from_word` in `crates/0-base/axle_hir/src/program/model/upsert.rs` |
+| `@upsert("…")` with a word the language does not have | the fusion was asked for and cannot be read | E0001 (`malformed_upsert_role`) | none; the five words are `UpsertRole::from_word` in `crates/0-base/axle_hir_core/src/verdict/class/upsert.rs` |
 
 `std::collections::HashMap` declares all five roles (`crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle`), which is what makes the `getOrDefault` / `put` idiom fuse in user code.
 

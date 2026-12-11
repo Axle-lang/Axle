@@ -4,7 +4,7 @@
 //! Entry: a function body as the author wrote it, before [`super`] inserts a
 //! single cleanup, plus the callee facts the driver already holds. Exit: the set
 //! of `LocalId` whose owned slots nothing else holds — the evidence
-//! [`axle_hir::ArrayElementCleanup::classify_with_facts`] requires before naming
+//! [`axle_hir_core::ArrayElementCleanup::classify_with_facts`] requires before naming
 //! a `DtorThenFree`, and the `RefcountDec` / `WeakDec` it names for an
 //! overwritten slot — and the `ValueDtor` a slot holding a struct owes, whether
 //! the buffer is a `T[]` or a `T[N]` laid out in the frame.
@@ -41,9 +41,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    LocalId, SlotFill, TypeId,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirTypeDef, SlotFill,
 };
+use axle_hir_core::{HirType, LocalId, TypeId};
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
 use axle_hir_facts::ownership::retention::OwnershipFacts;

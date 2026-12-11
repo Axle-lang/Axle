@@ -25,7 +25,9 @@
 //! Entry invariant: the HIR is built. Exit invariant: none (pure classifier, no
 //! mutation, no diagnostics).
 
-use crate::{HirExpr, HirExprKind, LocalId};
+use axle_hir_core::LocalId;
+
+use crate::{HirExpr, HirExprKind};
 
 impl HirExpr {
     /// Strip every wrapper that names the same place as its operand, and return
@@ -144,11 +146,10 @@ impl HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        AccessBytes, HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirNodeId, HirType, LocalId,
-        TypeId,
-    };
     use axle_diagnostics::Span;
+    use axle_hir_core::{AccessBytes, HirNodeId, HirType, LocalId, TypeId};
+
+    use crate::{HirBlock, HirExpr, HirExprKind, HirFieldExpr};
 
     fn sp() -> Span {
         Span::new(0, 1)

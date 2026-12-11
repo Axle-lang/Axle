@@ -7,8 +7,9 @@
 //! made once in sema (`axle_sema_passes::hir_analyses::trip_count`) and codegen reads
 //! the verdict (CONV-001).
 
+use axle_hir_core::HirType;
+
 use crate::expr::HirRangeBinary;
-use crate::ty::HirType;
 
 /// What sema proved about the step an inclusive range loop takes after its
 /// last body iteration.
@@ -49,11 +50,10 @@ impl InclusiveStep {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, LocalId, RangeSignedness};
 
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
-    use crate::ids::{HirNodeId, LocalId};
-    use crate::verdict::RangeSignedness;
 
     fn literal(value: i128, ty: HirType) -> Box<HirExpr> {
         Box::new(HirExpr::new(

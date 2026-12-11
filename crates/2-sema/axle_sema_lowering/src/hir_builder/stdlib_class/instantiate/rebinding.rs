@@ -21,7 +21,8 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirType, HirTypeDef, TypeId};
+use axle_hir::HirTypeDef;
+use axle_hir_core::{FunctionId, HirType, TypeId};
 
 use super::subst::{map_user_ids, substitute};
 use super::{instantiated_type_id, type_name, Resolved};

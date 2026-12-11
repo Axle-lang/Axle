@@ -4,7 +4,8 @@
 //! the displaced buffer may be released before the store or only after it.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, LocalId};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::LocalId;
 
 /// `true` when `value` reads local `id` anywhere inside it.
 ///

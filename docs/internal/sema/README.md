@@ -278,7 +278,7 @@ The Axle half of the kernel's pass driver, read by all four schedule tables and 
 - `watch.rs` — the observer at the single loop driving every pass: did it run, did the program come out different.
 
 The facts more than one of those families reads live one layer down, in
-[`axle_hir_facts`](../../../crates/2-sema/axle_hir_facts/README.md): the
+[`axle_hir_facts`](/crates/2-sema/axle_hir_facts/README.md): the
 call-site → body resolution and the graph built from it, the one HIR→CFG
 descent, the unwind-site list, the place classifiers (transparent-wrapper peel,
 root binding, loop-relative index, written locals), the ownership tables

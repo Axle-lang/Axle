@@ -2,16 +2,16 @@
 
 use std::collections::HashMap;
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
-
-use super::*;
-use crate::expr::{AccessBytes, Capture, CaptureMode, CaptureSource, EnvTier, OwnedEnvField};
-use crate::ids::{ArenaId, BuiltinId};
-use crate::ops::CastKind;
-use crate::{
-    ArithOp, ArrayBulkMode, CmpOp, DataInit, FillByte, HirAllocStrategy, HirBlock, HirExprKind,
+use axle_hir_core::{
+    AccessBytes, ArenaId, ArithOp, ArrayBulkMode, BuiltinId, CastKind, CmpOp, HirAllocStrategy,
     HirNodeId, LocalId, MethodId, RefcountAtomicity, ScalarSignedness,
 };
+
+use super::*;
+use crate::expr::{Capture, CaptureMode, CaptureSource, EnvTier, OwnedEnvField};
+use crate::{FillByte, HirBlock, HirExprKind};
 
 fn tid(n: u32) -> TypeId {
     TypeId::new(n)
@@ -227,7 +227,7 @@ fn test_rewrite_retargets_reclaim_slot_cleanup_class() {
     let stmt = HirStmt::new(
         crate::HirStmtKind::ReclaimSlot {
             place,
-            cleanup: crate::ArrayElementCleanup::DtorThenFree(tid(3)),
+            cleanup: axle_hir_core::ArrayElementCleanup::DtorThenFree(tid(3)),
         },
         Span::dummy(),
     );
@@ -237,7 +237,10 @@ fn test_rewrite_retargets_reclaim_slot_cleanup_class() {
     let crate::HirStmtKind::ReclaimSlot { cleanup, .. } = &block.stmts[0].kind else {
         unreachable!("test fixture pushed a ReclaimSlot above");
     };
-    assert_eq!(*cleanup, crate::ArrayElementCleanup::DtorThenFree(tid(11)));
+    assert_eq!(
+        *cleanup,
+        axle_hir_core::ArrayElementCleanup::DtorThenFree(tid(11))
+    );
 }
 
 // ── visit_stmt: the compiler-inserted teardown statements ──────────
@@ -330,7 +333,7 @@ fn test_rewrite_retargets_trait_object_element_cleanup() {
     let mut stmt = HirStmt::new(
         HirStmtKind::FreeArray {
             ptr: dummy_expr(HirType::I32),
-            element_cleanup: crate::ArrayElementCleanup::TraitObject(tid(3)),
+            element_cleanup: axle_hir_core::ArrayElementCleanup::TraitObject(tid(3)),
         },
         Span::dummy(),
     );
@@ -344,7 +347,7 @@ fn test_rewrite_retargets_trait_object_element_cleanup() {
     };
     assert_eq!(
         *element_cleanup,
-        crate::ArrayElementCleanup::TraitObject(tid(11))
+        axle_hir_core::ArrayElementCleanup::TraitObject(tid(11))
     );
 }
 
@@ -370,7 +373,7 @@ fn test_rewrite_retargets_free_array_refcount_dec_class() {
     let mut stmt = HirStmt::new(
         HirStmtKind::FreeArray {
             ptr: dummy_expr(HirType::I32),
-            element_cleanup: crate::ArrayElementCleanup::RefcountDec(
+            element_cleanup: axle_hir_core::ArrayElementCleanup::RefcountDec(
                 Some(tid(3)),
                 RefcountAtomicity::default(),
             ),
@@ -387,7 +390,10 @@ fn test_rewrite_retargets_free_array_refcount_dec_class() {
     };
     assert_eq!(
         *element_cleanup,
-        crate::ArrayElementCleanup::RefcountDec(Some(tid(11)), RefcountAtomicity::default())
+        axle_hir_core::ArrayElementCleanup::RefcountDec(
+            Some(tid(11)),
+            RefcountAtomicity::default()
+        )
     );
 }
 
@@ -398,7 +404,7 @@ fn test_rewrite_leaves_free_array_string_cleanup_untouched() {
     let mut stmt = HirStmt::new(
         HirStmtKind::FreeArray {
             ptr: dummy_expr(HirType::String),
-            element_cleanup: crate::ArrayElementCleanup::FreeString,
+            element_cleanup: axle_hir_core::ArrayElementCleanup::FreeString,
         },
         Span::dummy(),
     );
@@ -410,7 +416,10 @@ fn test_rewrite_leaves_free_array_string_cleanup_untouched() {
     else {
         unreachable!("test fixture built a FreeArray above");
     };
-    assert_eq!(*element_cleanup, crate::ArrayElementCleanup::FreeString);
+    assert_eq!(
+        *element_cleanup,
+        axle_hir_core::ArrayElementCleanup::FreeString
+    );
 }
 
 #[test]
@@ -452,7 +461,7 @@ fn test_rewrite_retargets_array_copy_elem_ty() {
                 signedness: Default::default(),
             },
             lower_mode: ArrayBulkMode::RuntimeIntrinsic,
-            bounds: crate::BulkBounds::Proven,
+            bounds: axle_hir_core::BulkBounds::Proven,
         }),
         Span::dummy(),
     );

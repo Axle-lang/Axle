@@ -11,7 +11,8 @@
 use axle_ast::declaration::{HasGenericParams, TraitDecl, TraitMethod};
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirParameter, HirTraitMethod, HirType, HirTypeDef, TraitEdgeArgs, TypeId};
+use axle_hir::{HirParameter, HirTraitMethod, HirTypeDef, TraitEdgeArgs};
+use axle_hir_core::{naming, HirType, TypeId};
 
 use super::as_named;
 use crate::error::SemanticError;

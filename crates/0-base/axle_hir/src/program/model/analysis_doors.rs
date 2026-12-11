@@ -10,16 +10,18 @@
 use std::collections::HashSet;
 
 use axle_common::DataInit;
+use axle_hir_core::{
+    ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, CallConvention, CountCeiling,
+    FailureRecord, HirAllocStrategy, HirLenSource, HirTripCount, IndexSignedness, InlineHint,
+    IntrinsicLowering, LocalId, LoopUnrollDirective, Stamped,
+};
+
 use axle_sema_kernel::ownership::decide::{ResultAlias, Retention, UnwindOwner};
 
 use crate::program::AnalysesRun;
-use crate::stmt::LoopUnrollDirective;
 use crate::{
-    ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, BulkBounds, CallConvention, CountCeiling,
-    FailureRecord, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirExprKind,
-    HirForOfStmt, HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta,
-    HirNewArray, HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint,
-    IntrinsicLowering, LocalId, Stamped,
+    HirAllocation, HirArenaAllocation, HirArrayLen, HirExprKind, HirForOfStmt, HirFunction,
+    HirIndexExpr, HirLValue, HirLocal, HirLoopMeta, HirNewArray, HirProgram, InclusiveStep,
 };
 
 /// Whether an array-form write door found the form it writes.
@@ -350,25 +352,6 @@ impl HirLValue {
         }
     }
 }
-
-impl BulkBounds {
-    /// Stamp the destination length source of a checked bulk copy; a no-op for
-    /// a proven one, which reads no length.
-    pub fn set_dst_len(&mut self, found: HirLenSource) {
-        if let Self::Checked { dst_len, .. } = self {
-            *dst_len = found;
-        }
-    }
-
-    /// Stamp the source length source of a checked bulk copy; a no-op for a
-    /// proven one.
-    pub fn set_src_len(&mut self, found: HirLenSource) {
-        if let Self::Checked { src_len, .. } = self {
-            *src_len = found;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -55,7 +55,8 @@ When it moves: the kernel API makes the wrong use **unrepresentable** (private f
 ## Boundaries between the trunks
 
 ```text
-  axle_hir        the rich model: types, stamps (enums/structs), verdicts, setters   (no algorithm)
+  axle_hir_core   the vocabulary: ids, types, stamps (enums/structs), verdicts      (no algorithm)
+  axle_hir        the rich model: nodes, program tables, setters                    (no algorithm)
       ▲   writes            reads
   axle_sema ────────────────────────────────▶ axle_codegen ──▶ LLVM
   (algorithms, facts)                          (transcription only)

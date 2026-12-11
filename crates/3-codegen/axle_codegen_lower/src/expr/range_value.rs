@@ -10,7 +10,8 @@
 //! which skips the alloca, stores and load a `0..10` literal would otherwise pay
 //! at `-O0`.
 
-use axle_hir::{HirRangeBinary, HirType};
+use axle_hir::HirRangeBinary;
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::ir::{Float, Int, Value};
 use axle_codegen_llvm_kernel::types::{Packing, StructRepr};
@@ -134,9 +135,10 @@ fn constant_value(v: Value<'_>) -> Option<Value<'_>> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
-        HirRangeBinary, HirStmt, HirStmtKind, HirType, ParamId,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirRangeBinary,
+        HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{HirNodeId, HirType, ParamId};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

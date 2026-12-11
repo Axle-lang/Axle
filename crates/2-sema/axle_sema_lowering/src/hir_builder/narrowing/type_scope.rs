@@ -19,7 +19,7 @@
 //! — same frame-stack discipline, different payload (the proven
 //! subclass type instead of a "known non-null" flag).
 
-use axle_hir::{HirType, LocalId, ParamId};
+use axle_hir_core::{HirType, LocalId, ParamId};
 
 use axle_sema_kernel::scope::ScopeStack;
 
@@ -95,7 +95,7 @@ impl TypeScope {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::TypeId;
+    use axle_hir_core::TypeId;
 
     use super::*;
 

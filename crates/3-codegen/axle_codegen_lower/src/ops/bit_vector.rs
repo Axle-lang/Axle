@@ -8,7 +8,7 @@
 //! counterpart here. The one choice left, `ashr` against `lshr` for `>>`, is the
 //! signedness sema stamped, passed in by the caller.
 
-use axle_hir::BitOp;
+use axle_hir_core::BitOp;
 
 use axle_codegen_llvm_kernel::compare::Signedness;
 use axle_codegen_llvm_kernel::downcast;

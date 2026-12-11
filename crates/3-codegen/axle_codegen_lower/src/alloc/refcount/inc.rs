@@ -8,7 +8,8 @@
 //! The shape and the orderings are documented once, in the parent module.
 
 use axle_common::abi::REFCOUNT_INC_OVERFLOW_MSG;
-use axle_hir::{HirExpr, PointerNullability, RefcountAtomicity};
+use axle_hir::HirExpr;
+use axle_hir_core::{PointerNullability, RefcountAtomicity};
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::ir::{Pointer, Value};

@@ -306,7 +306,7 @@ allocations later.
 
 `labels::ll_tbaa_struct_node` therefore takes a `&str`, which makes the id
 mistake unwritable. The check
-[`check_no_local_id_in_metadata_label.sh`](../../../../tools/watchdogs/check_no_local_id_in_metadata_label.sh)
+[`check_no_local_id_in_metadata_label.sh`](/tools/watchdogs/check_no_local_id_in_metadata_label.sh)
 holds both halves: no metadata-node factory takes an integer, and the prefix has
 one producer.
 

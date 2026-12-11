@@ -8,7 +8,8 @@
 use std::collections::BTreeSet;
 
 use axle_hir::stdlib_metadata::AbstractInstanceExport;
-use axle_hir::{FunctionId, HirField, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirField, HirProgram, HirTypeDef};
+use axle_hir_core::{FunctionId, TypeId};
 
 use super::generic_body_refs::{collect_generic_body_refs, collect_user_ids};
 use super::metadata::{hir_type_to_ref_with_hir, method_slot_names, type_name_of};

@@ -21,10 +21,8 @@
 
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    HirCallExpr, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirParameter, HirProgram,
-    HirType,
-};
+use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram};
+use axle_hir_core::{HirFunctionKind, HirType};
 
 use crate::error::SemanticError;
 

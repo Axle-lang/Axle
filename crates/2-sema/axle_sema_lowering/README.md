@@ -2,8 +2,8 @@
 
 **Layer L2** — the elaboration: an AST becomes a typed, resolved `HirProgram`.
 
-Depends on `axle_ast`, `axle_common`, `axle_diagnostics`, `axle_hir`,
-`axle_hir_facts`, `axle_sema_base`, `axle_sema_kernel`. Not on the passes: what
+Depends on `axle_ast`, `axle_common`, `axle_diagnostics`, `axle_hir_core`,
+`axle_hir`, `axle_hir_facts`, `axle_sema_base`, `axle_interval`, `axle_sema_kernel`. Not on the passes: what
 runs on the HIR afterwards is not something lowering can ask.
 
 It is the one crate of semantic analysis that reads the AST.
@@ -18,7 +18,7 @@ It is the one crate of semantic analysis that reads the AST.
 | `lowering` | the one ordered run over the crates of a build, and what a crate leaves its dependents |
 
 `hir_builder` is private to the crate. Its design is
-[`docs/internal/sema/lowering/`](../../../docs/internal/sema/lowering/ast-to-hir-contract.md).
+[`docs/internal/sema/lowering/`](/docs/internal/sema/lowering/ast-to-hir-contract.md).
 
 ## The door
 

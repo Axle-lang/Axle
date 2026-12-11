@@ -6,14 +6,13 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{AsyncDropKind, SpawnRuntime};
+use axle_hir_core::{AsyncDropKind, SpawnRuntime};
 
 use axle_codegen_llvm_kernel::ir::{Int, Pointer};
 
 use crate::alloc::dtor;
 use crate::error::CodegenError;
-use crate::labels;
-use crate::ProgramCodegen;
+use crate::{labels, ProgramCodegen};
 
 /// The runtime entry a spawn launches through and the label its call carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

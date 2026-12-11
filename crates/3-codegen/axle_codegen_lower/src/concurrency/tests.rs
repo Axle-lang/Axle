@@ -12,9 +12,12 @@ use axle_common::IntBits;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    AbandonedBlockRelease, ArenaId, ArraySize, ErrorMask, HirAllocStrategy, HirAllocation,
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirJoinCreate, HirNodeId, HirParameter,
-    HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, UnwindEdge,
+    HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirJoinCreate, HirParameter,
+    HirProgram, HirSpawn, HirStmt, HirStmtKind, HirTypeDef, UnwindEdge,
+};
+use axle_hir_core::{
+    AbandonedBlockRelease, ArenaId, ArraySize, ErrorMask, HirAllocStrategy, HirNodeId, HirType,
+    ParamId,
 };
 
 use axle_codegen_llvm_kernel::calls::FnParams;
@@ -25,8 +28,7 @@ use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;
 use super::join_create::join_create;
 use super::thunk::widen_value_to_i64;
-use crate::labels;
-use crate::{compile_hir_to_module, CodegenOptions, ProgramCodegen};
+use crate::{compile_hir_to_module, labels, CodegenOptions, ProgramCodegen};
 
 /// Bare `ProgramCodegen` over `hir`, with the builder positioned in a
 /// fresh `void()` probe function entry block so the widen / narrow

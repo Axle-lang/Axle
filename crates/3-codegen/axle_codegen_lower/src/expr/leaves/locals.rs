@@ -4,7 +4,7 @@
 //! `Direct` slot returns its SSA value with no IR, ahead of the per-block load
 //! cache, which only caches alloca-backed loads.
 
-use axle_hir::{LoadAbiAttrs, LocalId, ParamId};
+use axle_hir_core::{LoadAbiAttrs, LocalId, ParamId};
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;
@@ -14,8 +14,7 @@ use crate::ctx::resolve::ctx_hint;
 use crate::error::{msg, CodegenError};
 use crate::labels;
 use crate::optimization::nonnull_md;
-use crate::read;
-use crate::slot;
+use crate::{read, slot};
 
 /// Reads a local: its SSA value when `Direct`, else the cached load of this
 /// block or a fresh `load` carrying the `!nonnull` sema stamped.

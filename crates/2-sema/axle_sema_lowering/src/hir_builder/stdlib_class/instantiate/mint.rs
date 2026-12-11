@@ -10,7 +10,8 @@
 //! That single divergence lives here so the shared path reads as shared.
 
 use axle_diagnostics::Span;
-use axle_hir::{ClassOrigin, HirField, HirType, HirTypeDef, TraitEdgeArgs, TypeId};
+use axle_hir::{HirField, HirTypeDef, TraitEdgeArgs};
+use axle_hir_core::{ClassOrigin, HirType, TypeId};
 
 use super::rebinding::Rebinding;
 use super::substitute;

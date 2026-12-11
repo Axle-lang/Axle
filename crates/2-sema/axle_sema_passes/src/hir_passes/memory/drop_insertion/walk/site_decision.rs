@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    AllocEscape, HirExpr, HirExprKind, HirFunction, HirNodeId, HirVariableDecl, LocalId,
-};
+use axle_hir_core::{AllocEscape, HirNodeId, LocalId};
+
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirVariableDecl};
 use axle_sema_kernel::ownership::decide::{decide, Filed};
 
 use super::walker::Walker;

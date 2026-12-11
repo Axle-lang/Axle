@@ -6,10 +6,9 @@
 //! stamped. Exit invariant: none (pure read).
 
 use axle_common::OwnershipKind;
+use axle_hir_core::{Heat, InlineRequest, Reach};
 
 use super::function::HirFunction;
-use super::function_hints::{Heat, InlineRequest};
-use super::reach::Reach;
 
 impl HirFunction {
     /// `true` when a parameter takes its argument `own`: opened at a call site,

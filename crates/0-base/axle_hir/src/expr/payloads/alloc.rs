@@ -4,13 +4,12 @@
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
+use axle_hir_core::{
+    AllocEscape, ArenaId, ArrayCountProof, CtorDisposition, FrameConfinement, FunctionId,
+    HirAllocStrategy, HirType, TypeId,
+};
 
 use crate::expr::{HirExpr, HirReallocSource, ObjectAllocRef, UnwindEdge};
-use crate::ids::{ArenaId, FunctionId, TypeId};
-use crate::ty::HirType;
-use crate::verdict::{
-    AllocEscape, ArrayCountProof, CtorDisposition, FrameConfinement, HirAllocStrategy,
-};
 
 /// One segment of an [`crate::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied
@@ -66,7 +65,7 @@ pub struct HirAllocation {
     /// every reachable allocation site.
     pub strategy: HirAllocStrategy,
     /// Whether this site still owes a constructor call, or had the
-    /// constructor's body spliced into it — see [`crate::CtorDisposition`].
+    /// constructor's body spliced into it — see [`axle_hir_core::CtorDisposition`].
     ///
     /// A node field rather than a program-level set of allocation node ids,
     /// because the set does not survive a clone: inlining and generic
@@ -77,7 +76,7 @@ pub struct HirAllocation {
     ///
     /// Not persisted: the splice is performed per compilation, and a serialised
     /// body carries the shape without the rewrite. A fresh compilation starts at
-    /// [`crate::CtorDisposition::Invoked`], which constructs every object
+    /// [`axle_hir_core::CtorDisposition::Invoked`], which constructs every object
     /// exactly once.
     #[serde(skip)]
     pub ctor: CtorDisposition,
@@ -88,7 +87,7 @@ pub struct HirAllocation {
     /// A node field for the same reason `ctor` is one: a spliced or instantiated
     /// clone carries its own answer. Not persisted — the analysis runs per
     /// compilation, and a serialised body carries the shape without the verdict.
-    /// See [`crate::verdict::AllocEscape`] for which way its default runs.
+    /// See [`axle_hir_core::verdict::AllocEscape`] for which way its default runs.
     #[serde(skip)]
     pub escape: AllocEscape,
     /// The cleanups the frame's unwind edge must replay when this allocation's
@@ -198,7 +197,7 @@ pub struct HirArenaAllocation {
     /// Stamped by `hir_passes::escape::arena` at the moment it decides the
     /// tier, because that is where both halves of the question are in hand:
     /// whether this allocation may live in the arena, and whether its class's
-    /// [`Finalization`](crate::Finalization) leaves anything to run. Codegen
+    /// [`Finalization`](axle_hir_core::Finalization) leaves anything to run. Codegen
     /// reads the field and resolves no registry of its own (CONV-001).
     #[serde(skip)]
     pub finalizer: Option<FunctionId>,

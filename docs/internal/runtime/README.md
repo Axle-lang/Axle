@@ -182,7 +182,7 @@ not have to say so.
 
 The property is a ratchet, not a measurement: nothing about the binary moves
 until the *last* edge goes, so a re-introduced `std::fs::read` restores the
-whole floor while every size check stays green. [the edge counter under `tools/perf/`](../../../tools/perf/std_edges.sh)
+whole floor while every size check stays green. [the edge counter under `tools/perf/`](/tools/perf/std_edges.sh)
 counts what an archive still names; the gate is what stops the count from
 climbing back. `axle_stdlib` is the archive the linker actually loads first,
 and its own list is not yet empty: some of its natives still name a `std`

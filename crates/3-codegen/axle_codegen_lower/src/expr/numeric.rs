@@ -8,7 +8,7 @@
 //! chosen here from the operand's LLVM width and the target's stamped
 //! `ScalarSignedness`, since sema does not wrap binary operands in `Cast` nodes.
 
-use axle_hir::{HirType, ScalarSignedness};
+use axle_hir_core::{HirType, ScalarSignedness};
 
 use axle_codegen_llvm_kernel::compare::Signedness;
 use axle_codegen_llvm_kernel::downcast;

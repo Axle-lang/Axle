@@ -19,7 +19,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{FunctionId, HirProgram};
+use axle_hir::HirProgram;
+use axle_hir_core::FunctionId;
 use axle_hir_facts::call::from_hir::TraitPolicy;
 use axle_hir_facts::call::suspending;
 use axle_hir_facts::call::trait_rows::TraitRows;

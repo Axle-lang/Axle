@@ -9,9 +9,12 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, ArithOverflow, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr,
-    HirExprKind, HirLValue, HirType, LocalId, NodeBuilder, OverflowSafety, ScalarSignedness,
-    VectorOp, VectorShape,
+    HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+    NodeBuilder,
+};
+use axle_hir_core::{
+    ArithOp, ArithOverflow, HirType, LocalId, OverflowSafety, ScalarSignedness, VectorOp,
+    VectorShape,
 };
 
 use crate::hir_passes::loops::auto_vectorize::Vectorizer;

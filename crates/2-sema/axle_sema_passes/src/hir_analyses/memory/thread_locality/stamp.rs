@@ -5,13 +5,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
 };
-use axle_hir::{
-    ArrayElementCleanup, FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, Reason, RefcountAtomicity, TypeId,
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{
+    ArrayElementCleanup, FunctionId, HirNodeId, Reason, RefcountAtomicity, TypeId,
 };
 
 use axle_hir_facts::cfg::unwind;
@@ -273,10 +273,8 @@ impl HirVisitMut for AtomicityStamper<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        ArraySize, FunctionId, HirAllocStrategy, HirArraySegment, HirAwait, HirBlock, HirNodeId,
-        HirType, HirTypeDef, Visibility,
-    };
+    use axle_hir::{HirArraySegment, HirAwait, HirBlock, HirTypeDef};
+    use axle_hir_core::{ArraySize, FunctionId, HirAllocStrategy, HirNodeId, HirType, Visibility};
 
     use super::*;
 
@@ -414,7 +412,7 @@ mod tests {
                 HirStmtKind::Expression(dec_expr(0, node)),
                 sp(),
             )],
-            axle_hir::CleanupSetId::UNSHAREABLE,
+            axle_hir_core::CleanupSetId::UNSHAREABLE,
         );
         p.push_function(axle_hir::HirFunction {
             id: FunctionId::new(0),
@@ -490,7 +488,7 @@ mod tests {
             ..Default::default()
         });
 
-        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         stamp_atomicity(&mut p, &HashSet::new(), &HashMap::new());
         let log: Vec<_> = r.take();
         let recorded = log

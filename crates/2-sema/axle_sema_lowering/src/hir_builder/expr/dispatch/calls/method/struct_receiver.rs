@@ -11,7 +11,8 @@
 //! whose definition is a `Struct` is wrapped — every other receiver shape
 //! is returned verbatim.
 
-use axle_hir::{HirExpr, HirExprKind, HirType, HirTypeDef};
+use axle_hir::{HirExpr, HirExprKind, HirTypeDef};
+use axle_hir_core::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 

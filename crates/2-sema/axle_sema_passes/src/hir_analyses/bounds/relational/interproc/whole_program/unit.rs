@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, LocalId};
+use axle_hir_core::{FunctionId, LocalId};
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::dataflow::{self, EdgeKind};

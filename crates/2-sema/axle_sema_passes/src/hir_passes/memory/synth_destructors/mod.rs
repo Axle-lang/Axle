@@ -35,10 +35,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{
-    naming, CrateId, HirFunction, HirFunctionKind, HirParameter, HirProgram, HirType, HirTypeDef,
-    ParamId, TypeId,
-};
+use axle_hir::{HirFunction, HirParameter, HirProgram, HirTypeDef};
+use axle_hir_core::{naming, CrateId, HirFunctionKind, HirType, ParamId, TypeId};
 
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use crate::hir_passes::LocalMinter;

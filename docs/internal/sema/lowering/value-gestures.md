@@ -32,7 +32,7 @@ forget it would miscompile in silence.
 | `copy a` | `fn (value : S) : S { return S { … }; }` | the argument is lent, and the returned literal is storage the callee obtained, so the binding that receives it files its own release |
 
 One function of each kind exists per struct, minted on first use and reused (`ValueGestureFns::copies`,
-`::transfers`, keyed by `TypeId`). Their names come from `axle_hir::naming` (`value_copy_fn`, `value_transfer_fn`)
+`::transfers`, keyed by `TypeId`). Their names come from `axle_hir_core::naming` (`value_copy_fn`, `value_transfer_fn`)
 and contain a separator no source identifier can.
 
 The operand of `copy` must be a struct value (E0795 on anything else). `own` of a struct additionally needs a

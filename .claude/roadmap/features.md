@@ -362,7 +362,7 @@ rule « mutable global not invariant ».
 Two gaps, one type, and they hold together.
 
 - **No auto-dereference.** `HirType::peel_class_id`
-  (`crates/0-base/axle_hir/src/ty/peel.rs`) stops at `HirType::Ptr` — its test
+  (`crates/0-base/axle_hir_core/src/ty/peel.rs`) stops at `HirType::Ptr` — its test
   `test_peel_class_id_stops_at_a_pointer` says so — and `resolve_field_or_error`
   (`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs`) calls it,
   so `p.champ` is an **E0016**. `(*p).champ` is mandatory. On the write side,
@@ -391,7 +391,7 @@ passes (`relational`, `bounds`). Every byte addressed by pointer arithmetic leav
 domain, so widening the pointer surface narrows
 what the compiler knows. To answer before the syntax is set, not after.
 
-**Where**: `crates/0-base/axle_hir/src/ty/peel.rs` (`peel_class_id`),
+**Where**: `crates/0-base/axle_hir_core/src/ty/peel.rs` (`peel_class_id`),
 `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs`
 (`resolve_field_or_error`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/lvalue.rs`
 (`field_access_lvalue`, E0707 gate), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/arith.rs`
@@ -772,7 +772,7 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    scalar (`is_value_primitive`) or a copy-safe `struct` / `enum` value, and
    `HirType::String` is neither — because an escaping boxed `String` would
    use-after-free its buffer.
-   - **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/` (binding classification, which does not claim a trait reference), `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/`, `crates/0-base/axle_hir/src/ty/` (`HirType`).
+   - **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/` (binding classification, which does not claim a trait reference), `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/`, `crates/0-base/axle_hir_core/src/ty/` (`HirType`).
    - **Docs**: `docs/internal/sema/typing/traits-and-generics.md`, `docs/internal/memory/runtime/destructors.md`.
    - **What blocks**: an owned-trait representation is needed (`own D` / encapsulated trait); `String` stays excluded from box-on-coercion as long as its release is not guaranteed. A design decision before the code.
    - **Guard**: a single-release test for a box escaped through a trait-typed binding.
@@ -1822,7 +1822,7 @@ loop is always a trailing `!`.
 3. **HIR data** — add `HirExprKind::Capture(Box<HirExpr>)`
    (`axle_hir::expr::mod.rs`) and the two value types
    `HirType::Result(Box<HirType>, Box<HirType>)`,
-   `HirType::Option(Box<HirType>)` (`axle_hir::ty::mod.rs`). Each new
+   `HirType::Option(Box<HirType>)` (`axle_hir_core::ty::mod.rs`). Each new
    `HirType` variant must be threaded through the exhaustive siblings:
    `ty/classify.rs`, `ty/dimension.rs` (layout: a `Result` is a tagged
    `{ i1 tag, union<T,E> }`; an `Option` reuses the `Nullable` layout or
@@ -2630,7 +2630,7 @@ generics). What is missing is stdlib, performance and proof:
   `NarrowingFit::UnsignedValue` variant and the proof that goes with it.
 - **`relational::width_stamp`** — projects to `NarrowingFit::SignedValue`
   (`relational/dataflow/width_stamp.rs`), the only non-`Unknown` variant of
-  `NarrowingFit` (`axle_hir/src/verdict/arithmetic/signedness.rs`), and on an unsigned source
+  `NarrowingFit` (`axle_hir_core/src/verdict/arithmetic/signedness.rs`), and on an unsigned source
   codegen therefore ignores the stamp. A lost `nsw` on a `zext (trunc x)` round trip:
   a performance gain, not a correction.
 - **Divergence of SIMD path validation** — `parse_simd_sugar`
@@ -3791,7 +3791,7 @@ The radix wrappers exist for `i32` and the unsigned widths, but `i64` has none f
 MINIMAL REPRO: `let n : i64 = 8; return n.toOct();` is refused (no such method on `i64`), while `let n : i32 = 8; n.toOct();` compiles (re-measure).
 
 **Guard**: a `compile_pass` sample calling `toOct` on an `i64` with its expected text.
-**Where**: `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (the `i32` / `i64` radix section) and `axle_hir::primitive_methods`.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (the `i32` / `i64` radix section) and `axle_hir_core::primitive_methods`.
 **Size**: S
 **Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md` (point 7)
 

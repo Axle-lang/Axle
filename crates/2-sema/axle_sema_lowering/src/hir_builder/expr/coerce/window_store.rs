@@ -18,8 +18,8 @@
 //! keep a bounded local's declared range.
 
 use axle_diagnostics::Span;
-use axle_hir::{CastKind, HirBlock, HirCastExpr, HirExpr, HirExprKind, HirType, ScalarSignedness};
-
+use axle_hir::{HirBlock, HirCastExpr, HirExpr, HirExprKind};
+use axle_hir_core::{CastKind, HirType, ScalarSignedness};
 use axle_interval::arith_fit::{value_verdict, FitVerdict, ValueObligation, Window};
 use axle_interval::Interval;
 
@@ -132,7 +132,7 @@ fn checked_narrowing(ctx: &mut LowerCtx, value: HirExpr, declared: &HirType) -> 
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::BoundedWindow;
+    use axle_hir_core::BoundedWindow;
 
     use super::*;
     use crate::error::ErrorCode;

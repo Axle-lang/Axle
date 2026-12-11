@@ -13,7 +13,7 @@
 //! [`crate::ops::arith::arith_int`].
 
 use axle_common::{strength_reduce, IntBits};
-use axle_hir::{ArithOp, ScalarSignedness};
+use axle_hir_core::{ArithOp, ScalarSignedness};
 
 use axle_codegen_llvm_kernel::compare::Signedness;
 use axle_codegen_llvm_kernel::ir::Int;

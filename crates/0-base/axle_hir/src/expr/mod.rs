@@ -46,8 +46,6 @@ mod field_leaves;
 mod field_write;
 mod float_width;
 mod hand_off;
-mod int_extremum;
-mod len_source;
 mod new_array;
 mod operand_nullability;
 mod payloads;
@@ -65,51 +63,41 @@ mod store_shape;
 mod trivial_leaf;
 mod unwind_edge;
 mod value_children;
-mod vector_op;
-mod vector_shape;
 mod writes;
 
-pub use access_bytes::AccessBytes;
 pub use aggregate_flow::AggregateFlow;
-pub use allocation::AllocationShape;
 pub use buffer_scalar::BufferScalar;
-pub use call_effect::{BufferElementCount, CallEffect, CallReturn, CallerBuffers, TailPosition};
+pub use call_effect::CallEffect;
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, OwnedEnvField,
 };
 pub use effect::NodeEffect;
 pub use field_write::FieldWrite;
-pub use int_extremum::IntExtremum;
-pub use len_source::HirLenSource;
 pub use payloads::{
-    ArgHandover, CompoundOp, CountSource, FieldReceiverStorage, HandedRelease, HirAllocation,
-    HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
-    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr,
-    HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
-    HirJoinCreate, HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchArm, HirMatchType,
-    HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn,
-    HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult,
-    SpawnRuntime,
+    ArgHandover, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment,
+    HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary,
+    HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr,
+    HirIndexExpr, HirJoinCreate, HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchArm,
+    HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce,
+    HirRangeBinary, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr,
 };
 pub use place_root::{PlaceStep, PlaceSteps, RootBinding};
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};
-pub use realloc::{CopyBounds, HirReallocSource};
+pub use realloc::HirReallocSource;
 pub use roundtrip::FoldedRoundTrip;
 pub use slot_fill::SlotFill;
 pub use storage_origin::StorageOrigin;
-pub use store_shape::StoreShape;
 pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay, WithheldLevel};
-pub use vector_op::VectorOp;
-pub use vector_shape::{VectorElem, VectorShape};
 pub use writes::{ExprWrite, WriteReach};
 
 use axle_diagnostics::Span;
+use axle_hir_core::{
+    FunctionId, GlobalId, HirNodeId, HirType, LambdaId, LocalId, ParamId, RefcountAtomicity,
+    StringId, TypeId,
+};
 
-use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
-use crate::ty::HirType;
-use crate::verdict::RefcountAtomicity;
 
 /// A typed expression node.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -283,7 +271,7 @@ pub enum HirExprKind {
         /// `axle_sema_passes::hir_analyses::alloc_routing`. Always a libc/huge heap
         /// tier (never stack) — a headerless stack buffer could not carry the
         /// `[ capacity | length ]` header the `T[]` contract requires.
-        strategy: crate::HirAllocStrategy,
+        strategy: axle_hir_core::HirAllocStrategy,
     },
     /// `T[count]` / `T[count](value)` typed-array constructor (the
     /// surface form is normalised in the parser — see
@@ -306,7 +294,7 @@ pub enum HirExprKind {
         /// Routing strategy finalised by
         /// `axle_sema_passes::hir_analyses::alloc_routing::strategy::decide_array_repeat`.
         /// Codegen dispatches the alloc + fill emission on this variant.
-        strategy: crate::HirAllocStrategy,
+        strategy: axle_hir_core::HirAllocStrategy,
         /// The repeating fill byte when `value` is a byte-replicable
         /// constant (`Some(b)` ⇒ the buffer is filled with a single
         /// `memset` of `b`), or `None` when the fill is not
@@ -341,7 +329,7 @@ pub enum HirExprKind {
         /// [`HirNewArray`], so the two counted allocations hold one proof the
         /// same way.
         #[serde(skip)]
-        count_proof: Box<crate::ArrayCountProof>,
+        count_proof: Box<axle_hir_core::ArrayCountProof>,
         /// What the buffer holds when the allocator hands it back: `Zeroed` when
         /// the fill is the zero byte the allocation itself provides, `Unzeroed`
         /// when a later fill covers every slot or `unzeroed_alloc` elided it.
@@ -371,7 +359,7 @@ pub enum HirExprKind {
         /// header-bearing heap tier; the libc-vs-huge choice is a runtime
         /// decision inside `new_array_core` (total size is not a
         /// compile-time constant when a spread is present).
-        strategy: crate::HirAllocStrategy,
+        strategy: axle_hir_core::HirAllocStrategy,
         /// `Some(class)` when the element type is `Shared<U>`
         /// (U = User(class)): codegen emits one `RefcountInc(class)` per
         /// copied slot (co-own), balanced by the result array's per-element
@@ -457,7 +445,7 @@ pub enum HirExprKind {
         /// through [`HirExpr::operand_nullability`]; the default
         /// keeps the guard.
         #[serde(default)]
-        nullability: crate::PointerNullability,
+        nullability: axle_hir_core::PointerNullability,
     },
     /// Compiler-inserted: decrement refcount when a `shared<T>` value
     /// leaves a collection. See [`Self::RefcountInc`] for the
@@ -471,14 +459,14 @@ pub enum HirExprKind {
         /// where an unguarded null actually bites: a `Shared<T>` field the
         /// constructor never wrote is torn down on every instance.
         #[serde(default)]
-        nullability: crate::PointerNullability,
+        nullability: axle_hir_core::PointerNullability,
         /// Whether this decrement can be the one that frees the object —
-        /// [`crate::LastDrop`], stamped by `drop_insertion` from the release
+        /// [`axle_hir_core::LastDrop`], stamped by `drop_insertion` from the release
         /// order of the frame that emits it. Read by codegen's
         /// `alloc::refcount::dec`, which emits the drop diamond only when
         /// nothing rules this site out.
         #[serde(default)]
-        last_drop: crate::LastDrop,
+        last_drop: axle_hir_core::LastDrop,
     },
     /// `share x` — consume an `own T` allocation and
     /// move its payload into a freshly-allocated refcounted slot
@@ -631,8 +619,9 @@ pub enum HirExprKind {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::{BuiltinId, FunctionId, ImportId, MethodId};
+
     use super::*;
-    use crate::ids::{BuiltinId, FunctionId, ImportId, MethodId};
 
     #[test]
     fn test_recovery_placeholder_unit_typed_error_node_is_one_and_void_value_is_not() {

@@ -34,8 +34,9 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, LocalId, NodeBuilder,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, NodeBuilder,
 };
+use axle_hir_core::LocalId;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 

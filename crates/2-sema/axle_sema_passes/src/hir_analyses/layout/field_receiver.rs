@@ -14,7 +14,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{FieldReceiverStorage, HirExpr, HirExprKind, HirProgram, HirType, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::{FieldReceiverStorage, HirType, TypeId};
 
 /// Stamp every field read in the program.
 pub(crate) fn run(program: &mut HirProgram) {

@@ -8,8 +8,8 @@
 
 use std::mem;
 
-use axle_hir::visitor::{self, HirStmtRewrite};
-use axle_hir::{HirBlock, HirExpr, HirMatch, HirStmt, HirStmtKind};
+use axle_hir::visitor::HirStmtRewrite;
+use axle_hir::{visitor, HirBlock, HirExpr, HirMatch, HirStmt, HirStmtKind};
 
 use super::block_tail::ArmPosition;
 use super::walker::{BlockPosition, Walker};

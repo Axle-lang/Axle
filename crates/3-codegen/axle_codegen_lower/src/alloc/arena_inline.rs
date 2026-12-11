@@ -432,9 +432,10 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{
-        ArenaId, HirAllocStrategy, HirArenaAllocation, HirExpr, HirExprKind, HirField, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
+        HirArenaAllocation, HirExpr, HirExprKind, HirField, HirProgram, HirStmt, HirStmtKind,
+        HirTypeDef,
     };
+    use axle_hir_core::{ArenaId, HirAllocStrategy, HirNodeId, HirType, Visibility};
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;

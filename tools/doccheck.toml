@@ -6,7 +6,7 @@
 # does: that is the only thing keeping this file from becoming the list nobody
 # dares touch any more.
 #
-#   rule  = the check's key ("dead-link", "dead-anchor", "dead-section",
+#   rule  = the check's key ("dead-link", "climbing-link", "dead-anchor", "dead-section",
 #           "dead-line-ref", "dead-path", "unknown-symbol",
 #           "unknown-module-path", "stale-inventory")
 #   value = the reference text, verbatim

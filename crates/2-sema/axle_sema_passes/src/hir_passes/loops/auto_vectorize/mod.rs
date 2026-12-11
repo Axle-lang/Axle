@@ -21,7 +21,7 @@
 //!   storage itself and stays scalar;
 //! - **accumulator reduction**, `for i of lo..hi { acc = acc + <expr over
 //!   s_k[i]> }` ([`super::reduce`]) — an integer accumulator vectorises
-//!   unconditionally, a float one only under [`axle_hir::FpMode::Fast`], since
+//!   unconditionally, a float one only under [`axle_hir_core::FpMode::Fast`], since
 //!   splitting the sum into per-lane partials reassociates it. Any operator
 //!   other than `+` stays scalar.
 //!
@@ -70,7 +70,7 @@
 //!
 //! Descent is `walk_hir_block_mut`, bottom-up, so a new statement kind cannot
 //! hide a loop from the pass; every candidate's verdict is recorded once through
-//! `axle_hir::decision::record` under `Subject::Vectorisation`.
+//! `axle_hir_core::decision::record` under `Subject::Vectorisation`.
 
 mod bounds;
 mod emit;
@@ -84,11 +84,13 @@ use std::collections::HashMap;
 
 use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
-use axle_hir::decision::Blocker;
+use axle_hir_core::decision::Blocker;
+use axle_hir_core::{FunctionId, HirType, LocalId, VectorElem, VectorShape};
+
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirLocal,
-    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem, VectorShape,
+    HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirLocal, HirProgram,
+    HirStmt, HirStmtKind, NodeIdAllocator,
 };
 use axle_hir_facts::int::bounded_slots::BoundedSlots;
 use axle_hir_facts::place::counts::BufferCounts;
@@ -196,7 +198,7 @@ struct Vectorizer<'a> {
     caps: SimdCapabilities,
     /// Floating-point contract of the function being rewritten. `Contract`
     /// (the default) permits fusing a multiply-add into one `fma`.
-    fp_mode: axle_hir::FpMode,
+    fp_mode: axle_hir_core::FpMode,
     /// [`Changed::Yes`] once a loop of this function has been replaced.
     rewrote: Changed,
 }
@@ -249,7 +251,7 @@ struct VectorPlan {
     lo: HirExpr,
     hi: HirExpr,
     inclusive: bool,
-    range_signedness: axle_hir::RangeSignedness,
+    range_signedness: axle_hir_core::RangeSignedness,
     dst: HirExpr,
     shape: VectorShape,
     /// The guards the vector main loop restates as prechecks.
@@ -418,7 +420,7 @@ impl Vectorizer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirNodeId;
+    use axle_hir_core::HirNodeId;
 
     use super::*;
 

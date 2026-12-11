@@ -10,7 +10,8 @@
 //! stack arm beside a heap one would reach `free` with a frame address. Either
 //! is refused and the binding leaks, which is the direction that stays safe.
 
-use axle_hir::{HirExpr, HirExprKind, HirVariableDecl, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirVariableDecl};
+use axle_hir_core::TypeId;
 
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::decision::heap_site::HeapSite;

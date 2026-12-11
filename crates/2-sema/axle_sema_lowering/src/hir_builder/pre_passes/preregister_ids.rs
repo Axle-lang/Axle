@@ -12,8 +12,10 @@ use axle_ast::declaration::{
     ClassDecl, EnumDecl, ExceptionDecl, FunctionDecl, StructDecl, TraitDecl, TypeAliasDecl,
     UseDecl, VariableDecl,
 };
+use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
-use axle_hir::{naming, DeclaredKind, GlobalId};
+use axle_hir::DeclaredKind;
+use axle_hir_core::{naming, GlobalId};
 
 use super::folded_const::FoldedConst;
 use super::global_constants::GlobalConstants;
@@ -250,8 +252,8 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
             // `__`-prefixed symbols are stdlib-internal — reject any
             // `use` that names one as alias or target.
             if !ctx.opts.is_stdlib_module
-                && (alias.starts_with(naming::INTERNAL_PREFIX)
-                    || name.starts_with(naming::INTERNAL_PREFIX))
+                && (alias.starts_with(stdlib_naming::INTERNAL_PREFIX)
+                    || name.starts_with(stdlib_naming::INTERNAL_PREFIX))
             {
                 ctx.errors
                     .push(SemanticError::reserved_internal_identifier(&name, span));

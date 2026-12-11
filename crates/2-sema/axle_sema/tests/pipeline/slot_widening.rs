@@ -6,9 +6,8 @@
 //! is handed at the width it has.
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    CastKind, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{CastKind, HirType};
 
 use super::analyze_code;
 

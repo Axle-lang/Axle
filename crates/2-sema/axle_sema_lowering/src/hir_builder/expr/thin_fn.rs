@@ -42,7 +42,8 @@
 //! and the fix for each is a different edit.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -170,7 +171,7 @@ pub(crate) fn null_takes_thin_fn_type(expr: &mut HirExpr, target: &HirType) -> b
 /// have to honour, and it is the thing the author can see and change; a
 /// body that throws past its declaration is already a separate
 /// diagnostic.
-fn refusal(ctx: &LowerCtx, fid: axle_hir::FunctionId, span: Span) -> Option<SemanticError> {
+fn refusal(ctx: &LowerCtx, fid: axle_hir_core::FunctionId, span: Span) -> Option<SemanticError> {
     let f = ctx.program.functions.get(fid.0 as usize)?;
     if f.is_async {
         return Some(SemanticError::not_a_c_function_pointer_async(&f.name, span));

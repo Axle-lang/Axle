@@ -22,7 +22,8 @@
 //! `grep unsafe` find every such site.
 
 use axle_diagnostics::Span;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, ScalarSignedness};
+use axle_hir::{HirCastExpr, HirExpr, HirExprKind};
+use axle_hir_core::{CastKind, HirType, ScalarSignedness};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

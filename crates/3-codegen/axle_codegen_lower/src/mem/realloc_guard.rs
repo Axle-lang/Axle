@@ -2,7 +2,7 @@
 //!
 //! A copy loop whose accesses were guarded aborted at the first index past
 //! either buffer; `realloc` aborts on nothing. When sema stamps the copy
-//! [`CopyBounds::Checked`](axle_hir::CopyBounds::Checked), the count the loop
+//! [`CopyBounds::Checked`](axle_hir_core::CopyBounds::Checked), the count the loop
 //! ran to is compared here, before the `realloc`, to what both buffers hold —
 //! the old one's length and the new count. Past either, it aborts as the loop
 //! did: at index `min(old, new)`, on a buffer of that length. Within both,
@@ -17,7 +17,8 @@
 //! from the word before null.
 
 use axle_common::IntBits;
-use axle_hir::{HirExpr, ScalarSignedness};
+use axle_hir::HirExpr;
+use axle_hir_core::ScalarSignedness;
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::downcast;
@@ -25,8 +26,7 @@ use axle_codegen_llvm_kernel::ir::{Addr, Int, Pointer};
 
 use crate::error::CodegenError;
 use crate::labels;
-use crate::mem::IndexGuard;
-use crate::mem::{self, ObjectHeaders};
+use crate::mem::{self, IndexGuard, ObjectHeaders};
 use crate::ProgramCodegen;
 
 /// Abort when the copy's count, `preserved`, passes the old buffer at

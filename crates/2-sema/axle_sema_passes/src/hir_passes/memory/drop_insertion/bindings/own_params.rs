@@ -35,9 +35,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
 use axle_hir::{
-    naming, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
-    NodeBuilder, ParamId, ParamRename, TypeId,
+    HirExprKind, HirFunction, HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder, ParamRename,
 };
+use axle_hir_core::{naming, HirType, LocalId, ParamId, TypeId};
 
 use axle_hir_facts::ownership::param::capture::{
     self, CapturePolicy, InteriorAddress, MatchOverParam,

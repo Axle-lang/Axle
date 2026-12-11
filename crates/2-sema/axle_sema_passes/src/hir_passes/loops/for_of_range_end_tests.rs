@@ -1,7 +1,9 @@
 use axle_hir::{
-    BoundsCheckPolicy, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
-    HirLocal, HirLoopMeta, HirNodeId, HirRangeBinary, HirType, PassId, RangeSignedness, Reason,
-    Stamped, TypeId,
+    HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirLocal, HirLoopMeta, HirRangeBinary,
+};
+use axle_hir_core::{
+    BoundsCheckPolicy, FunctionId, HirNodeId, HirType, PassId, RangeSignedness, Reason, Stamped,
+    TypeId,
 };
 
 use super::*;

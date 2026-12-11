@@ -78,7 +78,7 @@ The edge runs one way. `axle_codegen_lower` does not depend on this crate, and
 
 The `axle_internal_lint` rules about the back end read both crates, this one
 and the lowering: the list is in
-[`axle_codegen_lower`'s README](../axle_codegen_lower/README.md). Two hold
+[`axle_codegen_lower`'s README](/crates/3-codegen/axle_codegen_lower/README.md). Two hold
 this crate's own edges:
 
 | gate | what it holds |
@@ -87,7 +87,7 @@ this crate's own edges:
 | `check_layers.sh` | this crate never names the AST, the parser or sema |
 
 What each holds and why is
-[`docs/internal/overview/watchdogs.md`](../../../docs/internal/overview/watchdogs.md).
+[`docs/internal/overview/watchdogs.md`](/docs/internal/overview/watchdogs.md).
 
 ## Build prerequisites
 
@@ -103,10 +103,10 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 
 ## See also
 
-- [`docs/internal/codegen/`](../../../docs/internal/codegen/) — full design docs
+- [`docs/internal/codegen/`](/docs/internal/codegen) — full design docs
   organised by area (`pipeline/`, `lowering/`, `types/`, `optimization/`,
   `runtime-interface/`, `binary/`).
-- [`docs/internal/overview/pipeline.md`](../../../docs/internal/overview/pipeline.md)
+- [`docs/internal/overview/pipeline.md`](/docs/internal/overview/pipeline.md)
   — where codegen fits in the AST → HIR → IR → binary pipeline.
 
 [`Compiler`]: src/compiler/mod.rs
@@ -123,9 +123,9 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 
 [`host_simd_capabilities`]: src/lib.rs
 
-[`axle_codegen_lower`]: ../axle_codegen_lower/README.md
+[`axle_codegen_lower`]: /crates/3-codegen/axle_codegen_lower/README.md
 
-[`axle_codegen_llvm_kernel`]: ../axle_codegen_llvm_kernel/README.md
+[`axle_codegen_llvm_kernel`]: /crates/3-codegen/axle_codegen_llvm_kernel/README.md
 
-[`axle_hir::HirProgram`]: ../../0-base/axle_hir/src/lib.rs
+[`axle_hir::HirProgram`]: /crates/0-base/axle_hir/src/lib.rs
 

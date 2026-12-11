@@ -10,7 +10,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
+use axle_hir_core::{HirType, TypeId};
 
 use super::{analyze_code_recovering, analyze_code_uninlined, user_fn};
 

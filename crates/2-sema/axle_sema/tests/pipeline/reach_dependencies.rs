@@ -6,13 +6,15 @@
 //! the checks. Each test holds one side of that line with a function that is
 //! wrong: whether its error is reported says whether it was judged.
 
-use axle_hir::{CrateId, HirProgram, Reach};
+use axle_hir::HirProgram;
+use axle_hir_core::{CrateId, Reach};
 use axle_lexer::tokenize;
 use axle_parser::parse;
 
+use axle_sema::{analyze_workspace, AnalyzeOptions, CrateInput, UnreachedBodies};
+
 use super::stdlib_metadata;
 use crate::error::SemanticError;
-use axle_sema::{analyze_workspace, AnalyzeOptions, CrateInput, UnreachedBodies};
 
 const DEPENDENCY: CrateId = CrateId::new(0);
 const BUILT: CrateId = CrateId::new(1);

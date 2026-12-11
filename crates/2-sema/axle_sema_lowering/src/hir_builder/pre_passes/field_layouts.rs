@@ -28,7 +28,7 @@ use axle_ast::declaration::{ClassBody, ClassMember};
 use axle_ast::Program;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
-use axle_hir::TypeId;
+use axle_hir_core::TypeId;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};

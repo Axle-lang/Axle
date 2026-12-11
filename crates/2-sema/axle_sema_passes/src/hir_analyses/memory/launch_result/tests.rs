@@ -1,7 +1,8 @@
 //! The consumer-side proof read back off real front-end output.
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType, TypeId};
+use axle_hir::{HirExpr, HirStmt, HirStmtKind};
+use axle_hir_core::{HirType, TypeId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 

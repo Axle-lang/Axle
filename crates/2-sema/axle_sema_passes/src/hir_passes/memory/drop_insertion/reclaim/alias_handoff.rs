@@ -15,7 +15,8 @@
 //! holds the old backing's release in its own block and `a` reaches fresh
 //! storage filed under the plan the old value had.
 
-use axle_hir::{HirExpr, HirType, LocalId};
+use axle_hir::HirExpr;
+use axle_hir_core::{HirType, LocalId};
 
 use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
@@ -95,7 +96,8 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNodeId, HirType, LocalId};
+    use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir_core::{HirNodeId, HirType, LocalId};
 
     use axle_sema_kernel::ownership::Origin;
 

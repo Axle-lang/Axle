@@ -5,10 +5,10 @@
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
-    Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, FunctionId, HirBlock,
-    HirClosure, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirType, LocalId, ParamId,
+    Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirBlock, HirClosure, HirExpr,
+    HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId, ParamId};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

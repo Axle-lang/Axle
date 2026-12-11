@@ -13,7 +13,8 @@
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{ArithOp, BitOp, CmpOp, HirArraySegment, HirExpr, HirType, LogicOp};
+use axle_hir::{HirArraySegment, HirExpr};
+use axle_hir_core::{ArithOp, BitOp, CmpOp, HirType, LogicOp};
 
 use super::{arith, bit, cmp, logic, range};
 use crate::error::SemanticError;

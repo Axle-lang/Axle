@@ -24,7 +24,8 @@
 //! type and the class hierarchy are both in hand. Mirrors the structure
 //! of [`crate::hir_builder::null_propagate`].
 
-use axle_hir::{HirExpr, HirExprKind, HirTypeCheck, LogicOp, UnaryOp};
+use axle_hir::{HirExpr, HirExprKind, HirTypeCheck};
+use axle_hir_core::{LogicOp, UnaryOp};
 
 use super::type_scope::{TypeKey, TypeScope};
 
@@ -89,7 +90,8 @@ fn binding_key(expr: &HirExpr) -> Option<TypeKey> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirLogicBinary, HirNodeId, HirType, HirUnaryExpr, LocalId, TypeId};
+    use axle_hir::{HirLogicBinary, HirUnaryExpr};
+    use axle_hir_core::{HirNodeId, HirType, LocalId, TypeId};
 
     use super::*;
 

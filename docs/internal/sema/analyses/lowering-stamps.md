@@ -37,15 +37,14 @@ on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build)
 catches any pass that didn't execute before codegen consumed the
 program.
 
-## Where a stamped fact lives — `axle_hir::verdict`
+## Where a stamped fact lives — `axle_hir_core::verdict`
 
 A fact reaches codegen one of two ways, and the choice is not cosmetic.
 
-**On the node.** `axle_hir::verdict::*` holds the fact types as **total enums**
-the HIR node carries — one module per family: `abandoned`, `abi`, `arith`, `class`,
-`confinement`, `ctor`, `div`, `escape`, `last_drop`, `monitor`, `range`, `rethrow`,
-`return_claim`, `sharing`, `trait_release`, `writes`. They live in `axle_hir`
-because the HIR *is* the contract between the two crates: a classification
+**On the node.** `axle_hir_core::verdict::*` holds the fact types as **total enums**
+the HIR node carries — one folder per family, one module per fact: `abi`, `access`,
+`arithmetic`, `class`, `control`, `effects`, `function`, `memory`. They live in `axle_hir_core`,
+under the nodes that carry them, because the HIR *is* the contract between the two crates: a classification
 written on the codegen side is a fact codegen derived (CONV-001 forbids it),
 and one written on the sema side with no carrier has to travel in a side table.
 
@@ -63,7 +62,7 @@ classification is a compile error until every consumer has decided what to do
 with it — rather than a silent fall-through to whichever boolean happened to be
 `false`.
 
-A fact may also carry **who proved it**: `axle_hir::Stamped<T>` wraps a value
+A fact may also carry **who proved it**: `axle_hir_core::Stamped<T>` wraps a value
 with the `PassId` that concluded it and the `Reason` it concluded from. That is
 what makes a wrong stamp traceable to a pass instead of merely visible in the
 emitted IR. It is worn **only when something consumes the provenance**: a reader

@@ -9,8 +9,9 @@
 //! its own oracle for the first half and matches on [`SlotFill`], so no reader
 //! re-matches `HirExprKind` to decide what a stored value is.
 
+use axle_hir_core::{LocalId, ParamId};
+
 use crate::expr::{HirCallExpr, HirExpr, StorageOrigin};
-use crate::{LocalId, ParamId};
 
 /// What a stored value hands the slot it is written into.
 #[derive(Clone, Copy, Debug)]
@@ -78,10 +79,10 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType, LocalId, ParamId};
 
     use super::SlotFill;
     use crate::expr::{HirExpr, HirExprKind};
-    use crate::{HirNodeId, HirType, LocalId, ParamId};
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

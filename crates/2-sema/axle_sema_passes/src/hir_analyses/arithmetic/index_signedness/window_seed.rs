@@ -13,10 +13,11 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirFunction, LocalId, ParamId};
+use axle_hir::HirFunction;
+use axle_hir_core::{LocalId, ParamId};
+use axle_interval::Interval;
 
 use axle_hir_facts::int::bounded_slots::BoundedSlots;
-use axle_interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_DECLARED_WINDOW};
 
@@ -73,9 +74,10 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{
-        BoundedWindow, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId,
-        HirParameter, HirStmt, HirStmtKind, HirType, IndexSignedness,
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirParameter, HirStmt,
+        HirStmtKind,
     };
+    use axle_hir_core::{BoundedWindow, HirNodeId, HirType, IndexSignedness};
 
     use super::*;
     use crate::tests::analyze_code_without_transforms;

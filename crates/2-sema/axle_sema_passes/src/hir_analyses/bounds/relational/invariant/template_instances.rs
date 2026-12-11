@@ -12,7 +12,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::TypeId;
 
 use axle_sema_kernel::claim::ClaimTable;
 

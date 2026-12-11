@@ -19,10 +19,10 @@ use std::collections::HashMap;
 use axle_common::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::{
-    FunctionId, HirAssignExpr, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirIfStmt,
-    HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder,
-    NodeIdAllocator, ParamId, ParamRename,
+    HirAssignExpr, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirIfStmt, HirLValue,
+    HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder, NodeIdAllocator, ParamRename,
 };
+use axle_hir_core::{FunctionId, HirType, LocalId, ParamId};
 
 use crate::hir_passes::LocalMinter;
 

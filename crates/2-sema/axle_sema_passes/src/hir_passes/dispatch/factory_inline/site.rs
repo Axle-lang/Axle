@@ -13,13 +13,13 @@ use std::collections::HashMap;
 use std::mem;
 
 use axle_common::Mutability;
-use axle_hir::decision::{record, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    splice_expr, splice_stmts, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirStmt,
-    HirStmtKind, HirVariableDecl, LocalId, LocalRename, MethodId, NodeIdAllocator, PositionalArgs,
-    Reason, TypeId,
+    splice_expr, splice_stmts, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind,
+    HirVariableDecl, LocalRename, NodeIdAllocator, PositionalArgs,
 };
+use axle_hir_core::decision::{record, Decision, Outcome, Subject};
+use axle_hir_core::{FunctionId, LocalId, MethodId, Reason, TypeId};
 
 use super::shape::{ArgumentPassing, BuiltObject, Factory, FactoryShape, ReturnedAllocation};
 use crate::hir_passes::LocalMinter;

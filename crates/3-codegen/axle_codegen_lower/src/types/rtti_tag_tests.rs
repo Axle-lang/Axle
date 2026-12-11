@@ -2,9 +2,9 @@
 
 use axle_common::IntBits;
 use axle_diagnostics::Span;
-use axle_hir::naming::Visibility;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{ClassFacts, HirField, HirProgram, HirType, HirTypeDef, RttiLayout};
+use axle_hir::{ClassFacts, HirField, HirProgram, HirTypeDef};
+use axle_hir_core::{HirType, RttiLayout, Visibility};
 
 use axle_codegen_llvm_kernel::calls::{self, FnParams};
 use axle_codegen_llvm_kernel::ir::Context;

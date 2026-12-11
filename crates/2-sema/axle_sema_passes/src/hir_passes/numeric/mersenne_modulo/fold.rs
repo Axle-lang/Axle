@@ -13,9 +13,11 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    refresh_subtree_ids, ArithOp, ArithOverflow, BitOp, CmpOp, HirArithBinary, HirBitBinary,
-    HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirType, NodeBuilder, NodeIdAllocator,
-    OverflowSafety, ScalarSignedness,
+    refresh_subtree_ids, HirArithBinary, HirBitBinary, HirCmpBinary, HirConditional, HirExpr,
+    HirExprKind, NodeBuilder, NodeIdAllocator,
+};
+use axle_hir_core::{
+    ArithOp, ArithOverflow, BitOp, CmpOp, HirType, OverflowSafety, ScalarSignedness,
 };
 
 use super::divisor::MersenneDivisor;

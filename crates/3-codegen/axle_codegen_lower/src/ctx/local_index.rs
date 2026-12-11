@@ -17,7 +17,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// outside `emit_body` or for an id the HIR table never registered
     /// (match-pattern binders). O(1) through the index
     /// [`Self::build_local_index`] builds.
-    pub(crate) fn current_local(&self, id: axle_hir::LocalId) -> Option<&'hir axle_hir::HirLocal> {
+    pub(crate) fn current_local(
+        &self,
+        id: axle_hir_core::LocalId,
+    ) -> Option<&'hir axle_hir::HirLocal> {
         let f = self.current_fn()?;
         let pos = *self.state.bindings.local_index.get(id.0 as usize)?;
         if pos == LOCAL_INDEX_NONE {
@@ -31,7 +34,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// short.
     pub(crate) fn current_param(
         &self,
-        id: axle_hir::ParamId,
+        id: axle_hir_core::ParamId,
     ) -> Option<&'hir axle_hir::HirParameter> {
         self.current_fn()?.params.iter().find(|p| p.id == id)
     }
@@ -89,7 +92,8 @@ fn fill_positions(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirLocal, LocalId};
+    use axle_hir::HirLocal;
+    use axle_hir_core::LocalId;
 
     use super::{fill_positions, LOCAL_INDEX_NONE};
 

@@ -30,8 +30,9 @@ use std::collections::HashMap;
 use axle_hir::visitor::HirVisit;
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirSpawn, HirStmt, HirStmtKind,
-    LocalId, ParamId, PlaceRef,
+    PlaceRef,
 };
+use axle_hir_core::{LocalId, ParamId};
 
 use super::place_aliases::{each_candidate, AliasWalk, PlaceAliases};
 use super::projection::field_path;

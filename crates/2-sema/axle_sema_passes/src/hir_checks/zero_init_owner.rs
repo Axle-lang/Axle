@@ -17,10 +17,10 @@
 //! (`StringFree` / `DropArray` on a null base pointer).
 //!
 //! The classification belongs next to the other `HirType` predicates in
-//! `axle_hir::ty::classify`; it lives here while the check is the only
+//! `axle_hir_core::ty::classify`; it lives here while the check is the only
 //! consumer, and moves there when a second one appears.
 
-use axle_hir::{ArraySize, HirType};
+use axle_hir_core::{ArraySize, HirType};
 
 /// `true` when a zero-initialised field of this type is a pointer the
 /// rest of the compiler treats as live — the destructor releases it, an
@@ -91,7 +91,7 @@ pub(super) fn zero_init_is_a_dangling_owner(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::TypeId;
+    use axle_hir_core::TypeId;
 
     use super::*;
 

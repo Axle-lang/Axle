@@ -9,7 +9,7 @@
 //! value.
 
 use axle_common::{limits, IntBits};
-use axle_hir::HirType;
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::compare::Signedness;
@@ -146,7 +146,7 @@ fn emit_loop_fill<'ctx, 'hir>(
 #[cfg(test)]
 mod size_inclusion_tests {
     use axle_common::IntBits;
-    use axle_hir::HirType;
+    use axle_hir_core::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::types::{FloatBits, Repr};

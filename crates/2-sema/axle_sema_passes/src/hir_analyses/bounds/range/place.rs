@@ -16,11 +16,9 @@
 //! through the access's door: a missed proof leaves the conservative `Checked`
 //! in place, so an un-run pass costs guards and never safety.
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{
-    BoundsCheckPolicy, HirExpr, HirLValue, HirLenSource, HirNodeId, PassId, Reason, Stamped,
-};
-
+use axle_hir::{HirExpr, HirLValue};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{BoundsCheckPolicy, HirLenSource, HirNodeId, PassId, Reason, Stamped};
 use axle_interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_fits_index, SRC_RANGE};

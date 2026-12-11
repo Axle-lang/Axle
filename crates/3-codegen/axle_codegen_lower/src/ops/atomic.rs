@@ -1,6 +1,6 @@
 //! Direct hardware-atomic lowering for the stdlib atomic-cell methods.
 //!
-//! Sema's `hir_analyses::atomic_lowering` stamps [`axle_hir::AtomicLowering`] on
+//! Sema's `hir_analyses::atomic_lowering` stamps [`axle_hir_core::AtomicLowering`] on
 //! the `extern "C"` stub of `AtomicI32` / `AtomicI64` / `AtomicBoolean` methods.
 //! When the call lowerer resolves such a callee it routes here instead of
 //! emitting `call @<shim>`: the handle the receiver carries is the address of
@@ -22,7 +22,8 @@
 //! the way in and narrowed on the way out.
 
 use axle_common::IntBits;
-use axle_hir::{AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering, HirExpr};
+use axle_hir::HirExpr;
+use axle_hir_core::{AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering};
 
 use axle_codegen_llvm_kernel::atomics::{Ordering, RmwOp};
 use axle_codegen_llvm_kernel::downcast;
@@ -298,9 +299,10 @@ fn to_value<'ctx>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        CallEffect, HirCallExpr, HirCallTarget, HirExprKind, HirFunction, HirNodeId, HirParameter,
-        HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
+        CallEffect, HirCallExpr, HirCallTarget, HirExprKind, HirFunction, HirParameter, HirProgram,
+        HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{HirNodeId, HirType, ParamId};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

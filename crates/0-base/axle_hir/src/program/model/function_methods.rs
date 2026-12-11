@@ -6,20 +6,15 @@ use std::collections::HashSet;
 use axle_common::abi::{fn_name, runtime_fn};
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir_core::{
+    naming, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, FunctionAddress,
+    HirFunctionKind, HirType, LocalId, ParamId, ParamPassing, Reach, SelfAbiKind, Visibility, Wait,
+};
 
 use super::binding::{self, HirParameter};
 use super::function::HirFunction;
-use super::function_hints::{FunctionAddress, Wait};
-use super::function_kind::HirFunctionKind;
-use super::param_passing::ParamPassing;
-use super::reach::Reach;
-use crate::ids::{LocalId, ParamId};
-use crate::naming::{self, Visibility};
 use crate::program::HirAccessor;
 use crate::stmt::HirBlock;
-use crate::tables::atomics::AtomicLowering;
-use crate::ty::HirType;
-use crate::verdict::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, SelfAbiKind};
 
 impl HirFunction {
     /// Raise [`Self::next_local_id`] to at least `floor`. The one door that
@@ -31,7 +26,7 @@ impl HirFunction {
     /// The member this function declares, without its class qualifier — `"write"`
     /// for a `HashMap.write`, the function's own name for a free one.
     ///
-    /// A method's HIR name is qualified (`Class.member`, see [`crate::naming`])
+    /// A method's HIR name is qualified (`Class.member`, see [`axle_hir_core::naming`])
     /// uniformly, whether user-declared, an Axle-bodied stdlib method or the
     /// stub of an FFI one. A reader that means the *member* — a runtime hook
     /// lookup, a completion filter hiding `__release` — comes through here
@@ -247,7 +242,7 @@ impl HirFunction {
 
     /// Stamp [`Self::escapes`] — the fact's one write door (CONV-040).
     /// `hir_analyses::may_throw` is the single pass that concludes it.
-    pub fn set_escapes(&mut self, escapes: crate::ErrorMask) {
+    pub fn set_escapes(&mut self, escapes: axle_hir_core::ErrorMask) {
         self.escapes = escapes;
     }
 
@@ -290,7 +285,7 @@ impl HirFunction {
     /// with a resume code, and the stdlib synthesis that re-states an extern's
     /// stamp. Several writers on one fact is the case CONV-040 names a door
     /// for, so `git grep set_returns_fresh_alloc` states who concluded it.
-    pub fn set_returns_fresh_alloc(&mut self, returns_fresh_alloc: crate::Stamped<bool>) {
+    pub fn set_returns_fresh_alloc(&mut self, returns_fresh_alloc: axle_hir_core::Stamped<bool>) {
         self.returns_fresh_alloc = returns_fresh_alloc;
     }
 
@@ -323,14 +318,17 @@ impl HirFunction {
 
     /// Stamp [`Self::return_nullability`] — the fact's one write door.
     /// `hir_passes::local_nullability` is the single pass that concludes it.
-    pub fn set_return_nullability(&mut self, return_nullability: crate::PointerNullability) {
+    pub fn set_return_nullability(
+        &mut self,
+        return_nullability: axle_hir_core::PointerNullability,
+    ) {
         self.return_nullability = return_nullability;
     }
 
     /// Stamp [`Self::async_frame`] — the fact's one write door.
     /// `hir_passes::async_lowering` concludes it when it replaces the body with
     /// the resume state machine over this frame type.
-    pub fn set_async_frame(&mut self, async_frame: Option<crate::TypeId>) {
+    pub fn set_async_frame(&mut self, async_frame: Option<axle_hir_core::TypeId>) {
         self.async_frame = async_frame;
     }
 
@@ -352,19 +350,19 @@ impl HirFunction {
     /// Stamp [`Self::writes_when_called`] — the fact's one write door
     /// (CONV-040). `hir_analyses::callee_writes` is the single pass that
     /// concludes it, once per window, overwriting every function.
-    pub fn set_writes_when_called(&mut self, writes: crate::CalleeWrites) {
+    pub fn set_writes_when_called(&mut self, writes: axle_hir_core::CalleeWrites) {
         self.writes_when_called = writes;
     }
 
     /// Stamp [`Self::trait_release_body`] — the fact's one write door.
     /// `hir_passes::dispatch::shared_trait_destroy` is the single pass that concludes it.
-    pub fn set_trait_release_body(&mut self, trait_release_body: crate::TraitReleaseBody) {
+    pub fn set_trait_release_body(&mut self, trait_release_body: axle_hir_core::TraitReleaseBody) {
         self.trait_release_body = trait_release_body;
     }
 
     /// Stamp [`Self::return_pointer_claim`] — the fact's one write door.
     /// `hir_analyses::return_pointer_claim` is the single pass that concludes it.
-    pub fn set_return_pointer_claim(&mut self, claim: crate::ReturnPointerClaim) {
+    pub fn set_return_pointer_claim(&mut self, claim: axle_hir_core::ReturnPointerClaim) {
         self.return_pointer_claim = claim;
     }
 
@@ -428,8 +426,9 @@ impl HirFunction {
 
 #[cfg(test)]
 mod promote_signature_tests {
+    use axle_hir_core::TypeId;
+
     use super::*;
-    use crate::TypeId;
 
     #[test]
     fn test_promote_main_signature_async_resume_stays_i64() {

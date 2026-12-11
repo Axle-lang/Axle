@@ -59,7 +59,7 @@ Guard: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/t
 
 ## The explicit `drop()` body
 
-`ClassName::__dtor(self)` is the mangled name (`axle_hir::naming::dtor_of`).
+`ClassName::__dtor(self)` is the mangled name (`axle_hir_core::naming::dtor_of`).
 `drop()` takes no parameters.
 
 The body is the user's; sema appends its tail: the release of every owned field

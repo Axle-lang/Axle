@@ -18,7 +18,7 @@
 //! opaque-pointer representation (null = null pointer); every entry point is a
 //! no-op or `None` for them.
 
-use axle_hir::HirType;
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Cond, Value};
@@ -29,7 +29,7 @@ use crate::labels;
 use crate::ProgramCodegen;
 
 /// Whether a `T | null` over `inner` uses the tagged `{ i1, T }` struct rather
-/// than a sentinel. The rule lives in [`axle_hir::nullable`].
+/// than a sentinel. The rule lives in [`axle_hir_core::nullable`].
 pub(crate) fn is_tagged_nullable_inner(cg: &ProgramCodegen<'_, '_>, inner: &HirType) -> bool {
     cg.mcg.type_mapper.nullable_is_tagged(inner)
 }

@@ -6,8 +6,9 @@
 //! counts allocations at run time; counting the releases the pass emitted is
 //! the observation that names which door lost the release.
 
-use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{AllocEscape, HirExpr, HirExprKind, HirProgram, HirStmtKind};
+use axle_hir::visitor::HirVisit;
+use axle_hir::{visitor, HirExpr, HirExprKind, HirProgram, HirStmtKind};
+use axle_hir_core::AllocEscape;
 
 use super::{analyze_code, count_stmts, user_fn};
 

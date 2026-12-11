@@ -30,10 +30,8 @@
 //! `self.values[slot] = value` says which one `slot` is without being asked.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirType, MapUpsertOps,
-    MethodId, ParamId,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram};
+use axle_hir_core::{FunctionId, HirType, MapUpsertOps, MethodId, ParamId};
 
 /// The parameter the slot is passed in — position 0 is the receiver.
 const SLOT_PARAM: u32 = 1;
@@ -171,10 +169,8 @@ impl HirVisit for Params {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, ArithOp, HirBlock, HirFunction, HirIndexExpr, HirNodeId, HirParameter,
-        HirStmt, HirStmtKind, LocalId, ParamId, TypeId,
-    };
+    use axle_hir::{HirBlock, HirFunction, HirIndexExpr, HirParameter, HirStmt, HirStmtKind};
+    use axle_hir_core::{AccessBytes, ArithOp, HirNodeId, LocalId, ParamId, TypeId};
 
     use super::*;
 

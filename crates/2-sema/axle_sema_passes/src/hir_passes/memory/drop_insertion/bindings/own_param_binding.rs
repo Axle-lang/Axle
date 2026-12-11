@@ -44,10 +44,10 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    naming, HirExpr, HirExprKind, HirFunction, HirLocal, HirNodeId, HirParameter, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, LocalRole, NodeIdAllocator, ParamId,
-    ParamRename,
+    HirExpr, HirExprKind, HirFunction, HirLocal, HirParameter, HirStmt, HirStmtKind,
+    HirVariableDecl, NodeIdAllocator, ParamRename,
 };
+use axle_hir_core::{naming, HirNodeId, HirType, LocalId, LocalRole, ParamId};
 use axle_hir_facts::ownership::param::capture::MatchOverParam;
 
 use super::departure_doors::DepartureDoors;

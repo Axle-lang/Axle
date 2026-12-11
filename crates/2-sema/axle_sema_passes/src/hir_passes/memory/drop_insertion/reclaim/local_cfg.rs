@@ -24,9 +24,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt, HirStmtKind, LocalId,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind};
+use axle_hir_core::{HirNodeId, LocalId};
 
 use axle_hir_facts::cfg::descent::{descend, Descend, Part};
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;

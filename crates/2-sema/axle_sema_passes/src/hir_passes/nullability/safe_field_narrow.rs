@@ -11,7 +11,7 @@
 //! null turns a runtime guard into a null dereference, not a diagnostic.
 //!
 //! It fires only on
-//! [`HirType::is_nonnull_pointer`](axle_hir::HirType::is_nonnull_pointer), the
+//! [`HirType::is_nonnull_pointer`](axle_hir_core::HirType::is_nonnull_pointer), the
 //! single trusted non-null fact the backend already relies on for the
 //! `!nonnull` load metadata `load_abi_attrs` stamps, so `HeapOwned` /
 //! `HeapShared` / `HeapWeak` / `Borrow` / `ArenaRef` receivers qualify (a `new
@@ -73,9 +73,9 @@ impl HirVisitMut for SafeFieldNarrow {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirLambda,
-        HirNodeId, HirProgram, HirType, LambdaId, TypeId,
+        HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirLambda, HirProgram,
     };
+    use axle_hir_core::{AccessBytes, HirNodeId, HirType, LambdaId, TypeId};
 
     use super::*;
 

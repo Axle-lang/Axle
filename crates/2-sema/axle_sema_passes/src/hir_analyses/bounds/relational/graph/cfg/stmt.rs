@@ -11,9 +11,8 @@
 use std::collections::HashSet;
 
 use axle_hir::query::BindingWrites;
-use axle_hir::{
-    HirElse, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirStmtKind, LocalId, ParamId,
-};
+use axle_hir::{HirElse, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirStmtKind};
+use axle_hir_core::{LocalId, ParamId};
 
 use axle_sema_kernel::graph::build::{Frontier, Jump, LoopPlan, Shape};
 

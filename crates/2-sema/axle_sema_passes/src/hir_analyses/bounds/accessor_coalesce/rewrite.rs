@@ -18,12 +18,10 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    FunctionId, HirConditional, HirExpr, HirExprKind, HirNodeId, HirProgram, LocalId,
-    NodeIdAllocator, Reason,
-};
+use axle_hir::{HirConditional, HirExpr, HirExprKind, HirProgram, NodeIdAllocator};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{FunctionId, HirNodeId, LocalId, Reason};
 
 use super::shape::{BoundedReadAccessor, IndexLowerBound, OpenedRead};
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
@@ -243,7 +241,8 @@ mod tests {
                            fn f(q : i32 | null) : i32 { return q ?? 0; }\n";
 
     fn verdicts() -> Vec<Decision> {
-        let recorder = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let recorder =
+            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         let _hir = crate::tests::analyze_code_uninlined(FIXTURE);
         recorder.take()
     }

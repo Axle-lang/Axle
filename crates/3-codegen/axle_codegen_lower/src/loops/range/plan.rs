@@ -4,9 +4,8 @@
 //! Exit: nothing derived — every field here is copied off the HIR.
 
 use axle_common::VectorizeHint;
-use axle_hir::{
-    HirBlock, HirBoundsPrecheck, HirExpr, HirForPattern, HirTripCount, HirType, InclusiveStep,
-};
+use axle_hir::{HirBlock, HirBoundsPrecheck, HirExpr, HirForPattern, InclusiveStep};
+use axle_hir_core::{HirTripCount, HirType};
 
 /// Everything [`super::for_of_range`] needs, every field read off the
 /// sema-stamped `HirForOfStmt`; this engine derives none of them.

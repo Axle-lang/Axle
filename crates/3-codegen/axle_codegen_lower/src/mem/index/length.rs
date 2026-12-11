@@ -12,7 +12,8 @@
 //! inside the length is [`super::bounds_trap`]'s.
 
 use axle_common::IntBits;
-use axle_hir::{HirExpr, HirLenSource};
+use axle_hir::HirExpr;
+use axle_hir_core::HirLenSource;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};
@@ -102,7 +103,7 @@ pub(crate) fn array_len<'ctx, 'hir>(
 pub(crate) fn stamped_array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
-    len_source: axle_hir::HirLenSource,
+    len_source: axle_hir_core::HirLenSource,
 ) -> Result<Int<'ctx>, CodegenError> {
     match len_source {
         HirLenSource::Const(n) => Ok(cg

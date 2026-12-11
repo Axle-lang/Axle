@@ -49,9 +49,11 @@ use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_stmt, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
 };
 use axle_hir::{
-    naming, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirFunctionKind, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    InlineRequest, NodeBuilder, NodeIdAllocator, ParamId, TraitReleaseBody, TypeId,
+    HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
+    HirProgram, HirStmt, HirStmtKind, HirTypeDef, NodeBuilder, NodeIdAllocator,
+};
+use axle_hir_core::{
+    naming, FunctionId, HirFunctionKind, HirType, InlineRequest, ParamId, TraitReleaseBody, TypeId,
 };
 
 /// The parameter name the synthesized function binds.
@@ -242,7 +244,8 @@ impl HirStmtRewrite for ToShared<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirCallTarget, HirExprKind, HirFunctionKind, HirStmtKind, TraitReleaseBody};
+    use axle_hir::{HirCallTarget, HirExprKind, HirStmtKind};
+    use axle_hir_core::{HirFunctionKind, TraitReleaseBody};
 
     use crate::tests::analyze_code_uninlined;
 
@@ -314,7 +317,7 @@ fn main() : i32 {
             .functions
             .get(destroy.0 as usize)
             .expect("the table names a function");
-        assert_eq!(published.name, axle_hir::naming::trait_destroy("Cell"));
+        assert_eq!(published.name, axle_hir_core::naming::trait_destroy("Cell"));
         assert_eq!(published.kind, HirFunctionKind::Free);
     }
 

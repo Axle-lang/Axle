@@ -42,11 +42,14 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::ty::ElementClassFacts;
+use axle_hir_core::ty::ElementClassFacts;
+use axle_hir_core::{
+    AccessBytes, ArrayElementCleanup, ElementOwnership, HirType, SlotOwnership, TypeId,
+};
+
 use axle_hir::{
-    refresh_subtree_ids, AccessBytes, ArrayElementCleanup, ElementOwnership, HirExpr, HirExprKind,
-    HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder,
-    SlotOwnership, TypeId,
+    refresh_subtree_ids, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirStmt, HirStmtKind,
+    HirVariableDecl, NodeBuilder,
 };
 use axle_sema_kernel::ownership::decide::LeakReason;
 

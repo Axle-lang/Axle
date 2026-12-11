@@ -6,7 +6,8 @@
 //! module cannot prove independent after the copy: a wrong `Bitwise` would give
 //! two values one buffer, which is the sharing `copy` exists to end.
 
-use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{ArraySize, HirType, TypeId};
 
 /// The method a class declares to say how one of its objects is duplicated.
 pub(super) const CLONE_METHOD: &str = "clone";
@@ -205,7 +206,8 @@ impl CopyShape {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirField, Visibility};
+    use axle_hir::HirField;
+    use axle_hir_core::Visibility;
 
     use super::*;
 

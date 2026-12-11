@@ -24,7 +24,8 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_catch_clause, walk_hir_function, walk_hir_match_arm, walk_hir_stmt,
     HirVisit,
 };
-use axle_hir::{HirBlock, HirCatchClause, HirFunction, HirMatchArm, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirBlock, HirCatchClause, HirFunction, HirMatchArm, HirStmt, HirStmtKind};
+use axle_hir_core::LocalId;
 
 /// A source position a name is written at.
 #[derive(Debug, Clone, Copy)]
@@ -140,12 +141,12 @@ impl HirVisit for ScopeAt {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir::{
+        HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLocal, HirLoopMeta, HirVariableDecl,
+    };
+    use axle_hir_core::{HirNodeId, HirType};
 
     use super::*;
-    use axle_hir::{
-        HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLocal, HirLoopMeta, HirNodeId,
-        HirType, HirVariableDecl,
-    };
 
     const SOURCE: SourceId = SourceId(1);
     const OTHER_SOURCE: SourceId = SourceId(2);

@@ -2,7 +2,8 @@
 //! over [`super::function::abi_params`]'s slice so a slot and its fact come from
 //! the same answer.
 
-use axle_hir::{HirParameter, HirType, ParamAbiAttrs, ParamPassing, SlotWindow};
+use axle_hir::HirParameter;
+use axle_hir_core::{HirType, ParamAbiAttrs, ParamPassing, SlotWindow};
 
 /// The ABI attributes sema stamped for this slot (`hir_analyses::param_abi_attrs`,
 /// `param_ref_attrs`). Each is a proof about the pointer, so an over-stated flag

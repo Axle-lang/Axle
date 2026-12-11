@@ -13,10 +13,11 @@
 //! value. An end that cannot be stated stays ⊤, and a key the numbering has no room
 //! for is no key: the read answers nothing and the caller falls back to ⊤.
 
-use axle_hir::{HirExpr, HirExprKind, LocalId};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::LocalId;
+use axle_interval::Interval;
 
 use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
-use axle_interval::Interval;
 
 use super::env::{env_get, env_set, Env};
 use super::eval_pure::eval_pure;
@@ -32,7 +33,7 @@ const RANGE_SLOT_BASE: u32 = 3 << 30;
 const ENDS_PER_RANGE: u32 = 2;
 
 /// The position of `start` among a range value's fields
-/// (`axle_hir::naming::RANGE_FIELD_NAMES`).
+/// (`axle_hir_core::naming::RANGE_FIELD_NAMES`).
 const START_FIELD: u32 = 0;
 
 /// The position of `end` among a range value's fields.
@@ -123,11 +124,10 @@ impl RangeCtx {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::naming::RANGE_INCLUSIVE_FIELD;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{
-        BoundsCheckPolicy, HirNodeId, HirRangeBinary, HirType, PassId, RangeSignedness,
-    };
+    use axle_hir::HirRangeBinary;
+    use axle_hir_core::naming::RANGE_INCLUSIVE_FIELD;
+    use axle_hir_core::{BoundsCheckPolicy, HirNodeId, HirType, PassId, RangeSignedness};
 
     use super::*;
     use crate::tests::analyze_code_without_transforms;

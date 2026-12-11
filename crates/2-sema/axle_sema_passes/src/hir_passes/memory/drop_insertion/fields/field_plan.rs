@@ -53,9 +53,10 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::walk_hir_function;
-use axle_hir::{
-    ArrayElementCleanup, ElementOwnership, FieldSlot, FunctionId, HirFunctionKind, HirProgram,
-    HirType, HirTypeDef, LocalRole, SlotOwnership, TypeId,
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{
+    ArrayElementCleanup, ElementOwnership, FieldSlot, FunctionId, HirFunctionKind, HirType,
+    LocalRole, SlotOwnership, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::CleanMoveIns;
@@ -412,12 +413,14 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArraySize, CastKind, FieldPayloadOwnership, FunctionId, HirAllocStrategy,
-        HirAllocation, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr,
-        HirConditional, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr,
-        HirLValue, HirLocal, HirMatch, HirMatchArm, HirNodeId, HirNullCoalesce, HirParameter,
-        HirPattern, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId,
-        ScalarSignedness, UnwindEdge, Visibility,
+        FieldPayloadOwnership, HirAllocation, HirAssignExpr, HirAwait, HirBlock, HirCallExpr,
+        HirCallTarget, HirCastExpr, HirConditional, HirExpr, HirExprKind, HirField, HirFieldExpr,
+        HirFunction, HirIndexExpr, HirLValue, HirLocal, HirMatch, HirMatchArm, HirNullCoalesce,
+        HirParameter, HirPattern, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, UnwindEdge,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArraySize, CastKind, FunctionId, HirAllocStrategy, HirNodeId, LocalId,
+        MethodId, ParamId, ScalarSignedness, Visibility,
     };
 
     use super::*;
@@ -721,7 +724,7 @@ mod tests {
     /// The role is the property; the spelling proves nothing.
     #[test]
     fn test_field_plan_a_local_spelled_like_a_release_copy_still_disqualifies() {
-        let spelled = axle_hir::naming::field_release_temp(LocalId::new(0));
+        let spelled = axle_hir_core::naming::field_release_temp(LocalId::new(0));
         assert!(!field_survives_copy_named(&spelled, LocalRole::Binding));
     }
 

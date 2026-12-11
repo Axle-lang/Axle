@@ -29,7 +29,7 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 - **Inline gates**: the `unsafe` checks (E0707/E0708/E0787) run *during* lowering via `ctx.in_unsafe()`; there is no later pass to catch an access lowered through a path that forgot to ask. Every new raw or unchecked surface must ask at its single door.
 - **`unsafe { … }` that declares nothing is spliced** into the enclosing statements (`lower_unsafe_block`); one that owns a binding keeps its block. A new statement kind that can sit inside `unsafe` must be considered by `owns_scope_state`.
 - **For-of bindings are phi-bound** and mint a `LocalId` with no `HirLocal`: `f.locals` has holes.
-- **The pipeline tables are data** (`pipeline/checks_schedule.rs`): a check added to the table but not to the tier discipline (`axle-hunt-sema-passes`) is silently mis-scheduled.
+- **The pipeline tables are data** (`axle_sema_passes/src/pipeline/checks_schedule.rs`): a check added to the table but not to the tier discipline (`axle-hunt-sema-passes`) is silently mis-scheduled.
 
 ## How a bug is born here
 

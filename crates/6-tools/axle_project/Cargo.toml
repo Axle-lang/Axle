@@ -16,7 +16,7 @@ path = "src/lib.rs"
 axle_common.workspace = true
 axle_diagnostics.workspace = true
 axle_ast.workspace = true
-axle_hir.workspace = true
+axle_hir_core.workspace = true
 axle_lexer.workspace = true
 axle_parser.workspace = true
 serde = { workspace = true }

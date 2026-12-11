@@ -2,7 +2,8 @@
 //! each one's first admitted region out.
 
 use axle_common::limits;
-use axle_hir::{HirFunction, HirProgram, InlineRequest};
+use axle_hir::{HirFunction, HirProgram};
+use axle_hir_core::InlineRequest;
 
 use crate::hir_analyses::{arena_usage, may_throw, template_body};
 

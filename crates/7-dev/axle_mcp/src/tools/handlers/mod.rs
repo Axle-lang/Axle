@@ -20,10 +20,9 @@ use std::{fs, process};
 
 use serde_json::{json, Value};
 
-use axle_common::Profiler;
-use axle_hir::decision;
-
 use axle_codegen::{FinalArtifact, OptLevel};
+use axle_common::Profiler;
+use axle_hir_core::decision;
 
 use crate::compile::{
     codegen_fail, compile_input, compile_input_profiled, compile_input_without, make_compiler,

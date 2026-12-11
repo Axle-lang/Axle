@@ -23,10 +23,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{
-    FunctionId, HirBlock, HirCallTarget, HirType, HirTypeIdRewrite, MethodId, NodeIdAllocator,
-    StringId, TypeId,
-};
+use axle_hir::{HirBlock, HirCallTarget, HirTypeIdRewrite, NodeIdAllocator};
+use axle_hir_core::{FunctionId, HirType, MethodId, StringId, TypeId};
 
 use super::instantiate::map_user_ids;
 
@@ -162,7 +160,8 @@ impl<'a> HirVisitMut for MethodSlotRemapper<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirNodeId};
+    use axle_hir::{HirExpr, HirExprKind};
+    use axle_hir_core::HirNodeId;
 
     use super::*;
 

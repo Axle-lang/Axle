@@ -12,25 +12,10 @@
 //! `axle_hir_facts::call::suspending` derives from these two, and the E0767
 //! raised on it.
 
+use axle_hir_core::SuspensionKind;
+
 use crate::expr::{HirExpr, HirExprKind};
 use crate::stmt::{HirStmt, HirStmtKind};
-
-/// What one expression form does to the frame evaluating it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SuspensionKind {
-    /// The body gives its native frame up and takes it back: `await`, and
-    /// `await … timeout(ms)`. The one statement here is `synchronized`,
-    /// whose frame parks until the monitor's current holder leaves.
-    LeavesFrame,
-    /// The form mints a frame of its **own**: `spawn`. Its arguments are
-    /// still evaluated on this frame.
-    OwnsItsOwnFrame,
-    /// The form is a body of its own, none of which runs on this frame:
-    /// `async { }`.
-    IsAnotherBody,
-    /// The form does not touch the frame.
-    DoesNotSuspend,
-}
 
 impl HirExpr {
     /// `LeavesFrame` holds for the two consuming forms of a handle and for
@@ -167,24 +152,24 @@ impl HirStmt {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, LocalId, MonitorExclusion};
+
     use super::*;
     use crate::expr::{HirAwait, HirAwaitTimeout, HirSpawn, UnwindEdge};
-    use crate::ids::{HirNodeId, LocalId};
     use crate::stmt::HirSynchronizedStmt;
-    use crate::verdict::MonitorExclusion;
-    use axle_diagnostics::Span;
 
     fn await_expr() -> HirExpr {
         let future = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
-            crate::ty::HirType::I32,
+            axle_hir_core::ty::HirType::I32,
             HirExprKind::Local(LocalId::new(0)),
         );
         HirExpr::new(
             HirNodeId::new(1),
             Span::dummy(),
-            crate::ty::HirType::I32,
+            axle_hir_core::ty::HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(future),
                 unwind: UnwindEdge::default(),
@@ -196,19 +181,19 @@ mod tests {
         let future = HirExpr::new(
             HirNodeId::new(2),
             Span::dummy(),
-            crate::ty::HirType::I32,
+            axle_hir_core::ty::HirType::I32,
             HirExprKind::Local(LocalId::new(0)),
         );
         HirExpr::new(
             HirNodeId::new(3),
             Span::dummy(),
-            crate::ty::HirType::I32,
+            axle_hir_core::ty::HirType::I32,
             HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: Box::new(future),
                 millis: Box::new(HirExpr::new(
                     HirNodeId::new(4),
                     Span::dummy(),
-                    crate::ty::HirType::I64,
+                    axle_hir_core::ty::HirType::I64,
                     HirExprKind::IntLiteral(1000),
                 )),
                 unwind: UnwindEdge::default(),
@@ -231,13 +216,13 @@ mod tests {
         let target = HirExpr::new(
             HirNodeId::new(5),
             Span::dummy(),
-            crate::ty::HirType::Unit,
+            axle_hir_core::ty::HirType::Unit,
             HirExprKind::Error,
         );
         let spawn = HirExpr::new(
             HirNodeId::new(6),
             Span::dummy(),
-            crate::ty::HirType::Unit,
+            axle_hir_core::ty::HirType::Unit,
             HirExprKind::Spawn(HirSpawn::task(Box::new(target))),
         );
         assert_eq!(
@@ -252,7 +237,7 @@ mod tests {
         let block = HirExpr::new(
             HirNodeId::new(10),
             Span::dummy(),
-            crate::ty::HirType::Unit,
+            axle_hir_core::ty::HirType::Unit,
             HirExprKind::AsyncBlock(Box::new(crate::HirBlock::empty(Span::dummy()))),
         );
         assert_eq!(
@@ -267,19 +252,23 @@ mod tests {
         let place = HirExpr::new(
             HirNodeId::new(7),
             Span::dummy(),
-            crate::ty::HirType::I32,
+            axle_hir_core::ty::HirType::I32,
             HirExprKind::Local(LocalId::new(0)),
         );
         let prefetch = HirExpr::new(
             HirNodeId::new(8),
             Span::dummy(),
-            crate::ty::HirType::Unit,
+            axle_hir_core::ty::HirType::Unit,
             HirExprKind::Prefetch(Box::new(place)),
         );
         assert_eq!(prefetch.suspension_point(), SuspensionKind::DoesNotSuspend);
         assert_eq!(
-            HirExpr::error(HirNodeId::new(9), Span::dummy(), crate::ty::HirType::Unit)
-                .suspension_point(),
+            HirExpr::error(
+                HirNodeId::new(9),
+                Span::dummy(),
+                axle_hir_core::ty::HirType::Unit
+            )
+            .suspension_point(),
             SuspensionKind::DoesNotSuspend
         );
     }

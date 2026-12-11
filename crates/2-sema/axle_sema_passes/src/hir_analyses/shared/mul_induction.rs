@@ -45,9 +45,10 @@ use std::collections::HashMap;
 use std::num::NonZeroU32;
 
 use axle_hir::{
-    ArithOp, BitOp, CmpOp, HirArithBinary, HirBitBinary, HirBlock, HirExpr, HirExprKind, HirIfStmt,
-    HirLValue, HirStmt, HirStmtKind, HirTripCount, HirType, HirWhileStmt, LocalId,
+    HirArithBinary, HirBitBinary, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
+    HirStmtKind, HirWhileStmt,
 };
+use axle_hir_core::{ArithOp, BitOp, CmpOp, HirTripCount, HirType, LocalId};
 
 /// The trip bound of `w`, given the statement immediately preceding it
 /// (where the positivity proof lives) and the enclosing function's local
@@ -272,9 +273,9 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BitOp, HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirElse,
-        HirNodeId, HirVariableDecl,
+        HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirElse, HirVariableDecl,
     };
+    use axle_hir_core::{ArithOp, BitOp, HirNodeId};
 
     use super::*;
 

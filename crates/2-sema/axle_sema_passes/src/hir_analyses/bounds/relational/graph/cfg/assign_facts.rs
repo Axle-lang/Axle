@@ -5,6 +5,7 @@
 //! Build mode only: a stamping walk records nothing.
 
 use axle_common::IntKind;
+
 use axle_hir::{HirExpr, HirExprKind};
 use axle_sema_kernel::relational::CoincidentKeys;
 

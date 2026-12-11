@@ -7,7 +7,8 @@
 //! and correctly read.
 
 use axle_hir::visitor::{walk_hir_block, HirVisit};
-use axle_hir::{visitor, AllocEscape, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{visitor, HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::AllocEscape;
 
 use super::analyze_code;
 use super::tier_probe::Placements;

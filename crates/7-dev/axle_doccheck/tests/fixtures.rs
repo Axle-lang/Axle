@@ -166,6 +166,44 @@ fn test_dead_link_accepts_a_directory_target() {
     );
 }
 
+// ── climbing-link ───────────────────────────────────────────────────
+
+#[test]
+fn test_climbing_link_rejects_a_dotted_chain_out_of_the_page_tree() {
+    let f = Fixture::with_page("See [the tools](../../tools/).\n");
+    assert!(
+        f.rejects(Rule::ClimbingLink),
+        "a link leaving its tree through `..` must be reported"
+    );
+}
+
+#[test]
+fn test_climbing_link_accepts_the_same_target_written_from_the_root() {
+    let f = Fixture::with_page("See [the tools](/tools/).\n");
+    assert!(
+        !f.rejects(Rule::ClimbingLink) && !f.rejects(Rule::DeadLink),
+        "a root-anchored link to a directory that exists is the accepted form"
+    );
+}
+
+#[test]
+fn test_climbing_link_accepts_a_relative_link_between_pages_of_one_tree() {
+    let f = Fixture::with_page("See [the other page](../internal/other.md).\n");
+    assert!(
+        !f.rejects(Rule::ClimbingLink),
+        "two pages of one tree link each other relatively"
+    );
+}
+
+#[test]
+fn test_dead_link_rejects_a_root_anchored_target_that_does_not_exist() {
+    let f = Fixture::with_page("See [nothing](/tools/nowhere.md).\n");
+    assert!(
+        f.rejects(Rule::DeadLink),
+        "a root-anchored link is resolved, not waved through"
+    );
+}
+
 /// The measured false positive that shaped the whole corpus design: over raw
 /// text, Axle's array syntax reads as a markdown link.
 #[test]

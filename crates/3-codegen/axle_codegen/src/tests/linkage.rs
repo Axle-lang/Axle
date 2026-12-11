@@ -1,6 +1,6 @@
 //! Linkage and calling-convention stamping on the declarations codegen emits.
 
-use axle_hir::CallConvention;
+use axle_hir_core::CallConvention;
 
 use super::*;
 
@@ -63,9 +63,10 @@ fn internal_linkage_default_keeps_main_external() {
 #[test]
 fn fastcc_is_stamped_symmetrically_as_codegen_emits_it() {
     use axle_hir::{
-        CallEffect, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+        CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+        HirProgram, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{FunctionId, HirNodeId, HirType};
 
     let sp = Span::dummy();
     let call = |callee: u32| {

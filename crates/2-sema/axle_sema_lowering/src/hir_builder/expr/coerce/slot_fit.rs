@@ -15,7 +15,8 @@
 //! slot — a trait slot is not a function slot — so their order is immaterial and
 //! fixed in one place.
 
-use axle_hir::{HirExpr, HirType};
+use axle_hir::HirExpr;
+use axle_hir_core::HirType;
 
 use crate::assignability;
 use crate::error::SemanticError;

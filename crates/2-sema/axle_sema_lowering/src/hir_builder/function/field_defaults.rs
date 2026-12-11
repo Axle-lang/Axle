@@ -33,7 +33,7 @@ use axle_ast::declaration::{ClassMember, ConstructorDecl};
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
 use axle_common::NodeId;
-use axle_hir::TypeId;
+use axle_hir_core::TypeId;
 
 use crate::hir_builder::ctx::LowerCtx;
 

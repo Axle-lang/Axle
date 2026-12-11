@@ -15,7 +15,7 @@ pub enum HirType {
 }
 ```
 
-Lives in `axle_hir::ty::HirType`. The boxed inner `elem` is a numeric scalar
+Lives in `axle_hir_core::ty::HirType`. The boxed inner `elem` is a numeric scalar
 (`I8`…`I64`, `U8`…`U64`, `F32`, `F64`) and carries the whole of the lane's
 identity, signedness included: `u8x16` holds `elem = U8` and `i8x16` holds
 `elem = I8`. The operations that differ between them (`umax`/`smax`,
@@ -70,7 +70,7 @@ and by `VectorShape::from_vec_type` at the dispatch boundary, so the
 rest of the pipeline treats the `Vec` arm as `(numeric elem, lane
 count, signedness)` without re-checking.
 
-## Lane elem + shape — `axle_hir::expr::vector_shape`
+## Lane elem + shape — `axle_hir_core::VectorShape`
 
 A pair of tiny `Copy + Eq + Hash` types accompany every SIMD op so
 the enclosing `HirCallTarget::VectorBuiltin { shape, op }` stays

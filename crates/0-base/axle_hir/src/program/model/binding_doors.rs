@@ -5,15 +5,12 @@
 //! the door names its writer: `git grep set_<fact>` lists the pass that
 //! concludes it.
 
-use super::binding::{
-    ContainerMove, HirLocal, HirParameter, LaunchJoins, LocalRole, ParamAbiAttrs,
-    ParamRcConvention, SlotClass,
+use axle_hir_core::{
+    BodyKeep, CallerElements, ContainerMove, LaunchJoins, LocalRole, ParamAbiAttrs, ParamPassing,
+    ParamRcConvention, PointerNullability, SlotClass, SlotWindow,
 };
-use super::body_keep::BodyKeep;
-use super::caller_elements::CallerElements;
-use super::param_passing::ParamPassing;
-use crate::ty::SlotWindow;
-use crate::verdict::PointerNullability;
+
+use super::binding::{HirLocal, HirParameter};
 
 impl HirLocal {
     /// Stamp [`Self::refcount_pair_is_net_zero`] — the fact's one write door

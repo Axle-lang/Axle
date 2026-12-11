@@ -1,0 +1,17 @@
+[package]
+name = "axle_hir_core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+axle_common.workspace = true
+axle_interval.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+bincode.workspace = true
+
+[lints]
+workspace = true

@@ -15,7 +15,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{visitor, FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram, RootBinding};
+use axle_hir::{visitor, HirExpr, HirExprKind, HirProgram, RootBinding};
+use axle_hir_core::{FunctionId, HirNodeId};
 
 use axle_sema_kernel::relational::{tighten, Dbc, DiffKey};
 

@@ -29,7 +29,8 @@
 //! release the walk would refuse. `drop_insertion` refuses a program where the
 //! refined solve loses a verdict the early one had.
 
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, LocalId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::{FunctionId, HirType, LocalId};
 
 use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_hir_facts::ownership::retention::OwnershipFacts;

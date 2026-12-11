@@ -19,28 +19,11 @@
 //! cheaper — a slower program, never a wrong one: the stamp is a hint LLVM may
 //! ignore, and it names only arms that cannot trap, write memory or call.
 
+use axle_hir_core::LocalId;
+
 use crate::expr::{HirAssignExpr, HirExpr, HirExprKind};
-use crate::ids::LocalId;
-use crate::ops::CmpOp;
 
 use super::{HirBlock, HirElse, HirIfStmt, HirStmtKind};
-
-/// Whether a conditional branch is expected to be taken in a pattern nothing
-/// static or dynamic can anticipate.
-///
-/// Read by codegen to decide whether the branch carries LLVM's `!unpredictable`
-/// hint. `Unknown` — the default — states nothing and is what an unrun analysis
-/// leaves behind, so a missing verdict costs a missed hint and never
-/// correctness.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum BranchPredictability {
-    /// No claim about the branch.
-    #[default]
-    Unknown,
-    /// The branch chooses between two cheap values by comparing two loaded
-    /// values: the outcome follows the data, not the control flow.
-    Unpredictable,
-}
 
 impl HirIfStmt {
     /// `true` when this `if` is a select-able diamond whose choice is
@@ -167,28 +150,14 @@ impl HirExpr {
     }
 }
 
-impl CmpOp {
-    /// `true` for `<`, `<=`, `>` and `>=` — the comparisons that sort data.
-    /// Equality tests are skewed too often (a sentinel, a miss) to be called
-    /// unpredictable from their shape.
-    fn orders(self) -> bool {
-        match self {
-            CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => true,
-            CmpOp::Eq | CmpOp::NotEq => false,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{CmpOp, HirNodeId, HirType, LogicOp};
 
     use super::*;
     use crate::expr::{HirCmpBinary, HirConditional, HirIndexExpr, HirLogicBinary};
-    use crate::ids::HirNodeId;
-    use crate::ops::LogicOp;
     use crate::stmt::HirStmt;
-    use crate::ty::HirType;
 
     const BEST: u32 = 1;
     const CANDIDATE: u32 = 2;

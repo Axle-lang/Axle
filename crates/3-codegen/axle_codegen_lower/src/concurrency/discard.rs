@@ -22,7 +22,8 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{ArgHandover, AsyncDropKind, TypeId};
+use axle_hir::ArgHandover;
+use axle_hir_core::{AsyncDropKind, TypeId};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::IntCmp;

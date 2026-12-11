@@ -6,11 +6,9 @@
 //! `Shared<T>` bindings, `StringFree` for a `string` accumulator.
 
 use axle_diagnostics::Span;
-use axle_hir::ty::ElementClassFacts;
-use axle_hir::{
-    ArrayElementCleanup, ArraySize, ElementOwnership, EnvTier, HirExprKind, HirStmt, HirStmtKind,
-    HirType, LastDrop, LocalId, NodeBuilder,
-};
+use axle_hir::{EnvTier, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir_core::ty::ElementClassFacts;
+use axle_hir_core::{ArrayElementCleanup, ArraySize, ElementOwnership, HirType, LastDrop, LocalId};
 
 use super::carried_fields::StructPlace;
 use super::walker::Walker;
@@ -317,9 +315,9 @@ impl Walker<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_hir::{
-        HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirFunction, HirLocal, HirNodeId,
-        HirProgram, HirVariableDecl, TypeId,
+        HirAllocation, HirBlock, HirExpr, HirFunction, HirLocal, HirProgram, HirVariableDecl,
     };
+    use axle_hir_core::{HirAllocStrategy, HirNodeId, TypeId};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion;

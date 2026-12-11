@@ -67,7 +67,7 @@ Three things follow from that shape, each paid for:
   `probes/linux/` without being ambushed. A crate with no `[port]` table
   has no port directories at all, and resolution is what it always was.
 
-`when` is a [`TargetPredicate`](../../../crates/0-base/axle_common/src/target.rs):
+`when` is a [`TargetPredicate`](/crates/0-base/axle_common/src/target.rs):
 a value set per axis (`os`, `arch`) plus a set of required `feature`s.
 **No negation, no `any` / `all`, no nesting** — every predicate is a
 rectangle in the axis product space, so "does A cover B" and "is A
@@ -91,15 +91,15 @@ declaration order.
 
 | | Rule | Held by |
 |---|---|---|
-| R1 | Every value a `when` names is a real axis value, an axis it writes lists at least one, every feature it requires is declared, and a port has at least one directory | [`ports::table`](../../../crates/6-tools/axle_project/src/ports/table.rs), when the manifest becomes a crate node |
-| R2 | A target the build asks for — or the manifest promises — has a port | [`ports::select`](../../../crates/6-tools/axle_project/src/ports/select.rs) |
+| R1 | Every value a `when` names is a real axis value, an axis it writes lists at least one, every feature it requires is declared, and a port has at least one directory | [`ports::table`](/crates/6-tools/axle_project/src/ports/table.rs), when the manifest becomes a crate node |
+| R2 | A target the build asks for — or the manifest promises — has a port | [`ports::select`](/crates/6-tools/axle_project/src/ports/select.rs) |
 | R3 | Two ports never apply with neither narrower | same |
-| R4 | A path is not answered by both a portable file and the active port | [`ports::resolve`](../../../crates/6-tools/axle_project/src/ports/resolve.rs) |
+| R4 | A path is not answered by both a portable file and the active port | [`ports::resolve`](/crates/6-tools/axle_project/src/ports/resolve.rs) |
 | R5 | Two directories of one port do not answer the same path | same |
 | R6 | The active port answers a path another port answers | same |
-| R7 | Every declared directory exists somewhere under `src/` | [`ports::audit`](../../../crates/6-tools/axle_project/src/ports/audit.rs) |
+| R7 | Every declared directory exists somewhere under `src/` | [`ports::audit`](/crates/6-tools/axle_project/src/ports/audit.rs) |
 | R8 | Every port implements every seam | same |
-| R9 | Two ports implement one seam with the same **surface** | [`ports::surface`](../../../crates/6-tools/axle_project/src/ports/surface.rs) |
+| R9 | Two ports implement one seam with the same **surface** | [`ports::surface`](/crates/6-tools/axle_project/src/ports/surface.rs) |
 
 R1 checks the *values* a `[port.<name>]` and its `when` carry; a
 misspelled **key** (`whe` for `when`, `dir` for `dirs`) never reaches it —
@@ -157,7 +157,7 @@ the shape every other port must then declare.
 
 A **seam** is a path that code *outside* every port directory imports and
 that resolves *into* one — collected by the resolver
-([`use_paths::note_seam`](../../../crates/6-tools/axle_project/src/use_paths.rs)),
+([`use_paths::note_seam`](/crates/6-tools/axle_project/src/use_paths.rs)),
 because that is the only place that knows both halves. A port's private
 helper fails the second half, which is what keeps it out of R8: nothing
 above the seam names it, so no other port owes one.
@@ -165,7 +165,7 @@ above the seam names it, so no other port owes one.
 ## Where it is decided
 
 One function,
-[`resolve::module_file`](../../../crates/6-tools/axle_project/src/ports/resolve.rs),
+[`resolve::module_file`](/crates/6-tools/axle_project/src/ports/resolve.rs),
 called from the single point where a `use` path becomes a file. Everything
 above it — the merge, the LSP's per-file unit, the workspace resolver —
 is unchanged, because they ask that function and not the filesystem.
@@ -205,7 +205,7 @@ easier:
   edge that names it, which is the only place that knows which crate is
   meant.
 * **The fold happens after the whole graph is walked**
-  ([`Builder::settle_features`](../../../crates/6-tools/axle_project/src/workspace/builder.rs)).
+  ([`Builder::settle_features`](/crates/6-tools/axle_project/src/workspace/builder.rs)).
   A crate two dependents reach is loaded once, so the second edge's
   request arrives when its node already exists — folding at load time
   would hand that crate whichever set the *first* dependent asked for,
@@ -300,7 +300,7 @@ enforces that on itself, where the invariant belongs.
 The one place the rule is *subtractive* is a dependency: the LSP and the
 merge enumerate a dependency's files rather than walking them from an
 entry, so a file in a port this build does not compile is dropped there
-([`ActivePorts::excludes`](../../../crates/6-tools/axle_project/src/ports/select.rs)).
+([`ActivePorts::excludes`](/crates/6-tools/axle_project/src/ports/select.rs)).
 Folding two ports into one namespace declares the same class twice.
 
 ## The same rule, at a declaration
@@ -320,10 +320,10 @@ On any other target the method **does not exist**; calling it is an
 ordinary undefined-name error. The axes, the spellings (`os = linux`,
 `os = "linux"`, `os = [windows, macos]`) and the intersection rule are
 `when`'s, because they are the same type —
-[`TargetPredicate`](../../../crates/0-base/axle_common/src/target.rs).
+[`TargetPredicate`](/crates/0-base/axle_common/src/target.rs).
 
 Three properties come from *where* the filter runs
-([`pre_passes::target_filter`](../../../crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/target_filter.rs)),
+([`pre_passes::target_filter`](/crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/target_filter.rs)),
 which is before a single name is registered:
 
 * a declaration this target does not select **never typechecks**, so it
@@ -361,7 +361,7 @@ fn separator() : string {
 ```
 
 `target::os` and `target::arch` lower to a variant of
-[`TargetOs` / `TargetArch`](../../../crates/5-stdlib/axle_stdlib/axle/sys/target.axle),
+[`TargetOs` / `TargetArch`](/crates/5-stdlib/axle_stdlib/axle/sys/target.axle),
 so the scrutinee is a literal by the time any pass sees it and the
 backend keeps one arm. The variants are the axes' whole value set — the
 same closed lists `@target(os = …)` accepts — so the match is exhaustive
@@ -376,7 +376,7 @@ have a target it fails to serve" a question you could answer only by
 building for all of them.
 
 Both read one value —
-[`AnalyzeOptions::target_facts`](../../../crates/2-sema/axle_sema/src/api.rs),
+[`AnalyzeOptions::target_facts`](/crates/2-sema/axle_sema/src/api.rs),
 where the host fallback is applied — so a build cannot keep one
 platform's declarations and tell them they run on another.
 
@@ -391,7 +391,7 @@ resolved.
 It exists because the mechanism's own strength hides the seams: an import
 that never names a backend cannot be told from an ordinary one by reading
 the file. The listing and R8's refusal read the same
-[`PortTable::seam_coverage`](../../../crates/6-tools/axle_project/src/ports/audit.rs),
+[`PortTable::seam_coverage`](/crates/6-tools/axle_project/src/ports/audit.rs),
 so a port shown complete is a port the build agrees is complete — a
 second probe of the disk could have disagreed with the first.
 
@@ -422,7 +422,7 @@ on every build.
   not select stops being a name at all
 - [`crate-layout.md`](crate-layout.md) — `axle_project`'s place, and the
   feature / dependency edges the workspace rules read
-- [`../../../crates/6-tools/axle_project/README.md`](../../../crates/6-tools/axle_project/README.md)
+- [`crates/6-tools/axle_project/README.md`](/crates/6-tools/axle_project/README.md)
   — the crate's own module map
 
 ## Limits / Uncabled

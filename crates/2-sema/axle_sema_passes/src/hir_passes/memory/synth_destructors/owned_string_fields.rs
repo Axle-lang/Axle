@@ -56,12 +56,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_common::OwnershipKind;
-
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    FieldSlot, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef,
-};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirTypeDef};
+use axle_hir_core::{FieldSlot, HirType};
 
 use crate::hir_analyses::ffi_string_ownership::{produces_owned_string, OwnedStringFacts};
 
@@ -352,9 +349,11 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
-        HirFunctionKind, HirLValue, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind,
-        HirType, HirTypeDef, ParamId, StringId, TypeId, Visibility,
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirLValue,
+        HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+    };
+    use axle_hir_core::{
+        AccessBytes, HirFunctionKind, HirNodeId, HirType, ParamId, StringId, TypeId, Visibility,
     };
 
     use super::*;

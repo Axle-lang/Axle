@@ -6,8 +6,10 @@
 //! under a generic bound by shape, and by the conformance check, which reports
 //! the slot that fails, so both read a signature one way.
 
+use axle_hir_core::{HirType, TypeId};
+
 use super::trait_queries::collect_trait_closure;
-use crate::{HirFunction, HirParameter, HirProgram, HirTraitMethod, HirType, HirTypeDef, TypeId};
+use crate::{HirFunction, HirParameter, HirProgram, HirTraitMethod, HirTypeDef};
 
 /// Number of leading `self`-receiver slots an instance method carries
 /// before its user-visible parameters (a static method carries none).

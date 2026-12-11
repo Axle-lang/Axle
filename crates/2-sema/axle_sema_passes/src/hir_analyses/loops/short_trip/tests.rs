@@ -1,10 +1,12 @@
 use std::num::NonZeroU32;
 
+use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, GuardOperands, HirArithBinary, HirAssignExpr, HirBlock, HirCmpBinary, HirFunction,
-    HirLValue, HirLoopMeta, HirType, LoopUnrollDirective, ScalarSignedness, VectorizeHint,
+    GuardOperands, HirArithBinary, HirAssignExpr, HirBlock, HirCmpBinary, HirFunction, HirLValue,
+    HirLoopMeta,
 };
+use axle_hir_core::{ArithOp, HirType, LoopUnrollDirective, ScalarSignedness};
 
 use super::*;
 

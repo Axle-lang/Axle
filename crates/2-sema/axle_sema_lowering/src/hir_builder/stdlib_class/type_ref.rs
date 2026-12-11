@@ -5,7 +5,7 @@
 
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
-use axle_hir::{ArenaId, ArraySize, FnAbi, HirType, TupleShape};
+use axle_hir_core::{ArenaId, ArraySize, FnAbi, HirType, TupleShape};
 
 use super::{synthesize, synthesize_trait, synthesize_value_type, LowerCtx};
 use crate::error::SemanticError;
@@ -73,7 +73,7 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
             return_type,
             is_async,
             is_variadic,
-        } => HirType::Function(axle_hir::FunctionSig {
+        } => HirType::Function(axle_hir_core::FunctionSig {
             params: params
                 .iter()
                 .map(|p| lower_type_ref(ctx, p, span))
@@ -186,17 +186,19 @@ pub(super) fn resolve_throws_names(
 /// Mirror the stdlib-metadata visibility enum into the AST one used
 /// by `FieldLayoutEntry`. Trivial 1-to-1 mapping kept here so
 /// callers don't have to depend on both crates' enum paths.
-pub(super) fn stdlib_visibility_to_ast(v: axle_hir::naming::Visibility) -> axle_ast::Visibility {
+pub(super) fn stdlib_visibility_to_ast(
+    v: axle_hir_core::naming::Visibility,
+) -> axle_ast::Visibility {
     match v {
-        axle_hir::naming::Visibility::Public => axle_ast::Visibility::Public,
-        axle_hir::naming::Visibility::Derived => axle_ast::Visibility::Derived,
-        axle_hir::naming::Visibility::Private => axle_ast::Visibility::Private,
+        axle_hir_core::naming::Visibility::Public => axle_ast::Visibility::Public,
+        axle_hir_core::naming::Visibility::Derived => axle_ast::Visibility::Derived,
+        axle_hir_core::naming::Visibility::Private => axle_ast::Visibility::Private,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArraySize;
+    use axle_hir_core::ArraySize;
 
     use super::*;
     use crate::error::ErrorCode;
@@ -474,7 +476,7 @@ mod tests {
 
     #[test]
     fn test_stdlib_visibility_to_ast_maps_all_three_variants() {
-        use axle_hir::naming::Visibility as SV;
+        use axle_hir_core::Visibility as SV;
         assert_eq!(
             stdlib_visibility_to_ast(SV::Public),
             axle_ast::Visibility::Public

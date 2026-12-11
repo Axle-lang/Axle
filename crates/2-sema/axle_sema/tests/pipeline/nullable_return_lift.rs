@@ -8,7 +8,8 @@
 //! slot once `T` is known.
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{nullable, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{nullable, HirType};
 
 use super::analyze_code;
 

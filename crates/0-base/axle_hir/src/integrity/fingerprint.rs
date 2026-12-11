@@ -219,17 +219,16 @@ mod tests {
     use std::collections::hash_map::DefaultHasher;
 
     use axle_diagnostics::Span;
-
+    use axle_hir_core::{
+        AccessBytes, ArraySize, BoundsCheckPolicy, FunctionId, HirNodeId, HirType, IndexSignedness,
+        InlineHint, LayoutRepr, LocalId, PassId, Reason, Stamped, TypeId,
+    };
     use axle_interval::Interval;
 
     use super::*;
     use crate::{
-        AccessBytes, ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr,
-        HirLocal, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
-    };
-    use crate::{
-        BoundsCheckPolicy, FunctionId, HirTypeDef, IndexSignedness, InlineHint, LayoutRepr, PassId,
-        Reason, Stamped, TypeId,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLocal, HirStmt, HirStmtKind,
+        HirTypeDef,
     };
 
     fn sp() -> Span {
@@ -381,7 +380,7 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_may_throw_is_stamped() {
         moves("a function's may_throw", |p| {
-            p.functions[0].set_escapes(crate::ErrorMask::unnamed());
+            p.functions[0].set_escapes(axle_hir_core::ErrorMask::unnamed());
         });
     }
 

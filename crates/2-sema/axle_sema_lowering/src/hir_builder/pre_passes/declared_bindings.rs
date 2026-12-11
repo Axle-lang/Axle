@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 
 use axle_ast::{Annotation, DeclarationKind, Program};
-use axle_hir::{naming, Wait};
+use axle_hir_core::{naming, Wait};
 
 use super::target_filter;
 use crate::hir_builder::annotation::{self, methods, DeclaredBinding, Site, Vocabulary};

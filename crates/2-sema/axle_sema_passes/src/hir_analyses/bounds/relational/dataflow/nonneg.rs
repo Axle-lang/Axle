@@ -60,11 +60,12 @@ mod def_scan;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{ArithOp, HirBlock, HirExpr, HirExprKind, LocalId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind};
+use axle_hir_core::{ArithOp, LocalId};
+use axle_interval::{Interval, POS_INF};
 
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::int_type_range;
-use axle_interval::{Interval, POS_INF};
 use axle_sema_kernel::dataflow::grow_fixpoint;
 
 use super::guarded_steps::GuardedSteps;
@@ -86,7 +87,7 @@ use def_scan::DefScan;
 ///
 /// A type with no integer window is a value this pass has no business reasoning
 /// about; the floor alone is kept and the wrapping operators over it answer ⊤.
-fn nonneg_window(ty: &axle_hir::HirType) -> Interval {
+fn nonneg_window(ty: &axle_hir_core::HirType) -> Interval {
     match int_type_range(ty) {
         Some(Interval::Range { hi, .. }) => Interval::range(0, hi),
         _ => Interval::range(0, POS_INF),
@@ -150,7 +151,7 @@ impl NonnegPremise {
     /// the program runs. An unbounded start leaves no margin to count steps in.
     fn step_cannot_wrap(
         self,
-        ty: &axle_hir::HirType,
+        ty: &axle_hir_core::HirType,
         step: i128,
         start_ceiling: Option<i128>,
     ) -> bool {
@@ -379,9 +380,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BitOp, CompoundOp, HirArithBinary, HirAssignExpr, HirCompoundExpr, HirIncDecExpr,
-        HirLValue, HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-        IncDecOp, ParamId, ScalarSignedness,
+        HirArithBinary, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirLValue, HirStmt,
+        HirStmtKind, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        BitOp, CompoundOp, HirLenSource, HirNodeId, HirType, IncDecOp, ParamId, ScalarSignedness,
     };
 
     use super::*;
@@ -712,9 +715,8 @@ mod tests {
     /// false `≥ 0` that elides the lower-bound check over `i - 100 = -95`.
     #[test]
     fn test_nonneg_locals_excludes_a_local_demoted_in_the_block_tail() {
-        use axle_hir::{
-            HirAssignExpr, HirBlock, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-        };
+        use axle_hir::{HirAssignExpr, HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+        use axle_hir_core::{HirNodeId, HirType};
 
         let decl = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
@@ -748,7 +750,8 @@ mod tests {
     /// kernel engine.
     #[test]
     fn test_nonneg_locals_admits_a_local_that_needs_a_second_round() {
-        use axle_hir::{HirBlock, HirStmt, HirStmtKind, HirType, HirVariableDecl};
+        use axle_hir::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+        use axle_hir_core::HirType;
         let decl = |id: u32, init: HirExpr| {
             HirStmt::new(
                 HirStmtKind::VariableDecl(HirVariableDecl {

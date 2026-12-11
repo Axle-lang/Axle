@@ -340,7 +340,7 @@ for the interval at the moment it needs it.
 **Where**: `hir_analyses/loops/trip_count.rs` (`record_trip`) and
 `hir_analyses/shared/mul_induction.rs::while_trip_count` (only the doubling
 `while` is proven there); the `HirTripCount` verdict lives in
-`crates/0-base/axle_hir/src/stmt/trip_count.rs`.
+`crates/0-base/axle_hir_core/src/verdict/control/trip_count.rs`.
 **What blocks**: `range` stores the interval of `rem` at only two positions.
 **Bench / repro**: the tails of `text/hashing.axle` and `text/text.axle` (`while
 (j < rem)` with step `+1`, `@vectorize(disable)` written in the source).
@@ -557,7 +557,7 @@ copies of an already unrolled body, with no gain.
 
 **Missing fact**: a verdict "no unrolling" for a small-count outer loop (≤ 8) that contains a non-trivial inner loop.
 **Where**: `hir_analyses/loops/loop_unroll/mod.rs` (stamps `LoopUnrollDirective` on
-every loop); the verdict is `crates/0-base/axle_hir/src/stmt/loop_unroll.rs`.
+every loop); the verdict is `crates/0-base/axle_hir_core/src/verdict/control/loop_unroll.rs`.
 > **To reconfirm:** that the heuristic of `loop_unroll` does not already handle this case, before writing the rule.
 **What blocks**: no verdict exists for "small-count outer loop".
 **Bench / repro**: the `for pass of 0..5` form described above, in a bench with a hot inner loop.
@@ -615,7 +615,7 @@ an image reader (the header parser) and breaks the module's "same index" argumen
 would need `offset ≥ 0` or two buffers proved distinct.
 
 **Where**: `hir_passes/loops/auto_vectorize` (refusals listed, in the order of the test); the transposition in
-registers would be a surface writing (`shuffle` on `Vec`s, `crates/0-base/axle_hir/src/expr/vector_op.rs`).
+registers would be a surface writing (`shuffle` on `Vec`s, `crates/0-base/axle_hir_core/src/vector/op.rs`).
 **What blocks**: no `VectorOp` transposes, and the SoA → block shape is not recognised.
 **Bench / repro**: `quantizeBatchScalar`.
 **Guard**: to write — a `simd` sample that transposes 16 lanes and compares with the scalar version.
@@ -950,7 +950,7 @@ what blocks, not only what is missing.
 | `slot_class`: lambda locals | `HirLambda` has **structurally no** `locals: Vec` — the locals of a lambda body have no `HirLocal` entry to annotate. |
 | memcpy param → param | Two `T[]` params can alias at the call: the memcpy would be UB. Requires an `own` / `noalias` fact stamped in the `AliasMap`. |
 | Coalesced 2D fill/copy | Requires detecting a pair of perfectly nested `ForOf`, proving the affine inner indexing `row * stride + col` with `stride` equal to the inner bound (contiguity **proved**, not assumed — Axle has no native 2D array), and generalising `recognise_fill_or_copy` to two levels. A dedicated pass, once a sample isolating the shape exists. |
-| Vector gather | New `VectorOp`: no `Gather` in the enum (`crates/0-base/axle_hir/src/expr/vector_op.rs`). |
+| Vector gather | New `VectorOp`: no `Gather` in the enum (`crates/0-base/axle_hir_core/src/vector/op.rs`). |
 | Mutual tail recursion | Analysis of tail-call cycles and multi-body fusion. |
 
 ---

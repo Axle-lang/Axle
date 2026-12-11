@@ -5,7 +5,7 @@
 //! neither move an array nor change a value the precheck read — and, because
 //! the precheck traps before iterations the loop might not reach, when the call
 //! also returns normally. This is a different claim from the LLVM `memory(...)`
-//! summary [`axle_hir::verdict::PurityInfo`] holds, and weaker in one respect:
+//! summary [`axle_hir_core::verdict::PurityInfo`] holds, and weaker in one respect:
 //! an abort that never returns is irrelevant to an array's length (it is the
 //! fatal trap the precheck already stands in for), whereas the summary must not
 //! call a body that may abort read-only.
@@ -17,7 +17,7 @@
 //! only scalars into field slots and array elements, and frees, reallocates and
 //! re-points nothing, transitively over everything it calls — and which either
 //!
-//!   * is proven by [`axle_hir::verdict::PurityInfo`] to write nothing and free
+//!   * is proven by [`axle_hir_core::verdict::PurityInfo`] to write nothing and free
 //!     nothing: that stamp holds for a native with a pin, which has no
 //!     termination entry; or
 //!   * returns normally or traps (`termination.will_return`, never held by a
@@ -38,7 +38,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FieldSlot, FunctionId, HirFunction, HirProgram};
+use axle_hir::{HirFunction, HirProgram};
+use axle_hir_core::{FieldSlot, FunctionId};
 
 /// The functions a call may reach without invalidating a hoisted precheck, each
 /// with the field slots its execution stores.
@@ -113,8 +114,9 @@ fn purity_proven(program: &HirProgram) -> HashSet<FunctionId> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::verdict::{MemoryEffect, PurityInfo, TerminationInfo};
-    use axle_hir::{CalleeWrites, ErrorMask, TypeId};
+    use axle_hir_core::{
+        CalleeWrites, ErrorMask, MemoryEffect, PurityInfo, TerminationInfo, TypeId,
+    };
 
     use super::*;
 

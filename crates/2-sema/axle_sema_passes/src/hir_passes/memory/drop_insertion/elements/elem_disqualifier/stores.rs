@@ -5,7 +5,8 @@
 //! verdict, or a disqualification recorded on the walk.
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, LocalId, SlotFill};
+use axle_hir::{HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, SlotFill};
+use axle_hir_core::LocalId;
 
 use super::Disqualifier;
 

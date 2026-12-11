@@ -2,7 +2,7 @@
 //! and element block as the heap tiers, bumped out of the function's (or the
 //! iteration's) arena instead of an allocator.
 //!
-//! Sema stamps [`axle_hir::HirAllocStrategy::ArenaBump`] only on an array no
+//! Sema stamps [`axle_hir_core::HirAllocStrategy::ArenaBump`] only on an array no
 //! release ever targets, so nothing here pairs with a `free`: the scope's
 //! rewind is the release. The byte size is the heap path's, overflow trap
 //! included, and the bump takes it as a runtime value; a request larger than a
@@ -14,8 +14,8 @@
 //! header is laid over it.
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
-use axle_common::IntBits;
-use axle_hir::{DataInit, HirType};
+use axle_common::{DataInit, IntBits};
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::ir::{Int, Value};
 

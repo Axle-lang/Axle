@@ -20,9 +20,9 @@ use std::collections::BTreeMap;
 
 use axle_hir::stdlib_metadata::GenericBodyRefs;
 use axle_hir::stmt::HirCatchClause;
-use axle_hir::verdict::ArrayElementCleanup;
-use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{HirLValue, HirMatchTypePattern};
+use axle_hir::visitor::HirVisit;
+use axle_hir::{visitor, HirLValue, HirMatchTypePattern};
+use axle_hir_core::ArrayElementCleanup;
 
 use super::metadata::type_name_of;
 
@@ -93,17 +93,17 @@ struct BodyRefCollector<'a> {
 }
 
 impl<'a> BodyRefCollector<'a> {
-    fn note_tid(&mut self, id: axle_hir::TypeId) {
+    fn note_tid(&mut self, id: axle_hir_core::TypeId) {
         if let Some(name) = type_name_of(self.hir, id) {
             self.types.insert(id.0, name);
         }
     }
 
-    fn note_string(&mut self, id: axle_hir::StringId) {
+    fn note_string(&mut self, id: axle_hir_core::StringId) {
         self.strings.insert(id.0, self.hir.string(id).to_string());
     }
 
-    fn note_type(&mut self, ty: &axle_hir::HirType) {
+    fn note_type(&mut self, ty: &axle_hir_core::HirType) {
         let hir = self.hir;
         let types = &mut self.types;
         collect_user_ids(ty, &mut |id| {
@@ -113,20 +113,20 @@ impl<'a> BodyRefCollector<'a> {
         });
     }
 
-    fn note_fid(&mut self, id: axle_hir::FunctionId) {
+    fn note_fid(&mut self, id: axle_hir_core::FunctionId) {
         if let Some(f) = self.hir.functions.get(id.0 as usize) {
             self.fns.insert(id.0, f.name.clone());
         }
     }
 
-    fn note_tid_opt(&mut self, id: Option<axle_hir::TypeId>) {
+    fn note_tid_opt(&mut self, id: Option<axle_hir_core::TypeId>) {
         if let Some(t) = id {
             self.note_tid(t);
         }
     }
 
     fn note_array_cleanup(&mut self, cleanup: &ArrayElementCleanup) {
-        use axle_hir::verdict::ArrayElementCleanup as A;
+        use axle_hir_core::ArrayElementCleanup as A;
         match cleanup {
             A::RefcountDec(t, _) => self.note_tid_opt(*t),
             A::DtorThenFree(t) | A::TraitObject(t) | A::ValueDtor(t) => self.note_tid(*t),
@@ -383,8 +383,11 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
 }
 
 /// Append every `User(id)` reachable in `ty`'s tree to `f`.
-pub(crate) fn collect_user_ids(ty: &axle_hir::HirType, f: &mut impl FnMut(axle_hir::TypeId)) {
-    use axle_hir::HirType as T;
+pub(crate) fn collect_user_ids(
+    ty: &axle_hir_core::HirType,
+    f: &mut impl FnMut(axle_hir_core::TypeId),
+) {
+    use axle_hir_core::HirType as T;
     match ty {
         T::User(id) => f(*id),
         // The contract is an id the consumer must remap like any other, and so

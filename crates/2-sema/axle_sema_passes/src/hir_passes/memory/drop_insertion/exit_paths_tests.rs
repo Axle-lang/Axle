@@ -21,9 +21,10 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    naming, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue,
-    HirStmt, HirStmtKind, LocalId,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue, HirStmt,
+    HirStmtKind,
 };
+use axle_hir_core::{naming, LocalId};
 
 use super::test_support::flagged_names;
 use crate::tests::analyze_code_uninlined;

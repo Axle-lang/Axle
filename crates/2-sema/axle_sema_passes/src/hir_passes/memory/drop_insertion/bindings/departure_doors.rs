@@ -26,7 +26,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, LocalId, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir_core::{HirNodeId, LocalId, TypeId};
 
 use super::call_moves::{self, CallMoves};
 
@@ -349,7 +350,8 @@ impl DepartureDoors<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirBlock, HirNodeId, HirProgram, TypeId};
+    use axle_hir::{HirAssignExpr, HirBlock, HirProgram};
+    use axle_hir_core::{HirNodeId, TypeId};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::{

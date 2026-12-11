@@ -19,7 +19,8 @@
 use axle_ast::BinaryOp;
 use axle_common::IntKind;
 use axle_diagnostics::Span;
-use axle_hir::{HirConstValue, HirType};
+use axle_hir::HirConstValue;
+use axle_hir_core::HirType;
 
 use super::folded_const::FoldedConst;
 use super::global_const_operands::{MetOperands, OperandPair, OperatorSite};

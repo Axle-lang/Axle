@@ -11,7 +11,8 @@
 //! renderers live in `axle_hir::pretty` so the late-pass checkers, which hold no
 //! `&LowerCtx`, format identically.
 
-use axle_hir::{pretty, HirType, TypeId};
+use axle_hir::pretty;
+use axle_hir_core::{HirType, TypeId};
 
 use super::lower_ctx::LowerCtx;
 use crate::hir_builder::expr;
@@ -69,7 +70,7 @@ impl LowerCtx {
     /// canonical implementation lives there so late-pass checkers
     /// (`flow`, `return_type`, …) can format diagnostics without
     /// holding a `&LowerCtx`.
-    pub(crate) fn pretty_type(&self, ty: &axle_hir::HirType) -> String {
+    pub(crate) fn pretty_type(&self, ty: &axle_hir_core::HirType) -> String {
         pretty::pretty_type(&self.program.types, ty)
     }
 

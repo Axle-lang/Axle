@@ -39,15 +39,13 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTripCount,
-    HirType, InclusiveStep, LocalId, Reason,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, InclusiveStep};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{HirNodeId, HirTripCount, HirType, LocalId, Reason};
+use axle_interval::{trip_ceiling, RangeInclusion};
 
 use axle_hir_facts::int::bounded_slots::BoundedSlots;
-use axle_interval::{trip_ceiling, RangeInclusion};
 
 use crate::hir_analyses::mul_induction;
 
@@ -206,9 +204,10 @@ fn literal_range_trip_count(iterable: &HirExpr) -> HirTripCount {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundedWindow, HirAssignExpr, HirBlock, HirForOfStmt, HirForPattern, HirFunction,
-        HirLValue, HirLocal, HirNodeId, HirRangeBinary, HirType, HirWhileStmt, LocalId,
+        HirAssignExpr, HirBlock, HirForOfStmt, HirForPattern, HirFunction, HirLValue, HirLocal,
+        HirRangeBinary, HirWhileStmt,
     };
+    use axle_hir_core::{BoundedWindow, HirNodeId, HirType, LocalId};
 
     use super::*;
 

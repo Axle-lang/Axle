@@ -5,7 +5,8 @@
 //! it: which stores are unique transfers, which are not, and how a family is
 //! drawn.
 
-use axle_hir::{ClassSharing, HirProgram, SharingWitnessKind};
+use axle_hir::HirProgram;
+use axle_hir_core::{ClassSharing, SharingWitnessKind};
 
 use super::{analyze_code, analyze_code_recovering};
 

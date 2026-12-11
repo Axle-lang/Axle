@@ -17,7 +17,7 @@
 //! the same byte offset, so a finding's line number is exact in either.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::report;
 
@@ -52,6 +52,40 @@ impl Page {
     /// The directory the page's relative links resolve against.
     pub fn dir(&self) -> &Path {
         self.path.parent().unwrap_or(Path::new("."))
+    }
+
+    /// The repository root a root-anchored link (`/crates/…`) resolves
+    /// against: the page's path with its repository-relative part removed.
+    pub fn repo(&self) -> &Path {
+        self.path
+            .ancestors()
+            .nth(self.rel.split('/').count())
+            .unwrap_or(Path::new("."))
+    }
+
+    /// Where a link target written on this page lands, fragment excluded. A
+    /// leading `/` reads from the repository root, anything else from the
+    /// page's directory; `%20` is the one escape that appears in practice.
+    ///
+    /// `.` and `..` are collapsed textually: `Path::canonicalize` would need
+    /// the file to exist, which is exactly what is in question.
+    pub fn resolve_link(&self, target: &str) -> PathBuf {
+        let decoded = target.replace("%20", " ");
+        let joined = match decoded.strip_prefix('/') {
+            Some(from_root) => self.repo().join(from_root),
+            None => self.dir().join(decoded),
+        };
+        let mut landed = PathBuf::new();
+        for part in joined.components() {
+            match part {
+                Component::ParentDir => {
+                    landed.pop();
+                }
+                Component::CurDir => {}
+                other => landed.push(other.as_os_str()),
+            }
+        }
+        landed
     }
 }
 

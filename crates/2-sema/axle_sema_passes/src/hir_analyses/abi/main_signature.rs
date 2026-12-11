@@ -21,7 +21,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::{FunctionId, HirBlock, HirFunction, HirFunctionKind, HirType};
+    use axle_hir::{HirBlock, HirFunction};
+    use axle_hir_core::{FunctionId, HirFunctionKind, HirType};
 
     use super::*;
 

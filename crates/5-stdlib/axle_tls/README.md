@@ -50,7 +50,7 @@ invariant where the order is actually decided.
 whose value has a destructor makes the compiler emit a TLS teardown
 callback; the PE's TLS directory references it, which makes it a linker
 root that `/OPT:REF` cannot drop, and it reaches std's panic printer. The
-measurement is in [`perf.md`](../../../.claude/roadmap/perf.md) §6.9.
+measurement is in [`perf.md`](/.claude/roadmap/perf.md) §6.9.
 
 ## Trust
 
@@ -63,4 +63,4 @@ what a platform store cannot promise.
 
 Part of the Axle Runtime Library: `AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`. A program the Axle compiler builds
 may be released under any license; see
-[`LICENSE-RUNTIME-EXCEPTION`](../../../LICENSE-RUNTIME-EXCEPTION).
+[`LICENSE-RUNTIME-EXCEPTION`](/LICENSE-RUNTIME-EXCEPTION).

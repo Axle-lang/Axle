@@ -7,10 +7,10 @@
 //! check refuses each of them. Read-only, over one body.
 
 use axle_diagnostics::Span;
+use axle_hir_core::{BoundedWindow, HirType};
 
 use crate::expr::{HirExpr, HirExprKind};
 use crate::program::HirFunction;
-use crate::ty::{BoundedWindow, HirType};
 use crate::visitor::{walk_hir_expr, HirVisit};
 
 /// One store into a bounded slot whose value is not shown to fit the window.
@@ -60,12 +60,11 @@ impl HirVisit for WindowChecks {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::{CastKind, HirNodeId, ScalarSignedness};
+
     use super::*;
     use crate::expr::HirCastExpr;
-    use crate::ids::HirNodeId;
-    use crate::ops::CastKind;
     use crate::stmt::HirBlock;
-    use crate::ty::ScalarSignedness;
 
     fn cast_into(to: HirType, kind: CastKind) -> HirExpr {
         let operand = HirExpr::new(

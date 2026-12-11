@@ -1,19 +1,18 @@
 //! Termination and jump queries over hand-built blocks.
 
 use axle_diagnostics::Span;
+use axle_hir_core::{CallReturn, FunctionId, HirNodeId, HirType, LocalId, TypeId};
 
 use super::*;
 use crate::expr::{
-    CallEffect, CallReturn, HirCallExpr, HirCallTarget, HirConditional, HirExpr, HirExprKind,
-    HirMatch, HirMatchArm, HirNullCoalesce,
+    CallEffect, HirCallExpr, HirCallTarget, HirConditional, HirExpr, HirExprKind, HirMatch,
+    HirMatchArm, HirNullCoalesce,
 };
-use crate::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 use crate::pattern::HirPattern;
 use crate::stmt::{
     HirCatchClause, HirDoWhileStmt, HirElse, HirForLoopStmt, HirIfStmt, HirSynchronizedStmt,
     HirThrowStmt, HirTryCatchStmt, HirWhileStmt,
 };
-use crate::ty::HirType;
 
 fn lit(v: i128) -> HirExpr {
     HirExpr::new(

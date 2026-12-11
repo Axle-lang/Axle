@@ -52,10 +52,8 @@
 use std::collections::HashMap;
 
 use axle_common::abi::libm_symbol;
-use axle_hir::verdict::{MemoryEffect, PurityInfo};
-use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{FunctionId, MemoryEffect, PurityInfo};
 
 use crate::hir_analyses::purity_compose::{self, Stripped};
 
@@ -142,7 +140,7 @@ pub(in crate::hir_analyses) fn raise_no_free(
 /// - Faithful libm ops (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) →
 ///   `memory(none)`. These are exactly the symbols the compiler already
 ///   lowers to the pure `@llvm.<op>.{f32,f64}` intrinsic
-///   ([`axle_hir::IntrinsicLowering::for_symbol`]); the intrinsic form is
+///   ([`axle_hir_core::IntrinsicLowering::for_symbol`]); the intrinsic form is
 ///   `memory(none)` and errno-free, so the native declaration carries the
 ///   same summary consistently.
 /// - The `errno`-only family (`sin` / `cos` / `exp` / `pow` / `log` / … —
@@ -164,7 +162,7 @@ pub(in crate::hir_analyses) fn raise_no_free(
 /// Nothing mechanical ties a row here to a runtime implementation, because
 /// nothing here describes one: every row names a symbol whose body is libm's,
 /// vouched for by the IEEE contract and pinned to
-/// [`axle_hir::IntrinsicLowering::for_symbol`](axle_hir::IntrinsicLowering::for_symbol)
+/// [`axle_hir_core::IntrinsicLowering::for_symbol`](axle_hir_core::IntrinsicLowering::for_symbol)
 /// by a test below. A symbol whose body this repository *ships* does not belong
 /// here — the catalogue that can be checked against the implementation is the
 /// one that should carry it.
@@ -364,11 +362,13 @@ impl<'a> PurityWalker<'a> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, CmpOp, GlobalId, HirArithBinary, HirAssignExpr, HirCallExpr,
-        HirCallTarget, HirCmpBinary, HirConditional, HirExprKind, HirFieldExpr, HirFunction,
-        HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNodeId, HirStmt,
-        HirStmtKind, HirType, HirUnaryExpr, HirWhileStmt, IncDecOp, LocalId, ParamId,
-        ScalarSignedness, TypeId, UnaryOp,
+        HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirConditional,
+        HirExprKind, HirFieldExpr, HirFunction, HirIncDecExpr, HirIndexExpr, HirLValue,
+        HirLoopMeta, HirStmt, HirStmtKind, HirUnaryExpr, HirWhileStmt,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArithOp, CmpOp, GlobalId, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId,
+        ParamId, ScalarSignedness, TypeId, UnaryOp,
     };
 
     use super::*;
@@ -624,7 +624,7 @@ mod tests {
     /// intrinsic, and the intrinsic ones are not listed twice.
     #[test]
     fn test_errno_only_family_is_disjoint_from_the_intrinsic_set() {
-        use axle_hir::IntrinsicLowering;
+        use axle_hir_core::IntrinsicLowering;
 
         for symbol in libm_symbol::ERRNO_ONLY {
             assert!(
@@ -642,7 +642,7 @@ mod tests {
     /// nothing but the author's reading of a foreign body.
     #[test]
     fn test_native_purity_whitelist_matches_the_pure_intrinsic_set() {
-        use axle_hir::IntrinsicLowering;
+        use axle_hir_core::IntrinsicLowering;
 
         let candidates = [
             libm_symbol::SQRT,

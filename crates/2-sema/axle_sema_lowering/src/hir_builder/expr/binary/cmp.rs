@@ -6,7 +6,8 @@
 //! variant.
 
 use axle_diagnostics::Span;
-use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType, ScalarSignedness};
+use axle_hir::{HirCmpBinary, HirExpr, HirExprKind};
+use axle_hir_core::{CmpOp, HirType, ScalarSignedness};
 
 use crate::assignability::{self, AssignContext, NumericJoin};
 use crate::error::SemanticError;
@@ -191,7 +192,7 @@ fn is_ordered(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirNodeId;
+    use axle_hir_core::HirNodeId;
 
     use super::*;
     use crate::hir_builder::expr::leaves::literals;
@@ -315,7 +316,7 @@ mod tests {
             typed(
                 HirType::Array {
                     elem: Box::new(HirType::I32),
-                    size: axle_hir::ArraySize::Dynamic,
+                    size: axle_hir_core::ArraySize::Dynamic,
                 },
                 HirExprKind::IntLiteral(0),
             )

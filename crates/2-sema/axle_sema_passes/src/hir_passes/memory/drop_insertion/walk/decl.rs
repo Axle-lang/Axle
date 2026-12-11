@@ -22,10 +22,8 @@
 //! registers directly.
 
 use axle_common::Mutability;
-use axle_hir::{
-    ArrayElementCleanup, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType, LocalId,
-    NodeBuilder, PointerNullability,
-};
+use axle_hir::{HirExprKind, HirLValue, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir_core::{ArrayElementCleanup, HirType, LocalId, PointerNullability};
 
 use axle_hir_facts::ownership::rc::scope_exit_dec_due;
 

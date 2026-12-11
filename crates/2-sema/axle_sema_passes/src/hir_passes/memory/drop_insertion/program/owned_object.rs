@@ -27,7 +27,7 @@
 //! shape is released by another path (refcounted, array, stack), never "owed
 //! but unclassified".
 
-use axle_hir::{HirType, TypeId};
+use axle_hir_core::{HirType, TypeId};
 
 /// How a single heap object is released.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

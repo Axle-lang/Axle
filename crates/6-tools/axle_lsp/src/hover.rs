@@ -20,7 +20,8 @@ pub mod render;
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirCallTarget, HirExpr, HirExprKind, HirType, HirTypeDef};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirTypeDef};
+use axle_hir_core::{naming, HirType};
 
 use crate::navigation::goto;
 use crate::session::conversions::position_to_offset;

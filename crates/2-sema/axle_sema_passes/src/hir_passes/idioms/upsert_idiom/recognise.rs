@@ -5,9 +5,8 @@
 //! program computes — so a shape this file does not positively recognise is left
 //! exactly as it was, which costs a probe and nothing else.
 
-use axle_hir::{
-    HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId, MapUpsertOps, TypeId,
-};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir_core::{HirType, LocalId, MapUpsertOps, TypeId};
 
 use super::inert;
 use super::roles::UpsertOps;

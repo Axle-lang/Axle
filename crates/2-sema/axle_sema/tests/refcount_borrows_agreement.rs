@@ -13,7 +13,8 @@
 mod support;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, ParamId, ParamRcConvention};
+use axle_hir::{HirExpr, HirExprKind, HirFunction};
+use axle_hir_core::{ParamId, ParamRcConvention};
 
 /// The bare parameters the count operations of one body name.
 #[derive(Default)]

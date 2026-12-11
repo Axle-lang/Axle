@@ -17,7 +17,9 @@
 //! retyped in place — every node's type and every operator's unified type — or
 //! untouched.
 
-use crate::{HirExpr, HirExprKind, HirType, UnaryOp};
+use axle_hir_core::{HirType, UnaryOp};
+
+use crate::{HirExpr, HirExprKind};
 
 impl HirExpr {
     /// Retype this float constant to `target`'s float width, when it is one
@@ -79,8 +81,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{ArithOp, HirNodeId, ParamId};
 
-    use crate::{ArithOp, HirArithBinary, HirNodeId, HirUnaryExpr, ParamId};
+    use crate::{HirArithBinary, HirUnaryExpr};
 
     use super::*;
 

@@ -184,7 +184,7 @@ type TypeRef = (
 /// every `cwd()` / `pid()` call site would surface as
 /// `undefined variable`. The hardcoded builtins (`print` /
 /// `println` / `exit` / `sleep` / `now`) bypass this path because
-/// they live in the `axle_hir::builtins::BUILTINS` table.
+/// they live in the `axle_hir_core::builtins::BUILTINS` table.
 ///
 /// A `[builtin_classes]` name the program declares is skipped — injection is
 /// what this pass does, and a declaration answers for the name. The rule is

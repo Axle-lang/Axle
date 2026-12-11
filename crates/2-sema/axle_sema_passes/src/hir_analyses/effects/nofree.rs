@@ -41,7 +41,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, StmtSideEffect};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, StmtSideEffect};
+use axle_hir_core::FunctionId;
 
 use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_sema_kernel::dataflow;
@@ -249,11 +250,13 @@ impl HirVisit for LocalFree {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::verdict::{MemoryEffect, PurityInfo};
     use axle_hir::{
-        ArrayElementCleanup, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind,
-        HirFunction, HirIfStmt, HirNodeId, HirStmt, HirStmtKind, HirType, HirWhileStmt, ImportId,
-        LocalId, TypeId,
+        HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind, HirFunction,
+        HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt,
+    };
+    use axle_hir_core::{
+        ArrayElementCleanup, HirNodeId, HirType, ImportId, LocalId, MemoryEffect, PurityInfo,
+        TypeId,
     };
 
     use super::*;

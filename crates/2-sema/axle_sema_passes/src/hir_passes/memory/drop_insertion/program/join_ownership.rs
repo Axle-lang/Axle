@@ -12,7 +12,8 @@
 //! `Borrowed` otherwise — a leak on cancel, never a release of an alias.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, SlotOwnership};
+use axle_hir::{HirBlock, HirExpr, HirExprKind};
+use axle_hir_core::SlotOwnership;
 
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 

@@ -670,7 +670,7 @@ every path (E0777).
 - **Why:** every argument reaches the typed `axle_printf_*` family, which knows
   the scalar and pointer shapes only. Without the rule codegen stops with an
   internal error naming a `HirType`.
-- **Single source:** `HirType::print_rendering` (in `axle_hir`) carries the set: this
+- **Single source:** `HirType::print_rendering` (in `axle_hir_core`) carries the set: this
   refusal takes its `None`, and codegen's `coerce_print_arg` transcribes the
   `PrintRendering` it returns.
 - **Raised by:** `hir_checks/types/print_args.rs`, a late check, because refusing

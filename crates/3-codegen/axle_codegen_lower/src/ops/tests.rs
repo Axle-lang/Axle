@@ -5,16 +5,16 @@
 
 use axle_common::abi::symbol;
 use axle_common::strength_reduce::{
-    self, SDIV_AUX_ADD_BIAS, SDIV_AUX_ADD_OFFSET_BITS, SDIV_AUX_FIELD_BITS,
+    SDIV_AUX_ADD_BIAS, SDIV_AUX_ADD_OFFSET_BITS, SDIV_AUX_FIELD_BITS,
 };
-use axle_common::OwnershipKind;
+use axle_common::{strength_reduce, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{
     AccessBytes, ArithFit, ArithOp, ArithOverflow, BitOp, CmpOp, DivFacts, DivGuard, FpMode,
-    HirExpr, HirExprKind, HirFunction, HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirType, IndexSignedness, OverflowSafety, ParamAbiAttrs, ParamId, PassId,
-    ProvenRange, Reason, ScalarSignedness, SlotClass, Stamped, UnaryOp,
+    HirLenSource, HirNodeId, HirType, IndexSignedness, OverflowSafety, ParamAbiAttrs, ParamId,
+    PassId, ProvenRange, Reason, ScalarSignedness, SlotClass, Stamped, UnaryOp,
 };
 use axle_interval::Interval;
 
@@ -109,7 +109,8 @@ fn bit_xor_compiles() {
 /// can't collapse the `sext` away.
 #[test]
 fn arith_i32_plus_i64_sign_extends_lhs() {
-    use axle_hir::{HirParameter, ParamId};
+    use axle_hir::HirParameter;
+    use axle_hir_core::ParamId;
     let ctx = Context::new();
     let lhs = HirExpr::new(
         HirNodeId::new(0),
@@ -268,7 +269,8 @@ fn unary_logical_not_bool_compiles() {
 /// erase fires and the module stays well-formed.
 #[test]
 fn unary_logical_not_over_bool_index_verifies() {
-    use axle_hir::{ArraySize, HirParameter, ParamId};
+    use axle_hir::HirParameter;
+    use axle_hir_core::{ArraySize, ParamId};
     let ctx = Context::new();
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::Bool),
@@ -330,7 +332,7 @@ fn unary_logical_not_over_bool_index_verifies() {
 /// opaque params (so the shift isn't constant-folded away) and return
 /// the emitted IR. Drives the shift-flavour tests.
 #[cfg(test)]
-fn shift_over_two_params_ir(op: axle_hir::BitOp) -> String {
+fn shift_over_two_params_ir(op: axle_hir_core::BitOp) -> String {
     let ctx = Context::new();
     let mk_param = |i: u32| {
         HirExpr::new(
@@ -789,7 +791,7 @@ fn arith_char_add_compiles_as_i32() {
 /// Build `param >> 1` on `ty`, with `signedness` as the stamp, and return the
 /// emitted IR. A parameter rather than a literal on the shifted side so LLVM's
 /// constant folder cannot collapse the shift and hide which one was emitted.
-fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String {
+fn shift_right_ir(ty: HirType, signedness: axle_hir_core::ScalarSignedness) -> String {
     let ctx = Context::new();
     let lhs = HirExpr::new(
         HirNodeId::new(0),
@@ -1700,7 +1702,7 @@ fn test_logical_not_of_plain_bool_is_xor_with_true() {
 /// flipping the truncated bit, so no `xor i1` survives.
 #[test]
 fn test_logical_not_over_bool_element_compares_the_stored_byte() {
-    use axle_hir::ArraySize;
+    use axle_hir_core::ArraySize;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::Bool),
         size: ArraySize::Static(4),

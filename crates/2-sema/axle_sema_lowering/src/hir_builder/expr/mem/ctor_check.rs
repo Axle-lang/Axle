@@ -15,7 +15,8 @@
 
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
-use axle_hir::{naming, FunctionId, HirExpr, HirType, TypeId};
+use axle_hir::HirExpr;
+use axle_hir_core::{naming, FunctionId, HirType, TypeId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

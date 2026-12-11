@@ -39,7 +39,7 @@ use super::{emit, errors, make_profiler, render, stdlib_metadata, EmitKind, Pipe
 #[allow(clippy::result_unit_err)]
 pub fn compile_workspace_emit(
     units: &[axle_project::CrateUnit],
-    root: axle_hir::CrateId,
+    root: axle_hir_core::CrateId,
     output: &str,
     emit: EmitKind,
     opts: &PipelineOptions,
@@ -54,7 +54,7 @@ pub fn compile_workspace_emit(
     // so the bracket spans `analyze` rather than the emission that reads the log
     // — the same shape the single-source path takes.
     let recorder = match emit.reads_the_journal() {
-        true => axle_hir::decision::recorder(),
+        true => axle_hir_core::decision::recorder(),
         false => None,
     };
     let analysed = analyze(
@@ -104,7 +104,7 @@ pub fn compile_workspace_emit(
 #[allow(clippy::result_unit_err)]
 pub fn check_workspace(
     units: &[axle_project::CrateUnit],
-    root: axle_hir::CrateId,
+    root: axle_hir_core::CrateId,
     opts: &PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
@@ -133,7 +133,7 @@ pub fn check_workspace(
 #[allow(clippy::result_unit_err)]
 pub fn deep_check_workspace(
     units: &[axle_project::CrateUnit],
-    root: axle_hir::CrateId,
+    root: axle_hir_core::CrateId,
     opts: &PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
@@ -189,7 +189,7 @@ fn release_parsed_tree(input: &mut axle_sema::CrateInput) {
 /// crate `SourceId(0)` and make two crates' spans indistinguishable.
 fn front(
     units: &[axle_project::CrateUnit],
-    root: axle_hir::CrateId,
+    root: axle_hir_core::CrateId,
     prof: &axle_common::Profiler,
 ) -> Result<Front, ()> {
     let mut source_map = SourceMap::new();

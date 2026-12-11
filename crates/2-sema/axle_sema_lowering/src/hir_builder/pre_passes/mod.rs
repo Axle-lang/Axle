@@ -71,7 +71,7 @@ pub(crate) use xcrate::collect_use_leaves;
 use axle_ast::Program;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{FunctionId, TypeId};
+use axle_hir_core::{FunctionId, TypeId};
 
 use super::ctx::{IdTable, LowerCtx};
 use super::declaration_visitor;

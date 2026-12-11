@@ -144,11 +144,14 @@ impl<'e> FreshStorage<'e> {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, ArrayCountProof, CallEffect, DataInit, FrameConfinement, FunctionId,
-        HirAllocStrategy, HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirNewArray, HirNodeId, HirType, LocalId, TypeId,
+        CallEffect, HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNewArray,
+    };
+    use axle_hir_core::{
+        ArrayCountCheck, ArrayCountProof, FrameConfinement, FunctionId, HirAllocStrategy,
+        HirNodeId, HirType, LocalId, TypeId,
     };
     use axle_hir_facts::ownership::retention::OwnershipFacts;
 

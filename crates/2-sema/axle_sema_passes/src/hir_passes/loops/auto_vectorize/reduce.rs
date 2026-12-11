@@ -9,10 +9,10 @@
 //!
 //! The split **reassociates** the additions. For two's-complement integers `+` is
 //! associative and commutative, so the result is bit-exact regardless of the
-//! enclosing [`axle_hir::FpMode`] — an integer accumulator always vectorises. For
+//! enclosing [`axle_hir_core::FpMode`] — an integer accumulator always vectorises. For
 //! floats the rounding differs, so it is legal only under
-//! [`axle_hir::FpMode::Fast`] (the opt-in that also permits reassociation on the
-//! scalar path); [`axle_hir::FpMode::Contract`] and [`axle_hir::FpMode::Strict`]
+//! [`axle_hir_core::FpMode::Fast`] (the opt-in that also permits reassociation on the
+//! scalar path); [`axle_hir_core::FpMode::Contract`] and [`axle_hir_core::FpMode::Strict`]
 //! leave a float accumulator reduction scalar. Any op other than `+` (`Product`,
 //! `Sub`, …) leaves the loop scalar regardless of element type or `FpMode`.
 //!
@@ -31,12 +31,14 @@
 //! loop stays scalar ([`Blocker::BoundNotLoopInvariant`]).
 
 use axle_common::Mutability;
-use axle_hir::decision::Blocker;
 use axle_hir::{
-    ArithOp, CmpOp, FpMode, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt,
-    HirForOfStmt, HirForPattern, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, LocalId, NodeBuilder, RangeSignedness, ScalarSignedness, VectorElem, VectorOp,
-    VectorShape,
+    HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
+    HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder,
+};
+use axle_hir_core::decision::Blocker;
+use axle_hir_core::{
+    ArithOp, CmpOp, FpMode, HirType, LocalId, RangeSignedness, ScalarSignedness, VectorElem,
+    VectorOp, VectorShape,
 };
 
 use crate::hir_passes::loops::auto_vectorize::bounds::{owed_prechecks, LaneSpan, OwedPrecheck};
@@ -441,11 +443,13 @@ mod tests {
 
     use axle_common::SimdCapabilities;
     use axle_diagnostics::Span;
-    use axle_hir::decision::Outcome;
-    use axle_hir::{
-        AccessBytes, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirIndexExpr,
-        HirLenSource, HirNodeId, IndexSignedness, NodeIdAllocator, Stamped,
+    use axle_hir_core::decision::Outcome;
+    use axle_hir_core::{
+        AccessBytes, ArraySize, BoundsCheckPolicy, HirLenSource, HirNodeId, IndexSignedness,
+        Stamped,
     };
+
+    use axle_hir::{HirArithBinary, HirAssignExpr, HirIndexExpr, NodeIdAllocator};
     use axle_hir_facts::int::bounded_slots::BoundedSlots;
     use axle_sema_kernel::pass::Changed;
 
@@ -468,7 +472,7 @@ mod tests {
         fp_mode: FpMode,
     ) -> Vectorizer<'a> {
         Vectorizer {
-            function: axle_hir::FunctionId::new(0),
+            function: axle_hir_core::FunctionId::new(0),
             ids,
             locals,
             // Hand-built receivers with no `HirLocal` table behind them, so no
@@ -531,7 +535,9 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: ty,
-                exactness: axle_hir::OverflowSafety::of(axle_hir::ArithOverflow::Wrapping),
+                exactness: axle_hir_core::OverflowSafety::of(
+                    axle_hir_core::ArithOverflow::Wrapping,
+                ),
             }),
         )
     }
@@ -761,15 +767,15 @@ mod tests {
     fn test_run_leaves_a_reduction_over_its_own_bound_scalar() {
         let mut program = axle_hir::HirProgram::new();
         program.push_function(axle_hir::HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: axle_hir_core::FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(vec![reduction_over_its_bound()], span()),
             span: span(),
             ..Default::default()
         });
-        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         let changed = super::super::run(&mut program, SimdCapabilities::baseline());
-        let log: Vec<axle_hir::decision::Decision> = r
+        let log: Vec<axle_hir_core::decision::Decision> = r
             .take()
             .into_iter()
             .filter(|d| d.pass == "auto_vectorize")
@@ -891,16 +897,16 @@ mod tests {
     }
 
     /// Run the pass over a one-function program and hand back its records.
-    fn vectorisation_records(statements: Vec<HirStmt>) -> Vec<axle_hir::decision::Decision> {
+    fn vectorisation_records(statements: Vec<HirStmt>) -> Vec<axle_hir_core::decision::Decision> {
         let mut program = axle_hir::HirProgram::new();
         program.push_function(axle_hir::HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: axle_hir_core::FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(statements, span()),
             span: span(),
             ..Default::default()
         });
-        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         let _ = super::super::run(&mut program, SimdCapabilities::baseline());
         r.take()
             .into_iter()
@@ -926,7 +932,7 @@ mod tests {
             777,
         )]);
         assert_eq!(log.len(), 1, "one verdict per loop: {log:?}");
-        assert_eq!(log[0].function, Some(axle_hir::FunctionId::new(0)));
+        assert_eq!(log[0].function, Some(axle_hir_core::FunctionId::new(0)));
         assert_eq!(
             log[0].node,
             Some(HirNodeId::new(777)),

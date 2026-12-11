@@ -102,11 +102,13 @@ mod tests {
 
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
     use axle_hir::{
-        FunctionId, HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction,
-        HirFunctionKind, HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType,
-        HirTypeDef, LocalId, Reason, TypeId,
+        HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirSpawn, HirStmt,
+        HirStmtKind, HirTypeDef,
+    };
+    use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
+    use axle_hir_core::{
+        FunctionId, HirAllocStrategy, HirFunctionKind, HirNodeId, HirType, LocalId, Reason, TypeId,
     };
     use axle_hir_facts::ownership::retention::OwnershipFacts;
 
@@ -248,7 +250,8 @@ mod tests {
     /// that only checked the tier.
     #[test]
     fn class_with_destructor_is_arena_promoted_carrying_its_finalizer() {
-        use axle_hir::{HirParameter, ParamId};
+        use axle_hir::HirParameter;
+        use axle_hir_core::ParamId;
         let ty = TypeId::new(0);
         let body = HirBlock::new(
             vec![HirStmt::new(
@@ -346,7 +349,8 @@ mod tests {
     #[test]
     fn arg_to_async_borrowed_param_stays_heap() {
         use axle_hir::expr::{HirCallExpr, HirCallTarget};
-        use axle_hir::{HirParameter, ParamId};
+        use axle_hir::HirParameter;
+        use axle_hir_core::ParamId;
 
         // OwnershipKind is already imported at the test-module top.
         let ty = TypeId::new(0);
@@ -436,7 +440,8 @@ mod tests {
     /// Push a constructor for `class` with a single value parameter of the
     /// given ownership (plus the implicit `self` receiver at index 0).
     fn push_ctor(prog: &mut HirProgram, fid: u32, class: TypeId, value_own: OwnershipKind) {
-        use axle_hir::{HirParameter, ParamId};
+        use axle_hir::HirParameter;
+        use axle_hir_core::ParamId;
         prog.push_function(HirFunction {
             kind: HirFunctionKind::Constructor {
                 class,
@@ -502,7 +507,7 @@ mod tests {
         // keeps the container itself off the arena — register one so the
         // fixture matches the real pipeline.
         {
-            use axle_hir::ParamId;
+            use axle_hir_core::ParamId;
             prog.push_function(HirFunction {
                 kind: HirFunctionKind::Destructor {
                     class: box_ty,
@@ -746,7 +751,8 @@ mod tests {
     /// pointer the container reads after the frame reset.
     #[test]
     fn arg_moved_into_a_container_stays_heap() {
-        use axle_hir::{ContainerMove, HirCallExpr, HirCallTarget, HirParameter, ParamId};
+        use axle_hir::{HirCallExpr, HirCallTarget, HirParameter};
+        use axle_hir_core::{ContainerMove, ParamId};
         let ty = TypeId::new(0);
         let call = HirExpr::new(
             HirNodeId::new(2),

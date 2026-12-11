@@ -13,11 +13,12 @@
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir::naming::ASYNC_STATE_FIELD_INDEX;
 use axle_hir::{
-    CmpOp, HirBlock, HirCmpBinary, HirElse, HirExpr, HirExprKind, HirIfStmt, HirStmt, HirStmtKind,
-    HirType, NodeBuilder, ScalarSignedness,
+    HirBlock, HirCmpBinary, HirElse, HirExpr, HirExprKind, HirIfStmt, HirStmt, HirStmtKind,
+    NodeBuilder,
 };
+use axle_hir_core::naming::ASYNC_STATE_FIELD_INDEX;
+use axle_hir_core::{CmpOp, HirType, ScalarSignedness};
 
 use crate::error::SemanticError;
 use crate::hir_passes::concurrency::async_lowering::extract::return_none;

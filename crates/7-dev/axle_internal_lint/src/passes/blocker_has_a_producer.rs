@@ -1,6 +1,6 @@
 //! Every refusal a pass can file is filed by at least one pass.
 //!
-//! `axle_hir::decision::Blocker` names the premise a pass lacked when it
+//! `axle_hir_core::decision::Blocker` names the premise a pass lacked when it
 //! declined. A reader asks for it — `axle_why not:bounds` — and a variant
 //! nobody ever files is a question that returns empty forever, which is
 //! exactly what a *satisfied* query looks like: the reader concludes "nothing
@@ -28,7 +28,7 @@ use crate::report::{Finding, Report, Rule};
 pub struct BlockerHasAProducer;
 
 /// Where the axis is defined.
-const DEFINITION: &str = "axle_hir/src/decision/blocker.rs";
+const DEFINITION: &str = "axle_hir_core/src/decision/blocker.rs";
 
 /// The enum whose variants are the blocker list.
 const ENUM: &str = "Blocker";

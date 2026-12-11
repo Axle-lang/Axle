@@ -56,7 +56,7 @@ samples `tests/samples/compile_fail/concurrency/await_consumed_future.axle` and
 ### E0729 — handle portability
 
 The launch thunk widens the result to an `i64` and the consuming verb narrows
-it back. `HirType::is_handle_portable` (in `axle_hir`, `ty/classify/storage.rs`) is the
+it back. `HirType::is_handle_portable` (in `axle_hir_core`, `ty/classify/storage.rs`) is the
 single list of types that round-trip:
 
 | Round-trips | Has no defined transport |

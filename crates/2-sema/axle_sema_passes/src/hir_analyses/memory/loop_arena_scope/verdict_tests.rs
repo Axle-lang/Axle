@@ -8,9 +8,11 @@ use std::collections::HashSet;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, FrameConfinement, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirExpr,
-    HirExprKind, HirLValue, HirNewArray, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, LocalId, TypeId,
+    HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirNewArray,
+    HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
+};
+use axle_hir_core::{
+    ArraySize, FrameConfinement, HirAllocStrategy, HirNodeId, HirType, LocalId, TypeId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;

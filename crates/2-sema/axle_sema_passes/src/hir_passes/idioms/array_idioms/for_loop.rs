@@ -24,9 +24,9 @@
 //! see the module-level fission section in `super`.
 
 use axle_hir::{
-    CmpOp, HirBlock, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl,
-    LocalId, RangeSignedness,
+    HirBlock, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl,
 };
+use axle_hir_core::{CmpOp, LocalId, RangeSignedness};
 
 use axle_hir_facts::loops::counted::{step_delta, writes_to};
 
@@ -127,9 +127,12 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, FillByte, HirArithBinary, HirAssignExpr,
-        HirCmpBinary, HirForLoopStmt, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource,
-        HirNodeId, HirType, IncDecOp, IndexSignedness, Stamped,
+        FillByte, HirArithBinary, HirAssignExpr, HirCmpBinary, HirForLoopStmt, HirIncDecExpr,
+        HirIndexExpr, HirLValue,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArithOp, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IncDecOp,
+        IndexSignedness, Stamped,
     };
 
     use super::super::alias::AliasMap;
@@ -387,7 +390,8 @@ mod tests {
     /// reached through the same normalised range.
     #[test]
     fn test_c_style_copy_between_distinct_buffers_rewrites() {
-        use axle_hir::{HirAllocStrategy, HirVariableDecl as VDecl, Stamped};
+        use axle_hir::HirVariableDecl as VDecl;
+        use axle_hir_core::{HirAllocStrategy, Stamped};
         // Two fresh `i8[8]` buffers (locals 0 and 3) so the alias map
         // proves them distinct.
         let fresh = |id: u32| {
@@ -604,7 +608,7 @@ mod tests {
                                 value: Box::new(e(HirExprKind::IntLiteral(0), HirType::I8)),
                                 count: Box::new(int_lit(8)),
                                 uninit_ok: false,
-                                strategy: axle_hir::HirAllocStrategy::default(),
+                                strategy: axle_hir_core::HirAllocStrategy::default(),
                                 fill_byte: None,
                                 headered: false,
                                 count_proof: Default::default(),
@@ -926,7 +930,7 @@ mod tests {
     fn test_c_style_fill_value_that_calls_is_not_rewritten() {
         let call_value = e(
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: axle_hir::HirCallTarget::Function(axle_hir_core::FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),

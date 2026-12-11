@@ -20,9 +20,10 @@
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    CmpOp, HirBlock, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirStmt, HirStmtKind,
-    HirType, HirVariableDecl, LocalId, ScalarSignedness,
+    HirBlock, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirStmt, HirStmtKind,
+    HirVariableDecl,
 };
+use axle_hir_core::{CmpOp, HirType, LocalId, ScalarSignedness};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::leaves::literals;

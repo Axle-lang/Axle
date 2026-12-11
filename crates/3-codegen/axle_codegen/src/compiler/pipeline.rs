@@ -22,12 +22,13 @@ use axle_codegen_llvm_kernel::machine::{
 };
 use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 
+use axle_common::target::{Arch, Target};
+
 use super::machine_level::MachineLevel;
 use super::{alloc_stats, Compiler};
 use crate::error::msg;
 use crate::post_link;
 use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
-use axle_common::target::{Arch, Target};
 
 /// Whether a compile may tune for the machine it is running on.
 ///
@@ -404,14 +405,15 @@ mod tests {
     use axle_codegen_llvm_kernel::machine::TargetMachineError;
     use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 
+    use axle_codegen_lower::OptLevel;
+    use axle_common::target::{Arch, Platform, Target};
+
     use super::{
         baseline_cpu_attrs, module_link_error, pass_manager_machine_error, verify_module, Compiler,
         HostTuning,
     };
     use crate::compiler::NativeTuning;
     use crate::error::msg;
-    use axle_codegen_lower::OptLevel;
-    use axle_common::target::{Arch, Platform, Target};
 
     fn x86_compiler() -> Compiler {
         Compiler::new("simd_caps_test").with_target(Target {

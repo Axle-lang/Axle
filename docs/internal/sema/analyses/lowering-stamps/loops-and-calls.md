@@ -153,7 +153,7 @@ Which way "conservative" runs:
 - A source `@unroll` or `@vectorize` hint is decided first and ignores both gates.
 
 The boost is held by
-[`gather_unroll_boost_ir.rs`](../../../../../crates/6-tools/axle_cli/tests/integration/gather_unroll_boost_ir.rs):
+[`gather_unroll_boost_ir.rs`](/crates/6-tools/axle_cli/tests/integration/gather_unroll_boost_ir.rs):
 a small gather loop keeps `llvm.loop.unroll.count`, a large-body loop has none, and
 in a nest exactly the inner loop carries it.
 

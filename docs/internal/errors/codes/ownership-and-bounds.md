@@ -404,7 +404,7 @@ and compute the floating-point values from the induction variable.
 
 For the **buffer**, `hir_passes/memory/drop_insertion/` deduplicates aliases through the kernel release record and emits a single cleanup per underlying backing.
 
-For the **elements**, no claim can be filed at all, because a slot's pointer is a runtime value. `drop_insertion` proves the buffer is the objects' only route before the per-slot release walk is emitted, and withholds the walk otherwise. `dst[0] = src[0]` therefore leaks both objects instead of freeing each twice. The gate is `ArrayElementCleanup::classify` (`axle_hir/src/verdict/memory/element_cleanup.rs`), which cannot name a `DtorThenFree` or a `FreeString` without the evidence, so the unsafe emission is unreachable rather than merely unlikely.
+For the **elements**, no claim can be filed at all, because a slot's pointer is a runtime value. `drop_insertion` proves the buffer is the objects' only route before the per-slot release walk is emitted, and withholds the walk otherwise. `dst[0] = src[0]` therefore leaks both objects instead of freeing each twice. The gate is `ArrayElementCleanup::classify` (`axle_hir_core/src/verdict/memory/element_cleanup.rs`), which cannot name a `DtorThenFree` or a `FreeString` without the evidence, so the unsafe emission is unreachable rather than merely unlikely.
 
 The slot stays reserved for a dedicated diagnostic if an unresolvable alias origin ever needs to be surfaced as an error rather than absorbed.
 

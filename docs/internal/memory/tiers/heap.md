@@ -85,7 +85,7 @@ When the constant total byte size is >= 2 MiB, routing stamps `HirAllocStrategy:
 
 ## Free path
 
-- If the type has a destructor (the `drop()` member), it compiles to `ClassName::__dtor(self)` (mangled by `axle_hir::naming::dtor_of`). Auto-invoked before `free` at scope exit (the cleanup placement is described in [`../runtime/destructors.md`](../runtime/destructors.md)).
+- If the type has a destructor (the `drop()` member), it compiles to `ClassName::__dtor(self)` (mangled by `axle_hir_core::naming::dtor_of`). Auto-invoked before `free` at scope exit (the cleanup placement is described in [`../runtime/destructors.md`](../runtime/destructors.md)).
 - Otherwise, plain `libc::free(ptr)`.
 - For dynamic arrays (`new T[n]`), the auto-emitted `drop arr` is shallow for POD element types ; for `Shared<U>` / dtor-bearing element types `hir_passes::drop_insertion` emits a per-slot cleanup walk before the `free`. The element-type safety matrix lives in [`dynamic-arrays.md`](dynamic-arrays.md).
 - A buffer whose tier sema **knows** — a `DropArray` on a `new T[n]` or `T[N](v)` local — is released through the one tier-correct emitter `alloc::tier_resolver::emit_buffer_free`, which reads the sema-stamped `free_size`: `Some(n)` → `__axle_runtime_huge_free(base, n)`, `None` → `libc::free(base)`.

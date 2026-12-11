@@ -932,7 +932,7 @@ code is a bug in one of them), **update with the behaviour** in the same commit
 (the page is timeless, CONV-031), and **update the public tree too** for a change
 visible from the language (syntax, stdlib surface, CLI flags, a diagnostic a user
 reads), `docs/` and the CHANGELOG carrying it. The three are developed in
-[`docs/internal/overview/doc-integrity.md`](../../docs/internal/overview/doc-integrity.md);
+[`docs/internal/overview/doc-integrity.md`](/docs/internal/overview/doc-integrity.md);
 the ledger runs the other way: fixing what it lists **deletes** the entry.
 
 **Why**: a doc that lies is worse than an absent one — an absent page sends the
@@ -969,7 +969,7 @@ every `cargo test --workspace` and in CI, checks the roots and closed sets
 ### CONV-037 — A pass declares its tier; "optional" is a claim two guards hold
 
 **Rule**: every row of a sema pass table declares a
-[`PassTier`](../../crates/2-sema/axle_sema_kernel/src/pass/order.rs) — `Verify`,
+[`PassTier`](/crates/2-sema/axle_sema_kernel/src/pass/order.rs) — `Verify`,
 `Lower` or `Optimise`. `Optimise` means the pass can be left out with **no change
 to any diagnostic or to observable behaviour**; `Lower` is the answer whenever
 something mandatory reads what the pass produced; a `Verify` row is built from
@@ -995,11 +995,11 @@ non-vacuity assertion. Both doors accepting a "run without X"
 
 ### The CHANGELOG is part of a release
 A version bump in the root `Cargo.toml` (driving the `v$VERSION` tag and the
-release pipeline) lands with a matching [`CHANGELOG.md`](../../CHANGELOG.md)
-entry **and the version badge in [`README.md`](../../README.md)** in the same
+release pipeline) lands with a matching [`CHANGELOG.md`](/CHANGELOG.md)
+entry **and the version badge in [`README.md`](/README.md)** in the same
 change — nothing derives that badge from the manifest. The entry is written for
 people who *use* the language; the per-heading contract is in
-[`CLAUDE.md`](../../CLAUDE.md) §"The ledger and the CHANGELOG".
+[`CLAUDE.md`](/CLAUDE.md) §"The ledger and the CHANGELOG".
 
 **Enforcement**: `reviewer`.
 
@@ -1018,7 +1018,7 @@ one spelling of a shape and rustfmt produces another. Soft rule ⇒ `reviewer`.
 carries**, kept beside the rule so the two cannot drift. A rule is *hard
 (compile)* when the Rust compiler is the gate (exhaustiveness, a trait bound) and
 *hard* when a mechanism names it. The gates not tied to a single CONV are
-[`docs/internal/overview/watchdogs.md`](../../docs/internal/overview/watchdogs.md), one row
+[`docs/internal/overview/watchdogs.md`](/docs/internal/overview/watchdogs.md), one row
 each with the harness proving a gate still looks for something.
 
 ---
@@ -1062,7 +1062,7 @@ A file's `use` block reads as groups separated by a blank line:
 1. `std` / `core` / `alloc`;
 2. the **third-party** crates — `inkwell`, `syn`, `tempfile`, …;
 3. the **vocabulary** crates — what the file is *about*: `axle_common`,
-   `axle_hir`, `axle_ast`, `axle_diagnostics`;
+   `axle_diagnostics`, `axle_ast`, `axle_interval`, `axle_hir_core`, `axle_hir`;
 4. the **machinery** crate the file assembles through, where there is one —
    `axle_codegen_llvm_kernel` in the back end, `axle_sema_kernel` in sema;
 5. `self` / `super` / `crate`.

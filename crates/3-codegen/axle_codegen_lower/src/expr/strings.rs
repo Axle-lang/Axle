@@ -110,10 +110,8 @@ fn lower_pair<'ctx, 'hir>(
 mod tests {
     use axle_common::abi::{fn_name, mod_path, stdlib_symbol, symbol};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType, StringId,
-    };
+    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+    use axle_hir_core::{HirNodeId, HirType, StringId};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

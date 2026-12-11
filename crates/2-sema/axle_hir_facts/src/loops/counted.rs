@@ -23,9 +23,10 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, CmpOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirLValue, HirStmt, HirStmtKind, HirType, HirWhileStmt, IncDecOp, LocalId,
+    HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirLValue,
+    HirStmt, HirStmtKind, HirWhileStmt,
 };
+use axle_hir_core::{ArithOp, CmpOp, CompoundOp, HirType, IncDecOp, LocalId};
 
 use crate::int::const_eval::const_int;
 use crate::place::addr_taken::AddressTaken;

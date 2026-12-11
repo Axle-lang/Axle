@@ -15,11 +15,10 @@
 
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
+use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArenaId, ArraySize, DataInit, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr,
-    HirExprKind, HirType, TypeId,
-};
+use axle_hir::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
+use axle_hir_core::{ArenaId, ArraySize, HirAllocStrategy, HirType, TypeId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

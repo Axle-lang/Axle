@@ -4,9 +4,10 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirLocal, HirNodeId, HirStmt,
-    HirStmtKind, HirType, HirWhileStmt, LocalId,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirLocal, HirStmt, HirStmtKind,
+    HirWhileStmt,
 };
+use axle_hir_core::{HirNodeId, HirType, LocalId};
 
 use super::{BufferCount, BufferCounts};
 use crate::test_support::analyze_code;

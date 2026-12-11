@@ -2,13 +2,16 @@
 //! length the call carries, never off the declaring local, and a store names
 //! the buffer's own storage, never a copy of it.
 
-use axle_common::Mutability;
+use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayCountCheck, ArrayCountProof, ArraySize, CallEffect, DataInit, HirAllocStrategy, HirBlock,
-    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction,
-    HirLenSource, HirLocal, HirNewArray, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, HirVariableDecl, LocalId, SlotClass, VectorElem, VectorOp, VectorShape, Visibility,
+    CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirField, HirFieldExpr,
+    HirFunction, HirLocal, HirNewArray, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+    HirVariableDecl,
+};
+use axle_hir_core::{
+    ArrayCountCheck, ArrayCountProof, ArraySize, HirAllocStrategy, HirLenSource, HirNodeId,
+    HirType, LocalId, SlotClass, VectorElem, VectorOp, VectorShape, Visibility,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

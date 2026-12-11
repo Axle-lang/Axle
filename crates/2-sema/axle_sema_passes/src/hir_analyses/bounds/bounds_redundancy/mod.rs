@@ -70,12 +70,10 @@ pub(crate) use run::run;
 mod tests {
     use std::collections::HashSet;
 
-    use axle_hir::{HirNodeId, LocalId};
+    use axle_hir_core::decision::{Blocker, Outcome};
+    use axle_hir_core::{HirNodeId, LocalId, Reason};
 
     use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
-
-    use axle_hir::decision::{Blocker, Outcome};
-    use axle_hir::Reason;
 
     use super::access::{Access, Base};
     use super::miss::CoverMiss;
@@ -270,7 +268,7 @@ mod tests {
     fn test_compute_elide_files_one_verdict_per_considered_access() {
         let nonneg = nonneg_v7();
         let accesses = vec![Some(acc(Some(7), 2, 0)), Some(acc(Some(7), 0, 0))];
-        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         let elide = compute_elide(&accesses, &one_block(), &nonneg);
         let log = r.take();
         assert_eq!(elide.len(), 1, "the narrow covered access is elided");

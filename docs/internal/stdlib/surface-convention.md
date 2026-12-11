@@ -98,7 +98,7 @@ What an entry costs the user turns on whether it is a **free function** or a
 
 The four bare builtins (`print`, `println`, `eprint`, `eprintln`) declare
 themselves so, on the builtin they describe: `BuiltinSpec::bare_prelude`
-(`axle_hir::tables::builtins`), read by `LowerCtx::resolve_callable`. They are
+(`axle_hir_core::tables::builtins`), read by `LowerCtx::resolve_callable`. They are
 the exception to the free-function rule above: `resolve_callable` answers a
 user's own top-level function before a bare-prelude builtin, so `fn println`
 is accepted and outranks the builtin. See
@@ -110,7 +110,7 @@ is accepted and outranks the builtin. See
 
 A user-defined class answers with an ordinary method. A **primitive** receiver
 has no method table to hold one, so the surface lives in the
-`axle_hir::primitive_methods` tables: one row per `(receiver type, method
+`axle_hir_core::primitive_methods` tables: one row per `(receiver type, method
 name)`, naming a **top-level `__`-prefixed free function** and the return type
 sema stamps on the call.
 
@@ -206,7 +206,7 @@ neither spelling can be read as the other.
 - [`numeric.md`](numeric.md) — the surface this convention produced for `math`
 - [`../runtime/console.md`](../runtime/console.md) — the bare print vocabulary
 - [`../lsp/completion.md`](../lsp/completion.md) — the same tables, read for completion
-- [`../../rules/CONVENTIONS.md`](../../../.claude/rules/CONVENTIONS.md) §3 — the same question asked about the compiler's own code
+- [`../../rules/CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) §3 — the same question asked about the compiler's own code
 
 ## Limits / Uncabled
 

@@ -69,11 +69,11 @@ ALLOW_PATTERNS=(
 
     # HIR naming helpers — exception class names, internal prefixes,
     # ctor / dtor suffixes.
-    'crates/0-base/axle_hir/src/naming.rs'
+    'crates/0-base/axle_hir_core/src/naming.rs'
 
     # The handle-method half of the same module — compiler-recognised
     # method names, the same centralising role.
-    'crates/0-base/axle_hir/src/naming/'
+    'crates/0-base/axle_hir_core/src/naming/'
 
     # Stdlib metadata schema — class / function / trait export
     # records that include string fields by definition.

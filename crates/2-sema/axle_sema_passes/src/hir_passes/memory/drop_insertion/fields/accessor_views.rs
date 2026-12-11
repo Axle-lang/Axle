@@ -34,7 +34,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FieldSlot, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, LocalId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::{FieldSlot, FunctionId, LocalId};
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 

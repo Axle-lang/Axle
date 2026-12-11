@@ -26,7 +26,8 @@ mod support;
 use std::fs;
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{HirProgram, Reach};
+use axle_hir::HirProgram;
+use axle_hir_core::Reach;
 
 use axle_sema::{analyze_with_opts, AnalyzeOptions, UnreachedBodies};
 

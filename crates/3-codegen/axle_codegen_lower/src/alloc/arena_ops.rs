@@ -304,7 +304,8 @@ fn blob_parameter(f: Function) -> Result<Pointer, CodegenError> {
 mod tests {
     use axle_common::abi::{program_symbol, symbol};
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType};
+    use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+    use axle_hir_core::{HirNodeId, HirType};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

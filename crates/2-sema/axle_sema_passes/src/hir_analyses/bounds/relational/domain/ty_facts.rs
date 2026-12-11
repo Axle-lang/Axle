@@ -7,7 +7,7 @@
 //! width that reads `None` silently declines an elision, a class that reads
 //! `None` silently drops a container from the size domain.
 
-use axle_hir::{HirType, TypeId};
+use axle_hir_core::{HirType, TypeId};
 
 /// Bit width of a machine-integer scalar type, `None` for anything else.
 ///
@@ -53,7 +53,7 @@ pub(crate) fn class_of(ty: &HirType) -> Option<TypeId> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{ArenaId, ArraySize};
+    use axle_hir_core::{ArenaId, ArraySize};
 
     use super::*;
 

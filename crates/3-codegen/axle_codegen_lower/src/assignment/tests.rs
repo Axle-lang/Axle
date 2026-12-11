@@ -6,11 +6,14 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithFit, ArithOp, ArithOverflow, ArraySize, BitOp, CompoundOp, HirBlock,
-    HirCompoundExpr, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFieldInit, HirFunction,
-    HirIncDecExpr, HirLValue, HirLenSource, HirLocal, HirNodeId, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, IncDecOp, IndexSignedness, LocalId, OverflowSafety,
-    ParamAbiAttrs, ParamId, PassId, Reason, SlotClass, Stamped, Visibility,
+    HirBlock, HirCompoundExpr, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFieldInit,
+    HirFunction, HirIncDecExpr, HirLValue, HirLocal, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirTypeDef,
+};
+use axle_hir_core::{
+    AccessBytes, ArithFit, ArithOp, ArithOverflow, ArraySize, BitOp, CompoundOp, HirLenSource,
+    HirNodeId, HirType, IncDecOp, IndexSignedness, LocalId, OverflowSafety, ParamAbiAttrs, ParamId,
+    PassId, Reason, SlotClass, Stamped, Visibility,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;
@@ -295,7 +298,8 @@ fn assign_to_field_of_heap_pointer_compiles() {
     //   p.x = 42;
     // }
     use axle_common::OwnershipKind;
-    use axle_hir::{HirField, HirParameter, HirTypeDef, ParamId, TypeId};
+    use axle_hir::{HirField, HirParameter, HirTypeDef};
+    use axle_hir_core::{ParamId, TypeId};
 
     let point_id = TypeId::new(0);
     let p_param = ParamId::new(0);
@@ -758,7 +762,8 @@ fn consecutive_stores_to_same_local_collapse_to_one() {
 /// Helper: a `bool[N]` parameter and a `LocalId` for indexing it.
 #[cfg(test)]
 fn bool_array_param() -> (axle_hir::HirParameter, HirType) {
-    use axle_hir::{ArraySize, HirParameter, ParamId};
+    use axle_hir::HirParameter;
+    use axle_hir_core::{ArraySize, ParamId};
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::Bool),
         size: ArraySize::Static(4),
@@ -1036,7 +1041,8 @@ fn addr_of_literal_uses_fallback_temp() {
 /// `deref` lowering.
 #[test]
 fn deref_pointer_param_loads() {
-    use axle_hir::{HirParameter, ParamId};
+    use axle_hir::HirParameter;
+    use axle_hir_core::ParamId;
     let ptr_ty = HirType::Ptr(Some(Box::new(HirType::I32)));
     let deref = HirExpr::new(
         HirNodeId::new(0),
@@ -1573,7 +1579,7 @@ fn probe_index_fn() -> HirFunction {
 }
 
 /// `probe_index()` as an index expression.
-fn probe_index_call(callee: axle_hir::FunctionId) -> HirExpr {
+fn probe_index_call(callee: axle_hir_core::FunctionId) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),

@@ -44,7 +44,7 @@ a mechanism gets rebuilt beside the one that already exists.
 | `crates/2-sema/axle_sema_passes/src/hir_passes/` | the transforms, by construct |
 | `crates/2-sema/axle_sema_passes/src/hir_analyses/` | the stamping passes + `schedule.rs` (their order) |
 | `crates/2-sema/axle_hir_facts/` | the shared facts (int fold, CFG/unwind) sema and codegen both read |
-| `crates/0-base/axle_hir/src/verdict/` | the total-enum carriers: `abi`, `arith`, `class`, `ctor`, `div`, `escape`, `range` |
+| `crates/0-base/axle_hir_core/src/verdict/` | the total-enum carriers, in folders: `abi`, `access`, `arithmetic`, `class`, `control`, `effects`, `function`, `memory` |
 
 ## The facts you alone write
 
@@ -62,7 +62,7 @@ turns into a miscompile rather than a lost optimisation.
 | `may_throw` | `hir_analyses::may_throw` | sema exception flow; codegen cleanup | not-throwing |
 | `termination` | `hir_analyses::termination` | codegen `termination.rs` | does not terminate |
 
-A fact reaches codegen **on the node** (`axle_hir::verdict::*`, a total enum) or
+A fact reaches codegen **on the node** (`axle_hir_core::verdict::*`, a total enum) or
 **in a side table keyed by `HirNodeId`**. The second kind does not survive a copy:
 `inline_trivial` splices a callee body and generic instantiation copies a template,
 both renumbering what they copy. Prefer the enum on the node.

@@ -25,7 +25,7 @@ source.axle
 AST  ── axle_ast
    │  axle_sema: lowering, checks, passes that stamp facts on the HIR
    ▼
-HIR  ── axle_hir                       (0-base, read by sema and codegen)
+HIR  ── axle_hir_core · axle_hir       (0-base, read by sema and codegen)
    │  axle_codegen: reads the stamps, never re-derives them
    ▼
 LLVM IR ── inkwell / LLVM 21
@@ -38,7 +38,7 @@ binary, linked with the four runtime staticlibs
 
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
-3. **`overview/crate-layout.md`** — the 35 crates and the L0-L4 layering rules
+3. **`overview/crate-layout.md`** — the 36 crates and the L0-L4 layering rules
 4. **`overview/kernels.md`** — the L0 kernels (pass scheduler, fixpoint / interval domain, the back end's neutral core, guarded IR builder)
 5. **`overview/ports.md`** — how one module path gets a per-backend implementation with no `#[cfg]`
 6. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `@derive`) and what is shipped vs design-only
@@ -71,7 +71,7 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 35 crates. Two more — `axle_fuzz` and
+The workspace has 36 crates. Two more — `axle_fuzz` and
 `axle_fuzz_kernel` — sit outside it (`exclude` in the root `Cargo.toml`)
 because they are nightly-only `cargo-fuzz` targets; `crates/7-dev/axle_fuzz/seed_corpus.sh`
 fills their corpus from `tests/samples/`, since coverage-guided fuzzing
@@ -82,6 +82,8 @@ Each crate carries its own README :
 |---|---|
 | `axle_common` | `crates/0-base/axle_common/README.md` |
 | `axle_diagnostics` | `crates/0-base/axle_diagnostics/README.md` |
+| `axle_interval` | `crates/0-base/axle_interval/README.md` |
+| `axle_hir_core` | `crates/0-base/axle_hir_core/README.md` |
 | `axle_lexer` | `crates/1-frontend/axle_lexer/README.md` |
 | `axle_parser` | `crates/1-frontend/axle_parser/README.md` |
 | `axle_ast` | `crates/0-base/axle_ast/README.md` |

@@ -17,12 +17,13 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::naming::async_await_temp_name;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
     visitor, HirArraySegment, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
-    HirType, HirVariableDecl, LocalId, NodeBuilder, NodeIdAllocator,
+    HirVariableDecl, NodeBuilder, NodeIdAllocator,
 };
+use axle_hir_core::naming::async_await_temp_name;
+use axle_hir_core::{HirType, LocalId};
 
 use crate::hir_passes::concurrency::async_lowering::synth;
 use crate::hir_passes::LocalMinter;
@@ -274,9 +275,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, FunctionId, HirArithBinary, HirAssignExpr, HirAwait, HirBlock, HirCallExpr,
-        HirCallTarget, HirConditional, HirIfStmt, HirLValue, HirLogicBinary, HirNodeId,
-        HirThrowStmt, HirType, LocalId, LogicOp, ScalarSignedness, TypeId,
+        HirArithBinary, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget,
+        HirConditional, HirIfStmt, HirLValue, HirLogicBinary, HirThrowStmt,
+    };
+    use axle_hir_core::{
+        ArithOp, FunctionId, HirNodeId, HirType, LocalId, LogicOp, ScalarSignedness, TypeId,
     };
 
     use super::*;

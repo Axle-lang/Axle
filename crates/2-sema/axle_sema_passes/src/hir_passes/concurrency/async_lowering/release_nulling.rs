@@ -32,12 +32,13 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::naming::async_throw_temp_name;
-use axle_hir::visitor::{self, HirVisit, HirVisitMut};
+use axle_hir::visitor::{HirVisit, HirVisitMut};
 use axle_hir::{
-    AsyncFrameArrayDrop, AsyncFrameDrop, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, NodeIdAllocator,
+    visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
+    HirVariableDecl, NodeBuilder, NodeIdAllocator,
 };
+use axle_hir_core::naming::async_throw_temp_name;
+use axle_hir_core::{AsyncFrameArrayDrop, AsyncFrameDrop, HirType, LocalId};
 
 use axle_hir_facts::cfg::unwind;
 
@@ -431,13 +432,16 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     use axle_hir::{
-        AccessBytes, ArrayRelease, AsyncDropKind, FunctionId, HirAssignExpr, HirAwait, HirCallExpr,
-        HirCallTarget, HirFieldExpr, HirIfStmt, HirIndexExpr, HirLocal, HirNodeId, HirThrowStmt,
-        HirUnaryExpr, LocalRole, ParamId, RefcountAtomicity, TypeId, UnaryOp,
+        HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirFieldExpr, HirIfStmt, HirIndexExpr,
+        HirLocal, HirThrowStmt, HirUnaryExpr,
+    };
+    use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
+    use axle_hir_core::{
+        AccessBytes, ArrayRelease, AsyncDropKind, FunctionId, HirNodeId, LocalRole, ParamId,
+        RefcountAtomicity, TypeId, UnaryOp,
     };
 
     use super::*;
-    use axle_hir::naming::ASYNC_FRAME_PARAM_ID;
 
     const SCRATCH_FRAME: u32 = 9;
     const STRING_FIELD: u32 = 2;
@@ -521,7 +525,7 @@ mod tests {
         unwind::set_node_unwind_cleanups(
             &mut awaited,
             &[release_stmt(3, frame_ty)],
-            axle_hir::CleanupSetId::UNSHAREABLE,
+            axle_hir_core::CleanupSetId::UNSHAREABLE,
         );
         HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(awaited), sp())],
@@ -578,7 +582,7 @@ mod tests {
         let mut read = frame_field_read(index, frame_ty);
         read.ty = HirType::Array {
             elem: Box::new(HirType::I64),
-            size: axle_hir::ArraySize::Dynamic,
+            size: axle_hir_core::ArraySize::Dynamic,
         };
         read
     }
@@ -634,7 +638,7 @@ mod tests {
         let mut body = body_of(HirStmt::new(
             HirStmtKind::FreeArray {
                 ptr: read,
-                element_cleanup: axle_hir::ArrayElementCleanup::FreeString,
+                element_cleanup: axle_hir_core::ArrayElementCleanup::FreeString,
             },
             sp(),
         ));
@@ -648,7 +652,7 @@ mod tests {
                 field: WALKED_FIELD,
                 release: ArrayRelease::Walked {
                     array,
-                    element_cleanup: axle_hir::ArrayElementCleanup::FreeString,
+                    element_cleanup: axle_hir_core::ArrayElementCleanup::FreeString,
                 },
             }]
         );

@@ -13,7 +13,7 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::{FunctionId, GlobalId, HirType, TypeId};
+use axle_hir_core::{FunctionId, GlobalId, HirType, TypeId};
 
 /// Which of the table's two name views a registration lands in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

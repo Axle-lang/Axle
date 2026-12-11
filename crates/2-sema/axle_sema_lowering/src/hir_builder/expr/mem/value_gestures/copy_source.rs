@@ -5,14 +5,14 @@
 //! test. Every read is a new node, so no two share a node id.
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    AccessBytes, CastKind, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr,
-    HirLenSource, HirType, HirTypeDef, IndexSignedness, LocalId, ParamId, ScalarSignedness, TypeId,
+use axle_hir::{pretty, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirTypeDef};
+use axle_hir_core::{
+    AccessBytes, CastKind, HirLenSource, HirType, IndexSignedness, LocalId, ParamId,
+    ScalarSignedness, TypeId,
 };
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::pretty;
 
 /// A place the copy reads.
 #[derive(Clone)]

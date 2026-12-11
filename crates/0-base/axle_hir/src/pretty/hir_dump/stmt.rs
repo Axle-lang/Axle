@@ -2,9 +2,11 @@
 
 use std::fmt::Write;
 
+use axle_hir_core::ArrayElementCleanup;
+
 use crate::{
-    ArrayElementCleanup, HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall,
-    HirTryCatchStmt, HirVariableDecl,
+    HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt,
+    HirVariableDecl,
 };
 
 use super::expr::expr_to_str;
@@ -412,8 +414,10 @@ pub(super) fn write_indent(out: &mut String, indent: usize) {
 
 #[cfg(test)]
 mod tests {
-    use crate::{HirElse, HirExpr, HirExprKind, HirNodeId, HirType};
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType};
+
+    use crate::{HirElse, HirExpr, HirExprKind};
 
     use super::*;
 

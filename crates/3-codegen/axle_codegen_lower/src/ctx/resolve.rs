@@ -4,8 +4,9 @@
 //! through it too, so the `may_throw` skip works the same on
 //! `HirCallTarget::Function` and `HirCallTarget::Method`.
 
-use axle_hir::naming::ASYNC_FRAME_PARAM_ID;
-use axle_hir::{HirTypeDef, LocalId, ParamId};
+use axle_hir::HirTypeDef;
+use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
+use axle_hir_core::{LocalId, ParamId};
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Function, Pointer};
@@ -44,12 +45,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// not copied onto `EmitState`: a copy is a second writer of
     /// `HirFunction::fp_mode` that drifts when a pass re-stamps. Outside a frame
     /// it is the conservative `Contract`, never the previous function's mode.
-    pub(crate) fn current_fp_mode(&self) -> axle_hir::FpMode {
+    pub(crate) fn current_fp_mode(&self) -> axle_hir_core::FpMode {
         self.current_fn().map(|f| f.fp_mode).unwrap_or_default()
     }
 
     /// The `HirTypeDef` for `id`, or `None` if the id is out of range.
-    pub(crate) fn type_def(&self, id: axle_hir::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
+    pub(crate) fn type_def(&self, id: axle_hir_core::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
         self.hir.types.get(id.0 as usize).map(|(_, d)| d)
     }
 
@@ -59,7 +60,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// field / method / base shape (so field GEP, heap alloc, and dtor
     /// lowering treat it identically). Returns `None` for structs, enums,
     /// traits, aliases — or an out-of-range id.
-    pub(crate) fn class_def(&self, id: axle_hir::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
+    pub(crate) fn class_def(
+        &self,
+        id: axle_hir_core::TypeId,
+    ) -> Option<&'hir axle_hir::HirTypeDef> {
         let def = self.type_def(id)?;
         match def {
             HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } => Some(def),
@@ -76,7 +80,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// layout, so a miss is a sema/codegen drift, never a user error.
     pub(crate) fn resolve_struct_type(
         &self,
-        id: axle_hir::TypeId,
+        id: axle_hir_core::TypeId,
     ) -> Result<StructRepr<'ctx>, CodegenError> {
         self.mcg
             .type_mapper
@@ -108,7 +112,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// [`super::module_cg::ModuleCg::function`], the sole door onto that table.
     pub(crate) fn resolve_function(
         &self,
-        id: axle_hir::FunctionId,
+        id: axle_hir_core::FunctionId,
     ) -> Result<Function<'ctx>, CodegenError> {
         self.mcg
             .function(id)
@@ -119,8 +123,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `TypeIndices.class_defs`.
     pub(crate) fn resolve_method(
         &self,
-        class: axle_hir::TypeId,
-        method: axle_hir::MethodId,
+        class: axle_hir_core::TypeId,
+        method: axle_hir_core::MethodId,
     ) -> Result<Function<'ctx>, CodegenError> {
         self.resolve_method_with_id(class, method).map(|(v, _)| v)
     }
@@ -129,9 +133,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `lower_llvm_call` needs for the `may_throw` skip on method dispatch.
     pub(crate) fn resolve_method_with_id(
         &self,
-        class: axle_hir::TypeId,
-        method: axle_hir::MethodId,
-    ) -> Result<(Function<'ctx>, axle_hir::FunctionId), CodegenError> {
+        class: axle_hir_core::TypeId,
+        method: axle_hir_core::MethodId,
+    ) -> Result<(Function<'ctx>, axle_hir_core::FunctionId), CodegenError> {
         let def = self
             .indices
             .class_defs

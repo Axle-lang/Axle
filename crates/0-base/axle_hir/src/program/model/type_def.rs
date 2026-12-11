@@ -4,11 +4,9 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir_core::{FunctionId, GlobalId, HirType, StringId, TypeId, Visibility};
 
-use crate::ids::{FunctionId, GlobalId, StringId, TypeId};
-use crate::naming::Visibility;
 use crate::program::{ClassFacts, HirParameter};
-use crate::ty::HirType;
 
 /// One field of a struct / class layout.
 #[derive(Debug, Clone)]
@@ -303,8 +301,9 @@ pub struct HirGlobal {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ParamId;
+
     use super::*;
-    use crate::ids::ParamId;
 
     fn param(index: u32, ty: HirType) -> HirParameter {
         HirParameter {
@@ -341,7 +340,7 @@ mod tests {
     /// with the rest of the shape and the other element is left as written.
     #[test]
     fn test_with_type_params_bound_binds_a_parameter_inside_a_tuple() {
-        let shape = HirType::Tuple(crate::TupleShape::unlabelled(vec![
+        let shape = HirType::Tuple(axle_hir_core::TupleShape::unlabelled(vec![
             HirType::TypeParam(0),
             HirType::I32,
         ]));
@@ -349,7 +348,7 @@ mod tests {
         let bound = contract.with_type_params_bound(&[HirType::String]);
         assert_eq!(
             bound.return_type,
-            HirType::Tuple(crate::TupleShape::unlabelled(vec![
+            HirType::Tuple(axle_hir_core::TupleShape::unlabelled(vec![
                 HirType::String,
                 HirType::I32,
             ]))

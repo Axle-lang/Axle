@@ -27,7 +27,8 @@
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir_core::{HirNodeId, LocalId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// Which `HirExprKind::*Alloc` variants count as origin nodes for
@@ -253,9 +254,10 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAllocStrategy, HirAllocation, HirAssignExpr, HirConditional, HirFieldExpr, HirIndexExpr,
-        HirLValue, HirProgram, HirType, HirVariableDecl, TypeId,
+        HirAllocation, HirAssignExpr, HirConditional, HirFieldExpr, HirIndexExpr, HirLValue,
+        HirProgram, HirVariableDecl,
     };
+    use axle_hir_core::{HirAllocStrategy, HirType, TypeId};
 
     use super::*;
 

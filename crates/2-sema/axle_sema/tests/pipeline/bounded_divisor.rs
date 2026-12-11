@@ -7,7 +7,8 @@
 //! slot, so a verdict that moves is attributable to the one thing that changed.
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{ArithOp, HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir_core::ArithOp;
 
 use super::{analyze_code, user_fn};
 

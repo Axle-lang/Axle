@@ -5,9 +5,10 @@
 //! cost on x86-64, so this stamps the unroll directive accordingly.
 
 use axle_hir::{
-    ArithOp, HirArithBinary, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt,
-    HirStmtKind, LocalId, PlaceRef,
+    HirArithBinary, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    PlaceRef,
 };
+use axle_hir_core::{ArithOp, LocalId};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum IdxVar {
@@ -154,7 +155,7 @@ fn is_const_literal(e: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
+    use axle_hir_core::{
         AccessBytes, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IndexSignedness,
         ScalarSignedness, Stamped,
     };

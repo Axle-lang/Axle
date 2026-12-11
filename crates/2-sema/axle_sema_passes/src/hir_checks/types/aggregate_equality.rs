@@ -34,11 +34,11 @@
 //! lowering.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{ArraySize, CmpOp, HirExpr, HirExprKind, HirProgram, HirType};
+use axle_hir::{pretty, HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::{ArraySize, CmpOp, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use axle_hir::pretty;
 
 /// Walk every user function and refuse each aggregate equality.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

@@ -15,8 +15,9 @@
 //!
 //! Entry invariant: the HIR is built. Exit invariant: none (pure classifier).
 
+use axle_hir_core::{LocalId, ParamId};
+
 use crate::expr::{HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef};
-use crate::ids::{LocalId, ParamId};
 
 /// The `Local` / `Param` slot a projection chain ultimately reads or writes
 /// through.
@@ -186,11 +187,12 @@ impl HirLValue {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-
-    use crate::{
-        AccessBytes, HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId, HirType, IndexSignedness,
-        LoadAbiAttrs, LocalId, ParamId, TypeId,
+    use axle_hir_core::{
+        AccessBytes, HirLenSource, HirNodeId, HirType, IndexSignedness, LoadAbiAttrs, LocalId,
+        ParamId, TypeId,
     };
+
+    use crate::{HirFieldExpr, HirIndexExpr};
 
     use super::*;
 

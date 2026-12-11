@@ -49,7 +49,8 @@ use axle_common::hashing::{
     SPLITMIX64_MUL1, SPLITMIX64_MUL2, SPLITMIX64_SHIFT1, SPLITMIX64_SHIFT2, SPLITMIX64_SHIFT3,
 };
 use axle_common::IntBits;
-use axle_hir::{HirExpr, HirType};
+use axle_hir::HirExpr;
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::Signedness;
@@ -347,9 +348,10 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        builtins, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-        HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId,
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
+        HirProgram, HirStmt, HirStmtKind, HirTypeDef,
     };
+    use axle_hir_core::{builtins, HirNodeId, HirType, ParamId};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

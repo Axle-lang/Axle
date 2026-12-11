@@ -14,9 +14,9 @@
 //! Only the shapes the canonicaliser accepts reach here; anything else answers
 //! `None` and the group is not prechecked.
 
-use axle_hir::{
-    ArithOp, ArithOverflow, CastKind, HirArithBinary, HirCastExpr, HirExpr, HirExprKind, HirLValue,
-    HirNodeId, HirType, IncDecOp, LocalId, OverflowSafety,
+use axle_hir::{HirArithBinary, HirCastExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir_core::{
+    ArithOp, ArithOverflow, CastKind, HirNodeId, HirType, IncDecOp, LocalId, OverflowSafety,
 };
 
 use axle_hir_facts::loops::cursor::CursorStep;

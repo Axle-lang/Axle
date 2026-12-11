@@ -3,9 +3,12 @@
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, AsyncDropKind, HandedRelease, HirCallExpr, HirCallTarget,
-    HirExpr, HirExprKind, HirNodeId, HirParameter, HirProgram, HirSpawn, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, ParamId, SpawnResult, SpawnRuntime, TypeId,
+    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirParameter, HirProgram, HirSpawn, HirStmt,
+    HirStmtKind, HirTypeDef,
+};
+use axle_hir_core::{
+    ArrayElementCleanup, ArraySize, AsyncDropKind, HandedRelease, HirNodeId, HirType, ParamId,
+    SpawnResult, SpawnRuntime, TypeId,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

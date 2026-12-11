@@ -18,8 +18,9 @@
 //! [`loop_declined`] is the missing half: one verdict for the region, naming the
 //! premise the whole body failed.
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{HirExpr, HirNodeId, Reason};
+use axle_hir::HirExpr;
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{HirNodeId, Reason};
 
 /// The pass's schedule label, and the name a journal row carries.
 const PASS: &str = "loop_bounds_hoist";
@@ -88,7 +89,8 @@ pub(super) fn loop_declined(bound: &HirExpr, blocker: Blocker, detail: &'static 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{decision, HirExprKind, HirNodeId, HirType};
+    use axle_hir::HirExprKind;
+    use axle_hir_core::{decision, HirNodeId, HirType};
 
     use super::*;
 

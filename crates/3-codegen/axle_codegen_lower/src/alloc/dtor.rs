@@ -22,7 +22,7 @@
 //! Entry: a class `TypeId` and a live instance pointer. Exit: at most one
 //! call, emitted at the builder's current position, never a terminator.
 
-use axle_hir::{FunctionId, TypeId};
+use axle_hir_core::{FunctionId, TypeId};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::Pointer;

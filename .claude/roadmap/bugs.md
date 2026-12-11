@@ -426,7 +426,7 @@ fn ask(sock : Socket, path : string) : Wire ! IOException {
 }
 ```
 
-**Where** : `crates/0-base/axle_hir/src/naming/handles.rs` (`HANDLE_RAW_INDEX_METHOD`) ;
+**Where** : `crates/0-base/axle_hir_core/src/naming/handles.rs` (`HANDLE_RAW_INDEX_METHOD`) ;
 `crates/2-sema/axle_hir_facts/src/ownership/released_elsewhere.rs` (`ReleasedElsewhere::index_escaped`, l. 64 and 195)
 (`ReleasedElsewhere::index_escaped`) ;
 `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/ledger/release.rs`
@@ -472,7 +472,7 @@ an array. A `SpawnResult::Discarded` `T[]` is released by the thunk (`result_rel
 the forms this path does not cover remain open: the task's `unclaimed_release`, a
 discarded `Future<T[]>` and an element of `join`.
 
-**Where** : `crates/0-base/axle_hir/src/verdict/memory/async_drop.rs` (`AsyncDropKind`,
+**Where** : `crates/0-base/axle_hir_core/src/verdict/memory/async_drop.rs` (`AsyncDropKind`,
 `of_value`, `abi_discriminant`) ; `crates/4-runtime/axle_runtime/src/concurrency/coro/types.rs`
 (`ResultDrop`, which carries neither `Array` nor the per-element walk) ;
 `crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs` (`ResultRelease`).

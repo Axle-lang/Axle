@@ -35,10 +35,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::{HirType, LocalId, TypeId};
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, LocalId, TypeId,
+    HirTypeDef,
 };
 use axle_sema_kernel::ownership::Reach;
 

@@ -6,9 +6,10 @@
 //! (or worse, the reverse) in every guard codegen emits.
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    AccessBytes, BoundsCheckPolicy, CallEffect, HirAssignExpr, HirCallExpr, HirIndexExpr,
-    HirNodeId, HirType, IndexSignedness, Stamped, VectorElem, VectorOp, VectorShape,
+use axle_hir::{CallEffect, HirAssignExpr, HirCallExpr, HirIndexExpr};
+use axle_hir_core::{
+    AccessBytes, BoundsCheckPolicy, HirNodeId, HirType, IndexSignedness, Stamped, VectorElem,
+    VectorOp, VectorShape,
 };
 
 use super::*;
@@ -263,7 +264,9 @@ fn test_len_source_rebound_frame_buffer_length_keeps_the_header() {
 /// verdict alone is not enough, and neither is the shape.
 #[test]
 fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
-    use axle_hir::{DataInit, FrameConfinement, HirAllocStrategy, HirNewArray};
+    use axle_common::DataInit;
+    use axle_hir::HirNewArray;
+    use axle_hir_core::{FrameConfinement, HirAllocStrategy};
 
     let declare = |local: u32, confinement: FrameConfinement, count: i128| {
         let init = HirExpr::new(
@@ -320,7 +323,7 @@ const LITERAL_ELEMENTS: i64 = 4;
 /// bound to a `T[]` is the headered buffer form.
 fn declare_literal(elements: i64) -> HirStmt {
     let array = HirType::Array {
-        size: axle_hir::ArraySize::Dynamic,
+        size: axle_hir_core::ArraySize::Dynamic,
         elem: Box::new(HirType::I32),
     };
     let values = (0..elements)

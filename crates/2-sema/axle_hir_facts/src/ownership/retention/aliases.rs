@@ -6,7 +6,8 @@
 //! answers [`ResultAlias::Unread`], which every reader here takes as naming
 //! every argument it could.
 
-use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir_core::{FunctionId, HirType};
 
 use axle_sema_kernel::ownership::decide::ResultAlias;
 

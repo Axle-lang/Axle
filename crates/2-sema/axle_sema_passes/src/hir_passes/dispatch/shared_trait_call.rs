@@ -45,9 +45,11 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut};
 use axle_hir::{
-    naming, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirFunctionKind, HirParameter, HirProgram, HirStmt, HirStmtKind, HirTraitMethod, HirType,
-    HirTypeDef, InlineRequest, NodeIdAllocator, ParamId, ParamPassing, TraitCallSlot, TypeId,
+    HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
+    HirProgram, HirStmt, HirStmtKind, HirTraitMethod, HirTypeDef, NodeIdAllocator, TraitCallSlot,
+};
+use axle_hir_core::{
+    naming, FunctionId, HirFunctionKind, HirType, InlineRequest, ParamId, ParamPassing, TypeId,
 };
 
 use super::param_passing::AddressLender;
@@ -302,9 +304,8 @@ fn dispatcher_function(
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{
-        FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunctionKind, TraitCallSlot, TypeId,
-    };
+    use axle_hir::{HirCallTarget, HirExpr, HirExprKind, TraitCallSlot};
+    use axle_hir_core::{FunctionId, HirFunctionKind, TypeId};
 
     use crate::tests::analyze_code_uninlined;
 

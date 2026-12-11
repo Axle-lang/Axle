@@ -8,12 +8,12 @@
 
 use std::mem;
 
-use axle_hir::naming;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchType, HirStmt,
-    LocalId, MutationRef,
+    MutationRef,
 };
+use axle_hir_core::{naming, LocalId};
 
 use super::{Path, Resource, Walk};
 

@@ -15,9 +15,10 @@ use std::mem;
 use axle_common::lang::Mutability;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
-    naming, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirVariableDecl, LocalId, NodeIdAllocator,
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    HirVariableDecl, NodeIdAllocator,
 };
+use axle_hir_core::{naming, HirType, LocalId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
@@ -319,9 +320,9 @@ fn is_inert(e: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, ArraySize, CastKind, FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirLValue, HirNodeId, LocalId, ParamId, TypeId,
+    use axle_hir::{HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};
+    use axle_hir_core::{
+        AccessBytes, ArraySize, CastKind, FunctionId, HirNodeId, LocalId, ParamId, TypeId,
     };
 
     use super::*;
@@ -536,7 +537,7 @@ mod tests {
     fn method_target() -> HirCallTarget {
         HirCallTarget::Method {
             class: TypeId::new(1),
-            method: axle_hir::MethodId::new(0),
+            method: axle_hir_core::MethodId::new(0),
         }
     }
 
@@ -686,7 +687,7 @@ mod tests {
         node(
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
                 exactness: Default::default(),
-                op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+                op: axle_hir_core::CompoundOp::Arith(axle_hir_core::ArithOp::Add),
                 target,
                 value: Box::new(value),
             }),

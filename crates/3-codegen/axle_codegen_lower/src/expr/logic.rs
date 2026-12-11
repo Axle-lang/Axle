@@ -3,7 +3,8 @@
 //! Evaluates `lhs` in the current block, branches into a `rhs` block only on the
 //! edge that needs the right operand, then φs the two bools in `merge`.
 
-use axle_hir::{HirLogicBinary, LogicOp};
+use axle_hir::HirLogicBinary;
+use axle_hir_core::LogicOp;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
@@ -47,9 +48,9 @@ pub(crate) fn logic<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt,
-        HirStmtKind, HirType, LogicOp, ParamId,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{HirNodeId, HirType, LogicOp, ParamId};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

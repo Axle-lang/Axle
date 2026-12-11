@@ -10,7 +10,7 @@
 //! A tuple element may carry a name — `(w: i32, h: i32)`. It is a **reading
 //! aid over a position**, not part of the type: `(w: i32, h: i32)` and
 //! `(i32, i32)` are the same type, and what the name buys is `size.w` beside
-//! `size.0`. The rule itself lives on `axle_hir::TupleShape`, which is what
+//! `size.0`. The rule itself lives on `axle_hir_core::TupleShape`, which is what
 //! every assignability check reads.
 
 use axle_ast::AxleType;

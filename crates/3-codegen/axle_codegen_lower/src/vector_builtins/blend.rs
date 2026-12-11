@@ -5,7 +5,8 @@
 //! runtime trampoline — neither benefits from CPU-specific kernels at
 //! the granularity we dispatch.
 
-use axle_hir::{HirExpr, VectorShape};
+use axle_hir::HirExpr;
+use axle_hir_core::VectorShape;
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::downcast;
@@ -92,7 +93,7 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
 }
 
 /// `a.shuffle(b, indices)` / `a.shuffle(indices)` into another lane count —
-/// [`axle_hir::VectorOp::Permute`]. Args `[a, mask]` or `[a, b, mask]`; the
+/// [`axle_hir_core::VectorOp::Permute`]. Args `[a, mask]` or `[a, b, mask]`; the
 /// mask is the constant `<lanes x i32>` sema built from the indices, and its
 /// length is the result's lane count.
 ///
@@ -131,10 +132,10 @@ pub(super) fn lower_permute<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, ParamId, VectorElem, VectorOp,
-        VectorShape,
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
+        HirProgram, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{HirNodeId, HirType, ParamId, VectorElem, VectorOp, VectorShape};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

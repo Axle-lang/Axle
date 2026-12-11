@@ -4,9 +4,9 @@
 //! Read by the conformance check and the vtable build; the closure follows the
 //! `extends` edges that [`super::trait_queries`] walks for reachability.
 
-use crate::ids::TypeId;
+use axle_hir_core::{HirType, TypeId};
+
 use crate::program::{HirProgram, HirTypeDef, TraitEdgeArgs};
-use crate::ty::HirType;
 
 impl HirProgram {
     /// The type arguments `class_id` (or the nearest base in its chain that

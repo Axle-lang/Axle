@@ -15,12 +15,12 @@
 //! ([`HirProgram::walk_emitted_bodies`]).
 
 use axle_diagnostics::Span;
+use axle_hir_core::{BulkBounds, HirNodeId};
 
 use super::emitted_bodies::{BodyInventory, BodyPosition};
 use crate::expr::{HirExpr, HirExprKind};
-use crate::ids::HirNodeId;
 use crate::program::HirProgram;
-use crate::stmt::{BulkBounds, HirStmt, HirStmtKind};
+use crate::stmt::{HirStmt, HirStmtKind};
 
 /// Which construct carries a guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,9 +115,11 @@ impl<D: FnMut(&HirExpr) -> String> BodyInventory for GuardInventory<D> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::tables::builtins::id_for;
+    use axle_hir_core::HirType;
+
     use super::*;
-    use crate::tables::builtins::id_for;
-    use crate::{CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirFunction, HirType};
+    use crate::{CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirFunction};
 
     const CHECKED_WORD: &str = "word_get_u16_le";
     const UNCHECKED_WORD: &str = "word_get_u16_le_unchecked";

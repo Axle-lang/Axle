@@ -17,9 +17,10 @@
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    NestedItemRef, ParamPassing,
+    HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+    NestedItemRef,
 };
+use axle_hir_core::{FunctionId, ParamPassing};
 
 use super::harness;
 use crate::error::SemanticError;
@@ -151,9 +152,9 @@ impl<'a> UnsupportedCheck<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        BuiltinId, FunctionId, HirBlock, HirCallExpr, HirExpr, HirFunction, HirFunctionKind,
-        HirNodeId, HirSpawn, HirType, LambdaId, TypeId,
+    use axle_hir::{HirBlock, HirCallExpr, HirExpr, HirFunction, HirSpawn};
+    use axle_hir_core::{
+        BuiltinId, FunctionId, HirFunctionKind, HirNodeId, HirType, LambdaId, TypeId,
     };
 
     use super::*;

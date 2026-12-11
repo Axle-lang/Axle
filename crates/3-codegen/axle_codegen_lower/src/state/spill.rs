@@ -24,10 +24,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::IntBits;
+
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::widths::SignFill;
-    use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
 

@@ -12,7 +12,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirFunction, HirNodeId, LocalId};
+use axle_hir_core::{HirNodeId, LocalId};
+
+use axle_hir::HirFunction;
 use axle_sema_kernel::ownership::decide::DepartureKind;
 
 use super::sole_use_temps::SoleUseTemps;
@@ -167,9 +169,10 @@ impl InPlace {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirConditional, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType,
+        HirBlock, HirConditional, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
         HirVariableDecl,
     };
+    use axle_hir_core::HirType;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::{

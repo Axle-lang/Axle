@@ -20,9 +20,10 @@ use std::ptr;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ExprWrite, FieldSlot, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirStmt,
-    HirStmtKind, HirStructInit, HirType, LocalId, TypeId,
+    ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirStmt, HirStmtKind,
+    HirStructInit,
 };
+use axle_hir_core::{FieldSlot, FunctionId, HirType, LocalId, TypeId};
 
 use axle_hir_facts::ownership::reclaim::{
     ctor_alloc_args, is_fresh_owned_alloc_with, is_safe_move_in, FreshTemps, LiteralTakeover,

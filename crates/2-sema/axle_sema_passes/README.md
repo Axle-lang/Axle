@@ -2,8 +2,8 @@
 
 **Layer L2** — everything semantic analysis does to a program once it is HIR.
 
-Depends on `axle_common`, `axle_diagnostics`, `axle_hir`, `axle_hir_facts`,
-`axle_sema_base`, `axle_sema_kernel`. On no AST crate, and not on the lowering:
+Depends on `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_hir`,
+`axle_hir_facts`, `axle_sema_base`, `axle_interval`, `axle_sema_kernel`. On no AST crate, and not on the lowering:
 how the HIR was produced is not something a pass can ask.
 
 ---

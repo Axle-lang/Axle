@@ -289,6 +289,6 @@ spot below is its blind spot too, and `axle_mcp` exposes no tool for it.
 |---|---|---|
 | Allocations made by Rust code inside the staticlib (arena chunks, the `Shared<T>` block cache, spawn argument blocks, coroutine frames, task stacks, the `axle_string_concat_n` buffer) | Not counted. The redirect renames only what the linked module declares. | A redirect per runtime door, or a counter the measured build arms at startup (`axle_runtime::alloc_stats`). |
 | Shared-cache door redirect | Only meaningful where the native leaf is folded in (`-O ≥ 2`, host target), so counting there would depend on the optimisation level. | Same as above, decided per door. |
-| Why a sema pass refused, for passes outside the second tier | Not recorded. Only the second tier of passes reports refusal reasons. | `axle_hir` decision journal, one pass at a time. |
+| Why a sema pass refused, for passes outside the second tier | Not recorded. Only the second tier of passes reports refusal reasons. | `axle_hir_core` decision journal, one pass at a time. |
 | `why ir:` at optimisation levels above `-O0` | Not supported: SSA names do not survive the optimiser. | Lowering attribution in `axle_codegen`. |
 

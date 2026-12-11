@@ -45,11 +45,11 @@ use axle_ast::{AxleType, ExternLink, Mutability, OwnershipKind};
 use axle_common::abi::stdlib_symbol;
 use axle_common::lang::next_enum_discriminant;
 use axle_common::target::{Target, TargetFacts};
-use axle_hir::naming;
 use axle_hir::stdlib_metadata::{
     ConstDefault, HirConstExport, HirFunctionExport, HirTraitExport, HirTypeExport, HirTypeRef,
     StdlibMetadata,
 };
+use axle_hir_core::naming;
 
 use axle_codegen::OptLevel;
 use axle_sema::{declared_bindings, AnalyzeOptions, DeclaredBinding, DeclaredBindings};
@@ -440,7 +440,7 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
     // An abstract instance (`Optional<T0>` named inside `OptionalCell<T>`) is never
     // emitted or linked, and its argument is a type parameter, not an FFI
     // dimension: its functions keep their names.
-    let abstract_classes: HashSet<axle_hir::TypeId> = hir
+    let abstract_classes: HashSet<axle_hir_core::TypeId> = hir
         .types
         .iter()
         .map(|(id, _)| *id)
@@ -782,11 +782,11 @@ fn prediscover_stdlib_classes(
     target: &TargetFacts,
 ) -> (StdlibMetadata, HashMap<String, ModuleOwnNames>) {
     use axle_ast::{ClassMember, DeclarationKind};
-    use axle_hir::naming::Visibility;
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
         HirTypeExport, HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule,
     };
+    use axle_hir_core::Visibility;
 
     let mut meta = match base {
         Some(m) => m.clone(),
@@ -1127,8 +1127,8 @@ fn prediscover_stdlib_classes(
 /// admit it in the next.
 pub(crate) fn exported_rung(
     declared: Option<axle_ast::Visibility>,
-) -> axle_hir::naming::Visibility {
-    use axle_hir::naming::Visibility;
+) -> axle_hir_core::naming::Visibility {
+    use axle_hir_core::Visibility;
     match declared {
         None | Some(axle_ast::Visibility::Public) => Visibility::Public,
         Some(axle_ast::Visibility::Derived) => Visibility::Derived,

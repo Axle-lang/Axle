@@ -16,10 +16,10 @@
 use std::collections::BTreeMap;
 
 use axle_diagnostics::{SourceId, Span};
+use axle_hir_core::HirNodeId;
 
 use crate::{
-    walk_hir_expr, walk_hir_program, walk_hir_stmt, HirExpr, HirNodeId, HirProgram, HirStmt,
-    HirVisit,
+    walk_hir_expr, walk_hir_program, walk_hir_stmt, HirExpr, HirProgram, HirStmt, HirVisit,
 };
 
 /// One entry in the index.
@@ -138,13 +138,10 @@ impl HirVisit for Collector {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType};
 
     use super::*;
-    use crate::HirFunctionKind;
-    use crate::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType,
-    };
+    use crate::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
 
     fn sp(src: SourceId, a: u32, b: u32) -> Span {
         Span::with_source(src, a, b)

@@ -3,10 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use axle_hir_core::Visibility;
+
 use super::class_export::{HirClassExport, HirTraitExport};
 use super::function_export::HirFunctionExport;
 use super::type_ref::HirTypeRef;
-use crate::naming::Visibility;
 
 /// Export view of one HIR module. Deliberately flat and
 /// tree-allocation-free — the full bodies of non-native functions

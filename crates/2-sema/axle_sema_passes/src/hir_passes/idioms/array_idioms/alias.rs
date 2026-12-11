@@ -15,9 +15,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    AllocationShape, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir_core::{AllocationShape, LocalId};
 
 use axle_hir_facts::place::addr_taken;
 
@@ -255,9 +254,10 @@ pub(super) fn peel_local(init: &HirExpr) -> Option<LocalId> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        ArraySize, CastKind, GlobalId, HirAllocStrategy, HirAssignExpr, HirCastExpr, HirExpr,
-        HirIncDecExpr, HirNodeId, HirStmt, HirType, HirVariableDecl, IncDecOp, ScalarSignedness,
+    use axle_hir::{HirAssignExpr, HirCastExpr, HirExpr, HirIncDecExpr, HirStmt, HirVariableDecl};
+    use axle_hir_core::{
+        ArraySize, CastKind, GlobalId, HirAllocStrategy, HirNodeId, HirType, IncDecOp,
+        ScalarSignedness,
     };
 
     use super::*;

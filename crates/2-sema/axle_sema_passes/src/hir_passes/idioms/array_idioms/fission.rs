@@ -28,9 +28,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, LocalId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind};
+use axle_hir_core::LocalId;
 
 use super::alias::peel_local;
 use super::recognise::NormalisedLoop;
@@ -180,10 +179,10 @@ fn is_fission_safe_expr(expr: &HirExpr, touched: &HashSet<LocalId>) -> bool {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirArithBinary, HirAssignExpr,
-        HirIndexExpr, HirLenSource, HirNodeId, HirRangeBinary, HirType, HirVariableDecl,
-        IndexSignedness, ScalarSignedness, Stamped,
+    use axle_hir::{HirArithBinary, HirAssignExpr, HirIndexExpr, HirRangeBinary, HirVariableDecl};
+    use axle_hir_core::{
+        AccessBytes, ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, HirNodeId,
+        HirType, IndexSignedness, ScalarSignedness, Stamped,
     };
 
     use std::collections::HashMap;

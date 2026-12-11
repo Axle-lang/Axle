@@ -357,12 +357,11 @@ pub fn rewrite_value_blocks_in_stmt<V: HirStmtRewrite + ?Sized>(v: &mut V, stmt:
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType};
 
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
-    use crate::ids::HirNodeId;
     use crate::stmt::{HirForLoopStmt, HirIfStmt, HirWhileStmt};
-    use crate::ty::HirType;
 
     fn expr_stmt(id: u32) -> HirStmt {
         let e = HirExpr::new(

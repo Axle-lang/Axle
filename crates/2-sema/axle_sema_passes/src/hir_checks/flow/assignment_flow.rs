@@ -41,8 +41,10 @@ use std::hash::Hash;
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir_core::LocalId;
+
+use axle_hir::visitor::HirVisit;
+use axle_hir::{visitor, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 use axle_hir_facts::cfg::loop_parts::LoopParts;
 use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
 use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps};

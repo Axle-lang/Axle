@@ -78,7 +78,8 @@ pub(in crate::hir_builder) fn flatten_inherited_layout(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirField, HirType, TypeId, Visibility};
+    use axle_hir::HirField;
+    use axle_hir_core::{HirType, TypeId, Visibility};
 
     use super::*;
     use crate::hir_builder::module_key::ModuleKey;

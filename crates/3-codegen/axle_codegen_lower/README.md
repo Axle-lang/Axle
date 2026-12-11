@@ -105,20 +105,20 @@ the syntax tree, so the formatter's line breaks are not part of the question.
 The first eight are `axle_internal_lint` rules, asked of the syntax tree and of
 both back-end crates; the last two are properties of the tree around the code.
 What each holds and why is
-[`docs/internal/overview/watchdogs.md`](../../../docs/internal/overview/watchdogs.md).
+[`docs/internal/overview/watchdogs.md`](/docs/internal/overview/watchdogs.md).
 
 ## See also
 
-- [`docs/internal/codegen/`](../../../docs/internal/codegen/) — full design docs
+- [`docs/internal/codegen/`](/docs/internal/codegen) — full design docs
   organised by area (`pipeline/`, `lowering/`, `types/`, `optimization/`,
   `runtime-interface/`, `binary/`).
-- [`docs/internal/overview/pipeline.md`](../../../docs/internal/overview/pipeline.md)
+- [`docs/internal/overview/pipeline.md`](/docs/internal/overview/pipeline.md)
   — where codegen fits in the AST → HIR → IR → binary pipeline.
 
-[`axle_hir::HirProgram`]: ../../0-base/axle_hir/src/lib.rs
+[`axle_hir::HirProgram`]: /crates/0-base/axle_hir/src/lib.rs
 
-[`axle_codegen_llvm_kernel`]: ../axle_codegen_llvm_kernel/README.md
+[`axle_codegen_llvm_kernel`]: /crates/3-codegen/axle_codegen_llvm_kernel/README.md
 
-[`axle_codegen`]: ../axle_codegen/README.md
+[`axle_codegen`]: /crates/3-codegen/axle_codegen/README.md
 
 [`ctx::cleanup`]: src/ctx/cleanup/

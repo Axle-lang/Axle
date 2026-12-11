@@ -19,14 +19,12 @@
 //! node, taken while the walk holds it.
 
 use axle_diagnostics::Span;
+use axle_hir_core::{BoundsCheckPolicy, HirLenSource, HirNodeId, IndexSignedness, Stamped};
 
 use super::emitted_bodies::{BodyInventory, BodyPosition};
-use crate::expr::{ExprWrite, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirLenSource};
-use crate::ids::HirNodeId;
+use crate::expr::{ExprWrite, HirExpr, HirExprKind, HirIndexExpr, HirLValue};
 use crate::program::HirProgram;
-use crate::stamp::Stamped;
 use crate::stmt::HirStmt;
-use crate::verdict::{BoundsCheckPolicy, IndexSignedness};
 
 /// Whether an access loads an element or stores one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,11 +181,10 @@ impl<D: FnMut(&HirExpr) -> String> BodyInventory for AccessInventory<D> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::{HirType, LocalId, PassId, Reason};
+
     use super::*;
-    use crate::{
-        HirAssignExpr, HirBlock, HirFunction, HirLoopMeta, HirStmtKind, HirType, HirWhileStmt,
-        LocalId, PassId, Reason,
-    };
+    use crate::{HirAssignExpr, HirBlock, HirFunction, HirLoopMeta, HirStmtKind, HirWhileStmt};
 
     const ARRAY: u32 = 0;
     const AT: u32 = 1;

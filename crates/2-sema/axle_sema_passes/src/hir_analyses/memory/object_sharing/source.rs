@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
-use axle_hir::{HirExpr, HirExprKind, HirFunction, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirFunction};
+use axle_hir_core::LocalId;
 use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, is_fresh_owned_alloc};
 
 use axle_sema_kernel::ownership::Source;

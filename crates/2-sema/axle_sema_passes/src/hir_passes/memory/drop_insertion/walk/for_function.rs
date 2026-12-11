@@ -17,10 +17,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{
-    CallerElements, HirFunction, HirNodeId, HirType, LocalId, NodeIdAllocator, ParamId,
-    PointerNullability, UnwindCleanups,
-};
+use axle_hir::{HirFunction, NodeIdAllocator, UnwindCleanups};
+use axle_hir_core::{CallerElements, HirNodeId, HirType, LocalId, ParamId, PointerNullability};
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
 

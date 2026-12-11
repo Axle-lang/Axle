@@ -46,7 +46,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirProgram, ParamAbiAttrs, ParamPassing};
+use axle_hir::HirProgram;
+use axle_hir_core::{ParamAbiAttrs, ParamPassing};
 
 use axle_hir_facts::ownership::param::capture::captured_params;
 
@@ -110,9 +111,12 @@ pub(crate) fn run(program: &mut HirProgram) {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
-        HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr, HirLValue, HirLenSource, HirNodeId,
-        HirStmt, HirStmtKind, HirType, IncDecOp, LocalId, ParamId, TypeId,
+        HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
+        HirIncDecExpr, HirLValue, HirStmt, HirStmtKind,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArithOp, FunctionId, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId,
+        ParamId, TypeId,
     };
 
     use super::*;
@@ -122,7 +126,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn ptr_ty() -> axle_hir::HirType {
+    fn ptr_ty() -> axle_hir_core::HirType {
         HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))
     }
 

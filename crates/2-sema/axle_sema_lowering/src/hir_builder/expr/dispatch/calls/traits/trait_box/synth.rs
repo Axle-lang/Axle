@@ -11,10 +11,13 @@
 use axle_ast::OwnershipKind;
 use axle_common::id_alloc::IdAllocator;
 use axle_hir::{
-    naming, AccessBytes, ClassOrigin, FunctionId, HirAssignExpr, HirBlock, HirCallExpr,
-    HirCallTarget, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind,
-    HirLValue, HirParameter, HirStmt, HirStmtKind, HirTraitMethod, HirType, HirTypeDef,
-    SelfAbiKind, TraitBoxRow, TypeId, Visibility,
+    HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirField,
+    HirFieldExpr, HirFunction, HirLValue, HirParameter, HirStmt, HirStmtKind, HirTraitMethod,
+    HirTypeDef, TraitBoxRow,
+};
+use axle_hir_core::{
+    naming, AccessBytes, ClassOrigin, FunctionId, HirFunctionKind, HirType, SelfAbiKind, TypeId,
+    Visibility,
 };
 
 use super::{type_name_of, BoxKind, Boxable};

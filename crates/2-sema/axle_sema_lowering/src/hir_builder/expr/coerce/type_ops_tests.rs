@@ -1,7 +1,8 @@
 //! Unit tests of the `type_ops` module.
 
 use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
-use axle_hir::{HirTypeDef, TypeId};
+use axle_hir::HirTypeDef;
+use axle_hir_core::TypeId;
 
 use super::*;
 
@@ -130,7 +131,7 @@ fn pointer_to_pointer_cast_is_reinterpret() {
 /// result un-gated because `to` is `ptr`).
 #[test]
 fn dynamic_array_casts_only_to_ptr() {
-    use axle_hir::ArraySize;
+    use axle_hir_core::ArraySize;
     let dyn_arr = |elem| HirType::Array {
         elem: Box::new(elem),
         size: ArraySize::Dynamic,
@@ -160,7 +161,7 @@ fn dynamic_array_casts_only_to_ptr() {
 /// narrow.
 #[test]
 fn static_array_does_not_decay_to_ptr() {
-    use axle_hir::ArraySize;
+    use axle_hir_core::ArraySize;
     let stat = HirType::Array {
         elem: Box::new(HirType::I8),
         size: ArraySize::Static(4),
@@ -234,7 +235,11 @@ fn test_cast_errored_source_does_not_cascade() {
 
 /// Register a class named `name` with an optional base, returning its
 /// `TypeId`. Used to build hierarchy fixtures for the cast classifier.
-fn push_class(ctx: &mut LowerCtx, name: &str, base: Option<axle_hir::TypeId>) -> axle_hir::TypeId {
+fn push_class(
+    ctx: &mut LowerCtx,
+    name: &str,
+    base: Option<axle_hir_core::TypeId>,
+) -> axle_hir_core::TypeId {
     ctx.program.push_type(HirTypeDef::Class {
         name: name.into(),
         base,
@@ -255,7 +260,7 @@ fn push_class(ctx: &mut LowerCtx, name: &str, base: Option<axle_hir::TypeId>) ->
 /// `EnumToInt` arm (not the structural classifier) is exercised.
 #[test]
 fn cast_enum_to_int_is_enum_to_int() {
-    use axle_hir::LocalId;
+    use axle_hir_core::LocalId;
 
     use crate::hir_builder::scope::{Symbol, SymbolKind};
 
@@ -340,7 +345,7 @@ fn classify_user_cast_unrelated_is_rejected() {
 /// Bind `p : i64` so a `p as ptr<i32>` source classifies as the
 /// `i64 → ptr` reinterpret (only `i64` is the accepted int side).
 fn declare_i64(ctx: &mut LowerCtx, name: &str) -> Expression {
-    use axle_hir::LocalId;
+    use axle_hir_core::LocalId;
 
     use crate::hir_builder::scope::{Symbol, SymbolKind};
 

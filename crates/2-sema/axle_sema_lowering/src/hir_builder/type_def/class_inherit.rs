@@ -15,7 +15,8 @@
 use axle_ast::declaration::ClassBody;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{HirField, TraitEdgeArgs, TypeId};
+use axle_hir::{HirField, TraitEdgeArgs};
+use axle_hir_core::TypeId;
 
 use super::{as_named, layout};
 use crate::error::SemanticError;

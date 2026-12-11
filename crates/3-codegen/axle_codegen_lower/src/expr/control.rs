@@ -4,7 +4,8 @@
 //! `select` when sema stamped it branchless); `Block` lowers its statements in
 //! place.
 
-use axle_hir::{HirBlock, HirConditional, HirExpr, HirNullCoalesce, HirType};
+use axle_hir::{HirBlock, HirConditional, HirExpr, HirNullCoalesce};
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::regions::{
@@ -176,7 +177,7 @@ fn refuse_arm_type_mismatch(
 pub(crate) fn block_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
-    result_ty: &axle_hir::HirType,
+    result_ty: &axle_hir_core::HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     for stmt in &block.stmts {
         dispatch_stmt::lower(cg, stmt)?;
@@ -204,9 +205,9 @@ pub(crate) fn block_expr<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt,
-        HirStmtKind, HirType, ParamId, StringId,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{HirNodeId, HirType, ParamId, StringId};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

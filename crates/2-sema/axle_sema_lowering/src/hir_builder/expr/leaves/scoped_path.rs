@@ -8,7 +8,8 @@
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::target::{axis, Arch, Platform};
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirExpr, HirExprKind, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirTypeDef};
+use axle_hir_core::{naming, HirType, TypeId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -355,7 +356,7 @@ mod tests {
 
     /// Register a payload-free `enum Color { Red, Green }` in the type
     /// table and the naming map; return its `TypeId`.
-    fn declare_color_enum(ctx: &mut LowerCtx) -> axle_hir::TypeId {
+    fn declare_color_enum(ctx: &mut LowerCtx) -> axle_hir_core::TypeId {
         use axle_hir::{HirEnumVariant, HirTypeDef};
         let variant = |name: &str, disc: i64| HirEnumVariant {
             name: name.into(),
@@ -416,7 +417,7 @@ mod tests {
     /// Register a payload-bearing `enum Shape { Dot, Box(i32) }` — the
     /// presence of a payload variant forces even the nullary `Dot` to
     /// lower via `EnumCtor` (its value is the `{ tag, storage }` union).
-    fn declare_shape_enum(ctx: &mut LowerCtx) -> axle_hir::TypeId {
+    fn declare_shape_enum(ctx: &mut LowerCtx) -> axle_hir_core::TypeId {
         use axle_hir::{HirEnumVariant, HirTypeDef};
         let id = ctx.program.push_type(HirTypeDef::Enum {
             name: "Shape".into(),

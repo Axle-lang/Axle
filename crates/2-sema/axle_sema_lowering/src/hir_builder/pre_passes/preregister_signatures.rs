@@ -12,7 +12,8 @@ use axle_ast::declaration::{
 };
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirFunctionKind, HirParameter, HirType, ParamId};
+use axle_hir::HirParameter;
+use axle_hir_core::{naming, HirFunctionKind, HirType, ParamId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -37,7 +38,7 @@ impl SignatureVisitor {
     fn record(
         ctx: &mut LowerCtx,
         fn_name: &str,
-        return_ty: axle_hir::HirType,
+        return_ty: axle_hir_core::HirType,
         ast_params: &[Parameter],
         span: Span,
         is_async: bool,
@@ -119,10 +120,10 @@ impl SignatureVisitor {
 /// descriptor travels as one named unit across the record helpers.
 struct SignatureDesc<'a> {
     fn_name: &'a str,
-    return_ty: axle_hir::HirType,
+    return_ty: axle_hir_core::HirType,
     ast_params: &'a [Parameter],
     span: Span,
-    self_class: Option<axle_hir::TypeId>,
+    self_class: Option<axle_hir_core::TypeId>,
     /// What pass 3 will settle this function as. Recorded here because
     /// the call-site dispatch reads it before pass 3 runs; it mirrors
     /// `function::builder`'s `KindTemplate` → `HirFunctionKind`
@@ -140,7 +141,7 @@ struct SignatureDesc<'a> {
 fn record_member(
     ctx: &mut LowerCtx,
     class_name: &str,
-    self_class: Option<axle_hir::TypeId>,
+    self_class: Option<axle_hir_core::TypeId>,
     span: Span,
     m: &ClassMember,
     ctor_index: &mut usize,
@@ -204,7 +205,7 @@ enum MemberShape {
 /// [`SignatureVisitor::record_with_self`] pushes the synthetic receiver;
 /// a member whose class id did not resolve degrades to `Free`, the same
 /// fallback `function::builder` takes when a receiver is missing.
-fn member_kind(self_class: Option<axle_hir::TypeId>, shape: MemberShape) -> HirFunctionKind {
+fn member_kind(self_class: Option<axle_hir_core::TypeId>, shape: MemberShape) -> HirFunctionKind {
     let Some(class) = self_class else {
         return HirFunctionKind::Free;
     };
@@ -220,7 +221,7 @@ fn member_kind(self_class: Option<axle_hir::TypeId>, shape: MemberShape) -> HirF
 fn record_method(
     ctx: &mut LowerCtx,
     class_name: &str,
-    self_class: Option<axle_hir::TypeId>,
+    self_class: Option<axle_hir_core::TypeId>,
     span: Span,
     meth: &FunctionDecl,
 ) {

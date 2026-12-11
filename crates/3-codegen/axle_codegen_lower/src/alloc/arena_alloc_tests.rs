@@ -1,13 +1,14 @@
 //! Unit tests of the `arena_alloc` module.
 
-use axle_common::abi::{self, symbol};
-use axle_common::{limits, IntBits};
+use axle_common::abi::symbol;
+use axle_common::{abi, limits, IntBits};
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ArenaId, HirAllocStrategy, HirArenaAllocation, HirExpr, HirExprKind, HirField, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
+    HirArenaAllocation, HirExpr, HirExprKind, HirField, HirProgram, HirStmt, HirStmtKind,
+    HirTypeDef,
 };
+use axle_hir_core::{ArenaId, HirAllocStrategy, HirNodeId, HirType, Visibility};
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 use axle_codegen_llvm_kernel::calls::FnParams;

@@ -3,10 +3,10 @@
 use axle_common::span_width::SpanWidth;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, HirBlock, HirBoundsPrecheck, HirExpr, HirExprKind, HirFunction, HirLenSource,
-    HirNodeId, HirParameter, HirPrecheckLevel, HirPrecheckWindow, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirWhileStmt, ParamId,
+    HirBlock, HirBoundsPrecheck, HirExpr, HirExprKind, HirFunction, HirParameter, HirPrecheckLevel,
+    HirProgram, HirStmt, HirStmtKind, HirWhileStmt,
 };
+use axle_hir_core::{ArraySize, HirLenSource, HirNodeId, HirPrecheckWindow, HirType, ParamId};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

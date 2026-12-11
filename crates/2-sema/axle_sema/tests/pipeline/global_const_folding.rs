@@ -7,7 +7,8 @@
 //! `f32` is held at single precision, a shift wraps), and one mistake is one
 //! diagnostic.
 
-use axle_hir::{HirConstValue, HirGlobal, HirProgram, HirType};
+use axle_hir::{HirConstValue, HirGlobal, HirProgram};
+use axle_hir_core::HirType;
 
 use super::analyze_code;
 use crate::error::ErrorCode;

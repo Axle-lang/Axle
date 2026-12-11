@@ -30,8 +30,8 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirType, LocalId, ParamId};
-
+use axle_hir::{HirExpr, HirExprKind, HirFunction};
+use axle_hir_core::{HirType, LocalId, ParamId};
 use axle_interval::Interval;
 
 /// The window of every never-written bounded local and parameter of one function.
@@ -136,9 +136,9 @@ fn premises<'ty, Id: Copy + Eq + Hash>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundedWindow, HirAssignExpr, HirBlock, HirLValue, HirLocal, HirNodeId, HirParameter,
-        HirStmt, HirStmtKind,
+        HirAssignExpr, HirBlock, HirLValue, HirLocal, HirParameter, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{BoundedWindow, HirNodeId};
 
     use super::*;
 

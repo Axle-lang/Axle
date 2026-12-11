@@ -8,7 +8,7 @@
 //! reverse leaves a kernel nothing calls. The test below holds the two lists
 //! together.
 
-use axle_hir::{VectorElem, VectorShape};
+use axle_hir_core::{VectorElem, VectorShape};
 
 use crate::ProgramCodegen;
 

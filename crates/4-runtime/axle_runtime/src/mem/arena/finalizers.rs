@@ -34,7 +34,7 @@ use super::ArenaFinalizer;
 ///
 /// The claim survives because this list is not a record of what lived in the
 /// chunks. It is a record of the objects that asked, and only a class whose
-/// [`Finalization`](axle_hir::Finalization) is not `Trivial` asks. A program of
+/// [`Finalization`](axle_hir_core::Finalization) is not `Trivial` asks. A program of
 /// plain data pushes nothing and the rewind stays O(chunks); a program with ten
 /// resource-owning objects pays for ten.
 ///

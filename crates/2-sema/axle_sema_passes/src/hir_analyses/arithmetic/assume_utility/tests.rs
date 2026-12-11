@@ -4,11 +4,10 @@
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
-    CmpOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
-    HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
-    ParamId, ProvenRange,
+    HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind, HirFunction,
+    HirParameter, HirProgram, HirStmt, HirStmtKind,
 };
-
+use axle_hir_core::{CmpOp, FunctionId, HirNodeId, HirType, LocalId, ParamId, ProvenRange};
 use axle_interval::Interval;
 
 use super::run;

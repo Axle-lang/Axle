@@ -1,6 +1,6 @@
 //! Unit tests of the `callable` module.
 
-use axle_hir::ArraySize;
+use axle_hir_core::ArraySize;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::types::FloatBits;

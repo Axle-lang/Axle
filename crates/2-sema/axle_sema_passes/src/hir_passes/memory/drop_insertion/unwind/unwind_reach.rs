@@ -37,7 +37,8 @@
 //! on the way out and may read below the floor).
 
 use axle_hir::program::base_chain_walk;
-use axle_hir::{HirBlock, HirCatchClause, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirBlock, HirCatchClause, HirTypeDef};
+use axle_hir_core::{HirType, TypeId};
 
 /// What a raising site can raise, as far as this pass can tell.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -466,7 +467,7 @@ mod tests {
     fn clause_of(types: &[HirType]) -> HirCatchClause {
         HirCatchClause {
             exception_types: types.to_vec(),
-            variable: axle_hir::LocalId::new(0),
+            variable: axle_hir_core::LocalId::new(0),
             variable_name: "e".to_string(),
             body: axle_hir::HirBlock::new(Vec::new(), axle_diagnostics::Span::dummy()),
             span: axle_diagnostics::Span::dummy(),

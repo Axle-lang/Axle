@@ -1,10 +1,10 @@
 //! Unit tests of the `synth_destructors` module.
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArrayElementCleanup, ArraySize, DtorOrigin, FieldSlot, Finalization, HirBlock, HirExpr,
-    HirExprKind, HirField, HirFieldExpr, HirFunctionKind, HirNodeId, HirStmt, HirStmtKind,
-    Visibility,
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirStmt, HirStmtKind};
+use axle_hir_core::{
+    ArrayElementCleanup, ArraySize, DtorOrigin, FieldSlot, Finalization, HirFunctionKind,
+    HirNodeId, Visibility,
 };
 
 use super::*;

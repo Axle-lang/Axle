@@ -10,7 +10,8 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirType, VectorOp, VectorShape};
+use axle_hir::HirExpr;
+use axle_hir_core::{HirType, VectorOp, VectorShape};
 
 use super::helpers::{
     check_vec_operands, expect_arity, extra_into_1, extra_into_2, internal_dispatch_invariant,

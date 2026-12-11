@@ -19,10 +19,8 @@ use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ArraySize, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
-    StorageOrigin,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, StorageOrigin};
+use axle_hir_core::{ArraySize, HirType, LocalId, ParamId};
 
 /// The `string[]` bindings of one function whose slots the frame releases.
 pub(super) struct OwnedStringArrays {

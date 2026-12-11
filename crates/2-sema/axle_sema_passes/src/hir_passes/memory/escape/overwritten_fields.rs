@@ -20,10 +20,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    CtorDisposition, FieldSlot, FieldWrite, HirExpr, HirExprKind, HirFunctionKind, HirProgram,
-    HirStmt, HirStmtKind, LocalId, TypeId,
-};
+use axle_hir::{FieldWrite, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{CtorDisposition, FieldSlot, HirFunctionKind, LocalId, TypeId};
 
 /// The `(declaring class, field index)` pairs written outside construction.
 pub(super) struct OverwrittenFields {

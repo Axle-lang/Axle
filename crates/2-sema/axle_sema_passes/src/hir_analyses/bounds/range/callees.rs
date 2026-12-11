@@ -16,10 +16,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use axle_hir::{
-    FieldSlot, FunctionId, HirCallTarget, HirProgram, HirReturnBound, MethodId, TypeId,
-};
-
+use axle_hir::{HirCallTarget, HirProgram, HirReturnBound};
+use axle_hir_core::{FieldSlot, FunctionId, MethodId, TypeId};
 use axle_interval::Interval;
 
 /// The function each `(class, method)` slot of the program runs.
@@ -229,7 +227,8 @@ impl CalleeSummaries {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{BuiltinId, HirExpr, HirNodeId, HirType};
+    use axle_hir::HirExpr;
+    use axle_hir_core::{BuiltinId, HirNodeId, HirType};
 
     use super::*;
 

@@ -31,13 +31,13 @@ pub use intent::{
 pub(crate) use pipeline::module_link_error;
 
 use axle_codegen_lower::OptLevel;
+use axle_common::target::Target;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::machine;
 use axle_codegen_llvm_kernel::machine::Reloc;
 use axle_codegen_llvm_kernel::module::{NativeIrLeaf, NativeIrRegistry};
 
-use axle_common::target::Target;
 use axle_link::LinkConfig;
 
 /// Configuration for a single codegen run.
@@ -384,8 +384,9 @@ impl Compiler {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::target::{Arch, Platform};
+
+    use super::*;
 
     fn compiler_for(platform: Platform) -> Compiler {
         Compiler::new("reloc_test").with_target(Target {

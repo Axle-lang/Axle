@@ -8,11 +8,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::{LocalId, ParamId};
+
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use crate::{
-    CaptureSource, HirBlock, HirExpr, HirExprKind, HirStmt, LocalId, ParamId, RootBinding,
-    WriteReach,
-};
+use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirStmt, RootBinding, WriteReach};
 
 /// Tracks whether a specific local binding escapes the block being walked.
 struct Escape {
@@ -373,11 +372,11 @@ impl BindingWrites {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType, TypeId};
 
     use super::*;
     use crate::expr::HirFieldExpr;
-    use crate::ids::TypeId;
-    use crate::{HirAssignExpr, HirLValue, HirNodeId, HirStmtKind, HirType};
+    use crate::{HirAssignExpr, HirLValue, HirStmtKind};
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I32, kind)

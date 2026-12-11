@@ -18,7 +18,7 @@
 //!
 //! # Why fields, and when a program-level table is right instead
 //!
-//! A set keyed by [`crate::TypeId`] answers with silence, and silence is
+//! A set keyed by [`axle_hir_core::TypeId`] answers with silence, and silence is
 //! invisible: a dump shows nothing, and a reader cannot tell "the analysis
 //! decided this" from "the analysis never ran". Worse, several can run in
 //! opposite directions — `thread_local_shared_classes` is a positive set where
@@ -33,8 +33,9 @@
 //! structs, exceptions and aliases too, which carry no [`ClassFacts`]; it stays
 //! a program-level table, and codegen reads it there.
 
-use crate::ids::{FunctionId, TypeId};
-use crate::verdict::{ClassOrigin, ClassSharing, DtorOrigin, Finalization, RttiLayout};
+use axle_hir_core::{
+    ClassOrigin, ClassSharing, DtorOrigin, Finalization, FunctionId, RttiLayout, TypeId,
+};
 
 /// The sema-decided facts a class definition carries.
 ///

@@ -22,7 +22,8 @@
 //! An un-run pass leaves every function [`CallConvention::C`]: the convention
 //! every caller agrees on.
 
-use axle_hir::{CallConvention, FunctionAddress, HirFunction, HirFunctionKind, HirProgram};
+use axle_hir::{HirFunction, HirProgram};
+use axle_hir_core::{CallConvention, FunctionAddress, HirFunctionKind};
 
 /// Stamp every function's [`CallConvention`].
 pub(crate) fn run(program: &mut HirProgram) {
@@ -70,7 +71,7 @@ impl ConventionCandidate<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{FunctionId, ParamId, TypeId};
+    use axle_hir_core::{FunctionId, ParamId, TypeId};
 
     use super::*;
 

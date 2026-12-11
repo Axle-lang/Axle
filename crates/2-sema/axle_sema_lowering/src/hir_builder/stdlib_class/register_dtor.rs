@@ -9,10 +9,9 @@
 
 use axle_common::abi::symbol_dispatch::mangle_method;
 use axle_diagnostics::Span;
-use axle_hir::naming::{dtor_of, DTOR_NAME};
-use axle_hir::{
-    FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType, ParamId, TypeId,
-};
+use axle_hir::{HirBlock, HirFunction, HirParameter};
+use axle_hir_core::naming::{dtor_of, DTOR_NAME};
+use axle_hir_core::{FunctionId, HirFunctionKind, HirType, ParamId, TypeId};
 
 use super::ctor_shape::ctor_self_abi;
 use super::free_function::with_saved_fn_counters;

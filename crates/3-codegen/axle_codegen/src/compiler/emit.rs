@@ -19,8 +19,7 @@ use axle_codegen_llvm_kernel::machine::{EmitFormat, Reloc};
 use axle_codegen_llvm_kernel::module::Module;
 
 use super::machine_level::MachineLevel;
-use super::pipeline;
-use super::{parallel, Compiler, DefaultLinkage};
+use super::{parallel, pipeline, Compiler, DefaultLinkage};
 use crate::binary::{
     self, module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
     BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
@@ -314,21 +313,21 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process, thread};
 
+    use axle_common::target::{Arch, Platform, Target};
+    use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType, Reach};
+
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::machine::Reloc;
 
-    use axle_common::target::{Arch, Platform, Target};
-    use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType, Reach,
-    };
+    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+
+    use axle_codegen_lower::error::CodegenError;
 
     use super::ensure_parent_dir;
     use crate::compiler::unit_planning::defined_symbols;
     use crate::compiler::{Compiler, DefaultLinkage, FinalArtifact};
-    use axle_codegen_lower::error::CodegenError;
 
     /// A final ELF/Linux executable would resolve to `Static`, but the blob
     /// path stays `PIC`: absolute relocations in a relocatable blob break the

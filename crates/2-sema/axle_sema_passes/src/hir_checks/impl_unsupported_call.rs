@@ -20,14 +20,11 @@ use std::collections::HashMap;
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
-use axle_hir::{
-    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef,
-    TypeId,
-};
+use axle_hir::{pretty, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
+use axle_hir_core::{FunctionId, HirType, TypeId};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use axle_hir::pretty;
 
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let dispatchers: HashMap<FunctionId, (TypeId, u32)> = program

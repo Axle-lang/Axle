@@ -8,7 +8,8 @@
 //!   legalises per the compile-time `target-features` baseline.
 
 use axle_common::abi::symbol;
-use axle_hir::{HirExpr, VectorOp, VectorShape};
+use axle_hir::HirExpr;
+use axle_hir_core::{VectorOp, VectorShape};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;
@@ -208,7 +209,7 @@ struct ReduceInputs<'ctx> {
 /// Spills the input vector to an alloca, allocates a scalar slot for
 /// the result, calls the trampoline, loads back. The `op_tag` comes
 /// from [`VectorOp::reduce_op_tag`] so adding a new reducer = one
-/// match arm in `axle_hir::VectorOp`.
+/// match arm in `axle_hir_core::VectorOp`.
 fn emit_runtime_reduce<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inputs: &ReduceInputs<'ctx>,
@@ -243,15 +244,15 @@ fn emit_runtime_reduce<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, VectorElem, VectorOp, VectorShape,
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
+        HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{HirNodeId, VectorElem, VectorOp, VectorShape};
 
     use axle_codegen_llvm_kernel::ir::Context;
 
     use super::{minmax_label, Extremum, LaneClass};
-    use crate::compile_hir_to_module;
-    use crate::labels;
+    use crate::{compile_hir_to_module, labels};
 
     fn sp() -> Span {
         Span::dummy()

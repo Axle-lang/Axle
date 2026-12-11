@@ -10,8 +10,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::visitor::{self, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, UnwindCleanups};
+use axle_hir::visitor::HirVisitMut;
+use axle_hir::{visitor, HirExpr, HirExprKind, HirProgram, UnwindCleanups};
+use axle_hir_core::HirNodeId;
 use axle_hir_facts::cfg::unwind;
 
 /// Copy each unwind-cleanup snapshot onto the raising node it was keyed by.
@@ -48,9 +49,10 @@ impl HirVisitMut for UnwindStamper<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        CallEffect, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirFunction, HirStmt,
-        HirStmtKind, HirType, WithheldLevel,
+        CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirFunction, HirStmt, HirStmtKind,
+        WithheldLevel,
     };
+    use axle_hir_core::{FunctionId, HirType};
 
     use super::*;
 

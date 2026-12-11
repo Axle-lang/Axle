@@ -24,13 +24,16 @@
 //! written rather than asking for it again.
 
 use axle_ast::OwnershipKind;
-use axle_common::Mutability;
+use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, AccessBytes, ArithFit, ArithOp, ArithOverflow, ArraySize, CmpOp, DataInit, FunctionId,
-    HirAllocStrategy, HirArithBinary, HirArrayLen, HirAssignExpr, HirBlock, HirCmpBinary, HirExpr,
-    HirExprKind, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray, HirStmt, HirStmtKind,
-    HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, OverflowSafety, ParamId,
+    HirArithBinary, HirArrayLen, HirAssignExpr, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
+    HirLValue, HirLocal, HirLoopMeta, HirNewArray, HirStmt, HirStmtKind, HirVariableDecl,
+    HirWhileStmt,
+};
+use axle_hir_core::{
+    naming, AccessBytes, ArithFit, ArithOp, ArithOverflow, ArraySize, CmpOp, FunctionId,
+    HirAllocStrategy, HirLenSource, HirType, IndexSignedness, LocalId, OverflowSafety, ParamId,
     PassId, Reason, ScalarSignedness, Stamped,
 };
 

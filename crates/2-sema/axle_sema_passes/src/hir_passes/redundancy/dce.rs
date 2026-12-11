@@ -32,9 +32,9 @@ use axle_hir::visitor::{
     walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit, HirVisitMut,
 };
 use axle_hir::{
-    ArithOverflow, CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt,
-    HirStmtKind, LocalId, PlainOverflow,
+    CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{ArithOverflow, LocalId, PlainOverflow};
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
@@ -167,10 +167,12 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        builtins, ArithFit, ArithOp, ArithOverflow, CallEffect, CmpOp, HirArithBinary,
-        HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirFunction, HirIfStmt, HirNodeId,
-        HirType, HirVariableDecl, LocalId, OverflowSafety, PassId, Reason, ScalarSignedness,
-        Stamped, TypeId,
+        CallEffect, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary,
+        HirFunction, HirIfStmt, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        builtins, ArithFit, ArithOp, ArithOverflow, CmpOp, HirNodeId, HirType, LocalId,
+        OverflowSafety, PassId, Reason, ScalarSignedness, Stamped, TypeId,
     };
 
     use super::*;

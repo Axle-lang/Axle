@@ -7,9 +7,8 @@
 //! of sema; these fixtures prove it on the bodies sema actually lowers.
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirAllocStrategy, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::HirAllocStrategy;
 
 use crate::tests::analyze_code;
 

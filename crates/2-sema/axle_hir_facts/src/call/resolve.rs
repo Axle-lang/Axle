@@ -12,10 +12,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{
-    ArrayElementCleanup, FnAbi, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram,
-    HirStmtKind, HirType, TypeId, TypeIndices,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmtKind, TypeIndices};
+use axle_hir_core::{ArrayElementCleanup, FnAbi, FunctionId, HirType, TypeId};
 
 use super::edge::CallEdge;
 
@@ -319,7 +317,8 @@ pub const ALLOC_SELF_OFFSET: usize = 1;
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{FnAbi, FunctionSig, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType};
+    use axle_hir::{HirExpr, HirExprKind, HirProgram};
+    use axle_hir_core::{FnAbi, FunctionSig, HirNodeId, HirType};
 
     use super::*;
 
@@ -357,7 +356,8 @@ mod tests {
     /// body, and not none. A class with no destructor contributes nothing.
     #[test]
     fn test_trait_teardown_edges_are_the_closures_destructors() {
-        use axle_hir::{HirFunction, HirFunctionKind, HirTypeDef, ParamId};
+        use axle_hir::{HirFunction, HirTypeDef};
+        use axle_hir_core::{HirFunctionKind, ParamId};
 
         fn class(program: &mut HirProgram, name: &str) -> TypeId {
             program.push_type(HirTypeDef::Class {

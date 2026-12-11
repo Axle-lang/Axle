@@ -21,13 +21,12 @@
 
 use std::mem;
 
-use axle_hir::{
-    ArithOp, CompoundOp, HirArraySegment, HirExpr, HirExprKind, HirLValue, IncDecOp, UnaryOp,
-};
+use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
+use axle_hir_core::{ArithOp, CompoundOp, IncDecOp, UnaryOp};
+use axle_interval::Interval;
 
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
-use axle_interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, param_get, Env};
@@ -448,10 +447,11 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FieldSlot, FunctionId, HirArithBinary,
-        HirCallTarget, HirLenSource, HirNodeId, HirReturnBound, HirType, IndexSignedness,
-        IntExtremum, LocalId, MethodId, ScalarSignedness, Stamped, TypeId,
+    use axle_hir::{HirArithBinary, HirCallTarget, HirReturnBound};
+    use axle_hir_core::{
+        AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FieldSlot, FunctionId, HirLenSource,
+        HirNodeId, HirType, IndexSignedness, IntExtremum, LocalId, MethodId, ScalarSignedness,
+        Stamped, TypeId,
     };
 
     use super::*;

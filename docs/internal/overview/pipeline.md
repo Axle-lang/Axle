@@ -33,7 +33,7 @@ tree that sema annotates and codegen reads; it is the only input codegen sees.
                          in-process (R-05)
 ```
 
-Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.md).
+Orchestrated by [`axle_cli::pipeline`](/crates/6-tools/axle_cli/README.md).
 
 ## Key points
 
@@ -88,7 +88,7 @@ Notes:
   A mismatch in the embedded binary is the "binary is corrupt, reinstall" case.
   Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
 - `Compiler::simd_capabilities()` answers for the target and CPU the build emits, from the same `--target`, `--target-cpu` and `--target-features` codegen is given, and is fed back into sema so the `vectorize` checks reject hints the emitted code cannot run. Sema records what it planned on the program (`HirProgram::planned_simd`), and `Compiler::compile_module` refuses a plan wider than its own target offers. `host_simd_capabilities()` is the host-only snapshot behind it for a native build.
-- The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header,decisions}`. Only the final step differs per emit kind; `decisions` additionally brackets the analysis with a `axle_hir::decision` recorder, since the journal records only while one is live.
+- The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header,decisions}`. Only the final step differs per emit kind; `decisions` additionally brackets the analysis with a `axle_hir_core::decision` recorder, since the journal records only while one is live.
 - **The parsed tree is released when the analysis returns.** The HIR owns everything emission reads, so the driver empties `Program::declarations` before codegen starts (`EmitKind::prints_the_parsed_tree` names the one artefact that still needs it, `--emit=ast`). Held through emission, the tree sits under codegen's memory peak for nothing; a new artefact that reads the AST must answer `true` there or it prints an empty program.
 - LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`server/dispatch.rs` / `server/server.rs`).
   Open and save re-analyse immediately. There is no incremental (Salsa) memoisation.
@@ -143,7 +143,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `vestigial-handle` | A `handle : i64` field only lives on a real handle class (one with a constructor or methods that populate it) |
 | `check_hash_seed_before_use.sh` | The seed store's predicate stays wired: `HirProgram::uses_hash_key` is written only by the whole-program `hir_analyses::hash_key_usage` (never by an AST-lowering site, which is blind to the container templates), the analysis is scheduled, `emit_hash_seed_init` stays in `main`'s prologue, and no pre-main static initialiser is emitted — so no `hash_key` ever hashes against the zero key (the HashDoS guard at the codegen boundary) |
 | `check_platform_cross.sh` | The platform-bearing crates (`axle_runtime`, `axle_stdlib`) must `cargo check` for each of `x86_64-pc-windows-gnu`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and `aarch64-pc-windows-msvc`; every OS-specific lives behind a single seam, so an import outside it fails the gate instead of breaking the other platform; the `stdlib.bc` / `runtime.bc` each cross build writes must carry that target's triple, not the host's. `axle_tls` is out of scope: `ring` compiles C, so cross-checking it needs a cross `cc` |
-| `check_l0_purity.sh` | The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_llvm_kernel`) reference no Axle domain type and depend only on `axle_common` / `inkwell` (R-09) |
+| `check_l0_purity.sh` | The L0 kernel crates (`axle_interval`, `axle_sema_kernel`, `axle_codegen_llvm_kernel`) reference no Axle domain type and depend only on `axle_common` / `axle_interval` / `inkwell` (R-09) |
 | `axle_internal_lint` `raw-builder-in-codegen` | Every codegen IR op goes through `axle_codegen_llvm_kernel`'s guarded `FnBuilder` (`cg.ir()`); no raw `cg.mcg.builder` use except the `unsafe` GEP builders the kernel cannot wrap |
 | `axle_internal_lint` `panicking-downcast` | No panicking LLVM `into_*_value()` / `into_*_type()` downcast in codegen — `axle_codegen_llvm_kernel`'s fallible `downcast::expect_*` / `expect_*_type` families surface a typed `IrError::Shape` instead |
 | `axle_internal_lint` `alloca-outside-entry` | Every stack allocation is emitted in the function entry block (`ProgramCodegen::entry_slot` → `FnBuilder::alloca_in_entry`; `FnBuilder::slot_in_entry` for a caller that wants the typed `Addr` straight); a body-positioned alloca re-allocates per loop iteration |

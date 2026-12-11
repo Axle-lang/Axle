@@ -10,9 +10,9 @@
 
 use std::collections::HashSet;
 
-use crate::ids::TypeId;
+use axle_hir_core::{HirType, TypeId};
+
 use crate::program::{HirProgram, HirTypeDef};
-use crate::ty::HirType;
 
 /// `true` when `id` names a heap class: a `Class` definition whose instance
 /// lives behind a pointer, not an inline struct/enum and not a stdlib handle
@@ -39,7 +39,7 @@ pub fn is_struct_value(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
 }
 
 /// `true` when `id` names an enum with at least one payload field that owns a
-/// resource ([`crate::HirType::enum_payload_owns_resource`]) — the enums whose
+/// resource ([`axle_hir_core::HirType::enum_payload_owns_resource`]) — the enums whose
 /// values need a tag-keyed release wherever they die.
 pub fn is_owning_enum(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
     match types.get(id.0 as usize).map(|(_, def)| def) {

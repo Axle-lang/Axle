@@ -8,11 +8,13 @@
 //! desugar.
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{naming, HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{naming, HirType};
+
+use axle_sema::Transform;
 
 use super::{analyze_code, analyze_code_without_transforms};
 use crate::error::ErrorCode;
-use axle_sema::Transform;
 
 /// A user iterator: `hasNext` guards `next`, which advances the counter.
 const COUNTER: &str = "\

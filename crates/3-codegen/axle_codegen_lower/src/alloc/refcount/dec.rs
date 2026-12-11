@@ -12,7 +12,8 @@
 //! are documented once, in the parent module.
 
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG};
-use axle_hir::{HirExpr, LastDrop, PointerNullability, RefcountAtomicity, TypeId};
+use axle_hir::HirExpr;
+use axle_hir_core::{LastDrop, PointerNullability, RefcountAtomicity, TypeId};
 
 use axle_codegen_llvm_kernel::atomics::{Ordering, SyncScope};
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
@@ -321,16 +322,18 @@ mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirFunctionKind, HirNodeId,
-        HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LastDrop, ParamId,
-        ParamRcConvention, PointerNullability, RefcountAtomicity, TypeId, Visibility,
+        HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirParameter, HirProgram, HirStmt,
+        HirStmtKind, HirTypeDef,
+    };
+    use axle_hir_core::{
+        HirFunctionKind, HirNodeId, HirType, LastDrop, ParamId, ParamRcConvention,
+        PointerNullability, RefcountAtomicity, TypeId, Visibility,
     };
 
     use axle_codegen_llvm_kernel::ir::Context;
 
-    use crate::compile_hir_to_module;
-    use crate::labels;
     use crate::test_support::function_body;
+    use crate::{compile_hir_to_module, labels};
 
     /// The name the destructor fixture is spelled with in the module.
     const CELL_DTOR: &str = "Cell::__dtor";

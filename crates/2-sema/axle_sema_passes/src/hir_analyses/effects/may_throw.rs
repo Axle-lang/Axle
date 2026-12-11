@@ -50,9 +50,8 @@
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{
-    ErrorMask, FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirType, TypeId,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram};
+use axle_hir_core::{ErrorMask, FunctionId, HirType, TypeId};
 
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
@@ -339,12 +338,12 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_diagnostics::Span;
-    use axle_hir::naming::ctor_of;
     use axle_hir::{
-        FnAbi, FunctionSig, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirFunction, HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef,
-        ImportId, LocalId, TypeId,
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
+        HirSpawn, HirStmt, HirStmtKind, HirTypeDef,
     };
+    use axle_hir_core::naming::ctor_of;
+    use axle_hir_core::{FnAbi, FunctionSig, HirNodeId, HirType, ImportId, LocalId, TypeId};
 
     use super::*;
     use crate::tests::{analyze_code, user_fn};
@@ -762,7 +761,7 @@ fn mismatched() : i32 ! Boom {
         p: &mut HirProgram,
         name: &str,
         ctor_throws: Vec<HirType>,
-    ) -> (axle_hir::TypeId, FunctionId) {
+    ) -> (axle_hir_core::TypeId, FunctionId) {
         let class_id = p.push_type(class_def(name));
         let body = if ctor_throws.is_empty() {
             empty_block()
@@ -796,7 +795,7 @@ fn mismatched() : i32 ! Boom {
         p: &mut HirProgram,
         name: &str,
         new_throws: Vec<HirType>,
-    ) -> axle_hir::TypeId {
+    ) -> axle_hir_core::TypeId {
         let class_id = p.push_type(class_def(name));
         p.add_stdlib_handle_class(class_id);
         let symbol = format!("__axle_stdlib_io_{name}_new");
@@ -811,7 +810,7 @@ fn mismatched() : i32 ! Boom {
 
     /// Build a function whose body is a single `new <class>()` heap
     /// allocation expression — the surface form for a constructor call.
-    fn alloc_fn(name: &str, class: axle_hir::TypeId) -> HirFunction {
+    fn alloc_fn(name: &str, class: axle_hir_core::TypeId) -> HirFunction {
         let alloc_expr = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

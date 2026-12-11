@@ -10,7 +10,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FieldSlot, HirProgram, TypeId};
+use axle_hir::HirProgram;
+use axle_hir_core::{FieldSlot, TypeId};
 
 use super::keys::ArrayKey;
 
@@ -94,7 +95,7 @@ impl<'f> Mutated<'f> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::LocalId;
+    use axle_hir_core::LocalId;
 
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::keys::FieldBase;
@@ -113,7 +114,7 @@ mod tests {
         let families = ClassFamilies::default();
         let mut mutated = Mutated::new(&families);
         mutated.record(ArrayKey::Field {
-            base: FieldBase::Param(axle_hir::ParamId::new(1)),
+            base: FieldBase::Param(axle_hir_core::ParamId::new(1)),
             slot: slot(3, 0),
         });
         assert!(mutated.stores_to(slot(3, 0)));
@@ -158,8 +159,8 @@ mod tests {
     fn test_mutated_param_binding_does_not_answer_for_a_local_of_the_same_number() {
         let families = ClassFamilies::default();
         let mut mutated = Mutated::new(&families);
-        mutated.record(ArrayKey::Param(axle_hir::ParamId::new(1)));
-        assert!(mutated.rebinds(&ArrayKey::Param(axle_hir::ParamId::new(1))));
+        mutated.record(ArrayKey::Param(axle_hir_core::ParamId::new(1)));
+        assert!(mutated.rebinds(&ArrayKey::Param(axle_hir_core::ParamId::new(1))));
         assert!(!mutated.rebinds(&ArrayKey::Local(LocalId::new(1))));
     }
 }

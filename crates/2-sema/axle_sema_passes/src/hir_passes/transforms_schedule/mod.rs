@@ -214,9 +214,9 @@ pub(crate) fn post_check_order_specs() -> Result<Vec<OrderSpec>, KernelError> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt,
-        HirStmtKind, HirType, LocalId, ScalarSignedness,
+        HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{ArithOp, HirNodeId, HirType, LocalId, ScalarSignedness};
 
     use super::*;
     use crate::hir_passes::transform::Transform;

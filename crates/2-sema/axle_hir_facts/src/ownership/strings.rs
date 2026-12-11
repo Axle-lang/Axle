@@ -26,7 +26,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{DeclaredNativeResult, HirCallTarget, HirProgram, HirType};
+use axle_hir::{DeclaredNativeResult, HirCallTarget, HirProgram};
+use axle_hir_core::HirType;
 
 use crate::ownership::retention::OwnershipFacts;
 
@@ -118,7 +119,8 @@ pub fn call_returns_owned_string(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{FunctionId, HirBlock, HirFunction};
+    use axle_hir::{HirBlock, HirFunction};
+    use axle_hir_core::FunctionId;
 
     use super::*;
 

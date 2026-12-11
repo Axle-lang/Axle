@@ -16,9 +16,10 @@ use std::sync::Arc;
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    CallReturn, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLocal, HirNodeId, HirProgram,
-    HirType, LocalId, NodeBuilder, NodeIdAllocator, StringId, TypeId,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLocal, HirProgram, NodeBuilder,
+    NodeIdAllocator,
 };
+use axle_hir_core::{CallReturn, HirNodeId, HirType, LocalId, StringId, TypeId};
 
 use super::crate_ctx::CrateCtx;
 use super::function_ctx::FunctionCtx;
@@ -217,7 +218,7 @@ impl LowerCtx {
     /// where the declaring module and the compiling one are the same source.
     /// A no-op when the compilation carries no module identity, which is what
     /// leaves a user program's types on their bare names.
-    pub(crate) fn stamp_type_declared_here(&mut self, id: axle_hir::TypeId) {
+    pub(crate) fn stamp_type_declared_here(&mut self, id: axle_hir_core::TypeId) {
         if let Some(m) = self.opts.module_path.clone() {
             self.program.set_type_module(id, m);
         }

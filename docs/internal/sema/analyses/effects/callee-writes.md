@@ -10,7 +10,7 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [st
 
 ## The lattice
 
-`axle_hir::CalleeWrites`, three heights joined by `CalleeWrites::join`:
+`axle_hir_core::CalleeWrites`, three heights joined by `CalleeWrites::join`:
 
 | Level | Means | Reader that survives it |
 |---|---|---|

@@ -1,7 +1,7 @@
 //! Display prefixes, constructor mapping and the `IrError` conversion of
 //! [`CodegenError`].
 
-use axle_hir::{MethodId, TypeId};
+use axle_hir_core::{MethodId, TypeId};
 
 use axle_codegen_llvm_kernel::ir::IrError;
 use axle_link::LinkError;

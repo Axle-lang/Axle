@@ -11,12 +11,13 @@
 use std::collections::HashMap;
 
 use axle_common::{abi, OwnershipKind};
-use axle_hir::naming::{self, CLOSEABLE_RELEASE_METHOD};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, MutationRef, ObjectAllocRef, TypeId,
+    HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+    HirProgram, HirStmt, HirStmtKind, MutationRef, ObjectAllocRef,
 };
+use axle_hir_core::naming::CLOSEABLE_RELEASE_METHOD;
+use axle_hir_core::{naming, FunctionId, TypeId};
 
 use super::resource::{Resolver, Resource};
 

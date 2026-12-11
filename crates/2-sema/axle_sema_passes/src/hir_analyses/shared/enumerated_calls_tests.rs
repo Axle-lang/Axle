@@ -13,7 +13,7 @@ use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::tests::analyze_code;
 
 /// The id of the function whose HIR name ends in `suffix`.
-fn fid_of(hir: &HirProgram, suffix: &str) -> axle_hir::FunctionId {
+fn fid_of(hir: &HirProgram, suffix: &str) -> axle_hir_core::FunctionId {
     hir.functions
         .iter()
         .find(|f| f.name.ends_with(suffix))

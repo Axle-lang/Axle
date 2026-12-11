@@ -3,7 +3,7 @@
 **Contributor-only.** The fixture harness the semantic-analysis crates test
 through.
 
-Depends on `axle_hir`, `axle_lexer`, `axle_parser`, `axle_sema`, `axle_stdlib`,
+Depends on `axle_hir_core`, `axle_hir`, `axle_lexer`, `axle_parser`, `axle_sema`, `axle_stdlib`,
 `axle_runtime`. Taken as a **dev-dependency** only, by `axle_sema` and the
 crates below it.
 

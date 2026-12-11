@@ -8,12 +8,14 @@
 //! scope shares the diagnostic. The program is read-only throughout.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirProgram, HirStmt, HirStmtKind, TypeId};
+use axle_hir::{HirExpr, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::TypeId;
 use axle_hir_facts::call::suspending::{FrameReach, SuspendingFrames};
+
+use axle_hir::pretty;
 
 use super::async_callee_name::function_display_name;
 use crate::error::SemanticError;
-use axle_hir::pretty;
 
 /// Refuse `stmt` when it is a teardown whose destructor's frame suspends, or
 /// holds a call the program cannot name.

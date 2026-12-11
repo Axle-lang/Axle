@@ -9,7 +9,8 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{AccessBytes, HirExpr, HirExprKind, HirLValue, HirType, IndexSignedness, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir_core::{AccessBytes, HirType, IndexSignedness, TypeId};
 
 use super::access::{self, self_field_ref};
 use crate::error::SemanticError;
@@ -279,7 +280,7 @@ mod tests {
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
     use axle_diagnostics::Span;
-    use axle_hir::{ArraySize, HirType, LocalId, ParamId};
+    use axle_hir_core::{ArraySize, HirType, LocalId, ParamId};
 
     use super::*;
     use crate::error::ErrorCode;

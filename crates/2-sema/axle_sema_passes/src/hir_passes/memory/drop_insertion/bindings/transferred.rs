@@ -6,8 +6,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{HirFunction, HirStmt, HirStmtKind, LocalId, ParamId};
+use axle_hir::visitor::HirVisit;
+use axle_hir::{visitor, HirFunction, HirStmt, HirStmtKind};
+use axle_hir_core::{LocalId, ParamId};
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::program::collectors::peel_to_backed;
@@ -90,7 +91,7 @@ impl HirVisit for TransferredLocals<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::naming;
+    use axle_hir_core::naming;
 
     use super::*;
     use crate::tests;

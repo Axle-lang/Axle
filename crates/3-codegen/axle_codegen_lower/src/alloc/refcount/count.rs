@@ -8,7 +8,7 @@
 //! than re-reading a slot another thread may have moved.
 
 use axle_common::limits;
-use axle_hir::RefcountAtomicity;
+use axle_hir_core::RefcountAtomicity;
 
 use axle_codegen_llvm_kernel::atomics::{Ordering, RmwOp};
 use axle_codegen_llvm_kernel::downcast;

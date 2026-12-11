@@ -18,10 +18,9 @@
 //! below it. A type-level rule that depends on where the author put the
 //! declaration is not a rule. Here the program is whole.
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::{pretty, HirProgram, HirTypeDef};
 
 use crate::error::SemanticError;
-use axle_hir::pretty;
 
 /// Reject every variant payload the enum lowering has no teardown for.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

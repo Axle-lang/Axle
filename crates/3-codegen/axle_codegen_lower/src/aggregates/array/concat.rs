@@ -18,10 +18,9 @@
 //! 4. Copy each segment in order, threading a write cursor; a `Shared<U>` slot
 //!    is `RefcountInc`-ed as it is copied.
 
-use axle_common::IntBits;
-use axle_hir::{
-    DataInit, HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId,
-};
+use axle_common::{DataInit, IntBits};
+use axle_hir::{HirArraySegment, HirExpr};
+use axle_hir_core::{HirAllocStrategy, HirType, RefcountAtomicity, TypeId};
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::compare::Signedness;
@@ -348,9 +347,9 @@ fn copy_spread<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirExprKind, HirField, HirNodeId, HirParameter, HirProgram, HirStmt,
-        HirStmtKind, HirTypeDef, ParamId, Visibility,
+        HirExprKind, HirField, HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
     };
+    use axle_hir_core::{ArraySize, HirNodeId, ParamId, Visibility};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

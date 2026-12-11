@@ -11,7 +11,7 @@ use axle_common::abi::printf_spec::{
     PRINTF_LU_SPEC, PRINTF_S_SPEC,
 };
 use axle_common::IntBits;
-use axle_hir::{HirType, PrintRendering};
+use axle_hir_core::{HirType, PrintRendering};
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, Signedness};
 use axle_codegen_llvm_kernel::downcast;

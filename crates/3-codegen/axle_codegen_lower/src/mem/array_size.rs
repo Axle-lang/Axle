@@ -20,7 +20,7 @@
 //! the arithmetic. Reading it zero-extended is therefore its true value.
 
 use axle_common::{abi, IntBits};
-use axle_hir::HirType;
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::ir::Int;
 
@@ -33,7 +33,7 @@ use crate::ProgramCodegen;
 /// and the header slots.
 ///
 /// **Signed, unlike [`super::index::gep`]'s index widening**, which follows a
-/// sema [`axle_hir::IndexSignedness`] because a `zext` there feeds an `inbounds`
+/// sema [`axle_hir_core::IndexSignedness`] because a `zext` there feeds an `inbounds`
 /// GEP. A count has no such stamp and is read **unsigned** downstream, so
 /// sign-extension keeps a negative count an enormous operand the overflow
 /// intrinsic traps on, where zero-extending would turn `-1` into a plausible

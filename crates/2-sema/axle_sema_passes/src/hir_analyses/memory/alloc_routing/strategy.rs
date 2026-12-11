@@ -23,10 +23,10 @@
 //! Shared, arena and FFI-handle allocations route to their dedicated variant.
 
 use axle_common::limits::{HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{
-    ArrayCountCheck, DataInit, HirAllocStrategy, HirExpr, HirExprKind, HirNewArray, HirType, Reason,
-};
+use axle_common::DataInit;
+use axle_hir::{HirExpr, HirExprKind, HirNewArray};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{ArrayCountCheck, HirAllocStrategy, HirType, Reason};
 
 use super::fill_tier;
 
@@ -294,8 +294,9 @@ pub(super) fn decide_new_array(
 #[cfg(test)]
 mod tests {
     use axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES;
+    use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir::{ArrayCountProof, DataInit, FrameConfinement, HirNodeId, HirType, LocalId};
+    use axle_hir_core::{ArrayCountProof, FrameConfinement, HirNodeId, HirType, LocalId};
 
     use super::*;
     use crate::hir_analyses::alloc_routing::{
@@ -554,7 +555,7 @@ mod tests {
         m.supersedes = Some(Box::new(axle_hir::HirReallocSource {
             old: Box::new(dynamic_count()),
             preserved: Box::new(dynamic_count()),
-            copy_bounds: axle_hir::CopyBounds::Proven,
+            copy_bounds: axle_hir_core::CopyBounds::Proven,
         }));
         let (strat, _) = decide_new_array_owned(&m);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
@@ -636,7 +637,7 @@ mod tests {
         m.supersedes = Some(Box::new(axle_hir::HirReallocSource {
             old: Box::new(dynamic_count()),
             preserved: Box::new(dynamic_count()),
-            copy_bounds: axle_hir::CopyBounds::Proven,
+            copy_bounds: axle_hir_core::CopyBounds::Proven,
         }));
         let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);

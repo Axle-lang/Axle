@@ -12,7 +12,8 @@
 //! parameters, which no `extends` edge binds, so the pair is not compared.
 
 use axle_hir::program::collect_trait_closure;
-use axle_hir::{HirProgram, HirTraitMethod, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTraitMethod, HirTypeDef};
+use axle_hir_core::TypeId;
 
 use crate::error::SemanticError;
 

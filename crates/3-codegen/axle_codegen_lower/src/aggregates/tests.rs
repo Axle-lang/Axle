@@ -2,11 +2,15 @@
 //! repeat / scoped-path emission locked by inspecting the produced IR.
 //! Kept out of `mod.rs` so the entry point stays wiring and re-exports.
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayCountCheck, ArrayCountProof, ArraySize, CountCeiling, DataInit, HirAllocStrategy,
-    HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId,
+    HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirTypeDef,
+};
+use axle_hir_core::{
+    ArrayCountCheck, ArrayCountProof, ArraySize, CountCeiling, HirAllocStrategy, HirNodeId,
+    HirType, ParamId,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;
@@ -160,7 +164,7 @@ fn scoped_path_variants_carry_distinct_discriminants() {
 /// returns the module's IR; both scoped-path tests pin the same construction.
 fn enum_return_ir(
     hir: &mut HirProgram,
-    enum_id: axle_hir::TypeId,
+    enum_id: axle_hir_core::TypeId,
     name: &str,
     variant: &str,
 ) -> String {
@@ -198,7 +202,7 @@ fn compile_repeat_ir(
     elem_ty: HirType,
     value: HirExprKind,
     count: i128,
-    strategy: axle_hir::HirAllocStrategy,
+    strategy: axle_hir_core::HirAllocStrategy,
     fill_byte: Option<u8>,
 ) -> String {
     let count_e = HirExpr::new(
@@ -307,7 +311,7 @@ fn compile_repeat_ir_uninit(
     elem_ty: HirType,
     value: HirExprKind,
     count: i128,
-    strategy: axle_hir::HirAllocStrategy,
+    strategy: axle_hir_core::HirAllocStrategy,
     uninit_ok: bool,
 ) -> String {
     let count_e = HirExpr::new(
@@ -543,7 +547,7 @@ fn compile_return_ir(ret_ty: HirType, body: HirExpr) -> String {
 /// per-slot store or load-back.
 #[test]
 fn test_array_init_all_constant_folds_to_one_constant_array() {
-    use axle_hir::ArraySize;
+    use axle_hir_core::ArraySize;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Static(3),
@@ -583,7 +587,8 @@ fn test_array_init_with_a_runtime_element_stores_each_slot() {
     // A parameter read is the one leaf no constant folding can reach.
     // (An `ArithBinary` of two literals would not do: LLVM folds
     // `add i32 10, 20` at construction and the array stays constant.)
-    use axle_hir::{HirParameter, ParamId};
+    use axle_hir::HirParameter;
+    use axle_hir_core::ParamId;
     let runtime = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),

@@ -11,7 +11,7 @@
 //! stamp cannot read one declaration two ways.
 
 use axle_ast::Annotation;
-use axle_hir::{FpMode, Heat, InlineRequest, UpsertRole};
+use axle_hir_core::{FpMode, Heat, InlineRequest, UpsertRole};
 
 use super::upsert_role;
 use crate::hir_builder::annotation::{self, DeclaredBinding, Site, FLOAT, HEAT, INLINE, UPSERT};

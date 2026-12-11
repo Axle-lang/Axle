@@ -16,8 +16,9 @@
 //! unstamped function already reads, and files the refusal in the decision
 //! journal so the conservative answer is not mistaken for a pass that never ran.
 
-use axle_hir::decision::{self, Blocker, Decision, Outcome, Subject};
-use axle_hir::{CalleeWrites, HirProgram};
+use axle_hir::HirProgram;
+use axle_hir_core::decision::{Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{decision, CalleeWrites};
 
 use axle_hir_facts::call::from_hir::TraitPolicy;
 use axle_hir_facts::call::trait_rows::TraitRows;

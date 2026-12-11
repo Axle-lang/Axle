@@ -7,7 +7,9 @@
 //! The shape is answered here; what holds the buffer is each proof's own
 //! question.
 
-use crate::{HirExpr, HirExprKind, HirLValue, HirType};
+use axle_hir_core::HirType;
+
+use crate::{HirExpr, HirExprKind, HirLValue};
 
 /// The buffer a scalar is read or written through, and the index into it.
 #[derive(Debug, Clone, Copy)]
@@ -66,11 +68,10 @@ impl HirLValue {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{AccessBytes, ArraySize, HirLenSource, HirNodeId, LocalId};
 
     use super::*;
-    use crate::{
-        AccessBytes, ArraySize, HirArrayLen, HirIndexExpr, HirLenSource, HirNodeId, LocalId,
-    };
+    use crate::{HirArrayLen, HirIndexExpr};
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

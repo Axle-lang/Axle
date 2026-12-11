@@ -11,7 +11,7 @@
 //! when every arena value of its body is dead by the turn's end.
 
 use axle_common::limits::HUGE_PAGE_MIN_BYTES;
-use axle_hir::HirAllocStrategy;
+use axle_hir_core::HirAllocStrategy;
 
 use super::tier_probe::{
     arena_locals, loop_scopes, program_with_classes, released_arena_locals, Placements, Releases,

@@ -17,7 +17,8 @@
 use std::iter;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirTypeDef};
+use axle_hir_core::{HirType, TypeId};
 
 use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
@@ -187,9 +188,9 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_hir::{
-        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExprKind, HirProgram, HirStmtKind,
-        HirType, HirTypeDef, TypeId,
+        HirBlock, HirCallExpr, HirCallTarget, HirExprKind, HirProgram, HirStmtKind, HirTypeDef,
     };
+    use axle_hir_core::{FunctionId, HirType, TypeId};
 
     use crate::tests::analyze_code;
 

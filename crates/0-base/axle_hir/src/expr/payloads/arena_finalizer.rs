@@ -1,6 +1,6 @@
 //! The write door of [`HirArenaAllocation::finalizer`].
 
-use crate::ids::FunctionId;
+use axle_hir_core::FunctionId;
 
 use super::HirArenaAllocation;
 

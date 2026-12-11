@@ -10,10 +10,10 @@ use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisit, HirVisitMut};
 use axle_hir::{
-    visitor, BuiltinId, CaptureSource, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
-    HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator,
-    ParamId,
+    visitor, CaptureSource, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+    HirFunction, HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
+use axle_hir_core::{BuiltinId, FunctionId, HirType, LocalId, ParamId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;

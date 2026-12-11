@@ -14,10 +14,8 @@
 use std::collections::HashSet;
 
 use axle_common::limits::HUGE_PAGE_MIN_BYTES;
-use axle_hir::{
-    EnumPayloadDrop, HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirStructInit, HirType,
-    LocalId, StorageOrigin,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirStructInit, StorageOrigin};
+use axle_hir_core::{EnumPayloadDrop, HirType, LocalId};
 
 pub use crate::ownership::clean_move_ins::{clean_move_in_locals, CleanMoveIns};
 use crate::ownership::literal_block::fills_a_buffer_it_allocated;
@@ -402,11 +400,15 @@ pub fn ctor_alloc_args(expr: &HirExpr) -> Option<&[HirExpr]> {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, ArrayCountProof, ArraySize, CallEffect, DataInit, FunctionId,
-        HirAllocStrategy, HirBlock, HirCallExpr, HirFunction, HirLValue, HirNewArray, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, TypeId,
+        CallEffect, HirBlock, HirCallExpr, HirFunction, HirLValue, HirNewArray, HirProgram,
+        HirStmt, HirStmtKind,
+    };
+    use axle_hir_core::{
+        ArrayCountCheck, ArrayCountProof, ArraySize, FunctionId, HirAllocStrategy, HirNodeId,
+        HirType, TypeId,
     };
 
     use super::*;
@@ -765,7 +767,7 @@ mod tests {
         // Static storage beside a fresh buffer: the buffer is still this
         // literal's to release.
         let text = typed(
-            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+            HirExprKind::StringLiteral(axle_hir_core::StringId::new(0)),
             HirType::String,
         );
         assert!(is_fresh_owned_alloc(&struct_lit(vec![fresh_array(), text])));

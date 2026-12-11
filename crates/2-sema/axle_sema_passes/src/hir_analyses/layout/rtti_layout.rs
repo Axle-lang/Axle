@@ -27,7 +27,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef, RttiLayout, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
+use axle_hir_core::{RttiLayout, TypeId};
 
 /// Stamp [`axle_hir::ClassFacts::rtti`] on every class, `Tagless` where the
 /// RTTI header is provably dead. Idempotent: a rerun over unchanged HIR
@@ -244,10 +245,8 @@ impl HirVisit for TypeCheckScanner<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirFunction, HirFunctionKind, HirNodeId, HirStmt,
-        HirStmtKind, HirType, HirTypeCheck, LocalId,
-    };
+    use axle_hir::{HirBlock, HirExpr, HirFunction, HirStmt, HirStmtKind, HirTypeCheck};
+    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId};
 
     use super::*;
 

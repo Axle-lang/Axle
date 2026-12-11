@@ -32,19 +32,19 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{
-    CastKind, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirLoop, HirStmtKind,
-    HirType, HirWhileStmt, LocalId,
-};
-
 use axle_common::IntKind;
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirLoop, HirStmtKind,
+    HirWhileStmt,
+};
+use axle_hir_core::{CastKind, HirType, LocalId};
+use axle_interval::Interval;
 
 use axle_hir_facts::int::const_eval::const_int;
 use axle_hir_facts::loops::canon::{AtomKey, Canonicalizer, Level};
 use axle_hir_facts::loops::counted::{self, CountedShape, LoopForm};
 use axle_hir_facts::loops::cursor::{self, BodyLocals};
 use axle_hir_facts::place::addr_taken::AddressTaken;
-use axle_interval::Interval;
 use axle_sema_kernel::induction::span::MAX_DEPTH;
 use axle_sema_kernel::induction::{LevelId, Poly};
 
@@ -419,7 +419,8 @@ fn literal_fits(e: &HirExpr, kind: IntKind) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCastExpr, HirNodeId};
+    use axle_hir::HirCastExpr;
+    use axle_hir_core::HirNodeId;
 
     use super::*;
 

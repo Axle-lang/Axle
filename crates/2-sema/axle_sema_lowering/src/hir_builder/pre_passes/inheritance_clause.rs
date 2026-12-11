@@ -20,7 +20,8 @@
 use axle_ast::declaration::{ClassDecl, ExceptionDecl, HasGenericParams};
 use axle_ast::Declaration;
 use axle_diagnostics::Span;
-use axle_hir::{ClauseInstalled, TypeId};
+use axle_hir::ClauseInstalled;
+use axle_hir_core::TypeId;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor::DeclarationVisitor;

@@ -3,10 +3,8 @@
 //! for a launch that may hand back an alias.
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ArrayElementCleanup, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
-    LocalId,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{ArrayElementCleanup, LocalId};
 
 use crate::tests;
 

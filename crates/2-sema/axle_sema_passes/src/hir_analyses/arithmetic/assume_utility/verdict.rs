@@ -20,9 +20,10 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    walk_hir_function, ArithOp, ExprWrite, FunctionId, HirExpr, HirExprKind, HirFunction,
-    HirLValue, HirStmt, HirStmtKind, LocalId, ParamId, UnaryOp,
+    walk_hir_function, ExprWrite, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt,
+    HirStmtKind,
 };
+use axle_hir_core::{ArithOp, FunctionId, LocalId, ParamId, UnaryOp};
 
 /// The callee's use of one parameter's value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

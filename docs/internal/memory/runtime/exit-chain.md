@@ -108,7 +108,7 @@ frame's mark before the chunks are reclaimed. The drain collects the list before
 runs any destructor, so a destructor that allocates in the arena does not re-enter
 the borrow.
 
-The verdict is the class's `Finalization` (`axle_hir::verdict::class`):
+The verdict is the class's `Finalization` (`axle_hir_core::verdict::class`):
 
 | Verdict | Meaning | Promotion |
 |---|---|---|

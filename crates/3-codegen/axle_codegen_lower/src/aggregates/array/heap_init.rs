@@ -9,8 +9,9 @@
 //! the buffer is fully written by the fill below and the scope-exit
 //! `DropArray` releases it with `libc::free` reading the length header.
 
-use axle_common::IntBits;
-use axle_hir::{DataInit, HirAllocStrategy, HirExpr, HirType};
+use axle_common::{DataInit, IntBits};
+use axle_hir::HirExpr;
+use axle_hir_core::{HirAllocStrategy, HirType};
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::ir::{Array, ElemGep, Pointer, Value};

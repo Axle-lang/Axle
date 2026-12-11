@@ -47,9 +47,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
-    DeclaredNativeResult, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirFunction, HirProgram,
-    HirStmt, HirStmtKind, HirType, PlaceRef,
+    DeclaredNativeResult, HirCallExpr, HirCallTarget, HirExpr, HirFunction, HirProgram, HirStmt,
+    HirStmtKind, PlaceRef,
 };
+use axle_hir_core::{FunctionId, HirType};
 
 use super::storage_names::{may_name_storage, StorageName, StorageNames};
 use crate::call::trait_rows::TraitRows;
@@ -317,7 +318,7 @@ impl HirVisit for Summariser<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::naming;
+    use axle_hir_core::naming;
 
     use super::*;
     use crate::test_support::analyze_code;

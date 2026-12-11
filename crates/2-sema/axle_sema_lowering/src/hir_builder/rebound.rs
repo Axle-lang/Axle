@@ -24,7 +24,7 @@
 //!
 //! # Which way conservative runs
 //!
-//! The answer is by **name**, not by [`LocalId`](axle_hir::LocalId) — the ids
+//! The answer is by **name**, not by [`LocalId`](axle_hir_core::LocalId) — the ids
 //! do not exist yet when the question is asked. So two bindings that share a
 //! name in sibling scopes share an answer, and re-binding either one is
 //! reported for both. That direction is the safe one: a false *yes* costs a
@@ -46,7 +46,7 @@ use axle_ast::statement::{Block, Statement, StatementKind};
 use axle_ast::types::AxleType;
 use axle_ast::visitor::{walk_block, AstVisitor};
 use axle_ast::{declaration::Declaration, program::Program};
-use axle_hir::naming;
+use axle_hir_core::naming;
 
 /// Whether a binding is ever re-bound as a whole in the body being lowered.
 ///

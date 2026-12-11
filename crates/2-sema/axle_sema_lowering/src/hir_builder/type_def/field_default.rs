@@ -46,7 +46,7 @@
 
 use axle_ast::declaration::StructField;
 use axle_ast::expression::{Expression, ExpressionKind};
-use axle_hir::TypeId;
+use axle_hir_core::TypeId;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

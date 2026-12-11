@@ -12,9 +12,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind, HirType,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind};
+use axle_hir_core::{FunctionId, HirType};
 
 /// The relational guards under which a function faults. A guard is the condition
 /// of a **leading** `if (P) { fault }` clause; `None` means the function has no
@@ -88,7 +87,7 @@ fn summarise(f: &HirFunction) -> FaultSummary {
 /// arm cold on that answer — a fault path is cold whether it spells the fault
 /// `throw` or `return null`, and reading the guard off here is what keeps the
 /// two from disagreeing about which clause that is.
-pub(crate) fn leading_fault_guard(f: &HirFunction) -> Option<axle_hir::HirNodeId> {
+pub(crate) fn leading_fault_guard(f: &HirFunction) -> Option<axle_hir_core::HirNodeId> {
     // Every channel reads the same leading `if`, so a summary with a reported
     // guard identifies exactly one condition node. A silent guard is left out:
     // `if (x < 0) { return false; }` is as often an ordinary predicate as a fault,

@@ -13,8 +13,8 @@ use std::collections::HashSet;
 use tower_lsp::lsp_types::{DocumentSymbol, SymbolKind};
 
 use axle_diagnostics::Span;
-use axle_hir::ids::TypeId;
 use axle_hir::{HirFunction, HirTypeDef};
+use axle_hir_core::TypeId;
 
 use crate::hover::render;
 use crate::navigation::unit_view::UnitView;

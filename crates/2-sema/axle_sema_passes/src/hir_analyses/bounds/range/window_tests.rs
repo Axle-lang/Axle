@@ -10,10 +10,13 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, BoundedWindow, CastKind, CmpOp, HirArithBinary, HirAssignExpr, HirBlock, HirCastExpr,
-    HirCmpBinary, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirIfStmt, HirLValue,
-    HirLocal, HirLogicBinary, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, HirVariableDecl, LocalId, LogicOp, ParamId, ScalarSignedness, Visibility,
+    HirArithBinary, HirAssignExpr, HirBlock, HirCastExpr, HirCmpBinary, HirExpr, HirExprKind,
+    HirField, HirFieldExpr, HirFunction, HirIfStmt, HirLValue, HirLocal, HirLogicBinary,
+    HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
+};
+use axle_hir_core::{
+    ArithOp, BoundedWindow, CastKind, CmpOp, HirNodeId, HirType, LocalId, LogicOp, ParamId,
+    ScalarSignedness, Visibility,
 };
 
 use super::prove_windows;

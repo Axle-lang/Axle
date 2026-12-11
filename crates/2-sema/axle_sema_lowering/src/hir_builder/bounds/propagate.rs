@@ -17,8 +17,8 @@
 //! skipped because tracking disjunctive ranges would require the
 //! frame to model unions.
 
-use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
-
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::{CmpOp, LogicOp, UnaryOp};
 use axle_interval::Interval;
 
 use super::{place_key_of, BoundsScope, PlaceKey};
@@ -171,10 +171,8 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirCmpBinary, HirLenSource, HirLogicBinary, HirNodeId, HirType, LocalId, ParamId,
-        ScalarSignedness,
-    };
+    use axle_hir::{HirCmpBinary, HirLogicBinary};
+    use axle_hir_core::{HirLenSource, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness};
 
     use super::*;
     use crate::hir_builder::bounds::IntRange;

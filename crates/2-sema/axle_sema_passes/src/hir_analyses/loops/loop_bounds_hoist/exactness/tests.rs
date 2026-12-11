@@ -4,10 +4,8 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArithOp, CastKind, HirArithBinary, HirArrayLen, HirCastExpr, HirExpr, HirExprKind, HirNodeId,
-    HirType, LocalId,
-};
+use axle_hir::{HirArithBinary, HirArrayLen, HirCastExpr, HirExpr, HirExprKind};
+use axle_hir_core::{ArithOp, CastKind, HirNodeId, HirType, LocalId};
 
 use super::mark_exact;
 

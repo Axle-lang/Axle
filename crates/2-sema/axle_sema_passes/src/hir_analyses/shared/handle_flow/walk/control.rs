@@ -13,8 +13,9 @@ use std::slice;
 use axle_hir::visitor::HirVisit;
 use axle_hir::{
     HirBlock, HirDoWhileStmt, HirExpr, HirForLoopStmt, HirForOfStmt, HirForPattern,
-    HirTryCatchStmt, HirWhileStmt, LocalId,
+    HirTryCatchStmt, HirWhileStmt,
 };
+use axle_hir_core::LocalId;
 
 use super::{DoubleConsume, LoopExits};
 use crate::hir_analyses::shared::handle_flow::flow::{meet, Binding, Flow};

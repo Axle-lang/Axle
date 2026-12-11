@@ -15,7 +15,8 @@ mod convert;
 
 use axle_ast::{Expression as AstExpression, PrimitiveTypeName};
 use axle_diagnostics::Span;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, ScalarSignedness};
+use axle_hir::{HirCastExpr, HirExpr, HirExprKind};
+use axle_hir_core::{CastKind, HirType, ScalarSignedness};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

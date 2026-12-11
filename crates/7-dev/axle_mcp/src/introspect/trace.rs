@@ -20,7 +20,7 @@
 use serde_json::json;
 
 use axle_common::Profiler;
-use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
+use axle_hir_core::decision::{Blocker, Decision, Outcome, Subject};
 
 use crate::envelope::{Envelope, Verdict};
 use crate::introspect::Budget;

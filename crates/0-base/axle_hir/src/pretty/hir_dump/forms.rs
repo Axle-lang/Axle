@@ -3,11 +3,14 @@
 
 use std::fmt::Write;
 
+use axle_common::DataInit;
+use axle_hir_core::{CompoundOp, IncDecOp, UnaryOp};
+
 use crate::{
-    CompoundOp, DataInit, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
-    HirBitBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional,
-    HirExpr, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue, HirLogicBinary,
-    HirNewArray, HirProgram, HirRangeBinary, HirStructInit, HirUnaryExpr, IncDecOp, UnaryOp,
+    HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirCallExpr,
+    HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional, HirExpr, HirFieldExpr,
+    HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue, HirLogicBinary, HirNewArray, HirProgram,
+    HirRangeBinary, HirStructInit, HirUnaryExpr,
 };
 
 use super::expr::write_expr;

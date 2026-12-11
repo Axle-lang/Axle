@@ -14,9 +14,9 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
-    HirStmtKind, LocalId,
+    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{HirNodeId, LocalId};
 
 use axle_hir_facts::place::addr_taken;
 use axle_hir_facts::place::escape::{FrameEscapes, FrameFacts};

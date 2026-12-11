@@ -3,7 +3,8 @@
 //! count's own window (`shift_count`).
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirType};
+use axle_hir::HirExpr;
+use axle_hir_core::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

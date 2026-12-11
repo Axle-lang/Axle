@@ -29,8 +29,8 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
     CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    LocalId, ParamId,
 };
+use axle_hir_core::{LocalId, ParamId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// Whether the callee keeps the argument at a position past the call.
@@ -292,9 +292,10 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayBulkMode, BulkBounds, CallEffect, FunctionId, HirArrayCopyStmt, HirAssignExpr,
-        HirCallExpr, HirNodeId, HirProgram, HirRangeBinary, HirType, HirVariableDecl, TypeId,
+        CallEffect, HirArrayCopyStmt, HirAssignExpr, HirCallExpr, HirProgram, HirRangeBinary,
+        HirVariableDecl,
     };
+    use axle_hir_core::{ArrayBulkMode, BulkBounds, FunctionId, HirNodeId, HirType, TypeId};
 
     use super::*;
 

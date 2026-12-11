@@ -13,12 +13,12 @@
 //! already handed out, shifts a slot every consumer has indexed.
 
 use axle_diagnostics::Span;
+use axle_hir_core::{FunctionId, GlobalId, LambdaId, StringId, TypeId};
 
 use super::model::function::HirFunction;
 use super::model::lambda::HirLambda;
 use super::model::type_def::{DeclaredKind, HirGlobal, HirTypeDef};
 use super::HirProgram;
-use crate::ids::{FunctionId, GlobalId, LambdaId, StringId, TypeId};
 
 /// The id a table of `len` entries mints next. A table past `u32::MAX` entries
 /// would alias an id, so exhaustion stops the compile instead of truncating.

@@ -5,15 +5,14 @@
 //! they carry live in [`super::payloads`]. Entry: a lowering or a drop pass
 //! builds a variant. Exit: every reader matches it without a wildcard.
 
+use axle_hir_core::{ArrayElementCleanup, FunctionId, HirType, LocalId, TypeId};
+
 use super::{
     HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirDoWhileStmt, HirForLoopStmt,
     HirForOfStmt, HirIfStmt, HirStmt, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
     HirTryCatchStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
-use crate::ids::{FunctionId, LocalId, TypeId};
-use crate::ty::HirType;
-use crate::verdict::ArrayElementCleanup;
 
 /// Every statement shape the AST can produce. Mirror of
 /// `axle_ast::StatementKind` with fields re-typed for HIR.
@@ -123,7 +122,7 @@ pub enum HirStmtKind {
     /// (an `i64` box address — `HirType::User(id)` with
     /// `id ∈ stdlib_handle_classes`) at its owning scope-exit. `handle`
     /// reads the owning local; `teardown` is the class's native `__release`
-    /// FFI [`crate::ids::FunctionId`] — *not* its `close`, which releases the
+    /// FFI [`axle_hir_core::ids::FunctionId`] — *not* its `close`, which releases the
     /// resource and which the `Closeable` contract lets a program call twice —
     /// resolved once by
     /// `axle_sema_passes::hir_passes::drop_insertion` off

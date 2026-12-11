@@ -22,10 +22,9 @@
 //! `string_concat` uses.
 
 use axle_diagnostics::Span;
-use axle_hir::integer_intents::integer_intent;
-use axle_hir::{
-    primitive_methods, HirCallTarget, HirExpr, HirExprKind, HirType, IntExtremum, VectorMath,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir_core::integer_intents::integer_intent;
+use axle_hir_core::{primitive_methods, HirType, IntExtremum, VectorMath};
 
 use super::integer_intents;
 use crate::hir_builder::ctx::LowerCtx;

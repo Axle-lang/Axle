@@ -30,7 +30,8 @@ use tower_lsp::jsonrpc::{Error, ErrorCode};
 use tower_lsp::lsp_types::{Position, PrepareRenameResponse, Url, WorkspaceEdit};
 
 use axle_diagnostics::SourceId;
-use axle_hir::{naming, HirProgram};
+use axle_hir::HirProgram;
+use axle_hir_core::naming;
 
 use super::identifier_at::IdentifierAt;
 use super::references::{classify_cursor, RefTarget};

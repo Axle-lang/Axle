@@ -19,17 +19,16 @@
 //!
 //! A builtin call is opaque to every pass that looks for memory effects, and
 //! the store rows are declared as writing caller memory
-//! (`axle_hir::builtins`), so no analysis reads through a word store — the
+//! (`axle_hir_core::builtins`), so no analysis reads through a word store — the
 //! conservative direction for a write under a type the buffer never declared.
 
 use axle_ast::Expression as AstExpression;
-use axle_common::word_access::{self, WordGuard, WordOp};
+use axle_common::word_access;
+use axle_common::word_access::{WordGuard, WordOp};
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{
-    builtins, refresh_subtree_ids, ArraySize, HirArrayLen, HirCallTarget, HirExpr, HirExprKind,
-    HirLenSource, HirType, PlaceRef,
-};
+use axle_hir::{refresh_subtree_ids, HirArrayLen, HirCallTarget, HirExpr, HirExprKind, PlaceRef};
+use axle_hir_core::{builtins, ArraySize, HirLenSource, HirType};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;

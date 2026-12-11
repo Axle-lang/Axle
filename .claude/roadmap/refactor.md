@@ -477,7 +477,7 @@ folded literals remain identical over the `tests/samples/compile_pass` corpus.
 52 public fields, 45 of them collections, **10 of them keyed by `HirNodeId`** —
 carrying notably an `Interval` and three `Dbc`, that is to say abstract-domain state on the contract crate.
 
-`axle_hir::verdict` argues against exactly this shape: "a side table
+`axle_hir_core::verdict` argues against exactly this shape: "a side table
 keyed by `HirNodeId` does not travel with a cloned subtree — the clone gets
 fresh ids the table has no entry for (the fact is lost) while the old id may be
 reissued to an unrelated node (the fact is transplanted onto it)". The crate
@@ -766,7 +766,7 @@ a single `drop()` remains what the measurement must show.
 **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_ownership.rs`
 (`insert_element_incs`, `insert_return_incs`, `internal_helper_fids`),
 `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_reclaim.rs`,
-`crates/0-base/axle_hir/src/verdict/memory/element_cleanup.rs` (`ArrayElementCleanup::classify`),
+`crates/0-base/axle_hir_core/src/verdict/memory/element_cleanup.rs` (`ArrayElementCleanup::classify`),
 `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/fields/field_plan.rs`
 (`string_elem_ownership`), `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle`.
 
@@ -1685,7 +1685,7 @@ reads both (`zeroes_on_allocation()` bridges them). Two facts for one
 decision can diverge, and the names say the libc call (`calloc`, `malloc`) where
 the reader of the language expects what the buffer contains (CONV-039).
 
-**Where** : `crates/0-base/axle_hir/src/verdict/memory/alloc_strategy.rs`,
+**Where** : `crates/0-base/axle_hir_core/src/verdict/memory/alloc_strategy.rs`,
 `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/`,
 `crates/3-codegen/axle_codegen_lower/src/mem/new_array.rs`.
 
@@ -1998,7 +1998,7 @@ one counted with them: two computations that diverge, and two threads free the s
 
 **Where** : `crates/3-codegen/axle_codegen_lower/src/closures/create.rs:63`,
 `closures/drop_env.rs:73`, `alloc/transitions.rs:95`, `read/memory.rs:16-21`,
-`axle_hir/src/verdict/memory/refcount_atomicity.rs` (`RefcountAtomicity::of_class`).
+`axle_hir_core/src/verdict/memory/refcount_atomicity.rs` (`RefcountAtomicity::of_class`).
 
 **Leads** : `Capture::atomicity`, `OwnedEnvField::atomicity` and `HirTryUnwrap::atomicity`, written
 by `hir_analyses::memory::thread_locality`; codegen reads.
@@ -2334,7 +2334,7 @@ leaf may also be empty and the symbol never declared.
 
 **Where** : `crates/3-codegen/axle_codegen/src/compiler/vector_kernels.rs`,
 `crates/4-runtime/axle_runtime/src/simd_dispatch/vmath.rs`,
-`crates/0-base/axle_hir/src/tables/vector_math.rs`.
+`crates/0-base/axle_hir_core/src/tables/vector_math.rs`.
 
 **Leads** : `VectorMath::lane_counts` takes the architecture of the target and answers empty outside
 x86-64; or the `vector_kernels` door reads the presence of a body in the leaf.
@@ -2915,14 +2915,14 @@ MISSING FACT: a folder per subject, with the same name for a construct on both s
 
 ### §882 — `HirStmt` has no identity, and desugared statements keep no origin mark 🟢
 
-A `HirStmt` is `{ span, kind }` with no id (`crates/0-base/axle_hir/src/stmt/mod.rs`, struct `HirStmt`), whereas every expression node carries a `HirNodeId`, and ten `HashMap<HirNodeId, _>` tables key proven facts on it (`crates/0-base/axle_hir/src/ids.rs`). A statement that a fact must name (a condition, a release) therefore has to be found through its enclosing expression or its position. The forms that sema desugars (`for-of`, destructuring, string interpolation, `?.`) also leave no trace of their source shape: the AST shape is lost at lowering, and the day an HIR pass or a diagnostic needs it, nothing carries it.
+A `HirStmt` is `{ span, kind }` with no id (`crates/0-base/axle_hir/src/stmt/mod.rs`, struct `HirStmt`), whereas every expression node carries a `HirNodeId`, and ten `HashMap<HirNodeId, _>` tables key proven facts on it (`crates/0-base/axle_hir_core/src/ids.rs`). A statement that a fact must name (a condition, a release) therefore has to be found through its enclosing expression or its position. The forms that sema desugars (`for-of`, destructuring, string interpolation, `?.`) also leave no trace of their source shape: the AST shape is lost at lowering, and the day an HIR pass or a diagnostic needs it, nothing carries it.
 
 Repro: a statement rebuilt by `refresh_stmt_ids` (`crates/0-base/axle_hir/src/build/id_refresh.rs`) is "unstamped in every id-keyed table" by its own doc comment; no statement-level key exists to follow it.
 
 MISSING FACT: a stable identity on `HirStmt` (a `HirStmtId` newtype allocated like `HirNodeId`) and an `Origin` enumeration recording the source form of a desugared statement. Both are serialised fields: the change bumps the blob schema (CURRENT_SCHEMA_VERSION, METADATA_VERSIONS.md).
 
 **Guard**: a sample whose statement-keyed fact survives a clone of its enclosing block (fails without the id); a `--emit=hir` check that a `for-of` statement reports its `Origin`.
-**Where**: `crates/0-base/axle_hir/src/stmt/mod.rs` (`HirStmt`), `crates/0-base/axle_hir/src/build/id_refresh.rs`, `crates/0-base/axle_hir/src/ids.rs`.
+**Where**: `crates/0-base/axle_hir/src/stmt/mod.rs` (`HirStmt`), `crates/0-base/axle_hir/src/build/id_refresh.rs`, `crates/0-base/axle_hir_core/src/ids.rs`.
 **Size**: M
 **Source**: `.claude/audit/architecture/ARCHITECTURE_AST_HIR_VOCABULARY_2026-11-11.md` ("Information the AST has and the HIR does not keep"); the ARCHITECTURE_SEMA_CODEGEN_BOUNDARY file's "HIR gaps" line points here too.
 
@@ -2978,14 +2978,14 @@ MISSING FACT: none in the analysis; the missing parts are the samples that lock 
 
 ### §899 — The tier of a stack-promoted value is pinned only by a comment; no single `tier_of(alloc_expr)` door guards it against `type_tier()` 🟢
 
-After escape promotion the allocation expression becomes `StackAlloc` while the local keeps the type `HeapOwned` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`, "Type annotation is intentionally kept as HeapOwned"). The tier of such a value is therefore the allocation variant, and `HirType::type_tier()` (`crates/0-base/axle_hir/src/ty/tier.rs`) answers `Heap`. Every current reader uses the variant, and `tier.rs` says in its own doc that a caller deciding what to emit must read the node; nothing enforces it. A future pass that derives the tier from the type would emit a `free()` on a frame alloca (undefined behaviour). Separately, codegen forces `Alloca` on owned string locals by combining `slot_class` with `owns_ffi_string` (`crates/3-codegen/axle_codegen_lower/src/stmt/var_decl.rs`); that override belongs to one sema decision.
+After escape promotion the allocation expression becomes `StackAlloc` while the local keeps the type `HeapOwned` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`, "Type annotation is intentionally kept as HeapOwned"). The tier of such a value is therefore the allocation variant, and `HirType::type_tier()` (`crates/0-base/axle_hir_core/src/ty/tier.rs`) answers `Heap`. Every current reader uses the variant, and `tier.rs` says in its own doc that a caller deciding what to emit must read the node; nothing enforces it. A future pass that derives the tier from the type would emit a `free()` on a frame alloca (undefined behaviour). Separately, codegen forces `Alloca` on owned string locals by combining `slot_class` with `owns_ffi_string` (`crates/3-codegen/axle_codegen_lower/src/stmt/var_decl.rs`); that override belongs to one sema decision.
 
 Repro: a stack-promoted `HeapOwned` local whose only reader is a new pass that calls `type_tier()`; the audit's expected failure is a release on the frame (to be run under a sanitizer when the door exists).
 
 MISSING FACT: a single sema-side helper `tier_of(alloc_expr)` that is the only door to a tier after promotion, with `type_tier()` unreachable from the codegen and drop paths; and one sema stamp that makes `owns_ffi_string` imply `Alloca`, removing the codegen override.
 
 **Guard**: a unit test that `tier_of` of a promoted allocation is `Stack` while `type_tier` is `Heap`, and a `compile_pass` sample that frees a stack-promoted string correctly; a watchdog or lint that rejects a call to `type_tier` on the emission path.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`, `crates/0-base/axle_hir/src/ty/tier.rs`, `crates/3-codegen/axle_codegen_lower/src/stmt/var_decl.rs`, `crates/3-codegen/axle_codegen_lower/src/alloc/tier_resolver.rs`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`, `crates/0-base/axle_hir_core/src/ty/tier.rs`, `crates/3-codegen/axle_codegen_lower/src/stmt/var_decl.rs`, `crates/3-codegen/axle_codegen_lower/src/alloc/tier_resolver.rs`.
 **Size**: S
 **Source**: `.claude/audit/contract/CONTRACT_SLOT_CLASS_TIER_2026-07-13.md` (S2 F1/D1, S4 F4/D3).
 
@@ -3200,7 +3200,7 @@ Static reading (not run): `hir_builder/pre_passes/preregister_ids.rs:50-67` push
 Minimal repro to write: two programs that differ only by one removed leading function; the cache key of an untouched function must be equal in both.
 
 **Guard**: a test that compiles the two programs and asserts equal keys for the untouched functions (to write; there is no `tests/incremental/` yet).
-**Where**: `crates/0-base/axle_hir/src/ids.rs`, `crates/0-base/axle_hir/src/program/doors.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/ctx/snapshot.rs`, `crates/0-base/axle_hir/src/program/hir_program.rs`.
+**Where**: `crates/0-base/axle_hir_core/src/ids.rs`, `crates/0-base/axle_hir/src/program/doors.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/ctx/snapshot.rs`, `crates/0-base/axle_hir/src/program/hir_program.rs`.
 **Size**: M (the `DefPath` and function-local ids are the prerequisites of §15.2; the string table alone is S).
 **Source**: `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` §4 B-01, B-03, B-04.
 

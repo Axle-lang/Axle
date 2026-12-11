@@ -22,9 +22,8 @@
 //! form is the type's answer (`HirType::slot_holds_buffer_pointer`), asked by
 //! the lowerer that emits it.
 
-use axle_hir::{
-    HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, LocalId, ParamId, ParamRcConvention,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr};
+use axle_hir_core::{LocalId, ParamId, ParamRcConvention};
 
 use super::class;
 use crate::error::{internal_err, msg, CodegenError};

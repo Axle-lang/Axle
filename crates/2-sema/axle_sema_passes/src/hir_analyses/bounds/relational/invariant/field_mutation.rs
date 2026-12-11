@@ -18,7 +18,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirBlock, HirFunction, ParamId};
+use axle_hir::{HirBlock, HirFunction};
+use axle_hir_core::ParamId;
 
 use crate::hir_analyses::relational::container::field_write::{
     for_each_self_field_write, FieldOwner,
@@ -72,10 +73,12 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, BoundsCheckPolicy, FunctionId, HirAssignExpr, HirBlock, HirCallExpr,
-        HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirIncDecExpr, HirLValue,
-        HirLenSource, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-        IncDecOp, IndexSignedness, LocalId, ParamId, Stamped, TypeId,
+        HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
+        HirFunction, HirIncDecExpr, HirLValue, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        AccessBytes, BoundsCheckPolicy, FunctionId, HirLenSource, HirNodeId, HirType, IncDecOp,
+        IndexSignedness, LocalId, ParamId, Stamped, TypeId,
     };
 
     use super::{address_escaped_fields, rebound_fields, FieldOwner};

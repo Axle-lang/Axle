@@ -10,7 +10,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir_core::LocalId;
 
 /// `true` when `value` is the block an array literal of pointers lowers to:
 /// bindings over a buffer it allocates, statement-position stores into that

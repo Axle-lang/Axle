@@ -13,7 +13,7 @@
 
 mod support;
 
-use axle_hir::CalleeWrites;
+use axle_hir_core::CalleeWrites;
 
 #[test]
 fn test_every_purity_proven_function_is_summarised_as_writing_nothing() {

@@ -21,7 +21,8 @@
 //!   be any function, and dropping one on a guess is the failure this pass
 //!   must not have.
 
-use axle_hir::{CrateId, FunctionId, HirFunction, HirProgram, TypeId};
+use axle_hir::{HirFunction, HirProgram};
+use axle_hir_core::{CrateId, FunctionId, TypeId};
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_hir_facts::call::trait_rows::TraitRows;

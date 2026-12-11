@@ -5,11 +5,11 @@
 use std::collections::HashMap;
 
 use axle_common::OwnershipKind;
+use axle_hir_core::{naming, FunctionId, TypeId};
 
 use crate::expr::{HirCallExpr, HirCallTarget, HirExpr};
-use crate::ids::{FunctionId, TypeId};
 use crate::program::HirProgram;
-use crate::{naming, program, HirTypeDef};
+use crate::{program, HirTypeDef};
 
 /// The receiver a call's callee declares.
 #[derive(Debug, Clone, Copy)]
@@ -231,12 +231,11 @@ impl HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirFunctionKind, HirNodeId, HirType, MethodId, ParamId};
 
     use super::*;
-    use crate::ids::{HirNodeId, MethodId, ParamId};
-    use crate::program::{HirFunction, HirFunctionKind, HirParameter, HirTraitMethod};
+    use crate::program::{HirFunction, HirParameter, HirTraitMethod};
     use crate::stmt::HirBlock;
-    use crate::ty::HirType;
 
     fn param(index: u32, name: &str, ownership: OwnershipKind) -> HirParameter {
         HirParameter {

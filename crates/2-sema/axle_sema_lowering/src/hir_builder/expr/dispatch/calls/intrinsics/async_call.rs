@@ -10,7 +10,8 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{naming, ArraySize, HirArraySegment, HirExpr, HirExprKind, HirJoinCreate, HirType};
+use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirJoinCreate};
+use axle_hir_core::{naming, ArraySize, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

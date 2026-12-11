@@ -4,7 +4,7 @@
 //! [`super`]. Exit: read back at the emit site, which never re-derives it from
 //! the binding's type.
 
-use axle_hir::{LocalId, TypeId};
+use axle_hir_core::{LocalId, TypeId};
 
 use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;

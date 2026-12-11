@@ -457,16 +457,16 @@ overflow `i64` is one whose backing `new T[cap]` aborted first, so the corrupted
 value never reaches an access.
 
 The one place this co-bound argument does **not** apply is the separate
-[`nonneg`](../../../../../crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg.rs)
+[`nonneg`](/crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg.rs)
 lower-bound witness. A local it proves `≥ 0` is trusted at runtime with **no upper
 co-bound**. It feeds, for example, `probed ≥ 0 ⟹ cap ≥ 1`, where `cap` is
 unbounded. So only overflow-safe forms may pass, and which forms those are is not
 decided here.
 
 `nonneg` evaluates a definition through
-[`axle_hir_facts::int::transfers`](../../../../../crates/2-sema/axle_hir_facts/src/int/transfers.rs),
+[`axle_hir_facts::int::transfers`](/crates/2-sema/axle_hir_facts/src/int/transfers.rs),
 which is the one Axle-operator → kernel-transfer table. It reads the verdict from
-[`nonneg_facts`](../../../../../crates/2-sema/axle_sema_passes/src/hir_analyses/shared/nonneg_facts.rs),
+[`nonneg_facts`](/crates/2-sema/axle_sema_passes/src/hir_analyses/shared/nonneg_facts.rs),
 the one non-negativity reader. A proven local is deposited as `[0, +∞)`, which is
 the floor the pass proves and all it may claim.
 

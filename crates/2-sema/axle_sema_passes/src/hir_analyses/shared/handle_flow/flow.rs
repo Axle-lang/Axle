@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{LocalId, ParamId};
+use axle_hir_core::{LocalId, ParamId};
 
 use super::Unread;
 

@@ -56,13 +56,16 @@ mod recognise;
 mod tests;
 
 use axle_common::limits::PREFETCH_DISTANCE;
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{
-    refresh_subtree_ids, visitor, AccessBytes, ArithOp, CastKind, CmpOp, HirArithBinary,
-    HirArrayLen, HirBlock, HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind,
-    HirForPattern, HirIndexExpr, HirLenSource, HirProgram, HirStmt, HirStmtKind, HirType,
-    IndexSignedness, LocalId, NodeBuilder, NodeIdAllocator, Reason, ScalarSignedness, Stamped,
+    refresh_subtree_ids, visitor, HirArithBinary, HirArrayLen, HirBlock, HirCastExpr, HirCmpBinary,
+    HirConditional, HirExpr, HirExprKind, HirForPattern, HirIndexExpr, HirProgram, HirStmt,
+    HirStmtKind, NodeBuilder, NodeIdAllocator,
+};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{
+    AccessBytes, ArithOp, CastKind, CmpOp, HirLenSource, HirType, IndexSignedness, LocalId, Reason,
+    ScalarSignedness, Stamped,
 };
 
 use recognise::Gather;
@@ -118,7 +121,7 @@ impl HirVisitMut for Prefetcher<'_> {
 /// hint" would arrive buried under every node that never asked the question.
 /// The loop's iterable anchors it — the node a reader points at when they mean
 /// "this loop".
-fn verdict(anchor: axle_hir::HirNodeId, outcome: Outcome) {
+fn verdict(anchor: axle_hir_core::HirNodeId, outcome: Outcome) {
     record(move || Decision {
         pass: "gather_prefetch",
         function: None,
@@ -135,7 +138,12 @@ impl Prefetcher<'_> {
     /// The first gather only. A second one over the same table would prefetch a
     /// line the first already asked for, and one over a different table would
     /// double the hint traffic for a second, unproven win.
-    fn hint_loop(&mut self, body: &mut HirBlock, induction: LocalId, anchor: axle_hir::HirNodeId) {
+    fn hint_loop(
+        &mut self,
+        body: &mut HirBlock,
+        induction: LocalId,
+        anchor: axle_hir_core::HirNodeId,
+    ) {
         match self.first_gather_hint(body, induction) {
             Ok(hint) => {
                 verdict(

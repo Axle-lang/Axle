@@ -9,10 +9,8 @@
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
-use axle_hir::{
-    naming, FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType, SelfAbiKind,
-    TypeId,
-};
+use axle_hir::{HirBlock, HirFunction, HirParameter};
+use axle_hir_core::{naming, FunctionId, HirFunctionKind, HirType, SelfAbiKind, TypeId};
 
 use super::type_ref::{lower_type_ref, resolve_throws_names};
 use super::{free_function, LowerCtx};
@@ -24,7 +22,11 @@ use super::{free_function, LowerCtx};
 /// the registry index the `_method(handle, …)` shim consumes, and there is no
 /// pointer anywhere. Every other class lowers it to the instance pointer. A
 /// `static fn` declares no receiver at all, which is the default.
-fn method_self_abi(ctx: &LowerCtx, class_id: TypeId, is_static: bool) -> axle_hir::SelfAbiKind {
+fn method_self_abi(
+    ctx: &LowerCtx,
+    class_id: TypeId,
+    is_static: bool,
+) -> axle_hir_core::SelfAbiKind {
     if is_static {
         SelfAbiKind::None
     } else if ctx.program.stdlib_handle_classes.contains(&class_id) {
@@ -192,7 +194,7 @@ pub(super) fn synthesise_native_fn(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::SelfAbiKind;
+    use axle_hir_core::SelfAbiKind;
 
     use super::*;
 

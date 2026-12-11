@@ -34,10 +34,10 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
-    AccessBytes, ArrayElementCleanup, ContainerMove, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-    HirFunction, HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder,
-    NodeIdAllocator, ParamId, TypeId,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLValue, HirStmt,
+    HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
+use axle_hir_core::{AccessBytes, ArrayElementCleanup, ContainerMove, HirType, ParamId, TypeId};
 
 use super::slot_ownership::{self, SlotOwnership};
 

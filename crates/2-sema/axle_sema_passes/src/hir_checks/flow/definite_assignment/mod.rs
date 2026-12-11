@@ -28,7 +28,9 @@ mod collect;
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::{HirFunction, HirLValue, LocalId};
+use axle_hir_core::LocalId;
+
+use axle_hir::{HirFunction, HirLValue};
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
 
 use super::assignment_flow::{AssignmentFacts, AssignmentFlow, Definition};
@@ -104,10 +106,10 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirElse, HirExpr, HirExprKind, HirFunction,
-        HirFunctionKind, HirIfStmt, HirLValue, HirLocal, HirNodeId, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl,
+        HirAssignExpr, HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue,
+        HirLocal, HirStmt, HirStmtKind, HirVariableDecl,
     };
+    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType};
 
     use super::*;
     use crate::error::ErrorCode;

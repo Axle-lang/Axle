@@ -21,7 +21,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{AsyncDropKind, HirExpr, HirExprKind, HirProgram, SlotOwnership, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::{AsyncDropKind, SlotOwnership, TypeId};
 
 /// Stamp `elem_drop` on every `JoinCreate` in every function body.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -56,9 +57,8 @@ impl HirVisitMut for JoinReleaseStamper<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirFunction, HirJoinCreate, HirNodeId, HirStmt, HirStmtKind, HirType,
-    };
+    use axle_hir::{HirBlock, HirFunction, HirJoinCreate, HirStmt, HirStmtKind};
+    use axle_hir_core::{HirNodeId, HirType};
 
     use super::*;
 

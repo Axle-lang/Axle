@@ -5,7 +5,8 @@
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirSynchronizedStmt, HirType, MonitorExclusion};
+use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirSynchronizedStmt};
+use axle_hir_core::{HirType, MonitorExclusion};
 
 use super::block;
 use crate::error::SemanticError;

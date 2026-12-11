@@ -1,8 +1,10 @@
 //! `f(args)` — free-function call lowering.
 
 use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind};
+use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
-use axle_hir::{naming, FunctionId, HirCallTarget, HirExpr, HirType};
+use axle_hir::{HirCallTarget, HirExpr};
+use axle_hir_core::{FunctionId, HirType};
 
 use super::scoped_call;
 use crate::error::SemanticError;
@@ -238,7 +240,7 @@ fn resolve_identifier_target(
 ) -> IdentTarget {
     // `__`-prefixed names are stdlib-internal; user code reaches them
     // through their method-form receiver.
-    if !ctx.opts.is_stdlib_module && name.starts_with(naming::INTERNAL_PREFIX) {
+    if !ctx.opts.is_stdlib_module && name.starts_with(stdlib_naming::INTERNAL_PREFIX) {
         ctx.err(SemanticError::reserved_internal_identifier(
             name,
             callee_span,

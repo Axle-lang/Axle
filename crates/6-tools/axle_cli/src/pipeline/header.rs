@@ -22,7 +22,8 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{ArraySize, HirType, TypeId};
 
 /// Render the C header for `hir`'s exports.
 ///
@@ -270,7 +271,7 @@ fn type_name(hir: &HirProgram, id: TypeId) -> String {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::FnAbi;
+    use axle_hir_core::FnAbi;
 
     use super::*;
 
@@ -318,7 +319,7 @@ mod tests {
     #[test]
     fn test_declarator_puts_a_callback_name_inside_the_parentheses() {
         let hir = HirProgram::default();
-        let ty = HirType::Function(axle_hir::FunctionSig {
+        let ty = HirType::Function(axle_hir_core::FunctionSig {
             params: vec![HirType::I32],
             return_type: Box::new(HirType::I32),
             is_async: false,
@@ -335,7 +336,7 @@ mod tests {
         let mut hir = HirProgram::default();
         let discard = |id| {
             axle_hir::HirParameter::new(
-                axle_hir::ParamId::new(id),
+                axle_hir_core::ParamId::new(id),
                 "_".into(),
                 HirType::I32,
                 Default::default(),

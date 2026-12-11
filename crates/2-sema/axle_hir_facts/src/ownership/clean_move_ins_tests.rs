@@ -2,11 +2,14 @@
 //! a clean temp moved once into it stays clean, and any second sight of it does
 //! not.
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayCountCheck, ArrayCountProof, DataInit, HirAllocStrategy, HirAssignExpr, HirBlock, HirExpr,
-    HirExprKind, HirFunction, HirLValue, HirNewArray, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirVariableDecl, LocalId, TypeId,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNewArray, HirProgram,
+    HirStmt, HirStmtKind, HirVariableDecl,
+};
+use axle_hir_core::{
+    ArrayCountCheck, ArrayCountProof, HirAllocStrategy, HirNodeId, HirType, LocalId, TypeId,
 };
 
 use super::clean_move_in_locals;

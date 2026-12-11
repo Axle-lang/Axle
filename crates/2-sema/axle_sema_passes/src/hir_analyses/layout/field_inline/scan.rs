@@ -14,9 +14,9 @@ use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
-    visitor, FieldSlot, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirFunctionKind, HirLValue, HirProgram, HirTypeDef, TypeId,
+    visitor, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirTypeDef,
 };
+use axle_hir_core::{FieldSlot, FunctionId, HirFunctionKind, TypeId};
 
 /// What the walk concluded: the fields given a fresh child, and the fields
 /// handed to somebody. Returned together because the decision needs both and

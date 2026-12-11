@@ -2,7 +2,8 @@
 //! and dec of one binding are built by passes a hand-written fixture skips.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, LocalId, ParamId, PointerNullability};
+use axle_hir::{HirExpr, HirExprKind, HirFunction};
+use axle_hir_core::{LocalId, ParamId, PointerNullability};
 
 use super::analyze_code_without_transforms;
 

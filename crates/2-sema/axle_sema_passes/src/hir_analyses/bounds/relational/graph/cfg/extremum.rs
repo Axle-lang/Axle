@@ -170,9 +170,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CallEffect, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirCallTarget,
-        HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, IntExtremum,
-        LocalId, ScalarSignedness,
+        CallEffect, HirArithBinary, HirBlock, HirCallExpr, HirCallTarget, HirExprKind, HirStmt,
+        HirStmtKind, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        ArithOp, FunctionId, HirNodeId, HirType, IntExtremum, LocalId, ScalarSignedness,
     };
 
     use super::*;

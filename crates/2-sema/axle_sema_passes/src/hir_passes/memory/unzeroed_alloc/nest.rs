@@ -14,9 +14,8 @@
 //! zero-fill.
 
 use axle_common::Mutability;
-use axle_hir::{
-    ArithOp, HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind};
+use axle_hir_core::{ArithOp, LocalId};
 
 use super::local_uses;
 use super::quiet_callees::QuietCallees;

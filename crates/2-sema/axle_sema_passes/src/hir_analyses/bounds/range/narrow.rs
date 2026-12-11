@@ -11,10 +11,11 @@
 //! same environment, each named local narrowed by the edge taken. The caller
 //! owns the question of whether the condition dominates the edge.
 
-use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, LocalId, LogicOp};
+use axle_hir::{HirCmpBinary, HirExpr, HirExprKind};
+use axle_hir_core::{CmpOp, LocalId, LogicOp};
+use axle_interval::{Interval, NEG_INF, POS_INF};
 
 use axle_hir_facts::int::ty_range::int_type_range;
-use axle_interval::{Interval, NEG_INF, POS_INF};
 
 use super::env::{env_get, env_set, param_slot, Env};
 use super::eval_pure::eval_pure;
@@ -184,7 +185,8 @@ fn inc(x: i128) -> i128 {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{BoundsCheckPolicy, HirLogicBinary, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir::HirLogicBinary;
+    use axle_hir_core::{BoundsCheckPolicy, HirNodeId, HirType, ScalarSignedness};
 
     use crate::tests::analyze_code_without_transforms;
     use crate::Transform;

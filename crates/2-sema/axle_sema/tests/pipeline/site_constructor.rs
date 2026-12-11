@@ -7,7 +7,8 @@
 //! node, read off a program the real front end produced.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirFunctionKind, HirProgram, TypeId};
+use axle_hir::{HirExpr, HirProgram};
+use axle_hir_core::{FunctionId, HirFunctionKind, TypeId};
 
 use super::analyze_code;
 

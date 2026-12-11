@@ -34,7 +34,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirBlock, HirLocal, LocalId};
+use axle_hir::{HirBlock, HirLocal};
+use axle_hir_core::LocalId;
 
 /// What a body may conclude about one local's element count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

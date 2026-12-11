@@ -48,7 +48,7 @@ context can accept a lossy conversion.
 ### Numeric conversion
 
 One matrix decides, in every context: `HirType::conversion(&self, to)`
-(`crates/0-base/axle_hir/src/ty/conversion.rs`) answers `Lossless`, `Narrowing`
+(`crates/0-base/axle_hir_core/src/ty/conversion.rs`) answers `Lossless`, `Narrowing`
 or `Refused`, and `numeric_assignable` accepts exactly `Lossless`. The `as`
 classifier and the checked conversions read the same matrix, so assignability and
 the cast kinds cannot disagree about whether `u32` fits `i64`.
@@ -233,7 +233,7 @@ A nullable is pointer-shaped only when its payload is:
 - **Reference payload** (a class, an exception, a trait object, `string`, an array, a heap wrapper): `null` takes a sentinel, so `Nullable<T>` is `T`.
 - **Inline payload** (a scalar, a struct, an enum, a tuple, a static array, a function value): `Nullable<T>` is the tagged `{ i1 present, T }` pair, and any cast of that pair is an invalid cast (E0001).
 
-The rule is `axle_hir::nullable::is_tagged`, the same one codegen types the nullable by. `expr::coerce::type_ops::cast` asks it with the program's type table before the user-pair classifier, so `Nullable<Entry> as ptr<Entry>` and `Nullable<Entry> as Entry` are both refused before codegen.
+The rule is `axle_hir_core::nullable::is_tagged`, the same one codegen types the nullable by. `expr::coerce::type_ops::cast` asks it with the program's type table before the user-pair classifier, so `Nullable<Entry> as ptr<Entry>` and `Nullable<Entry> as Entry` are both refused before codegen.
 
 ### Class hierarchy
 - `Subclass → Superclass`: allowed (upcast)

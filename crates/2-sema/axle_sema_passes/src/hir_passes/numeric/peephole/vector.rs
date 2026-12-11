@@ -1,7 +1,8 @@
 //! Vector-shape folds — the lane-wise half of the [`super`] catalogue,
 //! which is otherwise entirely scalar.
 
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, VectorOp, VectorShape};
+use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir_core::{VectorOp, VectorShape};
 
 /// `a.eq(b).movemask()` → a single [`VectorOp::EqMovemask`] node.
 ///
@@ -83,7 +84,8 @@ fn match_eq_under_movemask(expr: &HirExpr) -> Option<(VectorShape, HirExpr, HirE
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCallExpr, HirCallTarget, HirNodeId, HirType, LocalId, VectorElem};
+    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir_core::{HirNodeId, HirType, LocalId, VectorElem};
 
     use super::*;
 

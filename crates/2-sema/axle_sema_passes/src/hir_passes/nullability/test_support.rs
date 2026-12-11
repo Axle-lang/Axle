@@ -5,9 +5,9 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    GlobalId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirVariableDecl,
 };
+use axle_hir_core::{GlobalId, HirNodeId, HirType, LocalId, ParamId};
 
 use super::value_needs::Needs;
 

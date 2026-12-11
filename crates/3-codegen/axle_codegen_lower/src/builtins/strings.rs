@@ -148,9 +148,10 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        builtins, BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, StringId,
+        HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
+        HirStmtKind,
     };
+    use axle_hir_core::{builtins, BuiltinId, HirNodeId, HirType, StringId};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

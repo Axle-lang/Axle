@@ -13,9 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, FunctionId, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirType,
-    HirTypeDef, LocalId, NodeIdAllocator, TypeId, UnwindCleanups,
+    HirExpr, HirExprKind, HirFunction, HirProgram, HirTypeDef, NodeIdAllocator, UnwindCleanups,
 };
+use axle_hir_core::{naming, FunctionId, HirNodeId, HirType, LocalId, TypeId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 

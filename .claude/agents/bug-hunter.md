@@ -117,10 +117,10 @@ se cacher derrière un bug de la politique sema qui la chevauche.
 Glisser un `use axle_hir::…` dans un kernel n'est pas un raccourci : c'est la fin
 de la réutilisabilité et des tests isolés, en un `use`.
 
-> Détail : [`overview/pipeline.md`](../../docs/internal/overview/pipeline.md),
-> [`overview/kernels.md`](../../docs/internal/overview/kernels.md),
-> [`overview/crate-layout.md`](../../docs/internal/overview/crate-layout.md),
-> [`sema/lowering/ast-to-hir-contract.md`](../../docs/internal/sema/lowering/ast-to-hir-contract.md).
+> Détail : [`overview/pipeline.md`](/docs/internal/overview/pipeline.md),
+> [`overview/kernels.md`](/docs/internal/overview/kernels.md),
+> [`overview/crate-layout.md`](/docs/internal/overview/crate-layout.md),
+> [`sema/lowering/ast-to-hir-contract.md`](/docs/internal/sema/lowering/ast-to-hir-contract.md).
 
 **Pour toi, concrètement.** La dérive sema↔codegen ne crashe pas : elle
 **miscompile**. Traque le fait redérivé, l'estampe lue sur un nœud reconstruit

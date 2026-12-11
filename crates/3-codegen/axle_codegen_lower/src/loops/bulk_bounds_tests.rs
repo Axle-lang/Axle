@@ -2,15 +2,16 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayBulkMode, BulkBounds, HirArrayCopyStmt, HirBlock, HirExpr, HirExprKind, HirFunction,
-    HirLenSource, HirNodeId, HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind,
-    HirType, ParamId, RangeSignedness,
+    HirArrayCopyStmt, HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram,
+    HirRangeBinary, HirStmt, HirStmtKind,
+};
+use axle_hir_core::{
+    ArrayBulkMode, BulkBounds, HirLenSource, HirNodeId, HirType, ParamId, RangeSignedness,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;
 
-use crate::compile_hir_to_module;
-use crate::labels;
+use crate::{compile_hir_to_module, labels};
 
 /// Elements of the destination length the constant-length fixtures stamp.
 const DST_LEN: u64 = 8;

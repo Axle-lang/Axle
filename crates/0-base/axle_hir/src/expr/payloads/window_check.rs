@@ -8,8 +8,7 @@
 //! withdraws every such cast or the program is refused (`E0820`), so none reaches
 //! codegen.
 
-use crate::ops::CastKind;
-use crate::ty::BoundedWindow;
+use axle_hir_core::{BoundedWindow, CastKind};
 
 use super::HirCastExpr;
 
@@ -40,11 +39,10 @@ impl HirCastExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType, ScalarSignedness};
 
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
-    use crate::ids::HirNodeId;
-    use crate::ty::{HirType, ScalarSignedness};
 
     fn store_check() -> HirCastExpr {
         HirCastExpr {

@@ -6,8 +6,9 @@
 //!
 //! Entry: the type table is filled. Exit: a pure answer.
 
+use axle_hir_core::LocalId;
+
 use crate::expr::{HirExpr, PlaceStep, RootBinding};
-use crate::ids::LocalId;
 use crate::program::HirProgram;
 
 impl HirProgram {

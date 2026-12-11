@@ -66,8 +66,8 @@ pub(in crate::hir_builder) use synthesize_trait::{
 };
 
 use axle_diagnostics::Span;
-use axle_hir::naming;
 use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
+use axle_hir_core::naming;
 
 use super::ctx::LowerCtx;
 

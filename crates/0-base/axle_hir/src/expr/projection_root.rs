@@ -2,8 +2,9 @@
 //! out of a refcounted block, and whether an element access names a slot that
 //! can be addressed twice.
 
+use axle_hir_core::HirType;
+
 use super::{HirExpr, HirExprKind, HirIndexExpr, PlaceStep};
-use crate::ty::HirType;
 
 impl HirExpr {
     /// `true` when `self` is a field-and-element chain (`a.b.c`, `a.b[i]`) and some

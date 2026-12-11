@@ -35,7 +35,8 @@ pub use mem::{allocation, collections};
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{HirExpr, HirExprKind, HirType, IncDecOp};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::{HirType, IncDecOp};
 
 use super::ctx::LowerCtx;
 use crate::error::SemanticError;

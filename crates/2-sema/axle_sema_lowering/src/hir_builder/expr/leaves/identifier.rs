@@ -12,12 +12,10 @@
 //! name reaching this lookup that is neither a local nor a parameter
 //! is, by construction, an undefined variable.
 
+use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
-use axle_hir::naming::INTERNAL_PREFIX;
-use axle_hir::{
-    CastKind, FnAbi, FunctionSig, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType,
-    ScalarSignedness,
-};
+use axle_hir::{HirCastExpr, HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir_core::{CastKind, FnAbi, FunctionSig, HirType, ScalarSignedness};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -31,7 +29,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // stdlib; user code must not reference them. The stdlib itself
     // does (e.g. `__string_concat`), so the rule is gated on
     // `is_stdlib_module`.
-    if !ctx.opts.is_stdlib_module && name.starts_with(INTERNAL_PREFIX) {
+    if !ctx.opts.is_stdlib_module && name.starts_with(stdlib_naming::INTERNAL_PREFIX) {
         ctx.err(SemanticError::reserved_internal_identifier(name, span));
         return ctx.make_error(span, HirType::Unit);
     }
@@ -205,7 +203,7 @@ fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Opti
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
-    use axle_hir::{LocalId, ParamId};
+    use axle_hir_core::{LocalId, ParamId};
 
     use super::*;
     use crate::hir_builder::scope::Symbol;

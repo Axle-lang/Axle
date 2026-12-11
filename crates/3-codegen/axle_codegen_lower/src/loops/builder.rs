@@ -6,7 +6,8 @@
 //! the blocks, terminators, body and break / continue context are emitted and
 //! the builder is positioned on the exit block.
 
-use axle_hir::{HirBlock, HirExpr, HirLoopMeta, HirStmt, HirTripCount};
+use axle_hir::{HirBlock, HirExpr, HirLoopMeta, HirStmt};
+use axle_hir_core::HirTripCount;
 
 use super::emit::{
     emit_body_and_latch, emit_condition, emit_update_block, HeaderTest, IterationScope, LoopBlocks,

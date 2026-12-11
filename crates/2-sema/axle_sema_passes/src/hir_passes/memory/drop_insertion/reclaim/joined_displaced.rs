@@ -18,10 +18,11 @@
 //! around it would release a temp nothing wrote. Any other store keeps leaking
 //! its displaced value.
 //!
-//! [`LaunchJoins::AwaitedAtEveryNormalExit`]: axle_hir::LaunchJoins::AwaitedAtEveryNormalExit
+//! [`LaunchJoins::AwaitedAtEveryNormalExit`]: axle_hir_core::LaunchJoins::AwaitedAtEveryNormalExit
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId, NodeBuilder};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, NodeBuilder};
+use axle_hir_core::LocalId;
 
 use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;

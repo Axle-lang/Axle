@@ -54,9 +54,10 @@
 
 use std::collections::HashSet;
 
-use axle_hir::decision::{record, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{CastKind, HirExpr, HirExprKind, HirNodeId, HirProgram, Reason};
+use axle_hir::{HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::decision::{record, Decision, Outcome, Subject};
+use axle_hir_core::{CastKind, HirNodeId, Reason};
 
 use super::read_solved::BRIDGED_INDEX_POSITION;
 use crate::hir_analyses::relational;
@@ -128,9 +129,9 @@ mod tests {
 
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirFunction, HirStmt,
-        HirStmtKind, HirType, NarrowingFit, PassId, Stamped,
+        HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirFunction, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{FunctionId, HirType, NarrowingFit, PassId, Stamped};
 
     use super::*;
 

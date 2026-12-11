@@ -38,9 +38,9 @@
 use std::collections::HashSet;
 
 use axle_common::IntKind;
-use axle_hir::{
-    ArithOp, BitOp, HirExpr, HirExprKind, HirLValue, IncDecOp, LocalId, ParamId, UnaryOp,
-};
+use axle_hir_core::{ArithOp, BitOp, IncDecOp, LocalId, ParamId, UnaryOp};
+
+use axle_hir::{HirExpr, HirExprKind, HirLValue};
 use axle_sema_kernel::induction::{LevelId, Poly, Recurrence};
 
 use super::counted::CountedShape;

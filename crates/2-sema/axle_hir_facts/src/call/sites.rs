@@ -9,7 +9,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{FunctionId, HirProgram, TypeId};
+use axle_hir::HirProgram;
+use axle_hir_core::{FunctionId, TypeId};
 
 use axle_sema_kernel::graph::cfg::CfgGraph;
 

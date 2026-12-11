@@ -10,9 +10,9 @@
 use axle_hir::control_flow::TailExpression;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-    HirParameter, HirStmtKind, ParamPassing,
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter, HirStmtKind,
 };
+use axle_hir_core::{FunctionId, HirFunctionKind, ParamPassing};
 
 /// Structural gates (see the module doc). Cheap checks first.
 pub(super) fn is_eligible(f: &HirFunction) -> bool {

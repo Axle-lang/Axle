@@ -14,11 +14,12 @@
 //! The rejection is at sema time so the user gets a pointed diagnostic with the
 //! iterable's span instead of a spanless `CodegenError::Unsupported`.
 
+use axle_hir::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::HirType;
 
 use crate::error::SemanticError;
-use axle_hir::pretty::pretty_type;
 
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let mut v = RangeChecker {
@@ -30,7 +31,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 struct RangeChecker<'a> {
     errors: &'a mut Vec<SemanticError>,
-    types: &'a [(axle_hir::TypeId, axle_hir::HirTypeDef)],
+    types: &'a [(axle_hir_core::TypeId, axle_hir::HirTypeDef)],
 }
 
 impl<'a> HirVisit for RangeChecker<'a> {
@@ -87,11 +88,10 @@ impl<'a> RangeChecker<'a> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction,
-        HirFunctionKind, HirNodeId, HirStmt, HirStmtKind, LocalId,
+        HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirIfStmt,
+        HirStmt, HirStmtKind,
     };
-
-    use axle_hir::HirIfStmt;
+    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, LocalId};
 
     use super::*;
     use crate::error::ErrorCode;

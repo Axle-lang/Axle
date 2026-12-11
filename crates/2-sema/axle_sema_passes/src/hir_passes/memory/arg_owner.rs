@@ -6,7 +6,8 @@
 //! argument. Exit: a yes or no per argument — the pass decides nothing about
 //! ownership itself, only whether a value without a name needs one.
 
-use axle_hir::{ArraySize, CastKind, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::{ArraySize, CastKind, HirType};
 
 /// What receives the arguments an expression carries, which decides whether an
 /// owning rvalue handed there still owes its caller a release.

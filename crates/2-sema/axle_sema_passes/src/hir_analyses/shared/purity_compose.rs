@@ -23,9 +23,9 @@
 use std::collections::HashMap;
 use std::mem;
 
-use axle_hir::verdict::PurityInfo;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, LocalId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir_core::{FunctionId, LocalId, PurityInfo};
 
 /// An expression with its composable calls taken out.
 pub(in crate::hir_analyses) struct Stripped {

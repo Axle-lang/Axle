@@ -13,7 +13,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{FunctionId, HirProgram};
+use axle_hir::HirProgram;
+use axle_hir_core::FunctionId;
 
 use super::flow::Binding;
 use super::handles::Handles;

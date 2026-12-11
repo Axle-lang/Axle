@@ -1,6 +1,6 @@
 //! A `new T[k]` buffer that lives in its frame.
 //!
-//! Sema stamps [`axle_hir::HirAllocStrategy::StackAlloca`] on a constant-count
+//! Sema stamps [`axle_hir_core::HirAllocStrategy::StackAlloca`] on a constant-count
 //! buffer of plain scalars that only its own frame can reach (see
 //! `axle_hir::HirNewArray::lives_in_frame`), and this module transcribes it:
 //! one entry-block slot holding the `[ capacity | length ]` header and the data,
@@ -23,8 +23,8 @@
 //! element 0, past the header.
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, STACK_ALLOC_BYTES_MAX};
-use axle_common::IntBits;
-use axle_hir::{DataInit, HirType};
+use axle_common::{DataInit, IntBits};
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::ir::{Int, Value};
 use axle_codegen_llvm_kernel::types;

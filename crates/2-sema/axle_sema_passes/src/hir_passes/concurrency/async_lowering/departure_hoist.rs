@@ -22,12 +22,13 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::naming::async_departure_temp_name;
-use axle_hir::visitor::{self, HirVisitMut};
+use axle_hir::visitor::HirVisitMut;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirVariableDecl,
-    LocalId, NodeBuilder, NodeIdAllocator,
+    visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
+    HirVariableDecl, NodeBuilder, NodeIdAllocator,
 };
+use axle_hir_core::naming::async_departure_temp_name;
+use axle_hir_core::LocalId;
 
 use super::flag_classes::{CopyComponents, FlagClasses};
 use super::frame_release::FrameSlots;

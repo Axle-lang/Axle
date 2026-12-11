@@ -2,7 +2,8 @@
 //! program. Entry: a checked `HirProgram`; exit: errors appended, nothing
 //! mutated.
 
-use axle_hir::{HirFunctionKind, HirProgram, TypeId, TypeIndices};
+use axle_hir::{HirProgram, TypeIndices};
+use axle_hir_core::{HirFunctionKind, TypeId};
 
 use super::facts::{CtorFieldInit, CtorRules};
 use super::fields::{inherited_field_indices, required_fields};

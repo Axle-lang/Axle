@@ -56,11 +56,10 @@ pub fn const_trip_count(lo: &HirExpr, hi: &HirExpr, inclusive: bool) -> Option<u
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType, LocalId};
 
     use super::*;
     use crate::expr::HirExprKind;
-    use crate::ids::{HirNodeId, LocalId};
-    use crate::ty::HirType;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

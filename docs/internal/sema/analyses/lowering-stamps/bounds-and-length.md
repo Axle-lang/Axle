@@ -88,7 +88,7 @@ is never re-bound, so `.length` on it is stamped `Const(k)`:
   too: a local the body re-binds answers `BufferCount::Rebound` and keeps its
   lowering `Header` stamp, because the count belongs to the first buffer.
 - **Premise check.** `run` in
-  [`len_source.rs`](../../../../../crates/2-sema/axle_sema_passes/src/hir_analyses/length/len_source.rs)
+  [`len_source.rs`](/crates/2-sema/axle_sema_passes/src/hir_analyses/length/len_source.rs)
   asserts in debug builds that no frame-resident buffer reads as
   `BufferCount::Rebound`, so a broken premise fails loudly instead of stamping
   the first buffer's size on the second.
@@ -137,7 +137,7 @@ If the stack tier became reachable for a re-bindable repeat, the stamp would sta
 `Header` and codegen would read eight bytes below an alloca, a frame slot, as the
 element count. The mechanical guards are
 `test_decide_array_repeat_headered_forces_libc_malloc_not_stack` and the sample
-[`rebound_repeat_buffer_reads_its_header.axle`](../../../../../tests/samples/compile_pass/optimize/rebound_repeat_buffer_reads_its_header.axle),
+[`rebound_repeat_buffer_reads_its_header.axle`](/tests/samples/compile_pass/optimize/rebound_repeat_buffer_reads_its_header.axle),
 which runs the shape end to end.
 
 ### The re-binding scan, and why it is shared
@@ -302,7 +302,7 @@ Real capacities are products (`new i32[BLOCK_VALUES * BATCH_LANES]`,
 leave most tables stamped `Header`.
 
 - `count.rs` folds `+`, `-`, `*`, `/`, `%` and the bit operators through
-  [`axle_hir_facts::int::transfers`](../../../../../crates/2-sema/axle_hir_facts/src/int/transfers.rs),
+  [`axle_hir_facts::int::transfers`](/crates/2-sema/axle_hir_facts/src/int/transfers.rs),
   the same operator-to-interval table every other range consumer reads. It accepts
   the result only when the interval is a single point.
 - Evaluating the arithmetic here would re-open the question of what `*` does at the
@@ -350,10 +350,10 @@ One module per premise, under `crates/2-sema/axle_sema_passes/src/hir_analyses/l
   disagreeing pair, a runtime site and a class with a second constructor keep
   `Header`, and a method parameter is never read through the constructor's sites.
 - Three samples whose *exit code* shows a guard survived:
-  [`field_len_disagreeing_capacities_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/field_len_disagreeing_capacities_still_traps.axle),
-  [`field_len_runtime_capacity_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/field_len_runtime_capacity_still_traps.axle)
+  [`field_len_disagreeing_capacities_still_traps.axle`](/tests/samples/compile_pass/bounds/field_len_disagreeing_capacities_still_traps.axle),
+  [`field_len_runtime_capacity_still_traps.axle`](/tests/samples/compile_pass/bounds/field_len_runtime_capacity_still_traps.axle)
   and
-  [`field_len_inherited_field_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/field_len_inherited_field_still_traps.axle).
+  [`field_len_inherited_field_still_traps.axle`](/tests/samples/compile_pass/bounds/field_len_inherited_field_still_traps.axle).
   The last pins the `origin` premise. Drop the inheritance exclusion and a subclass's
   re-allocation is invisible to the base's key. The stale count stands, and the
   out-of-bounds write runs with no trap.

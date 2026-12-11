@@ -104,7 +104,7 @@ native runtime hot leaves".
 
 ## Layer
 
-L3. Depends on `axle_common` + `axle_diagnostics` + `axle_hir` **only** among the domain crates (R-06) — zero `axle_ast`, zero `axle_sema`, zero `axle_parser`, zero `axle_lexer` — plus the L0 crates `axle_codegen_core` (no dependency) and `axle_codegen_llvm_kernel` (R-09), the HIR-agnostic IR-assembly mechanism it builds its lowerers on, and the link crate `axle_link`, which names no back end (see [`pipeline/overview.md`](pipeline/overview.md) §"The L0 IR kernel" and `crates/3-codegen/axle_codegen_llvm_kernel/README.md`).
+L3. Depends on `axle_common` + `axle_diagnostics` + `axle_hir_core` + `axle_hir` **only** among the domain crates (R-06) — zero `axle_ast`, zero `axle_sema`, zero `axle_parser`, zero `axle_lexer` — plus the L0 crates `axle_interval` (the stored range it reads), `axle_codegen_core` (no dependency) and `axle_codegen_llvm_kernel` (R-09), the HIR-agnostic IR-assembly mechanism it builds its lowerers on, and the link crate `axle_link`, which names no back end (see [`pipeline/overview.md`](pipeline/overview.md) §"The L0 IR kernel" and `crates/3-codegen/axle_codegen_llvm_kernel/README.md`).
 
 ## Status
 

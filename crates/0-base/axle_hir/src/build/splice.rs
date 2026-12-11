@@ -37,9 +37,11 @@
 //! purity, recursion, a growth budget. Those are the caller's, and they are
 //! what makes one inliner differ from another in more than its map.
 
+use axle_hir_core::LocalId;
+
 use super::id_refresh::{refresh_stmt_ids, refresh_subtree_ids};
 use crate::visitor::{walk_hir_expr_mut, HirVisitMut};
-use crate::{HirExpr, HirExprKind, HirStmt, LocalId, NodeIdAllocator};
+use crate::{HirExpr, HirExprKind, HirStmt, NodeIdAllocator};
 
 /// What a [`SpliceMap`] did to a leaf, and therefore whether the walk
 /// continues into it.
@@ -195,13 +197,11 @@ pub fn splice_stmts(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{ArithOp, HirNodeId, HirType, ParamId, ScalarSignedness};
 
     use super::*;
     use crate::expr::{HirArithBinary, HirExprKind};
-    use crate::ops::ArithOp;
     use crate::program::HirProgram;
-    use crate::ty::{HirType, ScalarSignedness};
-    use crate::{HirNodeId, ParamId};
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

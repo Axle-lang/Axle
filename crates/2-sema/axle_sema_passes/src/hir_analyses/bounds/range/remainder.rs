@@ -13,10 +13,11 @@
 //! every operand and every operation has the one integer type, so no widening or
 //! narrowing separates the three uses.
 
-use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind};
+use axle_hir::{HirArithBinary, HirExpr, HirExprKind};
+use axle_hir_core::ArithOp;
+use axle_interval::Interval;
 
 use axle_hir_facts::int::transfers;
-use axle_interval::Interval;
 
 use super::env::Env;
 use super::eval_pure::eval_pure;
@@ -81,7 +82,7 @@ fn spelled_divisor(sub: &HirArithBinary) -> Option<&HirExpr> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType, LocalId, ScalarSignedness};
+    use axle_hir_core::{HirNodeId, HirType, LocalId, ScalarSignedness};
 
     use super::*;
     use crate::hir_analyses::range::env::env_set;

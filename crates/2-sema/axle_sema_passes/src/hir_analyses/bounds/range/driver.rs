@@ -5,10 +5,11 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::return_sites::return_value_nodes;
-use axle_hir::{HirFunction, HirLoopGuardRanges, HirNodeId, HirProgram, LocalId, ParamId};
+use axle_hir::{HirFunction, HirLoopGuardRanges, HirProgram};
+use axle_hir_core::{HirNodeId, LocalId, ParamId};
+use axle_interval::Interval;
 
 use axle_hir_facts::int::ty_range::int_type_range;
-use axle_interval::Interval;
 
 use super::collect::{collect_poisoned, collect_rewritten_params, collect_widen_thresholds};
 use super::env::param_slot;

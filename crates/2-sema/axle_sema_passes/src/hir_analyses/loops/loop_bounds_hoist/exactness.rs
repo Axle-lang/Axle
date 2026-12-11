@@ -35,9 +35,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{
-    ArithFit, ArithOp, HirExpr, HirExprKind, LocalId, PassId, Reason, ScalarSignedness, Stamped,
-};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::{ArithFit, ArithOp, LocalId, PassId, Reason, ScalarSignedness, Stamped};
 
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 

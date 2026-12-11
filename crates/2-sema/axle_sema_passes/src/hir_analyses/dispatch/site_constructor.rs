@@ -15,7 +15,8 @@
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{FunctionId, HirExpr, HirFunctionKind, HirProgram, TypeId};
+use axle_hir::{HirExpr, HirProgram};
+use axle_hir_core::{FunctionId, HirFunctionKind, TypeId};
 
 /// Stamp the constructor on every allocation site lowering left unanswered.
 pub(crate) fn run(program: &mut HirProgram) {

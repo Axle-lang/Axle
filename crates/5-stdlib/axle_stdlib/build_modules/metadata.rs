@@ -17,7 +17,8 @@ use axle_hir::stdlib_metadata::{
     AbstractInstanceExport, GenericBodyRefs, HirClassExport, HirFieldExport, HirTypeRef,
     InternalRole, StdlibMetadata,
 };
-use axle_hir::{naming, visitor, ArraySize, HirFunctionKind, HirLValue, HirTypeDef, HirVisit};
+use axle_hir::{visitor, HirLValue, HirTypeDef, HirVisit};
+use axle_hir_core::{naming, ArraySize, HirFunctionKind};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::abstract_instances::abstract_instances_of;
@@ -440,7 +441,7 @@ fn export_fields(hir: &axle_hir::HirProgram, fields: &[axle_hir::HirField]) -> V
 /// destructor travels with them.
 fn declares_destructor(
     hir: &axle_hir::HirProgram,
-    methods: &[axle_hir::FunctionId],
+    methods: &[axle_hir_core::FunctionId],
     type_params: &[String],
 ) -> bool {
     type_params.is_empty()
@@ -455,7 +456,10 @@ fn declares_destructor(
 /// signature and binds the dtor from [`HirClassExport::has_destructor`], and an
 /// entry for either here would trigger a spurious `<Class>.__ctor` lookup
 /// (E0015).
-fn class_method_names(hir: &axle_hir::HirProgram, methods: &[axle_hir::FunctionId]) -> Vec<String> {
+fn class_method_names(
+    hir: &axle_hir::HirProgram,
+    methods: &[axle_hir_core::FunctionId],
+) -> Vec<String> {
     methods
         .iter()
         .filter_map(|&mid| hir.functions.get(mid.0 as usize))
@@ -485,7 +489,7 @@ struct CtorExport {
     /// Exception class names declared after the `!`.
     throws: Vec<String>,
     /// What the body does with each parameter, index-aligned with `params`.
-    kept_params: Vec<axle_hir::BodyKeep>,
+    kept_params: Vec<axle_hir_core::BodyKeep>,
     /// The convention each parameter is declared with, index-aligned with `params`.
     param_ownership: Vec<axle_common::OwnershipKind>,
 }
@@ -504,7 +508,7 @@ struct CtorExport {
 fn class_ctor(
     hir: &axle_hir::HirProgram,
     ownership: &OwnershipFacts,
-    methods: &[axle_hir::FunctionId],
+    methods: &[axle_hir_core::FunctionId],
     throws_by_fn: &ModuleThrows,
 ) -> CtorExport {
     let Some(ctor) = methods
@@ -547,7 +551,7 @@ fn class_ctor(
 /// synthesis re-maps the carried body's `MethodId` slots against it.
 fn generic_method_slots(
     hir: &axle_hir::HirProgram,
-    methods: &[axle_hir::FunctionId],
+    methods: &[axle_hir_core::FunctionId],
     type_params: &[String],
 ) -> Vec<String> {
     if type_params.is_empty() {
@@ -560,7 +564,7 @@ fn generic_method_slots(
 fn generic_abstract_instances(
     hir: &axle_hir::HirProgram,
     fields: &[axle_hir::HirField],
-    methods: &[axle_hir::FunctionId],
+    methods: &[axle_hir_core::FunctionId],
     type_params: &[String],
 ) -> Vec<AbstractInstanceExport> {
     if type_params.is_empty() {
@@ -573,7 +577,7 @@ fn generic_abstract_instances(
 /// whose function is absent keeps an empty name, so positions never shift.
 pub(crate) fn method_slot_names(
     hir: &axle_hir::HirProgram,
-    methods: &[axle_hir::FunctionId],
+    methods: &[axle_hir_core::FunctionId],
 ) -> Vec<String> {
     methods
         .iter()
@@ -761,7 +765,10 @@ impl axle_hir::HirVisitMut for GenericBodySpanSynth {
 /// Look up the declared name of a user TypeId inside a HirProgram.
 /// Returns `None` for an out-of-range id — callers treat that as
 /// "opaque" and downgrade to `Void` in the exported type ref.
-pub(crate) fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
+pub(crate) fn type_name_of(
+    hir: &axle_hir::HirProgram,
+    id: axle_hir_core::TypeId,
+) -> Option<String> {
     hir.types.get(id.0 as usize).map(|(_, def)| match def {
         HirTypeDef::Class { name, .. }
         | HirTypeDef::Exception { name, .. }
@@ -779,7 +786,10 @@ pub(crate) fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> 
 /// `FileNotFoundException -> IOException -> Exception`
 /// chain resolves fully. A depth cap guards against a malformed
 /// cyclic `base` link.
-fn transitive_extends(hir: &axle_hir::HirProgram, base: Option<axle_hir::TypeId>) -> Vec<String> {
+fn transitive_extends(
+    hir: &axle_hir::HirProgram,
+    base: Option<axle_hir_core::TypeId>,
+) -> Vec<String> {
     const MAX_DEPTH: usize = 64;
     let mut out = Vec::new();
     let mut cur = base;
@@ -807,10 +817,10 @@ fn transitive_extends(hir: &axle_hir::HirProgram, base: Option<axle_hir::TypeId>
 /// cross-class references don't collapse to `Void`.
 pub(crate) fn hir_type_to_ref_with_hir(
     hir: &axle_hir::HirProgram,
-    ty: &axle_hir::HirType,
+    ty: &axle_hir_core::HirType,
 ) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
-    use axle_hir::HirType as T;
+    use axle_hir_core::HirType as T;
 
     match ty {
         // A trait application encodes as the trait's own name: the wire type
@@ -890,9 +900,9 @@ pub(crate) fn hir_type_to_ref_with_hir(
 /// used by [`StdlibMetadata`]. `User(TypeId)` loses the numeric id (which is
 /// session-local) and falls back to an empty name — downstream consumers only
 /// care about primitive / pointer / array shapes.
-fn hir_type_to_ref(ty: &axle_hir::HirType) -> HirTypeRef {
+fn hir_type_to_ref(ty: &axle_hir_core::HirType) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
-    use axle_hir::HirType as T;
+    use axle_hir_core::HirType as T;
 
     match ty {
         T::I8 => R::I8,

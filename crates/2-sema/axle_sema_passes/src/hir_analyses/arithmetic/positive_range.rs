@@ -43,8 +43,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
-
+use axle_hir::{HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::{ArithOp, HirNodeId};
 use axle_interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_positive, SRC_RANGE};
@@ -120,10 +120,8 @@ mod tests {
     use std::iter;
 
     use axle_diagnostics::Span;
-    use axle_hir::{
-        DivGuard, HirArithBinary, HirBlock, HirExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind,
-        HirType, LocalId, ScalarSignedness,
-    };
+    use axle_hir::{HirArithBinary, HirBlock, HirExpr, HirFunction, HirStmt, HirStmtKind};
+    use axle_hir_core::{DivGuard, HirNodeId, HirType, LocalId, ScalarSignedness};
 
     use super::*;
 
@@ -256,7 +254,7 @@ mod tests {
     }
 
     /// The guard plan of the program's first division.
-    fn first_div_guard(p: &HirProgram) -> axle_hir::DivGuard {
+    fn first_div_guard(p: &HirProgram) -> axle_hir_core::DivGuard {
         let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
             unreachable!("the fixture body is one expression statement");
         };

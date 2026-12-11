@@ -3,9 +3,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    CmpOp, FunctionId, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirFunction, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, Reach, TupleShape,
+    HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{CmpOp, FunctionId, HirNodeId, HirType, Reach, TupleShape};
 
 use super::drop_unemittable;
 

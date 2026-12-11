@@ -32,7 +32,8 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram};
+use axle_hir_core::LocalId;
 
 use super::overwritten_fields::OverwrittenFields;
 use super::owned_graph::{ContainerTier, OwnedGraphInputs, OwnedGraphScan};
@@ -127,10 +128,12 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
+        HirAllocation, HirAssignExpr, HirBlock, HirCompoundExpr, HirField, HirFunction, HirLocal,
+        HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
+    };
+    use axle_hir_core::{
         AccessBytes, ArithOp, CompoundOp, CtorDisposition, FunctionId, HirAllocStrategy,
-        HirAllocation, HirAssignExpr, HirBlock, HirCompoundExpr, HirField, HirFunction,
-        HirFunctionKind, HirLocal, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType,
-        HirTypeDef, HirVariableDecl, ParamId, TypeId, Visibility,
+        HirFunctionKind, HirNodeId, HirType, ParamId, TypeId, Visibility,
     };
 
     use super::super::owned_graph::Refusal;

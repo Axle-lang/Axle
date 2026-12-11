@@ -22,7 +22,8 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::place_key_of;
@@ -118,7 +119,7 @@ fn check_heap_shared(ctx: &mut LowerCtx, ty: &HirType, span: Span) {
 #[cfg(test)]
 mod tests {
     use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
-    use axle_hir::LocalId;
+    use axle_hir_core::LocalId;
 
     use super::*;
     use crate::error::ErrorCode;

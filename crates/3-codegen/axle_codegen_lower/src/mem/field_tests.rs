@@ -2,10 +2,12 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArraySize, FieldReceiverStorage, HirBlock, HirExpr, HirExprKind, HirField,
-    HirFieldExpr, HirFunction, HirIndexExpr, HirLenSource, HirNodeId, HirParameter, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, IndexSignedness, LoadAbiAttrs, ParamId, Stamped,
-    TypeId, Visibility,
+    HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr,
+    HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+};
+use axle_hir_core::{
+    AccessBytes, ArraySize, FieldReceiverStorage, HirLenSource, HirNodeId, HirType,
+    IndexSignedness, LoadAbiAttrs, ParamId, Stamped, TypeId, Visibility,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

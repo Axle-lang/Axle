@@ -16,9 +16,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{CleanupSetId, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, LocalId};
-
-use axle_hir::visitor;
+use axle_hir::{visitor, HirExprKind, HirFunction, HirStmt, HirStmtKind};
+use axle_hir_core::{CleanupSetId, HirType, LocalId};
 
 use super::scope::{CleanupEntry, ExitEdge};
 use crate::hir_passes::memory::drop_insertion::walk::terminates;
@@ -205,8 +204,8 @@ impl AliasRoots<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-
-    use axle_hir::{HirExpr, HirNodeId};
+    use axle_hir::HirExpr;
+    use axle_hir_core::HirNodeId;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;

@@ -171,7 +171,7 @@ annotation to declare it.
 ## Where the wrap is stamped
 
 A value widening into a `T | null` slot carries a
-[`CastKind::NullableWrap`](../../../../crates/0-base/axle_hir/src/ops.rs), and
+[`CastKind::NullableWrap`](/crates/0-base/axle_hir_core/src/ops/operators.rs), and
 sema stamps it at **one** point: `expr::coerce::into_slot::lower_into_slot`,
 which an annotated `let`, a struct literal's field and an assignment's
 right-hand side all pass through. Codegen transcribes the cast and decides
@@ -220,7 +220,7 @@ assembly rather than a wrong answer at run time — which is what a guarded
 builder is for, since an LLVM pointer carries no pointee type and the raw
 store is well-formed IR.
 
-[`IrError::IllegalArgument`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mod.rs
+[`IrError::IllegalArgument`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mod.rs
 
 ## `?.` over every receiver kind
 

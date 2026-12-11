@@ -19,7 +19,7 @@ shared or heap). The tier is encoded in the
 binding's initializer.
 
 ```rust
-// crates/0-base/axle_hir/src/program/model/binding.rs
+// crates/0-base/axle_hir_core/src/verdict/abi/param_slot.rs
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SlotClass {
     /// Read-only, non-address-taken — keep on the register.

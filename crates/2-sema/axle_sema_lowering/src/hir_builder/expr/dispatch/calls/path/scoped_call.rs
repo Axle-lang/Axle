@@ -16,7 +16,8 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirType};
+use axle_hir::HirExpr;
+use axle_hir_core::HirType;
 
 use super::enum_ctor;
 use super::free_function::build_function_call;
@@ -158,7 +159,7 @@ fn module_alias_call(
 fn cross_crate_call(
     ctx: &mut LowerCtx,
     call: ScopedCall<'_>,
-    dep_id: axle_hir::CrateId,
+    dep_id: axle_hir_core::CrateId,
     root: &str,
     segments: &[String],
 ) -> HirExpr {

@@ -8,7 +8,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirProgram};
+use axle_hir::HirProgram;
+use axle_hir_core::FunctionId;
 
 /// Every function of the program whose call returns normally or aborts: it
 /// declares no exception and is not a coroutine
@@ -58,7 +59,8 @@ impl QuietCallees {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirFunction, HirType};
+    use axle_hir::HirFunction;
+    use axle_hir_core::HirType;
 
     use super::*;
 

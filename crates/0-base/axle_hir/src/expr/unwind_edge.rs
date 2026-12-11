@@ -37,9 +37,9 @@
 
 use std::mem;
 
-use crate::ids::CleanupSetId;
+use axle_hir_core::{AbandonedBlockRelease, CleanupSetId};
+
 use crate::stmt::HirStmt;
-use crate::verdict::AbandonedBlockRelease;
 
 /// What a raising site owes when its exception leaves one enclosing `try`
 /// unhandled: the owned locals declared before that `try` and after the one

@@ -20,8 +20,9 @@
 //! whose implementer set is not known whole all answer "the callee keeps it",
 //! which costs a heap tier or a leak and never a freed-while-held value.
 
-use axle_hir::builtins::builtin_retains_arg;
-use axle_hir::{ContainerMove, HirCallTarget, HirProgram, HirType, ObjectAddress};
+use axle_hir::{HirCallTarget, HirProgram, ObjectAddress};
+use axle_hir_core::builtins::builtin_retains_arg;
+use axle_hir_core::{ContainerMove, HirType};
 
 use axle_sema_kernel::ownership::decide::ResultAlias;
 
@@ -286,7 +287,8 @@ impl OwnershipFacts {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{FunctionId, HirProgram, TypeId, VectorElem, VectorOp, VectorShape};
+    use axle_hir::HirProgram;
+    use axle_hir_core::{FunctionId, TypeId, VectorElem, VectorOp, VectorShape};
 
     use super::*;
     use crate::test_support::analyze_code;

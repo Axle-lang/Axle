@@ -7,7 +7,7 @@
 //! through here, so the two agree by identity rather than by two derivations
 //! that happen to match.
 
-use axle_hir::HirType;
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::types::{Packing, StructRepr};
 

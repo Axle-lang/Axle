@@ -33,9 +33,11 @@
 //! declaring block; every other store is untouched.
 
 use axle_common::{Mutability, OwnershipKind};
+use axle_hir_core::{naming, LocalId};
+
 use axle_hir::{
-    naming, HirExpr, HirExprKind, HirFunction, HirLValue, HirParameter, HirStmt, HirStmtKind,
-    HirVariableDecl, LocalId, NodeBuilder,
+    HirExpr, HirExprKind, HirFunction, HirLValue, HirParameter, HirStmt, HirStmtKind,
+    HirVariableDecl, NodeBuilder,
 };
 use axle_hir_facts::ownership::param::capture::MatchOverParam;
 use axle_sema_kernel::ownership::decide::LeakReason;

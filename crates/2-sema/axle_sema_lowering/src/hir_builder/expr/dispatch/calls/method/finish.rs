@@ -12,7 +12,8 @@
 use std::iter;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirAllocStrategy, HirCallTarget, HirExpr, HirExprKind, HirType, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir_core::{HirAllocStrategy, HirType, TypeId};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::named_args;

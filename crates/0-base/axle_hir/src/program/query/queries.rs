@@ -6,9 +6,8 @@ use std::collections::HashSet;
 
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
+use axle_hir_core::{naming, FunctionId, LambdaId, MethodId, StringId, TypeId};
 
-use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
-use crate::naming;
 use crate::program::{HirFunction, HirLambda, HirProgram, HirTypeDef, TraitDefaultImpl};
 
 use super::trait_queries::{class_implements, collect_trait_closure};
@@ -281,7 +280,7 @@ impl HirProgram {
     /// method (which has no [`LLVM_SEP`], so a dotted-name extraction alone
     /// would miss it). `None` if no class in the chain declares it.
     ///
-    /// [`LLVM_SEP`]: crate::naming::LLVM_SEP
+    /// [`LLVM_SEP`]: axle_hir_core::naming::LLVM_SEP
     ///
     /// The single resolver shared by conformance and the vtable build: a
     /// contract slot must resolve identically on both paths, or conformance
@@ -329,7 +328,7 @@ impl HirProgram {
 /// the latter has no [`LLVM_SEP`], so the dotted extraction alone misses it
 /// and would leave a contract slot unresolved.
 ///
-/// [`LLVM_SEP`]: crate::naming::LLVM_SEP
+/// [`LLVM_SEP`]: axle_hir_core::naming::LLVM_SEP
 fn method_name_matches(fn_name: &str, class_name: &str, method: &str) -> bool {
     if simple_method_name(fn_name) == method {
         return true;
@@ -350,11 +349,11 @@ fn simple_method_name(name: &str) -> &str {
 mod tests {
     use axle_common::limits;
     use axle_diagnostics::Span;
+    use axle_hir_core::HirType;
 
     use super::*;
     use crate::program::HirFunction;
     use crate::stmt::HirBlock;
-    use crate::ty::HirType;
 
     // ── HirProgram query helpers ────────────────────────────────────
 

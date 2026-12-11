@@ -40,7 +40,7 @@ here.
 |---|---|
 | The check | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/borrow_escape.rs` |
 | Store-target classifier, value-out walk | `crates/2-sema/axle_hir_facts/src/ownership/escape.rs` (`classify_escape`, `for_each_value_out`) |
-| Reference-type predicate | `HirType::is_escapable_ref` (`axle_hir/src/ty/classify/ownership.rs`) |
+| Reference-type predicate | `HirType::is_escapable_ref` (`axle_hir_core/src/ty/classify/ownership.rs`) |
 | Inert-value-type predicate | `HirProgram::is_inert_value_ty` / `is_inert_value_type` (`axle_hir/src/program/model/value_type.rs`) |
 
 `ownership::check` runs it per user function, after `mutate` and `flow`, and

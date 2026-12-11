@@ -51,9 +51,10 @@ use std::collections::{HashMap, HashSet};
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal,
-    HirMatch, HirPattern, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId, PlaceRef,
+    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirLocal, HirMatch, HirPattern,
+    HirProgram, HirStmt, HirStmtKind, PlaceRef,
 };
+use axle_hir_core::{HirFunctionKind, LocalId, ParamId};
 use axle_hir_facts::ownership::param::keep::Keep;
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -436,10 +437,12 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirEnumVariant, HirExpr,
-        HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirMatch, HirMatchArm, HirNodeId,
-        HirParameter, HirProgram, HirStmt, HirStmtKind, HirThrowStmt, HirType, HirTypeDef,
-        HirVariableDecl, ParamId, StringId, TypeId,
+        HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirEnumVariant, HirExpr, HirExprKind,
+        HirFunction, HirLValue, HirMatch, HirMatchArm, HirParameter, HirProgram, HirStmt,
+        HirStmtKind, HirThrowStmt, HirTypeDef, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        FunctionId, HirFunctionKind, HirNodeId, HirType, ParamId, StringId, TypeId,
     };
 
     use super::*;

@@ -1,13 +1,15 @@
 //! Unit tests of the `receiver` module.
 
-use axle_common::Mutability;
+use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, ArraySize, DataInit, FillByte,
-    HirAllocStrategy, HirArithBinary, HirArrayFillStmt, HirArrayLen, HirAssignExpr, HirBlock,
-    HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirLValue, HirLenSource, HirLocal,
-    HirNewArray, HirNodeId, HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, HirVariableDecl, LocalId, ParamId, RangeSignedness, ScalarSignedness,
+    FillByte, HirArithBinary, HirArrayFillStmt, HirArrayLen, HirAssignExpr, HirBlock, HirExpr,
+    HirExprKind, HirField, HirFieldExpr, HirFunction, HirLValue, HirLocal, HirNewArray,
+    HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
+};
+use axle_hir_core::{
+    AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, ArraySize, HirAllocStrategy,
+    HirLenSource, HirNodeId, HirType, LocalId, ParamId, RangeSignedness, ScalarSignedness,
     SlotClass, Visibility,
 };
 
@@ -169,7 +171,7 @@ fn returning_i64(params: Vec<HirParameter>, value: HirExpr) -> HirProgram {
 }
 
 /// `receiver.<STORED_FIELD> = STORED_VALUE;` as an expression.
-fn store_into_field(receiver: HirExpr, origin: axle_hir::TypeId) -> HirExpr {
+fn store_into_field(receiver: HirExpr, origin: axle_hir_core::TypeId) -> HirExpr {
     expr(
         HirType::I32,
         HirExprKind::Assign(HirAssignExpr {

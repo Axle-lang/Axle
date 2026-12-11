@@ -10,9 +10,8 @@
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{
-    FunctionId, HirExpr, HirStmt, HirStmtKind, HirSuperCall, HirType, HirTypeDef, TypeId,
-};
+use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirSuperCall, HirTypeDef};
+use axle_hir_core::{FunctionId, HirType, TypeId};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;

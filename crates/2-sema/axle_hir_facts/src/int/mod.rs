@@ -6,7 +6,7 @@
 //! to agree with the others and with the machine, and the disagreement is not
 //! visible when it happens:
 //!
-//! - [`ty_range`] — which machine integer a [`HirType`](axle_hir::HirType) is,
+//! - [`ty_range`] — which machine integer a [`HirType`](axle_hir_core::HirType) is,
 //!   hence the window a value of it may occupy, and the refit of a computed
 //!   interval back into that window.
 //! - [`transfers`] — the interval each Axle arithmetic and bitwise operator

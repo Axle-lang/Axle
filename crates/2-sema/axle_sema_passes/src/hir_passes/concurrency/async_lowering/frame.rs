@@ -13,13 +13,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::naming::{
+use axle_hir::{HirField, HirParameter, HirProgram, HirTypeDef};
+use axle_hir_core::naming::{
     async_frame_name, async_pend_field_name, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
 };
-use axle_hir::{
-    AsyncDropKind, AsyncFrameDrop, HirField, HirParameter, HirProgram, HirType, HirTypeDef,
-    LocalId, ParamId, TypeId, Visibility,
-};
+use axle_hir_core::{AsyncDropKind, AsyncFrameDrop, HirType, LocalId, ParamId, TypeId, Visibility};
 
 /// Field-index map for one frame: where each rewritten reference
 /// lands. Pend slots are appended on demand by the segmenter.

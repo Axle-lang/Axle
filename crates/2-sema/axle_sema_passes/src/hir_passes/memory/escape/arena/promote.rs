@@ -8,11 +8,11 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{
-    ArenaId, Finalization, FunctionId, HirAllocStrategy, HirAllocation, HirArenaAllocation,
-    HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, LocalId, Reason, TypeId,
+use axle_hir::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{
+    ArenaId, Finalization, FunctionId, HirAllocStrategy, HirNodeId, LocalId, Reason, TypeId,
 };
 
 use super::super::owned_util::ClassTeardowns;

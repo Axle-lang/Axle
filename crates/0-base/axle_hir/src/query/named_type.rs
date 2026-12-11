@@ -8,21 +8,9 @@
 //! Entry: any expression. Exit: the declared type's id, or `None` for every form
 //! that names no user type (a builtin or lambda call, a literal, an operator).
 
-use crate::{HirCallTarget, HirExpr, HirExprKind, HirType, TypeId};
+use axle_hir_core::TypeId;
 
-impl HirType {
-    /// The class id under pointer, nullable and arena wrappers, looking through
-    /// a `Future` or `Range` as well: `Future<Node>` and `Range<Node>` name
-    /// `Node`. [`Self::peel_class_id`] stops at both, because neither is itself
-    /// a class shape.
-    #[allow(clippy::wildcard_enum_match_arm)] // every non-wrapper shape is `peel_class_id`'s to answer
-    pub fn peel_class_id_through_future(&self) -> Option<TypeId> {
-        match self {
-            HirType::Future(inner) | HirType::Range(inner) => inner.peel_class_id_through_future(),
-            other => other.peel_class_id(),
-        }
-    }
-}
+use crate::{HirCallTarget, HirExpr, HirExprKind};
 
 impl HirExpr {
     /// The user type this expression names: the type of a struct literal, of an
@@ -55,9 +43,10 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType};
 
     use super::*;
-    use crate::{CallEffect, HirCallExpr, HirNodeId, HirStructInit, HirTypeCheck};
+    use crate::{CallEffect, HirCallExpr, HirStructInit, HirTypeCheck};
 
     const CLASS: u32 = 7;
 
@@ -117,20 +106,5 @@ mod tests {
     #[test]
     fn test_named_type_id_literal_names_nothing() {
         assert_eq!(expr(HirExprKind::IntLiteral(3)).named_type_id(), None);
-    }
-
-    #[test]
-    fn test_peel_class_id_through_future_reads_into_future_and_range() {
-        let future = HirType::Future(Box::new(HirType::User(class())));
-        let owned = HirType::HeapOwned(Box::new(HirType::User(class())));
-        let range = HirType::Range(Box::new(owned));
-        assert_eq!(future.peel_class_id_through_future(), Some(class()));
-        assert_eq!(range.peel_class_id_through_future(), Some(class()));
-        assert_eq!(future.peel_class_id(), None);
-    }
-
-    #[test]
-    fn test_peel_class_id_through_future_declines_a_primitive() {
-        assert_eq!(HirType::I32.peel_class_id_through_future(), None);
     }
 }

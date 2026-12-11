@@ -71,7 +71,7 @@ impl HirProgram {
 }
 ```
 
-A third helper, `axle_hir::naming::is_synthetic_function`, answers "is this a compiler-synthesised constructor or destructor?" It tests the terminal `::__ctor` or `::__dtor` suffix, so a mid-string occurrence does not match. Completion and rename call it rather than open-coding a string test.
+A third helper, `axle_hir_core::naming::is_synthetic_function`, answers "is this a compiler-synthesised constructor or destructor?" It tests the terminal `::__ctor` or `::__dtor` suffix, so a mid-string occurrence does not match. Completion and rename call it rather than open-coding a string test.
 
 ## Consumption status
 

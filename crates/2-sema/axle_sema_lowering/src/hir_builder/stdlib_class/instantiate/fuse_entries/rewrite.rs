@@ -19,9 +19,9 @@ use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
-    visitor, AccessBytes, ArraySize, FunctionId, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
-    HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
+    visitor, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirStmtKind, NodeBuilder,
 };
+use axle_hir_core::{AccessBytes, ArraySize, FunctionId, HirType, LocalId};
 
 use super::{Half, Plan};
 use crate::hir_builder::ctx::LowerCtx;

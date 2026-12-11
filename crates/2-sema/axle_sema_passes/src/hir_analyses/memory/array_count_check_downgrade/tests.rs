@@ -2,12 +2,14 @@
 
 use std::collections::HashMap;
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayCountCheck, ArrayCountProof, CountCeiling, DataInit, HirAllocStrategy, HirBlock, HirExpr,
-    HirExprKind, HirFunction, HirNewArray, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirNewArray, HirProgram, HirStmt, HirStmtKind,
 };
-
+use axle_hir_core::{
+    ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy, HirNodeId, HirType,
+};
 use axle_interval::{Interval, POS_INF};
 
 use super::run;

@@ -11,7 +11,8 @@
 //!   [`super::emit_state`].
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{FunctionId, HirProgram, RefcountAtomicity, TypeId, TypeIndices};
+use axle_hir::{HirProgram, TypeIndices};
+use axle_hir_core::{FunctionId, RefcountAtomicity, TypeId};
 
 use axle_codegen_llvm_kernel::ir::{Context, Value};
 use axle_codegen_llvm_kernel::module::Module;

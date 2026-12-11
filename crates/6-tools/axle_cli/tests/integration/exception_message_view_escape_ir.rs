@@ -16,7 +16,7 @@
 //! nothing anywhere.
 
 use axle_common::abi::fn_name;
-use axle_hir::builtins;
+use axle_hir_core::builtins;
 
 use super::support::{emit_hir, workspace_root};
 

@@ -13,9 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, ExprWrite, FieldSlot, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    ParamId, RootBinding,
+    ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, RootBinding,
 };
+use axle_hir_core::{ArithOp, FieldSlot, ParamId};
 
 use axle_sema_kernel::dataflow::propagate;
 
@@ -336,9 +336,8 @@ fn escaped_overwrite(inner: &HirExpr, recv: Option<ParamId>) -> Option<Overwrite
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirArithBinary, HirFieldExpr, HirNodeId, HirType, LocalId, ScalarSignedness, TypeId,
-    };
+    use axle_hir::{HirArithBinary, HirFieldExpr};
+    use axle_hir_core::{HirNodeId, HirType, LocalId, ScalarSignedness, TypeId};
 
     use super::*;
 

@@ -15,7 +15,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirExprKind, LocalId, ParamId};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::{LocalId, ParamId};
 
 use axle_sema_kernel::dataflow::conjunctive::Requirements;
 
@@ -213,7 +214,8 @@ pub(super) enum Backing {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{CastKind, HirCastExpr, HirType, ScalarSignedness};
+    use axle_hir::HirCastExpr;
+    use axle_hir_core::{CastKind, HirType, ScalarSignedness};
 
     use super::super::test_support::{all_of, body, expr, fresh, global, null, param, read};
     use super::*;

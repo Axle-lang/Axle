@@ -5,10 +5,10 @@
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
-    Capture, CaptureMode, CaptureSource, EnvTier, FunctionId, HirAllocation, HirAssignExpr,
-    HirBlock, HirClosure, HirLValue, HirNodeId, HirParameter, HirStmtKind, ParamRcConvention,
-    TypeId,
+    Capture, CaptureMode, CaptureSource, EnvTier, HirAllocation, HirAssignExpr, HirBlock,
+    HirClosure, HirLValue, HirParameter, HirStmtKind,
 };
+use axle_hir_core::{FunctionId, HirNodeId, ParamRcConvention, TypeId};
 
 use super::*;
 use crate::tests::{analyze_code_uninlined, count_stmts, user_fn};

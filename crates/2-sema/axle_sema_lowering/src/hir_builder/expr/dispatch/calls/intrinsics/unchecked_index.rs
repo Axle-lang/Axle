@@ -33,9 +33,9 @@
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{
-    AccessBytes, BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue,
-    HirLenSource, HirType, IndexSignedness, PassId, Reason, Stamped,
+use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue};
+use axle_hir_core::{
+    AccessBytes, BoundsCheckPolicy, HirLenSource, HirType, IndexSignedness, PassId, Reason, Stamped,
 };
 
 use crate::assignability::AssignContext;

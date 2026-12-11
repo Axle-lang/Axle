@@ -40,9 +40,8 @@ mod synth;
 
 use std::mem;
 
-use axle_hir::{
-    HirAllocStrategy, HirAllocation, HirExpr, HirExprKind, HirType, HirTypeDef, TypeId,
-};
+use axle_hir::{HirAllocation, HirExpr, HirExprKind, HirTypeDef};
+use axle_hir_core::{HirAllocStrategy, HirType, TypeId};
 
 use crate::hir_builder::ctx::LowerCtx;
 

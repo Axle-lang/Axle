@@ -18,9 +18,9 @@
 
 use axle_common::IntBits;
 use axle_hir::{
-    ArrayBulkMode, BulkBounds, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt,
-    HirExpr, HirRangeBinary, HirType,
+    FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr, HirRangeBinary,
 };
+use axle_hir_core::{ArrayBulkMode, BulkBounds, HirType};
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::ir::{Int, Pointer, SsaIdentity};
@@ -391,10 +391,12 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        array_fill, ArrayBulkMode, BulkBounds, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
-        HirArrayMoveStmt, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
-        HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
-        RangeSignedness,
+        array_fill, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock,
+        HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt,
+        HirStmtKind,
+    };
+    use axle_hir_core::{
+        ArrayBulkMode, BulkBounds, HirNodeId, HirType, LocalId, ParamId, RangeSignedness,
     };
 
     use axle_codegen_llvm_kernel::ir::Context;

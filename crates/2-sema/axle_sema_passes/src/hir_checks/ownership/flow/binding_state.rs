@@ -7,7 +7,8 @@
 //! diagnostic a merge reports does not depend on the order the arms were met.
 
 use axle_diagnostics::{SourceId, Span, SyntheticReason};
-use axle_hir::{LocalId, ParamId, RootBinding};
+use axle_hir::RootBinding;
+use axle_hir_core::{LocalId, ParamId};
 
 use super::field_chain::FieldChain;
 

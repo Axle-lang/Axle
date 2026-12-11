@@ -112,8 +112,8 @@ pub enum Rule {
     RuntimeAttrClaim,
     /// Two `axle_runtime` modules that name each other, outside the listed pairs.
     RuntimeModuleCycle,
-    /// A top-level module of `axle_hir` reading one in a layer above its own,
-    /// outside the listed climbs.
+    /// A top-level module of `axle_hir_core` or of `axle_hir` reading one in a
+    /// layer above its own.
     HirModuleDirection,
     /// A function's `name` compared as an identity, off the program's function
     /// table. The HIR name is a display name — a stdlib method's stub and a user

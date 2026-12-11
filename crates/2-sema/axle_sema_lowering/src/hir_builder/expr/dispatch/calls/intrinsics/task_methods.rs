@@ -10,8 +10,9 @@
 use axle_ast::Expression as AstExpression;
 use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
-use axle_hir::naming::{IS_ALIVE_METHOD, THREAD_JOIN_METHOD, TIMEOUT_METHOD};
-use axle_hir::{HirAwaitTimeout, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirAwaitTimeout, HirExpr, HirExprKind};
+use axle_hir_core::naming::{IS_ALIVE_METHOD, THREAD_JOIN_METHOD, TIMEOUT_METHOD};
+use axle_hir_core::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

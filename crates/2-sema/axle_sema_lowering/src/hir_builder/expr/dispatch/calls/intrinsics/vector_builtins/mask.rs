@@ -1,6 +1,6 @@
 //! `v.movemask()` — pack each lane's MSB into the low `lanes` bits of the
 //! shape's mask word: an `i32`, or an `i64` above 32 lanes
-//! ([`axle_hir::VectorShape::mask_word_bits`], which the result type and
+//! ([`axle_hir_core::VectorShape::mask_word_bits`], which the result type and
 //! codegen both read).
 //!
 //! Integer lanes only: a float lane needs a sign-bit bitcast that
@@ -13,7 +13,8 @@
 //! to the mask word — see `axle_codegen_lower::vector_builtins::mask`.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, VectorOp, VectorShape};
+use axle_hir::HirExpr;
+use axle_hir_core::{VectorOp, VectorShape};
 
 use super::helpers::{expect_arity, rec_err};
 use super::{make_vec_call, LowerCtx, SemanticError};

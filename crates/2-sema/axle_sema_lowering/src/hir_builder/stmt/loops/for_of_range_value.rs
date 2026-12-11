@@ -35,8 +35,9 @@ use axle_ast::pattern::ForPattern;
 use axle_ast::statement::{Block, Statement, StatementKind};
 use axle_common::{NodeId, VectorizeHint};
 use axle_diagnostics::Span;
-use axle_hir::naming::{self, RANGE_FIELD_NAMES};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir_core::naming::RANGE_FIELD_NAMES;
+use axle_hir_core::{naming, HirType};
 
 use super::synthetic::LoopLocal;
 use crate::error::SemanticError;
@@ -251,7 +252,7 @@ mod tests {
         let held = ctx.make_expr(
             Span::new(0, 1),
             HirType::Range(Box::new(HirType::I32)),
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(axle_hir_core::LocalId::new(0)),
         );
         assert!(reads_a_held_range(&held));
         let not_a_range = ctx.make_expr(Span::new(0, 1), HirType::I32, HirExprKind::IntLiteral(0));

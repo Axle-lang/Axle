@@ -17,10 +17,8 @@
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ArrayElementCleanup, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt,
-    HirStmtKind, HirTypeDef, TypeId,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef};
+use axle_hir_core::{ArrayElementCleanup, FunctionId, TypeId};
 
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::resolve::{resolve_target, CtorIndex};

@@ -16,8 +16,8 @@
 
 use axle_ast::{Expression as AstExpression, PrimitiveTypeName};
 use axle_diagnostics::Span;
-use axle_hir::{CastKind, Conversion, HirExpr, HirExprKind, HirType};
-
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::{CastKind, Conversion, HirType};
 use axle_interval::arith_fit::Window;
 
 use super::{cast_node, hir_type_of};

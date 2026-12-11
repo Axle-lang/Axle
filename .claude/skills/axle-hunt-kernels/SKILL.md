@@ -13,7 +13,7 @@ with unit tests over toy lattices and toy graphs.
 
 ## The region
 
-`axle_sema_kernel/src/{pass, dataflow, graph, ownership, induction, interval, relational, bounds, annotation}` and
+`axle_interval/src/` (the interval lattice, `arith_fit`), `axle_sema_kernel/src/{pass, dataflow, graph, ownership, induction, relational, bounds, annotation}` and
 `axle_codegen_llvm_kernel/src/{ir, builder, regions, heap, annotate, module, machine}` (plus its large `tests/`, same tree),
 and `axle_codegen_core/src/{scoped_cache, dense_map, unwind, builtins}`.
 

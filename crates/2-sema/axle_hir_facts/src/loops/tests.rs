@@ -6,11 +6,15 @@ use std::collections::HashSet;
 
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::{
+    ArithOp, ArithOverflow, CastKind, CmpOp, CompoundOp, HirNodeId, HirType, IncDecOp, LocalId,
+    OverflowSafety,
+};
+
 use axle_hir::{
-    ArithOp, ArithOverflow, CastKind, CmpOp, CompoundOp, HirArithBinary, HirAssignExpr, HirBlock,
-    HirCastExpr, HirCmpBinary, HirCompoundExpr, HirExpr, HirExprKind, HirForLoopStmt, HirIfStmt,
-    HirIncDecExpr, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    HirWhileStmt, IncDecOp, LocalId, OverflowSafety,
+    HirArithBinary, HirAssignExpr, HirBlock, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirExpr,
+    HirExprKind, HirForLoopStmt, HirIfStmt, HirIncDecExpr, HirLValue, HirStmt, HirStmtKind,
+    HirVariableDecl, HirWhileStmt,
 };
 use axle_sema_kernel::induction::{LevelId, Poly};
 

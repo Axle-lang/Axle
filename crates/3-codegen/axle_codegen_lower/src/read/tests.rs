@@ -6,8 +6,10 @@
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ClosureEnvLayout, FailureRecord, FunctionId, HirEnumVariant, HirFunction, HirParameter,
-    HirProgram, HirType, HirTypeDef, LocalId, ParamId, ParamPassing, SelfAbiKind, SlotClass,
+    ClosureEnvLayout, HirEnumVariant, HirFunction, HirParameter, HirProgram, HirTypeDef,
+};
+use axle_hir_core::{
+    FailureRecord, FunctionId, HirType, LocalId, ParamId, ParamPassing, SelfAbiKind, SlotClass,
     TypeId,
 };
 

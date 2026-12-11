@@ -25,7 +25,7 @@
 //! pass) is that everywhere — correct, just the pre-existing lowering.
 //!
 //! The same selection is written on each node as the magic-multiply half of its
-//! [`axle_hir::DivGuard`], folded into whatever the divisor-positivity passes
+//! [`axle_hir_core::DivGuard`], folded into whatever the divisor-positivity passes
 //! proved (`hir_analyses::div_facts`).
 //!
 //! Every `_ =>` arm here is a shape recogniser answering "not this form"; none
@@ -35,16 +35,16 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, CastKind, HirBlock, HirExpr, HirExprKind, HirForPattern, HirLValue, HirProgram,
-    HirStmt, HirStmtKind, HirType, LocalId, ParamId,
+    HirBlock, HirExpr, HirExprKind, HirForPattern, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
+use axle_hir_core::{ArithOp, CastKind, HirType, LocalId, ParamId};
 
 use crate::hir_analyses::div_facts::{self, GuardHalf};
 
 /// Entry point — stamp the magic-multiply half of the plan on every qualifying
 /// division node.
 pub(crate) fn run(program: &mut HirProgram) {
-    let mut stamped: HashSet<axle_hir::HirNodeId> = HashSet::new();
+    let mut stamped: HashSet<axle_hir_core::HirNodeId> = HashSet::new();
     for f in program.iter_user_functions() {
         // A binding whose address is taken anywhere in the function can be
         // mutated through the alias invisibly, so treat it as never invariant.
@@ -147,7 +147,7 @@ impl HirVisit for AssignCollector {
 
 /// Descent carrying the enclosing-loop context; stamps the qualifying nodes.
 struct Ctx<'a> {
-    stamped: &'a mut HashSet<axle_hir::HirNodeId>,
+    stamped: &'a mut HashSet<axle_hir_core::HirNodeId>,
     addr_locals: &'a HashSet<LocalId>,
     addr_params: &'a HashSet<ParamId>,
     /// Assigned-locals set of each enclosing loop (innermost last). Empty ⇒
@@ -157,7 +157,7 @@ struct Ctx<'a> {
     /// array-index idiom) — never stamped, so the range/nonneg guard-elision
     /// path owns them. Populated when a truncating `Cast` is visited, before
     /// the walk descends into the division it wraps.
-    suppressed: HashSet<axle_hir::HirNodeId>,
+    suppressed: HashSet<axle_hir_core::HirNodeId>,
 }
 
 impl HirVisit for Ctx<'_> {
@@ -249,10 +249,10 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        visitor, DivGuard, HirArithBinary, HirAssignExpr, HirCastExpr, HirForOfStmt, HirFunction,
-        HirLoopMeta, HirNodeId, HirVariableDecl, HirWhileStmt, PassId, Reason, ScalarSignedness,
-        Stamped,
+        visitor, HirArithBinary, HirAssignExpr, HirCastExpr, HirForOfStmt, HirFunction,
+        HirLoopMeta, HirVariableDecl, HirWhileStmt,
     };
+    use axle_hir_core::{DivGuard, HirNodeId, PassId, Reason, ScalarSignedness, Stamped};
 
     use super::*;
 

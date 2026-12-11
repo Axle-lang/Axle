@@ -39,7 +39,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{HirExpr, HirExprKind, HirProgram};
+use axle_hir_core::FunctionId;
 
 /// Compute [`HirProgram::address_taken`] and store it on the program.
 ///
@@ -208,8 +209,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirIfStmt,
-        HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, TypeId,
+        HirProgram, HirSpawn, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{HirNodeId, HirType, TypeId};
 
     use super::*;
 

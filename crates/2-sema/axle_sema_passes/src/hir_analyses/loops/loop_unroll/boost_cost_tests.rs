@@ -3,9 +3,10 @@
 use axle_common::limits::RANDOM_ACCESS_BOOST_BODY_COST_MAX;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, CallEffect, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
-    HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirWhileStmt,
+    CallEffect, HirArithBinary, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+    HirStmt, HirStmtKind, HirWhileStmt,
 };
+use axle_hir_core::{ArithOp, FunctionId, HirNodeId, HirType};
 
 use super::body_earns_boost;
 
@@ -115,7 +116,7 @@ fn test_body_earns_boost_body_at_exactly_the_cost_bound_is_true() {
 
 #[test]
 fn test_body_earns_boost_vector_builtin_is_not_a_call() {
-    use axle_hir::{VectorElem, VectorOp, VectorShape};
+    use axle_hir_core::{VectorElem, VectorOp, VectorShape};
     let target = HirCallTarget::VectorBuiltin {
         shape: VectorShape::new(VectorElem::F32, 4),
         op: VectorOp::Store,

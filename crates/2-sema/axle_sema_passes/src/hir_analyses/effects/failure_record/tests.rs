@@ -1,9 +1,9 @@
 //! Unit tests of `failure_record`: which function shapes may carry the failure
 //! transport, and that each edge which bars it does.
 
-use axle_hir::{
-    ErrorMask, FailureRecord, FunctionAddress, FunctionId, HirFunction, HirFunctionKind,
-    HirProgram, ParamId, TypeId,
+use axle_hir::{HirFunction, HirProgram};
+use axle_hir_core::{
+    ErrorMask, FailureRecord, FunctionAddress, FunctionId, HirFunctionKind, ParamId, TypeId,
 };
 
 use super::run;

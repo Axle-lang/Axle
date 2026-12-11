@@ -36,7 +36,7 @@ obligation. The journal is that idea, generalised into a queryable record.
 
 ## The record
 
-`axle_hir::decision`:
+`axle_hir_core::decision`:
 
 ```rust
 pub struct Decision {

@@ -323,13 +323,17 @@ fn write_lambda(
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        ArithOp, FunctionId, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction,
-        HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, LocalId, ParamId, ScalarSignedness,
-    };
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
+    use axle_hir_core::{
+        ArithOp, FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId, ParamId,
+        ScalarSignedness,
+    };
+
+    use crate::{
+        HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram,
+        HirStmt, HirStmtKind, HirVariableDecl,
+    };
 
     use super::expr::expr_to_str;
     use super::*;

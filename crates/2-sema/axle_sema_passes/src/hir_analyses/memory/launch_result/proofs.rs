@@ -10,8 +10,9 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
     DeclaredNativeResult, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-    HirStmtKind, HirType, LocalId, SpawnRuntime,
+    HirStmtKind,
 };
+use axle_hir_core::{HirType, LocalId, SpawnRuntime};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;

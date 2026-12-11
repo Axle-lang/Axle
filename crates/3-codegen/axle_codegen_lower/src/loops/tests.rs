@@ -8,9 +8,9 @@ use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirDoWhileStmt, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
-    HirFunction, HirNodeId, HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind,
-    HirType, HirWhileStmt, LocalId, LoopUnrollDirective, ParamId, RangeSignedness,
+    HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirWhileStmt,
 };
+use axle_hir_core::{HirNodeId, HirType, LocalId, LoopUnrollDirective, ParamId, RangeSignedness};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

@@ -17,7 +17,8 @@
 //! to widen one.
 
 use axle_diagnostics::Span;
-use axle_hir::{BitOp, HirExpr, HirType, VectorShape};
+use axle_hir::HirExpr;
+use axle_hir_core::{BitOp, HirType, VectorShape};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

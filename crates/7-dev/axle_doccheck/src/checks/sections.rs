@@ -29,7 +29,6 @@
 //! the anchors are read from `raw`: blanking preserves offsets and lengths, so
 //! one index serves both views.
 
-use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -101,7 +100,7 @@ fn candidates<'a>(scan: &'a Scan, page: &'a Page, at: usize) -> Vec<&'a Page> {
         if target.is_empty() {
             continue;
         }
-        let resolved = normalise(&page.dir().join(target.replace("%20", " ")));
+        let resolved = page.resolve_link(target);
         if let Some(hit) = scan.pages.iter().find(|p| p.path == resolved) {
             out.push(hit);
         }
@@ -115,22 +114,6 @@ fn paragraph(text: &str, at: usize) -> &str {
     let start = text[..at].rfind("\n\n").map_or(0, |i| i + 2);
     let end = text[at..].find("\n\n").map_or(text.len(), |i| at + i);
     &text[start..end]
-}
-
-/// Collapse `.` and `..` textually, as [`crate::checks::links`] does: the
-/// target may not exist, which is exactly what is not in question here.
-fn normalise(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for part in p.components() {
-        match part {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 /// The candidate section whose text shares a run with `wanted`, named for the

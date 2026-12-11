@@ -6,9 +6,8 @@
 //! what the build runs. A build script's own `#[cfg(test)]` items never execute.
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirFunction, HirFunctionKind, HirProgram, HirTypeDef, KeptAt, ParamId, Retention, TypeId,
-};
+use axle_hir::{HirFunction, HirProgram, HirTypeDef, KeptAt, Retention};
+use axle_hir_core::{HirFunctionKind, ParamId, TypeId};
 
 #[path = "../build_modules/constructor_retention.rs"]
 mod constructor_retention;

@@ -69,10 +69,8 @@ use std::collections::HashSet;
 use axle_hir::visitor::{
     walk_hir_block_mut, walk_hir_function, walk_hir_stmt, HirVisit, HirVisitMut,
 };
-use axle_hir::{
-    ArrayElementCleanup, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-    HirStmtKind, HirType, LocalId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir_core::{ArrayElementCleanup, HirType, LocalId};
 
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use disqualify::disqualified_arrays;

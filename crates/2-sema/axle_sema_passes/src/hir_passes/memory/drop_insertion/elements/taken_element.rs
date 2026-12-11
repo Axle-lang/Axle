@@ -20,9 +20,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirType, LocalId, ParamId,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirIndexExpr};
+use axle_hir_core::{FunctionId, HirType, LocalId, ParamId};
 
 use super::param_elements::SoleOwners;
 

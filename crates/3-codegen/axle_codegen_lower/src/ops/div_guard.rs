@@ -1,5 +1,5 @@
 //! Divisor UB guards for integer `/` `%`, and the reading of sema's
-//! per-node [`axle_hir::DivFacts`] into the plan the emission sites follow.
+//! per-node [`axle_hir_core::DivFacts`] into the plan the emission sites follow.
 //!
 //! # Pipeline role
 //!
@@ -10,7 +10,8 @@
 //! thing read off the LLVM values is compile-time constness, which sema cannot
 //! see.
 
-use axle_hir::{ArithOp, DivGuard, HirArithBinary, HirType, ProvenRange, ScalarSignedness};
+use axle_hir::HirArithBinary;
+use axle_hir_core::{ArithOp, DivGuard, HirType, ProvenRange, ScalarSignedness};
 use axle_interval::Interval;
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
@@ -67,7 +68,7 @@ pub(crate) struct DivPlan {
     pub signedness: ScalarSignedness,
 }
 
-/// Reads the node's stamped [`axle_hir::DivFacts`] into the emission plan.
+/// Reads the node's stamped [`axle_hir_core::DivFacts`] into the emission plan.
 ///
 /// Two independent stamps answer two questions: the guard says what must still
 /// be emitted around the operation, the operand ranges say whether the signed
@@ -265,7 +266,8 @@ fn signed_division_overflows<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{DivFacts, HirExpr, HirExprKind, HirNodeId, Stamped};
+    use axle_hir::{HirExpr, HirExprKind};
+    use axle_hir_core::{DivFacts, HirNodeId, Stamped};
 
     use super::*;
 

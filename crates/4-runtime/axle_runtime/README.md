@@ -76,7 +76,7 @@ Auto-imported via `prelude.toml`. Lazy-synthesized on first reference — user c
 ### `runtime/console` — typed stdio
 
 `print` / `println` / `eprint` / `eprintln` are bare prelude vocabulary: a
-call resolves straight to its `BuiltinId` (`axle_hir::builtins::BuiltinSpec::bare_prelude`)
+call resolves straight to its `BuiltinId` (`axle_hir_core::builtins::BuiltinSpec::bare_prelude`)
 with **no** `use` and **no** receiver — `println("hi")`, not `Console::println("hi")`.
 `print` / `println` route through `axle_printf_*`; `eprint` / `eprintln` route through the
 stderr-writing `axle_eprintf_*` twins (`axle_codegen_lower::builtins::print::PrintStream`). Every
@@ -148,4 +148,4 @@ way, this crate's object leaves **zero** `std` symbols undefined.
 
 Part of the Axle Runtime Library: `AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`. A program the Axle compiler builds
 may be released under any license; see
-[`LICENSE-RUNTIME-EXCEPTION`](../../../LICENSE-RUNTIME-EXCEPTION).
+[`LICENSE-RUNTIME-EXCEPTION`](/LICENSE-RUNTIME-EXCEPTION).

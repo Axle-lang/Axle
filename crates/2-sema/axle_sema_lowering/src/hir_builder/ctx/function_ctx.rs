@@ -16,7 +16,8 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_common::id_alloc::IdAllocator;
-use axle_hir::{HirLocal, HirType, LocalId, ParamId, TypeId};
+use axle_hir::HirLocal;
+use axle_hir_core::{HirType, LocalId, ParamId, TypeId};
 
 use crate::hir_builder::bounds::BoundsScope;
 use crate::hir_builder::null_scope::NullScope;
@@ -75,7 +76,7 @@ pub(crate) struct FunctionCtx {
     /// argument or initialiser. `lambda::check` `take()`s it to type an
     /// untyped lambda parameter (`(a, b) => …`) from its context. `None`
     /// outside that narrow window.
-    pub(crate) expected_lambda_sig: Option<axle_hir::FunctionSig>,
+    pub(crate) expected_lambda_sig: Option<axle_hir_core::FunctionSig>,
     /// Declared return type of the function currently being lowered, pinned
     /// by `HirFunctionBuilder::build` around the body walk. `None` outside a
     /// body (or for the rare builder path that doesn't set it). Read by

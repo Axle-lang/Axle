@@ -50,10 +50,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{AccessBytes, HirNodeId, HirType, LocalId, TypeId};
 
-    use crate::{
-        AccessBytes, HirExpr, HirExprKind, HirFieldExpr, HirNodeId, HirType, LocalId, TypeId,
-    };
+    use crate::{HirExpr, HirExprKind, HirFieldExpr};
 
     const ROOT: u32 = 3;
 

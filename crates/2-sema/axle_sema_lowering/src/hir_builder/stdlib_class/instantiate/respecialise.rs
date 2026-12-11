@@ -24,7 +24,8 @@
 //! failure direction is a body codegen skips, never one it emits with a hole.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir_core::HirType;
 
 use super::free_fn;
 use crate::hir_builder::ctx::LowerCtx;

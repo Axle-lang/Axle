@@ -10,12 +10,11 @@
 //! keeping a second copy of the shape match. The two modules are split by the
 //! question asked, not by the syntax looked at.
 
+use axle_hir_core::{ArithOverflow, CastKind, FunctionId, LocalId, PlainOverflow};
+
 use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
 use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
-use crate::ids::{FunctionId, LocalId};
-use crate::ops::CastKind;
-use crate::verdict::{ArithOverflow, PlainOverflow};
 
 impl HirExpr {
     /// The `i128` payload when `self` is an `IntLiteral`, else `None`.
@@ -370,20 +369,18 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{
+        ArithFit, ArithOp, ArithOverflow, CastKind, DivFacts, DivGuard, FunctionId, HirNodeId,
+        HirType, LocalId, OverflowSafety, ParamId, PassId, PlainOverflow, Reason, ScalarSignedness,
+        Stamped, StringId, TypeId, UnaryOp,
+    };
 
     use super::*;
     use crate::expr::{
         CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirCoroCreate, HirFieldExpr,
         HirUnaryExpr,
     };
-    use crate::ids::{FunctionId, StringId, TypeId};
-    use crate::ops::{ArithOp, UnaryOp};
-    use crate::ty::HirType;
-    use crate::{
-        ArithFit, ArithOverflow, CastKind, DivFacts, DivGuard, HirAssignExpr, HirCastExpr,
-        HirNodeId, LocalId, OverflowSafety, ParamId, PassId, PlainOverflow, Reason,
-        ScalarSignedness, Stamped,
-    };
+    use crate::{HirAssignExpr, HirCastExpr};
 
     const LITERAL: i128 = 42;
     const FIRST_FIELD: u32 = 0;
@@ -937,7 +934,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             ty,
-            HirExprKind::Global(crate::GlobalId::new(0)),
+            HirExprKind::Global(axle_hir_core::GlobalId::new(0)),
         )
     }
 

@@ -23,11 +23,12 @@
 
 use std::cell::OnceCell;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl, LocalId,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+    HirVariableDecl,
 };
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 

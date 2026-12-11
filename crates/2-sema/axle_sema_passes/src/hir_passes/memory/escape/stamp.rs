@@ -21,7 +21,8 @@
 //! most of all.
 
 use axle_hir::visitor::walk_hir_expr_mut;
-use axle_hir::{AllocEscape, HirExpr, HirExprKind, HirNodeId, HirVisitMut};
+use axle_hir::{HirExpr, HirExprKind, HirVisitMut};
+use axle_hir_core::{AllocEscape, HirNodeId};
 
 use super::collector::EscapeSets;
 

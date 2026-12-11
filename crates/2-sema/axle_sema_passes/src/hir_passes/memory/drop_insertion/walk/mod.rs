@@ -6,6 +6,7 @@
 
 pub(super) mod block_tail;
 pub(super) mod branch_owner;
+pub(super) mod callee_results;
 pub(super) mod carried_fields;
 #[cfg(test)]
 mod carried_fields_tests;

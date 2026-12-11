@@ -8,7 +8,8 @@
 //! Deciding *whether* an arm is taken is [`super::match_pattern`]'s; this
 //! module owns only the blocks that decision routes between.
 
-use axle_hir::{HirExpr, HirMatch, HirType};
+use axle_hir::{HirExpr, HirMatch};
+use axle_hir_core::HirType;
 
 use axle_codegen_llvm_kernel::ir::{Addr, Block, Value};
 
@@ -206,9 +207,10 @@ fn emit_nonexhaustive_abort<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm, HirNodeId, HirPattern,
-        HirProgram, HirStmt, HirStmtKind, HirType,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm, HirPattern, HirProgram,
+        HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{HirNodeId, HirType};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

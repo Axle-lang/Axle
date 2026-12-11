@@ -17,9 +17,10 @@ use tower_lsp::lsp_types::DiagnosticSeverity;
 use axle_ast::Mutability;
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{
-    naming, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirExpr, HirExprKind, HirFunction,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, HirVisit, SlotClass,
+    walk_hir_expr, walk_hir_function, walk_hir_stmt, HirExpr, HirExprKind, HirFunction, HirLValue,
+    HirProgram, HirStmt, HirStmtKind, HirVisit,
 };
+use axle_hir_core::{naming, SlotClass};
 
 /// Diagnostic `code` for an unused binding.
 pub const UNUSED: &str = "axle.unused";

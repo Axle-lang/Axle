@@ -33,11 +33,12 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
-use axle_hir::ty::ElementClassFacts;
 use axle_hir::visitor::walk_hir_function;
-use axle_hir::{
-    ArrayElementCleanup, ArraySize, ElementOwnership, FieldSlot, HirFunction, HirFunctionKind,
-    HirProgram, HirType, HirTypeDef, LocalId, ParamId, TypeId,
+use axle_hir::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir_core::ty::ElementClassFacts;
+use axle_hir_core::{
+    ArrayElementCleanup, ArraySize, ElementOwnership, FieldSlot, HirFunctionKind, HirType, LocalId,
+    ParamId, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, CleanMoveIns};
@@ -350,12 +351,16 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
 mod tests {
     use std::collections::HashSet;
 
+    use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArraySize, DataInit, FrameConfinement, HirAllocStrategy, HirAllocation,
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction,
-        HirIndexExpr, HirLValue, HirLocal, HirNewArray, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType, HirTypeDef, LocalId, TypeId, Visibility,
+        HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr,
+        HirFunction, HirIndexExpr, HirLValue, HirLocal, HirNewArray, HirProgram, HirStmt,
+        HirStmtKind, HirTypeDef,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArraySize, FrameConfinement, HirAllocStrategy, HirNodeId, HirType, LocalId,
+        TypeId, Visibility,
     };
 
     use super::*;

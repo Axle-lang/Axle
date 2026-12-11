@@ -68,9 +68,8 @@ pub fn run_deep_check_pipeline_unit(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
-    };
+    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
+    use axle_hir_core::{HirNodeId, HirType};
 
     use super::*;
 

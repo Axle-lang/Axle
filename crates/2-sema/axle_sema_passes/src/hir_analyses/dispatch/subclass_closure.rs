@@ -30,7 +30,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::TypeId;
 
 use axle_sema_kernel::dataflow;
 
@@ -152,7 +153,8 @@ fn ids_of(program: &HirProgram, keep: impl Fn(&HirTypeDef) -> bool) -> HashSet<u
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirProgram, HirTypeDef, TypeId};
+    use axle_hir::{HirProgram, HirTypeDef};
+    use axle_hir_core::TypeId;
 
     use super::*;
 

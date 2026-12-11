@@ -35,6 +35,7 @@
 use libfuzzer_sys::fuzz_target;
 
 use axle_interval::{Interval, NEG_INF, POS_INF};
+
 use axle_sema_kernel::relational::{query_diff, tighten, Dbc, DiffKey};
 
 /// How many concrete members are sampled per interval. The endpoints are always

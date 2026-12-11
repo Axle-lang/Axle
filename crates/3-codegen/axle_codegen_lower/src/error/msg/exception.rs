@@ -3,7 +3,7 @@
 
 use std::fmt::Debug;
 
-use axle_hir::TypeId;
+use axle_hir_core::TypeId;
 
 /// `throw` operand evaluated to a non-pointer LLVM value.
 pub fn throw_operand_not_pointer(ty: impl Debug) -> String {
@@ -94,7 +94,7 @@ pub fn diamond_type_mismatch(then_ty: impl Debug, else_ty: impl Debug) -> String
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::TypeId;
+    use axle_hir_core::TypeId;
 
     use super::*;
 

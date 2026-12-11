@@ -15,9 +15,8 @@
 //! substitution maps and runs the `match type` fold prepass first.
 
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{
-    FunctionId, HirBlock, HirType, HirTypeIdRewrite, NodeIdAllocator, StringId, TypeId,
-};
+use axle_hir::{HirBlock, HirTypeIdRewrite, NodeIdAllocator};
+use axle_hir_core::{FunctionId, HirType, StringId, TypeId};
 
 use super::match_type_fold::{FoldMatchTypes, MatchTypeInstFailure};
 use super::rebinding::Rebinding;

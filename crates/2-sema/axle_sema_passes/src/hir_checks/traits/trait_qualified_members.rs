@@ -16,7 +16,8 @@
 use std::collections::HashMap;
 
 use axle_hir::program::collect_trait_closure;
-use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{FunctionId, TypeId};
 
 use crate::error::SemanticError;
 

@@ -7,7 +7,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirFunction, HirProgram};
+use axle_hir::{HirFunction, HirProgram};
+use axle_hir_core::FunctionId;
 
 use axle_sema_kernel::relational::{forget_keys, intersect, Dbc};
 

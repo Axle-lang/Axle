@@ -2,8 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{ClassSharing, HirProgram, SharingSite, SharingWitness, SharingWitnessKind, TypeId};
+use axle_hir::HirProgram;
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind, TypeId};
 
 use axle_sema_kernel::ownership::{Arity, Sharing};
 

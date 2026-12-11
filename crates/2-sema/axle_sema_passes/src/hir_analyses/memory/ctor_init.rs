@@ -36,9 +36,10 @@
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirProgram, HirStmt,
-    HirStmtKind, HirTypeDef,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirTypeDef,
 };
+use axle_hir_core::HirFunctionKind;
 
 /// Run the ctor-init analysis over every constructor in `program`.
 ///
@@ -100,7 +101,11 @@ fn field_count_and_has_base(def: &HirTypeDef) -> Option<(usize, bool)> {
 /// constructor as total on a path where it is not. See the module doc for what
 /// a wrong `true` does at teardown — the guards are not an optimisation
 /// detail.
-fn body_writes_every_field(body: &HirBlock, class: axle_hir::TypeId, field_count: usize) -> bool {
+fn body_writes_every_field(
+    body: &HirBlock,
+    class: axle_hir_core::TypeId,
+    field_count: usize,
+) -> bool {
     let mut written = vec![false; field_count];
     let mut tail_runs = true;
     for stmt in &body.stmts {
@@ -175,7 +180,7 @@ impl HirVisit for EarlyExitProbe {
 /// initialising write. Anything else — a call, a nested block, an
 /// assignment through another receiver — leaves `written` untouched, so
 /// the caller's verdict stays `false` and the memset is kept.
-fn mark_self_field_write(expr: &HirExpr, class: axle_hir::TypeId, written: &mut [bool]) {
+fn mark_self_field_write(expr: &HirExpr, class: axle_hir_core::TypeId, written: &mut [bool]) {
     let HirExprKind::Assign(HirAssignExpr { target, .. }) = &expr.kind else {
         return;
     };
@@ -203,9 +208,12 @@ fn mark_self_field_write(expr: &HirExpr, class: axle_hir::TypeId, written: &mut 
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, CompoundOp, ErrorMask, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-        HirField, HirFunction, HirFunctionKind, HirIfStmt, HirLValue, HirNodeId, HirParameter,
-        HirStmt, HirStmtKind, HirType, LocalId, ParamId, TypeId, Visibility,
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirIfStmt, HirLValue,
+        HirParameter, HirStmt, HirStmtKind,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArithOp, CompoundOp, ErrorMask, HirFunctionKind, HirNodeId, HirType, LocalId,
+        ParamId, TypeId, Visibility,
     };
 
     use super::*;

@@ -2,8 +2,9 @@
 
 **What.** Every function parameter carries six flags that describe what LLVM may
 assume about the argument at the call boundary: `nonnull`, `noundef`, `noalias`,
-`readonly`, `writeonly` and `nocapture`. Codegen spells each true flag as the matching
-LLVM parameter attribute.
+`readonly`, `writeonly` and `nocapture`. It also carries the value window of an
+integer parameter, which codegen spells as an LLVM `range`. Codegen spells each true
+flag as the matching LLVM parameter attribute.
 
 **Why.** Each flag removes an assumption LLVM would otherwise have to keep: that a
 pointer may be null, that a value may be uninitialised, that two pointers may refer to
@@ -20,10 +21,11 @@ sema can prove it.
   `nocapture` from one read-only walk of the function body.
 
 Sema decides, codegen reads (CONV-001): codegen never re-derives a flag from
-`HirType`. The flags live on `HirParameter::abi_attrs`:
+`HirType`. The flags live on `HirParameter::abi_attrs`. The struct is defined in the vocabulary
+crate, next to the storage class of the same parameter:
 
 ```rust
-// axle_hir::program::model::binding
+// crates/0-base/axle_hir_core/src/verdict/abi/param_slot.rs
 pub struct ParamAbiAttrs {
     pub nonnull: bool,    // pointer is non-null at every call site
     pub noundef: bool,    // value is fully initialised
@@ -31,6 +33,7 @@ pub struct ParamAbiAttrs {
     pub readonly: bool,   // the body never writes through it, and it never escapes
     pub writeonly: bool,  // the body writes through it, never reads it, it never escapes, and it is not passed by address
     pub nocapture: bool,  // no copy of the pointer outlives the call
+    pub window: Option<SlotWindow>, // the window every caller was held to, stamped by window_claims
 }
 ```
 

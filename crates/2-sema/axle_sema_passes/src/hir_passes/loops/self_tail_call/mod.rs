@@ -76,9 +76,11 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        decision, ArenaId, ArithOp, CmpOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr,
-        HirCallTarget, HirCmpBinary, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId,
-        HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirWhileStmt, ParamId,
+        HirArithBinary, HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
+        HirFunction, HirIfStmt, HirParameter, HirProgram, HirStmt, HirStmtKind, HirWhileStmt,
+    };
+    use axle_hir_core::{
+        decision, ArenaId, ArithOp, CmpOp, FunctionId, HirNodeId, HirType, ParamId,
         ScalarSignedness, TypeId,
     };
 
@@ -473,7 +475,7 @@ mod tests {
     // was not turned into a loop answers nothing — the same answer a satisfied
     // query gives.
 
-    use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
+    use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
 
     /// Run the pass over `f` under a recorder, and hand back the tail-call
     /// verdicts it filed.

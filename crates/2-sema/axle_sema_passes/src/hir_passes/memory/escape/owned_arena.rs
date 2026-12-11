@@ -21,7 +21,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirBlock, LocalId};
+use axle_hir::HirBlock;
+use axle_hir_core::LocalId;
 
 use super::owned_graph::{ContainerTier, OwnedGraphInputs, OwnedGraphScan};
 
@@ -55,10 +56,12 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, CtorDisposition, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr,
-        HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirFunctionKind, HirLValue,
-        HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-        HirVariableDecl, LocalId, ParamId, TypeId, Visibility,
+        HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
+        HirLValue, HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        AccessBytes, CtorDisposition, FunctionId, HirAllocStrategy, HirFunctionKind, HirNodeId,
+        HirType, LocalId, ParamId, TypeId, Visibility,
     };
 
     use axle_hir_facts::ownership::retention::OwnershipFacts;

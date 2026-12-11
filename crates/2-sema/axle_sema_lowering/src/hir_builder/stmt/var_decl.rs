@@ -7,7 +7,8 @@ use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
+use axle_hir::{HirExpr, HirExprKind, HirLocal, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir_core::HirType;
 
 use crate::assignability::AssignContext;
 use crate::error::msg::types::decl_label;
@@ -266,7 +267,7 @@ fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &
 /// deliberately not gated, or an inline slot would be left holding a heap
 /// pointer.
 fn promote_array_size(declared: HirType, init_ty: Option<&HirType>, rebind: Rebind) -> HirType {
-    use axle_hir::ArraySize;
+    use axle_hir_core::ArraySize;
 
     match (&declared, init_ty) {
         // Narrowing to inline storage: refused for a re-bound name (see the doc).
@@ -401,7 +402,7 @@ mod tests {
     /// costs the most when it is wrong — the shapes it must leave alone.
     /// Every case below is one `let` an author can write.
     mod promote {
-        use axle_hir::{ArraySize, HirType};
+        use axle_hir_core::{ArraySize, HirType};
 
         use super::super::promote_array_size;
         use crate::hir_builder::rebound::Rebind;

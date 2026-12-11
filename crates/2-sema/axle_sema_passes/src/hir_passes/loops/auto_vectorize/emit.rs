@@ -17,10 +17,11 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, CmpOp, FpMode, HirArithBinary, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
-    HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr, HirLocal, HirRangeBinary, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ScalarSignedness, VectorOp,
+    HirArithBinary, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt,
+    HirForPattern, HirIndexExpr, HirLocal, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl,
+    NodeBuilder,
 };
+use axle_hir_core::{ArithOp, CmpOp, FpMode, HirType, LocalId, ScalarSignedness, VectorOp};
 
 use crate::hir_passes::loops::auto_vectorize::bounds::{IndexedBuffer, LaneSpan};
 use crate::hir_passes::loops::auto_vectorize::refusal::{
@@ -411,10 +412,12 @@ mod tests {
     use std::collections::HashMap;
 
     use axle_common::SimdCapabilities;
-    use axle_hir::{
-        AccessBytes, ArraySize, BoundsCheckPolicy, HirCallTarget, HirLenSource, HirNodeId,
-        IndexSignedness, NodeIdAllocator, Stamped, VectorElem, VectorShape,
+    use axle_hir_core::{
+        AccessBytes, ArraySize, BoundsCheckPolicy, HirLenSource, HirNodeId, IndexSignedness,
+        Stamped, VectorElem, VectorShape,
     };
+
+    use axle_hir::{HirCallTarget, NodeIdAllocator};
     use axle_hir_facts::int::bounded_slots::BoundedSlots;
     use axle_sema_kernel::pass::Changed;
 
@@ -495,7 +498,7 @@ mod tests {
         next_local: u32,
     ) -> Vectorizer<'a> {
         Vectorizer {
-            function: axle_hir::FunctionId::new(0),
+            function: axle_hir_core::FunctionId::new(0),
             ids,
             locals,
             // The `build_vec` tests build their receivers by hand and assert
@@ -521,7 +524,7 @@ mod tests {
         let mut caps = SimdCapabilities::baseline();
         caps.has_fma = true;
         Vectorizer {
-            function: axle_hir::FunctionId::new(0),
+            function: axle_hir_core::FunctionId::new(0),
             ids,
             locals,
             counts: HashMap::new(),
@@ -782,7 +785,9 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
-                exactness: axle_hir::OverflowSafety::of(axle_hir::ArithOverflow::Wrapping),
+                exactness: axle_hir_core::OverflowSafety::of(
+                    axle_hir_core::ArithOverflow::Wrapping,
+                ),
             }),
         )
     }
@@ -851,7 +856,7 @@ mod tests {
             ty,
             HirExprKind::Unary(axle_hir::HirUnaryExpr {
                 exactness: Default::default(),
-                op: axle_hir::UnaryOp::Neg,
+                op: axle_hir_core::UnaryOp::Neg,
                 operand: Box::new(operand),
             }),
         )
@@ -880,23 +885,23 @@ mod tests {
         let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
         let load = || index_expr(array_local(10), local_expr(0, HirType::I32));
         let mut sum = i32_arith(ArithOp::Add, load(), load());
-        let set_exactness = |sum: &mut HirExpr, safety: axle_hir::OverflowSafety| {
+        let set_exactness = |sum: &mut HirExpr, safety: axle_hir_core::OverflowSafety| {
             if let HirExprKind::ArithBinary(ab) = &mut sum.kind {
                 ab.exactness = safety;
             }
         };
-        set_exactness(&mut sum, axle_hir::OverflowSafety::default());
+        set_exactness(&mut sum, axle_hir_core::OverflowSafety::default());
         assert!(v.build_vec(&sum, &ctx).is_none());
         set_exactness(
             &mut sum,
-            axle_hir::OverflowSafety::of(axle_hir::ArithOverflow::Wrapping),
+            axle_hir_core::OverflowSafety::of(axle_hir_core::ArithOverflow::Wrapping),
         );
         assert!(v.build_vec(&sum, &ctx).is_some());
-        let mut proven = axle_hir::OverflowSafety::default();
-        proven.set_fit(axle_hir::Stamped::new(
-            axle_hir::ArithFit::Proven,
-            axle_hir::PassId::ArithFit,
-            axle_hir::Reason::OperandsFitTheWindow,
+        let mut proven = axle_hir_core::OverflowSafety::default();
+        proven.set_fit(axle_hir_core::Stamped::new(
+            axle_hir_core::ArithFit::Proven,
+            axle_hir_core::PassId::ArithFit,
+            axle_hir_core::Reason::OperandsFitTheWindow,
         ));
         set_exactness(&mut sum, proven);
         assert!(v.build_vec(&sum, &ctx).is_some());
@@ -942,7 +947,9 @@ mod tests {
                     lhs: Box::new(load),
                     rhs: Box::new(rhs_load),
                     unified_ty: HirType::I32,
-                    exactness: axle_hir::OverflowSafety::of(axle_hir::ArithOverflow::Wrapping),
+                    exactness: axle_hir_core::OverflowSafety::of(
+                        axle_hir_core::ArithOverflow::Wrapping,
+                    ),
                 }),
             );
             assert!(

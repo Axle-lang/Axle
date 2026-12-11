@@ -133,10 +133,10 @@ repair, not a failure: it is cheaper than reading a history nobody can revert.
 
 ## See also
 
-- [`../../../CONTRIBUTING.md`](../../../CONTRIBUTING.md) — prerequisites and the definition of done
-- [`../../rules/CONVENTIONS.md`](../../../.claude/rules/CONVENTIONS.md) — `CONV-035`, the doc duty of a change
+- [`../../../CONTRIBUTING.md`](/CONTRIBUTING.md) — prerequisites and the definition of done
+- [`../../rules/CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) — `CONV-035`, the doc duty of a change
 - [`watchdogs.md`](watchdogs.md) — the gates a commit must leave green
-- [`../../skills/axle-guide-commit/SKILL.md`](../../../.claude/skills/axle-guide-commit/SKILL.md) — the same procedure as a task-shaped entry
+- [`../../skills/axle-guide-commit/SKILL.md`](/.claude/skills/axle-guide-commit/SKILL.md) — the same procedure as a task-shaped entry
 
 ## Limits / Uncabled
 

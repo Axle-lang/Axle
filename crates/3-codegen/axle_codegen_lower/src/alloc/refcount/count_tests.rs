@@ -3,9 +3,12 @@
 use axle_common::limits;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId, HirParameter, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, LastDrop, ParamId, PointerNullability,
-    RefcountAtomicity, TypeId, Visibility,
+    HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirTypeDef,
+};
+use axle_hir_core::{
+    HirNodeId, HirType, LastDrop, ParamId, PointerNullability, RefcountAtomicity, TypeId,
+    Visibility,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

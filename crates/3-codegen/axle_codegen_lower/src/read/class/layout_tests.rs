@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::naming::Visibility;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{HirField, HirProgram, HirTypeDef};
+use axle_hir_core::Visibility;
 
 use axle_codegen_llvm_kernel::ir::Context;
 

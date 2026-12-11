@@ -4,14 +4,16 @@
 
 use std::collections::HashMap;
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::verdict::{MemoryEffect, PurityInfo};
 use axle_hir::{
+    HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirLValue, HirNewArray, HirParameter, HirProgram, HirReallocSource, HirStmt, HirStmtKind,
+};
+use axle_hir_core::{
     AccessBytes, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup, ArraySize, CopyBounds,
-    DataInit, FieldSlot, FunctionId, HirAllocStrategy, HirAssignExpr, HirBlock, HirCallExpr,
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirNewArray, HirNodeId,
-    HirParameter, HirProgram, HirReallocSource, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
-    ParamPassing, Reach, TypeId,
+    FieldSlot, FunctionId, HirAllocStrategy, HirNodeId, HirType, LocalId, MemoryEffect, ParamId,
+    ParamPassing, PurityInfo, Reach, TypeId,
 };
 
 use super::*;
@@ -480,7 +482,7 @@ fn test_summarise_front_end_loop_writing_only_locals_is_nothing_and_its_storing_
 /// Reddens when a bodiless target is read as writing anything regardless.
 #[test]
 fn test_at_call_without_a_body_stdout_builtin_writes_nothing() {
-    let println = axle_hir::builtins::id_for(axle_common::abi::fn_name::PRINTLN)
+    let println = axle_hir_core::builtins::id_for(axle_common::abi::fn_name::PRINTLN)
         .expect("println is a builtin");
     assert_eq!(
         at_call_without_a_body(&HirCallTarget::Builtin(println)),
@@ -500,8 +502,8 @@ fn test_at_call_without_a_body_unread_targets_write_anything() {
             method_index: 0,
         },
         HirCallTarget::Indirect(Box::new(int())),
-        HirCallTarget::Import(axle_hir::ImportId::new(0)),
-        HirCallTarget::Builtin(axle_hir::BuiltinId::new(u32::MAX)),
+        HirCallTarget::Import(axle_hir_core::ImportId::new(0)),
+        HirCallTarget::Builtin(axle_hir_core::BuiltinId::new(u32::MAX)),
     ];
     for target in targets {
         assert_eq!(

@@ -2,7 +2,7 @@
 //!
 //! Rewrites a small set of arithmetic shapes to a cheaper bit-level equivalent:
 //! `Mul(x, 2^n)` → `Shl(x, n)`, exact only where the product wraps or is proven
-//! never to leave its window ([`axle_hir::OverflowSafety::permits_modular_rewrite`]):
+//! never to leave its window ([`axle_hir_core::OverflowSafety::permits_modular_rewrite`]):
 //! an exact product keeps its trap, so it keeps its multiplication, and so does a
 //! negative factor, whose negated shift would be a checked `neg`; `Div`/`Mod(x, 2^n)` →
 //! `x >>> n` / `x & (2^n − 1)` **only** on a dividend proven ≥ 0 for every run
@@ -42,9 +42,10 @@ use axle_hir::visitor::{
     walk_hir_expr_mut, walk_hir_function_mut, walk_hir_lambda_mut, HirVisitMut,
 };
 use axle_hir::{
-    ArithOp, BitOp, CastKind, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda,
-    HirProgram, LocalId, NodeBuilder, NodeIdAllocator, ScalarSignedness,
+    HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda, HirProgram, NodeBuilder,
+    NodeIdAllocator,
 };
+use axle_hir_core::{ArithOp, BitOp, CastKind, LocalId, ScalarSignedness};
 
 use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
 
@@ -396,10 +397,8 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{
-        ArithOverflow, HirArithBinary, HirBlock, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
-        NodeIdAllocator, OverflowSafety,
-    };
+    use axle_hir::{HirArithBinary, HirBlock, HirStmt, HirStmtKind, NodeIdAllocator};
+    use axle_hir_core::{ArithOverflow, HirNodeId, HirType, LocalId, OverflowSafety};
 
     use super::*;
 

@@ -230,11 +230,11 @@ Beyond width-driven wrapping, the lowerer applies a few shape rules:
   unit, so `;` immediately followed by `/**` would otherwise read as one run
   of fields with the comment glued to the wrong side of the boundary. Three
   bounds keep the rule from spreading: it applies only at
-  [`SeqLevel::Item`](../../../crates/6-tools/axle_fmt/src/lower/mod.rs)
+  [`SeqLevel::Item`](/crates/6-tools/axle_fmt/src/lower/mod.rs)
   (declarations and aggregate members — inside a block a doc comment is a
   remark on the next statement and its spacing is the author's, and an enum
   variant is a *list entry*, so documented variants stay together at
-  [`SeqLevel::Variant`](../../../crates/6-tools/axle_fmt/src/lower/mod.rs)),
+  [`SeqLevel::Variant`](/crates/6-tools/axle_fmt/src/lower/mod.rs)),
   never before the first entry of a body or file (`push_sep`
   emits no separator there), and never for an *undocumented* member, so a
   plain run of fields — or one carrying an ordinary `//` / `/* … */` remark
@@ -539,7 +539,7 @@ reporting a tree it did not cover as clean.
 - [`../lsp/README.md`](../lsp/README.md) — the second driver's side of the
   `textDocument/formatting` contract, and the source-position model the
   formatter's re-emission has to preserve
-- [`../../../crates/6-tools/axle_fmt/README.md`](../../../crates/6-tools/axle_fmt/README.md)
+- [`crates/6-tools/axle_fmt/README.md`](/crates/6-tools/axle_fmt/README.md)
   — the crate's own module map
 
 ## Limits / Uncabled

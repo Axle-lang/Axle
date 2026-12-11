@@ -14,8 +14,9 @@
 //! Treating one as an object would refuse programs the runtime already keeps
 //! sound, so the verdict errs towards accepting them.
 
+use axle_hir_core::HirType;
+
 use crate::program::HirProgram;
-use crate::ty::HirType;
 
 impl HirProgram {
     /// Whether a launch argument of type `ty` is a class object, a `Trait`
@@ -31,11 +32,10 @@ impl HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{ArraySize, TypeId};
 
     use super::*;
-    use crate::ids::TypeId;
     use crate::program::HirTypeDef;
-    use crate::ty::ArraySize;
 
     fn class(name: &str) -> HirTypeDef {
         HirTypeDef::Class {

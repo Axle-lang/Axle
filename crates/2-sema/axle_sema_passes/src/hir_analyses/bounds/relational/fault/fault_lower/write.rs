@@ -15,10 +15,10 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    refresh_subtree_ids, BoundsCheckPolicy, FunctionId, HirAccessor, HirBlock, HirExpr,
-    HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId, PassId, Reason,
-    Stamped,
+    refresh_subtree_ids, HirAccessor, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram,
+    HirStmt, HirStmtKind,
 };
+use axle_hir_core::{BoundsCheckPolicy, FunctionId, LocalId, ParamId, PassId, Reason, Stamped};
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
@@ -398,18 +398,17 @@ impl Lower<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, ArithOp, ArithOverflow, DivFacts, DivGuard, HirArithBinary, HirIndexExpr,
-        HirLenSource, HirNodeId, HirType, IndexSignedness, OverflowSafety, ParamId, PassId, Reason,
-        ScalarSignedness, Stamped,
-    };
-
     use axle_common::Mutability;
+    use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_lvalue, HirVisit};
     use axle_hir::{
-        BitOp, CastKind, CmpOp, HirAssignExpr, HirBitBinary, HirCallExpr, HirCallTarget,
-        HirCastExpr, HirCmpBinary, HirFieldExpr, HirVariableDecl, TypeId,
+        HirArithBinary, HirAssignExpr, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr,
+        HirCmpBinary, HirFieldExpr, HirIndexExpr, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArithOp, ArithOverflow, BitOp, CastKind, CmpOp, DivFacts, DivGuard,
+        HirLenSource, HirNodeId, HirType, IndexSignedness, OverflowSafety, ParamId, PassId, Reason,
+        ScalarSignedness, Stamped, TypeId,
     };
 
     use crate::tests::{analyze_code_without_transforms, user_fn};

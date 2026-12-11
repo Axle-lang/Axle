@@ -5,7 +5,8 @@
 //! The integer div/mod UB guards and the reading of sema's per-node division
 //! facts live in [`super::div_guard`]; float division has no guard.
 
-use axle_hir::{ArithOp, ArithOverflow, HirArithBinary, HirType, PlainOverflow, ScalarSignedness};
+use axle_hir::HirArithBinary;
+use axle_hir_core::{ArithOp, ArithOverflow, HirType, PlainOverflow, ScalarSignedness};
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{
@@ -18,11 +19,9 @@ use super::magic_div::{self, IntArithNode};
 use super::overflow::{self, CheckedOp, IntOperands, OverflowPlan};
 use super::vector_div_guard::emit_vector_div_guard;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
-use crate::nullable;
 use crate::numeric::coerce_numeric;
 use crate::optimization::fast_math;
-use crate::{ArithCacheKey, ProgramCodegen};
+use crate::{labels, nullable, ArithCacheKey, ProgramCodegen};
 
 /// An arithmetic operator applied to two already-lowered operands of one shape.
 #[derive(Debug, Clone, Copy)]
@@ -356,9 +355,10 @@ pub(crate) fn arith_float<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        ArithFit, ArithOverflow, FpMode, HirExpr, HirExprKind, HirNodeId, HirParameter, HirProgram,
-        HirStmt, HirStmtKind, OverflowSafety, ParamId, PassId, PlainOverflow, Reason, Stamped,
+    use axle_hir::{HirExpr, HirExprKind, HirParameter, HirProgram, HirStmt, HirStmtKind};
+    use axle_hir_core::{
+        ArithFit, ArithOverflow, FpMode, HirNodeId, OverflowSafety, ParamId, PassId, PlainOverflow,
+        Reason, Stamped,
     };
 
     use axle_codegen_llvm_kernel::ir::Context;

@@ -12,14 +12,16 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, Capture, CaptureMode, CaptureSource,
-    CastKind, CompoundOp, EnvTier, FunctionId, HirArithBinary, HirArrayLen, HirAssignExpr,
+    Capture, CaptureMode, CaptureSource, EnvTier, HirArithBinary, HirArrayLen, HirAssignExpr,
     HirBitBinary, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCompoundExpr,
-    HirExpr, HirExprKind, HirFunction, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource,
-    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp,
-    IndexSignedness, LambdaId, LocalId, ParamId, ScalarSignedness, Stamped,
+    HirExpr, HirExprKind, HirFunction, HirIncDecExpr, HirIndexExpr, HirLValue, HirProgram, HirStmt,
+    HirStmtKind, HirVariableDecl,
 };
-
+use axle_hir_core::{
+    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, CastKind, CompoundOp, FunctionId,
+    HirLenSource, HirNodeId, HirType, IncDecOp, IndexSignedness, LambdaId, LocalId, ParamId,
+    ScalarSignedness, Stamped,
+};
 use axle_interval::Interval;
 
 use super::element_ranges;

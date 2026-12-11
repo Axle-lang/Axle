@@ -25,15 +25,12 @@ pub use walk_expr_mut::walk_hir_expr_mut;
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{
+        AccessBytes, ArithOp, HirAllocStrategy, HirLenSource, HirNodeId, HirType, ScalarSignedness,
+    };
 
     use super::*;
-    use crate::expr::{
-        AccessBytes, HirArithBinary, HirAwaitTimeout, HirExpr, HirExprKind, HirNullCoalesce,
-    };
-    use crate::ids::HirNodeId;
-    use crate::ops::ArithOp;
-    use crate::ty::{HirType, ScalarSignedness};
-    use crate::{HirAllocStrategy, HirLenSource};
+    use crate::expr::{HirArithBinary, HirAwaitTimeout, HirExpr, HirExprKind, HirNullCoalesce};
 
     /// Counts IntLiteral nodes to exercise the read-only walker.
     #[derive(Default)]
@@ -307,8 +304,9 @@ mod tests {
 
     #[test]
     fn descends_into_both_index_lvalue_fields() {
+        use axle_hir_core::IndexSignedness;
+
         use crate::expr::HirIndexExpr;
-        use crate::verdict::IndexSignedness;
         let e = wrap(
             0,
             HirExprKind::Index(HirIndexExpr {

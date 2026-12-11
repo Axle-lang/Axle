@@ -13,8 +13,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{HirFunction, LocalId, Reason};
+use axle_hir::HirFunction;
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{LocalId, Reason};
 
 use axle_hir_facts::ownership::rc::{AliasPair, AliasPairKept};
 

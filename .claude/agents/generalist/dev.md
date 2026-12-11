@@ -94,7 +94,7 @@ checkpoint. Nothing crosses unvalidated, unbounded or uncounted:
  1. token (axle_lexer)              if a new keyword
  2. AST variant (axle_ast)
  3. parsing (axle_parser)          + test_parse_<unit>_<scenario>_<expected>
- 4. HIR variant (axle_hir)         + naming
+ 4. HIR variant (axle_hir)         + axle_hir_core::naming
  5. AST → HIR lowering (axle_sema_lowering)
  6. check E0xxx (hir_checks)       + its place in the registry, + requires()
  7. transform (hir_passes)         if the feature introduces one

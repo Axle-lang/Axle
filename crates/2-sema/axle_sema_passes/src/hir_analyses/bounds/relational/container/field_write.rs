@@ -26,7 +26,8 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, ParamId, TypeId};
+use axle_hir::{ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram};
+use axle_hir_core::{ParamId, TypeId};
 
 use crate::hir_analyses::relational::graph::extract::{is_self_or_alias, self_alias_locals};
 
@@ -135,10 +136,12 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, ClassFacts, CompoundOp, HirAssignExpr, HirBlock,
-        HirCompoundExpr, HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr, HirLValue,
-        HirLenSource, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-        HirVariableDecl, IncDecOp, IndexSignedness, LocalId, ParamId, Stamped, TypeId,
+        ClassFacts, HirAssignExpr, HirBlock, HirCompoundExpr, HirExpr, HirExprKind, HirFieldExpr,
+        HirIncDecExpr, HirLValue, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArithOp, BoundsCheckPolicy, CompoundOp, HirLenSource, HirNodeId, HirType,
+        IncDecOp, IndexSignedness, LocalId, ParamId, Stamped, TypeId,
     };
 
     use super::{for_each_self_field_write, FieldOwner};

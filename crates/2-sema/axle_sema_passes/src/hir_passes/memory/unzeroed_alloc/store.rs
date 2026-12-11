@@ -1,7 +1,8 @@
 //! `buffer[index] = value;` at a body's top level — the one store shape every
 //! fill matcher reads, whatever loop carries it.
 
-use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir_core::LocalId;
 
 use super::local_uses;
 use super::quiet_callees::QuietCallees;

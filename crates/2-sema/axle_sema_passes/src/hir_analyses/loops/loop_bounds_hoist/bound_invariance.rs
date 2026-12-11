@@ -87,15 +87,15 @@ impl HirVisit for BoundInvariance<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, CtorDisposition, HirAllocation, HirExprKind, HirLValue, HirLenSource,
-        HirNodeId, HirType, IncDecOp, LocalId, TypeId,
+    use axle_hir::{HirAllocation, HirArithBinary, HirExprKind, HirLValue};
+    use axle_hir_core::{
+        AccessBytes, ArithOp, CtorDisposition, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId,
+        ParamId, ScalarSignedness, TypeId,
     };
 
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::keys::ArrayKey;
     use crate::hir_analyses::loop_bounds_hoist::writes::ClassFamilies;
-    use axle_hir::{ArithOp, HirArithBinary, ParamId, ScalarSignedness};
 
     fn add(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         HirExpr::new(

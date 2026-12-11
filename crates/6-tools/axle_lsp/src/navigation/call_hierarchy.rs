@@ -14,7 +14,7 @@
 //! - *outgoing* finds every function the target's body calls.
 //!
 //! Compiler-synthesised functions (ctor / dtor) are filtered from the
-//! results via [`axle_hir::naming::is_synthetic_function`] so the
+//! results via [`axle_hir_core::naming::is_synthetic_function`] so the
 //! hierarchy shows only user-meaningful edges.
 
 use tower_lsp::lsp_types::{
@@ -23,10 +23,8 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{
-    naming, walk_hir_expr, walk_hir_function, FunctionId, HirExpr, HirExprKind, HirFunction,
-    HirVisit,
-};
+use axle_hir::{walk_hir_expr, walk_hir_function, HirExpr, HirExprKind, HirFunction, HirVisit};
+use axle_hir_core::{naming, FunctionId};
 
 use super::references::{classify_cursor, RefTarget};
 use super::unit_view::UnitView;

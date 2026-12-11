@@ -2,7 +2,7 @@
 //! [`CallableResolution`] by cascading through builtins, top-level
 //! user functions, and `use`-aliased imports.
 
-use axle_hir::{builtins, BuiltinId, FunctionId};
+use axle_hir_core::{builtins, BuiltinId, FunctionId};
 
 use super::lower_ctx::LowerCtx;
 
@@ -96,7 +96,7 @@ impl LowerCtx {
     /// (stdlib-internal callers only — user code naming `__println` directly is
     /// rejected upstream in `resolve_identifier_target`), or its bare prelude
     /// name (`print`, `println`, `eprint`, `eprintln` —
-    /// [`axle_hir::builtins::bare_prelude_id_for`]). Every other builtin
+    /// [`axle_hir_core::builtins::bare_prelude_id_for`]). Every other builtin
     /// (`abs`, `hash_key`, `compare`, …) is reachable only through its
     /// class-method dispatch (`id_for_method`), never as a free-standing call.
     ///

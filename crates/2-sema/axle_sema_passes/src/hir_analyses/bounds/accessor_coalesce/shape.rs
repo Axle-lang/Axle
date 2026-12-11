@@ -10,9 +10,10 @@ use std::collections::HashMap;
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    refresh_subtree_ids, CmpOp, FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirType,
-    HirUnaryExpr, NodeIdAllocator, UnaryOp,
+    refresh_subtree_ids, HirExpr, HirExprKind, HirFunction, HirProgram, HirUnaryExpr,
+    NodeIdAllocator,
 };
+use axle_hir_core::{CmpOp, FunctionId, HirType, UnaryOp};
 
 use crate::hir_analyses::relational::fault_lower::{
     bounded_read_stamp, oob_guard_shape, substitute,

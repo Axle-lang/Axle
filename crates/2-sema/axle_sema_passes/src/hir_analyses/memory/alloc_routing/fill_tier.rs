@@ -4,7 +4,9 @@
 //! the confinement. Exit: that tier, with the plain libc one narrowed to its
 //! zeroing flavour when the buffer must start zeroed.
 
-use axle_hir::{DataInit, HirAllocStrategy, HirNewArray};
+use axle_common::DataInit;
+use axle_hir::HirNewArray;
+use axle_hir_core::HirAllocStrategy;
 
 /// A zeroed buffer on the libc tier is one `calloc`, where `malloc` plus a
 /// `memset` is two calls: one allocation call to emit and to count, and a large

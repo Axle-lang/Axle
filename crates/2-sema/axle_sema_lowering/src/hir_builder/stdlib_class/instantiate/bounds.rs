@@ -13,9 +13,9 @@
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir::naming;
-use axle_hir::program::{self, collect_trait_closure};
-use axle_hir::{ArraySize, HirType, HirTypeDef, TypeId};
+use axle_hir::program::collect_trait_closure;
+use axle_hir::{program, HirTypeDef};
+use axle_hir_core::{naming, ArraySize, HirType, TypeId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::generics::AwaitedElement;

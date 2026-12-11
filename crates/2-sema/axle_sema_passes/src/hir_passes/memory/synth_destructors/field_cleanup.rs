@@ -12,12 +12,14 @@
 use std::collections::HashSet;
 
 use axle_common::Mutability;
-
-use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
-    naming, ArrayElementCleanup, ArraySize, ElementOwnership, HirExpr, HirExprKind, HirFieldExpr,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl, LocalRole, NodeIdAllocator,
-    ParamId, PointerNullability, TypeId,
+    HirExpr, HirExprKind, HirFieldExpr, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
+    NodeIdAllocator,
+};
+use axle_hir_core::ty::ElementClassFacts;
+use axle_hir_core::{
+    naming, ArrayElementCleanup, ArraySize, ElementOwnership, HirType, LocalRole, ParamId,
+    PointerNullability, TypeId,
 };
 
 use crate::hir_passes::LocalMinter;
@@ -436,9 +438,8 @@ pub(crate) fn field_cleanup_stmt_over(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{
-        ArenaId, ArraySize, FnAbi, FunctionSig, HirEnumVariant, HirType, SlotOwnership, TypeId,
-    };
+    use axle_hir::HirEnumVariant;
+    use axle_hir_core::{ArenaId, ArraySize, FnAbi, FunctionSig, HirType, SlotOwnership, TypeId};
 
     use super::*;
 

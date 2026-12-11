@@ -6,7 +6,7 @@
 //! array-compatibility helpers. The recursion goes through a `&dyn Fn` shim so
 //! it does not monomorphise through infinitely-nested generic arguments.
 
-use axle_hir::{ArraySize, Conversion, HirType, TypeId};
+use axle_hir_core::{ArraySize, Conversion, HirType, TypeId};
 
 use super::AssignContext;
 

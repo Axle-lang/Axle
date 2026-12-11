@@ -5,15 +5,16 @@
 //! index to i64, emits the `Checked` bounds guard, and runs per-block
 //! GEP/cast CSE.
 //!
-//! [`HirType::peel_array`](axle_hir::HirType::peel_array) /
-//! [`HirType::peel_indexable`](axle_hir::HirType::peel_indexable) are the
+//! [`HirType::peel_array`](axle_hir_core::HirType::peel_array) /
+//! [`HirType::peel_indexable`](axle_hir_core::HirType::peel_indexable) are the
 //! canonical type peelers the dispatch uses to pick the right GEP
 //! shape.
 
 pub(super) use super::plan::{Addressing, GepPlan};
 
 use axle_common::IntBits;
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirLenSource, IndexSignedness};
+use axle_hir::HirExpr;
+use axle_hir_core::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::ir::{Addr, ElemGep, Int, LlvmTypeIdentity, Pointer, SsaIdentity};
@@ -24,8 +25,7 @@ use super::length::load_dynamic_array_len;
 use super::receiver;
 use crate::ctx::{CastCacheKey, CastOp, GepBounds, GepCacheKey, GepIndex, GepShape};
 use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
-use crate::ProgramCodegen;
+use crate::{labels, ProgramCodegen};
 
 /// One indexed access and every fact sema stamped on it.
 ///
@@ -39,9 +39,9 @@ pub(crate) struct IndexAccess<'a> {
     /// The index operand.
     pub idx: &'a HirExpr,
     /// `zext` vs `sext` for the i32 → i64 widening.
-    pub idx_signedness: axle_hir::IndexSignedness,
+    pub idx_signedness: axle_hir_core::IndexSignedness,
     /// Whether a bounds guard is emitted at all.
-    pub check: axle_hir::BoundsCheckPolicy,
+    pub check: axle_hir_core::BoundsCheckPolicy,
     /// Where this receiver's element count lives — the one field that decides
     /// both the length the guard compares against and the GEP source type the
     /// access is addressed through, so the two cannot name different buffers.
@@ -136,7 +136,7 @@ pub(crate) fn compute_index_gep<'ctx, 'hir>(
 fn widen_index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx: &HirExpr,
-    idx_signedness: axle_hir::IndexSignedness,
+    idx_signedness: axle_hir_core::IndexSignedness,
 ) -> Result<Int<'ctx>, CodegenError> {
     let idx_raw = cg.lower_int(idx)?;
     let i64_ty = cg.types().int(IntBits::B64);
@@ -199,7 +199,7 @@ fn discharge_bounds<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx_val: Int<'ctx>,
     ptr: Pointer<'ctx>,
-    check: axle_hir::BoundsCheckPolicy,
+    check: axle_hir_core::BoundsCheckPolicy,
     len_source: HirLenSource,
 ) -> Result<IndexProof<'ctx>, CodegenError> {
     Ok(match (check, len_source) {
@@ -366,20 +366,21 @@ fn emit_or_reuse_gep<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_common::Mutability;
+    use axle_common::{DataInit, Mutability};
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, DataInit,
-        HirAllocStrategy, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction,
-        HirIndexExpr, HirLenSource, HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt,
-        HirStmtKind, HirType, HirVariableDecl, IndexSignedness, LocalId, ParamId, PassId, Reason,
-        ScalarSignedness, Stamped,
+        HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirNewArray,
+        HirParameter, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy,
+        HirAllocStrategy, HirLenSource, HirNodeId, HirType, IndexSignedness, LocalId, ParamId,
+        PassId, Reason, ScalarSignedness, Stamped,
     };
 
     use axle_codegen_llvm_kernel::ir::Context;
 
-    use crate::compile_hir_to_module;
-    use crate::labels;
+    use crate::{compile_hir_to_module, labels};
 
     /// The element count of the heap buffer the repeated reads address.
     const BUFFER_ELEMENTS: u64 = 2;

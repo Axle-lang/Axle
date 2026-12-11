@@ -7,8 +7,9 @@
 //! one classifier that says which `(class, field)` a leaf reads, so every
 //! consumer asks the same question of the same leaves.
 
+use axle_hir_core::FieldSlot;
+
 use super::{HirExpr, HirFieldExpr, PlaceRef};
-use crate::FieldSlot;
 
 impl HirExpr {
     /// The field this expression reads when, seen through casts, it is a
@@ -67,15 +68,11 @@ impl HirFieldExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{CastKind, HirNodeId, HirType, LocalId, ScalarSignedness, TypeId};
 
     use super::*;
-    use crate::ops::CastKind;
     use crate::pattern::HirPattern;
-    use crate::ty::HirType;
-    use crate::{
-        HirCastExpr, HirConditional, HirExprKind, HirMatch, HirMatchArm, HirNodeId,
-        HirNullCoalesce, LocalId, ScalarSignedness, TypeId,
-    };
+    use crate::{HirCastExpr, HirConditional, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce};
 
     const OWNER: u32 = 1;
     const FIRST: u32 = 0;

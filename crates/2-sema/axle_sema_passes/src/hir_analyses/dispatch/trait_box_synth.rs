@@ -38,7 +38,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{FunctionId, HirType, TraitBoxRow, TypeId};
+    use axle_hir::TraitBoxRow;
+    use axle_hir_core::{FunctionId, HirType, TypeId};
 
     use super::*;
 

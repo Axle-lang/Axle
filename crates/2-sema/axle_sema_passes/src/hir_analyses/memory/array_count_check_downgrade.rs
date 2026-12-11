@@ -36,8 +36,8 @@
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirExpr, HirNodeId, HirProgram};
-
+use axle_hir::{HirExpr, HirProgram};
+use axle_hir_core::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirNodeId};
 use axle_interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};

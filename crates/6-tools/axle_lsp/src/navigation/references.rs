@@ -11,9 +11,11 @@ use tower_lsp::lsp_types::{Location, Position, Url};
 
 use axle_diagnostics::{SourceMap, Span};
 use axle_hir::{
-    naming, walk_hir_expr, walk_hir_program, FunctionId, HirCallTarget, HirExpr, HirExprKind,
-    HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirVisit, LocalId, MethodId, ParamId,
-    TypeId,
+    walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
+    HirVisit,
+};
+use axle_hir_core::{
+    naming, FunctionId, HirFunctionKind, HirNodeId, LocalId, MethodId, ParamId, TypeId,
 };
 
 use axle_lexer::Token;

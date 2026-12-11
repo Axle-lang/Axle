@@ -3,7 +3,8 @@
 use axle_ast::types::AxleType;
 use axle_ast::{Expression, ExpressionKind, NodeId};
 use axle_diagnostics::Span;
-use axle_hir::{HirExprKind, HirType, TypeId};
+use axle_hir::HirExprKind;
+use axle_hir_core::{HirType, TypeId};
 
 use crate::error::ErrorCode;
 use crate::hir_builder::ctx::LowerCtx;
@@ -219,7 +220,7 @@ fn test_new_array_promises_zeroed_slots() {
         panic!("expected a NewArray");
     };
     assert_eq!(m.elem, HirType::I32);
-    assert_eq!(m.data_init, axle_hir::DataInit::Zeroed);
+    assert_eq!(m.data_init, axle_common::DataInit::Zeroed);
 }
 
 // A non-storable (`Unit`) element must be rejected with a front-end

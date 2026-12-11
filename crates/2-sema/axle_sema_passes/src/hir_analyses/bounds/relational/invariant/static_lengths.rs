@@ -12,7 +12,8 @@
 //! verification and survive every gate that withdraws an edge naming a written
 //! field, because a store into the field cannot change a length the type fixes.
 
-use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{ArraySize, HirType, TypeId};
 
 use super::InvEdge;
 use crate::hir_analyses::relational::domain::terms::Term;

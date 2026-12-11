@@ -7,7 +7,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{FunctionId, HirProgram};
+use axle_hir_core::FunctionId;
+
+use axle_hir::HirProgram;
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::graph::cfg::CfgError;
 
@@ -104,10 +106,10 @@ fn positions(nodes: impl IntoIterator<Item = usize>) -> Vec<u32> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, HirAllocation, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirFunction, HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef,
-        ImportId, TypeId, Wait,
+        HirAllocation, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+        HirProgram, HirSpawn, HirStmt, HirStmtKind, HirTypeDef,
     };
+    use axle_hir_core::{BuiltinId, HirNodeId, HirType, ImportId, TypeId, Wait};
 
     use super::*;
     use crate::call::edge::CallEdge;
@@ -124,7 +126,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::I32,
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(axle_hir_core::LocalId::new(0)),
         );
         HirExpr::new(
             HirNodeId::new(node),

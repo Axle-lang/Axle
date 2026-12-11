@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::LocalId;
+use axle_hir_core::LocalId;
 
 /// One owned value and the names that alias it: a `let alias = owner;` names the
 /// storage again without owing a release of its own.

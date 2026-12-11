@@ -4,7 +4,8 @@
 //! integer value whose operands were brought to a common width first; a `Vec`
 //! result is handed to the vector lowering instead.
 
-use axle_hir::{BitOp, HirBitBinary, HirType};
+use axle_hir::HirBitBinary;
+use axle_hir_core::{BitOp, HirType};
 
 use axle_codegen_llvm_kernel::compare::Signedness;
 use axle_codegen_llvm_kernel::ir::{FnBuilder, Int, Value};

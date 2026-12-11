@@ -277,9 +277,10 @@ mod tests {
     use axle_common::limits;
     use axle_diagnostics::Span;
     use axle_hir::{
-        builtins, BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, ParamId, StringId,
+        HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
+        HirStmtKind,
     };
+    use axle_hir_core::{builtins, BuiltinId, HirNodeId, HirType, ParamId, StringId};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

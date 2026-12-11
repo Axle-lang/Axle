@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use axle_common::target::TargetFacts;
-use axle_hir::CrateId;
+use axle_hir_core::CrateId;
 
 use crate::manifest::CrateKind;
 use crate::ports::{PortError, PortTable};

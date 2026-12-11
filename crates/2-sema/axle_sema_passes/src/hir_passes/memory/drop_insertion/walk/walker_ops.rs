@@ -13,9 +13,10 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 use axle_hir::{
-    build, naming, CleanupSetId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, UnwindCleanups,
+    build, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl,
+    UnwindCleanups,
 };
+use axle_hir_core::{naming, CleanupSetId, HirNodeId, HirType, LocalId};
 
 use axle_hir_facts::cfg::unwind;
 
@@ -26,7 +27,6 @@ use super::terminates;
 use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 
 /// What a raising site releases itself — its list and the set that list is —
@@ -350,60 +350,6 @@ impl Walker<'_> {
             .filter_map(CleanupEntry::released_local)
             .any(|id| read.contains(&id) && !escaping.contains(&id))
     }
-
-    /// `true` when `init` is a `Call` to a function that provably returns
-    /// a freshly-allocated owned object (`returns_owned_fresh`).
-    ///
-    /// Gates the `Call`-init `DropOwnedObject` registration: a callee returning
-    /// an alias (`return this` builder chaining, a returned parameter) is
-    /// `false`, so its binding is never registered — registering it would
-    /// double-free the shared backing (or `libc::free` a stack-promoted
-    /// receiver).
-    pub(in super::super) fn call_returns_fresh_owned(&self, init: Option<&HirExpr>) -> bool {
-        let Some(init) = init else {
-            return false;
-        };
-        let HirExprKind::Call(call) = &init.kind else {
-            return false;
-        };
-        self.callee_returns().hands_over(&call.target)
-    }
-
-    /// What the callees of the program hand their callers, over the tables this
-    /// walk holds.
-    pub(in super::super) fn callee_returns(&self) -> CalleeReturns<'_> {
-        CalleeReturns {
-            facts: self.tables.exit_retention.facts,
-            proven: self.tables.returns_owned_fresh,
-            dispatch: self.tables.trait_dispatch,
-        }
-    }
-
-    /// `true` when `init` is a `Call` to a function that provably returns a
-    /// fresh heap-env closure (`returns_owned_closure`). Gates the
-    /// `Call`-init `DropClosureEnv` registration — the mirror of
-    /// [`Self::call_returns_fresh_owned`] for closure environments.
-    pub(in super::super) fn call_returns_owned_closure(&self, init: Option<&HirExpr>) -> bool {
-        self.closure_env_drop_of(init).is_some()
-    }
-
-    /// The env-teardown layout of the heap-env closure `init`'s callee
-    /// returns, or `None` when `init` is not such a call.
-    ///
-    /// Resolves the callee through `facts` and reads its stamped
-    /// `returns_owned_closure` entry so the caller's `DropClosureEnv` releases
-    /// the exact co-owned `Shared<T>` fields.
-    pub(super) fn closure_env_drop_of(
-        &self,
-        init: Option<&HirExpr>,
-    ) -> Option<crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop>
-    {
-        let HirExprKind::Call(call) = &init?.kind else {
-            return None;
-        };
-        let fid = self.tables.exit_retention.facts.resolve(&call.target)?;
-        self.tables.returns_owned_closure.get(fid as usize)?.clone()
-    }
 }
 
 /// Collect the `HirNodeId` of every `Call` expression in a subtree.
@@ -452,9 +398,10 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_hir::{
-        ArraySize, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait, HirCallExpr,
-        HirCallTarget, HirCatchClause, LastDrop, TypeId, WithheldLevel,
+        CallEffect, HirAllocation, HirAwait, HirCallExpr, HirCallTarget, HirCatchClause,
+        WithheldLevel,
     };
+    use axle_hir_core::{ArraySize, FunctionId, HirAllocStrategy, LastDrop, TypeId};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;

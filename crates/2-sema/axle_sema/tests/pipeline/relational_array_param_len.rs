@@ -11,9 +11,10 @@
 
 use axle_hir::HirProgram;
 
+use axle_sema::Transform;
+
 use super::analyze_code_without_transforms;
 use super::relational_consume::relationally_elided_in;
-use axle_sema::Transform;
 
 /// The program lowered as written: inlining would splice the callee into the
 /// caller, where the buffer's own length is already known and the cross-call

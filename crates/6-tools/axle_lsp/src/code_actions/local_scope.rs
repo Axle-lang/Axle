@@ -12,7 +12,8 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::SourceId;
-use axle_hir::{HirFunction, HirLocal, LocalId};
+use axle_hir::{HirFunction, HirLocal};
+use axle_hir_core::LocalId;
 use axle_hir_facts::scope::ScopePoint;
 
 /// The locals of one function that a name written at `offset` can resolve to.

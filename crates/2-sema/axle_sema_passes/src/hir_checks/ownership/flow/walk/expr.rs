@@ -369,10 +369,10 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CompoundOp, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue,
-        HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId,
-        SlotClass,
+        HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue, HirLocal, HirProgram,
+        HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{ArithOp, CompoundOp, HirNodeId, HirType, IncDecOp, LocalId, SlotClass};
 
     use crate::error::ErrorCode;
     use crate::hir_checks::ownership::flow::run;

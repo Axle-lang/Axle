@@ -12,11 +12,12 @@
 //!
 //! Entry: `address_taken` and the exception sets are final, and `param_abi_attrs`
 //! and `param_ref_attrs` have stamped the parameter attributes this pass adds to.
-//! Exit: every parameter carries [`axle_hir::ParamAbiAttrs::window`] and every
+//! Exit: every parameter carries [`axle_hir_core::ParamAbiAttrs::window`] and every
 //! function a [`HirFunction::result_window`], both `None` unless claimed. An
 //! un-run pass leaves every slot unclaimed, which costs LLVM a fact and no more.
 
-use axle_hir::{FunctionAddress, HirFunction, HirParameter, HirProgram, ParamPassing, SlotWindow};
+use axle_hir::{HirFunction, HirParameter, HirProgram};
+use axle_hir_core::{FunctionAddress, ParamPassing, SlotWindow};
 
 /// Stamp the entry window of every parameter and the result window of every
 /// function.
@@ -54,7 +55,7 @@ fn result_window(f: &HirFunction, kept: bool) -> Option<SlotWindow> {
 mod tests {
     use axle_common::abi::fn_name;
     use axle_common::IntKind;
-    use axle_hir::{BoundedWindow, ErrorMask, FunctionId, HirType, ParamId};
+    use axle_hir_core::{BoundedWindow, ErrorMask, FunctionId, HirType, ParamId};
 
     use super::*;
     use crate::tests::analyze_code_uninlined;

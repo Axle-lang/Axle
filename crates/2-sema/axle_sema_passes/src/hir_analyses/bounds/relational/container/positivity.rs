@@ -33,9 +33,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{
-    ArithOp, BitOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, ParamId, TypeId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram};
+use axle_hir_core::{ArithOp, BitOp, ParamId, TypeId};
 
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint;
 

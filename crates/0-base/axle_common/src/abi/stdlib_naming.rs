@@ -15,14 +15,14 @@
 /// that helper also becoming a bare callable a program could collide with.
 ///
 /// Declared here, in the lowest layer, because both the symbol tables in this
-/// module tree and `axle_hir::naming` (which re-exports it) enforce it.
+/// module tree and the member keys of `axle_hir_core::naming` enforce it.
 pub const INTERNAL_PREFIX: &str = "__";
 
 pub const FACTORY_SUFFIX: &str = "New";
 
 /// Key used to index the ctor entry inside
 /// `ctx.naming.method_tables[class_id]`. Stays distinct from
-/// `axle_hir::naming::CTOR_NAME` (`"__ctor"`) because stdlib
+/// `axle_hir_core::naming::CTOR_NAME` (`"__ctor"`) because stdlib
 /// handle classes have no mangled `__ctor` — only a native
 /// `_new` symbol on the FFI side.
 pub const CTOR_METHOD_KEY: &str = "new";

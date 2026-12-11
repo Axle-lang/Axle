@@ -10,7 +10,7 @@
 //! everywhere). A `None` return tells the caller to stamp nothing so the
 //! verifier keeps the conservative-but-correct default shape.
 
-use axle_hir::verdict::MemoryEffect;
+use axle_hir_core::MemoryEffect;
 
 use axle_codegen_llvm_kernel::annotate::{Access, MemoryEffectSpec};
 

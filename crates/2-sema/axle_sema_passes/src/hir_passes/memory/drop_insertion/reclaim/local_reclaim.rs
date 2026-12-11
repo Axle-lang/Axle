@@ -33,7 +33,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::walk_hir_block;
-use axle_hir::{HirFunction, HirNodeId, LaunchJoins, LocalId};
+use axle_hir::HirFunction;
+use axle_hir_core::{HirNodeId, LaunchJoins, LocalId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
@@ -229,14 +230,16 @@ enum LaunchUse {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::OwnershipKind;
+    use axle_common::{DataInit, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, ArrayCountProof, ArraySize, DataInit, FunctionId, HirAllocStrategy,
         HirAllocation, HirArraySegment, HirAssignExpr, HirBlock, HirCallTarget, HirExpr,
         HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirLValue, HirLocal, HirNewArray,
-        HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirVariableDecl, ParamId,
-        TypeId,
+        HirProgram, HirSpawn, HirStmt, HirStmtKind, HirVariableDecl,
+    };
+    use axle_hir_core::{
+        ArrayCountCheck, ArrayCountProof, ArraySize, FunctionId, HirAllocStrategy, HirNodeId,
+        HirType, ParamId, TypeId,
     };
 
     use axle_hir_facts::ownership::retention::OwnershipFacts;

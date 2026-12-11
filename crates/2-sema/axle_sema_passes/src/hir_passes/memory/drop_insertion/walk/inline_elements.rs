@@ -10,9 +10,9 @@
 //! as many as the literal that filled it wrote elements.
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    AccessBytes, BoundsCheckPolicy, HirBlock, HirExpr, HirExprKind, HirIndexExpr, HirLenSource,
-    HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder, Stamped,
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirIndexExpr, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir_core::{
+    AccessBytes, BoundsCheckPolicy, HirLenSource, HirType, IndexSignedness, LocalId, Stamped,
 };
 
 use super::walker::Walker;

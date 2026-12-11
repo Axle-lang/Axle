@@ -36,12 +36,14 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+#[cfg(test)]
+use axle_hir::HirThrowStmt;
 use axle_hir::{
-    ColdArm, FunctionId, Heat, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirProgram, HirStmt, HirStmtKind,
 };
 #[cfg(test)]
-use axle_hir::{HirThrowStmt, HirType};
+use axle_hir_core::HirType;
+use axle_hir_core::{ColdArm, FunctionId, Heat, HirNodeId};
 
 use crate::hir_analyses::relational::leading_fault_guard;
 

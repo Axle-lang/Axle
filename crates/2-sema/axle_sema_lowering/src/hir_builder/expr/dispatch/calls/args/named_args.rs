@@ -145,7 +145,7 @@ pub(crate) fn strip(
 
 /// The declared parameter names of a resolved function, in order. Includes the
 /// implicit receiver for a method, which is why [`check`] takes a `skip`.
-pub(crate) fn param_names_of(ctx: &LowerCtx, fid: axle_hir::FunctionId) -> Vec<String> {
+pub(crate) fn param_names_of(ctx: &LowerCtx, fid: axle_hir_core::FunctionId) -> Vec<String> {
     ctx.program
         .functions
         .get(fid.0 as usize)

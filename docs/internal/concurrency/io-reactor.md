@@ -64,7 +64,7 @@ Linux, kqueue on BSD/macOS, event ports on illumos, IOCP on Windows — one API,
 no per-OS reactor code).
 
 **The queue is a crate of its own**,
-[`axle_reactor`](../../../crates/4-runtime/axle_reactor/README.md), which
+[`axle_reactor`](/crates/4-runtime/axle_reactor/README.md), which
 `axle_runtime` reaches by C symbol rather than by a Rust dependency:
 
 - `polling` reaches `std`, and the runtime's production code names no `std`

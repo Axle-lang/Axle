@@ -46,9 +46,11 @@ use axle_hir::visitor::{
     HirStmtRewrite,
 };
 use axle_hir::{
-    AggregateFlow, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator,
-    ParamId, ParamRcConvention, PointerNullability,
+    AggregateFlow, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
+    HirProgram, HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator,
+};
+use axle_hir_core::{
+    HirFunctionKind, HirType, LocalId, ParamId, ParamRcConvention, PointerNullability,
 };
 
 use axle_hir_facts::ownership::rc::{
@@ -445,11 +447,13 @@ impl HirStmtRewrite for Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
-    use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
     use axle_hir::{
-        AccessBytes, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr,
-        HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr, HirFieldInit, HirIndexExpr,
-        HirLenSource, HirLocal, HirNodeId, HirParameter, HirStructInit, HirVariableDecl,
+        HirAllocation, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr,
+        HirFieldInit, HirIndexExpr, HirLocal, HirParameter, HirStructInit, HirVariableDecl,
+    };
+    use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
+    use axle_hir_core::{
+        AccessBytes, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirLenSource, HirNodeId,
         IndexSignedness, Reason, Stamped, TypeId,
     };
 

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{naming, LocalId};
+use axle_hir_core::{naming, LocalId};
 
 use super::{flag_candidates, Departures};
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;

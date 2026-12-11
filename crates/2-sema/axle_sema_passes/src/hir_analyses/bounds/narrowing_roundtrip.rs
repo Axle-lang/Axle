@@ -20,9 +20,9 @@
 //! walk acts only on the witness a pass wrote (`HirExpr::take_proven_round_trip`
 //! reads the stamp and nothing else), never on the shape of the pair.
 
-use axle_hir::decision::{record, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirProgram};
+use axle_hir_core::decision::{record, Decision, Outcome, Subject};
 
 /// The name this pass files its journal entries under.
 pub(crate) const PASS_NAME: &str = "narrowing_roundtrip";
@@ -63,8 +63,10 @@ impl HirVisitMut for RoundTripFolder {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CastKind, HirArithBinary, HirBlock, HirCastExpr, HirExprKind, HirFunction,
-        HirNodeId, HirStmt, HirStmtKind, HirType, LocalId, NarrowingFit, PassId, Reason,
+        HirArithBinary, HirBlock, HirCastExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
+    };
+    use axle_hir_core::{
+        ArithOp, CastKind, HirNodeId, HirType, LocalId, NarrowingFit, PassId, Reason,
         ScalarSignedness, Stamped,
     };
 

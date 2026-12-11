@@ -17,10 +17,8 @@
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue,
-    HirType, LogicOp, OverflowSafety, PlaceRef,
-};
+use axle_hir::{HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue, PlaceRef};
+use axle_hir_core::{ArithOp, BitOp, CompoundOp, HirType, LogicOp, OverflowSafety};
 
 use super::bounded_slot;
 use super::classify::{classify_arith, classify_bit, classify_logical, LogicalCompound};
@@ -330,10 +328,10 @@ fn expr_is_pure_chain(place: PlaceRef) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-    use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirExprKind, HirFunction, HirLValue};
+    use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram};
+    use axle_hir_core::{ArithOp, BitOp, CompoundOp};
 
     use crate::tests::{analyze_code_uninlined, raised_codes};
-    use axle_hir::HirProgram;
 
     /// Counts the expressions of one function body that `matching` accepts.
     struct Count {

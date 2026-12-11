@@ -34,9 +34,10 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    naming, ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
-    HirSpawn, HirStmt, HirStmtKind, HirType, LocalId, RootBinding, SpawnRuntime, TypeId,
+    ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
+    HirSpawn, HirStmt, HirStmtKind, RootBinding,
 };
+use axle_hir_core::{naming, HirType, LocalId, SpawnRuntime, TypeId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;

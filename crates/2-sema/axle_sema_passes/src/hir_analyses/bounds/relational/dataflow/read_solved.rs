@@ -18,8 +18,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{HirNodeId, Reason};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{HirNodeId, Reason};
 
 use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation, Stores, Verdict};
 use axle_sema_kernel::dataflow::lattice::Lifted;

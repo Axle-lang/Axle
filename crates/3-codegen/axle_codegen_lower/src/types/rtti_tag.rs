@@ -35,7 +35,7 @@
 //! either.
 
 use axle_common::abi;
-use axle_hir::TypeId;
+use axle_hir_core::TypeId;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Addr, Int, Pointer};
@@ -55,7 +55,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Whether `ty` carries the leading `__type_id` header (index 0): a normal,
     /// polymorphically observed class. Throwable classes (trailing tag),
     /// structs, enums and classes sema proved monomorphic
-    /// ([`axle_hir::RttiLayout::Tagless`]) do not.
+    /// ([`axle_hir_core::RttiLayout::Tagless`]) do not.
     pub(crate) fn class_has_rtti_header(&self, ty: TypeId) -> bool {
         self.class_def(ty).is_some()
             && !read::class::is_throwable(self, ty)

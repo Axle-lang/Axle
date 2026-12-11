@@ -6,8 +6,9 @@
 //! asked the question.
 
 use axle_hir::control_flow::TailExpression;
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{HirFunction, HirFunctionKind};
+use axle_hir::HirFunction;
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::HirFunctionKind;
 
 use super::eligibility::is_tre_shadowable;
 

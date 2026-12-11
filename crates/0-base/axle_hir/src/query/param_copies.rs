@@ -15,12 +15,10 @@
 use std::collections::HashMap;
 
 use axle_common::Mutability;
+use axle_hir_core::{LocalId, ParamId};
 
 use crate::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use crate::{
-    CaptureSource, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, LocalId,
-    ParamId,
-};
+use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
 
 /// One `var <local> = <param>;` declaration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,9 +124,10 @@ impl HirVisit for Collector {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType};
 
     use super::*;
-    use crate::{HirExpr, HirNodeId, HirType, HirVariableDecl};
+    use crate::{HirExpr, HirVariableDecl};
 
     const COPY: u32 = 3;
     const PARAM: u32 = 1;

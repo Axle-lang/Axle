@@ -17,10 +17,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
-use axle_hir::{
-    FunctionId, HirProgram, HirTypeDef, MapUpsertOps, MethodId, Reason, TypeId, UpsertRole,
-};
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::decision::{record, recording, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{FunctionId, MapUpsertOps, MethodId, Reason, TypeId, UpsertRole};
 
 use super::{shape, PASS_NAME};
 
@@ -81,7 +80,7 @@ fn verdict(name: &str, outcome: Outcome, detail: impl FnOnce() -> String) {
 }
 
 /// A type definition's method table, for the definitions that have one.
-fn methods_of(def: &HirTypeDef) -> Option<&[axle_hir::FunctionId]> {
+fn methods_of(def: &HirTypeDef) -> Option<&[axle_hir_core::FunctionId]> {
     match def {
         HirTypeDef::Class { methods, .. } | HirTypeDef::Struct { methods, .. } => Some(methods),
         HirTypeDef::Exception { .. }
@@ -203,9 +202,9 @@ fn ops_of(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        decision, AccessBytes, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirParameter, HirStmt, HirStmtKind, HirType, ParamId,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{decision, AccessBytes, HirNodeId, HirType, ParamId};
 
     use super::*;
 
@@ -571,7 +570,7 @@ mod tests {
     // observer's verdict, not the gate's — and that is false when a gate refused
     // it.
 
-    use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
+    use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
 
     /// Resolve under a recorder and hand back what was filed about slot fusion.
     fn journal(funcs: Vec<HirFunction>) -> Vec<Decision> {

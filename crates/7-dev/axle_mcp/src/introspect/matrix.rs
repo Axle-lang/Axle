@@ -27,7 +27,8 @@ use serde_json::{json, Value};
 
 use axle_common::abi;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirProgram};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram};
+use axle_hir_core::BoundsCheckPolicy;
 
 use axle_codegen::OptLevel;
 use axle_sema::Transform;

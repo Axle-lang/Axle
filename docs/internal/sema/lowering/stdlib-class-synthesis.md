@@ -489,12 +489,12 @@ member asks `HirFunction::member_name`, never the qualified spelling.
 
 Cloned methods carry the mangled name
 `__axle_stdlib_<mod>_<Class>_<dim>_<method>`, where `<dim>` is one of the
-mono-dimension tags `axle_hir::ty::dimension::MONO_DIM_{I32,I64,F64,STRING}`
+mono-dimension tags `axle_hir_core::ty::dimension::MONO_DIM_{I32,I64,F64,STRING}`
 (mirrored by `axle_common::abi::stdlib_symbol::MONO_DIMS`) — the dimension
 keys the *symbol name only*; the instance identity is the concrete
 type-argument tuple (see the generic-instantiation section above). The
 qualified `"Class.method"` export/resolution key goes through the
-`axle_hir::naming` helpers (`qualified_method_key`), never a hand-spliced
+`axle_hir_core::naming` helpers (`qualified_method_key`), never a hand-spliced
 string. See `crates/5-stdlib/axle_stdlib/README.md` (step 2) for FFI detail.
 
 ## See also

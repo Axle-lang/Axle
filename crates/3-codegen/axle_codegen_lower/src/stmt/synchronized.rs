@@ -15,7 +15,8 @@
 //! released exactly once on every way out.
 
 use axle_common::abi::symbol;
-use axle_hir::{HirExpr, MonitorExclusion};
+use axle_hir::HirExpr;
+use axle_hir_core::MonitorExclusion;
 
 use axle_codegen_llvm_kernel::ir::Pointer;
 
@@ -78,12 +79,14 @@ fn mutex_call<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_llvm_kernel::ir::Context;
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType, MonitorExclusion, ParamId};
+
+    use axle_codegen_llvm_kernel::ir::Context;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind,
-        HirSynchronizedStmt, HirType, MonitorExclusion, ParamId,
+        HirBlock, HirExpr, HirExprKind, HirParameter, HirProgram, HirStmt, HirStmtKind,
+        HirSynchronizedStmt,
     };
 
     use crate::compile_hir_to_module;

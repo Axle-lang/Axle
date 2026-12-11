@@ -41,17 +41,17 @@ pub(crate) struct CastCacheKey {
 
 /// Key for the per-block arithmetic CSE cache.
 ///
-/// `op_tag` is the compiler-generated discriminant of [`axle_hir::ArithOp`] so
+/// `op_tag` is the compiler-generated discriminant of [`axle_hir_core::ArithOp`] so
 /// a new variant gets a fresh tag with no hand-kept table to fall behind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ArithCacheKey {
-    pub op_tag: Discriminant<axle_hir::ArithOp>,
+    pub op_tag: Discriminant<axle_hir_core::ArithOp>,
     pub lhs: SsaId,
     pub rhs: SsaId,
 }
 
 impl ArithCacheKey {
-    pub(crate) fn for_op(op: axle_hir::ArithOp, lhs: SsaId, rhs: SsaId) -> Self {
+    pub(crate) fn for_op(op: axle_hir_core::ArithOp, lhs: SsaId, rhs: SsaId) -> Self {
         Self {
             op_tag: mem::discriminant(&op),
             lhs,

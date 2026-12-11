@@ -18,11 +18,12 @@
 //! path; a `None` means no teardown is registered at all, which leaks the
 //! environment and never double-frees it.
 
-use axle_hir::visitor::{self, HirVisit};
+use axle_hir::visitor::HirVisit;
 use axle_hir::{
-    EnvTier, HirBlock, HirClosure, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
+    visitor, EnvTier, HirBlock, HirClosure, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
     OwnedEnvField,
 };
+use axle_hir_core::HirType;
 
 /// The environment-teardown layout a caller's `DropClosureEnv` needs: the
 /// full env-struct field types (so codegen builds the struct type to GEP)

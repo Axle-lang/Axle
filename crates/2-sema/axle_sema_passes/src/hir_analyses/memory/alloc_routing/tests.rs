@@ -3,10 +3,11 @@
 //! the mapping is caught.
 
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
+use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArrayCountCheck, DataInit, FrameConfinement, HirAllocStrategy, HirExpr, HirExprKind,
-    HirNewArray, HirNodeId, HirType, LocalId,
+use axle_hir::{HirExpr, HirExprKind, HirNewArray};
+use axle_hir_core::{
+    ArrayCountCheck, FrameConfinement, HirAllocStrategy, HirNodeId, HirType, LocalId,
 };
 
 use super::release_plan::array_repeat_freed_when_uninit;
@@ -311,12 +312,11 @@ fn new_array_confined_owning_element_routes_libc_calloc() {
 
 mod router {
 
+    use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir::visitor::HirVisitMut;
-    use axle_hir::{
-        ArenaId, DataInit, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr,
-        HirExprKind, HirNodeId, HirType, TypeId,
-    };
+    use axle_hir::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
+    use axle_hir_core::{ArenaId, HirAllocStrategy, HirNodeId, HirType, TypeId};
 
     use super::super::router::AllocRouter;
 
@@ -411,7 +411,7 @@ mod router {
             panic!("expected NewArray");
         };
         assert_eq!(m.strategy, HirAllocStrategy::StackAlloca);
-        assert_eq!(m.count_proof.check, axle_hir::ArrayCountCheck::None);
+        assert_eq!(m.count_proof.check, axle_hir_core::ArrayCountCheck::None);
         assert_eq!(
             m.data_init,
             DataInit::Zeroed,
@@ -431,7 +431,7 @@ mod router {
         assert_eq!(m.strategy, HirAllocStrategy::ArenaBump);
         assert_eq!(
             m.count_proof.check,
-            axle_hir::ArrayCountCheck::RequireNonNegative
+            axle_hir_core::ArrayCountCheck::RequireNonNegative
         );
         assert_eq!(m.data_init, DataInit::Zeroed);
     }

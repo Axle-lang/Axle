@@ -2,10 +2,10 @@ use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    FunctionId, HirAllocation, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-    HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    HirVariableDecl, LocalId, ParamId, TypeId,
+    HirAllocation, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
 };
+use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId, ParamId, TypeId};
 
 use super::run;
 use super::shape::{Factory, LazyFacts};

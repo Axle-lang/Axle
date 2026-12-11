@@ -22,11 +22,12 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir::visitor::{self, HirStmtRewrite};
+use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirMatch, HirPattern, HirStmt, HirStmtKind, HirType, LocalId,
+    visitor, HirBlock, HirExpr, HirExprKind, HirMatch, HirPattern, HirStmt, HirStmtKind,
     NodeBuilder,
 };
+use axle_hir_core::{HirType, LocalId};
 
 use super::terminates;
 use super::walker::Walker;

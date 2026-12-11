@@ -18,7 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::HirNodeId;
+use axle_hir_core::HirNodeId;
 
 use axle_sema_kernel::relational::{intersect, Dbc};
 

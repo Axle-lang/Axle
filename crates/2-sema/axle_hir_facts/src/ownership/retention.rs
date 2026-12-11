@@ -27,9 +27,8 @@
 //! happens to its arguments.
 
 use axle_common::OwnershipKind;
-use axle_hir::{
-    BodyKeep, ContainerMove, FunctionId, HirCallTarget, HirExpr, HirFunction, HirProgram, LocalId,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirFunction, HirProgram};
+use axle_hir_core::{BodyKeep, ContainerMove, FunctionId, LocalId};
 
 use axle_sema_kernel::ownership::decide::{ResultAlias, Retention};
 
@@ -396,10 +395,8 @@ impl OwnershipFacts {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{
-        ArraySize, FunctionId, HirCallTarget, HirFunctionKind, HirProgram, HirType, HirTypeDef,
-        TypeId,
-    };
+    use axle_hir::{HirCallTarget, HirProgram, HirTypeDef};
+    use axle_hir_core::{ArraySize, FunctionId, HirFunctionKind, HirType, TypeId};
 
     use super::OwnershipFacts;
     use crate::ownership::param::keep::Keep;
@@ -480,7 +477,7 @@ fn main() : i32 { return 0; }
             .unwrap_or_else(|| panic!("`{type_name}` declares no `{method}`"));
         HirCallTarget::Method {
             class: *class,
-            method: axle_hir::MethodId::new(slot as u32),
+            method: axle_hir_core::MethodId::new(slot as u32),
         }
     }
 

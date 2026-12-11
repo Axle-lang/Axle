@@ -9,8 +9,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::LocalId;
+
 use crate::visitor::{walk_hir_expr, HirVisit};
-use crate::{HirExpr, HirExprKind, HirStmt, LocalId};
+use crate::{HirExpr, HirExprKind, HirStmt};
 
 /// The locals one walk met as a read or as a direct write target.
 struct Mentions {
@@ -56,8 +58,9 @@ impl HirStmt {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType};
 
-    use crate::{HirAssignExpr, HirLValue, HirNodeId, HirStmtKind, HirType};
+    use crate::{HirAssignExpr, HirLValue, HirStmtKind};
 
     use super::*;
 

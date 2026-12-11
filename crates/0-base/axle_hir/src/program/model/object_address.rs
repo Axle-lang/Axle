@@ -14,9 +14,9 @@
 
 use std::collections::HashSet;
 
-use crate::ids::TypeId;
+use axle_hir_core::{HirType, TypeId};
+
 use crate::program::{HirProgram, HirTypeDef};
-use crate::ty::HirType;
 
 /// Whether a value can carry the address of an object, or of a place inside
 /// one.
@@ -147,11 +147,10 @@ impl HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{ArraySize, TupleShape, Visibility};
 
     use super::*;
-    use crate::naming::Visibility;
     use crate::program::{DeclaredKind, HirEnumVariant, HirField};
-    use crate::ty::{ArraySize, TupleShape};
 
     fn field(ty: HirType) -> HirField {
         HirField {

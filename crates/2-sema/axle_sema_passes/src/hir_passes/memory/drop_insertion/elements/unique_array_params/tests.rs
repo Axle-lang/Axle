@@ -1,4 +1,5 @@
-use axle_hir::{CallerElements, HirProgram};
+use axle_hir::HirProgram;
+use axle_hir_core::CallerElements;
 
 use crate::tests::{self, FreeArrays};
 

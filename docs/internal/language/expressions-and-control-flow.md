@@ -140,7 +140,7 @@ below require it to wrap or be proven; under `Wraps` they hold for every plain
 operation.
 
 The intent methods — `wrappingAdd/Sub/Mul/Neg`, `saturatingAdd/Sub/Mul`,
-`checkedAdd/Sub/Mul` — are rows of `axle_hir::integer_intents`, lowered by
+`checkedAdd/Sub/Mul` — are rows of `axle_hir_core::integer_intents`, lowered by
 `hir_builder::expr::dispatch::calls::intrinsics::integer_intents` to an arithmetic
 node with that meaning (`wrappingNeg` is `0 wrappingSub x`; `checked*` is typed
 `T | null`). The receiver and the operand are one integer type: an integer literal

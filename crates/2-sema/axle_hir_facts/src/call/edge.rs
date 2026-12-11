@@ -8,7 +8,7 @@
 //! name **why** a site did not resolve and the consumer decides. Collapsing
 //! them to `Option<FunctionId>` would hand one pass's direction to all of them.
 
-use axle_hir::{FunctionId, TypeId};
+use axle_hir_core::{FunctionId, TypeId};
 
 /// One call site's target, classified: two variants carrying the body that
 /// runs, four carrying why the resolution missed.
@@ -25,7 +25,7 @@ pub enum CallEdge {
     /// checker disagree about the class.
     UnresolvedBody,
     /// A constructor edge whose class has no ctor registered under
-    /// [`axle_hir::naming::ctor_of`].
+    /// [`axle_hir_core::naming::ctor_of`].
     ///
     /// `stdlib_handle` is the one distinction that matters here and it is
     /// reported, not judged: a stdlib handle class (`HashMap`, `File`, …)
@@ -72,7 +72,7 @@ pub enum CallEdge {
     /// unknown, the direction a lost fact fails in.
     Opaque {
         /// The callee's ABI, when its function type names one.
-        fn_abi: Option<axle_hir::FnAbi>,
+        fn_abi: Option<axle_hir_core::FnAbi>,
     },
     /// A compiler intrinsic (`Builtin` / `VectorBuiltin`): lowered inline,
     /// no Axle body, no call instruction into user code.

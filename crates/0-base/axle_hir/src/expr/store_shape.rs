@@ -15,30 +15,10 @@
 //! stored into a field or an element may replace the array, or the struct
 //! holding one, that the caller reads.
 
+use axle_hir_core::{FieldSlot, HirType, StoreShape};
+
 use super::writes::ExprWrite;
 use super::{HirExprKind, HirLValue};
-use crate::ids::ParamId;
-use crate::ty::HirType;
-use crate::verdict::FieldSlot;
-
-/// The reach of one store outside the storing frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StoreShape {
-    /// Rebinds a local of the frame, or a place that failed to lower.
-    OwnLocal,
-    /// Rebinds a parameter. The callee's own copy unless the parameter is
-    /// passed by address, which only its declaration says.
-    Parameter(ParamId),
-    /// A scalar into a field of a class object: it cannot move an array (an
-    /// array lives behind a pointer slot, and a scalar is not one), and the
-    /// slot it fills is named so a reader can ask its own facts against it.
-    ScalarField(FieldSlot),
-    /// A scalar into an element of an array-typed place: inside the buffer,
-    /// above the `[capacity | length]` header.
-    ScalarElement,
-    /// Anything else.
-    Unbounded,
-}
 
 impl HirLValue {
     /// The reach of a store into this place. `stored` is the type of the value
@@ -103,11 +83,10 @@ impl HirExprKind {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{AccessBytes, ArraySize, HirNodeId, ParamId, TypeId};
 
     use super::*;
-    use crate::expr::{AccessBytes, HirExpr};
-    use crate::ids::{HirNodeId, TypeId};
-    use crate::ty::ArraySize;
+    use crate::expr::HirExpr;
 
     const CLASS: TypeId = TypeId::new(3);
 
@@ -212,7 +191,8 @@ mod tests {
     #[test]
     fn test_store_shape_bindings_are_named_not_bounded() {
         assert_eq!(
-            HirLValue::Local(crate::ids::LocalId::new(0)).store_shape(Some(&dynamic_array())),
+            HirLValue::Local(axle_hir_core::ids::LocalId::new(0))
+                .store_shape(Some(&dynamic_array())),
             StoreShape::OwnLocal
         );
         assert_eq!(

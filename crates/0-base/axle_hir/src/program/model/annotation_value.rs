@@ -12,8 +12,7 @@
 //! written value through [`AnnotationValue::from_word`] and lists the
 //! accepted ones from [`AnnotationValue::WORDS`] in its diagnostics.
 
-use super::function_hints::{FpMode, Heat, InlineRequest, Wait};
-use crate::ty::RecordPacking;
+use axle_hir_core::{FpMode, Heat, InlineRequest, RecordPacking, Wait};
 
 /// The `@wait` word for a native whose call may park its caller.
 const WAIT_PARKS: &str = "parks";

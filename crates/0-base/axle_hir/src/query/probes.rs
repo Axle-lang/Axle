@@ -95,12 +95,10 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::{ArenaId, HirAllocStrategy, HirNodeId, HirType, TypeId};
 
     use super::*;
-    use crate::{
-        ArenaId, HirAllocStrategy, HirArenaAllocation, HirNodeId, HirStmt, HirStmtKind, HirType,
-        TypeId,
-    };
+    use crate::{HirArenaAllocation, HirStmt, HirStmtKind};
 
     fn arena_expr() -> HirExpr {
         HirExpr::new(
@@ -136,12 +134,12 @@ mod tests {
         assert!(block_contains_arena_alloc(&block));
     }
 
-    fn new_array_stmt(confinement: crate::FrameConfinement) -> HirStmt {
+    fn new_array_stmt(confinement: axle_hir_core::FrameConfinement) -> HirStmt {
         let count = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Local(crate::LocalId::new(0)),
+            HirExprKind::Local(axle_hir_core::LocalId::new(0)),
         );
         expr_stmt(HirExpr::new(
             HirNodeId::new(0),
@@ -164,12 +162,12 @@ mod tests {
     #[test]
     fn test_a_buffer_living_in_the_arena_is_found() {
         let arena = HirBlock::new(
-            vec![new_array_stmt(crate::FrameConfinement::Confined)],
+            vec![new_array_stmt(axle_hir_core::FrameConfinement::Confined)],
             Span::dummy(),
         );
         assert!(block_contains_arena_alloc(&arena));
         let heap = HirBlock::new(
-            vec![new_array_stmt(crate::FrameConfinement::Escapes)],
+            vec![new_array_stmt(axle_hir_core::FrameConfinement::Escapes)],
             Span::dummy(),
         );
         assert!(!block_contains_arena_alloc(&heap));

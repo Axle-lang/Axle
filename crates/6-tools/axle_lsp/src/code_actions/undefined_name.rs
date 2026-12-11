@@ -21,7 +21,8 @@ use tower_lsp::lsp_types::{CodeAction, Diagnostic, Position, Range, TextEdit, Ur
 
 use axle_common::edit_distance;
 use axle_diagnostics::SourceId;
-use axle_hir::{naming, HirFunctionKind, HirProgram};
+use axle_hir::HirProgram;
+use axle_hir_core::{naming, HirFunctionKind};
 use axle_sema::SemanticErrorData;
 
 use super::edit::{CodeActionBuilder, Preference};

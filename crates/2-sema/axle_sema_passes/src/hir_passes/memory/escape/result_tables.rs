@@ -12,7 +12,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{FunctionId, HirProgram, TypeId};
+use axle_hir::HirProgram;
+use axle_hir_core::{FunctionId, TypeId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;

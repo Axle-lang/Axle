@@ -14,16 +14,13 @@
 
 use axle_ast::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArraySize, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef,
-    ParamId, PlaceRef, TypeId,
-};
+use axle_hir::{pretty, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef, PlaceRef};
+use axle_hir_core::{ArraySize, FunctionId, HirType, ParamId, TypeId};
 
 use super::functions::ValueGestureFns;
 use super::lower::ValueGesture;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::pretty;
 
 /// A struct value read whole out of a place, into a second place.
 pub(super) struct WholeRead {

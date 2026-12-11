@@ -21,9 +21,9 @@ use std::collections::HashSet;
 use axle_common::{abi::symbol, IntBits};
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{
-    ArenaId, ArraySize, BoundedWindow, FnAbi, FunctionSig, HirExpr, HirExprKind, HirNodeId,
-    HirProgram, HirType, HirTypeDef, SpawnRuntime, TypeId,
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
+use axle_hir_core::{
+    ArenaId, ArraySize, BoundedWindow, FnAbi, FunctionSig, HirNodeId, HirType, SpawnRuntime, TypeId,
 };
 
 use axle_codegen_llvm_kernel::calls::FnParams;
@@ -37,8 +37,7 @@ use super::await_op::narrow_i64_to_hir_type;
 use super::spawn_args_layout::SpawnArgsLayout;
 use super::spawn_door::SpawnDoor;
 use super::thunk::widen_value_to_i64;
-use crate::labels;
-use crate::{CodegenOptions, ProgramCodegen};
+use crate::{labels, CodegenOptions, ProgramCodegen};
 
 /// A bare `ProgramCodegen` over `hir`, with no probe function declared yet.
 fn bare_cg<'ctx, 'hir>(

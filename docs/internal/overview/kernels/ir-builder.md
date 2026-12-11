@@ -109,8 +109,8 @@ dependency's surface, and cannot wrap one to get back in. The crossing exists
 in exactly the places this crate writes it, and `axle_codegen` names `inkwell`
 in neither its production code nor its manifest.
 
-[`Context`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/ir/context.rs
-[`FnBuilder`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/builder/fn_builder.rs
+[`Context`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/ir/context.rs
+[`FnBuilder`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/builder/fn_builder.rs
 
 ## `module` — `Module`, and the symbols it holds
 
@@ -130,9 +130,9 @@ which is the reason the list is the emitted set and not a convenient subset.
 nothing names, because LLVM's precondition *is* that guard, and a caller holding
 `delete` would carry the obligation to re-prove it at every site.
 
-[`Module<'ctx>`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/module/ir_module.rs
-[`Function`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/builder/values/symbol.rs
-[`Global`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/builder/values/symbol.rs
+[`Module<'ctx>`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/module/ir_module.rs
+[`Function`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/builder/values/symbol.rs
+[`Global`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/builder/values/symbol.rs
 
 ## `builder` — `FnBuilder<'ctx, 'a>`
 
@@ -241,7 +241,7 @@ It has no position, so demanding a builder for one is what sends a caller
 looking for the context again; `FnBuilder`'s constant doors are one line over
 the representation's.
 
-[`Types`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/builder/types/type_family.rs
+[`Types`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/builder/types/type_family.rs
 
 What pays is narrower: a width that is an **ABI contract stated twice**. The
 refcount counters, the exception class id, and the array and string headers are

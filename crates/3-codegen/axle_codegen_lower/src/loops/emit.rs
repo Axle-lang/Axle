@@ -11,7 +11,8 @@
 
 use alloc::{arena_finalizer, arena_inline};
 
-use axle_hir::{HirBlock, HirExpr, HirTripCount};
+use axle_hir::{HirBlock, HirExpr};
+use axle_hir_core::HirTripCount;
 
 use axle_codegen_llvm_kernel::ir::{Block, Instruction};
 use axle_codegen_llvm_kernel::regions::{LoopSkeleton, LoopSkeletonLabels};

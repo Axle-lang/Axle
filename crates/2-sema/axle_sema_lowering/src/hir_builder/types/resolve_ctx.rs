@@ -10,8 +10,8 @@
 
 use axle_ast::{AxleType, ExternAbi};
 use axle_diagnostics::Span;
-use axle_hir::naming::{FUTURE_TYPE_NAME, RANGE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir::{
+use axle_hir_core::naming::{FUTURE_TYPE_NAME, RANGE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
+use axle_hir_core::{
     naming, ArraySize, FnAbi, FunctionSig, HirType, TupleShape, VectorElem, VectorShape,
 };
 

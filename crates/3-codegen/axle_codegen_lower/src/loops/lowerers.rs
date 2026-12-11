@@ -5,7 +5,7 @@
 //! Entry: the statement dispatcher's loop arms. Exit: the loop is emitted and
 //! the builder sits on the exit block.
 
-use axle_hir::LoopUnrollDirective;
+use axle_hir_core::LoopUnrollDirective;
 
 use super::builder::HirLoopBuilder;
 use super::range;
@@ -46,7 +46,7 @@ pub(crate) fn lower_do_while<'ctx, 'hir>(
 /// [`HirLoopBuilder::with_vectorize_hint`] takes. `NoVectorize` maps to
 /// `Disable`, so a shape proven counter-productive is not auto-vectorised.
 pub(crate) fn vectorize_hint_from_directive(
-    directive: axle_hir::LoopUnrollDirective,
+    directive: axle_hir_core::LoopUnrollDirective,
 ) -> Option<axle_common::VectorizeHint> {
     use axle_common::VectorizeHint;
 
@@ -95,7 +95,7 @@ pub(crate) fn lower_for_of<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fo: &axle_hir::HirForOfStmt,
 ) -> Result<(), CodegenError> {
-    use axle_hir::HirType;
+    use axle_hir_core::HirType;
 
     match &fo.iterable.ty {
         HirType::Range(elem_ty) => {

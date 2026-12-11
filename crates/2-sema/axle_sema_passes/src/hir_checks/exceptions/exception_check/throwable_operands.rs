@@ -9,7 +9,8 @@
 //! declared set.
 
 use axle_hir::pretty::pretty_type;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind};
+use axle_hir_core::HirType;
 
 use super::ExceptionVisitor;
 use crate::error::SemanticError;

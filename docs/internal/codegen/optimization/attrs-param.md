@@ -98,7 +98,7 @@ The gate itself is sema's non-null stamp, projected; `dereferenceable.rs` only
 ## The `nonnull` classification (sema-owned)
 
 The predicate is `PointerNullability::admits_nonnull_attr(ty)` in
-`axle_hir` (`verdict/abi/nullability.rs`) — the single source of truth that sema's
+`axle_hir_core` (`verdict/abi/nullability.rs`) — the single source of truth that sema's
 `hir_analyses::abi::param_abi_attrs` reads to stamp `abi_attrs.nonnull`, and
 `hir_analyses::abi::return_pointer_claim` reads against `HirFunction::return_nullability`
 to stamp `HirFunction::return_pointer_claim`, which the return plan reads. It builds on

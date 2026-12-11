@@ -13,7 +13,7 @@
 //! bounds no loop of its own, it turns the stamped bound into a ratio.
 
 use axle_common::abi::llvm_md;
-use axle_hir::HirTripCount;
+use axle_hir_core::HirTripCount;
 
 use axle_codegen_llvm_kernel::annotate::MdBuilder;
 use axle_codegen_llvm_kernel::ir::Instruction;
@@ -141,7 +141,7 @@ fn stamp<'ctx>(
 mod tests {
     use std::num::NonZeroU32;
 
-    use axle_hir::{ParamAbiAttrs, SlotClass};
+    use axle_hir_core::{ParamAbiAttrs, SlotClass};
 
     use super::*;
 
@@ -244,9 +244,10 @@ mod tests {
         use axle_common::OwnershipKind;
         use axle_diagnostics::Span;
         use axle_hir::{
-            HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
-            HirStmt, HirStmtKind, HirType, ParamId,
+            HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt,
+            HirStmtKind,
         };
+        use axle_hir_core::{HirNodeId, HirType, ParamId};
 
         use crate::test_support::module_ir;
 

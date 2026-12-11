@@ -10,7 +10,7 @@
 //! Entry: the walker mid-walk. Exit: at most one entry registered per call,
 //! and none when the door refuses.
 
-use axle_hir::LocalId;
+use axle_hir_core::LocalId;
 
 use super::Backed;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;

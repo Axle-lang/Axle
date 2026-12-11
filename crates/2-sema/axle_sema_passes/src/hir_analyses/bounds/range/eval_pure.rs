@@ -21,10 +21,10 @@
 //! *concrete* one, because Axle integers wrap.
 
 use axle_hir::{HirExpr, HirExprKind};
+use axle_interval::Interval;
 
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::int_type_range;
-use axle_interval::Interval;
 
 use crate::hir_analyses::range::env::{env_get, param_get, Env};
 use crate::hir_analyses::range::{remainder, RangeCtx};
@@ -67,9 +67,9 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     use axle_diagnostics::Span;
-    use axle_hir::{
-        ArithOp, ArraySize, BitOp, CastKind, HirArithBinary, HirBitBinary, HirCastExpr,
-        HirExprKind, HirIndexExpr, HirLenSource, HirNodeId, HirType, LocalId, ParamId,
+    use axle_hir::{HirArithBinary, HirBitBinary, HirCastExpr, HirExprKind, HirIndexExpr};
+    use axle_hir_core::{
+        ArithOp, ArraySize, BitOp, CastKind, HirLenSource, HirNodeId, HirType, LocalId, ParamId,
         ScalarSignedness,
     };
 

@@ -2,7 +2,8 @@
 //! to `Base::__ctor(self, args…)`, with the base constructor already resolved
 //! by sema onto the HIR node.
 
-use axle_hir::{HirSuperCall, ParamId};
+use axle_hir::HirSuperCall;
+use axle_hir_core::ParamId;
 
 use super::{args, ProgramCodegen};
 use crate::ctx::resolve::ctx_hint;

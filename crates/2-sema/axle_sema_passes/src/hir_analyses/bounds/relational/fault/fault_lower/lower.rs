@@ -12,9 +12,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    refresh_subtree_ids, FunctionId, HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram,
-    LocalId, NodeIdAllocator, RootBinding, TypeId,
+    refresh_subtree_ids, HirBlock, HirExpr, HirExprKind, HirProgram, NodeIdAllocator, RootBinding,
 };
+use axle_hir_core::{FunctionId, HirNodeId, LocalId, TypeId};
 
 use axle_sema_kernel::relational::Dbc;
 
@@ -247,9 +247,9 @@ impl HirVisitMut for ExprWalk<'_, '_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, BoundsCheckPolicy, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirLValue, HirLenSource, HirType, IndexSignedness, ParamId, Stamped,
+    use axle_hir::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};
+    use axle_hir_core::{
+        AccessBytes, BoundsCheckPolicy, HirLenSource, HirType, IndexSignedness, ParamId, Stamped,
     };
 
     use super::*;

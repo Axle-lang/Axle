@@ -43,8 +43,9 @@ use axle_common::OwnershipKind;
 use axle_hir::visitor::HirVisit;
 use axle_hir::{
     visitor, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, PlaceRef,
+    PlaceRef,
 };
+use axle_hir_core::HirType;
 
 use axle_hir_facts::ownership::escape;
 
@@ -332,9 +333,9 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, FunctionId, HirBlock, HirConditional, HirFunctionKind, HirLenSource,
-        HirNodeId, HirParameter, HirProgram, HirTypeDef, LocalId, ParamId, TypeId,
+    use axle_hir::{HirBlock, HirConditional, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir_core::{
+        AccessBytes, FunctionId, HirFunctionKind, HirLenSource, HirNodeId, LocalId, ParamId, TypeId,
     };
 
     use super::*;

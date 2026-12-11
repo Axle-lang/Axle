@@ -39,7 +39,7 @@ scheduler and `axle-docs-memory` for what a suspension keeps alive.
 | `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/` | the pass that turns an async body into a state machine |
 | `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/{async_check,double_await}.rs` | the E0xxx a bad await earns, and E0767 for a call that parks the machine's task |
 | `crates/2-sema/axle_hir_facts/src/call/suspending/` | which function frames suspend or park — the fact E0767 reads |
-| `crates/0-base/axle_hir/src/verdict/memory/async_drop.rs` | how a coroutine's owned payloads are released — frame fields, a discarded result, a join's elements |
+| `crates/0-base/axle_hir_core/src/verdict/memory/async_drop.rs` | how a coroutine's owned payloads are released — frame fields, a discarded result, a join's elements |
 | `crates/3-codegen/axle_codegen_lower/src/concurrency/` | the emitters: thunks, spawn, the resume path |
 | `crates/4-runtime/axle_runtime/src/concurrency/` | the carriers, the task table, the wait primitives and the coroutine scheduler |
 | `crates/4-runtime/axle_reactor/` | the OS event queue the parked IO futures wait on |

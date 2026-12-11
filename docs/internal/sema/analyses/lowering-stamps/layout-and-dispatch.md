@@ -362,7 +362,7 @@ Stamped where a primitive method is resolved
 method resolves to. That door is the one place that knows `x.sin()` on an `f32`
 is the sine routine: past it, the call names a stdlib function
 (`__f32Sin`) whose body forwards to libm, and nothing in the HIR tells it from
-any other call. The table is `axle_hir::tables::vector_math`.
+any other call. The table is `axle_hir_core::tables::vector_math`.
 
 Codegen reads it through `CallEffect::vector_math`. From a function in
 `FpMode::Fast`, in a module the compiler folds the kernels into, the call goes

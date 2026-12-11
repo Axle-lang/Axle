@@ -34,9 +34,9 @@ use std::collections::HashMap;
 use axle_common::limits;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind,
-    MethodId, NodeIdAllocator, TypeId,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind, NodeIdAllocator,
 };
+use axle_hir_core::{FunctionId, MethodId, TypeId};
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
@@ -367,9 +367,10 @@ fn is_pure_arg(e: &HirExpr) -> bool {
 mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        ArithOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirFunctionKind, HirNodeId,
-        HirParameter, HirSpawn, HirStmt, HirType, ParamId, ScalarSignedness, SelfAbiKind,
+    use axle_hir::{HirArithBinary, HirBlock, HirCallExpr, HirParameter, HirSpawn, HirStmt};
+    use axle_hir_core::{
+        ArithOp, FunctionId, HirFunctionKind, HirNodeId, HirType, ParamId, ScalarSignedness,
+        SelfAbiKind,
     };
 
     use super::*;

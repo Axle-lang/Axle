@@ -7,19 +7,20 @@ use axle_common::abi::symbol;
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArenaId, ArrayElementCleanup, CtorDisposition, FunctionId, HirAllocStrategy, HirAllocation,
-    HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirFunctionKind,
-    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId,
-    TypeId, Visibility,
+    HirAllocation, HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
+    HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+};
+use axle_hir_core::{
+    ArenaId, ArrayElementCleanup, CtorDisposition, FunctionId, HirAllocStrategy, HirFunctionKind,
+    HirNodeId, HirType, ParamId, TypeId, Visibility,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::alloc::site::AllocSite;
 use crate::alloc::tier_resolver::{resolve_tier, TierKind};
-use crate::compile_hir_to_module;
-use crate::labels;
 use crate::test_support::function_body;
+use crate::{compile_hir_to_module, labels};
 
 /// The byte count a recorded huge-tier release carries into its call.
 const RECORDED_HUGE_BYTES: u64 = 4096;

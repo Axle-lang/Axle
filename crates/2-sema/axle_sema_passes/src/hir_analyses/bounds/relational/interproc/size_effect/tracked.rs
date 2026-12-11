@@ -2,10 +2,8 @@
 //! its size: whether it reads the binding, whether a store may reach the size
 //! field, and the literal growth a store makes on it.
 
-use axle_hir::{
-    ArithOp, CalleeWrites, CompoundOp, ExprWrite, FieldSlot, HirExpr, HirExprKind, HirLValue,
-    HirProgram, IncDecOp,
-};
+use axle_hir::{ExprWrite, HirExpr, HirExprKind, HirLValue, HirProgram};
+use axle_hir_core::{ArithOp, CalleeWrites, CompoundOp, FieldSlot, IncDecOp};
 
 use super::SizeEffect;
 

@@ -2,8 +2,10 @@
 
 use std::fmt::Write;
 
-use crate::naming::{AWAIT_KEYWORD, IS_ALIVE_METHOD, TIMEOUT_METHOD};
-use crate::{HirArraySegment, HirExpr, HirExprKind, HirProgram, SpawnResult};
+use axle_hir_core::naming::{AWAIT_KEYWORD, IS_ALIVE_METHOD, TIMEOUT_METHOD};
+use axle_hir_core::SpawnResult;
+
+use crate::{HirArraySegment, HirExpr, HirExprKind, HirProgram};
 
 use super::forms::{
     write_alloc, write_arena_alloc, write_arith, write_assign, write_bit, write_call, write_cmp,
@@ -346,11 +348,13 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, HirArithBinary, HirBlock, HirLValue, HirLenSource,
-        HirNodeId, HirType, IndexSignedness, LambdaId, LocalId, ScalarSignedness,
-    };
     use axle_diagnostics::Span;
+    use axle_hir_core::{
+        AccessBytes, ArithOp, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IndexSignedness,
+        LambdaId, LocalId, ScalarSignedness,
+    };
+
+    use crate::{HirArithBinary, HirBlock, HirLValue};
 
     use super::super::forms::write_lvalue;
     use super::*;
@@ -404,7 +408,9 @@ mod tests {
     /// release the worker owes it; a handed value carries no fate marker.
     #[test]
     fn test_expr_to_str_spawn_renders_its_door_and_discarded_release() {
-        use crate::{AsyncDropKind, HirSpawn, SpawnRuntime};
+        use axle_hir_core::{AsyncDropKind, SpawnRuntime};
+
+        use crate::HirSpawn;
         let call = || Box::new(expr(HirExprKind::IntLiteral(7)));
         let mut thread = HirSpawn::launch(call(), SpawnRuntime::OsThread);
         thread.set_result(SpawnResult::Discarded(Some(AsyncDropKind::String)));
@@ -435,7 +441,7 @@ mod tests {
             receiver: Box::new(expr(HirExprKind::Local(LocalId::new(1)))),
             idx: Box::new(expr(HirExprKind::IntLiteral(2))),
             idx_signedness: IndexSignedness::Signed,
-            check: crate::Stamped::conservative(BoundsCheckPolicy::Checked),
+            check: axle_hir_core::Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         };

@@ -43,12 +43,13 @@
 
 use std::collections::HashSet;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    walk_hir_function, walk_hir_lambda, FunctionId, HirCallTarget, HirExpr, HirExprKind,
-    HirFunction, HirProgram, Reason,
+    walk_hir_function, walk_hir_lambda, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirProgram,
 };
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{FunctionId, Reason};
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::relational::methods::MethodTable;
@@ -281,8 +282,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-        HirLambda, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LambdaId, LocalId,
+        HirLambda, HirProgram, HirStmt, HirStmtKind,
     };
+    use axle_hir_core::{HirNodeId, HirType, LambdaId, LocalId};
 
     use super::{Blocker, Outcome, Reason, RecordedCallers, SealedCallees};
     use crate::hir_analyses::relational::methods::MethodTable;
@@ -368,7 +370,7 @@ mod tests {
         });
 
         let table = MethodTable::build(&program);
-        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         let sealed = SealedCallees::build(&program, &table, RecordedCallers::EveryBody);
         let log = r.take();
 
@@ -401,7 +403,7 @@ mod tests {
         });
 
         let table = MethodTable::build(&program);
-        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
         let sealed = SealedCallees::build(&program, &table, RecordedCallers::EveryBody);
         let log = r.take();
 

@@ -115,8 +115,8 @@ code.
   `try_catch_function_throw.axle` compile + run end-to-end.**
 - **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
   on bad deserialisation.
-- **Builtin registry is centralised.** `axle_hir::builtins`
-  (`axle_hir/src/tables/builtins/table.rs`) — one declarative `BuiltinSpec`
+- **Builtin registry is centralised.** `axle_hir_core::builtins`
+  (`axle_hir_core/src/tables/builtins/table.rs`) — one declarative `BuiltinSpec`
   per builtin (name, arity, return type, memory/ownership effect) — is
   the single source of truth.
 - **All HIR walkers ride `HirVisit`.** Adding a new variant must
@@ -331,7 +331,7 @@ extracted from are pruned, which is what it was written for. Each line is
 - 🟡 S2 (contractual) · sema `assignability` F1 — implicit integer narrowing is accepted while `float→int` is rejected (asymmetry); a documented-contract semantic decision to confirm.
 - 🟠 S2 · sema `hir_passes` — `array_idioms` alias map misses sub-expression reassignments (potential memcpy-overlap); LICM/CSE/strength-reduce assume non-trapping integer arithmetic; TRE lets owned-heap body locals ride on `drop_insertion` placement — all to confirm with repro samples.
 - 🔴 S1 (to confirm) · sema `drop_insertion` (`peel_to_local`) F1 — a single-owner backing initialised by field/index projection (`let b = obj.buf`) is not recognised as an alias → potential double-free; needs a compile_pass/integration repro to decide reachability.
-- 🟡 S2 · `axle_hir/src/ty/classify.rs` — `HirType::is_escapable_ref` omits dynamic `Array`; a `mut` param mutated via method can raise a false E0281 (the two docs disagree); to confirm what a `borrowed [T]` param lowers to.
+- 🟡 S2 · `axle_hir_core/src/ty/classify.rs` — `HirType::is_escapable_ref` omits dynamic `Array`; a `mut` param mutated via method can raise a false E0281 (the two docs disagree); to confirm what a `borrowed [T]` param lowers to.
 - 🟠 S2 (needs @arch) · sema `driver/orchestrate.rs` — the `inline_trivial` flag doubles as the LSP-mode proxy across three sites; proposed `AnalysisMode { Codegen, Editor }` touches `AnalyzeOptions`/`LowerCtx`.
 - 🟠 S2 (to confirm) · `codegen/axle_codegen_lower/src/mem/struct_init.rs` F1/F2 — a brace-literal on a class gets `__type_id` tag 0 and omitted fields leave a non-nullable pointer slot null; no sema guard rejecting `Name { … }` on a class was found — needs a sema gate / E0xxx.
 - 🟡 S2/S3 (to confirm) · `CONTRACT_TYPE_LAYOUT` F1/F2/F3 — type alias is an opaque newtype not a transparent alias (doc overstates); `HeapWeak<HandleClass>` routes to the `ptr` arm instead of the `i64` handle arm (latent width mismatch); a re-declared `message` on a throwable subclass can move it off physical index 0; each to confirm for reachability.

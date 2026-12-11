@@ -10,7 +10,8 @@
 //! `I32`-typed block body instead of a silent `Unit` fall-through.
 
 use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
-use axle_hir::{HirBlock, HirStmt, HirType};
+use axle_hir::{HirBlock, HirStmt};
+use axle_hir_core::HirType;
 
 use super::{convert_statement_seq, release_slot};
 use crate::error::SemanticError;

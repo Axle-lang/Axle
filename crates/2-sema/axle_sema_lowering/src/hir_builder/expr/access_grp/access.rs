@@ -12,8 +12,9 @@
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::NodeId;
 use axle_diagnostics::Span;
-use axle_hir::builtin_properties::builtin_property;
-use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir_core::builtin_properties::builtin_property;
+use axle_hir_core::{HirType, TypeId};
 
 use super::builtin_property_lowering::lower_builtin_property;
 use super::range_access::{range_field_access, range_field_index};
@@ -420,7 +421,7 @@ pub(in crate::hir_builder::expr) fn require_non_null_indexable(
 #[cfg(test)]
 mod tests {
     use axle_ast::{Expression, ExpressionKind, Mutability, NodeId, Visibility};
-    use axle_hir::LocalId;
+    use axle_hir_core::LocalId;
 
     use super::*;
     use crate::hir_builder::scope::{Symbol, SymbolKind};

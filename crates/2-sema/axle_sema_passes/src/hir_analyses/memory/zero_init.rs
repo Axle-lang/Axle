@@ -24,10 +24,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{HirProgram, Reason, TypeId, TypeIndices};
-
-use axle_hir::pretty;
+use axle_hir::{pretty, HirProgram, TypeIndices};
+use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir_core::{Reason, TypeId};
 
 /// Stamp `requires_zero_init` for every class type in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -101,8 +100,9 @@ fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::decision::{recorder, Blocker, Decision, Outcome};
-    use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirTypeDef, ParamId};
+    use axle_hir::{HirFunction, HirProgram, HirTypeDef};
+    use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome};
+    use axle_hir_core::{HirFunctionKind, ParamId};
 
     /// Run the pass with a recorder live and hand back what it filed.
     fn journal(program: &mut HirProgram) -> Vec<Decision> {

@@ -22,7 +22,8 @@
 //! The conditionally evaluated side of `&&`, `||` and `?:` is never entered: a
 //! `new` hoisted out of it would run on a path that must not run it.
 
-use axle_hir::{naming, HirExpr, HirExprKind, HirLValue, HirStmt, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
+use axle_hir_core::{naming, HirType};
 
 use axle_hir_facts::place::addr_taken::AddressTaken;
 

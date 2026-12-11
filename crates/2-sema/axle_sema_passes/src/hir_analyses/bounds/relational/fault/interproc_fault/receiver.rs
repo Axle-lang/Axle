@@ -7,7 +7,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{FunctionId, HirProgram};
+use axle_hir::HirProgram;
+use axle_hir_core::FunctionId;
 
 use crate::hir_analyses::relational::domain::ty_facts::class_of;
 use crate::hir_analyses::relational::interproc::size_effect::{LengthAccessor, LengthTable};

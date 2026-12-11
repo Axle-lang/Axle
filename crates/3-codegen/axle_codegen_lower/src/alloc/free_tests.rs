@@ -5,9 +5,11 @@ use std::collections::HashSet;
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction,
-    HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, ParamId, TraitReleaseBody, TypeId, Visibility,
+    HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirParameter, HirProgram,
+    HirStmt, HirStmtKind, HirTypeDef,
+};
+use axle_hir_core::{
+    ArraySize, HirFunctionKind, HirNodeId, HirType, ParamId, TraitReleaseBody, TypeId, Visibility,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

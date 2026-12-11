@@ -16,8 +16,9 @@
 //! nothing to centralise there.
 
 use axle_diagnostics::Span;
+use axle_hir_core::HirType;
 
-use crate::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, NodeIdAllocator};
+use crate::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, NodeIdAllocator};
 
 /// Mint fresh HIR expression nodes from a carrier that owns the id
 /// allocator. Implementors supply only [`Self::node_ids`]; the maker
@@ -67,8 +68,9 @@ pub trait NodeBuilder {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::HirNodeId;
+
     use super::*;
-    use crate::HirNodeId;
 
     struct Carrier {
         ids: NodeIdAllocator,

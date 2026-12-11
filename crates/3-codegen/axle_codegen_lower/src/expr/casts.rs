@@ -4,7 +4,8 @@
 //! already classified the (source, target) pair.
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
-use axle_hir::{CastKind, HirCastExpr, NarrowingFit, ScalarSignedness};
+use axle_hir::HirCastExpr;
+use axle_hir_core::{CastKind, NarrowingFit, ScalarSignedness};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::Signedness;
@@ -324,9 +325,11 @@ fn reinterpret<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        CastKind, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
-        HirStmt, HirStmtKind, HirType, HirTypeDef, NarrowingFit, ParamId, ScalarSignedness,
-        Stamped,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt,
+        HirStmtKind, HirTypeDef,
+    };
+    use axle_hir_core::{
+        CastKind, HirNodeId, HirType, NarrowingFit, ParamId, ScalarSignedness, Stamped,
     };
 
     use axle_codegen_llvm_kernel::ir::Context;
@@ -445,7 +448,7 @@ mod tests {
         );
     }
 
-    /// `IntWidening` stamped [`axle_hir::ScalarSignedness::Unsigned`] must emit
+    /// `IntWidening` stamped [`axle_hir_core::ScalarSignedness::Unsigned`] must emit
     /// `zext`, not `sext`: the codegen half of the split `int_widen` implements,
     /// honouring the stamp rather than assuming `Signed`.
     #[test]

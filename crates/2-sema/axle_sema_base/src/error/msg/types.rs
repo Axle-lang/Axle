@@ -1,11 +1,11 @@
 //! Type-mismatch family — the bulk of E0001 diagnostics.
 
 use axle_diagnostics::Span;
-use axle_hir::HirType;
+use axle_hir::pretty;
+use axle_hir_core::HirType;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
-use axle_hir::pretty;
 
 impl SemanticError {
     /// Generic "expected X, got Y" used by callers that compose

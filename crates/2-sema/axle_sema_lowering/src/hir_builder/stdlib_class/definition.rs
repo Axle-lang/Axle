@@ -8,7 +8,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirClassExport;
-use axle_hir::{ClassOrigin, HirField, HirTypeDef, TypeId};
+use axle_hir::{HirField, HirTypeDef};
+use axle_hir_core::{ClassOrigin, TypeId};
 
 use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};

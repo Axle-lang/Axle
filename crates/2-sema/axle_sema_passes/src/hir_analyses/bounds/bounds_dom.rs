@@ -409,11 +409,14 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, CompoundOp, FunctionId,
         HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr,
-        HirFieldExpr, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLenSource, HirLoopMeta, HirNodeId,
-        HirType, HirVariableDecl, HirWhileStmt, IncDecOp, IndexSignedness, LocalId,
-        ScalarSignedness, Stamped, TypeId,
+        HirFieldExpr, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLoopMeta, HirVariableDecl,
+        HirWhileStmt,
+    };
+    use axle_hir_core::{
+        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, CompoundOp, FunctionId,
+        HirLenSource, HirNodeId, HirType, IncDecOp, IndexSignedness, LocalId, ScalarSignedness,
+        Stamped, TypeId,
     };
 
     use super::*;

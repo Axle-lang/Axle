@@ -9,8 +9,8 @@
 
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
-
-use axle_hir::{HirFunction, HirLocal, HirType, LocalId, LocalRole};
+use axle_hir::{HirFunction, HirLocal};
+use axle_hir_core::{HirType, LocalId, LocalRole};
 
 /// The next `LocalId.0` past the current maximum of `locals` (neither
 /// sorted nor gap-free), `0` for an empty table.

@@ -8,8 +8,8 @@ use std::iter;
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, Position, Range, TextEdit};
 
 use axle_diagnostics::SourceId;
-use axle_hir::naming::{self, Visibility};
 use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{naming, Visibility};
 
 use super::enclosing::ExtentTrust;
 use super::import::describe_export_signature;

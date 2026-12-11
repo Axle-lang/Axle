@@ -10,7 +10,8 @@ use axle_common::abi::symbol_dispatch;
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
-use axle_hir::{naming, FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType};
+use axle_hir::{HirBlock, HirFunction, HirParameter};
+use axle_hir_core::{naming, FunctionId, HirFunctionKind, HirType};
 
 use super::type_ref::{lower_type_ref, resolve_throws_names};
 use crate::hir_builder::ctx::LowerCtx;

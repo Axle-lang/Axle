@@ -3,7 +3,7 @@
 //!
 //! Pipeline role: reached from the `use` directive when its leaf names a
 //! module-level `pub const`. Entry: a name a scope failed to resolve. Exit:
-//! either a registered [`axle_hir::GlobalId`] the ordinary identifier path
+//! either a registered [`axle_hir_core::GlobalId`] the ordinary identifier path
 //! then reads, or `false` when no module exports a constant of that name.
 //!
 //! # Why a constant is not a type
@@ -25,7 +25,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::ConstDefault;
-use axle_hir::{GlobalId, HirConstValue, HirGlobal};
+use axle_hir::{HirConstValue, HirGlobal};
+use axle_hir_core::GlobalId;
 
 use super::type_ref::lower_type_ref;
 use crate::hir_builder::ctx::LowerCtx;

@@ -90,11 +90,10 @@ fn for_pattern_to_str(p: &HirForPattern) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-        LocalId,
-    };
     use axle_diagnostics::Span;
+    use axle_hir_core::{HirNodeId, HirType, LocalId};
+
+    use crate::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
 
     use super::*;
     use crate::pretty::hir_dump::DumpDetail;

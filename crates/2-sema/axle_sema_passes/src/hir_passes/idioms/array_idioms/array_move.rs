@@ -7,9 +7,9 @@
 use std::collections::HashMap;
 
 use axle_hir::{
-    ArithOp, HirArrayMoveStmt, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, LocalId,
-    PlaceRef,
+    HirArrayMoveStmt, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, PlaceRef,
 };
+use axle_hir_core::{ArithOp, LocalId};
 
 use super::alias::peel_local;
 use super::recognise::{
@@ -185,9 +185,10 @@ fn const_int_leaf(expr: &HirExpr) -> Option<i128> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AccessBytes, BoundsCheckPolicy, HirArithBinary, HirIndexExpr, HirLenSource, HirNodeId,
-        HirType, IndexSignedness, RangeSignedness, Stamped,
+    use axle_hir::{HirArithBinary, HirIndexExpr};
+    use axle_hir_core::{
+        AccessBytes, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IndexSignedness,
+        RangeSignedness, Stamped,
     };
 
     use super::*;

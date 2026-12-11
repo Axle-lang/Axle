@@ -6,7 +6,6 @@
 //! the truth, at whichever point the store runs.
 
 use axle_hir::HirExpr;
-
 use axle_interval::Interval;
 
 use crate::hir_analyses::range::env::Env;

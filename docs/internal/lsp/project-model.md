@@ -2,7 +2,7 @@
 
 **What it is.** How the language server and the CLI decide which files make up a program. **Why it matters.** A file is analysed as part of its project, so `use crate::…` and cross-file navigation resolve the same way for both. **How to use it.** Read the consumer table first, then the section for the piece you touch.
 
-The crate is `crates/6-tools/axle_project`. It sits at L3, so both drivers can share it without an edge between them. It depends on `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir`, `axle_lexer` and `axle_parser`. It returns every failure as data (`ResolveError`, `WorkspaceError`), and rendering is the caller's job.
+The crate is `crates/6-tools/axle_project`. It sits at L3, so both drivers can share it without an edge between them. It depends on `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir_core`, `axle_lexer` and `axle_parser`. It returns every failure as data (`ResolveError`, `WorkspaceError`), and rendering is the caller's job.
 
 ## Two consumers, two shapes
 
