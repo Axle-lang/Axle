@@ -1,6 +1,6 @@
 //! Every askable decision axis is answered by at least one pass.
 //!
-//! `axle_hir_core::decision::Subject` is the axis a reader queries on
+//! `axle_sema_decisions::Subject` is the axis a reader queries on
 //! (`axle_why --target not:tail`). A variant nobody ever files is a question
 //! that returns empty forever — and empty is exactly what a *satisfied* query
 //! looks like, so the reader concludes "no refusals here" when the truth is
@@ -28,7 +28,7 @@ use crate::report::{Finding, Report, Rule};
 pub struct SubjectHasAProducer;
 
 /// Where the axis is defined.
-const DEFINITION: &str = "axle_hir_core/src/decision/subject.rs";
+const DEFINITION: &str = "axle_sema_decisions/src/entry/subject.rs";
 
 /// The enum whose variants are the subject list.
 const ENUM: &str = "Subject";

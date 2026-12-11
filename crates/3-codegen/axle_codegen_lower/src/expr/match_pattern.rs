@@ -427,9 +427,9 @@ fn coerce_to_int_type<'ctx, 'hir>(
 mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirExpr, HirExprKind, HirPattern, HirProgram};
     use axle_hir_core::{HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::{self, FnParams};
     use axle_codegen_llvm_kernel::ir::Context;

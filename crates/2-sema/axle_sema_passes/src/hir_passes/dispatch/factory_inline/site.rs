@@ -18,8 +18,9 @@ use axle_hir::{
     splice_expr, splice_stmts, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind,
     HirVariableDecl, LocalRename, NodeIdAllocator, PositionalArgs,
 };
-use axle_hir_core::decision::{record, Decision, Outcome, Subject};
 use axle_hir_core::{FunctionId, LocalId, MethodId, Reason, TypeId};
+
+use axle_sema_decisions::{record, Decision, Outcome, Subject};
 
 use super::shape::{ArgumentPassing, BuiltObject, Factory, FactoryShape, ReturnedAllocation};
 use crate::hir_passes::LocalMinter;

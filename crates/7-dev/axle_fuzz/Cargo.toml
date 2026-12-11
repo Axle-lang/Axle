@@ -19,6 +19,7 @@ axle_lexer = { path = "../../1-frontend/axle_lexer" }
 axle_parser = { path = "../../1-frontend/axle_parser" }
 axle_sema = { path = "../../2-sema/axle_sema" }
 axle_hir = { path = "../../0-base/axle_hir" }
+axle_hir_exports = { path = "../../0-base/axle_hir_exports" }
 axle_hir_core = { path = "../../0-base/axle_hir_core" }
 axle_common = { path = "../../0-base/axle_common" }
 axle_codegen = { path = "../../3-codegen/axle_codegen" }

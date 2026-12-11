@@ -153,7 +153,7 @@ axle_runtime ─────────┤                                   bi
 ```
 
 The `rlib` half exists for shared definitions — `AxleException`, `marshal::*`,
-the class-name constants `axle_hir::stdlib_metadata` consumes.
+the class-name constants `axle_hir_exports` consumes.
 
 What R-08 forbids is *string-literaling runtime symbol names on the compiler
 side*: every such name flows through `axle_common::abi::*`.

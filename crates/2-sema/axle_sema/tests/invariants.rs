@@ -9,9 +9,9 @@
 use std::mem;
 
 use axle_common::abi::fn_name;
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{visitor, HirStmtKind, HirTypeDef};
 use axle_hir_core::{builtins, ArraySize, Finalization, HirType};
+use axle_hir_exports::StdlibMetadata;
 
 use axle_lexer::tokenize;
 use axle_parser::Parser;

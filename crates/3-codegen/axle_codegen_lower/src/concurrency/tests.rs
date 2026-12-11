@@ -10,7 +10,6 @@
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
     HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirJoinCreate, HirParameter,
     HirProgram, HirSpawn, HirStmt, HirStmtKind, HirTypeDef, UnwindEdge,
@@ -19,6 +18,7 @@ use axle_hir_core::{
     AbandonedBlockRelease, ArenaId, ArraySize, ErrorMask, HirAllocStrategy, HirNodeId, HirType,
     ParamId,
 };
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::calls::FnParams;
 use axle_codegen_llvm_kernel::ir::Context;

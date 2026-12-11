@@ -13,9 +13,9 @@
 
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator};
-use axle_hir_core::decision::{record, Decision, Outcome, Subject};
 use axle_hir_core::{HirNodeId, Reason};
 
+use axle_sema_decisions::{record, Decision, Outcome, Subject};
 use axle_sema_kernel::pass::Changed;
 
 use crate::hir_passes::loops::auto_vectorize::Vectorizer;

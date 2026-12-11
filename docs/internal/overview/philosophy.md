@@ -49,5 +49,5 @@ We compile to LLVM 21 via `inkwell`, then link via `lld`. Codegen attaches LLVM 
 ## See also
 
 - [`pipeline.md`](pipeline.md) — how the AST becomes a binary
-- [`crate-layout.md`](crate-layout.md) — the 36 crates and their roles
+- [`crate-layout.md`](crate-layout.md) — the 38 crates and their roles
 - [`../memory/philosophy.md`](../memory/philosophy.md) — why no GC / no borrow checker in detail

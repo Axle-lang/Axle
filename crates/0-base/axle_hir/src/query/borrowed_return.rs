@@ -1,8 +1,8 @@
 //! Does a function hand back a field of its own receiver?
 //!
 //! One question, asked in two places that must agree: the stdlib and runtime
-//! build scripts stamp the answer onto [`crate::stdlib_metadata::
-//! HirFunctionExport::returns_borrowed_field`], because they are the only
+//! build scripts stamp the answer onto an exported function's
+//! `returns_borrowed_field`, because they are the only
 //! compilations that can see the body. A user compilation receives the method
 //! bodiless and would otherwise classify its `string` result by signature alone
 //! — "an `is_native` function returning `String` hands back a fresh malloc'd

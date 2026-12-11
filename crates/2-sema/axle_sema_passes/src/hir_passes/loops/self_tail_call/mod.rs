@@ -80,8 +80,7 @@ mod tests {
         HirFunction, HirIfStmt, HirParameter, HirProgram, HirStmt, HirStmtKind, HirWhileStmt,
     };
     use axle_hir_core::{
-        decision, ArenaId, ArithOp, CmpOp, FunctionId, HirNodeId, HirType, ParamId,
-        ScalarSignedness, TypeId,
+        ArenaId, ArithOp, CmpOp, FunctionId, HirNodeId, HirType, ParamId, ScalarSignedness, TypeId,
     };
 
     use super::run;
@@ -475,7 +474,7 @@ mod tests {
     // was not turned into a loop answers nothing — the same answer a satisfied
     // query gives.
 
-    use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
+    use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
     /// Run the pass over `f` under a recorder, and hand back the tail-call
     /// verdicts it filed.
@@ -573,7 +572,7 @@ mod tests {
     /// Nothing is built when no one is recording.
     #[test]
     fn test_journal_costs_nothing_when_not_recording() {
-        assert!(!decision::recording());
+        assert!(!axle_sema_decisions::recording());
         let mut p = HirProgram::new();
         p.push_function(fact());
         run(&mut p);

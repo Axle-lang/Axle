@@ -33,8 +33,9 @@ use std::collections::HashSet;
 
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{FunctionId, Heat, InlineHint, InlineRequest, Reason};
+
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
 use crate::hir_analyses::call_graph;
 use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};

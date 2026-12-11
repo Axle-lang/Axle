@@ -659,17 +659,16 @@ mod tests {
     #[test]
     fn test_thread_locality_refusal_names_the_field_edge_that_escaped_the_class() {
         let (mut p, _, _) = program_spawning_a_container_holding_a_shared_node();
-        let recording =
-            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+        let recording = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         run(&mut p);
         let log = recording.take();
         let refusal = log
             .iter()
             .find(|d| {
-                d.subject == axle_hir_core::decision::Subject::RefcountAtomicity
+                d.subject == axle_sema_decisions::Subject::RefcountAtomicity
                     && d.outcome
-                        == axle_hir_core::decision::Outcome::Declined(
-                            axle_hir_core::decision::Blocker::EscapesFrame,
+                        == axle_sema_decisions::Outcome::Declined(
+                            axle_sema_decisions::Blocker::EscapesFrame,
                         )
             })
             .expect("the escaping class files a refusal at its refcount site");
@@ -710,8 +709,7 @@ mod tests {
             HirStmtKind::Expression(inc_on_container),
             sp(),
         ));
-        let recording =
-            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+        let recording = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         run(&mut p);
         let log = recording.take();
         let refusal = log
@@ -736,8 +734,7 @@ mod tests {
         run(&mut quiet);
 
         let (mut noisy, _, _) = program_spawning_a_container_holding_a_shared_node();
-        let recording =
-            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+        let recording = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         run(&mut noisy);
         drop(recording);
 
@@ -962,8 +959,7 @@ mod tests {
         let work = p.push_type(class_under("Work", None, vec![job], Vec::new()));
         launch_a_worker_taking(&mut p, trait_object(job), work);
 
-        let recording =
-            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+        let recording = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         run(&mut p);
         let log = recording.take();
         assert!(!p.thread_local_shared_classes.contains(&work));

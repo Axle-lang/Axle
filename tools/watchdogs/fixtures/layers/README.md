@@ -15,6 +15,8 @@ is still checked.
 | `bad_core_reaches_llvm` | rejected | `axle_codegen_core` naming `axle_codegen_llvm_kernel`: a same-layer edge between the two halves of the back end's mechanism. Only the enumerated row refuses it. |
 | `bad_interval_reaches_kernel` | rejected | `axle_interval` naming `axle_sema_kernel`: a same-layer edge that would put the pass scheduler back under every stored interval. Only the enumerated row refuses it. |
 | `bad_vocabulary_reaches_kernel` | rejected | `axle_hir_core` naming `axle_sema_kernel`: a descending edge, legal by layer, that would put the pass scheduler under every id and every type. Only the enumerated row refuses it. |
+| `bad_model_reaches_exports` | rejected | `axle_hir` naming `axle_hir_exports`: the model of a program under the serialised exports of a library |
+| `bad_vocabulary_reaches_journal` | rejected | `axle_hir_core` naming `axle_sema_decisions`: a type under the record of one compilation run |
 | `bad_link_reaches_back_end` | rejected | `axle_link` naming `axle_codegen_llvm_kernel`: a descending edge, legal by layer and wrong by role. Only the enumerated row refuses it. |
 | `bad_lowering_reaches_driver` | rejected | `axle_codegen_lower` naming `axle_codegen`: a same-layer edge that would close a cycle between the lowering and what drives it. Only the enumerated row refuses it. |
 | `bad_shared_vocabulary_reads_ast` | rejected | `axle_sema_base` naming `axle_ast`: a descending edge, legal by layer and wrong by role. Only the enumerated row holds it. |

@@ -31,9 +31,8 @@ and adding a variant breaks compilation until every lowerer handles it (CONV-003
 ## What is here
 
 **The model** — the representation itself. `program/` holds `HirProgram` and the
-declarations it owns; `expr/`, `stmt/` and `pattern.rs` the node families;
-`stdlib_metadata/` the codec for the serialised export blob that crosses from
-build time to user-compile time.
+declarations it owns; `expr/`, `stmt/` and `pattern.rs` the node families.
+The blob a precompiled library exports is one crate up, in `axle_hir_exports`.
 
 What a node is made of is one crate down, in `axle_hir_core`: the newtype ids
 (CONV-016), `HirType`, the operators, and the internal name conventions that
@@ -108,7 +107,7 @@ direction: the vocabulary cannot name a node.
 
 ```
 ┌───────────────────────────────────────────────────────────────────┐
-│ build · query · pretty · integrity · suspension · stdlib_metadata │  reads or rebuilds a finished program
+│ build · query · pretty · integrity · suspension                   │  reads or rebuilds a finished program
 ├───────────────────────────────────────────────────────────────────┤
 │ visitor                                                           │  the walk over the tree and the program
 ├───────────────────────────────────────────────────────────────────┤

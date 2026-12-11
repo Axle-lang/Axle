@@ -36,7 +36,7 @@ use crate::hir_builder::expr::dispatch::calls::{
 /// (`calls::path::free_function`). An *unused* import of a name that exists nowhere
 /// is still silent; that is a gap, not a mechanism.
 ///
-/// The rule is [`axle_hir::stdlib_metadata::StdlibMetadata::resolve_import`]:
+/// The rule is [`axle_hir_exports::StdlibMetadata::resolve_import`]:
 /// the module named exactly, or any module below it. *Below* is what makes a
 /// short path a feature — `use std::libc::malloc;` reaches `std/libc/mem` —
 /// and the pair together is what makes a wrong path an error.

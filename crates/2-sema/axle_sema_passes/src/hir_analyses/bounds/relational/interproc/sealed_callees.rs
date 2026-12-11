@@ -48,8 +48,9 @@ use axle_hir::{
     walk_hir_function, walk_hir_lambda, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirProgram,
 };
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{FunctionId, Reason};
+
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::relational::methods::MethodTable;
@@ -370,7 +371,7 @@ mod tests {
         });
 
         let table = MethodTable::build(&program);
-        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         let sealed = SealedCallees::build(&program, &table, RecordedCallers::EveryBody);
         let log = r.take();
 
@@ -403,7 +404,7 @@ mod tests {
         });
 
         let table = MethodTable::build(&program);
-        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         let sealed = SealedCallees::build(&program, &table, RecordedCallers::EveryBody);
         let log = r.take();
 

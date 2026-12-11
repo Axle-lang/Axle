@@ -3243,7 +3243,7 @@ impl HirLValue {
 
 // ── every decision axis is answered ────────────────────────────────────────
 
-const SUBJECT_DEF: &str = "crates/0-base/axle_hir_core/src/decision/subject.rs";
+const SUBJECT_DEF: &str = "crates/2-sema/axle_sema_decisions/src/entry/subject.rs";
 const A_PASS: &str = "crates/2-sema/axle_sema_passes/src/hir_passes/tail.rs";
 
 /// A variant nobody files. A reader asking about it gets empty, which is
@@ -3303,7 +3303,7 @@ fn test_a_missing_subject_definition_is_reported() {
 
 // ── every refusal a pass can file is filed by some pass ────────────────────
 
-const BLOCKER_DEF: &str = "crates/0-base/axle_hir_core/src/decision/blocker.rs";
+const BLOCKER_DEF: &str = "crates/2-sema/axle_sema_decisions/src/blocker/kind.rs";
 
 /// A `Blocker` variant nobody produces. A reader told this premise was missing
 /// can never be told it by any pass: the answer is empty forever, which reads

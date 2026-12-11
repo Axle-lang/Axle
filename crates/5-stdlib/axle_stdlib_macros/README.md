@@ -51,4 +51,4 @@ the `axle_common::abi::*` constant that names it. Misuse fails at
 
 The generated `pub extern "C"` symbols are linked into the user binary as part of `libaxle_stdlib.a` (built from
 `axle_stdlib`'s `native/` modules) or `libaxle_runtime.a` (built from `axle_runtime`'s `native/` modules). Codegen calls
-them through the names registered in `axle_common::abi::*` and `axle_hir::stdlib_metadata`.
+them through the names registered in `axle_common::abi::*` and `axle_hir_exports`.

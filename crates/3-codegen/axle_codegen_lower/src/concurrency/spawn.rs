@@ -334,9 +334,9 @@ fn resolve_callee<'ctx, 'hir>(
 mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{ArgHandover, HirExpr, HirExprKind, HirProgram, HirSpawn};
     use axle_hir_core::{HirNodeId, HirType, SpawnRuntime};
+    use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;

@@ -324,9 +324,9 @@ fn store_done<'ctx>(
 mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirExpr, HirExprKind, HirJoinCreate, HirProgram};
     use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;

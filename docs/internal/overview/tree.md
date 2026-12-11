@@ -1,26 +1,27 @@
 # The foundation crates — module inventory
 
-Every file of the eleven crates the two phases stand on — the five vocabulary
+Every file of the twelve crates the two phases stand on — the six vocabulary
 crates, the two front-end stages, and the four language-agnostic L0 crates — with
 its production lines, so the size of each layer is read rather than guessed.
 
 [`crate-layout.md`](crate-layout.md) explains the layering and why each crate
 sits where it does; this page states the trees it describes, counted.
 [`kernels.md`](kernels.md) argues the L0 crates in detail;
-[`pipeline.md`](pipeline.md) traces the flow through all eleven. What this page
-adds is what none of those holds: why these eleven are inventoried together, what
+[`pipeline.md`](pipeline.md) traces the flow through all twelve. What this page
+adds is what none of those holds: why these twelve are inventoried together, what
 each edge guarantees, and the few rules here that a script holds rather than a
 mechanism.
 
-## The eleven, at a glance
+## The twelve, at a glance
 
 | Crate | Layer | Depends on | What it owns |
 |---|---|---|---|
 | `axle_common` | L1 | nothing in-workspace | ABI symbol names, `limits`, `IntKind` / `IntBits`, `NodeId`, `Platform`, the record-layout solver |
 | `axle_diagnostics` | L1 | nothing in-workspace | `Span`, `SourceId` / `SourceMap` |
 | `axle_ast` | L1 | `axle_common`, `axle_diagnostics` | the AST nodes and the `AstVisitor` walk |
-| `axle_hir_core` | L1 | `axle_common`, `axle_interval` | the ids, `HirType`, the operators, the `verdict` / `stamp` / `decision` vocabulary, the builtin tables, the names |
-| `axle_hir` | L1 | `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_interval`, `axle_sema_kernel` | the resolved typed HIR: nodes, program tables, the visitor machinery, the stdlib-metadata codec |
+| `axle_hir_core` | L1 | `axle_common`, `axle_interval` | the ids, `HirType`, the operators, the `verdict` / `stamp` vocabulary, the builtin tables, the names |
+| `axle_hir` | L1 | `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_interval`, `axle_sema_kernel` | the resolved typed HIR: nodes, program tables, the visitor machinery |
+| `axle_hir_exports` | L1 | `axle_common`, `axle_hir_core`, `axle_hir` | what a precompiled library exports: the schema of the blob, its codec, its lookups |
 | `axle_lexer` | L2 | `axle_diagnostics` | source bytes → spanned tokens (logos), doc-comment scanning |
 | `axle_parser` | L2 | `axle_lexer`, `axle_ast`, `axle_common` | recursive descent + Pratt → `Program` |
 | `axle_interval` | L0 | `axle_common` (mechanism half) | the integer interval domain and the window obligation |
@@ -28,17 +29,17 @@ mechanism.
 | `axle_codegen_core` | L0 | nothing | the scoped caches, the dense id map, the release walk above a floor, the builtin router |
 | `axle_codegen_llvm_kernel` | L0 | `axle_common` (mechanism half), `inkwell` | the guarded `FnBuilder`, the control-flow regions, the `InBounds` proof, the module / link / lld / machine doors |
 
-## Why these eleven, and what a criterion would be
+## Why these twelve, and what a criterion would be
 
-No single gate separates these eleven from the rest of the workspace, and none is meant
+No single gate separates these twelve from the rest of the workspace, and none is meant
 to: the boundary is a decision of the inventory registry, which declares which
-page counts which directories. What the eleven share is a property a reader can
+page counts which directories. What the twelve share is a property a reader can
 check by name — **none names a decision about one program's meaning and none
 ships an artefact**. They are the vocabulary every phase speaks (`axle_common`,
-`axle_diagnostics`, `axle_ast`, `axle_hir_core`, `axle_hir`), the two stages that turn source into
+`axle_diagnostics`, `axle_ast`, `axle_hir_core`, `axle_hir`, `axle_hir_exports`), the two stages that turn source into
 that vocabulary (`axle_lexer`, `axle_parser`), and the reusable mechanism each
 phase is built out of (`axle_interval`, `axle_sema_kernel`, `axle_codegen_core`,
-`axle_codegen_llvm_kernel`). Every crate outside the eleven either *decides* something about one program — `axle_sema`
+`axle_codegen_llvm_kernel`). Every crate outside the twelve either *decides* something about one program — `axle_sema`
 (the pass tables and walkers), `axle_codegen` (the lowerers),
 `axle_sema_facts` (the derivations several pass families read) — *ships* a runtime
 artefact (the four archives and the stdlib), *serves* the drivers
@@ -161,7 +162,7 @@ Three things the blocks below do not show, and no gate decides:
 
 ## Naming shapes in the tree
 
-Both Rust module layouts are in use across these eleven, so a search for a
+Both Rust module layouts are in use across these twelve, so a search for a
 `mod.rs` does not always find an entry point. `foo/mod.rs` is the majority. The
 `foo.rs` + `foo/` sibling appears in `axle_sema_kernel` (`bounds.rs` + `bounds/`,
 `pass.rs` + `pass/`) and in `axle_parser` (`types.rs` + `types/`).
@@ -173,7 +174,7 @@ Both Rust module layouts are in use across these eleven, so a search for a
 the namespace (`ir/`, `regions/`, `heap/`, `annotate/`, `module/`, `machine/`);
 the ten others are assembled in `lib.rs` over the files of `builder/`, which
 stay together because they reach the carrier's private state. That crate is
-also the only one of the eleven whose implementation modules are all private, so
+also the only one of the twelve whose implementation modules are all private, so
 those namespaces are the sole way in — which is why the same behaviour across
 the others is a convention and here it is the type system.
 
@@ -395,13 +396,8 @@ src/
 src/
   cast_between.rs                            128
   ids.rs                                     443
-  lib.rs                                      76
+  lib.rs                                      73
   naming.rs                                   61
-  decision/                                  850  (4 files)
-    blocker.rs                               347
-    mod.rs                                   137
-    repair.rs                                242
-    subject.rs                               124
   naming/                                    809  (6 files)
     handles.rs                               133
     iteration.rs                              74
@@ -558,7 +554,7 @@ src/
 
 ```
 src/
-  lib.rs                                     135
+  lib.rs                                     132
   pattern.rs                                 183
   suspension.rs                              152
   build/                                     928  (8 files)
@@ -725,17 +721,6 @@ src/
     control_flow/                            233  (2 files)
       jumps.rs                               233
       tests.rs                               729  [test]
-  stdlib_metadata/                          1547  (9 files)
-    defaults.rs                               92
-    mod.rs                                   204
-    queries.rs                               352
-    types/                                   899  (6 files)
-      class_export.rs                        261
-      container.rs                           165
-      exports.rs                             124
-      function_export.rs                     226
-      mod.rs                                  49
-      type_ref.rs                             74
   stmt/                                     1946  (16 files)
     block.rs                                  91
     bounds_precheck.rs                       117
@@ -761,6 +746,27 @@ src/
     visit_mut.rs                             284
     walk_expr.rs                             197
     walk_expr_mut.rs                         198
+```
+
+`axle_hir_exports`:
+
+```
+src/
+  codec.rs                                   104
+  defaults.rs                                 92
+  lib.rs                                      49
+  tests.rs                                   527  [test]
+  lookup/                                    434  (3 files)
+    mod.rs                                     7
+    module_paths.rs                           74
+    queries.rs                               353
+  schema/                                    899  (6 files)
+    class_export.rs                          261
+    container.rs                             165
+    exports.rs                               124
+    function_export.rs                       226
+    mod.rs                                    49
+    type_ref.rs                               74
 ```
 
 `axle_interval`:

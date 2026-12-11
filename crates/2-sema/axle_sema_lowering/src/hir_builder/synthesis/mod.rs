@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use axle_ast::{declaration::DeclarationKind, Program};
 use axle_diagnostics::{SourceId, SourceSpan, Span};
-use axle_hir::stdlib_metadata::StdlibKind;
+use axle_hir_exports::StdlibKind;
 
 use super::ctx::LowerCtx;
 use super::{declaration_visitor, pre_passes, stdlib_class};
@@ -274,9 +274,7 @@ pub(crate) fn close_exception_hierarchy(ctx: &mut LowerCtx) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::stdlib_metadata::{
-        HirClassExport, HirModuleExport, StdlibMetadata, StdlibModule,
-    };
+    use axle_hir_exports::{HirClassExport, HirModuleExport, StdlibMetadata, StdlibModule};
 
     use super::*;
 

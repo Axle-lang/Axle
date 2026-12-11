@@ -1,102 +1,13 @@
-//! The decision journal — what each pass concluded, **and what it refused**.
+//! The thread-local log a compilation run writes its decisions to.
 //!
-//! # Pipeline role
-//!
-//! [`Stamped`](crate::Stamped) records the facts that hold, with the pass and
-//! rule behind each. That covers half the question a reader actually asks. The
-//! other half — *why did this optimisation not apply here* — had no answer at
-//! all: an unapplied optimisation leaves a default value behind, and a default
-//! is indistinguishable from a pass that never looked.
-//!
-//! One facility in the whole compiler said otherwise: `AXLE_REL_TRACE` logs
-//! both outcomes of every bounds obligation, positive and negative. It is also
-//! the only pass anyone can debug without reading its source. This module is
-//! that idea, generalised into a queryable record instead of a stderr stream.
-//!
-//! # Why a thread-local, and not a parameter
-//!
-//! The alternative is a sink threaded through every pass signature. Fifty
-//! passes would carry a parameter that a handful use, and the schedule's own
-//! `Schedule<HirProgram, S, C>` sink type would change for all of them. The
-//! journal is a property of a *compilation run*, not of the program, so it is
-//! also not a field on `HirProgram` — which is `Clone`,
-//! and cloning a log is meaningless.
-//!
-//! Thread-local rather than global because the point of the tooling built on
-//! this is to compile several variants and compare them; two variants on two
-//! threads must not interleave their records.
-//!
-//! # Cost when off
-//!
-//! [`record`] takes a closure. Nothing is built, formatted or allocated unless
-//! a [`Recorder`] is live on this thread — the same discipline `rel_trace!`
-//! already applies to its formatting.
-
-mod blocker;
-mod repair;
-mod subject;
+//! Entry: a pass calls `record` with a closure. Exit: the decision is in the
+//! live recorder's log, or the closure never ran because nobody listens.
 
 use std::cell::RefCell;
 
-pub use blocker::Blocker;
-pub use subject::Subject;
-
 use axle_common::journal::{Guard, Journal, JournalSlot};
 
-use crate::ids::{FunctionId, HirNodeId};
-use crate::Reason;
-
-/// What a pass concluded at one site.
-#[derive(Debug, Clone)]
-pub struct Decision {
-    /// The pass, spelled as its schedule label so a journal line and a
-    /// schedule row read as the same thing.
-    pub pass: &'static str,
-    /// The function the site belongs to, when the pass knows it.
-    pub function: Option<FunctionId>,
-    /// The HIR node the decision is about, when the pass knows it.
-    ///
-    /// Typed, and not the `u32` it is spelled as inside: the two fields sit
-    /// side by side and every consumer that places a decision reads one against
-    /// a set built from the other. A pass that files an index of its own — a
-    /// CFG node, a sequence number — under this name is answering a different
-    /// question in the same words, and the reader is told the wrong site with
-    /// no sign anything went wrong.
-    pub node: Option<HirNodeId>,
-    /// What was being decided. The axis, not the verdict — and a closed
-    /// enumeration, because a misspelled axis files a verdict no query
-    /// returns and no reader misses.
-    pub subject: Subject,
-    /// The verdict.
-    pub outcome: Outcome,
-    /// The obligation as it was posed, or what was missing. Free text because
-    /// it carries terms and numbers a type cannot enumerate; the *classifying*
-    /// part is `outcome`.
-    pub detail: String,
-}
-
-/// Applied under a rule, or refused for want of a premise.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
-    /// The pass concluded, under this rule — the same vocabulary the resulting
-    /// [`Stamped`](crate::Stamped) field carries.
-    Applied(Reason),
-    /// The pass looked and refused, for want of this premise.
-    Declined(Blocker),
-}
-
-impl Outcome {
-    /// Whether the pass concluded.
-    pub fn applied(self) -> bool {
-        matches!(self, Outcome::Applied(_))
-    }
-
-    /// Whether this is a refusal that points at something to make true, as
-    /// opposed to an access the domain never saw.
-    pub fn names_missing_premise(self) -> bool {
-        matches!(self, Outcome::Declined(blocker) if blocker != Blocker::ObligationNeverPosed)
-    }
-}
+use crate::Decision;
 
 thread_local! {
     /// `Some` while a [`Recorder`] is live on this thread.
@@ -137,7 +48,10 @@ pub fn recorder() -> Option<Recorder> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::{HirNodeId, Reason};
+
     use super::*;
+    use crate::{Blocker, Outcome, Subject};
 
     fn decision(subject: Subject, outcome: Outcome) -> Decision {
         Decision {

@@ -7,7 +7,7 @@ use axle_common::OwnershipKind;
 use axle_hir_core::{PassId, Reason, Stamped, Visibility};
 
 use super::type_ref::HirTypeRef;
-use crate::program::NativeResultClaims;
+use axle_hir::program::NativeResultClaims;
 
 /// Function signature as exposed to sema / codegen.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,7 +70,7 @@ pub struct HirFunctionExport {
     /// `decode_checked` reject an older blob outright rather than default this
     /// field.
     #[serde(default)]
-    pub generic_body: Option<crate::HirFunction>,
+    pub generic_body: Option<axle_hir::HirFunction>,
     /// Names of the ids that `generic_body` references, relative to the
     /// stdlib build program. A serialised `HirType::User(TypeId)` /
     /// `HirCallTarget::{Constructor,Method,Function}(id)` carries only an
@@ -88,7 +88,7 @@ pub struct HirFunctionExport {
     pub generic_body_refs: Option<GenericBodyRefs>,
     /// `true` when the method's body hands back a field of its own receiver
     /// (`Exception::getMessage` → `return self.message`), computed at build time
-    /// by [`crate::query::borrowed_return::returns_receiver_field`] — the only
+    /// by [`axle_hir::query::borrowed_return::returns_receiver_field`] — the only
     /// compilations that can see the body.
     ///
     /// A user compilation receives such a method **bodiless** and would classify
@@ -106,7 +106,7 @@ pub struct HirFunctionExport {
     #[serde(default)]
     pub returns_borrowed_field: bool,
     /// `true` when the build that compiled the body stamped
-    /// [`crate::HirFunction::returns_fresh_alloc`]: every return path hands back
+    /// [`axle_hir::HirFunction::returns_fresh_alloc`]: every return path hands back
     /// an object allocated on that path, so the caller that binds it owns it.
     ///
     /// The consumer receives the method bodiless, so without this bit it cannot
@@ -162,7 +162,7 @@ pub struct HirFunctionExport {
 
 impl HirFunctionExport {
     /// What this export records about the function's result, for the program
-    /// door that keeps it ([`crate::HirProgram::declare_stdlib_result`]).
+    /// door that keeps it ([`axle_hir::HirProgram::declare_stdlib_result`]).
     pub fn native_result_claims(&self) -> NativeResultClaims {
         NativeResultClaims {
             returns_receiver_field: self.returns_borrowed_field,

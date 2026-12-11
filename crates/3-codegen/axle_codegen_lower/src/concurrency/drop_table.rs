@@ -232,7 +232,7 @@ mod tests {
         ProgramCodegen::new_with_opts(
             context,
             "drop_table_test",
-            axle_hir::stdlib_metadata::StdlibMetadata::empty(),
+            axle_hir_exports::StdlibMetadata::empty(),
             hir,
             CodegenOptions::default(),
         )

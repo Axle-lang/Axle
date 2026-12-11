@@ -36,7 +36,7 @@ obligation. The journal is that idea, generalised into a queryable record.
 
 ## The record
 
-`axle_hir_core::decision`:
+`axle_sema_decisions`:
 
 ```rust
 pub struct Decision {
@@ -57,7 +57,7 @@ pub enum Outcome {
 `Blocker` is the added vocabulary and the point of the whole module: the mirror
 of `Reason`. Its variants name the missing premise, for example
 `IndexNotProvenNonNegative`, `NoRecognisedLengthAccessor`, `DivisorNotLiteral`
-and `BodyTooLarge`. Each answers `what_would_unblock()` (`decision/repair.rs`)
+and `BodyTooLarge`. Each answers `what_would_unblock()` (`crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`)
 with the premise a reader could supply. An answer that only restates the
 question sends them back to the pass's source, which is the trip the journal
 exists to save.
@@ -342,7 +342,7 @@ to compare them, and two runs on two threads must not interleave their records.
 
 | Property | Guard |
 |---|---|
-| the closure never runs when nobody listens | `decision::tests::test_record_outside_a_recorder_does_not_run_the_closure` |
+| the closure never runs when nobody listens | `test_record_outside_a_recorder_does_not_run_the_closure` in `crates/2-sema/axle_sema_decisions/src/recorder.rs` |
 | a closure may ask `recording()` while it is being recorded | `…::test_record_closure_may_query_the_journal_it_is_writing_to` |
 | a stamp change moves the fingerprint | `pass::watch::tests::test_fingerprint_moves_when_only_a_stamp_changes` |
 | a local / function stamp moves it too | `…::test_fingerprint_moves_when_a_local_stamp_changes`, `…_when_a_function_stamp_changes` |

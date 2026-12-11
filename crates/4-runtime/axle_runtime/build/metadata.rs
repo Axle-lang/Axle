@@ -7,12 +7,12 @@
 use std::collections::HashMap;
 
 use axle_hir::query::borrowed_return::returns_receiver_field;
-use axle_hir::stdlib_metadata::{
+use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::{naming, ArraySize, FunctionId, HirFunctionKind, HirType, TypeId, Visibility};
+use axle_hir_exports::{
     HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
     HirTraitMethodExport, HirTypeRef, StdlibMetadata, StdlibModule, CURRENT_SCHEMA_VERSION,
 };
-use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::{naming, ArraySize, FunctionId, HirFunctionKind, HirType, TypeId, Visibility};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
@@ -267,8 +267,8 @@ fn type_name_of(hir: &HirProgram, id: TypeId) -> Option<String> {
 }
 
 fn hir_type_to_ref_with_hir(hir: &HirProgram, ty: &HirType) -> HirTypeRef {
-    use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir_core::HirType as T;
+    use axle_hir_exports::HirTypeRef as R;
 
     match ty {
         // A trait application encodes as the trait's own name: the wire type

@@ -1,7 +1,7 @@
 # Sema — module inventory and the pipeline as executed
 
 A factual inventory of the sema crates — `axle_sema`, `axle_sema_lowering`,
-`axle_sema_passes`, `axle_sema_base` — and of `axle_sema_facts`: every module, its size, and the stage of the
+`axle_sema_passes`, `axle_sema_base` — and of `axle_sema_facts` and `axle_sema_decisions`: every module, its size, and the stage of the
 pipeline it belongs to. It exists so a question about *where* a decision is
 taken, or *how many* decisions there are, is answered by lookup rather than by a
 tree walk. [`pipeline/overview.md`](pipeline/overview.md) explains why the order
@@ -717,33 +717,33 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            42514  (338 files)
+  hir_analyses/                            42528  (338 files)
     mod.rs                                   149
     schedule.rs                              411
     schedule_bounds.rs                       132
     schedule_calls.rs                         69
     schedule_row.rs                           94
-    abi/                                    1359  (10 files)
+    abi/                                    1360  (10 files)
       call_convention.rs                      71
       crate_symbols.rs                        46
       load_abi_attrs.rs                      228
       main_signature.rs                       19
       mod.rs                                  16
-      param_abi_attrs.rs                     391
+      param_abi_attrs.rs                     392
       param_ref_attrs.rs                     109
       param_ref_walk.rs                      392
       return_pointer_claim.rs                 34
       window_claims.rs                        53
-    arithmetic/                             2233  (21 files)
+    arithmetic/                             2234  (21 files)
       div_guard.rs                           171
       loop_invariant_divisor.rs              246
       mod.rs                                  16
       positive_range.rs                      117
       scalar_signedness.rs                   113
-      assume_utility/                        761  (6 files)
+      assume_utility/                        762  (6 files)
         filter.rs                            129
         mod.rs                                56
-        run.rs                                29
+        run.rs                                30
         tested.rs                            199
         tests.rs                             440  [test]
         verdict.rs                           348
@@ -759,26 +759,26 @@ src/
         plan.rs                              152
         tests.rs                             268  [test]
         tours.rs                             138
-    bounds/                                17289  (142 files)
+    bounds/                                17295  (142 files)
       bounds_dom.rs                          406
       mod.rs                                  22
-      narrowing_roundtrip.rs                  61
-      accessor_coalesce/                     412  (3 files)
+      narrowing_roundtrip.rs                  62
+      accessor_coalesce/                     413  (3 files)
         mod.rs                                45
-        rewrite.rs                           229
+        rewrite.rs                           230
         shape.rs                             138
       bounds_dom/                            360  (1 files)
         sig.rs                               360
-      bounds_redundancy/                     972  (7 files)
+      bounds_redundancy/                     973  (7 files)
         access.rs                            115
-        miss.rs                              129
+        miss.rs                              130
         mod.rs                                68
         run.rs                               153
         scan.rs                              376
         spine.rs                             131
         scan/                                  0  (1 files)
           tests.rs                           174  [test]
-      range/                                4155  (27 files)
+      range/                                4156  (27 files)
         callees.rs                           226
         carry.rs                             308
         collect.rs                           192
@@ -794,7 +794,7 @@ src/
         loop_guard.rs                         94
         mod.rs                                50
         narrow.rs                            183
-        place.rs                             120
+        place.rs                             121
         remainder.rs                          81
         try_catch.rs                          76
         window.rs                             36
@@ -807,7 +807,7 @@ src/
           tests.rs                           837  [test]
           unbound.rs                          22
           uses.rs                            353
-      relational/                          10901  (101 files)
+      relational/                          10903  (101 files)
         constructor_solves_tests.rs          160  [test]
         interproc_tests.rs                   197  [test]
         invariant_tests.rs                   570  [test]
@@ -826,7 +826,7 @@ src/
           positivity.rs                      267
           positivity_discharge.rs            254
           positivity_local.rs                195
-        dataflow/                           1984  (10 files)
+        dataflow/                           1985  (10 files)
           call_site_verdicts.rs              121
           flow.rs                            445
           guarded_steps.rs                    87
@@ -835,7 +835,7 @@ src/
           nonneg.rs                          377
           read_solved.rs                     327
           units.rs                           235
-          width_stamp.rs                     125
+          width_stamp.rs                     126
           nonneg/                            183  (1 files)
             def_scan.rs                      183
         domain/                             1042  (8 files)
@@ -887,11 +887,11 @@ src/
             tests.rs                         545  [test]
             window_scan.rs                    83  [test]
             wire.rs                          121
-        interproc/                          2675  (17 files)
+        interproc/                          2676  (17 files)
           accessor_stamp.rs                  103
           interface.rs                       145
           mod.rs                              20
-          sealed_callees.rs                  279
+          sealed_callees.rs                  280
           sealed_callees_tests.rs            112  [test]
           size_ctx.rs                        394  [test]
           whole_program.rs                    53
@@ -923,9 +923,9 @@ src/
           static_lengths.rs                   50
           template_instances.rs               79
           verify.rs                          197
-    dispatch/                                792  (10 files)
+    dispatch/                                793  (10 files)
       atomic_lowering.rs                      33
-      inline_decision.rs                     228
+      inline_decision.rs                     229
       intrinsic_lowering.rs                   53
       mod.rs                                  17
       site_constructor.rs                     98
@@ -978,26 +978,26 @@ src/
         mod.rs                                44
         rank.rs                              132
         slots.rs                             144
-    length/                                 1118  (10 files)
+    length/                                 1119  (10 files)
       len_source.rs                          339
       mod.rs                                  10
-      field_len/                             769  (7 files)
+      field_len/                             770  (7 files)
         candidates.rs                        108
         constructors.rs                      186
         count.rs                              83
         mod.rs                                72
         scan.rs                              222
-        stamp.rs                              98
+        stamp.rs                              99
         tests.rs                             582  [test]
       len_source/                              0  (1 files)
         tests.rs                             490  [test]
-    loops/                                  4461  (33 files)
+    loops/                                  4463  (33 files)
       loop_shape.rs                          106
       mod.rs                                  18
       short_trip.rs                          221
       trip_count.rs                          202
       unpredictable_branch.rs                 73
-      loop_bounds_hoist/                    2595  (15 files)
+      loop_bounds_hoist/                    2596  (15 files)
         base.rs                              192
         bound_invariance.rs                   86
         exactness.rs                         100
@@ -1010,11 +1010,11 @@ src/
         sites.rs                             228
         stable_callees.rs                    114
         unconditional.rs                     222
-        verdict.rs                            88
+        verdict.rs                            89
         writes.rs                             95
         exactness/                             0  (1 files)
           tests.rs                           163  [test]
-      loop_unroll/                          1246  (12 files)
+      loop_unroll/                          1247  (12 files)
         annotator.rs                          86
         boost_cost.rs                         75
         boost_cost_tests.rs                  126
@@ -1025,12 +1025,12 @@ src/
         small_unroll.rs                       24
         strided.rs                           154
         vector_main.rs                        51
-        verdict.rs                           103
+        verdict.rs                           104
         decide/                                0  (1 files)
           tests.rs                           323  [test]
       short_trip/                              0  (1 files)
         tests.rs                             423  [test]
-    memory/                                 6528  (52 files)
+    memory/                                 6530  (52 files)
       abandoned_release.rs                    89
       address_taken.rs                       206
       array_count_check_downgrade.rs         129
@@ -1043,14 +1043,14 @@ src/
       shared_weak_usage.rs                    92
       string_accumulator.rs                  245
       thread_result_release.rs               118
-      zero_init.rs                            99
-      alloc_routing/                         530  (7 files)
+      zero_init.rs                           100
+      alloc_routing/                         531  (7 files)
         fill_tier.rs                          28
         frontend_tests.rs                    248  [test]
         mod.rs                                27
         release_plan.rs                      196  [test]
         router.rs                            182
-        strategy.rs                          293
+        strategy.rs                          294
         tests.rs                             550  [test]
       array_count_check_downgrade/             0  (1 files)
         tests.rs                             201  [test]
@@ -1223,7 +1223,7 @@ src/
       return_type.rs                          97
       shared_value_type.rs                    57
       window_contract.rs                      42
-  hir_passes/                              63186  (375 files)
+  hir_passes/                              63194  (375 files)
     config.rs                                272
     mod.rs                                    62
     temp_local.rs                            137
@@ -1249,7 +1249,7 @@ src/
         segments/                            485  (2 files)
           dispatch.rs                         95
           mod.rs                             390
-    dispatch/                               2845  (18 files)
+    dispatch/                               2846  (18 files)
       bound_dispatch.rs                      252
       mod.rs                                  12
       shared_trait_call.rs                   303
@@ -1259,10 +1259,10 @@ src/
       ctor_inline/                           492  (2 files)
         mod.rs                               421
         substitute.rs                         71
-      factory_inline/                        775  (4 files)
+      factory_inline/                        776  (4 files)
         mod.rs                               121
         shape.rs                             422
-        site.rs                              232
+        site.rs                              233
         tests.rs                             816  [test]
       inline_trivial/                        418  (2 files)
         mod.rs                               365
@@ -1272,7 +1272,7 @@ src/
         mod.rs                                35
         source_tests.rs                      181  [test]
         stamp.rs                             118  [test]
-    idioms/                                 3995  (19 files)
+    idioms/                                 3996  (19 files)
       mod.rs                                   7
       array_idioms/                         1588  (7 files)
         alias.rs                             252
@@ -1287,29 +1287,29 @@ src/
         places.rs                            421
         recognise.rs                         376
         tests.rs                            1649  [test]
-      upsert_idiom/                         1409  (7 files)
+      upsert_idiom/                         1410  (7 files)
         inert.rs                             156
         mod.rs                               322
         recognise.rs                         239
-        roles.rs                             200
+        roles.rs                             201
         shape.rs                             168
         slot_preserving.rs                   324
         tests.rs                            1192  [test]
-    loops/                                  5586  (26 files)
+    loops/                                  5591  (26 files)
       for_of_range_end.rs                    283
       for_of_range_end_tests.rs              587
       mod.rs                                  10
-      auto_vectorize/                       1854  (8 files)
+      auto_vectorize/                       1856  (8 files)
         bounds.rs                            195
         emit.rs                              409
         legality.rs                          127
-        mod.rs                               420
+        mod.rs                               421
         node.rs                              105
-        reduce.rs                            439
+        reduce.rs                            440
         refusal.rs                            78
         walk.rs                               81
-      gather_prefetch/                       676  (3 files)
-        mod.rs                               330
+      gather_prefetch/                       677  (3 files)
+        mod.rs                               331
         recognise.rs                         346
         tests.rs                            1023  [test]
       licm/                                  973  (4 files)
@@ -1321,13 +1321,13 @@ src/
         mod.rs                               170
         pattern.rs                           225
         rewrite.rs                            64
-      self_tail_call/                        744  (5 files)
+      self_tail_call/                        746  (5 files)
         eligibility.rs                       101
-        journal.rs                            68
+        journal.rs                            69
         mod.rs                                73
         rewrite.rs                           280
-        transform.rs                         222
-    memory/                                40492  (254 files)
+        transform.rs                         223
+    memory/                                40493  (254 files)
       alias_pair_journal.rs                   87
       arg_owner.rs                           130
       exception_message.rs                   323
@@ -1520,7 +1520,7 @@ src/
           throw_exit.rs                       74
           walker.rs                          362
           walker_ops.rs                      395
-      escape/                               5407  (42 files)
+      escape/                               5408  (42 files)
         conditional_tests.rs                 239  [test]
         escaping_allocations.rs               51  [test]
         frame_confinement.rs                 234
@@ -1533,15 +1533,15 @@ src/
         owned_stack.rs                       125
         owned_util.rs                         93
         parked_receiver_tests.rs             153  [test]
-        promoter.rs                          161  [test]
+        promoter.rs                          162  [test]
         result_tables.rs                      79
         seal.rs                              166
         stamp.rs                              66
         struct_literal_tests.rs               62  [test]
         tests.rs                            2013  [test]
-        arena/                              1139  (8 files)
+        arena/                              1140  (8 files)
           mod.rs                              98
-          promote.rs                         219
+          promote.rs                         220
           frame_escape/                      822  (6 files)
             assign.rs                         56
             collect.rs                       124
@@ -1720,10 +1720,10 @@ src/
     mod.rs                                   177
 ```
 
-### `axle_sema_facts` — the shared fact layer
+### `axle_sema_decisions` — the decision journal
 
-The derivations several pass families read. Its membership rule is on its
-[README](/crates/2-sema/axle_sema_facts/README.md).
+What each pass concluded at a site and what it refused. Its contents are on its
+[README](/crates/2-sema/axle_sema_decisions/README.md).
 
 ```
 src/
@@ -1812,6 +1812,26 @@ src/
     storage_names.rs                         259
     counts/                                    0  (1 files)
       tests.rs                               185  [test]
+```
+
+### `axle_sema_facts` — the shared fact layer
+
+The derivations several pass families read. Its membership rule is on its
+[README](/crates/2-sema/axle_sema_facts/README.md).
+
+```
+src/
+  lib.rs                                      44
+  recorder.rs                                 48
+  blocker/                                   595  (3 files)
+    kind.rs                                  347
+    mod.rs                                     6
+    repair.rs                                242
+  entry/                                     201  (4 files)
+    decision.rs                               37
+    mod.rs                                    10
+    outcome.rs                                30
+    subject.rs                               124
 ```
 
 ## Limits / Uncabled

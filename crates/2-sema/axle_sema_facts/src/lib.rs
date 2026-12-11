@@ -1,5 +1,5 @@
 //! Layer: L2 — Analysis — pure functions over the L1 structures.
-//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_core (L1), axle_interval (L0), axle_sema_kernel (L0).
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_exports (L1), axle_hir_core (L1), axle_interval (L0), axle_sema_kernel (L0).
 //!
 //! The facts several passes of sema read, derived once.
 //!

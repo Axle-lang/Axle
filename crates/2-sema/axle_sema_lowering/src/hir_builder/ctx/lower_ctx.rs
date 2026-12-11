@@ -14,12 +14,12 @@ use std::collections::HashSet;
 use std::mem;
 use std::sync::Arc;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLocal, HirProgram, NodeBuilder,
     NodeIdAllocator,
 };
 use axle_hir_core::{CallReturn, HirNodeId, HirType, LocalId, StringId, TypeId};
+use axle_hir_exports::StdlibMetadata;
 
 use super::crate_ctx::CrateCtx;
 use super::function_ctx::FunctionCtx;
@@ -419,7 +419,7 @@ impl Default for LowerCtx {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::stdlib_metadata::StdlibModule;
+    use axle_hir_exports::StdlibModule;
 
     use super::*;
 
@@ -555,7 +555,7 @@ mod tests {
 
     #[test]
     fn injected_metadata_drives_prelude_lookup() {
-        use axle_hir::stdlib_metadata::QualifiedName;
+        use axle_hir_exports::QualifiedName;
 
         let mut meta = StdlibMetadata::empty();
         meta.prelude

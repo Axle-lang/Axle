@@ -281,7 +281,7 @@ alone.
   another module, parks too.
 
 The metadata layout that carries `HirFunctionExport::wait` is versioned by
-`CURRENT_SCHEMA_VERSION` in `axle_hir/src/stdlib_metadata/types/mod.rs`; a change to
+`CURRENT_SCHEMA_VERSION` in `axle_hir_exports/src/schema/mod.rs`; a change to
 the field bumps it.
 
 #### Further rules

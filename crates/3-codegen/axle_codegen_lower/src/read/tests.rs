@@ -4,7 +4,6 @@
 //! hand-built fixture.
 
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
     ClosureEnvLayout, HirEnumVariant, HirFunction, HirParameter, HirProgram, HirTypeDef,
 };
@@ -12,6 +11,7 @@ use axle_hir_core::{
     FailureRecord, FunctionId, HirType, LocalId, ParamId, ParamPassing, SelfAbiKind, SlotClass,
     TypeId,
 };
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::ir::Context;
 

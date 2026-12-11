@@ -2055,7 +2055,7 @@ Subcommands, project model, dependencies, cross-compilation, incremental cache a
 
 ### §22.2 — `bincode` is dead: `stdlib_meta.bin` depends on an unmaintained crate 🟠
 
-**Where**: `crates/0-base/axle_hir` (`stdlib_metadata`), `crates/5-stdlib/axle_stdlib/build.rs`.
+**Where**: `crates/0-base/axle_hir_exports`, `crates/5-stdlib/axle_stdlib/build.rs`.
 **Guard**: `stdlib_metadata()` must decode the blob after the replacement (an existing round-trip test).
 **Size**: S if `wincode`, M if `rkyv`. **Depends on**: §7 tripwire (`CURRENT_SCHEMA_VERSION`).
 > **To reconfirm:** the exact version of `bincode` in the workspace `Cargo.toml`.
@@ -2066,9 +2066,9 @@ a README announcing the end of development. `2.0.1` remains functional — we
 are there — but nothing more will come after it.
 
 What depends on it in our code: the serialization of `stdlib_meta.bin`
-(`axle_hir::stdlib_metadata`, encoded by `axle_stdlib/build.rs`, decoded at
+(`axle_hir_exports`, encoded by `axle_stdlib/build.rs`, decoded at
 CLI startup) and the round-trips of `axle_hir` (`verdict::abi`,
-`stdlib_metadata`, `HirFunction`). The blob is
+`axle_hir_exports`, `HirFunction`). The blob is
 regenerated at each build, so a format change is not a backward-compatibility
 problem — it is a mechanical replacement, not a migration
 of data.
@@ -2291,7 +2291,7 @@ then `axle build pidrepro.axle --target x86_64-unknown-linux-gnu --emit=llvm` on
 Windows; the emitted module calls `@_getpid`.
 
 **Where**: `crates/3-codegen/axle_codegen/src/compiler/fold.rs` (the folding of the blobs),
-`crates/0-base/axle_hir/src/stdlib_metadata/mod.rs`, `crates/5-stdlib/axle_stdlib/build.rs`.
+`crates/0-base/axle_hir_exports/src/lib.rs`, `crates/5-stdlib/axle_stdlib/build.rs`.
 **Docs**: `docs/internal/overview/ports.md`.
 **Size**: M. **Depends on**: §25 (the same target boundary).
 

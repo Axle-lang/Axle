@@ -71,6 +71,7 @@ pub const ABI_WRITERS: Scope = Scope {
         "axle_sema_passes",
         "axle_hir",
         "axle_hir_core",
+        "axle_hir_exports",
     ],
 };
 

@@ -25,8 +25,9 @@
 use axle_common::limits::{HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
 use axle_common::DataInit;
 use axle_hir::{HirExpr, HirExprKind, HirNewArray};
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{ArrayCountCheck, HirAllocStrategy, HirType, Reason};
+
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
 use super::fill_tier;
 

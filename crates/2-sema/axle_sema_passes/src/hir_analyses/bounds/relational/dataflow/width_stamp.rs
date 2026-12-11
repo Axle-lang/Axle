@@ -56,8 +56,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::decision::{record, Decision, Outcome, Subject};
 use axle_hir_core::{CastKind, HirNodeId, Reason};
+
+use axle_sema_decisions::{record, Decision, Outcome, Subject};
 
 use super::read_solved::BRIDGED_INDEX_POSITION;
 use crate::hir_analyses::relational;

@@ -9,7 +9,7 @@
 use std::mem;
 use std::sync::OnceLock;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 
 /// Cache the merged stdlib + runtime metadata across iterations —
 /// re-deserialising on every fuzz call would dominate the wall

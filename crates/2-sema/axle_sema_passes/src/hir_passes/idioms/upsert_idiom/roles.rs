@@ -18,8 +18,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{FunctionId, MapUpsertOps, MethodId, Reason, TypeId, UpsertRole};
+
+use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 
 use super::{shape, PASS_NAME};
 
@@ -204,7 +205,7 @@ mod tests {
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{decision, AccessBytes, HirNodeId, HirType, ParamId};
+    use axle_hir_core::{AccessBytes, HirNodeId, HirType, ParamId};
 
     use super::*;
 
@@ -570,7 +571,7 @@ mod tests {
     // observer's verdict, not the gate's — and that is false when a gate refused
     // it.
 
-    use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
+    use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
     /// Resolve under a recorder and hand back what was filed about slot fusion.
     fn journal(funcs: Vec<HirFunction>) -> Vec<Decision> {
@@ -682,7 +683,7 @@ mod tests {
     /// read.
     #[test]
     fn test_journal_costs_nothing_when_not_recording() {
-        assert!(!decision::recording());
+        assert!(!axle_sema_decisions::recording());
         let _ = resolved(five());
     }
 }

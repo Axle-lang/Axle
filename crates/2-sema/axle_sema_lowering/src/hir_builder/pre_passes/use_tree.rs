@@ -16,7 +16,7 @@
 use std::iter;
 
 use axle_ast::declaration::{PathSegment, UseTree};
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 
 /// Classify `use` tree leaves into **symbol** imports (a specific
 /// function / class / type) vs **module** imports (a Rust-style
@@ -131,7 +131,7 @@ fn classify_leaf(
 mod tests {
     use axle_ast::declaration::{PathSegment, UseTree};
     use axle_diagnostics::Span;
-    use axle_hir::stdlib_metadata::{HirModuleExport, StdlibMetadata, StdlibModule};
+    use axle_hir_exports::{HirModuleExport, StdlibMetadata, StdlibModule};
 
     use super::*;
 

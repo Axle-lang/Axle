@@ -148,12 +148,12 @@ fn emit_runtime_fma<'ctx, 'hir>(
 mod tests {
     use axle_common::SimdCapabilities;
     use axle_diagnostics::Span;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
         HirStmt, HirStmtKind,
     };
     use axle_hir_core::{HirNodeId, VectorElem, VectorOp, VectorShape};
+    use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

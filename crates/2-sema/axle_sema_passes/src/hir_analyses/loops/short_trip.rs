@@ -46,10 +46,10 @@ use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     HirExpr, HirExprKind, HirLoopGuardRanges, HirProgram, HirStmt, HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{CmpOp, HirNodeId, HirTripCount, LocalId};
 use axle_interval::{Interval, POS_INF};
 
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::int::ty_range::int_type_range;
 use axle_sema_facts::loops::counted::{step_delta, trailing_step, writes_in_expr, writes_to};
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};

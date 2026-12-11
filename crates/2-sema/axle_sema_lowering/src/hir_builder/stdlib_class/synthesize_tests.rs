@@ -1,9 +1,9 @@
 //! Unit tests of the `synthesize` module.
 
-use axle_hir::stdlib_metadata::{
+use axle_hir_core::{Visibility, Wait};
+use axle_hir_exports::{
     HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeRef, StdlibMetadata, StdlibModule,
 };
-use axle_hir_core::{Visibility, Wait};
 
 use super::*;
 use crate::error::ErrorCode;

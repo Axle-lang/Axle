@@ -1,7 +1,7 @@
 # axle_hir_core — the vocabulary of the HIR
 
 What a program's nodes are typed by and stamped with: the ids, the types, the
-operators, the verdicts, the stamps, the decision journal, the builtin tables
+operators, the verdicts, the stamps, the builtin tables
 and the names. Nothing here names an expression, a statement, a function or a
 program.
 
@@ -11,7 +11,7 @@ program.
 | **Depends on** | `axle_common` (ABI names, `IntKind`, limits), `axle_interval` (the interval a proven range stores) |
 | **Depended on by** | `axle_hir` (the tree is built out of it), every sema crate, `axle_codegen_lower`, `axle_codegen`, the tools; `axle_project` stops here and names no tree |
 | **Gates** | `tools/watchdogs/check_layers.sh` (it names no engine of sema and carries no span), `axle_internal_lint` rule `hir-module-direction` (the order of its modules) |
-| **Design pages** | `docs/internal/overview/crate-layout.md`, `docs/internal/sema/analyses/lowering-stamps.md`, `docs/internal/sema/analyses/decision-journal.md` |
+| **Design pages** | `docs/internal/overview/crate-layout.md`, `docs/internal/sema/analyses/lowering-stamps.md` |
 
 ## The membership rule
 
@@ -49,7 +49,6 @@ the rows above its own.
 | 4 | `verdict` | the total enums a node carries, in folders by what the verdict is about: `abi/`, `access/`, `arithmetic/`, `class/`, `control/`, `effects/`, `function/`, `memory/` |
 | 4 | `vector` | the lane kinds and shapes of a `Vec<elem, lanes>`, and the builtin operations over them |
 | 4 | `tables` | `builtins`, `primitive_methods`, `intrinsics`, `atomics`, `integer_intents`, `builtin_properties`, `vector_math` |
-| 4 | `decision` | the decision journal: `Decision`, `Subject`, `Blocker`, queried by subject |
 
 Every name a reader needs is published at the crate root (`axle_hir_core::TypeId`,
 `axle_hir_core::HirType`, `axle_hir_core::Stamped`). `axle_hir` re-exports none

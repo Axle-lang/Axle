@@ -234,7 +234,7 @@ fn resolve_inherited_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Opti
 mod tests {
     use std::sync::Arc;
 
-    use axle_hir::stdlib_metadata::StdlibModule;
+    use axle_hir_exports::StdlibModule;
 
     use super::*;
     use crate::error::ErrorCode;

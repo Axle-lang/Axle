@@ -410,7 +410,7 @@ atomic at the call site, behind a null guard. It does not call the native shim.
 This is a sibling of `intrinsic_lowering`, not a variant of it. That table doubles as
 the pure-call whitelist, and an operation on shared memory must stay out of that
 whitelist. The field is serialised in `stdlib_meta.bin`, so the blob's schema version
-covers it (see `crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md`).
+covers it (see `crates/0-base/axle_hir_exports/METADATA_VERSIONS.md`).
 
 ## `upsert_role`
 

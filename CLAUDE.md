@@ -5,7 +5,7 @@ Guidance for Claude Code when working in this repository. This file is the
 
 | Question | Canonical source |
 |---|---|
-| How is the compiler structured? (pipeline, 36 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| How is the compiler structured? (pipeline, 38 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | How do I write the code? (CONV-001…044, Rust hygiene G-1…G-7) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | How do I get to a green PR? (prerequisites, definition of done) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -168,7 +168,7 @@ Workspace, pipeline and L0–L4 layering: **[ARCHITECTURE.md](ARCHITECTURE.md)**
 Around it:
 
 ```
-crates/            36 workspace crates. Each has a README.
+crates/            38 workspace crates. Each has a README.
                    6-tools/ = shipped or linked by a shipped binary.
                    7-dev/   = contributor-only (doccheck, internal lint, doc
                    generator, MCP server, and the two nightly-only fuzz crates

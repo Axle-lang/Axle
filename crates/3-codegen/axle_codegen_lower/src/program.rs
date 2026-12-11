@@ -5,8 +5,8 @@
 //! lowered into a caller-owned `Context`. Exit: a module populated with a
 //! frozen function table, or every refusal the lowering raised.
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::module::Module;

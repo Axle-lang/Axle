@@ -53,7 +53,7 @@ portable name** — a `LambdaId` (its subprogram lives in a separate table, not
 carried) or a `GlobalId` (program-relative) — fails the build with an
 actionable message rather than leaking a stale id; no generic collection uses
 either. Schema is `CURRENT_SCHEMA_VERSION`
-(`axle_hir::stdlib_metadata::types`).
+(`axle_hir_exports::types`).
 
 ## The user-compilation side
 
@@ -261,7 +261,7 @@ per-element cleanup of a *stdlib collection* remains open.
 
 ## Files
 
-- Metadata carry: `crates/0-base/axle_hir/src/stdlib_metadata/types/function_export.rs`
+- Metadata carry: `crates/0-base/axle_hir_exports/src/schema/function_export.rs`
   (`generic_body`, `generic_body_refs`) and `types/mod.rs` (`CURRENT_SCHEMA_VERSION`),
   `crates/5-stdlib/axle_stdlib/build_modules/metadata.rs` (populate),
   `crates/5-stdlib/axle_stdlib/build_modules/generic_body_refs.rs` (collector + guard).

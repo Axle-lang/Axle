@@ -1,4 +1,4 @@
-//! Why a pass **refused** — the mirror of [`Reason`](crate::Reason).
+//! Why a pass **refused** — the mirror of [`Reason`](axle_hir_core::Reason).
 //!
 //! `Reason` answers "under which rule does this fact hold". Nothing answered
 //! "which rule did this site fail".
@@ -21,7 +21,7 @@
 /// refusal has no variant here adds one — that is a change to a type, so it
 /// surfaces at every site that enumerates blockers.
 ///
-/// [`Reason`]: crate::Reason
+/// [`Reason`]: axle_hir_core::Reason
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Blocker {
     // ── the index / bound family ──────────────────────────────────────────
@@ -349,7 +349,7 @@ pub enum Blocker {
 mod tests {
     use std::collections::HashSet;
 
-    use super::Blocker;
+    use crate::Blocker;
 
     /// A journal keeps one entry per refusal kind: a refusal recorded twice is
     /// one line, and two different missing premises stay two lines.

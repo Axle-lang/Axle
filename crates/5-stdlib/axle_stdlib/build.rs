@@ -45,11 +45,11 @@ use axle_ast::{AxleType, ExternLink, Mutability, OwnershipKind};
 use axle_common::abi::stdlib_symbol;
 use axle_common::lang::next_enum_discriminant;
 use axle_common::target::{Target, TargetFacts};
-use axle_hir::stdlib_metadata::{
+use axle_hir_core::naming;
+use axle_hir_exports::{
     ConstDefault, HirConstExport, HirFunctionExport, HirTraitExport, HirTypeExport, HirTypeRef,
     StdlibMetadata,
 };
-use axle_hir_core::naming;
 
 use axle_codegen::OptLevel;
 use axle_sema::{declared_bindings, AnalyzeOptions, DeclaredBinding, DeclaredBindings};
@@ -782,11 +782,11 @@ fn prediscover_stdlib_classes(
     target: &TargetFacts,
 ) -> (StdlibMetadata, HashMap<String, ModuleOwnNames>) {
     use axle_ast::{ClassMember, DeclarationKind};
-    use axle_hir::stdlib_metadata::{
+    use axle_hir_core::Visibility;
+    use axle_hir_exports::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
         HirTypeExport, HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule,
     };
-    use axle_hir_core::Visibility;
 
     let mut meta = match base {
         Some(m) => m.clone(),
@@ -1157,7 +1157,7 @@ fn function_export(
     binding: &DeclaredBinding,
     receiver: Option<&str>,
 ) -> HirFunctionExport {
-    use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
+    use axle_hir_exports::{HirFunctionExport, HirTypeRef};
     let mut params: Vec<HirTypeRef> = Vec::new();
     let mut param_names: Vec<String> = Vec::new();
     // A leading `self` / `mut self` receiver (the parser's `self`-named,
@@ -1248,7 +1248,7 @@ fn function_export(
 /// Supertraits are listed as written; the transitive flattening the final
 /// export carries is likewise that later pass's job.
 fn trait_export(t: &axle_ast::TraitDecl) -> HirTraitExport {
-    use axle_hir::stdlib_metadata::{HirTraitExport, HirTraitMethodExport};
+    use axle_hir_exports::{HirTraitExport, HirTraitMethodExport};
     let named = |ty: &axle_ast::AxleType| match ty {
         AxleType::Named { name, .. } => Some(name.clone()),
         _ => None,
@@ -1315,7 +1315,7 @@ fn trait_export(t: &axle_ast::TraitDecl) -> HirTraitExport {
 /// fields name a type parameter no consumer can resolve, and the consumer
 /// would synthesise a layout of `Error`-typed slots without saying so.
 fn struct_export(module_path: &str, s: &StructDecl) -> HirTypeExport {
-    use axle_hir::stdlib_metadata::{HirStructFieldExport, HirTypeExport, HirTypeExportKind};
+    use axle_hir_exports::{HirStructFieldExport, HirTypeExport, HirTypeExportKind};
     assert!(
         s.generic_params.is_empty(),
         "axle_stdlib build: struct `{}` in `{}` is generic; a stdlib struct \
@@ -1359,7 +1359,7 @@ fn struct_export(module_path: &str, s: &StructDecl) -> HirTypeExport {
 /// `pub`; a module-private `const` computed from another is ordinary and none
 /// of the boundary's business, and this is reached for `pub` ones alone.
 fn const_export(module_path: &str, v: &VariableDecl) -> Option<HirConstExport> {
-    use axle_hir::stdlib_metadata::HirConstExport;
+    use axle_hir_exports::HirConstExport;
     let ty = v.var_type.as_ref()?;
     let init = v.initializer.as_ref()?;
     let value = const_default(init).unwrap_or_else(|| {
@@ -1386,7 +1386,7 @@ fn const_export(module_path: &str, v: &VariableDecl) -> Option<HirConstExport> {
 /// rather than as the unary expression it parses to.
 fn const_default(expr: &Expression) -> Option<ConstDefault> {
     use axle_ast::expression::{ExpressionKind, UnaryOp};
-    use axle_hir::stdlib_metadata::ConstDefault;
+    use axle_hir_exports::ConstDefault;
 
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => Some(ConstDefault::Int(*v)),
@@ -1449,7 +1449,7 @@ fn eval_enum_discriminant(expr: &Expression) -> Option<i128> {
 /// class discovery pass — full type resolution happens later via sema.
 fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> HirTypeRef {
     use axle_ast::AxleType;
-    use axle_hir::stdlib_metadata::HirTypeRef;
+    use axle_hir_exports::HirTypeRef;
 
     match t {
         AxleType::Void => HirTypeRef::Void,

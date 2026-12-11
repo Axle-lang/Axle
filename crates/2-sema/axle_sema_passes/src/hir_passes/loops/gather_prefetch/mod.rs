@@ -62,11 +62,12 @@ use axle_hir::{
     HirConditional, HirExpr, HirExprKind, HirForPattern, HirIndexExpr, HirProgram, HirStmt,
     HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{
     AccessBytes, ArithOp, CastKind, CmpOp, HirLenSource, HirType, IndexSignedness, LocalId, Reason,
     ScalarSignedness, Stamped,
 };
+
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
 use recognise::Gather;
 

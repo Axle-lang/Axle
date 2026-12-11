@@ -259,6 +259,8 @@ expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_shared_vocabulary_r
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_core_reaches_llvm"     "the neutral core naming the LLVM kernel is rejected, though both sit in one layer"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_interval_reaches_kernel"     "the interval algebra naming the sema kernel is rejected, though both sit in one layer"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_vocabulary_reaches_kernel"     "the vocabulary of the HIR naming the sema kernel is rejected, though the edge descends"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_model_reaches_exports"     "the model of a program naming a library's export blob is rejected"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_vocabulary_reaches_journal"     "the vocabulary of the HIR naming the decision journal is rejected"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_link_reaches_back_end"     "the link naming the LLVM kernel is rejected, though the edge descends"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_lowering_reaches_driver"     "the lowering naming its driver is rejected, though both sit in one layer"
 expect_gate pass check_layers.sh     "${FIXTURES}/layers/good"     "dev- and build-dependencies on a higher layer are accepted"

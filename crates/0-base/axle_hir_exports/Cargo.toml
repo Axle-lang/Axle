@@ -1,0 +1,16 @@
+[package]
+name = "axle_hir_exports"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+axle_common.workspace = true
+axle_hir.workspace = true
+axle_hir_core.workspace = true
+bincode.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

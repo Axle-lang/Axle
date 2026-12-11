@@ -247,12 +247,12 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_common::IntBits;
     use axle_diagnostics::Span;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
         HirStmt, HirStmtKind,
     };
     use axle_hir_core::{builtins, BuiltinId, HirNodeId, HirType};
+    use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::module::int_intrinsic_symbol;

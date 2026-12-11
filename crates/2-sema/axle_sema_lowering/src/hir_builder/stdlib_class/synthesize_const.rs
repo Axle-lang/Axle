@@ -24,9 +24,9 @@
 //! half-formed.
 
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::ConstDefault;
 use axle_hir::{HirConstValue, HirGlobal};
 use axle_hir_core::GlobalId;
+use axle_hir_exports::ConstDefault;
 
 use super::type_ref::lower_type_ref;
 use crate::hir_builder::ctx::LowerCtx;

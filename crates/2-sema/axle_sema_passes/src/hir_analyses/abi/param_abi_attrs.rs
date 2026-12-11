@@ -48,10 +48,11 @@ use std::collections::{HashMap, HashSet};
 use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_common::OwnershipKind;
 use axle_hir::HirProgram;
-use axle_hir_core::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{
     nullable, FunctionId, HirType, ParamAbiAttrs, ParamPassing, PointerNullability, Reason, TypeId,
 };
+
+use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 
 /// Stamp `abi_attrs` on every parameter of every function in
 /// `program`. `nonnull` / `noundef` are type-derived (`nonnull` on a
@@ -391,7 +392,7 @@ pub(in crate::hir_analyses) fn derive(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{decision, ArenaId, FnAbi, HirType, ParamId, TypeId};
+    use axle_hir_core::{ArenaId, FnAbi, HirType, ParamId, TypeId};
 
     use super::*;
 
@@ -745,7 +746,7 @@ mod tests {
     // parameter carried no `noalias` returned nothing, which is what a query
     // with nothing to report also returns.
 
-    use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
+    use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
     /// Stamp one function under a recorder, and hand back the parameter-ABI
     /// verdicts it filed.
@@ -890,7 +891,7 @@ mod tests {
     /// Nothing is built when no one is recording.
     #[test]
     fn test_journal_costs_nothing_when_not_recording() {
-        assert!(!decision::recording());
+        assert!(!axle_sema_decisions::recording());
         let _ = stamp_one_function(vec![own_ptr_param(0)]);
     }
 

@@ -12,6 +12,8 @@ axle_hir_core.workspace = true
 axle_interval.workspace = true
 axle_sema_kernel.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
 bincode.workspace = true
 
 [lints]

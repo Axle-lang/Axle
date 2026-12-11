@@ -26,9 +26,10 @@ use std::collections::HashMap;
 
 use axle_hir_core::naming;
 
-use super::{
-    exports_named, HirClassExport, HirConstExport, HirFunctionExport, HirTraitExport,
-    HirTypeExport, HirTypeExportKind, StdlibKind, StdlibMetadata,
+use super::module_paths::{exports_named, StdlibKind};
+use crate::schema::{
+    HirClassExport, HirConstExport, HirFunctionExport, HirTraitExport, HirTypeExport,
+    HirTypeExportKind, StdlibMetadata,
 };
 
 impl StdlibMetadata {

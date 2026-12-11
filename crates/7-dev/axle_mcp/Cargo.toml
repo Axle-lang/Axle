@@ -23,7 +23,9 @@ axle_parser.workspace = true
 axle_ast.workspace = true
 axle_sema.workspace = true
 axle_hir.workspace = true
+axle_hir_exports.workspace = true
 axle_hir_core.workspace = true
+axle_sema_decisions.workspace = true
 axle_codegen.workspace = true
 # The lowering attribution `axle_why` reads back: which HIR node produced which
 # SSA value.

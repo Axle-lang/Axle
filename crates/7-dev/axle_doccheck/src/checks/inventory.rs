@@ -91,6 +91,10 @@ pub const INVENTORIES: &[Inventory] = &[
                 dir: "crates/2-sema/axle_sema_facts/src",
                 ext: "rs",
             },
+            Tree {
+                dir: "crates/2-sema/axle_sema_decisions/src",
+                ext: "rs",
+            },
         ],
     },
     Inventory {
@@ -139,6 +143,10 @@ pub const INVENTORIES: &[Inventory] = &[
             },
             Tree {
                 dir: "crates/0-base/axle_hir/src",
+                ext: "rs",
+            },
+            Tree {
+                dir: "crates/0-base/axle_hir_exports/src",
                 ext: "rs",
             },
             Tree {
@@ -412,7 +420,7 @@ mod tests {
     use crate::Config;
 
     /// How many trees the sema page inventories, one block each.
-    const SEMA_TREES: usize = 5;
+    const SEMA_TREES: usize = 6;
 
     /// A page the check must reject, and the writer's repair of it, over a
     /// synthetic tree — the two halves of "a gate is tested or it is
@@ -429,6 +437,7 @@ mod tests {
             "crates/2-sema/axle_sema_passes/src",
             "crates/2-sema/axle_sema_base/src",
             "crates/2-sema/axle_sema_facts/src",
+            "crates/2-sema/axle_sema_decisions/src",
         ] {
             fs::create_dir_all(root.join(parent)).expect("the fixture tree is creatable");
         }

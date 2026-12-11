@@ -75,7 +75,7 @@ link-time failure. See [`runtime-calls.md`](runtime-calls.md).
 ## Internal roles
 
 ```rust
-// crates/0-base/axle_hir/src/stdlib_metadata/types/container.rs
+// crates/0-base/axle_hir_exports/src/schema/container.rs
 pub enum InternalRole {
     StringConcat,
     StringifyAndConcat,
@@ -133,7 +133,7 @@ see [`../../overview/crate-layout.md`](../../overview/crate-layout.md)).
 
 - [`runtime-calls.md`](runtime-calls.md) — pure runtime symbols (vs stdlib)
 - `crates/5-stdlib/axle_stdlib/README.md` — `StdlibMetadata` shape + generation
-- `crates/0-base/axle_hir/src/stdlib_metadata/` — the embedded metadata schema
+- `crates/0-base/axle_hir_exports/src/` — the embedded metadata schema
 
 ## Limits / Uncabled
 

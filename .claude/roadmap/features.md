@@ -1828,7 +1828,7 @@ loop is always a trailing `!`.
    `{ i1 tag, union<T,E> }`; an `Option` reuses the `Nullable` layout or
    a `{ i1, T }` tag), `ty/peel.rs`, `ty/tier.rs`, the `HirVisit*`
    walkers, `build/type_id_rewrite.rs`, and — schema-breaking — the
-   `stdlib_metadata::HirTypeRef` mirror (append variants at the end,
+   `axle_hir_exports::HirTypeRef` mirror (append variants at the end,
    bump `CURRENT_SCHEMA_VERSION`, add the `HirType↔HirTypeRef`
    conversions).
 4. **Sema** — a new `hir_builder/expr/ctrl/capture.rs` lowerer for

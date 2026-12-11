@@ -11,10 +11,10 @@
 use axle_ast::OwnershipKind;
 use axle_common::abi::stdlib_naming::CTOR_METHOD_KEY;
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::HirTypeRef;
 use axle_hir::HirParameter;
 use axle_hir_core::naming::{synthetic_arg_name, CTOR_NAME};
 use axle_hir_core::{BodyKeep, ParamId, SelfAbiKind, TypeId};
+use axle_hir_exports::HirTypeRef;
 
 use super::type_ref::lower_type_ref;
 use crate::hir_builder::ctx::LowerCtx;
@@ -106,7 +106,7 @@ const CTOR_RECEIVER_SLOTS: usize = 1;
 /// must learn from it that `new C(buffer)` kept the buffer, since the
 /// declaration it is handed borrows every argument.
 ///
-/// [`HirClassExport::ctor_kept_params`]: axle_hir::stdlib_metadata::HirClassExport::ctor_kept_params
+/// [`HirClassExport::ctor_kept_params`]: axle_hir_exports::HirClassExport::ctor_kept_params
 pub(super) fn stamp_ctor_body_keeps(params: &mut [HirParameter], kept: &[BodyKeep]) {
     let value_params = params.iter_mut().skip(CTOR_RECEIVER_SLOTS);
     for (param, keep) in value_params.zip(kept) {

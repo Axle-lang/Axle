@@ -169,7 +169,7 @@ fn resolve_trait_supertype(
 mod tests {
     use std::sync::Arc;
 
-    use axle_hir::stdlib_metadata::StdlibModule;
+    use axle_hir_exports::StdlibModule;
 
     use super::*;
     use crate::error::ErrorCode;

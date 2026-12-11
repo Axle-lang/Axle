@@ -70,7 +70,7 @@
 //!
 //! Descent is `walk_hir_block_mut`, bottom-up, so a new statement kind cannot
 //! hide a loop from the pass; every candidate's verdict is recorded once through
-//! `axle_hir_core::decision::record` under `Subject::Vectorisation`.
+//! `axle_sema_decisions::record` under `Subject::Vectorisation`.
 
 mod bounds;
 mod emit;
@@ -84,8 +84,9 @@ use std::collections::HashMap;
 
 use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
-use axle_hir_core::decision::Blocker;
 use axle_hir_core::{FunctionId, HirType, LocalId, VectorElem, VectorShape};
+
+use axle_sema_decisions::Blocker;
 
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{

@@ -9,13 +9,13 @@ use axle_common::strength_reduce::{
 };
 use axle_common::{strength_reduce, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::{
     AccessBytes, ArithFit, ArithOp, ArithOverflow, BitOp, CmpOp, DivFacts, DivGuard, FpMode,
     HirLenSource, HirNodeId, HirType, IndexSignedness, OverflowSafety, ParamAbiAttrs, ParamId,
     PassId, ProvenRange, Reason, ScalarSignedness, SlotClass, Stamped, UnaryOp,
 };
+use axle_hir_exports::StdlibMetadata;
 use axle_interval::Interval;
 
 use axle_codegen_llvm_kernel::ir::Context;

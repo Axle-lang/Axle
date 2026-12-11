@@ -7,9 +7,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
-use axle_hir_core::decision::Blocker;
 use axle_hir_core::{HirLenSource, HirType, LocalId};
 
+use axle_sema_decisions::Blocker;
 use axle_sema_facts::place::index::{classify, IndexClass};
 
 /// One recognised gather, with everything the rewrite needs.

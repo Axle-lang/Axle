@@ -11,9 +11,9 @@
 //! to type-check.
 
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::HirTypeExportKind;
 use axle_hir::{HirEnumVariant, HirParameter, HirTraitMethod, HirTypeDef};
 use axle_hir_core::{naming, TypeId};
+use axle_hir_exports::HirTypeExportKind;
 
 use super::free_function::with_saved_fn_counters;
 use super::type_ref::{lower_type_ref, resolve_throws_names};

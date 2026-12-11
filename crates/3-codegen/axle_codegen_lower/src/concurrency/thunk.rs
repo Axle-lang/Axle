@@ -441,8 +441,8 @@ mod tests {
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::types::Packing;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirExpr, HirExprKind, HirProgram};
+    use axle_hir_exports::StdlibMetadata;
 
     use super::*;
     use crate::CodegenOptions;

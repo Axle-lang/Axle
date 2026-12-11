@@ -40,12 +40,12 @@
 //! produced it, which rebinds the place.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{
     ArithOp, BoundsCheckPolicy, HirLenSource, HirNodeId, LocalId, PassId, Reason, ScalarSignedness,
     Stamped, UnaryOp,
 };
 
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_kernel::scope::ScopeStack;
 
 /// File this pass's verdict for one access.

@@ -80,9 +80,9 @@ pub(crate) fn plan(
 #[cfg(test)]
 mod tests {
     use axle_common::IntBits;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
     use axle_hir_core::{ReturnPointerClaim, Stamped, TypeId};
+    use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::types::Packing;

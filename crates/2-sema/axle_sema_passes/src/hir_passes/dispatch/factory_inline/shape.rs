@@ -27,9 +27,9 @@ use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
     HirVariableDecl,
 };
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId};
 
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// One function the splice may open.

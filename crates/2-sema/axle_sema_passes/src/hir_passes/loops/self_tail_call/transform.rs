@@ -13,8 +13,9 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirVariableDecl,
     HirWhileStmt, NodeIdAllocator,
 };
-use axle_hir_core::decision::{recording, Outcome};
 use axle_hir_core::{FunctionId, HirType, LocalId, ParamId, Reason};
+
+use axle_sema_decisions::{recording, Outcome};
 
 use crate::hir_passes::{self, LocalMinter};
 

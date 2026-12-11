@@ -2,7 +2,6 @@
 
 use axle_common::{abi, DataInit, IntBits};
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirNewArray, HirParameter, HirProgram, HirStmt,
     HirStmtKind,
@@ -10,6 +9,7 @@ use axle_hir::{
 use axle_hir_core::{
     ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy, HirNodeId, HirType, ParamId,
 };
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::calls::FnParams;
 use axle_codegen_llvm_kernel::downcast;

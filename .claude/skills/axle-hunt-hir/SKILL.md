@@ -11,7 +11,8 @@ every pass, and a *rich* HIR is the cheapest bug prevention there is.
 ## The region
 
 - `axle_hir_core/src/`: `ids.rs`, `ops/`, `ty/`, `stamp/`, `verdict/`, `vector/`, `decision/` (the journal), `tables/`, `naming/`.
-- `axle_hir/src/`: `build/` (node and id construction), `pattern.rs`, `expr/`, `stmt/`, `program/` (tables, model, `push_*` doors, fingerprint), `query/`, `integrity/`, `pretty/`, `stdlib_metadata/`, `suspension.rs`, `visitor/`.
+- `axle_hir/src/`: `build/` (node and id construction), `pattern.rs`, `expr/`, `stmt/`, `program/` (tables, model, `push_*` doors, fingerprint), `query/`, `integrity/`, `pretty/`, `suspension.rs`, `visitor/`.
+- `axle_hir_exports/src/`: `schema/` (the serialised shapes and the schema version), `codec.rs`, `lookup/`, `defaults.rs`.
 - `axle_ast`, `axle_common` (`abi`, `limits`, `layout`, `lang`, `word_access`, …), `axle_diagnostics`.
 - `axle_sema_facts/src/{ownership,call,cfg,int,loops,place}`: the fact crates sema consults.
 
@@ -19,7 +20,7 @@ every pass, and a *rich* HIR is the cheapest bug prevention there is.
 
 - @docs/internal/sema/analyses/lowering-stamps.md — what is stamped, by whom, read by whom.
 - @docs/internal/sema/lowering/ast-to-hir-contract.md, @crates/0-base/axle_hir/README.md, @crates/2-sema/axle_sema_facts/README.md.
-- @crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md — the schema history.
+- @crates/0-base/axle_hir_exports/METADATA_VERSIONS.md — the schema history.
 
 ## How a bug is born here
 
@@ -47,4 +48,4 @@ Round-trip (serialise → deserialise) of **every** HIR type that reaches the bl
 
 ## Reports
 
-`.claude/audit/hir/HIR_<subfolder>_<subject>_<date>.md` (`expr`, `stmt`, `ty`, `program`, `stamp`, `verdict`, `stdlib_metadata`), `…/HIR_FACTS_<subfolder>_…`, `…/COMMON_<module>_…`.
+`.claude/audit/hir/HIR_<subfolder>_<subject>_<date>.md` (`expr`, `stmt`, `ty`, `program`, `stamp`, `verdict`, `exports`), `…/HIR_FACTS_<subfolder>_…`, `…/COMMON_<module>_…`.

@@ -1,5 +1,5 @@
 //! Layer: L2 — Analysis — pure functions over the L1 structures.
-//! Depends on: axle_ast (L1), axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_core (L1), axle_sema_base (L2), axle_sema_lowering (L2), axle_sema_passes (L2).
+//! Depends on: axle_ast (L1), axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_exports (L1), axle_hir_core (L1), axle_sema_base (L2), axle_sema_lowering (L2), axle_sema_passes (L2).
 //!
 //! Semantic analysis: the public API and the driver.
 //!

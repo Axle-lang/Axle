@@ -430,12 +430,12 @@ mod tests {
         ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_CURSOR_MASK,
     };
     use axle_diagnostics::Span;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{
         HirArenaAllocation, HirExpr, HirExprKind, HirField, HirProgram, HirStmt, HirStmtKind,
         HirTypeDef,
     };
     use axle_hir_core::{ArenaId, HirAllocStrategy, HirNodeId, HirType, Visibility};
+    use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;

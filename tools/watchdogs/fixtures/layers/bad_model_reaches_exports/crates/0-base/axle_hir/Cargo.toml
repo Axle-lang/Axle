@@ -1,0 +1,9 @@
+# Fixture: the model of a program naming the export blob of a library. The
+# blob embeds whole functions, so it sits above the model; the reverse edge
+# would put a serialisation format under every pass. Must stay rejected.
+[package]
+name = "axle_hir"
+version = "0.0.0"
+
+[dependencies]
+axle_hir_exports.workspace = true

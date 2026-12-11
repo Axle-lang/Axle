@@ -9,11 +9,11 @@ use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
 };
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{
     ArrayElementCleanup, FunctionId, HirNodeId, Reason, RefcountAtomicity, TypeId,
 };
 
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::cfg::unwind;
 
 use crate::hir_analyses::thread_locality::{collect_shared_weak_class_ids, type_field_types};
@@ -488,7 +488,7 @@ mod tests {
             ..Default::default()
         });
 
-        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         stamp_atomicity(&mut p, &HashSet::new(), &HashMap::new());
         let log: Vec<_> = r.take();
         let recorded = log

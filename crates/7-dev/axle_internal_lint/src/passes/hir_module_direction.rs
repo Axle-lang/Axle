@@ -65,7 +65,7 @@ const CORE_LAYERS: &[Layer] = &[
     },
     Layer {
         holds: "what a node carries and what the language defines statically",
-        modules: &["verdict", "vector", "tables", "decision"],
+        modules: &["verdict", "vector", "tables"],
     },
 ];
 
@@ -85,14 +85,7 @@ const HIR_LAYERS: &[Layer] = &[
     },
     Layer {
         holds: "what reads or rebuilds a finished program",
-        modules: &[
-            "build",
-            "query",
-            "pretty",
-            "integrity",
-            "suspension",
-            "stdlib_metadata",
-        ],
+        modules: &["build", "query", "pretty", "integrity", "suspension"],
     },
 ];
 

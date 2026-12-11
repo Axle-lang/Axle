@@ -41,10 +41,10 @@ use std::num::NonZeroU32;
 
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, InclusiveStep};
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{HirNodeId, HirTripCount, HirType, LocalId, Reason};
 use axle_interval::{trip_ceiling, RangeInclusion};
 
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::int::bounded_slots::BoundedSlots;
 
 use crate::hir_analyses::mul_induction;

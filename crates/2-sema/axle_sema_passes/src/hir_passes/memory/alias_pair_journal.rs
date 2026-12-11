@@ -14,9 +14,9 @@
 use std::collections::HashMap;
 
 use axle_hir::HirFunction;
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{LocalId, Reason};
 
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::ownership::rc::{AliasPair, AliasPairKept};
 
 /// The function whose alias bindings are being filed.

@@ -1,5 +1,5 @@
 //! Layer: L4 — Handlers — user entry points.
-//! Depends on: axle_diagnostics (L1), axle_lexer (L2), axle_parser (L2), axle_ast (L1), axle_sema (L2), axle_hir (L1), axle_hir_core (L1), axle_codegen (L3), axle_codegen_lower (L3), axle_project (L3), axle_fmt (L3), axle_common (L1), axle_stdlib (L3), axle_stdlib_drift (L4), axle_runtime (L3).
+//! Depends on: axle_diagnostics (L1), axle_lexer (L2), axle_parser (L2), axle_ast (L1), axle_sema (L2), axle_sema_decisions (L2), axle_hir (L1), axle_hir_exports (L1), axle_hir_core (L1), axle_codegen (L3), axle_codegen_lower (L3), axle_project (L3), axle_fmt (L3), axle_common (L1), axle_stdlib (L3), axle_stdlib_drift (L4), axle_runtime (L3).
 //!
 //!
 //! `axle_mcp` — an MCP (Model Context Protocol) server that fronts the

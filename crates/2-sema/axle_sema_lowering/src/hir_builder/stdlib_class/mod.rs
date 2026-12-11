@@ -66,8 +66,8 @@ pub(in crate::hir_builder) use synthesize_trait::{
 };
 
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
 use axle_hir_core::naming;
+use axle_hir_exports::{HirFunctionExport, HirTypeRef};
 
 use super::ctx::LowerCtx;
 
@@ -150,7 +150,7 @@ pub(super) fn synthesize_module_namespace(
 /// to `out`. Used by `synthesize_module_namespace` to autocomplete
 /// the class set referenced by an import-pulled function.
 fn collect_user_class_refs(r: &HirTypeRef, out: &mut Vec<String>) {
-    use axle_hir::stdlib_metadata::HirTypeRef::*;
+    use axle_hir_exports::HirTypeRef::*;
     match r {
         User(name) => out.push(name.clone()),
         HeapOwned(inner) | HeapShared(inner) | ArenaRef(inner) | Borrow(inner)

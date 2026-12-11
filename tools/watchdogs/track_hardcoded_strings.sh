@@ -77,7 +77,7 @@ ALLOW_PATTERNS=(
 
     # Stdlib metadata schema — class / function / trait export
     # records that include string fields by definition.
-    'crates/0-base/axle_hir/src/stdlib_metadata/'
+    'crates/0-base/axle_hir_exports/src/'
 
     # Runtime FFI surface — `extern "C"`, panic strings,
     # `AxleString` marshal helpers.

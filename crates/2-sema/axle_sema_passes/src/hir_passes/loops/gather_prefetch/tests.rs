@@ -652,7 +652,7 @@ fn test_gather_prefetch_refuses_a_receiver_whose_length_is_unstamped() {
 // that names nothing reads like a query nobody asked — the failure
 // `subject-has-no-producer` exists to stop.
 
-use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
+use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
 /// Run the pass over a function whose body is `stmts`, under a recorder, and
 /// hand back the prefetch verdicts it filed.

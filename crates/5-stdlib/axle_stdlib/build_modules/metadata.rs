@@ -13,12 +13,12 @@ use std::{env, fs};
 use axle_common::abi::stdlib_symbol;
 use axle_diagnostics::Span;
 use axle_hir::query::borrowed_return::returns_receiver_field;
-use axle_hir::stdlib_metadata::{
+use axle_hir::{visitor, HirLValue, HirTypeDef, HirVisit};
+use axle_hir_core::{naming, ArraySize, HirFunctionKind};
+use axle_hir_exports::{
     AbstractInstanceExport, GenericBodyRefs, HirClassExport, HirFieldExport, HirTypeRef,
     InternalRole, StdlibMetadata,
 };
-use axle_hir::{visitor, HirLValue, HirTypeDef, HirVisit};
-use axle_hir_core::{naming, ArraySize, HirFunctionKind};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::abstract_instances::abstract_instances_of;
@@ -45,12 +45,12 @@ pub(crate) fn build_stdlib_metadata(
     own_by_module: &HashMap<String, ModuleOwnNames>,
     docs_by_module: &HashMap<String, doc_index::ModuleDocs>,
 ) -> Result<StdlibMetadata, LinkedMethod> {
-    use axle_hir::stdlib_metadata::{
+    use axle_hir::HirTypeDef;
+    use axle_hir_exports::{
         HirClassExport, HirFunctionExport, HirModuleExport, HirTraitExport, HirTraitMethodExport,
         HirTypeExport, HirTypeExportKind, PreludeSpec, QualifiedName, StdlibMetadata, StdlibModule,
         CURRENT_SCHEMA_VERSION,
     };
-    use axle_hir::HirTypeDef;
 
     let mut modules = Vec::with_capacity(compiled.len());
     // Empty fallback for modules that declare nothing (e.g. utility
@@ -819,8 +819,8 @@ pub(crate) fn hir_type_to_ref_with_hir(
     hir: &axle_hir::HirProgram,
     ty: &axle_hir_core::HirType,
 ) -> HirTypeRef {
-    use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir_core::HirType as T;
+    use axle_hir_exports::HirTypeRef as R;
 
     match ty {
         // A trait application encodes as the trait's own name: the wire type
@@ -901,8 +901,8 @@ pub(crate) fn hir_type_to_ref_with_hir(
 /// session-local) and falls back to an empty name — downstream consumers only
 /// care about primitive / pointer / array shapes.
 fn hir_type_to_ref(ty: &axle_hir_core::HirType) -> HirTypeRef {
-    use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir_core::HirType as T;
+    use axle_hir_exports::HirTypeRef as R;
 
     match ty {
         T::I8 => R::I8,
@@ -1034,7 +1034,7 @@ pub(crate) fn load_prelude_toml() -> Result<PreludeToml, String> {
 /// entry and a match arm here — the build fails fast if a TOML entry has no
 /// corresponding role.
 fn internal_role_for(name: &str) -> Option<InternalRole> {
-    use axle_hir::stdlib_metadata::InternalRole as R;
+    use axle_hir_exports::InternalRole as R;
     Some(match name {
         "__string_concat" => R::StringConcat,
         "__array_index_get" => R::ArrayIndexGet,

@@ -15,8 +15,8 @@
 use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
 use axle_common::IntBits;
-use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::HirExpr;
+use axle_hir_exports::InternalRole;
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::calls::ShapedReturn;

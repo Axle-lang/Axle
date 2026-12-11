@@ -106,10 +106,11 @@ mod tests {
         HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirSpawn, HirStmt,
         HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
     use axle_hir_core::{
         FunctionId, HirAllocStrategy, HirFunctionKind, HirNodeId, HirType, LocalId, Reason, TypeId,
     };
+
+    use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
     use axle_sema_facts::ownership::retention::OwnershipFacts;
 
     use super::frame_escape::EscapeRoute;

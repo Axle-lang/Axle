@@ -124,7 +124,7 @@ impl Subject {
 
 #[cfg(test)]
 mod tests {
-    use crate::decision::Subject;
+    use crate::Subject;
 
     /// Two subjects sharing a spelling would silently merge in every report,
     /// and a query for one would return the other's verdicts.

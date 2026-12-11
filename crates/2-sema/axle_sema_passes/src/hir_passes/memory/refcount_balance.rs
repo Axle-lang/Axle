@@ -451,11 +451,12 @@ mod tests {
         HirAllocation, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr,
         HirFieldInit, HirIndexExpr, HirLocal, HirParameter, HirStructInit, HirVariableDecl,
     };
-    use axle_hir_core::decision::{recorder, Blocker, Decision, Outcome, Subject};
     use axle_hir_core::{
         AccessBytes, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirLenSource, HirNodeId,
         IndexSignedness, Reason, Stamped, TypeId,
     };
+
+    use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
     use super::*;
 

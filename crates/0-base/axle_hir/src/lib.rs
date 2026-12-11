@@ -50,8 +50,6 @@
 //!   (`await` gives it up and takes it back, `spawn` mints its own,
 //!   `synchronized` parks it), exhaustive over each kind so a new form cannot
 //!   read as non-parking in silence.
-//! - [`stdlib_metadata`] — the serialised stdlib-export blob
-//!   (`stdlib_meta.bin`) codec and lookup table.
 //!
 //! A node asks nothing of the program and the program nothing of what walks it:
 //! the order above is held by the `hir-module-direction` lint rule.
@@ -64,7 +62,6 @@ pub mod pattern;
 pub mod pretty;
 pub mod program;
 pub mod query;
-pub mod stdlib_metadata;
 pub mod stmt;
 pub mod suspension;
 pub mod visitor;

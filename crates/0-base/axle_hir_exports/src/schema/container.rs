@@ -67,7 +67,7 @@ pub struct StdlibMetadata {
     /// `serde(skip)` keeps the serialized blob unchanged — the
     /// index is derived state, not authoritative.
     #[serde(skip)]
-    pub(in crate::stdlib_metadata) class_index: OnceLock<HashMap<String, (usize, usize)>>,
+    pub(crate) class_index: OnceLock<HashMap<String, (usize, usize)>>,
 }
 
 /// Manual `Clone` so `class_index` is never copied: it caches

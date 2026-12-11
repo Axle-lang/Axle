@@ -4,7 +4,7 @@
 //! stdlib metadata carries shallow `HirTypeRef`s that never go through
 //! sema, so they have no resolved-type equivalent and are spelled here.
 
-use axle_hir::stdlib_metadata::HirTypeRef;
+use axle_hir_exports::HirTypeRef;
 
 /// Render a stdlib export's syntactic type reference to its Axle spelling.
 pub(crate) fn format_type_ref(t: &HirTypeRef) -> String {

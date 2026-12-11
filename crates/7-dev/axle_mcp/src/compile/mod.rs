@@ -21,8 +21,8 @@ use std::sync::OnceLock;
 pub use input::{compile_input, compile_input_profiled, compile_input_without};
 
 use axle_diagnostics::SourceMap;
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen::{Compiler, DefaultLinkage, OptLevel};
 use axle_lexer::tokenize_with_source;

@@ -17,9 +17,10 @@
 //! in place, so an un-run pass costs guards and never safety.
 
 use axle_hir::{HirExpr, HirLValue};
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{BoundsCheckPolicy, HirLenSource, HirNodeId, PassId, Reason, Stamped};
 use axle_interval::Interval;
+
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
 use crate::hir_analyses::nonneg_facts::{interval_fits_index, SRC_RANGE};
 use crate::hir_analyses::range::env::Env;

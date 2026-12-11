@@ -12,7 +12,7 @@
 //! single transfer function keep their hand-built input, where the shape is the
 //! point.
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 
 use axle_sema::{analyze_with_opts, AnalyzeOptions, EntryPoint, HirProgram, SemanticResult};
 

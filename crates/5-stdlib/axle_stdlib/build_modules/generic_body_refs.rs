@@ -18,11 +18,11 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir::stdlib_metadata::GenericBodyRefs;
 use axle_hir::stmt::HirCatchClause;
 use axle_hir::visitor::HirVisit;
 use axle_hir::{visitor, HirLValue, HirMatchTypePattern};
 use axle_hir_core::ArrayElementCleanup;
+use axle_hir_exports::GenericBodyRefs;
 
 use super::metadata::type_name_of;
 

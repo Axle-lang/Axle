@@ -14,10 +14,10 @@ use axle_ast::{OwnershipKind, Visibility};
 use axle_common::abi::stdlib_naming::{factory_name_for, CTOR_METHOD_KEY};
 use axle_common::abi::symbol_dispatch::mangle_method;
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::{HirClassExport, HirTypeRef};
 use axle_hir::HirParameter;
 use axle_hir_core::naming::{ctor_of, CTOR_NAME};
 use axle_hir_core::{AccessBytes, FunctionId, HirType, MethodId, TypeId};
+use axle_hir_exports::{HirClassExport, HirTypeRef};
 
 use super::ctor_shape::{
     ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params, restate_ctor_conventions,

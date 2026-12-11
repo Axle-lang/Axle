@@ -29,8 +29,8 @@ mod tests {
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::widths::SignFill;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
+    use axle_hir_exports::StdlibMetadata;
 
     use crate::labels;
     use crate::{CodegenOptions, ProgramCodegen};

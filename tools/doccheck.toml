@@ -56,7 +56,7 @@ why = "Stand-in name for a hypothetical variant: the page explains what happens 
 [[allow]]
 rule = "unknown-symbol"
 value = "HirStmtKind::TryResources"
-file = "crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md"
+file = "crates/0-base/axle_hir_exports/METADATA_VERSIONS.md"
 why = "The schema log records what moved between versions, a deletion included: v64 removed this variant, and the entry recording it has to name the shape that left. Resolving it against the current tree would forbid the log from ever recording a removal."
 
 # ── The stdlib reference pages are generated, and live outside the repository ──

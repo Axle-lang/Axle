@@ -6,9 +6,9 @@
 
 use axle_common::abi;
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::HirClassExport;
 use axle_hir::{HirField, HirTypeDef};
 use axle_hir_core::{naming, ClassOrigin, FunctionId, HirType, TypeId};
+use axle_hir_exports::HirClassExport;
 
 use super::abstract_instances;
 use super::definition::{abandon_dispatch, lower_fields, placeholder, stamp_origin};

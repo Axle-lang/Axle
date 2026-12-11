@@ -9,7 +9,7 @@
 
 use std::mem;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 
 use axle_lexer::tokenize;
 use axle_parser::Parser;

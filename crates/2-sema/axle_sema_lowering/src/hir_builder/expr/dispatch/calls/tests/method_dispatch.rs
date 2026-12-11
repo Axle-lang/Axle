@@ -28,8 +28,8 @@ fn method_call_emits_error_when_receiver_has_no_method() {
 /// typecheck and hand codegen a void where an `i64` is expected.
 #[test]
 fn builtin_class_method_call_uses_real_return_type() {
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir_core::HirType;
+    use axle_hir_exports::StdlibMetadata;
 
     let mut meta = StdlibMetadata::empty();
     // Register a builtin class named `Bytes` (the value maps to its

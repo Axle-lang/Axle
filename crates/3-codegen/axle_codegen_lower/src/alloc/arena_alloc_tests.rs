@@ -3,12 +3,12 @@
 use axle_common::abi::symbol;
 use axle_common::{abi, limits, IntBits};
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
     HirArenaAllocation, HirExpr, HirExprKind, HirField, HirProgram, HirStmt, HirStmtKind,
     HirTypeDef,
 };
 use axle_hir_core::{ArenaId, HirAllocStrategy, HirNodeId, HirType, Visibility};
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 use axle_codegen_llvm_kernel::calls::FnParams;

@@ -10,10 +10,11 @@ use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirStmt, HirStmtKind};
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{
     ArenaId, Finalization, FunctionId, HirAllocStrategy, HirNodeId, LocalId, Reason, TypeId,
 };
+
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
 use super::super::owned_util::ClassTeardowns;
 use super::frame_escape::EscapeRoute;

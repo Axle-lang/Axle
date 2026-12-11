@@ -2,7 +2,8 @@
 //! the announcement on its argument.
 
 use axle_hir::HirProgram;
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
+
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
 use super::{filter, tested};
 

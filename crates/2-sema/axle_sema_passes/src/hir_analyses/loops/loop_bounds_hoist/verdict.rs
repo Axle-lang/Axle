@@ -19,8 +19,9 @@
 //! premise the whole body failed.
 
 use axle_hir::HirExpr;
-use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{HirNodeId, Reason};
+
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
 /// The pass's schedule label, and the name a journal row carries.
 const PASS: &str = "loop_bounds_hoist";
@@ -90,7 +91,7 @@ pub(super) fn loop_declined(bound: &HirExpr, blocker: Blocker, detail: &'static 
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::HirExprKind;
-    use axle_hir_core::{decision, HirNodeId, HirType};
+    use axle_hir_core::{HirNodeId, HirType};
 
     use super::*;
 
@@ -137,7 +138,7 @@ mod tests {
     /// bound it was posed against.
     #[test]
     fn test_loop_declined_files_the_premise_at_the_bound() {
-        let r = decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         loop_declined(&bound(11), Blocker::LoopContainsCall, "a call in the body");
         let log = r.take();
         assert_eq!(log.len(), 1);

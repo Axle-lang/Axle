@@ -442,7 +442,7 @@ fn param_passthrough_compiles() {
 }
 
 use axle_common::abi::symbol;
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 
 use crate::error::CodegenError;
 use crate::{compile_hir_to_module_with_meta_and_opts, CodegenOptions};

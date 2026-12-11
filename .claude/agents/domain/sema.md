@@ -77,7 +77,7 @@ both renumbering what they copy. Prefer the enum on the node.
 | A constant allocation count that describes no buffer | must be **refused**, not emitted |
 | A pre-check transform emitting HIR a later check would reject | acceptance starts depending on the optimisation level |
 | A post-check transform introducing a diagnostic | same failure, other direction |
-| A new serialisable HIR field | the blob is bincode, positional: the field moves every byte after it, and `#[serde(default)]` does not save a stale blob. Bump `CURRENT_SCHEMA_VERSION` and log it in `axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md`, or `decode_checked` cannot reject the mis-decode |
+| A new serialisable HIR field | the blob is bincode, positional: the field moves every byte after it, and `#[serde(default)]` does not save a stale blob. Bump `CURRENT_SCHEMA_VERSION` and log it in `axle_hir_exports/src/METADATA_VERSIONS.md`, or `decode_checked` cannot reject the mis-decode |
 | `HirFunction { may_throw: false, … }` written by hand | analysis-phase fields absorb their default via `..Default::default()` (CONV-026) |
 
 ## When you stop

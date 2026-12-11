@@ -21,14 +21,11 @@
 //! - [`verdict`] — the total enums a node carries for a decision sema makes and
 //!   codegen transcribes, each with a documented conservative `Default`.
 //! - `stamp` — [`Stamped`]: a fact with the pass and the rule that proved it.
-//! - [`decision`] — the decision journal: what each pass concluded and what it
-//!   refused, queried by subject.
 //! - [`tables`] — static lookup tables: builtins, primitive methods, intrinsic
 //!   lowerings, atomics, vector math.
 //! - [`naming`] — name conventions shared across the sema / codegen boundary.
 
 mod cast_between;
-pub mod decision;
 pub mod ids;
 pub mod naming;
 mod ops;

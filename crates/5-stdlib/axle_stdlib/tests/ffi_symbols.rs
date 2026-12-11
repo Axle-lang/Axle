@@ -347,7 +347,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
 /// rebuild, or a module disappearing from the build.
 #[test]
 fn stdlib_meta_deserializes_with_current_schema() {
-    use axle_hir::stdlib_metadata::{StdlibMetadata, CURRENT_SCHEMA_VERSION};
+    use axle_hir_exports::{StdlibMetadata, CURRENT_SCHEMA_VERSION};
 
     let bytes = axle_stdlib::STDLIB_METADATA;
     let meta =
@@ -370,7 +370,7 @@ fn stdlib_meta_deserializes_with_current_schema() {
 /// `Optional<T>`, so the entry is `Optional<T0>`.
 #[test]
 fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
-    use axle_hir::stdlib_metadata::{HirTypeRef, StdlibMetadata};
+    use axle_hir_exports::{HirTypeRef, StdlibMetadata};
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
         .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
@@ -416,8 +416,8 @@ fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
 /// against each other.
 #[test]
 fn the_reserved_closeable_contract_is_declared_as_written() {
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir_core::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
+    use axle_hir_exports::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
         .expect("RUNTIME_METADATA must deserialize as StdlibMetadata");
@@ -456,11 +456,11 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
 /// other check still green.
 #[test]
 fn test_reserved_iteration_contract_is_declared_as_written() {
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir_core::naming::{
         ELEMENT_AT_METHOD, HAS_NEXT_METHOD, ITERABLE_TRAIT_NAME, ITERATOR_TRAIT_NAME, NEXT_METHOD,
         NEXT_SLOT_METHOD,
     };
+    use axle_hir_exports::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
         .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
@@ -517,8 +517,8 @@ fn test_reserved_iteration_contract_is_declared_as_written() {
 /// declaration.
 #[test]
 fn the_reserved_thread_join_verb_is_declared_as_written() {
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir_core::naming::{THREAD_JOIN_METHOD, THREAD_TYPE_NAME};
+    use axle_hir_exports::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
         .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
@@ -554,8 +554,8 @@ fn the_reserved_thread_join_verb_is_declared_as_written() {
 /// control: its `Process` is minted for the call.
 #[test]
 fn test_returned_argument_chained_setters_export_their_receiver() {
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir_core::naming;
+    use axle_hir_exports::StdlibMetadata;
 
     /// A method's receiver is its argument at this position.
     const RECEIVER: usize = 0;
@@ -607,7 +607,7 @@ fn test_returned_argument_chained_setters_export_their_receiver() {
 /// embedding `HirFunction` wholesale.
 #[test]
 fn stdlib_metadata_shape_is_pinned_to_schema_version() {
-    use axle_hir::stdlib_metadata::{
+    use axle_hir_exports::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
         HirTraitMethodExport, HirTypeExport, HirTypeExportKind, StdlibMetadata,
         CURRENT_SCHEMA_VERSION,
@@ -616,7 +616,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // Bump this in lock-step with `CURRENT_SCHEMA_VERSION`. What each version
     // changed, why the bytes move and what the mis-decode would have cost is
     // one entry per bump in
-    // `crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md` —
+    // `crates/0-base/axle_hir_exports/METADATA_VERSIONS.md` —
     // **read it before bumping, and add an entry when you do.** Note that the
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no

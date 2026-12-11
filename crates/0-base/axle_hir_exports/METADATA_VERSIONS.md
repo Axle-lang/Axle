@@ -1,7 +1,7 @@
 # `stdlib_meta.bin` — the schema version log
 
 One entry per bump of `CURRENT_SCHEMA_VERSION`
-(`crates/0-base/axle_hir/src/stdlib_metadata/types/mod.rs`), newest last.
+(`crates/0-base/axle_hir_exports/src/schema/mod.rs`), newest last.
 
 ## Why this log exists at all
 

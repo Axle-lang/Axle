@@ -23,9 +23,9 @@
 use std::mem;
 use std::sync::OnceLock;
 
-use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef, StdlibMetadata};
 use axle_hir_core::primitive_methods::{NUMERIC_METHODS, STRING_METHODS};
 use axle_hir_core::{naming, HirType};
+use axle_hir_exports::{HirFunctionExport, HirTypeRef, StdlibMetadata};
 
 /// Merged stdlib + runtime metadata, decoded as the CLI pipeline does.
 fn metadata() -> &'static StdlibMetadata {

@@ -8,9 +8,9 @@
 
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::HirFunctionExport;
 use axle_hir::{HirBlock, HirFunction, HirParameter};
 use axle_hir_core::{naming, FunctionId, HirFunctionKind, HirType, SelfAbiKind, TypeId};
+use axle_hir_exports::HirFunctionExport;
 
 use super::type_ref::{lower_type_ref, resolve_throws_names};
 use super::{free_function, LowerCtx};

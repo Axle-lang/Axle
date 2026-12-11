@@ -13,8 +13,8 @@ use axle_ast::declaration::{ClassDecl, TraitDecl};
 use axle_diagnostics::Span;
 use axle_hir_core::{naming, FunctionId, TypeId};
 
-use axle_hir::stdlib_metadata::HirTraitExport;
 use axle_hir::{visitor, HirExpr, HirFunction, HirVisitMut, NodeIdAllocator, TraitDefaultImpl};
+use axle_hir_exports::HirTraitExport;
 use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
 use super::as_named;

@@ -276,7 +276,7 @@ pub const TABLE: &[Confinement] = &[
             "axle_hir/src/program/query/",
             // The stdlib metadata's own tables: a lookup there names an
             // *exported* symbol, which is what those tables are keyed by.
-            "axle_hir/src/stdlib_metadata/",
+            "axle_hir_exports/src/",
             // The synthesis of a stub from an export: it scans the metadata's
             // export table, whose `functions` are keyed by the exported name.
             "axle_sema_lowering/src/hir_builder/stdlib_class/",

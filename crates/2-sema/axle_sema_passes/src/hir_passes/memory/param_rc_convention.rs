@@ -46,9 +46,9 @@ use std::collections::{HashMap, HashSet};
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{FunctionId, ParamRcConvention, Reason};
 
+use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::ownership::param::capture::{
     capture_channels, captured_params, CaptureChannel,
 };
@@ -378,10 +378,11 @@ mod tests {
         HirAssignExpr, HirBlock, HirCallExpr, HirCastExpr, HirFieldExpr, HirFunction, HirIndexExpr,
         HirLValue, HirParameter, HirSpawn, HirStmt, HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::decision::{Blocker, Decision, Outcome, Subject};
     use axle_hir_core::{
         AccessBytes, CastKind, FunctionId, HirNodeId, HirType, LocalId, ParamId, TypeId,
     };
+
+    use axle_sema_decisions::{Blocker, Decision, Outcome, Subject};
 
     use super::*;
 
@@ -486,8 +487,7 @@ mod tests {
     /// Run the pass over `prog` with a journal open and return what it filed
     /// about the callee's parameter 0.
     fn journal_for_callee(prog: &mut HirProgram) -> Decision {
-        let recording =
-            axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+        let recording = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         run(prog);
         recording
             .take()
@@ -771,7 +771,7 @@ mod tests {
         for (body, arg) in fixtures {
             let quiet = stamp_callee(body.clone(), arg.clone());
             let recording =
-                axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+                axle_sema_decisions::recorder().expect("a fresh thread is not recording");
             let noisy = stamp_callee(body, arg);
             drop(recording);
             assert_eq!(quiet, noisy);

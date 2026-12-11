@@ -885,7 +885,7 @@ exists (`derive_with_known_parks`); it is not exposed at the build output.
 **Where** : `crates/5-stdlib/axle_stdlib/build_modules/wait_export.rs`,
 `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/trait_dispatch_rows.rs`.
 
-**Docs** : `crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md` (entry 63, field `wait`).
+**Docs** : `crates/0-base/axle_hir_exports/METADATA_VERSIONS.md` (entry 63, field `wait`).
 
 **Proposal** : a gate `exported_waits(&[HirProgram], …)` in `axle_sema_facts`,
 which relies on the sema trait rows and is called by both build scripts.

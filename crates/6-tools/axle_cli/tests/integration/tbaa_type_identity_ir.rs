@@ -23,7 +23,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen::OptLevel;
 

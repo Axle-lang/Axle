@@ -4,8 +4,8 @@
 //! synthesis pipeline.
 
 use axle_ast::Span;
-use axle_hir::stdlib_metadata::HirTypeRef;
 use axle_hir_core::{ArenaId, ArraySize, FnAbi, HirType, TupleShape};
+use axle_hir_exports::HirTypeRef;
 
 use super::{synthesize, synthesize_trait, synthesize_value_type, LowerCtx};
 use crate::error::SemanticError;
@@ -142,7 +142,7 @@ fn resolve_user_type_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> HirType 
 }
 
 /// Resolve an extern "C" fn's declared `throws` class names (from
-/// [`axle_hir::stdlib_metadata::HirFunctionExport::throws`]) to
+/// [`axle_hir_exports::HirFunctionExport::throws`]) to
 /// `HirType`s.
 ///
 /// Each entry names an exception class; resolution mirrors the

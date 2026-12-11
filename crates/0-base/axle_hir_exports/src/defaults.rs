@@ -4,7 +4,7 @@
 
 use axle_common::abi::{fn_name, mod_path, symbol};
 
-use super::types::{InternalRole, QualifiedName, StdlibMetadata};
+use crate::schema::{InternalRole, QualifiedName, StdlibMetadata};
 
 /// Every `InternalRole`, in declaration order. The array length is
 /// asserted against this list inside [`StdlibMetadata::with_defaults`]'s

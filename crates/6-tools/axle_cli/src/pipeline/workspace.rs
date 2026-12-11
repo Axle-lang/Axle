@@ -54,7 +54,7 @@ pub fn compile_workspace_emit(
     // so the bracket spans `analyze` rather than the emission that reads the log
     // — the same shape the single-source path takes.
     let recorder = match emit.reads_the_journal() {
-        true => axle_hir_core::decision::recorder(),
+        true => axle_sema_decisions::recorder(),
         false => None,
     };
     let analysed = analyze(

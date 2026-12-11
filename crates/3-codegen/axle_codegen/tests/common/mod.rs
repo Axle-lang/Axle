@@ -15,7 +15,7 @@
 use std::path::PathBuf;
 use std::{fs, mem};
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen::{Compiler, OptLevel};
 use axle_lexer::tokenize;

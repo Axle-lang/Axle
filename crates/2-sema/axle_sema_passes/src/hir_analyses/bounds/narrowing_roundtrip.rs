@@ -22,7 +22,8 @@
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirProgram};
-use axle_hir_core::decision::{record, Decision, Outcome, Subject};
+
+use axle_sema_decisions::{record, Decision, Outcome, Subject};
 
 /// The name this pass files its journal entries under.
 pub(crate) const PASS_NAME: &str = "narrowing_roundtrip";

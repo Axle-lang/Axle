@@ -1,0 +1,13 @@
+[package]
+name = "axle_sema_decisions"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+axle_common.workspace = true
+axle_hir_core.workspace = true
+
+[lints]
+workspace = true

@@ -35,11 +35,12 @@ use axle_hir::{
     HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
     HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder,
 };
-use axle_hir_core::decision::Blocker;
 use axle_hir_core::{
     ArithOp, CmpOp, FpMode, HirType, LocalId, RangeSignedness, ScalarSignedness, VectorElem,
     VectorOp, VectorShape,
 };
+
+use axle_sema_decisions::Blocker;
 
 use crate::hir_passes::loops::auto_vectorize::bounds::{owed_prechecks, LaneSpan, OwedPrecheck};
 use crate::hir_passes::loops::auto_vectorize::emit::AUTOVEC_IV_NAME;
@@ -443,11 +444,12 @@ mod tests {
 
     use axle_common::SimdCapabilities;
     use axle_diagnostics::Span;
-    use axle_hir_core::decision::Outcome;
     use axle_hir_core::{
         AccessBytes, ArraySize, BoundsCheckPolicy, HirLenSource, HirNodeId, IndexSignedness,
         Stamped,
     };
+
+    use axle_sema_decisions::Outcome;
 
     use axle_hir::{HirArithBinary, HirAssignExpr, HirIndexExpr, NodeIdAllocator};
     use axle_sema_facts::int::bounded_slots::BoundedSlots;
@@ -773,9 +775,9 @@ mod tests {
             span: span(),
             ..Default::default()
         });
-        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         let changed = super::super::run(&mut program, SimdCapabilities::baseline());
-        let log: Vec<axle_hir_core::decision::Decision> = r
+        let log: Vec<axle_sema_decisions::Decision> = r
             .take()
             .into_iter()
             .filter(|d| d.pass == "auto_vectorize")
@@ -897,7 +899,7 @@ mod tests {
     }
 
     /// Run the pass over a one-function program and hand back its records.
-    fn vectorisation_records(statements: Vec<HirStmt>) -> Vec<axle_hir_core::decision::Decision> {
+    fn vectorisation_records(statements: Vec<HirStmt>) -> Vec<axle_sema_decisions::Decision> {
         let mut program = axle_hir::HirProgram::new();
         program.push_function(axle_hir::HirFunction {
             id: axle_hir_core::FunctionId::new(0),
@@ -906,7 +908,7 @@ mod tests {
             span: span(),
             ..Default::default()
         });
-        let r = axle_hir_core::decision::recorder().expect("a fresh thread is not recording");
+        let r = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         let _ = super::super::run(&mut program, SimdCapabilities::baseline());
         r.take()
             .into_iter()

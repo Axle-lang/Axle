@@ -17,9 +17,9 @@
 //! journal so the conservative answer is not mistaken for a pass that never ran.
 
 use axle_hir::HirProgram;
-use axle_hir_core::decision::{Blocker, Decision, Outcome, Subject};
-use axle_hir_core::{decision, CalleeWrites};
+use axle_hir_core::CalleeWrites;
 
+use axle_sema_decisions::{Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::call::from_hir::TraitPolicy;
 use axle_sema_facts::call::trait_rows::TraitRows;
 use axle_sema_facts::call::writes;
@@ -65,7 +65,7 @@ fn summaries_or_refusal(
     match summaries {
         Ok(summaries) => summaries,
         Err(refusal) => {
-            decision::record(|| Decision {
+            axle_sema_decisions::record(|| Decision {
                 pass,
                 function: None,
                 node: None,
@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn test_callee_writes_refused_graph_is_journalled_and_summarises_nothing() {
         const PUSHED_NODES: usize = 1;
-        let recorder = decision::recorder().expect("a fresh thread is not recording");
+        let recorder = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         let refusal = CfgError::EdgeNodeOutOfRange {
             node: PUSHED_NODES,
             node_count: PUSHED_NODES,
@@ -107,7 +107,7 @@ mod tests {
     /// summaries are the answer.
     #[test]
     fn test_callee_writes_built_graph_files_nothing() {
-        let recorder = decision::recorder().expect("a fresh thread is not recording");
+        let recorder = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         let summaries = vec![CalleeWrites::Anything];
         assert_eq!(summaries_or_refusal(Ok(summaries), AFTER_DISPATCH).len(), 1);
         assert!(recorder.take().is_empty());

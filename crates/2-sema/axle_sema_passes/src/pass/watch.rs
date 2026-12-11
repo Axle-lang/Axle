@@ -25,9 +25,9 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
 
 use axle_hir::{integrity, HirProgram};
-use axle_hir_core::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::Reason;
 
+use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_sema_kernel::pass::PassObserver;
 
 /// Files one journal record per scheduled pass.

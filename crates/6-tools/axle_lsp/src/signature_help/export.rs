@@ -20,8 +20,8 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_common::abi::stdlib_naming;
-use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport};
 use axle_hir_core::{builtins, naming, BuiltinId, Visibility};
+use axle_hir_exports::{HirClassExport, HirFunctionExport};
 
 use crate::completion::{format_type_ref, stdlib_static_export};
 use crate::hover::doc_comments;
