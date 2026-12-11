@@ -1,6 +1,6 @@
 ---
 name: axle-guide-layers
-description: "How to respect the Axle layering — the 38-crate workspace and its L0–L4 levels, the R-01…R-09 rules, the rule that dependencies descend while data returns upward through return values, the four L0 crates and their purity boundary, what belongs in which crate, and where a shared mechanism or a new crate goes. Load before adding a crate, a dependency edge, a module that crosses phases, or when a `use` looks like it climbs."
+description: "How to respect the Axle layering — the 39-crate workspace and its L0–L4 levels, the R-01…R-09 rules, the rule that dependencies descend while data returns upward through return values, the four L0 crates and their purity boundary, what belongs in which crate, and where a shared mechanism or a new crate goes. Load before adding a crate, a dependency edge, a module that crosses phases, or when a `use` looks like it climbs."
 ---
 
 # Axle — the layers

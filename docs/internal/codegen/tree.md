@@ -724,20 +724,20 @@ src/
       plan.rs                                103
       plan_tests.rs                          138
       scratch.rs                             114
-  compiler/                                 2050  (13 files)
+  compiler/                                 2057  (13 files)
     alloc_stats.rs                            63
     builder.rs                               364
     codegen_options.rs                        56
     cpu_attrs.rs                             128
     emit.rs                                  303
-    fold.rs                                  126
+    fold.rs                                  122
     intent.rs                                116
     machine_level.rs                         160
     mod.rs                                    34
     parallel.rs                              155
     pipeline.rs                              289
     unit_planning.rs                         110
-    vector_kernels.rs                        146
+    vector_kernels.rs                        157
   error/                                     143  (4 files)
     mod.rs                                     5
     msg/                                     138  (3 files)
