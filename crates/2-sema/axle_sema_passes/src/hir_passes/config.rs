@@ -181,11 +181,10 @@ pub struct PipelineConfig {
     /// Per-pass on/off table. Pre-fill with `full` or `floor` then override
     /// individual flags as needed.
     pub(crate) transforms: TransformsToggle,
-    /// What the machine compiling the program executes natively. `None` on the
-    /// paths that never asked (tests, LSP) — those fall back to the SIMD
-    /// baseline, so a wider build machine never silently changes their emitted
-    /// shapes.
-    pub(crate) simd_capabilities: Option<axle_common::SimdCapabilities>,
+    /// What the code being emitted executes. The portable baseline on the paths
+    /// that never asked (tests, LSP), so a wider build machine never silently
+    /// changes their emitted shapes.
+    pub(crate) simd_capabilities: SimdCapabilities,
     /// How far `const_fold`'s local substitution reaches:
     /// [`LetPropagation::Substitute`] for codegen — the two spellings mean the
     /// same thing and should compile to the same facts — and
@@ -212,7 +211,7 @@ impl PipelineConfig {
     fn with_transforms(transforms: TransformsToggle) -> Self {
         Self {
             transforms,
-            simd_capabilities: None,
+            simd_capabilities: SimdCapabilities::baseline(),
             lets: LetPropagation::Substitute,
             crate_symbols: None,
         }
@@ -221,9 +220,7 @@ impl PipelineConfig {
     /// The target facts the transform schedule threads to its passes.
     pub(crate) fn inputs(&self) -> XformInputs {
         XformInputs {
-            simd: self
-                .simd_capabilities
-                .unwrap_or_else(SimdCapabilities::baseline),
+            simd: self.simd_capabilities,
             lets: self.lets,
             crate_symbols: self.crate_symbols.clone(),
             faults: Vec::new(),

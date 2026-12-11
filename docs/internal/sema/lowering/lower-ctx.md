@@ -55,7 +55,7 @@ missed on one of them and silently take its default there. A field added to
 | `disabled_transforms: Vec<Transform>` | transforms to run without, for pass attribution |
 | `optional_passes: OptionalPasses` | whether the optional passes run at all — `Floor` is the `-O0` floor |
 | `entry_point: EntryPoint` | gate for `E0001` (main-present check) — `Required` for the CLI, `Optional` for the LSP |
-| `simd_capabilities: Option<SimdCapabilities>` | host SIMD features for `@vectorize` validation |
+| `simd_capabilities: SimdCapabilities` | SIMD features of the emitted code for `@vectorize` validation; the baseline by default |
 | `target_facts: TargetFacts` | what this build compiles for; the same value `@target(…)` filtered declarations with |
 
 ## Per-program state (on `LowerCtx` directly)

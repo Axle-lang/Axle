@@ -38,8 +38,8 @@ pub struct RunRequest {
     pub trivial_inlining: TrivialInlining,
     /// Whether the optional transforms and analyses run at all.
     pub optional_passes: OptionalPasses,
-    /// The lanes the target offers; `None` keeps the baseline.
-    pub simd_capabilities: Option<SimdCapabilities>,
+    /// What the code being emitted executes.
+    pub simd_capabilities: SimdCapabilities,
     /// Transforms the caller asked to run without.
     pub disabled_transforms: Vec<Transform>,
     /// The crates of a workspace build and its entry crate; `None` for a build
@@ -111,6 +111,8 @@ impl ProgramRun<'_> {
     pub fn run(mut self) {
         self.run_pre_check();
         self.program.is_stdlib_build = self.request.is_stdlib_module;
+        self.program
+            .set_planned_simd(self.request.simd_capabilities);
         self.drop_unjudged_bodies();
         self.run_blocking_checks();
 

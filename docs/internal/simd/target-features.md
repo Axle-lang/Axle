@@ -98,15 +98,30 @@ initialisation.
 
 ## Sema usage
 
-`AnalyzeOptions::simd_capabilities` is an `Option<SimdCapabilities>`. The CLI
-fills it from `PipelineOptions::simd_capabilities`, which builds the same
-compiler the emit path uses, so sema and codegen cannot disagree. The value
-gates the `vectorize_width_unsupported` rejection
-(`axle_sema_base::error::msg::simd`, **E0292**) and feeds `auto_vectorize`.
+`AnalyzeOptions::simd_capabilities` is a `SimdCapabilities`, never absent. The
+CLI fills it from `PipelineOptions::simd_capabilities`, which builds the same
+compiler the emit path uses. The value gates the `vectorize_width_unsupported`
+rejection (`axle_sema_base::error::msg::simd`, **E0292**) and feeds
+`auto_vectorize`.
 
-`None` falls back to `SimdCapabilities::baseline()`. The LSP and the tests use
-that fallback: the editor preset `AnalyzeOptions::for_lsp` does not set the
-field, so it stays at `None`.
+Its default is `SimdCapabilities::baseline()`, held in one place, and it is what
+a build with no flag resolves to. The LSP and the tests keep it: the editor
+preset `AnalyzeOptions::for_lsp` does not set the field.
+
+### The plan is recorded and checked
+
+Sema writes the value it planned against on the program
+(`HirProgram::planned_simd`, through `set_planned_simd`, before its first pass).
+`Compiler::compile_module` then compares it with the capabilities of the build's
+own target: `SimdCapabilities::covers` refuses a plan that relies on a lane
+width or on FMA the target does not offer. A plan narrower than the target only
+leaves speed unused and passes.
+
+The providers (flags `--target`, `--target-cpu`, `--target-features`, the
+manifest profile's `target-cpu` / `target-features`, `native`) all merge into one
+`PipelineOptions` before either side reads it. The check is the net under a
+driver that builds sema's options and the `Compiler` from two different
+configurations: that mismatch is a diagnostic, not an illegal instruction.
 
 ## Cross-compile
 

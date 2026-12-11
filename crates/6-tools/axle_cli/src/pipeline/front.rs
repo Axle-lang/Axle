@@ -209,7 +209,7 @@ pub(crate) fn analyse_unit(
         .with_unreached_bodies(unreached);
     // The cap `@vectorize(width: N)` is validated against, and the lane width
     // `auto_vectorize` plans, are the emitted target's (E0292).
-    analyze_opts.simd_capabilities = Some(simd);
+    analyze_opts.simd_capabilities = simd;
     // The same facts that pick a port's files pick a declaration's
     // `@target`: one target, one program, whichever granularity the
     // author wrote the condition at.

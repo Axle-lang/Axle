@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_common::SimdCapabilities;
 use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
@@ -107,6 +108,12 @@ impl HirProgram {
     /// reads a half-written list.
     pub fn set_link_libs(&mut self, link_libs: Vec<String>) {
         self.link_libs = link_libs;
+    }
+
+    /// Record [`Self::planned_simd`]; the sema pipeline alone calls it, before
+    /// its first pass.
+    pub fn set_planned_simd(&mut self, planned_simd: SimdCapabilities) {
+        self.planned_simd = planned_simd;
     }
 
     /// Publish [`Self::discharged_faults`]; `hir_analyses::relational` concludes

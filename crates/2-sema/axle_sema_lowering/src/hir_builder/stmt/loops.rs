@@ -32,7 +32,7 @@ use for_of_range_value::RangeValueSite;
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Mutability, Statement as AstStatement};
-use axle_common::{SimdCapabilities, VectorizeHint};
+use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirDoWhileStmt, HirExprKind, HirForLoopStmt, HirForPattern, HirLoopMeta, HirStmt,
@@ -46,21 +46,16 @@ use crate::hir_builder::ctx::{Guard, LowerCtx};
 use crate::hir_builder::expr;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
-/// Reject `@vectorize(width: N)` requests the machine compiling the
-/// program can't satisfy. Falls back to
-/// `SimdCapabilities::baseline()` (SSE2 / NEON 128-bit) when the CLI
-/// supplied no feature snapshot — the LLVM default codegen target.
+/// Reject `@vectorize(width: N)` requests the code being emitted can't
+/// execute, against the capabilities the build resolved for its target
+/// (the SSE2 / NEON baseline when it named none).
 /// `Enable` / `Disable` / `Unroll` shapes have no width to validate;
 /// they pass through unchanged.
 fn validate_vectorize_hint(ctx: &mut LowerCtx, hint: &Option<VectorizeHint>, span: Span) {
     let Some(VectorizeHint::Width(width)) = hint else {
         return;
     };
-    let caps = ctx
-        .opts
-        .simd_capabilities
-        .unwrap_or_else(SimdCapabilities::baseline);
-    let max = caps.max_f32_lanes();
+    let max = ctx.opts.simd_capabilities.max_f32_lanes();
     if *width > max {
         ctx.err(SemanticError::vectorize_width_unsupported(
             *width, max, span,

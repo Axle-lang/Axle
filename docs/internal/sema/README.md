@@ -43,7 +43,7 @@ pub fn analyze_workspace(
 |---|---|
 | `stdlib_meta`, `is_stdlib_module`, `module_path`, `trivial_inlining`, `entry_point` | |
 | `optional_passes` | the `-O0` floor: the optional `Optimise` transforms are skipped at `OptionalPasses::Floor` |
-| `simd_capabilities: Option<SimdCapabilities>` | populated by the CLI from the codegen-side host scrape, `None` in tests |
+| `simd_capabilities: SimdCapabilities` | what the emitted code executes, from the CLI's target / CPU / feature pair; the baseline by default (tests, editor) |
 | `profiler: Option<&Profiler>` | borrowed, set only on `axle build --verbose` |
 
 Callers never reach into `hir_builder`: everything goes through

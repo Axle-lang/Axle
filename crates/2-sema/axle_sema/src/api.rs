@@ -73,14 +73,20 @@ pub struct AnalyzeOptions<'a> {
     /// and signature help.
     pub trivial_inlining: TrivialInlining,
 
-    /// SIMD capabilities of the CPU the compiler itself runs on, parsed
-    /// from `inkwell::TargetMachine::get_host_cpu_features()`. Sema reads
-    /// this when validating `@vectorize(width: N)`, so a request wider than
-    /// the compiling machine executes surfaces as E0292 instead of as IR
-    /// this machine cannot run — `--target` names the output and does not
-    /// move the cap. `None` falls back to
-    /// `SimdCapabilities::baseline()` (SSE2 / NEON 128-bit).
-    pub simd_capabilities: Option<axle_common::SimdCapabilities>,
+    /// What the code this build emits can execute: the lane widths sema plans
+    /// loops to, the `@vectorize(width: N)` ceiling (E0292) and whether a
+    /// multiply-add may be fused.
+    ///
+    /// Resolved by the driver from the same target, CPU and feature pair the
+    /// emitting `Compiler` stamps on every function, never from the machine
+    /// running the compiler (unless `--target-cpu native` says so). The default
+    /// is the portable baseline, `SimdCapabilities::baseline`: what a build
+    /// with no flag resolves to, and what the editor paths keep so a wider
+    /// build machine never changes the shapes they show.
+    ///
+    /// Sema records it on the program (`HirProgram::planned_simd`) and the
+    /// driver refuses to emit for a target that offers less.
+    pub simd_capabilities: axle_common::SimdCapabilities,
 
     /// Transforms to run **without**.
     ///
@@ -143,7 +149,7 @@ impl<'a> Default for AnalyzeOptions<'a> {
             is_stdlib_module: false,
             module_path: None,
             trivial_inlining: TrivialInlining::Enabled,
-            simd_capabilities: None,
+            simd_capabilities: axle_common::SimdCapabilities::baseline(),
             entry_point: EntryPoint::Required,
             profiler: None,
             disabled_transforms: &[],
@@ -315,7 +321,6 @@ impl AnalyzeOptions<'_> {
             unreached_bodies: self.unreached_bodies,
             trivial_inlining: self.trivial_inlining,
             optional_passes: self.optional_passes,
-            // The editor path leaves this `None` and keeps the baseline lanes.
             simd_capabilities: self.simd_capabilities,
             disabled_transforms: self.disabled_transforms.to_vec(),
             crate_symbols,

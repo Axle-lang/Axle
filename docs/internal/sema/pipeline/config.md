@@ -121,10 +121,9 @@ are both built by one `selecting()` over `Transform::ALL`, so neither lists a fi
 ```rust
 pub struct PipelineConfig {
     pub(crate) transforms:  TransformsToggle,
-    // The compiling machine's CPU facts, threaded to `auto_vectorize`.
-    // `None` on the paths that never asked (tests, LSP) → falls back to the
-    // SIMD baseline.
-    pub(crate) simd_capabilities: Option<axle_common::SimdCapabilities>,
+    // What the emitted code executes, threaded to `auto_vectorize`. The SIMD
+    // baseline on the paths that never asked (tests, LSP).
+    pub(crate) simd_capabilities: axle_common::SimdCapabilities,
     // How far `const_fold`'s local substitution reaches: `Substitute` folds a
     // provably-unwritten `let` the way it folds a declared `const` — the two
     // spellings mean the same thing and should compile to the same facts —

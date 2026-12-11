@@ -10,12 +10,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lower::error::{emit_err, llvm_err_vec as codegen_err_vec, CodegenError};
 use axle_codegen_lower::labels;
 use axle_codegen_lower::units::UnitPlan;
 use axle_codegen_lower::ProgramLowering;
 use axle_common::SimdCapabilities;
-use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::machine::{
@@ -58,21 +57,35 @@ impl Compiler {
         // read as a table index.
         #[cfg(debug_assertions)]
         hir.assert_well_formed();
-        let default_meta;
-        let meta = match &self.stdlib_meta {
-            Some(m) => m,
-            None => {
-                default_meta = StdlibMetadata::with_defaults();
-                &default_meta
-            }
-        };
+        self.refuse_plan_wider_than_target(hir)?;
         ProgramLowering {
             hir,
             module_name: &self.module_name,
-            metadata: meta,
+            metadata: &self.stdlib_meta,
             options: self.codegen_options(unit),
         }
         .lower(context)
+    }
+
+    /// Refuse a program sema planned for more SIMD than this build's target
+    /// executes.
+    ///
+    /// Sema shapes loops to the lanes it was told the target has, and the
+    /// functions are stamped with the instruction set this compiler resolved.
+    /// A pair that disagrees would emit an instruction the machine lacks and
+    /// fault at run time, so the disagreement is a diagnostic here.
+    fn refuse_plan_wider_than_target(
+        &self,
+        hir: &axle_hir::HirProgram,
+    ) -> Result<(), Vec<CodegenError>> {
+        let offered = self.simd_capabilities();
+        match offered.covers(hir.planned_simd) {
+            true => Ok(()),
+            false => Err(vec![emit_err(msg::planned_simd_exceeds_target(
+                hir.planned_simd,
+                offered,
+            ))]),
+        }
     }
 
     /// Lower HIR, pin triple and data layout, fold in the stdlib / runtime
@@ -405,6 +418,24 @@ mod tests {
             os: Platform::Linux,
             arch: Arch::X86_64,
         })
+    }
+
+    /// A program sema shaped for AVX2 must not be lowered for a target that
+    /// stays at the baseline: the refusal is the diagnostic that replaces an
+    /// illegal instruction at run time.
+    #[test]
+    fn test_compile_module_refuses_a_program_planned_wider_than_the_target() {
+        let mut hir = axle_hir::HirProgram::default();
+        hir.set_planned_simd(axle_common::SimdCapabilities::from_feature_string("+avx2"));
+        let context = axle_codegen_llvm_kernel::ir::Context::new();
+
+        let refusal = x86_compiler().compile_module(
+            &hir,
+            &context,
+            &axle_codegen_lower::units::UnitPlan::whole_program(),
+        );
+
+        assert!(refusal.is_err());
     }
 
     /// The default build targets the portable baseline whatever machine

@@ -77,7 +77,7 @@ analyses files nobody imported yet.
 let tokens   = axle_lexer::tokenize_with_source(source, source_id)?;
 let program  = axle_parser::parse(tokens)?;                            // → axle_ast::Program
 var opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
-opts.simd_capabilities = Some(compiler.simd_capabilities());
+opts.simd_capabilities = compiler.simd_capabilities();
 let hir      = axle_sema::analyze_with_opts(&program, opts)?;          // → axle_hir::HirProgram
 let bytes    = axle_codegen::Compiler::new(...).compile_hir_to_binary(&hir, &out)?;
 ```
@@ -87,7 +87,7 @@ Notes:
   It verifies each blob's `schema_version` against `CURRENT_SCHEMA_VERSION` and returns a typed `MetaDecodeError` (not a raw bincode panic) on decode failure or stale schema.
   A mismatch in the embedded binary is the "binary is corrupt, reinstall" case.
   Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
-- `Compiler::simd_capabilities()` answers for the target and CPU the build emits, from the same `--target`, `--target-cpu` and `--target-features` codegen is given, and is fed back into sema so the `vectorize` checks reject hints the emitted code cannot run. `host_simd_capabilities()` is the host-only snapshot behind it for a native build.
+- `Compiler::simd_capabilities()` answers for the target and CPU the build emits, from the same `--target`, `--target-cpu` and `--target-features` codegen is given, and is fed back into sema so the `vectorize` checks reject hints the emitted code cannot run. Sema records what it planned on the program (`HirProgram::planned_simd`), and `Compiler::compile_module` refuses a plan wider than its own target offers. `host_simd_capabilities()` is the host-only snapshot behind it for a native build.
 - The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header,decisions}`. Only the final step differs per emit kind; `decisions` additionally brackets the analysis with a `axle_hir::decision` recorder, since the journal records only while one is live.
 - **The parsed tree is released when the analysis returns.** The HIR owns everything emission reads, so the driver empties `Program::declarations` before codegen starts (`EmitKind::prints_the_parsed_tree` names the one artefact that still needs it, `--emit=ast`). Held through emission, the tree sits under codegen's memory peak for nothing; a new artefact that reads the AST must answer `true` there or it prints an empty program.
 - LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`server/dispatch.rs` / `server/server.rs`).

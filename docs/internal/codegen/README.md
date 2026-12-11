@@ -17,7 +17,7 @@ one of the terminal methods.
 // Builders (compiler/mod.rs)
 Compiler::new(module_name: impl Into<String>) -> Self
     .with_target(target: Target)           -> Self
-    .with_stdlib(meta: StdlibMetadata)     -> Self   // override default metadata
+    .with_stdlib(meta: StdlibMetadata)     -> Self   // replace the role bindings (default: StdlibMetadata::with_defaults)
     .with_opt_level(level: OptLevel)       -> Self
     .with_internal_linkage_default(linkage: DefaultLinkage) -> Self   // stamp `Linkage::Internal` on user fns
     .with_extra_bitcode(bc: &'static [u8]) -> Self   // fold Axle-defined stdlib/runtime bitcode verbatim

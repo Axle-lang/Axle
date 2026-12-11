@@ -45,9 +45,9 @@ use axle_link::LinkConfig;
 pub struct Compiler {
     pub(crate) module_name: String,
     target: Option<Target>,
-    /// Overrides [`StdlibMetadata::with_defaults()`] for forks that ship their
-    /// own stdlib modules or `InternalRole::StringConcat`.
-    stdlib_meta: Option<StdlibMetadata>,
+    /// The bindings of the compiler-internal roles, resolved once per build:
+    /// [`StdlibMetadata::with_defaults`] until [`Self::with_stdlib`] replaces them.
+    stdlib_meta: StdlibMetadata,
     opt_level: OptLevel,
     /// Must stay `External` for the stdlib bitcode build: linking the bitcode
     /// into the user module renames Internal symbols, which breaks the user
@@ -145,7 +145,7 @@ impl Compiler {
         Self {
             module_name: module_name.into(),
             target: None,
-            stdlib_meta: None,
+            stdlib_meta: StdlibMetadata::with_defaults(),
             // The enum's own default, not a second opinion held here.
             opt_level: OptLevel::default(),
             internal_linkage_default: DefaultLinkage::External,
@@ -290,10 +290,11 @@ impl Compiler {
         self
     }
 
-    /// Override the [`StdlibMetadata`] used by codegen. Falls back to
-    /// [`StdlibMetadata::with_defaults()`] when unset.
+    /// Replace the [`StdlibMetadata`] codegen resolves the compiler-internal
+    /// roles through, for a build whose stdlib binds one of them elsewhere than
+    /// [`StdlibMetadata::with_defaults`] does.
     pub fn with_stdlib(mut self, meta: StdlibMetadata) -> Self {
-        self.stdlib_meta = Some(meta);
+        self.stdlib_meta = meta;
         self
     }
 

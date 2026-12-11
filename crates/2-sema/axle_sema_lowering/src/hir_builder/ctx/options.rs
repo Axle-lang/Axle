@@ -43,9 +43,9 @@ pub struct LoweringOptions {
     /// validation reads this to reject requests that target can't satisfy
     /// (E0292).
     ///
-    /// `None` means a build with no target flag — the SSE2 / NEON baseline,
-    /// [`SimdCapabilities::baseline`].
-    pub simd_capabilities: Option<SimdCapabilities>,
+    /// A build with no target flag is the SSE2 / NEON baseline,
+    /// [`SimdCapabilities::baseline`], which is also the default.
+    pub simd_capabilities: SimdCapabilities,
 
     /// What this build is compiling for.
     ///
@@ -87,7 +87,7 @@ impl Default for LoweringOptions {
         Self {
             is_stdlib_module: false,
             module_path: None,
-            simd_capabilities: None,
+            simd_capabilities: SimdCapabilities::baseline(),
             target_facts: TargetFacts::host(),
         }
     }

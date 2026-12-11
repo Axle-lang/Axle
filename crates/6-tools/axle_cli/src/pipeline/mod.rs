@@ -564,12 +564,33 @@ mod tests {
         }
     }
 
+    /// Sema reads the role bindings from the embedded blob and codegen from
+    /// `StdlibMetadata::with_defaults`. A binding the blob moves without the
+    /// defaults following sends codegen to a symbol the stdlib no longer
+    /// defines, which only the link would report.
     #[test]
-    fn test_no_flag_build_resolves_to_the_baseline_sema_assumes_when_unset() {
+    fn test_embedded_role_bindings_agree_with_the_codegen_defaults() {
+        let embedded = stdlib_metadata();
+        let defaults = StdlibMetadata::with_defaults();
+        assert!(
+            !embedded.internal_functions.is_empty(),
+            "the embedded blob binds no role, so there is nothing to compare"
+        );
+        for (role, binding) in &embedded.internal_functions {
+            assert_eq!(
+                defaults.internal_functions.get(role),
+                Some(binding),
+                "role {role:?} is bound differently by the embedded stdlib and by the codegen defaults"
+            );
+        }
+    }
+
+    #[test]
+    fn test_no_flag_build_resolves_to_the_baseline_sema_defaults_to() {
         assert_eq!(
             PipelineOptions::default().simd_capabilities(),
             SimdCapabilities::baseline(),
-            "an unset AnalyzeOptions::simd_capabilities must mean exactly the default build"
+            "the default AnalyzeOptions::simd_capabilities must be exactly the default build"
         );
     }
 

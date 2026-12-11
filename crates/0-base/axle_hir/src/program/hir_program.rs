@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_common::SimdCapabilities;
 use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
@@ -366,6 +367,17 @@ pub struct HirProgram {
     /// [`Self::set_link_libs`], by the `axle_sema` entry point after the pass
     /// schedule; the driver reads it and derives nothing.
     pub link_libs: Vec<String>,
+    /// The SIMD capabilities sema planned this program against: the widest
+    /// lane `@vectorize` was validated for, the lanes `auto_vectorize` shaped
+    /// loops to, and whether a multiply-add may be fused. Codegen reads it to
+    /// refuse a target that offers less, since an instruction the machine lacks
+    /// is a crash at run time and not a diagnostic.
+    ///
+    /// The default is empty: a program no pass planned against asks nothing of
+    /// its target. Written once, through [`Self::set_planned_simd`], by the
+    /// sema pipeline before its first pass, so every pass and every reader sees
+    /// the one value.
+    pub planned_simd: SimdCapabilities,
     /// Trait impl-block method bodies lowered to free functions, one per arm
     /// and per defaulted method a block omits. Method-call resolution dispatches a trait method
     /// statically on a concrete (notably primitive) receiver through it, since a

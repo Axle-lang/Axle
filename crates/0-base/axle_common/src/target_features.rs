@@ -13,6 +13,8 @@
 //! `@vectorize(width: N)` requests the target can't satisfy (`E0292` in
 //! `axle_sema_base::error::msg::simd`) and to size `auto_vectorize` lanes.
 
+use std::fmt;
+
 use crate::limits;
 use crate::target::Arch;
 
@@ -249,11 +251,74 @@ impl SimdCapabilities {
             limits::SIMD_BASELINE_LANE_BITS
         }
     }
+
+    /// Whether a machine offering `self` can run code planned against `planned`:
+    /// every capability `planned` relies on is one `self` has.
+    ///
+    /// The direction matters. A plan narrower than the machine only leaves
+    /// speed unused; a plan wider than the machine is an instruction the
+    /// target may not execute.
+    pub fn covers(self, planned: Self) -> bool {
+        let sse2_or_neon = !planned.has_sse2_or_neon || self.has_sse2_or_neon;
+        let avx2 = !planned.has_avx2 || self.has_avx2;
+        let avx512f = !planned.has_avx512f || self.has_avx512f;
+        let fma = !planned.has_fma || self.has_fma;
+        sse2_or_neon && avx2 && avx512f && fma
+    }
+}
+
+impl fmt::Display for SimdCapabilities {
+    /// The capabilities that are on, comma-separated, or `none`.
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let flags = [
+            (self.has_sse2_or_neon, "sse2/neon"),
+            (self.has_avx2, "avx2"),
+            (self.has_avx512f, "avx512f"),
+            (self.has_fma, "fma"),
+        ];
+        let names: Vec<&str> = flags
+            .iter()
+            .filter(|(enabled, _)| *enabled)
+            .map(|(_, name)| *name)
+            .collect();
+        match names.is_empty() {
+            true => out.write_str("none"),
+            false => out.write_str(&names.join(", ")),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_covers_refuses_a_plan_wider_than_the_machine() {
+        let avx2_plan = SimdCapabilities::from_feature_string("+avx2");
+        assert!(!SimdCapabilities::baseline().covers(avx2_plan));
+        assert!(avx2_plan.covers(avx2_plan));
+    }
+
+    #[test]
+    fn test_covers_accepts_a_plan_narrower_than_the_machine() {
+        let avx2_machine = SimdCapabilities::from_feature_string("+avx2,+fma");
+        assert!(avx2_machine.covers(SimdCapabilities::baseline()));
+    }
+
+    #[test]
+    fn test_covers_refuses_a_fused_multiply_add_the_machine_lacks() {
+        let fma_plan = SimdCapabilities::from_feature_string("+fma");
+        assert!(!SimdCapabilities::baseline().covers(fma_plan));
+    }
+
+    #[test]
+    fn test_display_names_the_enabled_capabilities() {
+        assert_eq!(SimdCapabilities::default().to_string(), "none");
+        assert_eq!(
+            SimdCapabilities::from_feature_string("+avx2,+fma").to_string(),
+            "sse2/neon, avx2, fma"
+        );
+    }
 
     #[test]
     fn empty_feature_string_yields_sse2_baseline() {

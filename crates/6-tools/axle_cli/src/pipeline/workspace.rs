@@ -238,7 +238,7 @@ fn analyze(
             opts.opt_level.enables_hir_transforms(),
         ))
         .with_unreached_bodies(unreached);
-    analyze_opts.simd_capabilities = Some(opts.simd_capabilities());
+    analyze_opts.simd_capabilities = opts.simd_capabilities();
     // Every crate's `@target` declarations are selected by the build's
     // target, the same one that selected each crate's port.
     analyze_opts.target = Some(opts.target_facts());
