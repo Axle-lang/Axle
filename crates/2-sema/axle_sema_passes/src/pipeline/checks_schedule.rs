@@ -12,6 +12,12 @@
 //! since none moves where a binding's storage lives after the drop plan is
 //! drawn. A stamp row carries `&mut` and has nothing to destroy by construction.
 //!
+//! The table runs to its end even after a check has refused: one run reports
+//! every check's findings, and the gate that stops the later mutating phases
+//! sits after the table, in [`ProgramRun`](super::ProgramRun). A transform here therefore
+//! tolerates a program a check already refused, and must not turn that into a
+//! second diagnostic about the same fault.
+//!
 //! Order is authored, never inferred: `requires`
 //! (refcount-balance after ownership, drop-insertion before exception
 //! propagation, return-widening after return-type) feeds

@@ -9,7 +9,7 @@ check must see the natural body, a transform must not run on a HIR a check
 rejected, an optional rewrite must not change a verdict. The order is part of
 the contract, not a tuning choice.
 
-**How to read.** [The two gates](#the-two-gates) is the whole sequence in one
+**How to read.** [The gates](#the-gates) is the whole sequence in one
 diagram and [The sequence in full](#the-sequence-in-full) names every step. The
 sections between and after explain the pass tables, the rows placed early, and
 the blocking-check table.
@@ -17,8 +17,8 @@ the blocking-check table.
 ## Where the driver lives
 
 `SemaPipeline` (`crates/2-sema/axle_sema/src/driver/orchestrate.rs`) is the
-driver. It owns one ordering and one gate: lower, then run the passes on a
-program lowering left clean. Each half is a crate with one door.
+driver. It owns one ordering and one rule: lower, then run the passes on a
+program no earlier step has refused. Each half is a crate with one door.
 
 ```
 api.rs  AnalyzeOptions ─┬─► LoweringOptions ──► Lowering ──► Lowered { program, errors }
@@ -67,15 +67,19 @@ The check runs first because a misspelled annotation is wrong on every target.
 See [`../../errors/codes/types-and-members.md`](../../errors/codes/types-and-members.md)
 and [`../../overview/ports.md`](../../overview/ports.md).
 
-## The two gates
+## The gates
 
 `run()` is a thin wrapper over `run_recovering()`, the driver. The driver always
 returns the lowered HIR together with its diagnostics, because the LSP needs the
 HIR even when a file does not compile; `run()` turns a non-empty diagnostic list
 into `Err`.
 
-Name registration always runs. Two `errors.is_empty()` gates guard everything
-after it:
+Name registration always runs. An empty error list gates everything after it:
+once before the passes, once after the blocking checks, and again after each
+later step that can refuse (async lowering, the second reach verdict, the
+post-check transforms). Refusals found before the lowering — the AST vetting —
+enter the same list on both doors, so the LSP door and the strict door agree on
+what stops the passes; the strict door simply returns before lowering.
 
 ```text
 run_recovering()
@@ -93,16 +97,19 @@ run_recovering()
          ├─ string_array_release::run
          ├─ reach::drop_unemittable (carried library bodies codegen cannot lower)
          ├─ async lowering    (skipped when no code is emitted, e.g. LSP)
+         ├─ gate 3: no errors after async lowering?
          ├─ reach, second verdict (a binary only: drops the bodies `main` cannot reach)
+         ├─ gate 4: no errors after reach?
          ├─ post-check transforms
+         ├─ gate 5: no errors after the post-check transforms?
          ├─ analyses          (hir_analyses::run_all)
          ├─ debug invariants  (debug builds only)
          └─ late trait checks (E0605/E0709 gated, E0610 always)
  └─ sort diagnostics on every exit path
 ```
 
-No phase runs on a HIR a preceding check has rejected: gate 2 is what holds
-that for the late phases.
+No phase runs on a HIR a preceding step has rejected: gate 2 holds that for the
+late phases, and gates 3 to 5 hold it between them.
 
 The order is non-negotiable. Each step's position is justified by an invariant a
 later step depends on, and each phase method states its reason in a doc comment.

@@ -104,25 +104,41 @@ pub struct ProgramRun<'a> {
 impl ProgramRun<'_> {
     /// Run the whole sequence.
     ///
-    /// One gate stays here: the `self.errors.is_empty()` re-test after the
-    /// blocking checks, which guards the mutating phases.
+    /// The gates are here: the error list is re-tested after the blocking
+    /// checks and after each later step that can refuse (the coroutine
+    /// rewrite, the reach pruning, the post-check transforms), so a step never
+    /// runs on a program an earlier one has already refused.
     pub fn run(mut self) {
         self.run_pre_check();
         self.program.is_stdlib_build = self.request.is_stdlib_module;
         self.drop_unjudged_bodies();
         self.run_blocking_checks();
 
-        if !self.errors.is_empty() {
+        if self.has_refusals() {
             return;
         }
         self.run_owned_string_elems();
         self.drop_unemittable_bodies();
-        self.lower_async();
-        self.drop_unreached_bodies();
-        self.run_post_check();
+
+        let steps_that_can_refuse: [fn(&mut Self); 3] = [
+            Self::lower_async,
+            Self::drop_unreached_bodies,
+            Self::run_post_check,
+        ];
+        for step in steps_that_can_refuse {
+            step(&mut self);
+            if self.has_refusals() {
+                return;
+            }
+        }
         self.run_analyses();
         self.assert_invariants();
         self.run_value_trait_check();
+    }
+
+    /// `true` once any step of the run has pushed a refusal.
+    fn has_refusals(&self) -> bool {
+        !self.errors.is_empty()
     }
 
     /// What the lowered program is made of (destructors, bound calls, shared

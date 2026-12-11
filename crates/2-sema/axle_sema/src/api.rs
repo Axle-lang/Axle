@@ -368,13 +368,13 @@ pub fn build_hir_recovering_with_opts(
     opts: AnalyzeOptions<'_>,
 ) -> (HirProgram, Vec<SemanticError>) {
     let options = opts.lowering_options();
-    let (ast, mut pre_lower_errors) = options.vet_and_select(ast);
+    let (ast, pre_lower_errors) = options.vet_and_select(ast);
     let libs = link_libs::named_by([&*ast]);
     let lowering = Lowering::of_program(&ast, options, opts.stdlib_meta);
-    let (hir, errors) =
-        SemaPipeline::new(lowering, opts.run_request(None), opts.profiler).run_recovering();
-    pre_lower_errors.extend(errors);
-    (with_link_libs(hir, libs), pre_lower_errors)
+    let (hir, errors) = SemaPipeline::new(lowering, opts.run_request(None), opts.profiler)
+        .with_prior_refusals(pre_lower_errors)
+        .run_recovering();
+    (with_link_libs(hir, libs), errors)
 }
 
 /// Workspace entry point — lower N dependency-ordered crates into one

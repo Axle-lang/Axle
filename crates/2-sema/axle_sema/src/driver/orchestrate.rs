@@ -51,11 +51,19 @@ impl<'a> SemaPipeline<'a> {
         }
     }
 
-    /// Drive the full pipeline: name registration always runs. Two gates
-    /// guard the rest — the optimise/escape half runs only when lowering
-    /// left no errors, and the post-check transforms / analyses / debug
-    /// invariant asserts run only when the blocking checks then left no
-    /// errors. Diagnostics are sorted on every exit path.
+    /// Refusals found before the lowering ran — the pre-lowering vetting of the
+    /// AST — join the run's error list, so the pass pipeline's gate sees them
+    /// the way it sees the lowering's own.
+    pub(crate) fn with_prior_refusals(mut self, refusals: Vec<SemanticError>) -> Self {
+        self.errors.extend(refusals);
+        self
+    }
+
+    /// Drive the full pipeline: name registration always runs. The passes run
+    /// only while the error list is empty — the request's and the order
+    /// table's findings, the lowering's, then each pass step's own, re-tested
+    /// between steps by `ProgramRun`. Diagnostics are sorted on every exit
+    /// path.
     pub(crate) fn run(self) -> Result<HirProgram, Vec<SemanticError>> {
         let (program, errors) = self.run_recovering();
         if errors.is_empty() {
@@ -66,9 +74,8 @@ impl<'a> SemaPipeline<'a> {
     }
 
     /// Like [`Self::run`] but **always** returns the lowered HIR, even when
-    /// lowering or the blocking checks reported errors. The late codegen
-    /// phases (async lowering, post-checks, analyses, invariant asserts)
-    /// still run only on a clean program. Tooling — notably the LSP — uses
+    /// lowering or the blocking checks reported errors. The passes after the
+    /// lowering still run only on a clean program. Tooling — notably the LSP — uses
     /// this so hover / go-to-definition / completion keep working on a
     /// mid-edit file that doesn't yet compile (the returned HIR may carry
     /// `HirType::Error` nodes and lacks the late analysis stamps, which is
