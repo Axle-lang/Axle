@@ -371,7 +371,7 @@ confined".
   and is a distinct type rather than a substitution for its target. Treat
   it as a documented convenience name, not a zero-cost synonym.
 - Codegen gives the alias a body of one field, the target's mapped type
-  (`axle_codegen_lower/src/types/decl_types.rs`): a single-field struct wrapping the
+  (`axle_codegen_lowering/src/types/decl_types.rs`): a single-field struct wrapping the
   target's layout.
 
 ## Diagnostics at a glance

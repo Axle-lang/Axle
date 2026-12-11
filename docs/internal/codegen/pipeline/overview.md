@@ -11,7 +11,7 @@ while bodies are emitted.
 **How.** Read the diagram below top to bottom; each pass is a Rust function, and
 the sections that follow describe each one.
 
-`ProgramCodegen::compile(hir)` (`axle_codegen_lower/src/ctx/program_codegen.rs`)
+`ProgramCodegen::compile(hir)` (`axle_codegen_lowering/src/ctx/program_codegen.rs`)
 runs three passes on the immutable HIR. Errors **accumulate** across
 passes — a single bad type declaration does not hide later
 function-signature errors. The declaration passes (1 + 2) both run

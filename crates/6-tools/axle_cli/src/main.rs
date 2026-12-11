@@ -14,8 +14,9 @@ use clap::Parser;
 use colored::*;
 
 use axle_cli::pipeline::{CheckDepth, EmitKind, PipelineOptions};
-use axle_codegen::{NativeLeaves, OptLevel};
 use axle_common::target::{self, Target};
+
+use axle_codegen::{NativeLeaves, OptLevel};
 
 use cli_args::{Cli, Commands};
 use commands::{

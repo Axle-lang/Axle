@@ -17,10 +17,10 @@ L4  axle_cli, axle_lsp, axle_bench, axle_stdlib_drift,
 L3  axle_codegen, axle_link, axle_runtime, axle_reactor,
     axle_stdlib, axle_stdlib_macros, axle_tls, axle_project,
     axle_fmt                                                   back end, runtime, stdlib, tools
-L2  axle_lexer, axle_parser, axle_sema_facts, axle_sema_base,
+L2  axle_lexer, axle_parser, axle_sema_facts, axle_sema_core,
     axle_sema_lowering, axle_sema_passes, axle_sema            front end and sema
 L1  axle_common, axle_diagnostics, axle_ast, axle_hir_core, axle_hir   pure data and core
-L0  axle_interval, axle_sema_kernel, axle_codegen_core,
+L0  axle_interval, axle_sema_kernel, axle_codegen_kernel,
     axle_codegen_llvm_kernel                                   mechanism, no Axle domain types
 ```
 
@@ -34,7 +34,7 @@ The kernels hold a repeated mechanism **once**, under every Axle domain type:
 the pass scheduler and fixpoint engines on the sema side, the guarded IR builder
 on the codegen side. R-09 is the frontier — `axle_sema_kernel` depends only on
 `axle_common` and `axle_interval`, `axle_codegen_llvm_kernel` on `axle_common` and `inkwell`, and
-`axle_codegen_core` on nothing; none names an Axle domain type. A
+`axle_codegen_kernel` on nothing; none names an Axle domain type. A
 `use axle_hir::…` inside a kernel ends the reusability and the isolated tests in
 one line.
 

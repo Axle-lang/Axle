@@ -24,13 +24,13 @@ impl Scope {
 /// Codegen alone — the side that transcribes: the lowering that writes the
 /// IR, and the driver that optimises, emits and links what it wrote.
 pub const CODEGEN: Scope = Scope {
-    crates: &["axle_codegen_lower", "axle_codegen"],
+    crates: &["axle_codegen_lowering", "axle_codegen"],
 };
 
 /// Codegen and its L0 kernel: the emission surface, wherever it is written.
 pub const CODEGEN_AND_KERNEL: Scope = Scope {
     crates: &[
-        "axle_codegen_lower",
+        "axle_codegen_lowering",
         "axle_codegen",
         "axle_codegen_llvm_kernel",
     ],
@@ -40,7 +40,7 @@ pub const CODEGEN_AND_KERNEL: Scope = Scope {
 /// crate that builds the link line and spawns the Unix driver.
 pub const LINKING: Scope = Scope {
     crates: &[
-        "axle_codegen_lower",
+        "axle_codegen_lowering",
         "axle_codegen",
         "axle_codegen_llvm_kernel",
         "axle_link",
@@ -51,10 +51,10 @@ pub const LINKING: Scope = Scope {
 pub const SEMA_AND_CODEGEN: Scope = Scope {
     crates: &[
         "axle_sema",
-        "axle_sema_base",
+        "axle_sema_core",
         "axle_sema_lowering",
         "axle_sema_passes",
-        "axle_codegen_lower",
+        "axle_codegen_lowering",
         "axle_codegen",
     ],
 };
@@ -62,11 +62,11 @@ pub const SEMA_AND_CODEGEN: Scope = Scope {
 /// Everywhere an FFI symbol name could be written by hand.
 pub const ABI_WRITERS: Scope = Scope {
     crates: &[
-        "axle_codegen_lower",
+        "axle_codegen_lowering",
         "axle_codegen",
         "axle_codegen_llvm_kernel",
         "axle_sema",
-        "axle_sema_base",
+        "axle_sema_core",
         "axle_sema_lowering",
         "axle_sema_passes",
         "axle_hir",
@@ -79,7 +79,7 @@ pub const ABI_WRITERS: Scope = Scope {
 pub const SEMA: Scope = Scope {
     crates: &[
         "axle_sema",
-        "axle_sema_base",
+        "axle_sema_core",
         "axle_sema_lowering",
         "axle_sema_passes",
     ],
@@ -92,12 +92,12 @@ pub const SEMA: Scope = Scope {
 pub const NAME_TABLE_READERS: Scope = Scope {
     crates: &[
         "axle_sema",
-        "axle_sema_base",
+        "axle_sema_core",
         "axle_sema_lowering",
         "axle_sema_passes",
         "axle_sema_facts",
         "axle_hir",
-        "axle_codegen_lower",
+        "axle_codegen_lowering",
         "axle_codegen",
         "axle_lsp",
         "axle_mcp",
@@ -112,7 +112,7 @@ pub const NAME_TABLE_READERS: Scope = Scope {
 pub const SEMA_AND_HIR: Scope = Scope {
     crates: &[
         "axle_sema",
-        "axle_sema_base",
+        "axle_sema_core",
         "axle_sema_lowering",
         "axle_sema_passes",
         "axle_hir",

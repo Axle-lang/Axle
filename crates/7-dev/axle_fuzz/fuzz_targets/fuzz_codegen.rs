@@ -17,11 +17,13 @@ use std::sync::Once;
 
 use libfuzzer_sys::fuzz_target;
 
-use axle_codegen_lower::{CodegenOptions, ProgramLowering};
 use axle_common::target::Target;
-use axle_codegen_llvm_kernel::ir::Context;
 use axle_parser::Parser;
+
 use axle_sema::AnalyzeOptions;
+
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_lowering::{CodegenOptions, ProgramLowering};
 
 #[path = "common.rs"]
 mod common;

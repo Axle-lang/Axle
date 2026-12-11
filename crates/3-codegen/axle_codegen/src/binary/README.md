@@ -1,6 +1,6 @@
 # binary/ — LLVM Module → object files, handed to the link
 
-Final stage of codegen: an in-memory `Module` (already built by `axle_codegen_lower`)
+Final stage of codegen: an in-memory `Module` (already built by `axle_codegen_lowering`)
 is compiled to a native object through the kernel's `Machine`, and the objects
 are handed to `axle_link`. There is **no** shelling out to `llc`, and no textual
 `.ll` round-trip on the production path.

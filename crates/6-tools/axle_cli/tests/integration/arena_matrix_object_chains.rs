@@ -10,8 +10,9 @@
 //! and an alignment round-up that went missing would misplace a field. All three
 //! are wrong *numbers* and not crashes, so the cases check values every round.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::alloc_stats::tally_at;
 use super::arena_matrix_support::{

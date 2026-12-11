@@ -21,8 +21,9 @@ use std::fs;
 
 use axle_codegen::OptLevel;
 
-use axle_codegen_lower::labels;
 use axle_common::abi::symbol;
+
+use axle_codegen_lowering::labels;
 
 use super::alloc_stats::{build_source_and_run_at, AllocCounter};
 use super::ir_text::function_body;

@@ -56,6 +56,7 @@ use axle_hir::{
     HirExpr, HirExprKind, HirForPattern, HirFunction, HirLValue, HirMatch, HirProgram, HirStmt,
     HirStmtKind, PlaceRef,
 };
+
 use axle_sema_kernel::ownership::Reach;
 
 use super::result_sources::ResultSources;

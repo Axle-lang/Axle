@@ -29,8 +29,9 @@
 
 use std::collections::HashMap;
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{call_needle, emit_ir, workspace_root};
 

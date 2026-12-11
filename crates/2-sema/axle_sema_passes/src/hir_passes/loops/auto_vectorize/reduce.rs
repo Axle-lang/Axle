@@ -452,6 +452,7 @@ mod tests {
     use axle_sema_decisions::Outcome;
 
     use axle_hir::{HirArithBinary, HirAssignExpr, HirIndexExpr, NodeIdAllocator};
+
     use axle_sema_facts::int::bounded_slots::BoundedSlots;
     use axle_sema_kernel::pass::Changed;
 

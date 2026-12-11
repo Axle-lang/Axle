@@ -111,13 +111,13 @@ src/
   lib.rs                                      79
   bin/                                        22  (1 files)
     axle-lsp.rs                               22
-  code_actions/                             1209  (8 files)
+  code_actions/                             1211  (8 files)
     binding_site.rs                          174
     diagnostic_code.rs                        49
     edit.rs                                  109
     generate.rs                              369
-    local_scope.rs                            40
-    undefined_name.rs                        244
+    local_scope.rs                            41
+    undefined_name.rs                        245
     unused.rs                                179
     var_let.rs                                45
   completion/                               2297  (12 files)

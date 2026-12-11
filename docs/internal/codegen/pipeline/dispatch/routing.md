@@ -134,7 +134,7 @@ Sibling files under `expr/`:
 - `stubs.rs` (unimplemented features)
 
 Arithmetic / bitwise / comparison / unary ops live one level up under
-`axle_codegen_lower/src/ops/{arith,cmp,mod}.rs` because they're called from multiple expr families.
+`axle_codegen_lowering/src/ops/{arith,cmp,mod}.rs` because they're called from multiple expr families.
 
 `ops::bit` distinguishes the two right shifts by what they mean: `BitOp::Shr`
 (`>>`) takes its instruction from the sema-stamped signedness of the operands
@@ -163,7 +163,7 @@ After the arm, a call stamped `never_returns` seals the block with `unreachable`
 
 `calls::lower_call` routes `HirCallTarget::Builtin(id)` to
 `builtins::lower_builtin_call`, which builds a generic
-`axle_codegen_core::dispatch::BuiltinDispatcher` (the L0 router) and registers
+`axle_codegen_kernel::dispatch::BuiltinDispatcher` (the L0 router) and registers
 one entry per builtin from the `axle_hir_core::builtins::BUILTINS` SSOT table —
 each entry pairing the table's `Arity` with a per-area lowering fn, resolved
 by name so a `BUILTINS` reorder never silently misroutes.

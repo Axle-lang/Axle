@@ -36,6 +36,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::LocalId;
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
+
 use axle_sema_kernel::ownership::decide::LeakReason;
 
 use super::drop_flags::FlagState;

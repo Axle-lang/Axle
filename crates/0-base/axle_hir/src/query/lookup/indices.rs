@@ -5,7 +5,7 @@
 //! read-only" lives with the type. Rebuilding them inline inside
 //! [`ProgramCodegen`] would cost an O(T + F) scan per compile.
 //!
-//! [`ProgramCodegen`]: ../../../axle_codegen_lower/src/mod.rs
+//! [`ProgramCodegen`]: ../../../axle_codegen_lowering/src/mod.rs
 
 use std::collections::{BTreeMap, HashMap};
 

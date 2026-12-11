@@ -54,19 +54,19 @@ L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift · axl
                   (dev only) axle_doc · axle_doccheck · axle_internal_lint · axle_mcp · axle_sema_testkit
      │            pipeline orchestration, the CLI, the language server, tooling
      ▼
-L3  BACK-END      axle_codegen_lower · axle_codegen · axle_link · axle_runtime · axle_reactor
+L3  BACK-END      axle_codegen_lowering · axle_codegen · axle_link · axle_runtime · axle_reactor
      │            · axle_stdlib · axle_stdlib_macros · axle_tls · axle_project
      │            · axle_fmt
      │            HIR → LLVM IR → object → binary; the C-ABI runtime and the two archives
      │            it reaches by symbol; the stdlib; the formatter
      ▼
-L2  FRONT-END     axle_lexer · axle_parser · axle_sema_facts · axle_sema_decisions · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
+L2  FRONT-END     axle_lexer · axle_parser · axle_sema_facts · axle_sema_decisions · axle_sema_core · axle_sema_lowering · axle_sema_passes · axle_sema
      │            tokenize → AST → HIR + analysis walkers (side-effect free)
      ▼
 L1  DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir_core · axle_hir · axle_hir_exports
      │            pure data: types, ids, ABI constants, Span, AST, HIR
      ▼
-L0  KERNEL        axle_interval · axle_sema_kernel · axle_codegen_core
+L0  KERNEL        axle_interval · axle_sema_kernel · axle_codegen_kernel
                   · axle_codegen_llvm_kernel
                   language-agnostic mechanism: the interval algebra, the pass
                   scheduler + fixpoint engines, and the guarded LLVM IR builder
@@ -77,7 +77,7 @@ L0  KERNEL        axle_interval · axle_sema_kernel · axle_codegen_core
 |---|---|---|
 | **L0** kernel | [`axle_interval`](crates/0-base/axle_interval/) | The integer interval domain and the window obligation: pure algebra, stored by the HIR and solved over by the sema kernel |
 | | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, the relational domain, CFG/dominators, scope stack, and the ownership engines (the release ledger, the exit frames, the reach relation) — reusable apart from Axle |
-| | [`axle_codegen_core`](crates/3-codegen/axle_codegen_core/) | The back end's neutral core: scoped caches, the release walk above a floor, the builtin router. No dependency |
+| | [`axle_codegen_kernel`](crates/3-codegen/axle_codegen_kernel/) | The back end's neutral core: scoped caches, the release walk above a floor, the builtin router. No dependency |
 | | [`axle_codegen_llvm_kernel`](crates/3-codegen/axle_codegen_llvm_kernel/) | The guarded `FnBuilder` over `inkwell`: terminator / φ / type guards, fallible downcasts |
 | **L1** data / core | [`axle_common`](crates/0-base/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
 | | [`axle_diagnostics`](crates/0-base/axle_diagnostics/) | `Span` / `SourceId` / `SourceMap` / `SourceSpan` |
@@ -89,13 +89,13 @@ L0  KERNEL        axle_interval · axle_sema_kernel · axle_codegen_core
 | | [`axle_parser`](crates/1-frontend/axle_parser/) | Tokens → AST |
 | | [`axle_sema_facts`](crates/2-sema/axle_sema_facts/) | The derivations several sema pass families read and none owns — call graph, HIR→CFG descent, place classifiers, ownership tables, integer transfers |
 | | [`axle_sema_decisions`](crates/2-sema/axle_sema_decisions/) | The decision journal: what each pass concluded at a site and what it refused, with the premise it lacked |
-| | [`axle_sema_base`](crates/2-sema/axle_sema_base/) | What the lowering and the passes over the HIR both read — the diagnostic type and its codes, assignability, the literal-integer evaluator |
+| | [`axle_sema_core`](crates/2-sema/axle_sema_core/) | What the lowering and the passes over the HIR both read — the diagnostic type and its codes, assignability, the literal-integer evaluator |
 | | [`axle_sema_lowering`](crates/2-sema/axle_sema_lowering/) | AST → typed, resolved HIR — names, types, overloads, generics, coercions. The only sema crate that reads the AST; no edge to the passes |
 | | [`axle_sema_passes`](crates/2-sema/axle_sema_passes/) | Everything done to a program once it is HIR — the checks, the rewriting passes, the analyses that stamp what codegen reads, and the tables that order them. No edge to the AST |
 | | [`axle_sema`](crates/2-sema/axle_sema/) | The public API of semantic analysis and its driver: lower, then run the passes |
 | **L3** back-end | [`axle_project`](crates/6-tools/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
 | | [`axle_fmt`](crates/6-tools/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |
-| | [`axle_codegen_lower`](crates/3-codegen/axle_codegen_lower/) | The lowering: HIR → LLVM modules (through `axle_codegen_llvm_kernel`) |
+| | [`axle_codegen_lowering`](crates/3-codegen/axle_codegen_lowering/) | The lowering: HIR → LLVM modules (through `axle_codegen_llvm_kernel`) |
 | | [`axle_codegen`](crates/3-codegen/axle_codegen/) | The back end's driver: lowered modules → pass pipeline → object |
 | | [`axle_link`](crates/3-codegen/axle_link/) | Object files → binary (`lld`): the archive search, the system libraries, the link line. Names no back end |
 | | [`axle_runtime`](crates/4-runtime/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, locks, exception, FFI |
@@ -114,7 +114,7 @@ L0  KERNEL        axle_interval · axle_sema_kernel · axle_codegen_core
 | | [`axle_sema_testkit`](crates/7-dev/axle_sema_testkit/) | *(dev)* The source-to-HIR test harness the sema crates share, a dev-dependency only |
 | | [`axle_stdlib_drift`](crates/6-tools/axle_stdlib_drift/) | Are the stdlib artefacts a driver embeds still the sources on disk? Its own crate because the tree walk names `std::fs`, which cannot live in the archive every compiled program links |
 | _(dev, outside the workspace)_ | [`axle_fuzz`](crates/7-dev/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
-| | [`axle_fuzz_kernel`](crates/7-dev/axle_fuzz_kernel/) | Nightly-only harnesses for the L0 mechanism that is pure algebra; depends on `axle_common`, `axle_interval`, `axle_sema_kernel` and `axle_codegen_core` alone, so a kernel that stops being self-contained fails to build there |
+| | [`axle_fuzz_kernel`](crates/7-dev/axle_fuzz_kernel/) | Nightly-only harnesses for the L0 mechanism that is pure algebra; depends on `axle_common`, `axle_interval`, `axle_sema_kernel` and `axle_codegen_kernel` alone, so a kernel that stops being self-contained fails to build there |
 
 **Why the isolation matters:** each crate can be worked on — and tested — independently; incremental builds stay fast; a crate can be replaced without rewriting its neighbours.
 

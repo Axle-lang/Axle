@@ -13,7 +13,7 @@
 
 use axle_codegen::OptLevel;
 
-use axle_codegen_lower::labels;
+use axle_codegen_lowering::labels;
 
 use super::alloc_stats::tally_at;
 use super::arena_matrix_support::{

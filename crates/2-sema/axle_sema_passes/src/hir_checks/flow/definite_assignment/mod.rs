@@ -31,6 +31,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::LocalId;
 
 use axle_hir::{HirFunction, HirLValue};
+
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
 
 use super::assignment_flow::{AssignmentFacts, AssignmentFlow, Definition};

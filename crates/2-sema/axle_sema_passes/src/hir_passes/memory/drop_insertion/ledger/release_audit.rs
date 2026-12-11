@@ -37,6 +37,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::{HirNodeId, TypeId};
 
 use axle_hir::{HirFunction, HirTypeDef};
+
 use axle_sema_kernel::ownership::Closed;
 
 use super::release::Backed;

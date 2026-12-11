@@ -31,7 +31,7 @@ pub(crate) mod branch_outline;
 pub mod config;
 pub(crate) mod reach;
 pub(crate) mod temp_local;
-pub(crate) use axle_sema_base::transform;
+pub(crate) use axle_sema_core::transform;
 pub mod transforms_schedule;
 pub(crate) mod write_effects;
 

@@ -112,7 +112,7 @@ The thresholds are in `axle_common::limits`. The two budgets rank one scale, and
   body; the attribute is a statement about the optimisation level. From `-O1`
   LLVM's cost-model inliner runs, so the verdict there becomes an `inlinehint` and
   the model keeps its say (see
-  `crates/3-codegen/axle_codegen_lower/src/optimization/attrs/inline_hint.rs`).
+  `crates/3-codegen/axle_codegen_lowering/src/optimization/attrs/inline_hint.rs`).
   An authored `@inline(always)` stays `alwaysinline` at every level: that is a
   demand, not an estimate. The tier and the bodies it charges read one predicate,
   so they cannot disagree.
@@ -194,7 +194,7 @@ stamped, as `HirFunction.expanded_size: u32`, saturating. It reads the same
 `folds_into_caller` the tier does — one predicate, so the count and the tier cannot
 come apart.
 
-One reader: `axle_codegen_lower::units`, which charges each function that weight when it
+One reader: `axle_codegen_lowering::units`, which charges each function that weight when it
 partitions the program's bodies into codegen units — no other pass computes an
 expanded count, and a codegen-side one would be a shape derived in codegen
 (CONV-001). A wrong value costs a worse-balanced partition and a longer build,

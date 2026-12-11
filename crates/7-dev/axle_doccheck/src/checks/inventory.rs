@@ -84,7 +84,7 @@ pub const INVENTORIES: &[Inventory] = &[
                 ext: "rs",
             },
             Tree {
-                dir: "crates/2-sema/axle_sema_base/src",
+                dir: "crates/2-sema/axle_sema_core/src",
                 ext: "rs",
             },
             Tree {
@@ -101,7 +101,7 @@ pub const INVENTORIES: &[Inventory] = &[
         page: "docs/internal/codegen/tree.md",
         trees: &[
             Tree {
-                dir: "crates/3-codegen/axle_codegen_lower/src",
+                dir: "crates/3-codegen/axle_codegen_lowering/src",
                 ext: "rs",
             },
             Tree {
@@ -158,7 +158,7 @@ pub const INVENTORIES: &[Inventory] = &[
                 ext: "rs",
             },
             Tree {
-                dir: "crates/3-codegen/axle_codegen_core/src",
+                dir: "crates/3-codegen/axle_codegen_kernel/src",
                 ext: "rs",
             },
             Tree {
@@ -435,7 +435,7 @@ mod tests {
             "crates/2-sema/axle_sema/src",
             "crates/2-sema/axle_sema_lowering/src",
             "crates/2-sema/axle_sema_passes/src",
-            "crates/2-sema/axle_sema_base/src",
+            "crates/2-sema/axle_sema_core/src",
             "crates/2-sema/axle_sema_facts/src",
             "crates/2-sema/axle_sema_decisions/src",
         ] {

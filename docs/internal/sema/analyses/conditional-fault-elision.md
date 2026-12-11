@@ -333,7 +333,7 @@ Paths are relative to `bounds/`.
 | `accessor_coalesce/` | `shape.rs` (the accessor table and the `??`-opening), `rewrite.rs` (the walk), and `mod.rs` (the soundness statement). It opens a `recv.get(i) ?? d` that the discharge could not prove into the callee's own guard, without the nullable box |
 
 The `{ i1, T }` box layout is `tagged_nullable_type`
-(`crates/3-codegen/axle_codegen_lower/src/types/table.rs`): a non-pointer
+(`crates/3-codegen/axle_codegen_lowering/src/types/table.rs`): a non-pointer
 payload has no spare null sentinel, so a presence flag precedes it.
 
 > **Unverified:** the dijkstra cost table in section 2 was not confirmed against
@@ -357,7 +357,7 @@ when `width(TP) ≥ width(TS)` for the length accessor's return type `TS`. Then
 `i < B ≤ max(TS) ≤ max(TP)` proves `i as TP` lossless. A *nested* index cast is
 rejected outright.
 
-**Unchanged codegen reader:** `crates/3-codegen/axle_codegen_lower/src/mem/index/gep.rs`,
+**Unchanged codegen reader:** `crates/3-codegen/axle_codegen_lowering/src/mem/index/gep.rs`,
 which reads `BoundsCheckPolicy::Elided`.
 
 ## Guards

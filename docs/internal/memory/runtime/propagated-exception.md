@@ -39,7 +39,7 @@ frees it on the constructor's unwind arm, before the replayed locals, with the s
 `free` the scope exit of a raw heap block uses; a `SharedAlloc` site returns its
 refcounted block through the release a last strong drop calls, without a destructor or
 a count change. Both go through one door, `AbandonedBlock::release`
-(`crates/3-codegen/axle_codegen_lower/src/alloc/abandoned.rs`), whose owner is the allocation's tier. The arm is private to
+(`crates/3-codegen/axle_codegen_lowering/src/alloc/abandoned.rs`), whose owner is the allocation's tier. The arm is private to
 the site: the address is a value of that site, so it is never shared with a twin of
 the same cleanup set.
 

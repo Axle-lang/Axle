@@ -84,7 +84,7 @@ non-negativity and the CFG dominance, can.
 The only durable output is `BoundsCheckPolicy::Elided`, on the same
 `HirIndexExpr.check` / `HirLValue::Index.check` field [`range`](range.md) and
 [`bounds-dom`](bounds-dom.md) write; codegen reads it at
-`crates/3-codegen/axle_codegen_lower/src/mem/index/gep.rs` unchanged. The
+`crates/3-codegen/axle_codegen_lowering/src/mem/index/gep.rs` unchanged. The
 pass asks `relational::proven_nonneg_locals` for its non-negative locals, the door
 that unions `index_signedness`'s literal seeds with the relational proof, so every
 consumer shares one proof. It only ever writes `Elided` — an un-run pass, or any access it cannot

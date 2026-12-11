@@ -27,8 +27,9 @@
 
 use axle_codegen::OptLevel;
 
-use axle_codegen_lower::labels;
 use axle_common::abi::symbol;
+
+use axle_codegen_lowering::labels;
 
 use super::support::{block_labelled, block_named, emit_ir, workspace_root};
 

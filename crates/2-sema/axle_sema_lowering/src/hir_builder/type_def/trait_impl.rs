@@ -28,6 +28,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::{naming, HirType, TypeId};
 
 use axle_hir::{HirFunction, HirTypeDef, ImplMethod};
+
 use axle_sema_kernel::claim::ClaimTable;
 
 use axle_hir::pretty;

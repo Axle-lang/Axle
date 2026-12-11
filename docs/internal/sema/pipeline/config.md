@@ -104,7 +104,7 @@ one `bool` per shipped pass (one per `Transform::ALL` entry).
 
 A new transform lights up along a six-step chain, every link of it a
 compile error until it is written: the `bool` here; the variant in
-`axle_sema_base/src/transform.rs`; its `Transform::ALL` entry; its `tier()` arm
+`axle_sema_core/src/transform.rs`; its `Transform::ALL` entry; its `tier()` arm
 (the verdict that decides whether the floor may drop it); its `slot()`
 arm in `hir_passes/config.rs` (the one place the typed vocabulary meets
 the field table, so `enable` / `disable` cannot disagree about which field

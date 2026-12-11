@@ -25,6 +25,7 @@ use axle_hir::{
 };
 use axle_hir_core::naming::CLOSEABLE_TRAIT_NAME;
 use axle_hir_core::{naming, FunctionId, HirType, LocalId, TypeId};
+
 use axle_sema_facts::place::result_sources::ResultSources;
 
 use self::flow::Walk;

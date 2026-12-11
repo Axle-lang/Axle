@@ -88,9 +88,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirProgram};
 use axle_hir_core::{LocalId, ParamId};
+
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::result_sources::ResultSources;
-
 use axle_sema_kernel::dataflow::loop_jumps::LoopJumps;
 
 use crate::error::SemanticError;

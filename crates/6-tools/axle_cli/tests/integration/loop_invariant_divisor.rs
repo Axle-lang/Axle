@@ -10,9 +10,10 @@
 //! prep (the whole feature), `O1` must not (it is gated off, where LICM cannot
 //! hoist the prep and it would be a per-iteration loss).
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
 use axle_common::target::Target;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir, workspace_root};
 

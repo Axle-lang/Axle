@@ -21,8 +21,9 @@
 
 use axle_codegen::OptLevel;
 
-use axle_codegen_lower::labels;
 use axle_common::abi::symbol;
+
+use axle_codegen_lowering::labels;
 
 use super::support::{call_needle, function_body, raw_ir_at};
 

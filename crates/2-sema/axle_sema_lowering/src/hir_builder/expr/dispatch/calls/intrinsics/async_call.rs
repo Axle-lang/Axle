@@ -54,7 +54,7 @@ pub(crate) fn async_call(
 /// Typed `Future<T[]>`: a real, storable handle — passable, returnable,
 /// awaitable later exactly like any other `Future<T>`, since it registers a
 /// genuine task-table entry (see
-/// `axle_codegen_lower::concurrency::join_create`).
+/// `axle_codegen_lowering::concurrency::join_create`).
 pub(crate) fn build_join_create(
     ctx: &mut LowerCtx,
     futures_ast: &AstExpression,

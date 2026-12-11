@@ -24,8 +24,8 @@ earlier pass skips its work ──▶ a later pass reads the missing fact
              (or, for the stdlib family: "rebuild the stdlib")
 ```
 
-These are *not* user-programming errors. The factories live in `axle_sema_base`,
-`crates/2-sema/axle_sema_base/src/error/msg/internal.rs`:
+These are *not* user-programming errors. The factories live in `axle_sema_core`,
+`crates/2-sema/axle_sema_core/src/error/msg/internal.rs`:
 
 | Factory | Surfaced when |
 |---|---|
@@ -57,7 +57,7 @@ branches, so it is rejected with a "split the binding into its own arm" hint.
 ## Codegen errors
 
 Codegen does not allocate `Exxxx` slots. It emits typed `CodegenError` variants,
-declared in `crates/3-codegen/axle_codegen_lower/src/error/mod.rs`:
+declared in `crates/3-codegen/axle_codegen_lowering/src/error/mod.rs`:
 
 | Variant | Trigger |
 |---|---|
@@ -83,7 +83,7 @@ axle_codegen_llvm_kernel  IrError::Builder(msg)       ──▶ CodegenError::Ll
 
 ### Message templates
 
-Message templates live in `axle_codegen_lower::error::msg::*`, one submodule per topic:
+Message templates live in `axle_codegen_lowering::error::msg::*`, one submodule per topic:
 `layout`, `runtime`, `cast`, `builtin`, `exception`, `linker`, `invariants`,
 `gate_violations`.
 

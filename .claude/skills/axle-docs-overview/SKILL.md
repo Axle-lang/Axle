@@ -27,7 +27,7 @@ Canonical companions: `ARCHITECTURE.md` (pipeline, 38 crates, L0–L4, R-01…R-
 
 ## The L0 kernels
 
-- @docs/internal/overview/kernels.md — the four crates below every Axle domain type (`axle_interval`, `axle_sema_kernel`, `axle_codegen_core`, `axle_codegen_llvm_kernel`) and what "language-agnostic mechanism" buys.
+- @docs/internal/overview/kernels.md — the four crates below every Axle domain type (`axle_interval`, `axle_sema_kernel`, `axle_codegen_kernel`, `axle_codegen_llvm_kernel`) and what "language-agnostic mechanism" buys.
 - @docs/internal/overview/kernels/pass-scheduler.md — the pass driver every sema table rides: entries, tiers, ordering constraints, the opaque unit/sink/context it threads.
 - @docs/internal/overview/test-suite.md — every place the compiler is proven (units, invariants, samples, compile-and-run, IR guards, the IR floor, the sweeps, doc blocks, gates, fuzzing) and how to choose the layer for a new test.
 - @docs/internal/overview/kernels/dataflow.md — the reusable fixpoint solver skeletons (least fixpoint of a monotone predicate, per-domain instantiations).

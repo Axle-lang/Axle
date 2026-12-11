@@ -51,6 +51,7 @@ use axle_hir::{
     refresh_subtree_ids, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirStmt, HirStmtKind,
     HirVariableDecl, NodeBuilder,
 };
+
 use axle_sema_kernel::ownership::decide::LeakReason;
 
 use super::site_decision::DisplacedStore;

@@ -1,6 +1,6 @@
 ---
 name: sema
-description: "The HIR and everything that produces it — the six stages, the pass order, the stamps codegen later reads, and the diagnostics a bad program earns. Knows `hir_builder`, `hir_checks`, `hir_passes`, `hir_analyses`, `axle_sema_facts`, `axle_sema_base` (the diagnostics) and `axle_sema_kernel`. Use for a new HIR variant or field, a new analysis, a pass that fires when it should not (or does not fire when it should), an E0xxx diagnostic, or any question about what sema decided for a given program."
+description: "The HIR and everything that produces it — the six stages, the pass order, the stamps codegen later reads, and the diagnostics a bad program earns. Knows `hir_builder`, `hir_checks`, `hir_passes`, `hir_analyses`, `axle_sema_facts`, `axle_sema_core` (the diagnostics) and `axle_sema_kernel`. Use for a new HIR variant or field, a new analysis, a pass that fires when it should not (or does not fire when it should), an E0xxx diagnostic, or any question about what sema decided for a given program."
 model: sonnet
 tools: Read, Grep, Glob, Edit, Write
 ---
@@ -38,7 +38,7 @@ a mechanism gets rebuilt beside the one that already exists.
 | `docs/internal/sema/pipeline/overview.md` | why the order is what it is |
 | `docs/internal/sema/analyses/lowering-stamps.md` | **the master table of the stamps** — the first page to open |
 | `crates/2-sema/axle_sema_lowering/src/hir_builder/` | AST → HIR, id preregistration |
-| `crates/2-sema/axle_sema_base/src/error/` | `SemanticError`, the E0xxx codes and their message factories — where a diagnostic is minted |
+| `crates/2-sema/axle_sema_core/src/error/` | `SemanticError`, the E0xxx codes and their message factories — where a diagnostic is minted |
 | `crates/2-sema/axle_sema_kernel/` | the engines sema wires: pass scheduler, fixpoints, dominance, scope stack |
 | `crates/2-sema/axle_sema_passes/src/hir_checks/` | the blocking checks and their E0xxx codes |
 | `crates/2-sema/axle_sema_passes/src/hir_passes/` | the transforms, by construct |

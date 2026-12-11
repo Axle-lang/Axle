@@ -16,6 +16,7 @@
 use axle_hir_core::{HirType, TypeId};
 
 use axle_hir::{HirProgram, HirTypeDef};
+
 use axle_sema_kernel::claim::ClaimTable;
 
 use axle_hir::pretty;

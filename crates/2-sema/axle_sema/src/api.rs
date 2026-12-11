@@ -16,7 +16,7 @@ use axle_hir::HirProgram;
 use axle_hir_core::CrateId;
 use axle_hir_exports::StdlibMetadata;
 
-use axle_sema_base::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
+use axle_sema_core::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
 use axle_sema_lowering::lowering::{
     self, link_libs, CrateFront, DeclaredBindings, Lowering, LoweringOptions,
 };

@@ -68,6 +68,7 @@ use axle_hir::{
     HirVisitMut,
 };
 use axle_hir_core::{FrameConfinement, LocalId};
+
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 

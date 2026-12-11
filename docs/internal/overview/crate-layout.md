@@ -21,20 +21,20 @@ question in the table, then check the layer rule before adding a dependency.
 | `axle_hir_exports` | L1 | What a precompiled library exports to the compilations that import it: its modules, classes, traits, function signatures, constants, prelude and generic bodies (`schema/`), the bincode codec and the door that refuses a blob of another schema (`codec`), the searches by name and module path (`lookup/`). The standard library and the runtime's preloaded modules each ship one blob. Sits above `axle_hir` because an export embeds whole `HirFunction` bodies | `crates/0-base/axle_hir_exports/README.md` |
 | `axle_interval` | L0 | The integer interval domain: `Interval` (`[lo, hi]` over `i128` with ∓∞ sentinels — join / meet / widening, saturating arithmetic, bitwise and conversion transfers, the trip ceiling of a counted range) and `arith_fit` (whether a value or an operation's result stays inside its type's window). Depends only on `axle_common`; a crate of its own so the program model stores an interval without depending on a pass scheduler | `crates/0-base/axle_interval/README.md` |
 | `axle_sema_kernel` | L0 | Language-agnostic semantic kernel: `pass::Pipeline` (ordered pass driver, with tier + edge validation), `dataflow` (fixpoint engines incl. `solve_forward` and `forward_dataflow_widened`), `scope` (shadowing scope stack), `graph` (CFG assembly: `cfg::CfgGraph` predecessor accumulator + `dominators::DomTree`), `relational` (the difference-bound domain — sparse `hi − lo ≤ c` constraints over opaque keys with a hop-capped transitive query), `bounds` (the access obligation `0 ≤ idx < bound`, discharged from the interval and difference stores together), `induction` (what an index is worth on each iteration of a loop nest), `ownership` (exactly-once release), `annotation` (whether an `@name(…)` means something on a declaration), `claim` (the first-claimant table) and `provenance` (the justification an engine computes beside its answer). Depends on `axle_common` and on `axle_interval`, the interval domain its range engines solve over; references no Axle type. `axle_sema` builds its policy on top. See [`kernels.md`](kernels.md). | `crates/2-sema/axle_sema_kernel/README.md` |
-| `axle_codegen_core` | L0 | The back end's neutral core: the scoped caches (`BlockScoped` / `FnScoped`, `ScopedCacheSet`), `DenseMap`, the release walk above a floor (`Floor`, `Pending`, `Termination`) and the builtin router (`BuiltinDispatcher`). No dependency, so nothing in it can name LLVM or the HIR | `crates/3-codegen/axle_codegen_core/README.md` |
+| `axle_codegen_kernel` | L0 | The back end's neutral core: the scoped caches (`BlockScoped` / `FnScoped`, `ScopedCacheSet`), `DenseMap`, the release walk above a floor (`Floor`, `Pending`, `Termination`) and the builtin router (`BuiltinDispatcher`). No dependency, so nothing in it can name LLVM or the HIR | `crates/3-codegen/axle_codegen_kernel/README.md` |
 | `axle_codegen_llvm_kernel` | L0 | Language-agnostic IR-construction kernel: `FnBuilder` (guarded block / branch / φ / memory assembly), the `downcast::expect_*` family, the `regions` that open and close a control-flow shape (`CondBranch`, `CondGuard`, `GuardChain`, `NullGuard`, `CountedLoop`, `TagSwitch`, `FastPath`, `SynthFn`), `bounds` and the `IndexProof` an `inbounds` GEP takes, `types::Repr`, `AbiLayout`, `globals`, `machine` (target machine, pass pipeline, object emit) and the `lld` door that links an image in-process. Depends only on `inkwell`, LLVM's own archives and the mechanism half of `axle_common`; references no HIR / Axle type. `axle_codegen` reaches it via `cg.ir()`; `IrError` maps back through one `From`. See [`kernels.md`](kernels.md). | `crates/3-codegen/axle_codegen_llvm_kernel/README.md` |
 | `axle_lexer` | L2 | Tokenisation via logos | `crates/1-frontend/axle_lexer/README.md` |
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/1-frontend/axle_parser/README.md` |
 | `axle_sema_facts` | L2 | The derivations several `axle_sema` pass families read and none owns: the call graph and its resolution, the one HIR→CFG descent and the unwind-site list, the place classifiers, the ownership tables, the integer window/transfer pair. Sits **below** every pass family; `check_layers.sh` pins the edges that would invert that | `crates/2-sema/axle_sema_facts/README.md` |
 | `axle_sema_decisions` | L2 | The decision journal: a `Decision` per site a pass looked at, with its `Subject` (the axis asked), its `Outcome` (applied with a `Reason`, or declined with a `Blocker` naming the missing premise) and the repair each blocker suggests. A thread-local recorder, off unless a tool listens. The passes write it; `axle_cli` and `axle_mcp` read it | `crates/2-sema/axle_sema_decisions/README.md` |
-| `axle_sema_base` | L2 | What the lowering and the passes over the HIR both read and neither owns: `SemanticError` with its codes and message factories, the assignability rules, the literal-integer evaluator. Walks no program and holds no state | `crates/2-sema/axle_sema_base/README.md` |
+| `axle_sema_core` | L2 | What the lowering and the passes over the HIR both read and neither owns: `SemanticError` with its codes and message factories, the assignability rules, the literal-integer evaluator. Walks no program and holds no state | `crates/2-sema/axle_sema_core/README.md` |
 | `axle_sema_lowering` | L2 | The elaboration: `hir_builder` resolves names and types, types every expression, instantiates generics and stdlib classes and places the coercions; `lowering` is the one ordered run over the crates of a build. The only crate of sema that reads the AST, and it has no edge to the passes | `crates/2-sema/axle_sema_lowering/README.md` |
 | `axle_sema_passes` | L2 | Everything done to a program once it is HIR: `hir_checks` (verify), `hir_passes` (rewrite), `hir_analyses` (stamp) and `pipeline`, the one ordered run of the four pass tables. Depends on no AST crate and not on the lowering: a pass cannot ask how the HIR was produced | `crates/2-sema/axle_sema_passes/README.md` |
 | `axle_sema` | L2 | The public API of semantic analysis (`analyze*`, `AnalyzeOptions`) and the driver that lowers, then runs the passes on a program lowering left clean | `crates/2-sema/axle_sema/README.md` |
 | `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest (including `[profile]` and the `[package] axle` version requirement, `version_req::enforce`), import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_common` / `axle_diagnostics` / `axle_ast` / `axle_hir_core` / `axle_lexer` / `axle_parser` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | L3 | Source formatter (driver-shared tool): tokenize + parse, AST → Wadler/Prettier-style `Doc`, render under `FmtConfig`; the line diff both reporting drivers show. Called by `axle_cli` (`axle fmt`), `axle_lsp` (`textDocument/formatting`) and the MCP's `axle_fmt` tool; depends on `axle_project` for the one project-model → config conversion (`config_for_project`), and never reaches sema or codegen | `crates/6-tools/axle_fmt/README.md` |
-| `axle_codegen_lower` | L3 | The lowering: HIR → LLVM modules through `axle_codegen_llvm_kernel`'s doors (it names no LLVM type, and `inkwell` is absent from its manifest). It runs no pass, emits no object and links nothing | `crates/3-codegen/axle_codegen_lower/README.md` |
-| `axle_codegen` | L3 | The back end's driver: has `axle_codegen_lower` write the modules, folds the foreign bitcode in, runs the pass pipeline and emits the object files it hands to `axle_link` | `crates/3-codegen/axle_codegen/README.md` |
+| `axle_codegen_lowering` | L3 | The lowering: HIR → LLVM modules through `axle_codegen_llvm_kernel`'s doors (it names no LLVM type, and `inkwell` is absent from its manifest). It runs no pass, emits no object and links nothing | `crates/3-codegen/axle_codegen_lowering/README.md` |
+| `axle_codegen` | L3 | The back end's driver: has `axle_codegen_lowering` write the modules, folds the foreign bitcode in, runs the pass pipeline and emits the object files it hands to `axle_link` | `crates/3-codegen/axle_codegen/README.md` |
 | `axle_link` | L3 | Object files → executable: the Axle archive search, the Windows system libraries, the link line. Depends on `axle_common` alone and names no back end; the in-process linker is lent by its caller | `crates/3-codegen/axle_link/README.md` |
 | `axle_runtime` | L3 | libaxle_runtime.a: arena, refcount, mutex, exception, FFI | `crates/4-runtime/axle_runtime/README.md` |
 | `axle_reactor` | L3 | libaxle_reactor.a: the IO readiness queue, reached from the runtime by C symbol so `polling` — and through it `std` — stays out of the runtime's graph. A separate archive for the same reason as the four-stem rule: an archive is taken all or nothing, and a program that parks on no IO links none of it | `crates/4-runtime/axle_reactor/README.md` |
@@ -71,17 +71,17 @@ question in the table, then check the layer rule before adding a dependency.
                          axle_internal_lint · axle_toolchain ·
                          axle_sema_testkit
                                        │
-  L3  infrastructure    axle_project · axle_fmt · axle_codegen_lower ·
+  L3  infrastructure    axle_project · axle_fmt · axle_codegen_lowering ·
                          axle_codegen · axle_link · axle_runtime ·
                          axle_reactor · axle_stdlib ·
                          axle_stdlib_macros · axle_tls
                                        │
-  L2  analysis           axle_lexer · axle_parser · axle_sema_facts · axle_sema_decisions · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
+  L2  analysis           axle_lexer · axle_parser · axle_sema_facts · axle_sema_decisions · axle_sema_core · axle_sema_lowering · axle_sema_passes · axle_sema
                                        │
   L1  domain              axle_common · axle_diagnostics · axle_ast · axle_hir_core · axle_hir · axle_hir_exports
                                        │
   L0  kernel                axle_interval · axle_sema_kernel ·
-                             axle_codegen_core · axle_codegen_llvm_kernel
+                             axle_codegen_kernel · axle_codegen_llvm_kernel
                              (R-09 — references no Axle domain type;
                               filed under the phase that consumes it,
                               not under its own layer number — R-07 header
@@ -123,7 +123,7 @@ whose rows refuse `axle_link` an edge to the LLVM kernel, to `inkwell` and to th
 HIR though each of them descends.
 
 ### R-06 — the back end reads the HIR and nothing above it
-`axle_codegen_lower` and `axle_codegen` depend only on `axle_common` + `axle_diagnostics` + `axle_hir_core` + `axle_hir` among the domain crates, plus the L0 kernels (`axle_codegen_core`, `axle_codegen_llvm_kernel`) and `axle_link`.
+`axle_codegen_lowering` and `axle_codegen` depend only on `axle_common` + `axle_diagnostics` + `axle_hir_core` + `axle_hir` among the domain crates, plus the L0 kernels (`axle_codegen_kernel`, `axle_codegen_llvm_kernel`) and `axle_link`.
 Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in either `Cargo.toml` `[dependencies]`.
 
 Between the two the edge runs one way: the driver names the lowering, and the lowering names no driver.
@@ -160,10 +160,10 @@ The rule is about modules, not crates, because the crate holds both kinds. `IntK
 
 | Kind | Location |
 |---|---|
-| Codegen error messages | `axle_codegen_lower::error::msg::*` |
+| Codegen error messages | `axle_codegen_lowering::error::msg::*` |
 | Sema error messages | `SemanticError::*` factories |
 | ABI constants | `axle_common::abi::*` |
-| LLVM labels | `axle_codegen_lower::labels::*` |
+| LLVM labels | `axle_codegen_lowering::labels::*` |
 
 No multi-line `format!(` at diagnostic sites. `grep` must return zero results.
 

@@ -101,7 +101,7 @@ initialisation.
 `AnalyzeOptions::simd_capabilities` is a `SimdCapabilities`, never absent. The
 CLI fills it from `PipelineOptions::simd_capabilities`, which builds the same
 compiler the emit path uses. The value gates the `vectorize_width_unsupported`
-rejection (`axle_sema_base::error::msg::simd`, **E0292**) and feeds
+rejection (`axle_sema_core::error::msg::simd`, **E0292**) and feeds
 `auto_vectorize`.
 
 Its default is `SimdCapabilities::baseline()`, held in one place, and it is what

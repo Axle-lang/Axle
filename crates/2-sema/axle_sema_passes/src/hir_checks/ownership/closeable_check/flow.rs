@@ -34,8 +34,8 @@ use std::mem;
 use axle_hir::visitor::walk_hir_stmt;
 use axle_hir::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirTryCatchStmt};
 use axle_hir_core::LocalId;
-use axle_sema_facts::cfg::loop_parts::LoopParts;
 
+use axle_sema_facts::cfg::loop_parts::LoopParts;
 use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
 use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps};
 

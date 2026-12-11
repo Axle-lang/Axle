@@ -42,6 +42,7 @@ use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
     HirTypeDef,
 };
+
 use axle_sema_kernel::ownership::Reach;
 
 /// A body's escaping locals, answerable by id.

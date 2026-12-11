@@ -14,8 +14,9 @@
 //! codegen produced, and the `-O1` pipeline's own inlining would fold the very
 //! call sites these tests count into their callers.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{call_needle, function_body, ir_at, raw_ir_at};
 

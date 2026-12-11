@@ -103,7 +103,7 @@ nested loops, which swallow their own `continue`. The statement match is
 exhaustive, so a new statement kind forces a decision there. Stored on
 `HirForOfStmt.has_outer_continue`.
 
-Codegen consumes the flag in `axle_codegen_lower/src/loops/range/blocks.rs`, through `RangeLoopPlan::body_has_outer_continue`:
+Codegen consumes the flag in `axle_codegen_lowering/src/loops/range/blocks.rs`, through `RangeLoopPlan::body_has_outer_continue`:
 - `has_outer_continue = true`  → emit a dedicated `update_bb` so the
   increment is reachable from a `continue`.
 - `has_outer_continue = false` → fold the increment into the body's
@@ -159,7 +159,7 @@ instance** — a class applied to a type parameter of the template that names it
 `type_args`, so `HirProgram::class_is_abstract_instance` decides it rather than
 the shape above.
 
-Codegen reads the flag through `emits_a_body` (`crates/3-codegen/axle_codegen_lower/src/units.rs`),
+Codegen reads the flag through `emits_a_body` (`crates/3-codegen/axle_codegen_lowering/src/units.rs`),
 which answers `false` for a native declaration, a template body, and a function sema
 stamped unreached. A template body is therefore planned into no unit and not
 emitted, instead of re-deriving the "is this a template?" fact from the class

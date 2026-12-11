@@ -237,7 +237,7 @@ the catalogue.
 ### 1.6 — The ceiling of a class method parameter
 
 `arr.size.ovf` has its whole mechanism — `nonneg_values` carries the interval,
-`read::program::proven_count_ceiling` reads it (`axle_codegen_lower/src/read/program.rs`),
+`read::program::proven_count_ceiling` reads it (`axle_codegen_lowering/src/read/program.rs`),
 `mem/array_size.rs` emits the bare product — and it lacks a ceiling on the real
 counts. The `newCap` of `__rehashInto` / `__growTo` is a **parameter**, and
 `nonneg_params` does not seed class methods.
@@ -706,7 +706,7 @@ both forms (`ConstructorLaunch.ctor_fid`, `resolve_callee`). Every other site in
 the stamp; the rule documented in `exceptions.md` ("codegen skips the check for calls proven non-throwing")
 is not followed here.
 
-**Where**: `crates/3-codegen/axle_codegen_lower/src/concurrency/thunk.rs` (`widen_call_result`).
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/concurrency/thunk.rs` (`widen_call_result`).
 
 **Docs**: `docs/internal/codegen/lowering/exceptions.md`, `docs/internal/codegen/lowering/concurrency.md`.
 
@@ -721,7 +721,7 @@ Each `catch` clause compares the exception's type id against each catchable subc
 `icmp`/`or` — O(classes) per clause, O(clauses × classes) per site. The same file knows another way: trait
 dispatch already builds a `TagSwitch` in O(1) per arm.
 
-**Where**: `crates/3-codegen/axle_codegen_lower/src/expr/trait_dispatch.rs` (catch chain).
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/trait_dispatch.rs` (catch chain).
 
 **Docs**: `docs/internal/codegen/lowering/exceptions.md`.
 
@@ -745,7 +745,7 @@ Four levers, one fact: the **length of a string** is not a fact that sema carrie
 **Benchmarks**: `hashmap_string`, `strmap`.
 
 **Missing fact**: a string length materialised once by sema and read by the hash and by `equals`.
-**Where**: no length stamp is found; the lowering of strings is `axle_codegen_lower/src/` (to reconfirm before writing the pass).
+**Where**: no length stamp is found; the lowering of strings is `axle_codegen_lowering/src/` (to reconfirm before writing the pass).
 > **To reconfirm:** the exact path that computes the length today at the hash and at `equals`.
 **What blocks**: the length is not a fact of `HirProgram`; the hash rescans the NUL.
 **Guard**: to write — an IR test on the hash: a single scan.
@@ -765,7 +765,7 @@ transcribes it as `noalias` or as a distinct tag.
 **Established**: the struct-path TBAA tree exists (`tbaa/tree.rs::field_tag`, a tag `{struct, leaf, offset}`
 per field): two **fields** of the same type are therefore already distinct. The residue is the case of parallel
 arrays, which are `T[]` pointers to the same element, hence of the same leaf.
-**Where**: the writing would be a `hir_analyses` pass (the disjointness), the reading `axle_codegen_lower/src/optimization/metadata/tbaa/`.
+**Where**: the writing would be a `hir_analyses` pass (the disjointness), the reading `axle_codegen_lowering/src/optimization/metadata/tbaa/`.
 > **To reconfirm:** that the disjointness of `keys`/`vals` is not already carried by the `AliasMap`.
 **What blocks**: no disjointness fact between two `T[]` of the same object.
 **Bench / repro**: the pairs `keys`/`vals`, `ctrl`/`data`, `states`/`values`.
@@ -817,7 +817,7 @@ escape.
 `axle_codegen_llvm_kernel/src/annotate/attr_plan.rs::allocator_plan`).
 **Missing fact (residue)**: the same attribute at the call site, when the object does not escape, decided by
 sema and not at lowering.
-**Where**: the writing would be in `hir_analyses/escape`; the reading at the call site in `axle_codegen_lower/src/mem/`.
+**Where**: the writing would be in `hir_analyses/escape`; the reading at the call site in `axle_codegen_lowering/src/mem/`.
 > **To reconfirm:** the exact point of the call site where the attribute would be set.
 **What blocks**: the escape analysis does not stamp a "not escaped" fact readable at the site.
 **Guard**: to write — an IR test on a non-escaping `malloc` that carries `noalias` at the site.
@@ -844,7 +844,7 @@ class invariant). Two routes: make `range` follow the fields, or export to `nonn
 allocation at the constructor and is never reset to null" is stamped nowhere, and it touches `synth_destructors`.
 
 **Where**: `hir_passes/memory/synth_destructors/mod.rs` (the synthesised destructor, tested by
-`synthesises_dtor_for_owned_array_field`); the guard is emitted by `axle_codegen_lower/src/mem/`.
+`synthesises_dtor_for_owned_array_field`); the guard is emitted by `axle_codegen_lowering/src/mem/`.
 **What blocks**: no fact "field allocated at the constructor, never reset to null" is stamped; the destructor
 cannot omit it.
 **Bench / repro**: `arr.free.guard.null` in the IR of the `collections/` benches.
@@ -892,7 +892,7 @@ the way without codegen deciding it again.
 
 ### 5.8 — A static array passed through a temporary expression is copied at each site
 
-`array_arg_pointer` (`crates/3-codegen/axle_codegen_lower/src/expr/args.rs`)
+`array_arg_pointer` (`crates/3-codegen/axle_codegen_lowering/src/expr/args.rs`)
 has an address to pass only for a `Local` or a `Param`. For any other static array — a literal as an argument,
 the result of a call — it lowers the value and spills it into an entry alloca, once per occurrence. Semantically
 sound; the rest is a copy of the array per call site.
@@ -914,7 +914,7 @@ For a non-`Local`/`Param` array-value receiver, each access `arr[i]` materialise
 alloca (alloca + copy), with no CSE across sites: `arr[i]` and `arr[j]` on the same computed expression
 duplicate the spill.
 
-**Where**: `crates/3-codegen/axle_codegen_lower/src/mem/index/receiver.rs` (`entry_alloca_init` per site).
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/mem/index/receiver.rs` (`entry_alloca_init` per site).
 
 **Docs**: `docs/internal/codegen/lowering/memory.md`.
 
@@ -1008,23 +1008,23 @@ MISSING FACT: a performance mode, opt-in and measured, that adds `-Wl,-z,relro,-
 
 ### §890 — A `match` over dense integers or enum tags lowers to a compare cascade, not to an LLVM `switch` 🟠
 
-`match_expr` (`crates/3-codegen/axle_codegen_lower/src/expr/match_expr.rs`) tests the arms one by one: each arm emits an `icmp eq` and a `cond_br` to the next arm, so a `match` over 32 opcodes costs 32 comparisons for its last arm. `SimplifyCFG` rebuilds a `switch` only from a chain of equality tests on one value with no binding, guard or composite pattern; the arms of `match_expr` carry those forms (binders, guards, or-patterns, ranges, struct patterns), so the cascade stays. The `switch` primitive already exists (`FnBuilder::switch` in `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/blocks/ops.rs`) and serves the enum drop (`stmt/drop_enum.rs`) and the trait dispatch (`expr/trait_dispatch.rs`), but no sema pass stamps a "dense dispatch" fact that a `match` could read; a search of `crates/2-sema` finds no such fact.
+`match_expr` (`crates/3-codegen/axle_codegen_lowering/src/expr/match_expr.rs`) tests the arms one by one: each arm emits an `icmp eq` and a `cond_br` to the next arm, so a `match` over 32 opcodes costs 32 comparisons for its last arm. `SimplifyCFG` rebuilds a `switch` only from a chain of equality tests on one value with no binding, guard or composite pattern; the arms of `match_expr` carry those forms (binders, guards, or-patterns, ranges, struct patterns), so the cascade stays. The `switch` primitive already exists (`FnBuilder::switch` in `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/blocks/ops.rs`) and serves the enum drop (`stmt/drop_enum.rs`) and the trait dispatch (`expr/trait_dispatch.rs`), but no sema pass stamps a "dense dispatch" fact that a `match` could read; a search of `crates/2-sema` finds no such fact.
 
 Repro: a `match op { 0 => …, …, 31 => … }` in a bytecode loop; `axle build --emit=llvm` shows a chain of 32 `icmp`/`br` instead of one `switch`.
 
 MISSING FACT: a sema stamp on the `Match` node, "every arm is a single distinct discriminant without guard" (integer literal, bool, char, enum tag without binding), read by codegen, which then emits `cg.ir().switch(...)` with one block per arm; arms with a payload keep their destructuring inside their own block. The same stamp covers the enum match (which today does not share the enum drop's `switch`) and lets the merge be a `phi` instead of the per-match merge slot.
 
 **Guard**: a sample whose IR shows one `switch` for a dense opcode `match` (IR test), and a `compile_pass` sample where a guard or a binding in one arm keeps the cascade (no behaviour change, the non-dense case).
-**Where**: `crates/3-codegen/axle_codegen_lower/src/expr/match_expr.rs`, `crates/3-codegen/axle_codegen_lower/src/expr/match_enum.rs`, `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/blocks/ops.rs` (`switch`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/mod.rs` (the stamp).
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/match_expr.rs`, `crates/3-codegen/axle_codegen_lowering/src/expr/match_enum.rs`, `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/blocks/ops.rs` (`switch`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/mod.rs` (the stamp).
 **Size**: L
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_SWITCH_TABLE_2026-07-13.md` (S1, S3, S3; the audit names S1 "the highest-value codegen item of the campaign").
 
 ### §920 — A `match` on an enum is a chain of tests, not a jump table 🟠
 
-REPRO (read in the code, not run): `axle_codegen_lower/src/expr/match_enum.rs` and `match_expr.rs` emit one `cond_br` per arm; a `switch` is built only in `drop_enum` and `trait_dispatch`. No density fact is stamped by sema.
+REPRO (read in the code, not run): `axle_codegen_lowering/src/expr/match_enum.rs` and `match_expr.rs` emit one `cond_br` per arm; a `switch` is built only in `drop_enum` and `trait_dispatch`. No density fact is stamped by sema.
 
 **Guard**: an IR-text test on a dense six-variant `match`: the arm selection is a `switch`, not a cascade of `icmp`.
-**Where**: `crates/3-codegen/axle_codegen_lower/src/expr/match_enum.rs`, `match_expr.rs`; the fact is stamped in sema (`hir_analyses`).
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/match_enum.rs`, `match_expr.rs`; the fact is stamped in sema (`hir_analyses`).
 **Size**: L.
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_SWITCH_TABLE_2026-07-13.md`; `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` §21 (lever "dense match as a jump table").
 
@@ -1042,6 +1042,6 @@ REPRO (hypothesis, to be confirmed by running it): a trait call on a receiver wh
 REPRO (searched, not run): `grep -ri "pgo\|profile-guided"` over `crates/` and `.claude/roadmap/` returns no entry; the pipeline reads no profile.
 
 **Guard**: a build flag that reads a profile, and an IR-text test that a hot arm receives a branch weight taken from it.
-**Where**: `crates/6-tools/axle_cli/src/pipeline/`, `crates/3-codegen/axle_codegen_lower/src/opt_level.rs` (the pass spec).
+**Where**: `crates/6-tools/axle_cli/src/pipeline/`, `crates/3-codegen/axle_codegen_lowering/src/opt_level.rs` (the pass spec).
 **Size**: L.
 **Source**: `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` §21 (lever "Profile-Guided Optimization").

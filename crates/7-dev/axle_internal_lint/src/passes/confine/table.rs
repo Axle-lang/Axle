@@ -117,7 +117,7 @@ pub struct Confinement {
 /// signature there is the reader being declared, not a lowerer deriving a fact,
 /// and the sibling rule that bans the signature shape has to concede the same
 /// door this table already does.
-pub(crate) const READING_SURFACE_DOOR: &str = "axle_codegen_lower/src/read/";
+pub(crate) const READING_SURFACE_DOOR: &str = "axle_codegen_lowering/src/read/";
 
 /// The confinement table — one row per invariant of this family.
 pub const TABLE: &[Confinement] = &[
@@ -181,7 +181,7 @@ pub const TABLE: &[Confinement] = &[
         rule: Rule::BulkWriteOutsideFacade,
         scope: CODEGEN,
         shape: Shape::MethodCall(&["memset", "memcpy", "memmove"]),
-        doors: &["axle_codegen_lower/src/ctx/llvm_helpers.rs"],
+        doors: &["axle_codegen_lowering/src/ctx/llvm_helpers.rs"],
         remedy: "emit it through `ProgramCodegen::memset_buffer` / `memcpy_buffer` / \
                  `memmove_buffer`, which drop the value caches the write invalidates. \
                  A load cached before the write otherwise answers from memory the write \
@@ -214,14 +214,14 @@ pub const TABLE: &[Confinement] = &[
             // The addressing layer `read/` is built on: `current_fn` / `type_def`
             // answer *which node*, `read/` answers *what it says*. A
             // bounds-checked lookup is not a decision.
-            "axle_codegen_lower/src/ctx/resolve.rs",
+            "axle_codegen_lowering/src/ctx/resolve.rs",
             // The three passes of the lowering walk the program's tables to
             // declare and emit: they iterate what a stamp describes, and
             // decide nothing from it.
-            "axle_codegen_lower/src/ctx/compile_passes.rs",
+            "axle_codegen_lowering/src/ctx/compile_passes.rs",
         ],
         remedy: "every fact codegen consumes was stamped by an `axle_sema` pass \
-                 (CONV-001). Add a reader to `axle_codegen_lower/src/read/` named after the fact \
+                 (CONV-001). Add a reader to `axle_codegen_lowering/src/read/` named after the fact \
                  and call it from the lowerer, so the fact has one reader. A read that \
                  would have to COMPUTE something is a decision, and belongs in sema",
     },
@@ -237,15 +237,15 @@ pub const TABLE: &[Confinement] = &[
             READING_SURFACE_DOOR,
             // The addressing layer that hands the node out: reading one of its
             // own fields where it is resolved is addressing, not a decision.
-            "axle_codegen_lower/src/ctx/resolve.rs",
-            "axle_codegen_lower/src/ctx/local_index.rs",
+            "axle_codegen_lowering/src/ctx/resolve.rs",
+            "axle_codegen_lowering/src/ctx/local_index.rs",
             // The unit partitioner sits outside the surface: its two questions
             // are what it decides *with*, before any codegen unit exists to
             // read a HIR fact for.
-            "axle_codegen_lower/src/units.rs",
+            "axle_codegen_lowering/src/units.rs",
         ],
         remedy: "the stamp is a fact: read it through a named reader in \
-                 `axle_codegen_lower/src/read/` (CONV-001) rather than off the node you hold. A \
+                 `axle_codegen_lowering/src/read/` (CONV-001) rather than off the node you hold. A \
                  `match` on the field is a decision codegen is taking, and it belongs \
                  in sema. The node's own `id` is the one exception — it addresses the \
                  node rather than saying anything about it",

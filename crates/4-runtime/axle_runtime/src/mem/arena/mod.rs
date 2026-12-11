@@ -4,7 +4,7 @@
 //! # Design
 //!
 //! The fast path, the mark and the reset are **inlined into the caller's LLVM
-//! IR** by `axle_codegen_lower::alloc::arena_inline`; the runtime is
+//! IR** by `axle_codegen_lowering::alloc::arena_inline`; the runtime is
 //! entered only on cold edges — a full chunk ([`axle_arena_alloc_slow`]) or a
 //! rewind that must free chunks/bigs pushed since the mark
 //! ([`axle_arena_reset_to_mark`]). Each call takes pointers to the thread-local

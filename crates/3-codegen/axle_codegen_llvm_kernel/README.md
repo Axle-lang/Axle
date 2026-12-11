@@ -311,7 +311,7 @@ distinction only bites for *state* — an allocator cursor, a hash key — where
 ### What is not here — the neutral core
 
 The scoped caches, the dense id map, the release walk above a floor and the
-builtin router name no LLVM value, so they are `axle_codegen_core`, a crate
+builtin router name no LLVM value, so they are `axle_codegen_kernel`, a crate
 with no dependency. What stays here of a cache is its key: `ir::SsaId` and
 `ir::LlvmTypeId` are LLVM identities, the address LLVM interns a value or a
 type at.

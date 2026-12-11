@@ -284,7 +284,7 @@ pub enum HirType {
     /// The substituted clones are what codegen lowers; the template bodies
     /// still carry `TypeParam` but are never called (codegen's `type_mapper`
     /// renders them as an `i8` placeholder so the template bitcode emits
-    /// without crashing — see `axle_codegen_lower::types`).
+    /// without crashing — see `axle_codegen_lowering::types`).
     TypeParam(u32),
 
     // === Error recovery ===

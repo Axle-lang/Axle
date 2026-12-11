@@ -60,7 +60,7 @@ Otherwise extend the page that owns the nearest question and add a row to `langu
 
 1. Search the tree for the **old spelling** after any rename or removal (`Grep` over `docs/public`, and `findery` with `paths: ["docs/**"]` for the concept in prose, since prose drifts without sharing a word with the old name).
 2. Check every code block still compiles: the `axle check` tool on the snippet, or a sample that holds it.
-3. Check the numbers and names a page states (counts, flag names, error codes) against the source of truth: `axle --help`, `crates/6-tools/axle_cli`, `axle_sema_base/src/error/code.rs`.
+3. Check the numbers and names a page states (counts, flag names, error codes) against the source of truth: `axle --help`, `crates/6-tools/axle_cli`, `axle_sema_core/src/error/code.rs`.
 4. The CHANGELOG entry is written last and for users (`axle-guide-commit`).
 
 ## Related

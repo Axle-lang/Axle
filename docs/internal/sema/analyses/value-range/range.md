@@ -44,7 +44,7 @@ builtins are `Elided` by contract) is untouched.
 | `HirIndexExpr` (a read `arr[i]`) | `check: BoundsCheckPolicy` | `Elided` (never `Checked`) |
 | `HirLValue::Index` (a write `arr[i] = …`) | `check: BoundsCheckPolicy` | `Elided` (never `Checked`) |
 
-Codegen's index lowering (`crates/3-codegen/axle_codegen_lower/src/mem/index/gep.rs`)
+Codegen's index lowering (`crates/3-codegen/axle_codegen_lowering/src/mem/index/gep.rs`)
 reads `check`:
 
 | `check` | Codegen emits |
@@ -143,7 +143,7 @@ ISel at `-O1` (whose canonicalisation has no `assume` consumer).
 `hir_analyses::assume_utility` runs after `nonneg_params` (the last writer of `nonneg_values`)
 and narrows each inert argument's own range: its `CallSiteFacts::arg_ranges` entry goes
 `Proven` → `ProvenButInert`. Codegen's `announce_arg_range`
-(`crates/3-codegen/axle_codegen_lower/src/expr/args.rs`) announces only `Proven`.
+(`crates/3-codegen/axle_codegen_lowering/src/expr/args.rs`) announces only `Proven`.
 
 The inert state is a variant of `axle_hir_core::ProvenRange`, not a second table filtering the first.
 A reader holding the node then tells "nothing was proved" from "proved and deliberately not

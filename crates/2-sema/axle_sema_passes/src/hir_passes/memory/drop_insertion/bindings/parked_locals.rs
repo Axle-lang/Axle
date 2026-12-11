@@ -31,6 +31,7 @@ use axle_hir::{
     CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
 };
 use axle_hir_core::{LocalId, ParamId};
+
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// Whether the callee keeps the argument at a position past the call.

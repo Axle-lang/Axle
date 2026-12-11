@@ -11,6 +11,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::TypeId;
 
 use axle_hir::{HirExprKind, HirLValue};
+
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
 
 use super::fields::RequiredField;

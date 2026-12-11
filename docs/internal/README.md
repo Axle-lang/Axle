@@ -91,15 +91,15 @@ Each crate carries its own README :
 | `axle_sema_facts` | `crates/2-sema/axle_sema_facts/README.md` |
 | `axle_sema_decisions` | `crates/2-sema/axle_sema_decisions/README.md` |
 | `axle_sema_kernel` | `crates/2-sema/axle_sema_kernel/README.md` |
-| `axle_sema_base` | `crates/2-sema/axle_sema_base/README.md` |
+| `axle_sema_core` | `crates/2-sema/axle_sema_core/README.md` |
 | `axle_sema_lowering` | `crates/2-sema/axle_sema_lowering/README.md` |
 | `axle_sema_passes` | `crates/2-sema/axle_sema_passes/README.md` |
 | `axle_sema` | `crates/2-sema/axle_sema/README.md` |
 | `axle_project` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | `crates/6-tools/axle_fmt/README.md` |
-| `axle_codegen_core` | `crates/3-codegen/axle_codegen_core/README.md` |
+| `axle_codegen_kernel` | `crates/3-codegen/axle_codegen_kernel/README.md` |
 | `axle_codegen_llvm_kernel` | `crates/3-codegen/axle_codegen_llvm_kernel/README.md` |
-| `axle_codegen_lower` | `crates/3-codegen/axle_codegen_lower/README.md` |
+| `axle_codegen_lowering` | `crates/3-codegen/axle_codegen_lowering/README.md` |
 | `axle_codegen` | `crates/3-codegen/axle_codegen/README.md` |
 | `axle_link` | `crates/3-codegen/axle_link/README.md` |
 | `axle_runtime` | `crates/4-runtime/axle_runtime/README.md` |
@@ -131,6 +131,6 @@ Each crate carries its own README :
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| SIMD row: the `VectorOp` builtins and dispatch kernels are where it "would plug in" | Both already exist and are wired: codegen `vector_builtins`, runtime `simd_dispatch` | wrong | `crates/3-codegen/axle_codegen_lower/src/vector_builtins/mod.rs`, `crates/4-runtime/axle_runtime/src/simd_dispatch/mod.rs` |
+| SIMD row: the `VectorOp` builtins and dispatch kernels are where it "would plug in" | Both already exist and are wired: codegen `vector_builtins`, runtime `simd_dispatch` | wrong | `crates/3-codegen/axle_codegen_lowering/src/vector_builtins/mod.rs`, `crates/4-runtime/axle_runtime/src/simd_dispatch/mod.rs` |
 | Area table: `simd/` is "SIMD types + auto-vectorize (PARTIAL)" | `simd/README.md` STATUS: typed surface is shipped; only the sema auto-vectoriser is PARTIAL | contradiction (`simd/README.md`) | `docs/internal/simd/README.md` |
 | Status convention: unshipped pages carry `> **STATUS** : SPEC ONLY` | `gpu/` pages carry no STATUS line; `gpu/README.md` uses a bare `SPEC ONLY — NOT IMPLEMENTED` blockquote | contradiction (`gpu/README.md`) | `docs/internal/gpu/README.md` |

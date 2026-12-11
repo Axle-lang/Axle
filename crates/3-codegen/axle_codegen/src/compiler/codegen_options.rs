@@ -8,9 +8,10 @@
 //! a set of decisions whose reasons sit beside the field they justify.
 
 use super::Compiler;
-use axle_codegen_lower::units::UnitPlan;
-use axle_codegen_lower::{CodegenOptions, ReleaseSize};
 use axle_common::target::Target;
+
+use axle_codegen_lowering::units::UnitPlan;
+use axle_codegen_lowering::{CodegenOptions, ReleaseSize};
 
 impl Compiler {
     /// The options module `unit` is lowered under.
@@ -56,8 +57,9 @@ impl Compiler {
 mod tests {
     use super::*;
     use crate::compiler::{AllocStats, DefaultLinkage, Profiling};
-    use axle_codegen_lower::units::{BodyRole, BodySelection};
     use axle_common::target::{Arch, Platform};
+
+    use axle_codegen_lowering::units::{BodyRole, BodySelection};
 
     /// A two-body split unit: a split never owns the whole program, which is the
     /// case the internal-linkage rule must refuse.

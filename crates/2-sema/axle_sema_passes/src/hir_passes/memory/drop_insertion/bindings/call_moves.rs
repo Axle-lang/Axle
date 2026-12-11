@@ -25,6 +25,7 @@ use std::collections::HashMap;
 
 use axle_hir::{HirExpr, HirExprKind};
 use axle_hir_core::{FunctionId, HirType, LocalId, TypeId};
+
 use axle_sema_facts::ownership::retention::{ArgumentHolders, OwnershipFacts};
 
 use crate::hir_analyses::memory::launch_result::ResultProofs;

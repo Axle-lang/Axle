@@ -27,6 +27,7 @@ use std::collections::HashSet;
 
 use axle_hir::{HirCallTarget, HirExprKind, HirFunction, HirProgram};
 use axle_hir_core::{FunctionId, LocalId};
+
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
@@ -98,6 +99,7 @@ impl FreshArrayProducers {
 mod tests {
     use axle_hir::HirProgram;
     use axle_hir_core::FunctionId;
+
     use axle_sema_facts::ownership::retention::OwnershipFacts;
 
     use super::FreshArrayProducers;

@@ -15,8 +15,9 @@
 //! Nothing in the IR count would have shown it; the run corpus did, and
 //! `realloc_growth.axle` is its permanent form.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir, workspace_root};
 
@@ -92,7 +93,7 @@ fn realloc_idiom_floors_the_preserved_count_before_clearing_the_tail() {
     assert!(
         ir.contains(&format!(
             "%{}",
-            axle_codegen_lower::labels::LL_REALLOC_PRESERVED_FLOOR
+            axle_codegen_lowering::labels::LL_REALLOC_PRESERVED_FLOOR
         )),
         "the tail clear must start from a count floored at zero:\n{ir}"
     );

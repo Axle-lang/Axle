@@ -107,7 +107,7 @@ facts sema is given are built from that same answer. `Compiler` and
 a driver (build scripts, tests, the fuzz harnesses).
 
 The module is pinned to the triple and its data layout by
-`axle_codegen_lower::ctx::module_target::pin`.
+`axle_codegen_lowering::ctx::module_target::pin`.
 
 ## See also
 

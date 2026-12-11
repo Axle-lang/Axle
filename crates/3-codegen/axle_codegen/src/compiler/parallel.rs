@@ -2,7 +2,7 @@
 //! [`Compiler::compile_hir_to_binary`](crate::compiler::Compiler::compile_hir_to_binary):
 //! what one codegen unit *is*, lowered into a context the kernel supplies.
 //!
-//! Entry invariant: a plan per unit ([`axle_codegen_lower::units::plan`]) whose bodies
+//! Entry invariant: a plan per unit ([`axle_codegen_lowering::units::plan`]) whose bodies
 //! partition the program. Exit invariant: one object file per unit, in unit
 //! order, every body defined exactly once across them.
 //!
@@ -17,13 +17,13 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use axle_codegen_lower::error::{internal_err, llvm_err_vec, CodegenError};
-use axle_codegen_lower::units::UnitPlan;
 use axle_common::Profiler;
 use axle_hir::HirProgram;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::machine::{self, UnitEmitError};
+use axle_codegen_lowering::error::{internal_err, llvm_err_vec, CodegenError};
+use axle_codegen_lowering::units::UnitPlan;
 
 use super::machine_level::MachineLevel;
 use super::Compiler;
@@ -154,7 +154,7 @@ fn record_stage_maxima(prof: Option<&Profiler>, worst: UnitTimings) {
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_lower::error::llvm_err;
+    use axle_codegen_lowering::error::llvm_err;
 
     use super::*;
 

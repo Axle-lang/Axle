@@ -16,8 +16,9 @@
 //! codegen produced, not what survives the optimiser's own inlining of the
 //! concat shim.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol, symbol};
+
+use axle_codegen::OptLevel;
 
 use super::support::{call_needle, function_body, raw_ir_at};
 

@@ -1,9 +1,0 @@
-# Fixture: the back end's neutral core naming the LLVM kernel. Both sit in
-# L0, so no layer refuses the edge: only the enumerated row does. Must stay
-# rejected.
-[package]
-name = "axle_codegen_core"
-version = "0.0.0"
-
-[dependencies]
-axle_codegen_llvm_kernel.workspace = true

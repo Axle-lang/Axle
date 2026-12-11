@@ -33,6 +33,7 @@ use axle_hir::{
     HirArraySegment, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
     HirStructInit,
 };
+
 use axle_sema_facts::ownership::reclaim::field_value_is_fresh;
 use axle_sema_kernel::ownership::decide::DepartureKind;
 

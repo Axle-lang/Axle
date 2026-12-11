@@ -118,4 +118,4 @@ windows-sys.workspace = true
 axle_stdlib.workspace = true
 # The IR-text suites read the label table and the lowering attribution from
 # the crate that owns them; the binary itself drives `axle_codegen` alone.
-axle_codegen_lower.workspace = true
+axle_codegen_lowering.workspace = true

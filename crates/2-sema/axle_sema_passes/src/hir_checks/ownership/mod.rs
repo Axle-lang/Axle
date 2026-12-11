@@ -16,6 +16,7 @@ pub mod receiver_move;
 pub mod receiver_mut;
 
 use axle_hir::HirProgram;
+
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::result_sources::ResultSources;
 

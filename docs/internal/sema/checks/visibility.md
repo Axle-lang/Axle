@@ -142,7 +142,7 @@ that build an export.
 The message names the field, the class that declared it, the rung, and
 who that rung admits; the hint names the markers that widen it. Built by
 `SemanticError::field_not_visible`
-([`error/msg/access.rs`](/crates/2-sema/axle_sema_base/src/error/msg/access.rs)).
+([`error/msg/access.rs`](/crates/2-sema/axle_sema_core/src/error/msg/access.rs)).
 
 ```
 Cannot access field `value` of `Counter` - it is unmarked, so only

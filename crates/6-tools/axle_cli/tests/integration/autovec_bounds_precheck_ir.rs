@@ -9,8 +9,9 @@
 //! put after `a`, so the run is not a reliable guard — the order of the trap
 //! and the first lane load in the emitted IR is.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 

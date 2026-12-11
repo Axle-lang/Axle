@@ -11,8 +11,9 @@
 //! reads it (the two integration suites that read the counter state the same
 //! blindness). The assertion is therefore the emitted IR.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{call_needle, emit_ir_raw, workspace_root};
 

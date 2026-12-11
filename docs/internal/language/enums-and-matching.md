@@ -218,5 +218,5 @@ a binding inside an or-pattern branch) are listed under the limits below.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Tuple patterns in `match` | Not accepted: the pattern grammar has no tuple form. | The pattern grammar in `axle_parser` (`crates/1-frontend/axle_parser/src/patterns.rs`) and the AST pattern. |
-| Float literal patterns | Sema lowers the arm to `Unsupported(FLOAT_LITERAL)` without a diagnostic of its own, so codegen reports an `Unsupported` error on a program sema accepted. | A float comparison in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs` and in codegen's `crates/3-codegen/axle_codegen_lower/src/expr/match_pattern.rs`. |
+| Float literal patterns | Sema lowers the arm to `Unsupported(FLOAT_LITERAL)` without a diagnostic of its own, so codegen reports an `Unsupported` error on a program sema accepted. | A float comparison in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs` and in codegen's `crates/3-codegen/axle_codegen_lowering/src/expr/match_pattern.rs`. |
 | A binding inside an or-pattern branch (`a \| Binding(x) \| b`) | Refused by sema with **E0001** (`or_pattern_binding`). | Or-pattern lowering, which must agree the bound names across branches. |

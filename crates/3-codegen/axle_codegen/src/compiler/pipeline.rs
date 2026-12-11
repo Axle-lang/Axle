@@ -10,10 +10,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use axle_codegen_lower::error::{emit_err, llvm_err_vec as codegen_err_vec, CodegenError};
-use axle_codegen_lower::labels;
-use axle_codegen_lower::units::UnitPlan;
-use axle_codegen_lower::ProgramLowering;
 use axle_common::SimdCapabilities;
 
 use axle_codegen_llvm_kernel::ir::Context;
@@ -21,6 +17,10 @@ use axle_codegen_llvm_kernel::machine::{
     self, Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
 };
 use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
+use axle_codegen_lowering::error::{emit_err, llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lowering::labels;
+use axle_codegen_lowering::units::UnitPlan;
+use axle_codegen_lowering::ProgramLowering;
 
 use axle_common::target::{Arch, Target};
 
@@ -405,8 +405,9 @@ mod tests {
     use axle_codegen_llvm_kernel::machine::TargetMachineError;
     use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 
-    use axle_codegen_lower::OptLevel;
     use axle_common::target::{Arch, Platform, Target};
+
+    use axle_codegen_lowering::OptLevel;
 
     use super::{
         baseline_cpu_attrs, module_link_error, pass_manager_machine_error, verify_module, Compiler,
@@ -434,7 +435,7 @@ mod tests {
         let refusal = x86_compiler().compile_module(
             &hir,
             &context,
-            &axle_codegen_lower::units::UnitPlan::whole_program(),
+            &axle_codegen_lowering::units::UnitPlan::whole_program(),
         );
 
         assert!(refusal.is_err());

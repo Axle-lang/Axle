@@ -16,6 +16,7 @@ use axle_hir::{
     HirExprKind, HirForLoopStmt, HirIfStmt, HirIncDecExpr, HirLValue, HirStmt, HirStmtKind,
     HirVariableDecl, HirWhileStmt,
 };
+
 use axle_sema_kernel::induction::{LevelId, Poly};
 
 use super::canon::{Canonicalizer, Level};

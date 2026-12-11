@@ -17,9 +17,9 @@
 mod support;
 
 use axle_hir::Retention;
-use axle_sema_facts::ownership::param::receiver::ReceiverWalk;
 
 use axle_sema::{analyze_recovering, AnalyzeOptions};
+use axle_sema_facts::ownership::param::receiver::ReceiverWalk;
 
 /// Fewer stamped-contained constructors than this across the corpus means the
 /// harness stopped reaching them, and a pass over nothing would read as green.

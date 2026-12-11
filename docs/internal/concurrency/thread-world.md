@@ -124,7 +124,7 @@ A door that refuses the task calls it before it raises, so a refused launch
 leaks no argument block.
 
 The thunk's body depends on the target shape, which codegen reads off the
-spawned call in `resolve_target` (`axle_codegen_lower/src/concurrency/spawn.rs`): a plain
+spawned call in `resolve_target` (`axle_codegen_lowering/src/concurrency/spawn.rs`): a plain
 `Function` call, a `Constructor` (`ConstructorLaunch::emit` — malloc,
 memset, RTTI tag, ctor), or an `AsyncCoroutine`. This is the one place a spawn's shape is
 unpacked; the door itself comes from the stamp above, not from this shape. The last is `spawn` of an
@@ -158,7 +158,7 @@ for the LLVM IR shape.
 
 **A throwing constructor frees its object.** When the spawn target is a
 constructor (`spawn new Class(…)`), the thunk's `ConstructorLaunch::emit`
-(`axle_codegen_lower/src/concurrency/thunk.rs`) mallocs the receiver `self_ptr`, stamps
+(`axle_codegen_lowering/src/concurrency/thunk.rs`) mallocs the receiver `self_ptr`, stamps
 its RTTI tag and calls the ctor. A ctor that may throw is followed by an exception poll whose raised
 edge frees `self_ptr`: the `HeapOwned(User)` result rides the `i64` slot as a
 plain pointer, the consumer's poll drops the handle unread, and nothing else
@@ -280,7 +280,7 @@ for the rest of the process for a thread that never ran.
 ## Runtime mutex — `synchronized (lock) { ... }`
 
 `axle_runtime::mutex` backs `synchronized (lock) { … }`
-(`crates/3-codegen/axle_codegen_lower/src/stmt/synchronized.rs`) with a
+(`crates/3-codegen/axle_codegen_lowering/src/stmt/synchronized.rs`) with a
 per-key **re-entrant** mutex owned by the running task. A contended entry parks
 the task and hands its carrier to the next one; a plain frame drives its loop.
 
@@ -328,6 +328,6 @@ are those of a single map.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Dropping an unstarted `Thread::create` handle | `UnstartedThread` holds the argument block as a bare address and has no release, so the block leaks. Only the unrun thunk knows its size. | A release reachable from the table's drop of unstarted rows, paired with the size the thunk records. |
-| `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `axle_codegen_lower/src/stmt/synchronized.rs`. |
+| `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `axle_codegen_lowering/src/stmt/synchronized.rs`. |
 
 `axle_task_spawn` raises four refusals, each its own `Refusal` variant raised from `concurrency/carrier/spawn.rs`: the fault handler, the stack, a stack too small, and a destroyed task table.

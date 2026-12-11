@@ -83,7 +83,7 @@ script that was never written.
 | `dead-section` | `§"Title"` names a section | the headings and bold lead-ins of the linked pages and of the page itself |
 | `dead-line-ref` | `file.rs:120` has 120 lines | the file's length |
 | `dead-path` | a backticked path exists | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
-| `unknown-symbol` | a name exists | `E0xxx` (`crates/2-sema/axle_sema_base/src/error/code.rs`), `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `HirExprKind::` / `HirStmtKind::` variants |
+| `unknown-symbol` | a name exists | `E0xxx` (`crates/2-sema/axle_sema_core/src/error/code.rs`), `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `HirExprKind::` / `HirStmtKind::` variants |
 | `unknown-module-path` | a Rust path into the workspace leads somewhere | every crate's module tree and the names each module defines |
 | `stale-inventory` | a `tree.md` describes the tree it counts | the files under the directories the page's registry declares |
 

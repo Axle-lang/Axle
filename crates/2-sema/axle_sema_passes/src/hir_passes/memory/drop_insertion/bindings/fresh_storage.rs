@@ -153,6 +153,7 @@ mod tests {
         ArrayCountCheck, ArrayCountProof, FrameConfinement, FunctionId, HirAllocStrategy,
         HirNodeId, HirType, LocalId, TypeId,
     };
+
     use axle_sema_facts::ownership::retention::OwnershipFacts;
 
     use super::{AllocationKind, FreshStorage, NotFreshReason};

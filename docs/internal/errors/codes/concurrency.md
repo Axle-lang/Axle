@@ -25,7 +25,7 @@ Thread t     ──►  join()                       (platform thread, not a Fut
 
 ## Concurrency dispatch (E0710-E0713)
 
-Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into a spawn thunk. The check is `crates/2-sema/axle_sema_passes/src/hir_checks/unsupported_features.rs`; the factories are in `crates/2-sema/axle_sema_base/src/error/msg/unsupported.rs`.
+Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into a spawn thunk. The check is `crates/2-sema/axle_sema_passes/src/hir_checks/unsupported_features.rs`; the factories are in `crates/2-sema/axle_sema_core/src/error/msg/unsupported.rs`.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|

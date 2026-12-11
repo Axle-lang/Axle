@@ -45,8 +45,9 @@
 //! this by itself on samples this small, and would elide the control's guards
 //! too.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 

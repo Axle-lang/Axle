@@ -38,7 +38,7 @@
 //!
 //! Per-op factories enforce arity + arg type. Any breach emits one
 //! of E0714 / E0715 / E0716 / E0717 / E0718 (defined in
-//! `axle_sema_base::error::code`) and returns a recovery `Error`
+//! `axle_sema_core::error::code`) and returns a recovery `Error`
 //! expression so downstream passes keep walking.
 
 mod blend;

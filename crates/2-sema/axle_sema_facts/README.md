@@ -3,7 +3,7 @@
 **Layer L2** — the facts several pass families of sema read, derived once.
 
 Depends on `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_hir`, `axle_hir_exports`, `axle_interval`, `axle_sema_kernel`.
-Never on `axle_sema`, `axle_sema_base`, `axle_sema_lowering` or
+Never on `axle_sema`, `axle_sema_core`, `axle_sema_lowering` or
 `axle_sema_passes`: this layer sits **below** every pass family.
 
 ---
@@ -292,7 +292,7 @@ What the rule refuses is the useful half:
 |---|---|---|
 | A scheduled pass that stamps a field (`may_throw`, `purity`, `alloc_routing`) | (2) | `axle_sema_passes::hir_analyses` |
 | The schedule's invalidation domain, its diagnostic sink, its observer | (1) — they name what a rewrite *spoils* and what the driver did, never a property of a program | `axle_sema_passes::pass` |
-| An evaluator carrying its own overflow policy (`int_eval`) | (2) — a policy is a decision | `axle_sema_base::int_eval` |
+| An evaluator carrying its own overflow policy (`int_eval`) | (2) — a policy is a decision | `axle_sema_core::int_eval` |
 | A verdict a node **carries** (`DivGuard`, `PointerNullability`, …) | (1) — carried, not derived | `axle_hir_core::verdict` |
 | A classifier that names a fact but has one reader | (3) — one reader cannot disagree with itself | with its reader |
 
@@ -308,7 +308,7 @@ reaches back up into a consumer" is a `//!` that nothing checks: an ordinary
 `use` breaks it and compiles, and what it opens is precisely the drift above. As
 a crate, cargo refuses the cycle, and `tools/watchdogs/check_layers.sh` pins the
 edges that would not be cycles and would still be wrong (`axle_sema`,
-`axle_sema_base`, `axle_lexer`, `axle_parser`, `axle_ast`, `axle_codegen`).
+`axle_sema_core`, `axle_lexer`, `axle_parser`, `axle_ast`, `axle_codegen`).
 
 ## Tests
 

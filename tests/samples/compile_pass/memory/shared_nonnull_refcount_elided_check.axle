@@ -2,7 +2,7 @@
 // A `Shared<T>` local is never `Nullable` — Axle's ownership rules make it
 // non-null by construction, so codegen elides the runtime `is_null` guard on
 // every inc/dec of it (see `PointerNullability` in
-// `axle_codegen_lower::alloc::refcount`). This program drives both the
+// `axle_codegen_lowering::alloc::refcount`). This program drives both the
 // increment side (aliasing, repeatedly, inside a loop) and the decrement side
 // (each alias's scope-exit drop) at -O0 and must still run clean: eliding the
 // guard must not change observable behavior.

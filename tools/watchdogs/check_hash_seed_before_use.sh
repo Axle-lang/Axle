@@ -46,7 +46,7 @@ SEMA="${ROOT}/crates/2-sema/axle_sema_passes/src"
 SEMA_CRATES="${ROOT}/crates/2-sema"
 # The prologue is the lowering's; a static initialiser could be written by any
 # crate of the back end, so that scan reads the whole folder.
-LOWERING="${ROOT}/crates/3-codegen/axle_codegen_lower/src"
+LOWERING="${ROOT}/crates/3-codegen/axle_codegen_lowering/src"
 BACK_END="${ROOT}/crates/3-codegen"
 
 fail=0

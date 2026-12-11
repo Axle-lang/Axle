@@ -175,7 +175,7 @@ then moves the chunk bookkeeping while the five globals stay where they were —
 an arena a parked context cannot get back, silently.
 
 Source: `axle_runtime/src/mem/arena/slot.rs` is the context's half;
-`axle_codegen_lower/src/alloc/arena_ops.rs` is the program's.
+`axle_codegen_lowering/src/alloc/arena_ops.rs` is the program's.
 
 ## Hot path: `reset_to_mark`
 
@@ -399,7 +399,7 @@ Unwind exits run the same chain (`ctx::cleanup::steps::emit`), so a `throw` cros
 
 Between two calls the global lags behind the slot (see [Chunk layout](#chunk-layout)), so a buffer the function bumped before a loop sits above the global. A turn marked from the global would rewind below that buffer, and the turn's scratch would be bumped over it. A second slot per scope fails the same way after the loop: the code that follows would bump from where the loop rewound, not from where the function stands.
 
-Scopes nest strictly, so one slot serves them all: each rewind stores its own mark back into it. Source: `live_cursor` in `crates/3-codegen/axle_codegen_lower/src/alloc/arena_inline.rs`. The guards are `crates/6-tools/axle_cli/tests/integration/loop_arena_array_ir.rs` and the `loop_arena_array_*` samples, which read the pre-loop buffer back.
+Scopes nest strictly, so one slot serves them all: each rewind stores its own mark back into it. Source: `live_cursor` in `crates/3-codegen/axle_codegen_lowering/src/alloc/arena_inline.rs`. The guards are `crates/6-tools/axle_cli/tests/integration/loop_arena_array_ir.rs` and the `loop_arena_array_*` samples, which read the pre-loop buffer back.
 
 ## The constructor disposition survives the promotion
 

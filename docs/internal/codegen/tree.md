@@ -15,12 +15,12 @@ Two properties this page is written to expose, because neither is visible from
 any single file:
 
 - **The folder taxonomy and the execution order are different partitions.**
-  `axle_codegen_lower/src/`'s folders follow the taxonomy of the compiled language
+  `axle_codegen_lowering/src/`'s folders follow the taxonomy of the compiled language
   (`mem/`, `loops/`, `exceptions/`, `concurrency/` …), while the order the
   compiler runs them in is three passes inside `ProgramCodegen::compile`,
   wrapped by an outer prepare-optimise-emit chain. No folder maps onto one
   pass, and no pass maps onto one folder.
-- **The bulk is one crate.** `axle_codegen_lower` counts far more production
+- **The bulk is one crate.** `axle_codegen_lowering` counts far more production
   lines than the driver that calls it; the mechanism both stand on
   (`axle_codegen_llvm_kernel`) is a third crate.
 
@@ -60,7 +60,7 @@ boundary is what keeps the two readable.
 tables are that block's summary, written by hand, so nothing gates them — a
 change that moves the block's figures moves these with it.
 
-`axle_codegen_lower`, the lowering — its folders are the back end's second axis:
+`axle_codegen_lowering`, the lowering — its folders are the back end's second axis:
 
 | Folder | Lines | Files | Role |
 |---|---:|---:|---|
@@ -118,7 +118,7 @@ carries the allowlist row that says so. `labels/` was split by family.
 
 ## The pipeline as executed
 
-`ProgramCodegen::compile(hir)` (`axle_codegen_lower/src/ctx/program_codegen.rs`) runs
+`ProgramCodegen::compile(hir)` (`axle_codegen_lowering/src/ctx/program_codegen.rs`) runs
 **three passes** over the immutable HIR, and `Compiler` wraps them in an outer
 chain. The three passes are separated not by a table but by a Rust body, and
 the invariant that makes the third safe is a `freeze`.
@@ -152,7 +152,7 @@ The outer chain, in `compiler/`:
 ## The founding contract, held mechanically
 
 **Sema decides, codegen transcribes.** The mechanism that holds it is a single
-reading surface: `axle_codegen_lower/src/read/` is the only place in the crate that opens
+reading surface: `axle_codegen_lowering/src/read/` is the only place in the crate that opens
 `cg.hir`, and each function there answers one stamped fact. `axle_internal_lint`
 refuses the rest:
 
@@ -205,7 +205,7 @@ the tree puts them here:
   position that should come from here is `inline-symbol-literal`. Runtime ABI
   symbols are *not* here — they are `axle_common::abi`'s, because the runtime
   and the compiler must agree on them (CONV-005).
-- **The lowerers' families are private to `axle_codegen_lower`.** Its public
+- **The lowerers' families are private to `axle_codegen_lowering`.** Its public
   surface is the `compile_hir_to_module*` free functions, the options they
   take, and the tables a reader of IR needs (`labels`, `attribution`).
   Downstream crates drive the back end through `Compiler` in `axle_codegen`,
@@ -226,7 +226,7 @@ Three things a reader might expect a gate to enforce, and the honest boundary:
   mismatched φ, a second terminator — not a program that is wrong. A lowering
   that emits well-formed IR for the wrong decision passes it.
 - **The reading confinement is a lint over the narrowest visibility Rust can
-  express.** `cg.hir` is `pub(crate)` in `axle_codegen_lower` — the narrowest
+  express.** `cg.hir` is `pub(crate)` in `axle_codegen_lowering` — the narrowest
   bound expressible, since `read/` and `ctx/` are siblings and `pub(in path)`
   needs `path` to be an ancestor of the module defining the field. Inside that
   bound, `hir-read-outside-reading-surface` is what keeps a lowerer from
@@ -254,7 +254,7 @@ parent declares under `#[cfg(test)] mod …`, listed with its raw lines so its
 size is visible without being counted. Files come first in name order, then
 subdirectories.
 
-### `axle_codegen_lower` — the lowering
+### `axle_codegen_lowering` — the lowering
 
 The crate that writes the modules: the lowerers, one folder per construct of
 the language, and the tables and options they share.
@@ -713,23 +713,23 @@ src/
   post_link.rs                               202
   tests.rs                                    45  [test]
   timings.rs                                  73
-  binary/                                   1480  (10 files)
+  binary/                                   1482  (10 files)
     in_process_lld.rs                         22
     mod.rs                                    17
-    object/                                 1441  (8 files)
+    object/                                 1443  (8 files)
       compose.rs                             177
       compose_tests.rs                       389
       machine.rs                             111
       machine_tests.rs                       392
       mod.rs                                  19
-      plan.rs                                102
+      plan.rs                                103
       plan_tests.rs                          138
-      scratch.rs                             113
-  compiler/                                 2020  (11 files)
+      scratch.rs                             114
+  compiler/                                 2022  (11 files)
     alloc_stats.rs                            63
-    codegen_options.rs                        54
+    codegen_options.rs                        55
     emit.rs                                  310
-    fold.rs                                  125
+    fold.rs                                  126
     intent.rs                                116
     machine_level.rs                         160
     mod.rs                                   384

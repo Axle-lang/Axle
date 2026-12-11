@@ -46,7 +46,7 @@ Three artefacts cross a boundary, and each has one writer and one reader:
 
 ## Compiler side: the hooks
 
-`crates/3-codegen/axle_codegen_lower/src/functions/prof_hooks.rs` emits
+`crates/3-codegen/axle_codegen_lowering/src/functions/prof_hooks.rs` emits
 `__axle_prof_enter(fn_id)` at the top of the entry block, after the parameters are
 bound, and `__axle_prof_exit(depth)` on the clean-exit chain, after the cleanups
 and the arena rewind — both are the function's cost, and an earlier hook would
@@ -264,7 +264,7 @@ An agent that wants to know where a program's time went today shells out to
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| An exception caught above the throwing frame | The callee's exit hook never ran; its frame stays on the shadow stack until an enclosing function exits cleanly, so calls made in between are parented under it. Read from the code, not reproduced. | A depth restore at the catch site in `axle_codegen_lower/src/exceptions/`. |
+| An exception caught above the throwing frame | The callee's exit hook never ran; its frame stays on the shadow stack until an enclosing function exits cleanly, so calls made in between are parented under it. Read from the code, not reproduced. | A depth restore at the catch site in `axle_codegen_lowering/src/exceptions/`. |
 | Frames of the standard library and of natives | Whether prebuilt stdlib bitcode carries the hooks is not established. Time inside a native Rust function is the caller's self time either way. | Confirm with `--emit=llvm` on a program calling `ArrayList.add`; hook the folded bitcode or document the boundary. |
 | Allocations made inside the staticlib | Not charged: arena chunks, `Shared<T>` blocks, spawn argument blocks, coroutine frames, task stacks. "Where the memory went" is a floor. | The counter the measured build arms, shared with `--alloc-stats` ([`introspection.md`](introspection.md)). |
 | A user `SIGINT` handler | `arm_once` installs the profiler's handler over it on unix. | Chain to the previous disposition. |

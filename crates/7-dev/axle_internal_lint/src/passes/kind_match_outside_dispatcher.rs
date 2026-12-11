@@ -38,18 +38,18 @@ use crate::report::{Finding, Report, Rule};
 /// addresses; none of them decides an emission shape.
 const WHITELIST: &[&str] = &[
     // The two routing tables: a `match` over every variant, emitting no IR.
-    "crates/3-codegen/axle_codegen_lower/src/expr/dispatcher.rs",
-    "crates/3-codegen/axle_codegen_lower/src/stmt/dispatcher.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/expr/dispatcher.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/stmt/dispatcher.rs",
     // Emission-routing helpers that unpack one variant for an addressing path.
-    "crates/3-codegen/axle_codegen_lower/src/assignment/addr_of.rs",
-    "crates/3-codegen/axle_codegen_lower/src/assignment/inlined_field.rs",
-    "crates/3-codegen/axle_codegen_lower/src/concurrency/spawn.rs",
-    "crates/3-codegen/axle_codegen_lower/src/loops/range/compare.rs",
-    "crates/3-codegen/axle_codegen_lower/src/expr/args.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/assignment/addr_of.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/assignment/inlined_field.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/concurrency/spawn.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/loops/range/compare.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/expr/args.rs",
     // The declared unpackers of the reading surface: the (class, field) pair a
     // stamped layout decision is keyed on, and the place a receiver names. The
     // answer is the stamp's or the type's, never the variant's.
-    "crates/3-codegen/axle_codegen_lower/src/read/place.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/read/place.rs",
 ];
 
 pub struct KindMatchOutsideDispatcher;

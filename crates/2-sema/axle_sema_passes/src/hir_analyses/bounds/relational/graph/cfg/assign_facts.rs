@@ -7,6 +7,7 @@
 use axle_common::IntKind;
 
 use axle_hir::{HirExpr, HirExprKind};
+
 use axle_sema_kernel::relational::CoincidentKeys;
 
 use super::shape::{alloc_class, place_field, place_of_binding};

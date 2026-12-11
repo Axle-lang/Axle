@@ -11,9 +11,11 @@
 //! would get past codegen, `Err(())` with the diagnostics on stderr otherwise —
 //! the same contract as [`super::run_check_pipeline_unit`].
 
-use axle_codegen::CodegenError;
 use axle_hir::HirProgram;
+
 use axle_sema::UnreachedBodies;
+
+use axle_codegen::CodegenError;
 
 use super::{errors, front, make_compiler, make_profiler, render, PipelineOptions};
 

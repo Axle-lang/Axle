@@ -69,7 +69,7 @@ A `§592`–`§598` is **a language or tooling prerequisite**, not a conversion.
 | Unchecked accesses (`getUnchecked`, `setUnchecked`, words `getU32LE`…) | present | same |
 | `extern "C" fn` imported (`@link(symbol = …)`) and **exported** (with body), under a chosen name | present | `docs/public/interop/exporting.md` |
 | `extern "C" struct` / `class`: a fixed imposed layout | present | `docs/public/interop/ffi.md` |
-| Atomics `atomicrmw`/`cmpxchg` | **only** the methods of the stdlib cells `AtomicI32`, `AtomicI64`, `AtomicBoolean`, via `hir_analyses::atomic_lowering` | `crates/3-codegen/axle_codegen_lower/src/ops/atomic.rs` |
+| Atomics `atomicrmw`/`cmpxchg` | **only** the methods of the stdlib cells `AtomicI32`, `AtomicI64`, `AtomicBoolean`, via `hir_analyses::atomic_lowering` | `crates/3-codegen/axle_codegen_lowering/src/ops/atomic.rs` |
 | A runtime module written in Axle, shipped as bitcode and merged into the program | present for `lang.axle` and `console.axle` (215 lines); `build.rs` compiles them into `runtime.bc`, `axle_cli` links them with the stdlib bitcode | `crates/4-runtime/axle_runtime/src/embedded.rs`, `build/pipeline.rs` |
 | A module portable per target: one path, one implementation | present | `docs/internal/overview/ports.md` |
 | Vector types `vec<T,N>` and their builtins | present | `docs/internal/simd/` |
@@ -112,7 +112,7 @@ The `Shared` refcount, the locks, the mailbox (`inbox`, 14 atomic sites), the
 carrier registry (`carrier/registry.rs`) and the `publish_once` lock need atomics on an
 **arbitrary address**, with ordering (`acquire`, `release`, `seq_cst`), compare-exchange
 and barrier. Codegen already knows how to emit the atomic refcount
-(`axle_codegen_lower/src/alloc/refcount/count.rs`); what is missing is the **surface**: a way to write
+(`axle_codegen_lowering/src/alloc/refcount/count.rs`); what is missing is the **surface**: a way to write
 them from Axle on a `ptr<T>`.
 `docs/internal/stdlib/concurrent.md` also notes that the ordered variants "stay native".
 

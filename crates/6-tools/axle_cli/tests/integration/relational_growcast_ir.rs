@@ -23,8 +23,9 @@
 //! the literal is a `Cast` the discharge refuses, both samples keep the trap, and
 //! the counts are equal — the fail-without-fix property.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 

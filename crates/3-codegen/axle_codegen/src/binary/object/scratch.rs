@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::time::{self, SystemTime};
 use std::{env, fs, process, thread};
 
-use axle_codegen_lower::error::{emit_err, CodegenError};
 use axle_common::abi::libraries;
+
+use axle_codegen_lowering::error::{emit_err, CodegenError};
 
 use crate::error::msg;
 use axle_common::target::Target;

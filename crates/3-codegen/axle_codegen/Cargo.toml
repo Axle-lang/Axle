@@ -6,7 +6,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-axle_codegen_lower.workspace = true
+axle_codegen_lowering.workspace = true
 axle_codegen_llvm_kernel.workspace = true
 axle_link.workspace = true
 axle_common.workspace = true

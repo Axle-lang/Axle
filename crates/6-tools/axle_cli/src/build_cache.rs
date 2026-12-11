@@ -48,6 +48,7 @@ use std::{env, fs, io, thread};
 
 use axle_common::target::Target;
 use axle_hir_core::CrateId;
+
 use axle_link::system_libs::{HostPaths, SystemLibSource, SystemLibs};
 use axle_link::RuntimeArchives;
 
@@ -419,8 +420,9 @@ mod tests {
     use std::process;
     use std::time::Duration;
 
-    use axle_codegen::OptLevel;
     use axle_common::target::Target;
+
+    use axle_codegen::OptLevel;
 
     /// A one-file unit, which is what every key test compares.
     fn unit_of(src: &str) -> Vec<axle_project::UnitFile> {

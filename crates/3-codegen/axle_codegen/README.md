@@ -2,7 +2,7 @@
 
 **Layer L3** — from LLVM modules to a native artefact, linked by `axle_link`.
 
-Takes an [`axle_hir::HirProgram`], has [`axle_codegen_lower`] write it as LLVM
+Takes an [`axle_hir::HirProgram`], has [`axle_codegen_lowering`] write it as LLVM
 modules, folds the foreign bitcode into them, runs the New Pass Manager, emits
 the objects and links them into a native executable through `lld`.
 
@@ -25,14 +25,14 @@ The crate's public surface is intentionally small:
 
 `OptLevel` and `CodegenError` are re-exported because the builder takes the
 one and every flavour returns the other; both are defined in
-[`axle_codegen_lower`]. Everything else is crate-internal.
+[`axle_codegen_lowering`]. Everything else is crate-internal.
 
 ## Pipeline at a glance
 
 ```
 HirProgram
    │
-   ▼  axle_codegen_lower::ProgramLowering::lower
+   ▼  axle_codegen_lowering::ProgramLowering::lower
 LLVM Module (axle_codegen_llvm_kernel::module::Module)
    │
    ▼  Compiler::run_passes — New Pass Manager, `default<O…>`
@@ -71,14 +71,14 @@ The lowering writes modules and stops there: it runs no pass, emits no object
 and links nothing. This crate never opens a HIR node to decide a shape; it
 hands the program over and works on the modules that come back.
 
-The edge runs one way. `axle_codegen_lower` does not depend on this crate, and
+The edge runs one way. `axle_codegen_lowering` does not depend on this crate, and
 `check_layers.sh` refuses the manifest line that would close the cycle.
 
 ## Invariants under gate
 
 The `axle_internal_lint` rules about the back end read both crates, this one
 and the lowering: the list is in
-[`axle_codegen_lower`'s README](/crates/3-codegen/axle_codegen_lower/README.md). Two hold
+[`axle_codegen_lowering`'s README](/crates/3-codegen/axle_codegen_lowering/README.md). Two hold
 this crate's own edges:
 
 | gate | what it holds |
@@ -123,7 +123,7 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 
 [`host_simd_capabilities`]: src/lib.rs
 
-[`axle_codegen_lower`]: /crates/3-codegen/axle_codegen_lower/README.md
+[`axle_codegen_lowering`]: /crates/3-codegen/axle_codegen_lowering/README.md
 
 [`axle_codegen_llvm_kernel`]: /crates/3-codegen/axle_codegen_llvm_kernel/README.md
 

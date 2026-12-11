@@ -4,7 +4,7 @@
 
 **Why.** LLVM optimises only what it can prove. Sema knows far more about ownership and aliasing than the IR shows, and these annotations carry that knowledge across.
 
-**How.** `axle_codegen_lower/src/optimization/` is the catalogue, folder by kind (`attrs/`, `metadata/`, `intrinsics/`). Each annotation reads a fact sema stamped on the HIR (CONV-001) and never derives its own.
+**How.** `axle_codegen_lowering/src/optimization/` is the catalogue, folder by kind (`attrs/`, `metadata/`, `intrinsics/`). Each annotation reads a fact sema stamped on the HIR (CONV-001) and never derives its own.
 
 ```text
 sema (HIR stamps)  ──▶  codegen (transcribes)  ──▶  IR annotation  ──▶  LLVM pass
@@ -182,9 +182,9 @@ inline header load, so no call to it is left for the fold to inline (see the
 Limits / Uncabled section).
 
 The hottest primitives don't need this: `RefcountInc`/`Dec` and `ArenaAlloc`
-are already lowered inline as IR by `axle_codegen_lower/src/alloc/refcount/` and
+are already lowered inline as IR by `axle_codegen_lowering/src/alloc/refcount/` and
 `alloc/arena_inline.rs` / `alloc/arena_alloc.rs`. The container element
-acquisition `__string_clone` is lowered by `axle_codegen_lower/src/builtins/string_clone.rs`
+acquisition `__string_clone` is lowered by `axle_codegen_lowering/src/builtins/string_clone.rs`
 too, and the stdlib collections inline through the merged `STDLIB_BITCODE`.
 Measurement picks the targets, not principle.
 

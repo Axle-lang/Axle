@@ -67,7 +67,7 @@ que c'est la seule qui l'a vérifié.
 **`axle_codegen` RETRANSCRIT.** Il lit le champ estampé et l'écrit en IR. Il ne
 redérive rien : pas de `fn(&HirExpr) -> bool`, pas de `match &expr.kind` hors
 des dispatchers déclarés, pas de miroir dans `EmitState`. Il n'atteint même pas
-le HIR librement — tout accès à `cg.hir` passe par `axle_codegen_lower/src/read/`, une
+le HIR librement — tout accès à `cg.hir` passe par `axle_codegen_lowering/src/read/`, une
 fonction par fait estampé. **Un lowerer qui ne peut pas atteindre le HIR ne peut
 pas en redériver un fait.**
 
@@ -82,7 +82,7 @@ impossible — gardées par les règles `axle_internal_lint` `hir-walker-in-code
 
 ### Les trois kernels L0 — le mécanisme, séparé de la sémantique
 
-`axle_sema_kernel`, `axle_codegen_core` et `axle_codegen_llvm_kernel` vivent **sous** tout type de domaine
+`axle_sema_kernel`, `axle_codegen_kernel` et `axle_codegen_llvm_kernel` vivent **sous** tout type de domaine
 Axle. Ils portent, **en un seul exemplaire**, le mécanisme qu'une phase répète :
 
 - **`axle_sema_kernel`** — l'ordonnanceur de passes (`Schedule`, `try_new` et ses
@@ -96,7 +96,7 @@ Axle. Ils portent, **en un seul exemplaire**, le mécanisme qu'une phase répèt
   part ailleurs, donc un `cg.mcg.builder` brut les contourne et est rejeté
   (`raw-builder-in-codegen`). Plus `Diamond` (jointure φ), `AbiLayout`,
   `attr_plan`, `abi64`.
-- **`axle_codegen_core`** — sans dépendance : les caches à portée (`scoped_cache`,
+- **`axle_codegen_kernel`** — sans dépendance : les caches à portée (`scoped_cache`,
   `dense_map`), la descente de libération au-dessus d'un plancher (`unwind`) et le
   routeur des primitives intégrées (`builtins`).
 

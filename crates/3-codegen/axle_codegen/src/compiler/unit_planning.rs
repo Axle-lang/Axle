@@ -3,14 +3,14 @@
 //! Entry: the HIR, and for the probe-based plan the whole-program module whose
 //! surviving definitions say what the program reaches. Exit: the
 //! [`UnitPlan`]s the emit path turns into modules; the allocation algorithm
-//! itself lives in `axle_codegen_lower::units`, this only decides the count
+//! itself lives in `axle_codegen_lowering::units`, this only decides the count
 //! and which of the two plans to take.
 
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::thread;
 
-use axle_codegen_lower::units::{self, EmittedSet, UnitPlan};
+use axle_codegen_lowering::units::{self, EmittedSet, UnitPlan};
 
 use axle_codegen_llvm_kernel::ir::Function;
 use axle_codegen_llvm_kernel::module::Module;
@@ -70,7 +70,7 @@ impl Compiler {
     ///
     /// An explicit `--codegen-units` wins; otherwise the count follows the
     /// program's stamped weight and the machine's parallelism
-    /// ([`axle_codegen_lower::units::unit_count_for`]), cross-compile included.
+    /// ([`axle_codegen_lowering::units::unit_count_for`]), cross-compile included.
     pub(super) fn unit_plans(
         &self,
         hir: &axle_hir::HirProgram,

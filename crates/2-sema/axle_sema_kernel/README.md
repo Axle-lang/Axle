@@ -13,7 +13,7 @@ key, lattice and payload types (rule **R-09**).
 |---|---|
 | **Layer** | L0 — kernel |
 | **Depends on** | [`axle_interval`](/crates/0-base/axle_interval/) (the interval domain the range engines solve over) and `axle_common`, its **mechanism modules** only — the modules that name no language, listed authoritatively as `MECHANISM_MODULES` in [`check_l0_purity.sh`](/tools/watchdogs/check_l0_purity.sh) (R-09) |
-| **Depended on by** | [`axle_hir`](/crates/0-base/axle_hir/) (the difference-bound store and the ownership verdicts its tables carry), [`axle_sema_facts`](/crates/2-sema/axle_sema_facts/), [`axle_sema_base`](/crates/2-sema/axle_sema_base/), [`axle_sema_lowering`](/crates/2-sema/axle_sema_lowering/), [`axle_sema_passes`](/crates/2-sema/axle_sema_passes/), [`axle_sema`](/crates/2-sema/axle_sema/) (as a dev-dependency only), and the out-of-workspace [`axle_fuzz_kernel`](/crates/7-dev/axle_fuzz_kernel/README.md) |
+| **Depended on by** | [`axle_hir`](/crates/0-base/axle_hir/) (the difference-bound store and the ownership verdicts its tables carry), [`axle_sema_facts`](/crates/2-sema/axle_sema_facts/), [`axle_sema_core`](/crates/2-sema/axle_sema_core/), [`axle_sema_lowering`](/crates/2-sema/axle_sema_lowering/), [`axle_sema_passes`](/crates/2-sema/axle_sema_passes/), [`axle_sema`](/crates/2-sema/axle_sema/) (as a dev-dependency only), and the out-of-workspace [`axle_fuzz_kernel`](/crates/7-dev/axle_fuzz_kernel/README.md) |
 | **`unsafe`** | `#![forbid(unsafe_code)]` — none, anywhere |
 | **Gates** | `tools/watchdogs/check_l0_purity.sh` (R-09), `tools/watchdogs/check_layers.sh` (the forbidden edges) |
 | **Design pages** | [`docs/internal/overview/kernels.md`](/docs/internal/overview/kernels.md) and its sub-pages |

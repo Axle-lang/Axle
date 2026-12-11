@@ -13,8 +13,9 @@
 //! contract is the runtime's, the obligation is the caller's, and nothing about
 //! the running program shows whether it is met.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{call_needle, emit_ir_raw, workspace_root};
 

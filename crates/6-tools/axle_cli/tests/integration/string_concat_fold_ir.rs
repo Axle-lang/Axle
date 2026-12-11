@@ -11,8 +11,9 @@
 //!   * `concat_chain_flat_join.axle` — a chain with non-constant operands is one
 //!     flat node, joined by a single `axle_string_concat_n`.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol, symbol};
+
+use axle_codegen::OptLevel;
 
 use super::support::{call_needle, function_body, raw_ir_at};
 

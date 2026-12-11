@@ -27,7 +27,7 @@
 
 mod common;
 
-use axle_codegen_lower::labels;
+use axle_codegen_lowering::labels;
 
 use common::{merged_stdlib_metadata, raw_ir_of};
 

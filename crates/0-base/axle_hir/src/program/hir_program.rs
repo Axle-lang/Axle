@@ -92,7 +92,7 @@ pub struct HirProgram {
     /// is per program and a bare name is unique only by coincidence, while the
     /// stdlib merges per-module bitcode blobs: two modules declaring one class
     /// name would hand LLVM one label for two layouts. Read by codegen when it
-    /// mints a name (`axle_codegen_lower::read::class::qualified_name`).
+    /// mints a name (`axle_codegen_lowering::read::class::qualified_name`).
     ///
     /// **Declaring, never compiling:** a class declared in `std/net` and named
     /// from `std/io` is synthesised into the *using* module's HIR, so keying on

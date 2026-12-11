@@ -254,7 +254,7 @@ impl Pass for EmitStateMirror {
 const DOWNCAST_SHAPES: [&str; 6] = ["int", "float", "pointer", "struct", "vector", "array"];
 
 /// The one module that owns the guarded conversion, and so must perform it.
-const DOWNCAST_DOOR: &str = "/axle_codegen_lower/src/ops/mod.rs";
+const DOWNCAST_DOOR: &str = "/axle_codegen_lowering/src/ops/mod.rs";
 
 pub struct PanickingDowncast;
 
@@ -278,7 +278,7 @@ impl Pass for PanickingDowncast {
                     line,
                     found: format!(".{name}()"),
                     remedy:
-                        "go through the guarded conversion in `axle_codegen_lower/src/ops` — an \
+                        "go through the guarded conversion in `axle_codegen_lowering/src/ops` — an \
                              inkwell downcast panics on the wrong shape, and a panic is \
                              not a diagnostic"
                             .to_string(),

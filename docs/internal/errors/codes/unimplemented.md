@@ -66,5 +66,5 @@ in [`../../sema/checks/unsafe-gate.md`](../../sema/checks/unsafe-gate.md).
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| E0700 refuses a lambda that is `async` (table row and Limits row) | the parser sets `is_async: false` on every lambda, so no async lambda reaches the gate; the message and hint of `lambda_not_implemented` name only a captured `self` and a nested capturing closure | wrong | `crates/1-frontend/axle_parser/src/expressions/lambda.rs` (`finish_lambda`); `crates/2-sema/axle_sema_base/src/error/msg/unsupported.rs` (`lambda_not_implemented`) |
+| E0700 refuses a lambda that is `async` (table row and Limits row) | the parser sets `is_async: false` on every lambda, so no async lambda reaches the gate; the message and hint of `lambda_not_implemented` name only a captured `self` and a nested capturing closure | wrong | `crates/1-frontend/axle_parser/src/expressions/lambda.rs` (`finish_lambda`); `crates/2-sema/axle_sema_core/src/error/msg/unsupported.rs` (`lambda_not_implemented`) |
 | E0700 refuses an `async` lambda | `docs/public/language/tour.md` says an async lambda is a parse error, while `docs/internal/language/unimplemented.md` says it is gated by E0700 | contradiction | `docs/public/language/tour.md`; `docs/internal/language/unimplemented.md` |

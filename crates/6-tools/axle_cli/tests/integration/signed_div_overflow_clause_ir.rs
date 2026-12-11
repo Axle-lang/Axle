@@ -8,7 +8,7 @@
 
 use axle_codegen::OptLevel;
 
-use axle_codegen_lower::labels;
+use axle_codegen_lowering::labels;
 
 use super::support::{emit_ir, workspace_root};
 

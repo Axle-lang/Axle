@@ -12,7 +12,7 @@
 //!
 //! Both are answerable because the compiler records them: the decision
 //! journal (`axle_sema_decisions`) keeps `Applied(Reason)` / `Declined(Blocker)`
-//! per site, and the lowering attribution (`axle_codegen_lower::attribution`) keeps
+//! per site, and the lowering attribution (`axle_codegen_lowering::attribution`) keeps
 //! which node produced which SSA value. This module compiles *while those
 //! recorders are live* and joins the two.
 //!
@@ -24,11 +24,12 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
 
-use axle_codegen::OptLevel;
-use axle_codegen_lower::attribution;
-use axle_codegen_lower::attribution::{node_for_value, Lowering};
 use axle_hir_core::{FunctionId, HirNodeId};
 
+use axle_codegen::OptLevel;
+
+use axle_codegen_lowering::attribution;
+use axle_codegen_lowering::attribution::{node_for_value, Lowering};
 use axle_sema_decisions::{Blocker, Decision, Outcome, Subject};
 
 use crate::compile::{make_compiler, Unit};

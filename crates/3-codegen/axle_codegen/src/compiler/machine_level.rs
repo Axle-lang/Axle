@@ -7,7 +7,7 @@
 //! which must name neither a pass nor a target machine; these answers are the
 //! driver's, so they sit on a trait the driver owns.
 
-use axle_codegen_lower::OptLevel;
+use axle_codegen_lowering::OptLevel;
 
 use axle_codegen_llvm_kernel::machine::{self, MergeFunctions, PassPipeline};
 
@@ -163,7 +163,7 @@ mod tests {
     use axle_codegen_llvm_kernel::machine::{self, MergeFunctions};
 
     use super::MachineLevel;
-    use axle_codegen_lower::OptLevel;
+    use axle_codegen_lowering::OptLevel;
 
     #[test]
     fn pass_pipeline_spec_known_for_size_levels() {

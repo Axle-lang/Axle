@@ -218,6 +218,7 @@ mod tests {
         HirAssignExpr, HirAwait, HirAwaitTimeout, HirBlock, HirCallTarget, HirCoroCreate,
         HirIncDecExpr, HirJoinCreate, HirSpawn, HirSuperCall, NodeIdAllocator, RootBinding,
     };
+
     use axle_sema_kernel::relational::Dbc;
 
     use super::*;

@@ -29,7 +29,7 @@
 use axle_common::Profiler;
 use axle_hir::HirProgram;
 
-use axle_sema_base::options::EntryPoint;
+use axle_sema_core::options::EntryPoint;
 use axle_sema_kernel::error::KernelError;
 
 use axle_sema_kernel::pass::{

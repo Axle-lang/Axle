@@ -11,8 +11,9 @@
 //! assertion and fail the first. Both read the property the branches of `main`
 //! carry, so a loop in linked stdlib code cannot answer for the sample's.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::loop_hints::UNROLL_DISABLE;
+
+use axle_codegen::OptLevel;
 
 use super::support::{loop_properties_in, raw_ir_at};
 

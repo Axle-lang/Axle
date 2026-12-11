@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use axle_hir_core::FunctionId;
 
 use axle_hir::HirProgram;
+
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::graph::cfg::CfgError;
 

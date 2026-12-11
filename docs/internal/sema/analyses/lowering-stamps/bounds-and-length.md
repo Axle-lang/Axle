@@ -199,7 +199,7 @@ length they could read. The tempting fallback, loading the header anyway, reads 
 header off a buffer that carries none (`index 13 out of bounds for length 0`).
 
 The access facts travel to codegen as one `IndexAccess` spec
-(`axle_codegen_lower/src/mem/index/gep.rs`) rather than as positional arguments. Two of its
+(`axle_codegen_lowering/src/mem/index/gep.rs`) rather than as positional arguments. Two of its
 fields are same-typed enums, so a swap would be silent.
 
 ### Why the completion stops at the guard
@@ -481,8 +481,8 @@ gives up forfeits a refinement and never misstates one.
   every loop is weighted either as before, or strictly less hot because a bound was
   proven.
 - The attach sites read the stamp through `HirLoopBuilder::with_trip_count`
-  (`axle_codegen_lower/src/loops/builder.rs`) and `RangeLoopPlan::trip_count`
-  (`axle_codegen_lower/src/loops/range/plan.rs`). The literal bounds are in scope at the
+  (`axle_codegen_lowering/src/loops/builder.rs`) and `RangeLoopPlan::trip_count`
+  (`axle_codegen_lowering/src/loops/range/plan.rs`). The literal bounds are in scope at the
   range-loop compare, and codegen still does not derive the count from them
   (CONV-001).
 

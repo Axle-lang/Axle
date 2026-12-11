@@ -1,7 +1,7 @@
 # The L0 kernels — language-agnostic mechanism
 
 Four crates sit **below** every Axle domain type: `axle_interval`,
-`axle_sema_kernel`, `axle_codegen_core` and `axle_codegen_llvm_kernel`. They hold the reusable *mechanism* a compiler
+`axle_sema_kernel`, `axle_codegen_kernel` and `axle_codegen_llvm_kernel`. They hold the reusable *mechanism* a compiler
 phase repeats — mechanism that is language-agnostic, testable apart from Axle's
 semantics, and reused across analyses. The kernel owns *termination* and the
 *algebra*; the **consumer** owns *soundness* (monotonicity of transfer functions,

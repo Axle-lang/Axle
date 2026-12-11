@@ -14,7 +14,7 @@ The check is `crates/2-sema/axle_sema_passes/src/hir_checks/types/range_check.rs
 `for x in <expr>` iterable, both with the iterable's own span:
 
 - **E0517** — the iterable is none of a `Range<T>`, an array, or an iteration-protocol class.
-  - A `Range`: `a..b` / `a..=b` lowers to a struct value through `axle_codegen_lower::expr::range_value::range_binary`, so it passes.
+  - A `Range`: `a..b` / `a..=b` lowers to a struct value through `axle_codegen_lowering::expr::range_value::range_binary`, so it passes.
   - An array: `hir_builder::stmt::loops::for_of_array` desugars `for (v of arr)` into `for ($for_index of 0..arr.length) { let v = arr[$for_index]; … }`, so the checker sees a `Range`.
   - A protocol class: it is written as a `while` (below), so the checker never sees a `for-of`.
   - A range held in a binding, a field or a call result: `hir_builder::stmt::loops::for_of_range_value` writes it as the counted loop over its bounds, so the checker sees a header `Range`.

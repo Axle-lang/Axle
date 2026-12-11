@@ -5,10 +5,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use axle_codegen::FinalArtifact;
 use axle_hir::pretty;
+
 use axle_sema::UnreachedBodies;
 use axle_sema_decisions::Decision;
+
+use axle_codegen::FinalArtifact;
 
 use super::checks;
 use super::decisions;

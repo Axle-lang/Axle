@@ -182,7 +182,7 @@ takes it from there rather than restating it:
   already knew the type it landed on, since it needed it to compute the offset.
   Carrying that answer forward in the value is what lets the access check
   instead of trust.
-- The `ObjectHeaders` trait in `axle_codegen` (`axle_codegen_lower/src/mem/object_header.rs`) names `array_len_field` / `array_cap_field` / `string_len_field`, and
+- The `ObjectHeaders` trait in `axle_codegen` (`axle_codegen_lowering/src/mem/object_header.rs`) names `array_len_field` / `array_cap_field` / `string_len_field`, and
   `shared_strong_field` with its two siblings — the header slots that sit
   *behind* a user-visible payload pointer. Offset and width come out of the
   same `axle_common::limits` block, so a hand-written offset beside a separately
@@ -534,7 +534,7 @@ That rule is LLVM's, not a back end's, which is why it lives here. A site that
 formats the suffix itself can put a different width in the name than in the
 signature it declares the intrinsic with, and LLVM reports that only at
 `module.verify()` — far from the site that asked. The stems stay the back end's
-(`axle_codegen_lower::labels`, CONV-006); the join is the kernel's. An intrinsic
+(`axle_codegen_lowering::labels`, CONV-006); the join is the kernel's. An intrinsic
 overloaded on two types (`llvm.fptosi.sat.i32.f64`) or on a vector
 (`llvm.vector.reduce.fadd.v8f32`) mangles differently and keeps its own factory.
 

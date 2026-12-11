@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # R-09 — L0 kernel purity.
 #
-# The L0 kernel crates (`axle_interval`, `axle_sema_kernel`, `axle_codegen_core`,
+# The L0 kernel crates (`axle_interval`, `axle_sema_kernel`, `axle_codegen_kernel`,
 # `axle_codegen_llvm_kernel`) are language-agnostic mechanism: an interval
 # algebra, a pass scheduler, a fixpoint engine, an LLVM IR builder. They must never reference the HIR, the AST, or any
 # Axle policy type — the whole point of extracting them is that the
@@ -21,7 +21,7 @@ CRATES_DIR="${ROOT}/crates"
 L0_CRATES=(
     axle_interval
     axle_sema_kernel
-    axle_codegen_core
+    axle_codegen_kernel
     axle_codegen_llvm_kernel
 )
 

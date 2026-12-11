@@ -19,6 +19,7 @@ use axle_hir_exports::{
     AbstractInstanceExport, GenericBodyRefs, HirClassExport, HirFieldExport, HirTypeRef,
     InternalRole, StdlibMetadata,
 };
+
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::abstract_instances::abstract_instances_of;

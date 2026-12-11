@@ -19,7 +19,7 @@ Alongside, two catalogues that are not task lists:
 
 Each thematic file opens with an index table (id, title, severity or cost, area) and groups its entries by category; each entry carries the lines **Where** (verified paths), **Docs** (the `docs/internal` page to read first), **What blocks**, **Guard** and, depending on the file, **Repro**, **Size**, **Severity** or **Cost**, and **Depends on**. A line `> **To reconfirm:**` marks what no reading of the code has yet confirmed.
 
-A workstream in progress has its own file: [`cleanup.md`](cleanup.md) — the simplification of the core crates (`axle_hir`, the sema crates `axle_sema`, `axle_sema_lowering`, `axle_sema_passes`, `axle_sema_base` and `axle_sema_kernel`, and the back-end crates `axle_codegen`, `axle_codegen_lower`, `axle_codegen_core` and `axle_codegen_llvm_kernel`), with the findings, their batch and their proof.
+A workstream in progress has its own file: [`cleanup.md`](cleanup.md) — the simplification of the core crates (`axle_hir`, the sema crates `axle_sema`, `axle_sema_lowering`, `axle_sema_passes`, `axle_sema_core` and `axle_sema_kernel`, and the back-end crates `axle_codegen`, `axle_codegen_lowering`, `axle_codegen_kernel` and `axle_codegen_llvm_kernel`), with the findings, their batch and their proof.
 
 The WebAssembly workstream has its own: [`wasm.md`](wasm.md) — what is needed for a wasm target to exist (pointers, back-end, runtime, limited mode), with what is verified and what is not. Its umbrella entry is `§334`.
 

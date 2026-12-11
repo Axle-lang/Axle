@@ -1,4 +1,4 @@
-# The back end's neutral core — `axle_codegen_core`
+# The back end's neutral core — `axle_codegen_kernel`
 
 **What.** The mechanisms a code generator needs that name neither the language
 being compiled nor the library that emits the code: the scoped caches, the
@@ -15,7 +15,7 @@ one, and this one cannot read the LLVM kernel.
               axle_codegen  (reads the HIR, decides nothing)
                  │                         │
                  ▼                         ▼
-      axle_codegen_core            axle_codegen_llvm_kernel
+      axle_codegen_kernel            axle_codegen_llvm_kernel
       no dependency                inkwell, and nothing else of LLVM's
       ├── caches                   ├── ir, regions, bounds, types …
       ├── unwinding                └── module, machine
@@ -104,4 +104,4 @@ and what each lowers to stay with the back end that registers them.
 
 - [`../kernels.md`](../kernels.md) — the L0 kernels overview
 - [`ir-builder.md`](ir-builder.md) — the LLVM kernel
-- `crates/3-codegen/axle_codegen_core/src/` — implementation
+- `crates/3-codegen/axle_codegen_kernel/src/` — implementation

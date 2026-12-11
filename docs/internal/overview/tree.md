@@ -26,7 +26,7 @@ mechanism.
 | `axle_parser` | L2 | `axle_lexer`, `axle_ast`, `axle_common` | recursive descent + Pratt → `Program` |
 | `axle_interval` | L0 | `axle_common` (mechanism half) | the integer interval domain and the window obligation |
 | `axle_sema_kernel` | L0 | `axle_interval`, `axle_common` (mechanism half) | the pass driver, the fixpoint engines, the relational domain and the bounds obligation, the CFG / dominance oracle, the release ledger |
-| `axle_codegen_core` | L0 | nothing | the scoped caches, the dense id map, the release walk above a floor, the builtin router |
+| `axle_codegen_kernel` | L0 | nothing | the scoped caches, the dense id map, the release walk above a floor, the builtin router |
 | `axle_codegen_llvm_kernel` | L0 | `axle_common` (mechanism half), `inkwell` | the guarded `FnBuilder`, the control-flow regions, the `InBounds` proof, the module / link / lld / machine doors |
 
 ## Why these twelve, and what a criterion would be
@@ -38,7 +38,7 @@ check by name — **none names a decision about one program's meaning and none
 ships an artefact**. They are the vocabulary every phase speaks (`axle_common`,
 `axle_diagnostics`, `axle_ast`, `axle_hir_core`, `axle_hir`, `axle_hir_exports`), the two stages that turn source into
 that vocabulary (`axle_lexer`, `axle_parser`), and the reusable mechanism each
-phase is built out of (`axle_interval`, `axle_sema_kernel`, `axle_codegen_core`,
+phase is built out of (`axle_interval`, `axle_sema_kernel`, `axle_codegen_kernel`,
 `axle_codegen_llvm_kernel`). Every crate outside the twelve either *decides* something about one program — `axle_sema`
 (the pass tables and walkers), `axle_codegen` (the lowerers),
 `axle_sema_facts` (the derivations several pass families read) — *ships* a runtime
@@ -134,7 +134,7 @@ frontier held by `tools/watchdogs/check_l0_purity.sh` and by the layer pin in
 
 The kernels do not depend on each other, with one edge by design:
 `axle_sema_kernel` reads `axle_interval`, the domain its range engines solve
-over. `axle_codegen_core` depends on nothing at all. The `axle_common` half they may
+over. `axle_codegen_kernel` depends on nothing at all. The `axle_common` half they may
 read is the mechanism half; `limits` (where a field of an Axle object lives),
 `abi` (Axle's runtime symbol names) and `word_access` (the word intrinsics a
 program calls) stay above them, because a kernel reading any of those is one
@@ -968,7 +968,7 @@ src/
       walk.rs                                107
 ```
 
-`axle_codegen_core`:
+`axle_codegen_kernel`:
 
 ```
 src/

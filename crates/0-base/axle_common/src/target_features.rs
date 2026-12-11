@@ -11,7 +11,7 @@
 //!
 //! Sema reads `SimdCapabilities` through `AnalyzeOptions` to reject
 //! `@vectorize(width: N)` requests the target can't satisfy (`E0292` in
-//! `axle_sema_base::error::msg::simd`) and to size `auto_vectorize` lanes.
+//! `axle_sema_core::error::msg::simd`) and to size `auto_vectorize` lanes.
 
 use std::fmt;
 

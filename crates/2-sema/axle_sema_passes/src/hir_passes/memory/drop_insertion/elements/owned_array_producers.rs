@@ -34,9 +34,9 @@ use std::collections::HashSet;
 
 use axle_hir::{HirCallTarget, HirExprKind, HirFunction, HirProgram, HirTypeDef};
 use axle_hir_core::TypeId;
+
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};

@@ -52,6 +52,7 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, PlaceRef,
 };
 use axle_hir_core::{LocalId, ParamId};
+
 use axle_sema_facts::ownership::escape;
 use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
 use axle_sema_facts::ownership::retention::OwnershipFacts;

@@ -8,15 +8,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
-use axle_codegen_lower::units::UnitPlan;
 use axle_common::{timed, Profiler};
-use axle_link::system_libs::{HostPaths, SystemLibs};
-use axle_link::RuntimeArchives;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::machine::{EmitFormat, Reloc};
 use axle_codegen_llvm_kernel::module::Module;
+use axle_codegen_lowering::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lowering::units::UnitPlan;
+use axle_link::system_libs::{HostPaths, SystemLibs};
+use axle_link::RuntimeArchives;
 
 use super::machine_level::MachineLevel;
 use super::{parallel, pipeline, Compiler, DefaultLinkage};
@@ -323,7 +323,7 @@ mod tests {
 
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
 
-    use axle_codegen_lower::error::CodegenError;
+    use axle_codegen_lowering::error::CodegenError;
 
     use super::ensure_parent_dir;
     use crate::compiler::unit_planning::defined_symbols;

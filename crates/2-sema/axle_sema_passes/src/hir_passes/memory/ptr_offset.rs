@@ -18,7 +18,7 @@
 //! The `Reinterpret` to `ptr<i8>` is a no-op under opaque pointers; the `Index`
 //! fixes the stride at one byte; the `AddrOf` asks for the address rather than
 //! the load. Codegen already lowers exactly that through
-//! `axle_codegen_lower/src/mem/index/gep.rs` as `getelementptr inbounds i8, ptr %base,
+//! `axle_codegen_lowering/src/mem/index/gep.rs` as `getelementptr inbounds i8, ptr %base,
 //! i64 %k` (CONV-001: sema decides, the back end transcribes).
 //!
 //! Entry: `run`, in the post-check schedule after every transform that rewrites

@@ -11,6 +11,7 @@ use axle_hir::{
     HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirLocal,
     HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
 };
+
 use axle_sema_kernel::ownership::decide::{FieldClaimCheck, FieldClaims};
 
 use super::{prune, TeardownClaims};

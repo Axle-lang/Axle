@@ -19,7 +19,7 @@
 
 use axle_codegen::OptLevel;
 
-use axle_codegen_lower::labels;
+use axle_codegen_lowering::labels;
 
 use super::support::{block_named, emit_ir_raw, function_body, workspace_root};
 

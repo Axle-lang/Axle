@@ -30,13 +30,13 @@ pub use intent::{
 };
 pub(crate) use pipeline::module_link_error;
 
-use axle_codegen_lower::OptLevel;
 use axle_common::target::Target;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::machine;
 use axle_codegen_llvm_kernel::machine::Reloc;
 use axle_codegen_llvm_kernel::module::{NativeIrLeaf, NativeIrRegistry};
+use axle_codegen_lowering::OptLevel;
 
 use axle_link::LinkConfig;
 

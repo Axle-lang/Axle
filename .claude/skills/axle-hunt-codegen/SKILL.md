@@ -1,6 +1,6 @@
 ---
 name: axle-hunt-codegen
-description: "Bug-hunt map of `axle_codegen` — the HIR→LLVM lowering (`axle_codegen_lower`: the exhaustive expression and statement dispatchers, memory and GEP/index lowering, allocation, loops, exceptions and unwinding, concurrency, div guards, builtins, vector builtins, attributes and metadata), the `compiler/` driver (codegen units, stdlib/runtime bitcode folding) and `binary/` emission. Codegen transcribes sema's stamps: the failures are a fact re-derived, an over-claimed attribute or alignment, invalid-but-linkable IR, and a path that skips a release or a guard. Use when auditing or changing a lowerer, an attribute, or the emission path."
+description: "Bug-hunt map of `axle_codegen` — the HIR→LLVM lowering (`axle_codegen_lowering`: the exhaustive expression and statement dispatchers, memory and GEP/index lowering, allocation, loops, exceptions and unwinding, concurrency, div guards, builtins, vector builtins, attributes and metadata), the `compiler/` driver (codegen units, stdlib/runtime bitcode folding) and `binary/` emission. Codegen transcribes sema's stamps: the failures are a fact re-derived, an over-claimed attribute or alignment, invalid-but-linkable IR, and a path that skips a release or a guard. Use when auditing or changing a lowerer, an attribute, or the emission path."
 ---
 
 # Hunting in codegen
@@ -11,7 +11,7 @@ something stronger than sema proved, or it emitted IR that is valid enough to li
 
 ## The region
 
-- `axle_codegen_lower/src/`: `expr/` and `stmt/` (the two exhaustive dispatchers), `mem/` (`index/` GEP + length guard, `new_array`, `array_alloc_guards`), `alloc/` (tier emitters, `refcount/`), `aggregates/`, `loops/`, `ops/` (arith, `div_guard`), `exceptions/` (unwind, post-call check), `concurrency/`, `assignment/`, `builtins/`, `vector_builtins/`, `optimization/` (attrs, metadata, intrinsics), `ctx/` (`ProgramCodegen`, `EmitState`), `read/` (the only place the HIR is read), `types/`, `functions/`, `closures/`, `runtime/`, `exit/`.
+- `axle_codegen_lowering/src/`: `expr/` and `stmt/` (the two exhaustive dispatchers), `mem/` (`index/` GEP + length guard, `new_array`, `array_alloc_guards`), `alloc/` (tier emitters, `refcount/`), `aggregates/`, `loops/`, `ops/` (arith, `div_guard`), `exceptions/` (unwind, post-call check), `concurrency/`, `assignment/`, `builtins/`, `vector_builtins/`, `optimization/` (attrs, metadata, intrinsics), `ctx/` (`ProgramCodegen`, `EmitState`), `read/` (the only place the HIR is read), `types/`, `functions/`, `closures/`, `runtime/`, `exit/`.
 - `compiler/` (`pipeline`, `emit`, `parallel`, `fold`) and `binary/` (object emit, linker, lib lookup, target spec); `labels/`; `error/`.
 
 ## Read first
@@ -22,7 +22,7 @@ something stronger than sema proved, or it emitted IR that is valid enough to li
 
 ## Relations worth knowing (discovered, not assumed)
 
-- **The HIR is read in one place**: `axle_codegen_lower/src/read/`. Anything fact-deriving elsewhere is a lint finding (`hir-fact-call-in-codegen`, `kind-match-outside-dispatcher`).
+- **The HIR is read in one place**: `axle_codegen_lowering/src/read/`. Anything fact-deriving elsewhere is a lint finding (`hir-fact-call-in-codegen`, `kind-match-outside-dispatcher`).
 - **A guard and its GEP read the same stamp.** Index lowering splits addressing (`gep.rs`) from the length guard (`length.rs`) over one stamped `HirLenSource`, so they cannot name different buffers. `IndexAccess` groups the three stamps that travel together. One unsigned `icmp uge` covers both bounds; with **no length** (a scalar `HeapOwned<T>` or raw `ptr<T>`) reading a header would compare against whatever precedes the allocation — such an access must not be guarded by header.
 - **The array header `[i64 capacity | i64 length]` is a contract shared by four parties**: `axle_common::limits` (offsets and `const` asserts), index guards, the free/element-cleanup walk, and the runtime (`join.rs` reads the byte size back from the header, `CountBound::HeaderRoundTrip`). Changing it means all four.
 - **Attributes are plans, then applications.** `param_attrs/{annotated,nullness,dereferenceable,…}` and `return_attrs::plan` project sema stamps (`abi_attrs`, `return_nullability`, `returns_fresh_alloc`) into comparable data; `axle_codegen_llvm_kernel::annotate::attributes::declare` applies them. `may_throw` disqualifies every claim about the returned *value* (but not `noalias` on a fresh allocation). `dereferenceable(n)` "overstating is UB on a speculated load" — `n` must be a *proven lower bound*.
@@ -50,7 +50,7 @@ something stronger than sema proved, or it emitted IR that is valid enough to li
 
 ## Tests and tools
 
-Unit tests with hand-built HIR in `axle_codegen_lower/src/**/tests.rs` **paired** with real front-end samples; IR-text guards in `axle_cli/tests/integration/*_ir.rs` (read raw with `emit_ir_raw` when the point is what codegen emitted, optimised when the point is what survived) and `codegen_emission_guards.rs`; the IR floor (`bench_ir_floor`); the sweeps (`codegen_unit_equivalence`, `opt_floor_equivalence`, `alloc_balanced`); `axle_verify` and the `intensive_fuzz` bin for verifier rejections; `axle_why ir:<ssa>` to get from a value back to the node that produced it.
+Unit tests with hand-built HIR in `axle_codegen_lowering/src/**/tests.rs` **paired** with real front-end samples; IR-text guards in `axle_cli/tests/integration/*_ir.rs` (read raw with `emit_ir_raw` when the point is what codegen emitted, optimised when the point is what survived) and `codegen_emission_guards.rs`; the IR floor (`bench_ir_floor`); the sweeps (`codegen_unit_equivalence`, `opt_floor_equivalence`, `alloc_balanced`); `axle_verify` and the `intensive_fuzz` bin for verifier rejections; `axle_why ir:<ssa>` to get from a value back to the node that produced it.
 
 ## Reports
 

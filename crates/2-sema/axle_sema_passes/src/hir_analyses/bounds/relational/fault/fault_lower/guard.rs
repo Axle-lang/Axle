@@ -152,6 +152,7 @@ mod tests {
     use axle_hir_core::{CastKind, HirNodeId, HirType, LocalId, TypeId};
 
     use axle_hir::{HirCastExpr, NodeIdAllocator};
+
     use axle_sema_kernel::relational::Dbc;
 
     use crate::hir_analyses::relational::fault::fault_lower::lower::ProgramIndexes;

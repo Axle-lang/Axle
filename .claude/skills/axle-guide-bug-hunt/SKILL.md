@@ -55,7 +55,7 @@ Be *fucking vigilant*. Every `unsafe` block, raw pointer, `transmute`, FFI call 
 - No `Span::dummy()` outside tests; errors are data in the phase's typed enum, with the message in the central `error/msg/*` factory (CONV-008, 020, 024).
 - **No `_ =>` on a closed enum** — list every variant so adding one breaks the build, not the program. No chained `else if` where an exclusive `match` says it better.
 - No bare id (`u32`) where a newtype exists; no positional `bool`; a group that travels together is a named struct.
-- No hardcoded string, symbol, label, env name or threshold: `axle_common::abi`, `axle_codegen_lower::labels`, `axle_common::limits`, `error::msg::*`.
+- No hardcoded string, symbol, label, env name or threshold: `axle_common::abi`, `axle_codegen_lowering::labels`, `axle_common::limits`, `error::msg::*`.
 - `::default()` / `..Default::default()` instead of twenty restated defaults — and only where it states a real default.
 - Duplicates: the same loop, helper or chained call written in two places is two chances to disagree. Replace by one well-named method **on the type that owns the answer** (CONV-041).
 - A file over 450 production lines or with two responsibilities is split along its seam, into a folder named for the theme (`mem/`, `loops/`), with `mod.rs` as wiring only.
@@ -84,11 +84,11 @@ its map, failure modes, landmines and the tests to grow:
 |---|---|
 | `axle-hunt-frontend` | `axle_lexer`, `axle_parser` |
 | `axle-hunt-hir` | `axle_hir_core`, `axle_hir`, `axle_ast`, `axle_common`, `axle_diagnostics`, `axle_sema_facts` |
-| `axle-hunt-kernels` | `axle_interval`, `axle_sema_kernel`, `axle_codegen_core`, `axle_codegen_llvm_kernel` |
+| `axle-hunt-kernels` | `axle_interval`, `axle_sema_kernel`, `axle_codegen_kernel`, `axle_codegen_llvm_kernel` |
 | `axle-hunt-sema-lowering` | `hir_builder`, `hir_checks`, `error/`, `assignability/` |
 | `axle-hunt-sema-analyses` | `hir_analyses/` |
 | `axle-hunt-sema-passes` | `hir_passes/` |
-| `axle-hunt-codegen` | `axle_codegen_lower` (the lowerers, `labels`) and `axle_codegen` (`compiler`, `binary`) |
+| `axle-hunt-codegen` | `axle_codegen_lowering` (the lowerers, `labels`) and `axle_codegen` (`compiler`, `binary`) |
 | `axle-hunt-runtime` | `axle_runtime`, `axle_reactor`, `axle_tls` |
 | `axle-hunt-stdlib` | `axle_stdlib` (`.axle` surface and native half), `axle_stdlib_macros`, `axle_stdlib_drift` |
 | `axle-hunt-tools` | `axle_cli`, `axle_project`, `axle_fmt`, `axle_lsp`, `axle_mcp`, `axle_bench`, the dev crates |

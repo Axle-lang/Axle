@@ -166,7 +166,7 @@ pub enum CastKind {
     /// argument's own type can't carry the parameter's nullability.
     /// Codegen materialises the nullable representation (the tagged
     /// `{ i1, T }` struct for a value primitive, the null-or-pointer form
-    /// otherwise) — see `axle_codegen_lower::types::nullable::lift_into_slot`.
+    /// otherwise) — see `axle_codegen_lowering::types::nullable::lift_into_slot`.
     NullableWrap,
     /// `ptr → extern "C" (A, B) => R` — reinterpret a runtime address as a
     /// C function pointer. Both sides are one machine word, so codegen

@@ -194,7 +194,7 @@ throw in a loop leak one allocation per turn.
 `concurrency/async_catch_reads_exception_field.axle`, `concurrency/async_throw_with_a_borrowed_message_then_cancel.axle`, `concurrency/await_all_throws_first.axle`, `concurrency/thread_entry_throws_a_borrowed_message.axle`, `exceptions/catch_rethrows_its_message_in_another_exception.axle`, `exceptions/caught_exception_message_reads_field_zero.axle`.
 Each is measured by `axle build -O 2 --alloc-stats`, then by running the binary.
 
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/exception_message.rs` ; `crates/4-runtime/axle_runtime/src/exception/` (`free.rs`, `native_throw`) ; `crates/3-codegen/axle_codegen_lower/src/exceptions/caught_object.rs`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/exception_message.rs` ; `crates/4-runtime/axle_runtime/src/exception/` (`free.rs`, `native_throw`) ; `crates/3-codegen/axle_codegen_lowering/src/exceptions/caught_object.rs`.
 
 **Guard**: the sweep `every_run_sample_releases_what_it_allocates_or_says_why_not`
 (`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`). A corrected sample
@@ -768,7 +768,7 @@ despite the duplicate), so that the second pass stays silent. The six other site
 `pre_pass_label` (types, globals, …) must be checked for the same shape.
 
 **Where** : `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/{preregister_ids,mod,lower_decls}.rs`,
-`crates/2-sema/axle_sema_base/src/error/msg/internal.rs` (`pre_pass_missing`).
+`crates/2-sema/axle_sema_core/src/error/msg/internal.rs` (`pre_pass_missing`).
 
 **Guard** : a `compile_fail` that expects E0003 alone for the shape above, and one per kind of
 declaration (class, struct, global) named like an import.
@@ -845,7 +845,7 @@ fn main() : i32 {
 **read** looks for a write. The case is frequent: an unmarked class member is private, and
 reading it from outside is one of the first errors of a newcomer.
 
-**Cause** : `field_not_visible` and `method_not_visible` (`crates/2-sema/axle_sema_base/src/error/msg/access.rs`)
+**Cause** : `field_not_visible` and `method_not_visible` (`crates/2-sema/axle_sema_core/src/error/msg/access.rs`)
 were given the immutability code (`error/msg/name.rs`).
 
 **What blocks** : a decision. A stable code is a contract (`ErrorCode::stable_id`, the
@@ -853,7 +853,7 @@ were given the immutability code (`error/msg/name.rs`).
 minting a visibility code, migrating the two factories, the samples that expect E0004 for a
 visibility error, the catalogue and `docs/public/errors/`.
 
-**Where** : `crates/2-sema/axle_sema_base/src/error/msg/access.rs`, `crates/2-sema/axle_sema_base/src/error/code.rs`,
+**Where** : `crates/2-sema/axle_sema_core/src/error/msg/access.rs`, `crates/2-sema/axle_sema_core/src/error/code.rs`,
 `docs/internal/errors/catalogue.md`, `docs/public/errors/`.
 
 **Guard** : the visibility `compile_fail` samples re-pinned on the new code.
@@ -1188,13 +1188,13 @@ then the block is released. As with a class, the payload is not synchronised: it
 be nullable (`E0001`, see `types.md`): its return shape is to be decided.
 
 **What blocks**: codegen assumes a class pointer where a struct is an inline aggregate
-(`axle_codegen_lower/src/alloc/transitions.rs`, `emit_share_owned`), so removing the refusal without the
+(`axle_codegen_lowering/src/alloc/transitions.rs`, `emit_share_owned`), so removing the refusal without the
 shared-block layout brings back an internal codegen error.
 
 **Guard**: the `compile_fail` for E0789 stays until the implementation lands; then a
 `compile_pass` that shares a struct, written through one handle and read through the other.
 
-**Where**: `crates/3-codegen/axle_codegen_lower/src/alloc/transitions.rs`
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/alloc/transitions.rs`
 (`emit_share_owned`), `crates/2-sema/axle_sema_passes/src/hir_checks/types/shared_value_type.rs`
 (the refusal to lift), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/` (the `share` verb).
 **Size**: M. **Severity**: 🟡.
@@ -1446,8 +1446,8 @@ With two `Shape` traits (one in the dependency `geo`, one in `app`), the message
 
 **Cause**: rendering a type (`pretty_type`, `pretty_type_id`) writes the bare name. When two visible types share the same name, the reader cannot tell which one is expected.
 **Lead**: qualify by crate (`geo::Shape`) when the name is ambiguous in the program, and only then, so as not to weigh down every message.
-**Where**: `crates/0-base/axle_hir/src/pretty/mod.rs`, `crates/2-sema/axle_sema_base/src/error/msg/types.rs`
-(`Argument type mismatch`), `crates/2-sema/axle_sema_base/src/error/msg/oop.rs` (`impl_method_ambiguous`).
+**Where**: `crates/0-base/axle_hir/src/pretty/mod.rs`, `crates/2-sema/axle_sema_core/src/error/msg/types.rs`
+(`Argument type mismatch`), `crates/2-sema/axle_sema_core/src/error/msg/oop.rs` (`impl_method_ambiguous`).
 **Guard**: a two-crate diagnostic test that requires `geo::Shape` in the text.
 **Severity**: 🟢 (misleading message, never a wrong binary).
 
@@ -1529,10 +1529,10 @@ Raised by the re-read and left by the reviewers for lack of proof. The probe in 
 | exit retention no longer holds an adopted `own` parameter | `drop_insertion/walk/exit_retention.rs` (`held_with`) | `fn f(own p: T[]) { g(p); return; }` where `g` keeps the array |
 | an explicit `drop` then `return` expects a second release guarded by a flag, recognised by the name's prefix | `drop_insertion/exit_paths_tests.rs` | `let a = new T(); if (c) { drop a; } return 0;` |
 | the escape rule of `StructInit` is stated by two gates with different predicates | `hir_passes/memory/escape/collector/` | a struct literal that captures a returned allocation |
-| the `Borrows` refusal exists only on the decrement gate | `axle_codegen_lower/src/alloc/refcount/dec.rs`, `inc.rs` | an increment on a borrowed parameter |
+| the `Borrows` refusal exists only on the decrement gate | `axle_codegen_lowering/src/alloc/refcount/dec.rs`, `inc.rs` | an increment on a borrowed parameter |
 | the guard `if/while (i < xs.length)` set at construction stays valid when `xs`, whose address is taken, is rewritten through a pointer before the access | `hir_builder/bounds/**` (`invalidate_place` only sees `&xs` and a write by name) | `var p = &xs; if (i < xs.length) { unsafe { *p = ys; } s = xs[i]; }` with `ys` shorter: an « out of bounds » stop expected |
 
-The paths are under `crates/2-sema/axle_sema/src/` except the lowerers (`crates/3-codegen/axle_codegen_lower/src/`).
+The paths are under `crates/2-sema/axle_sema/src/` except the lowerers (`crates/3-codegen/axle_codegen_lowering/src/`).
 
 **Size**: S per probe.
 
@@ -1668,7 +1668,7 @@ MINIMAL REPRO (to build, not yet written): `var g : i32[];` a global; `fn poke(n
 MISSING FACT: a proof (or a stamp) that a local's storage is not reachable from any global once the callee is called, or the refusal of the scalar-argument rule when a global of a matching type exists.
 
 **Guard**: a `compile_pass` with the repro above and its `EXPECTED_EXIT` (2), kept red on the current rule if the repro is confirmed; the rule narrowed or proven in the same commit.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs` (`preserves_caller_locals`), `crates/3-codegen/axle_codegen_lower/src/expr/calls.rs` (the cache clear).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs` (`preserves_caller_locals`), `crates/3-codegen/axle_codegen_lowering/src/expr/calls.rs` (the cache clear).
 **Size**: M
 **Source**: `.claude/audit/proposals/sema-analyses/2026-11-18-callee-writes-and-schema-bundle.md` (Open questions, last item)
 
@@ -1679,7 +1679,7 @@ The review notes that a failed allocation is handled differently per tier: the a
 MISSING FACT: the policy per tier, written as one rule, and the decision whether an allocation failure is a diagnostic, an abort, or a catchable error.
 
 **Guard**: a runtime test per tier that forces the failure path (the allocator returning null) and pins the chosen behaviour.
-**Where**: `crates/4-runtime/axle_runtime/src/mem/` (the arena slow path, the heap, the huge allocator, `Shared`), `crates/3-codegen/axle_codegen_lower/src/alloc/`.
+**Where**: `crates/4-runtime/axle_runtime/src/mem/` (the arena slow path, the heap, the huge allocator, `Shared`), `crates/3-codegen/axle_codegen_lowering/src/alloc/`.
 **Size**: S
 **Source**: `.claude/audit/reviews/axle-surface-syntax-review-2026-11.md` (X-04)
 
@@ -1810,7 +1810,7 @@ MISSING FACT: either `unsafe fn` for the family (the build then names every call
 MISSING FACT: a generator the program cannot reach for the hash key (a private `getrandom` draw), and a one-time report through the runtime's diagnostic writer when the entropy source refuses.
 
 **Guard**: a native test that the key draw is independent of `seed(..)`, and a test that forces the fallback and reads a flag.
-**Where**: `crates/5-stdlib/axle_stdlib/native/numeric/random.rs`, `crates/3-codegen/axle_codegen_lower/src/builtins/hash.rs` (`emit_hash_seed_init`).
+**Where**: `crates/5-stdlib/axle_stdlib/native/numeric/random.rs`, `crates/3-codegen/axle_codegen_lowering/src/builtins/hash.rs` (`emit_hash_seed_init`).
 **Size**: S
 **Source**: scout hunt of stdlib and runtime natives.
 
@@ -2020,7 +2020,7 @@ The assignability door absorbs a `void` source for the `CallArgument` and `Match
 **What blocks**: the stdlib runtime sources type some exception names as `Unit` when the exception policy degrades (`UnknownExceptionPolicy::Degrade`), so the absorb may be load-bearing; `Degrade` first has to yield an error-typed placeholder, then the absorb goes.
 **Repro**: the program above; for the arm, `let x : i32 = match (n) { 1 => touch(), _ => 2 };`.
 **Guard**: `compile_fail` `functions/void_call_as_an_argument.axle` and a value `match` with a `void` arm; a `compile_pass` statement `match` whose arms are all `void`.
-**Where**: `crates/2-sema/axle_sema_base/src/assignability/rules.rs`, `hir_builder/expr/ctrl/match_expr/mod.rs`.
+**Where**: `crates/2-sema/axle_sema_core/src/assignability/rules.rs`, `hir_builder/expr/ctrl/match_expr/mod.rs`.
 **Size**: M
 
 ### §1073 — A `catch` of a pointer-like non-class type is accepted silently 🟡

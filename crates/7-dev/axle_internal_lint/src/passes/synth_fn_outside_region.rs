@@ -36,10 +36,10 @@ const WHITELIST: &[&str] = &[
     // The user-function door: it declares what the HIR holds, keyed by
     // `FunctionId`, and chooses the linkage from whether the function is
     // exported — a decision `SynthFn` deliberately does not offer.
-    "crates/3-codegen/axle_codegen_lower/src/functions/declare.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/functions/declare.rs",
     // Runtime and stdlib externs: declarations with no body, whose linkage is
     // external by definition because the symbol is resolved at link time.
-    "crates/3-codegen/axle_codegen_lower/src/ctx/runtime_decl.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/ctx/runtime_decl.rs",
 ];
 
 pub struct SynthFnOutsideRegion;

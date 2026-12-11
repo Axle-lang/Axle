@@ -26,11 +26,13 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 use std::{env, fs, process, str};
 
-use axle_codegen_lower::{CodegenOptions, ProgramLowering};
 use axle_common::target::Target;
-use axle_codegen_llvm_kernel::ir::Context;
 use axle_parser::Parser;
+
 use axle_sema::AnalyzeOptions;
+
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_lowering::{CodegenOptions, ProgramLowering};
 
 // Reuse the merged-stdlib-metadata helper the nightly fuzz_targets
 // share — single source of truth for `StdlibMetadata::decode` + the

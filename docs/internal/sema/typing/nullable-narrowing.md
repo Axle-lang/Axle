@@ -187,7 +187,7 @@ wrapped in the same cast. A recogniser that reads a returned value peels the
 wrap (`HirExpr::peel_nullable_wrap`): it changes how the value is carried, not
 what it is.
 
-Codegen has two doors and no third (`axle_codegen_lower/src/types/nullable.rs`):
+Codegen has two doors and no third (`axle_codegen_lowering/src/types/nullable.rs`):
 
 | Door | Used by | Decides from |
 |---|---|---|

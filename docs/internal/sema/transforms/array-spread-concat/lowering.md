@@ -26,7 +26,7 @@ source            parser                  sema                           codegen
 | Check | `axle_sema_lowering` | E0735, E0736, E0737 and E0001 are raised by `build_array_concat` and the spread routing |
 | Analyse | `axle_sema_passes::hir_analyses::memory::alloc_routing` | `decide_array_concat` stamps `strategy` |
 | Drop | `axle_sema_passes::hir_passes::memory::drop_insertion` | an `ArrayConcat` initialiser is an owned dynamic-array producer, filed against its binding |
-| Codegen | `axle_codegen` | `axle_codegen_lower/src/aggregates/array/concat.rs`, reached from the expression dispatcher |
+| Codegen | `axle_codegen` | `axle_codegen_lowering/src/aggregates/array/concat.rs`, reached from the expression dispatcher |
 | Runtime / ABI | none | reuses `mem::new_array_core` and `ARRAY_HEADER_SIZE` |
 | Stdlib | none | a core-language feature |
 | Samples | `tests/samples` | `compile_pass/arrays/` and `compile_fail/arrays/` (listed below) |
@@ -243,7 +243,7 @@ so it always opens a new origin.
 
 ## Codegen — `aggregates::array::concat`
 
-`axle_codegen_lower/src/aggregates/array/concat.rs::array_concat` takes the segments, the
+`axle_codegen_lowering/src/aggregates/array/concat.rs::array_concat` takes the segments, the
 strategy, `copy_inc`, the atomicity and the array type, and reads each as a
 stamped field:
 
@@ -285,7 +285,7 @@ the tier-agnostic `FreeArray` path.
 ## Diagnostics
 
 The three codes are declared with `def_error!` in
-`crates/2-sema/axle_sema_base/src/error/msg/types.rs`. Each factory takes a real span.
+`crates/2-sema/axle_sema_core/src/error/msg/types.rs`. Each factory takes a real span.
 
 | Code | Factory | Message and hint, as declared |
 |---|---|---|
@@ -348,7 +348,7 @@ and the guard that would catch its regression:
 | Sema lowering and checks | `hir_builder/expr/mem/array_concat.rs`, `collections.rs`, `binary/dispatch.rs`, `dispatch/calls/method.rs` | the `compile_fail` samples; unit tests |
 | Allocation tier | `hir_analyses/memory/alloc_routing/strategy.rs` | the alloc-routing tests |
 | Drop plan | `alloc_routing/strategy.rs::classify_array_buffer_init` | the run corpus |
-| Codegen | `axle_codegen_lower/src/aggregates/array/concat.rs` | the IR tests; the run corpus |
+| Codegen | `axle_codegen_lowering/src/aggregates/array/concat.rs` | the IR tests; the run corpus |
 | Stamps | `copy_inc`, `atomicity` | `array_concat_copy_inc_iff_shared_element` |
 
 ---

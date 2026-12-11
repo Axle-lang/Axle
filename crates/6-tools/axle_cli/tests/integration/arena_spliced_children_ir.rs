@@ -13,8 +13,9 @@
 //! reach the allocator and carry no arena value, or a compiler that stopped
 //! calling `malloc` everywhere would pass the first test.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{call_needle, function_body, raw_ir_at};
 

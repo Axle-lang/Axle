@@ -9,8 +9,9 @@
 //! aborts or returns a finite value, which is the behavioural half of the same
 //! claim.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{function_body, ir_at};
 

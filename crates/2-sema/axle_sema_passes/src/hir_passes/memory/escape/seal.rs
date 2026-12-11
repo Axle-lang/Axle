@@ -172,6 +172,7 @@ mod tests {
         HirVariableDecl,
     };
     use axle_hir_core::{HirAllocStrategy, HirType, LocalId, TypeId};
+
     use axle_sema_facts::ownership::retention::OwnershipFacts;
 
     use super::*;

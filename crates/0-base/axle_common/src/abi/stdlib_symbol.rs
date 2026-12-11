@@ -1,7 +1,7 @@
 //! Stdlib FFI symbol mangling — single source of truth for the
 //! `__axle_stdlib_*` names produced by
 //! `crates/5-stdlib/axle_stdlib/native/*.rs` and consumed by
-//! `axle_codegen_lower`.
+//! `axle_codegen_lowering`.
 //!
 //! Mangling rule: `__axle_stdlib_{module_flat}_{symbol_flat}` where
 //! `module_flat` is the `"std/…"` path with `/` → `_` and lowercased,

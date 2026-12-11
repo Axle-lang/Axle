@@ -23,9 +23,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::{env, fs, process};
 
 use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
-use axle_codegen::OptLevel;
-use axle_codegen_lower::labels;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
+use axle_codegen_lowering::labels;
 
 use super::alloc_stats::{build_source_and_run_at, tally_at, AllocCounter};
 use super::drop_support::assert_drop_count;

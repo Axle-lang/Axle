@@ -1,6 +1,6 @@
 //! User-crate FFI symbol mangling — single source of truth for the
 //! `__axle_crate_*` names sema stamps onto a `HirFunction::link_symbol`
-//! and `axle_codegen_lower` emits.
+//! and `axle_codegen_lowering` emits.
 //!
 //! Mangling rule: `__axle_crate_{crate}_{symbol_flat}` where `crate` is
 //! the owning crate's package name and `symbol_flat` is the HIR symbol

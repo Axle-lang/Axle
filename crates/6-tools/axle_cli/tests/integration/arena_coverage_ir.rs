@@ -19,8 +19,9 @@
 
 use axle_codegen::OptLevel;
 
-use axle_codegen_lower::labels;
 use axle_common::abi::symbol;
+
+use axle_codegen_lowering::labels;
 
 use super::arena_matrix_support::{assert_balanced_run, calls, raw_ir_of};
 use super::support::function_body;

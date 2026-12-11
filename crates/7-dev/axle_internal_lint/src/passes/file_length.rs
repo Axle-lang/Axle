@@ -80,7 +80,7 @@ const ORGANIC: &[Oversized] = &[
         why: "stdlib metadata table — dense, no natural split",
     },
     Oversized {
-        path: "crates/2-sema/axle_sema_base/src/error/code.rs",
+        path: "crates/2-sema/axle_sema_core/src/error/code.rs",
         why: "the ErrorCode variant set — one documented variant per wire-stable `Exxxx` slot; a Rust enum cannot be split across files and the wire table reads that one enum",
     },
     Oversized {
@@ -92,7 +92,7 @@ const ORGANIC: &[Oversized] = &[
         why: "the HirExprKind variant set — one documented variant per language construct; a Rust enum cannot be split across files and the exhaustiveness contract IS that enum",
     },
     Oversized {
-        path: "crates/3-codegen/axle_codegen_lower/src/optimization/attrs/runtime_attrs/catalogue.rs",
+        path: "crates/3-codegen/axle_codegen_lowering/src/optimization/attrs/runtime_attrs/catalogue.rs",
         why: "one LLVM attribute set per runtime symbol — a flat table with no cohesion boundary to cut at; its projection and appliers live in the sibling plan.rs",
     },
 ];

@@ -25,6 +25,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use axle_common::abi::symbol_dispatch;
 use axle_hir::{HirFunction, HirProgram};
 use axle_hir_core::{FunctionId, Wait};
+
 use axle_sema_facts::call::from_hir::TraitPolicy;
 use axle_sema_facts::call::suspending::{self, FrameSuspension, SuspendingFrames};
 use axle_sema_facts::call::trait_rows::TraitRows;

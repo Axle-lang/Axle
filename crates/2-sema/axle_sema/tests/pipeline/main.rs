@@ -13,7 +13,7 @@
 //!   (every lowered expression carries a resolved type, span collisions
 //!   don't leak, …).
 
-pub(crate) use axle_sema_base::error;
+pub(crate) use axle_sema_core::error;
 pub(crate) use axle_sema_testkit::*;
 
 mod accessor_coalesce;

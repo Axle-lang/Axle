@@ -38,7 +38,7 @@ const UNSAFE_GEP: &[&str] = &["build_in_bounds_gep", "build_gep"];
 /// what every other site is told to use. The shell gate this replaces permitted
 /// the site by accident — its pattern spelled the `cg.` prefix, and this one
 /// reads `self.mcg.builder`.
-const WHITELIST: &[&str] = &["crates/3-codegen/axle_codegen_lower/src/ctx/llvm_helpers.rs"];
+const WHITELIST: &[&str] = &["crates/3-codegen/axle_codegen_lowering/src/ctx/llvm_helpers.rs"];
 
 pub struct RawBuilderInCodegen;
 

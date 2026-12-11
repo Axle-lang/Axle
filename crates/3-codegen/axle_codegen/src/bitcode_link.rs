@@ -31,9 +31,9 @@
 //! [`compile_hir_to_bitcode`](Compiler::compile_hir_to_bitcode) before folding,
 //! so the output starts from valid IR.
 
-use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
-use axle_codegen_lower::labels;
-use axle_codegen_lower::units::UnitPlan;
+use axle_codegen_lowering::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lowering::labels;
+use axle_codegen_lowering::units::UnitPlan;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::module;

@@ -14,8 +14,9 @@
 //! Read on the **raw** module: the check is codegen's, and the `-O1` pipeline
 //! would erase or duplicate it before the count meant anything.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, is_failure_check, workspace_root};
 

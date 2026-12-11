@@ -1,10 +1,10 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
 //! Depends on: axle_codegen_llvm_kernel (L0), axle_common (L1), axle_hir (L1), axle_hir_exports (L1), axle_hir_core (L1),
-//! axle_codegen_lower (L3), axle_link (L3).
+//! axle_codegen_lowering (L3), axle_link (L3).
 //!
 //! The back end's driver: from a typed HIR program to a native artefact.
 //!
-//! `axle_codegen_lower` writes the LLVM modules; this crate folds the foreign
+//! `axle_codegen_lowering` writes the LLVM modules; this crate folds the foreign
 //! bitcode into them, runs the pass pipeline, emits the objects and links
 //! them. The public entry point is the [`Compiler`] builder.
 //!
@@ -46,8 +46,8 @@ mod timings;
 // `CodegenError` are what the builder takes and what every flavour returns.
 pub use axle_codegen_llvm_kernel::annotate::{AttrKind, FnAttrPlan};
 pub use axle_codegen_llvm_kernel::machine::{ensure_backends_for, Reloc};
-pub use axle_codegen_lower::error::CodegenError;
-pub use axle_codegen_lower::OptLevel;
+pub use axle_codegen_lowering::error::CodegenError;
+pub use axle_codegen_lowering::OptLevel;
 pub use binary::{ir_to_binary, module_to_binary};
 pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::{

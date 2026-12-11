@@ -44,7 +44,7 @@ A lambda is classified by what it captures. A **non-capturing** lambda is
 hoisted to a top-level function and becomes a first-class function value
 (`HirExprKind::FnValue`). A lambda capturing **by-value scalars** or a
 **`Shared<T>` handle** becomes a real closure (`HirExprKind::Closure`, a
-`{ code, env }` pair that codegen builds in `axle_codegen_lower::closures`). The
+`{ code, env }` pair that codegen builds in `axle_codegen_lowering::closures`). The
 lowering lives in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs`.
 An `async` lambda, a lambda that references `self`, or a nested capturing
 closure is rejected with **E0700**. A capture of an owning or non-scalar value
@@ -54,7 +54,7 @@ is rejected with **E0731**. A capture that writes back is rejected with
 
 ## Shipped, and documented in detail
 
-- **Non-async closures** — non-capturing function values, by-value scalar capture, `Shared<T>` capture. Sema: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs`. Codegen: `crates/3-codegen/axle_codegen_lower/src/closures/`.
+- **Non-async closures** — non-capturing function values, by-value scalar capture, `Shared<T>` capture. Sema: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs`. Codegen: `crates/3-codegen/axle_codegen_lowering/src/closures/`.
 - **Types, nullable types, generics, SIMD** — [`language/types.md`](language/types.md).
 - **Traits, `<T: Trait>` bounds, `when`, `match type`, `@derive`** — [`language/traits-and-generics.md`](language/traits-and-generics.md) and [`sema/typing/traits-and-generics.md`](sema/typing/traits-and-generics.md).
 - **Full monomorphisation and user-side instantiation of stdlib generics** — [`sema/lowering/stdlib-generic-monomorphisation.md`](sema/lowering/stdlib-generic-monomorphisation.md).
@@ -75,7 +75,7 @@ Each one, with the reason it is blocked, is listed in
 |---|---|---|
 | `extension X : Tr wraps C` (transparent newtype adding a trait impl to a foreign type) | Design-only. Blocked on an ownership gap in the trait-impl model. | Parser keyword, then sema trait-impl registration and the ownership checks. |
 | `open trait` (externally extensible contract) | Design-only. | Parser and `axle_ast` trait declaration, then trait conformance in `hir_checks`. |
-| Fat-pointer trait dispatch | Design-only, and not on the current plan. A trait-typed receiver is a thin pointer, dispatched through a `__type_id` tag in the object header. A primitive, struct or enum reaching a trait is boxed into a synthesised class (`trait_box_synth`), which gives it that header. | Codegen trait dispatch (`axle_codegen_lower/src/expr/trait_dispatch.rs`) would take a fat pointer if a design needs one. |
+| Fat-pointer trait dispatch | Design-only, and not on the current plan. A trait-typed receiver is a thin pointer, dispatched through a `__type_id` tag in the object header. A primitive, struct or enum reaching a trait is boxed into a synthesised class (`trait_box_synth`), which gives it that header. | Codegen trait dispatch (`axle_codegen_lowering/src/expr/trait_dispatch.rs`) would take a fat pointer if a design needs one. |
 | Postfix `!` capture into a `Result`-like value (`expr!`) | Reserved surface. The parser rejects a trailing `!` with a signposted message (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`). No `Result<T, E>` or `Option<T>` value type is synthesised. | Parser postfix expressions, then a carrier type in sema. |
 | `async (params) => body` lambda | Design-only. Rejected with E0700. | Async lowering, which needs the same closure capture as an `async` block. |
 | `where` clause, `where T: … { … }` conditional method group | Design-only. The `when` block is the shipped form. | Sema generics bounds, beside the `<T: A + B>` check (E0601). |

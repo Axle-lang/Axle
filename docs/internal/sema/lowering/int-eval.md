@@ -5,7 +5,7 @@ integer expression, and `limits`, the inclusive range of each integer type: what
 each folds, who calls it, why the width rules are what they are, and how it
 differs from the two other constant evaluators.
 
-`crates/2-sema/axle_sema_base/src/int_eval/` (split into `mod.rs` + `limits.rs`) sits beside the
+`crates/2-sema/axle_sema_core/src/int_eval/` (split into `mod.rs` + `limits.rs`) sits beside the
 sema families, because the lowering and the `const_fold` pass both read it. It folds a pure literal
 integer expression into a single `i128` value, and reports the inclusive range
 of each integer type. Both are `i128`-valued so every integer width, `u64`

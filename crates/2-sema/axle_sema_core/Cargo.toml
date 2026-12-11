@@ -1,0 +1,14 @@
+[package]
+name = "axle_sema_core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+axle_common.workspace = true
+axle_diagnostics.workspace = true
+axle_hir.workspace = true
+axle_hir_core.workspace = true
+axle_sema_kernel.workspace = true
+serde.workspace = true

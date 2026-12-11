@@ -6,7 +6,7 @@
 
 **How.** A launch builds an argument block and a thunk, then calls one runtime door. A consumption verb calls one runtime entry. Both sides agree on the value encoding through one projection.
 
-`axle_codegen_lower/src/concurrency/` — lowering of the two concurrency backings:
+`axle_codegen_lowering/src/concurrency/` — lowering of the two concurrency backings:
 `spawn fn(args)` → `Future<T>` (stackful task) and `CoroCreate` →
 a coroutine state machine, both under the one handle type `Future<T>`, plus
 their consumption verb. Two more launches share the first one's lowering and
@@ -274,7 +274,7 @@ discarded-coroutine-result release reaches:
   own, and the arena cursor `RuntimeCall` syncs around a call belongs to the
   frame that holds the launch. The exception poll is the one call through the
   door: its row writes nothing, so the door syncs no arena around it.
-- **A runtime value is read through `axle_codegen_lower::runtime::returned`.** Every call whose
+- **A runtime value is read through `axle_codegen_lowering::runtime::returned`.** Every call whose
   value the lowering reads (`axle_refcount_decrement`, the join and coroutine
   entries, `axle_spawn_args_alloc`) narrows it there, so a void or wrong-kind
   return is refused with a message naming the `axle_common::abi` symbol rather

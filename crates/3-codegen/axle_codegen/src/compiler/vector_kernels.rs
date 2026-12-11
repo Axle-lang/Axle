@@ -19,8 +19,6 @@
 
 use std::borrow::Cow;
 
-use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
-use axle_codegen_lower::VectorKernels;
 use axle_common::target::Target;
 use axle_hir_core::VectorMath;
 
@@ -28,6 +26,8 @@ use axle_codegen_llvm_kernel::annotate::{self, AttrKind, FnAttrPlan};
 use axle_codegen_llvm_kernel::ir::{Context, Function};
 use axle_codegen_llvm_kernel::machine::{self, Machine, PassPipeline};
 use axle_codegen_llvm_kernel::module::{Linkage, Module};
+use axle_codegen_lowering::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lowering::VectorKernels;
 
 use super::pipeline::module_link_error;
 use super::Compiler;
@@ -146,7 +146,7 @@ fn defined_kernels<'ctx>(module: &Module<'ctx>) -> Vec<Function<'ctx>> {
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_lower::OptLevel;
+    use axle_codegen_lowering::OptLevel;
 
     use super::*;
     use crate::compiler::AllocStats;

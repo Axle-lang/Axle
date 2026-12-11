@@ -12,7 +12,7 @@ use std::rc::Rc;
 use axle_common::{timed, Profiler, SimdCapabilities};
 use axle_hir::HirProgram;
 
-use axle_sema_base::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
+use axle_sema_core::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
 
 use super::checks_schedule::{run_blocking_checks, CheckFlags};
 use crate::hir_analyses::crate_symbols::CrateSymbols;

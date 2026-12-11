@@ -45,7 +45,7 @@ writes on a node is a question codegen will not have to ask (CONV-001). A pass
 is a **row of a table** there, never a statement in a driver;
 `check_pass_is_scheduled.sh` holds the difference.
 
-Below both, in [`axle_sema_base`](/crates/2-sema/axle_sema_base/): `assignability` for
+Below both, in [`axle_sema_core`](/crates/2-sema/axle_sema_core/): `assignability` for
 coercion and numeric promotion, `error` with its `msg/` factories, `int_eval`,
 and the names a caller configures a run with. The HIR printer and `pretty_type`
 are `axle_hir::pretty`.

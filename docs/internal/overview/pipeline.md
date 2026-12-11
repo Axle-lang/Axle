@@ -38,7 +38,7 @@ Orchestrated by [`axle_cli::pipeline`](/crates/6-tools/axle_cli/README.md).
 ## Key points
 
 - **HIR is the only codegen path.** `axle_codegen` has zero `axle_ast` dependency — it consumes `HirProgram` and nothing else from the upstream phases.
-- **Exceptions, strings, generics are not distinct phases.** They are `HirExprKind` / `HirStmtKind` consumed by `axle_codegen_lower::*`.
+- **Exceptions, strings, generics are not distinct phases.** They are `HirExprKind` / `HirStmtKind` consumed by `axle_codegen_lowering::*`.
 - **Sema is pure (L2).** No I/O, no globals, no `process::exit`. Diagnostics are returned (`Result<HirProgram, Vec<SemanticError>>`).
 - **Codegen is exhaustive.** The expr/stmt dispatchers have no wildcard arms. Adding a HIR variant breaks codegen compilation until handled.
 
@@ -101,10 +101,10 @@ Notes:
 The pipeline upholds the following invariants. They are enforced either by tooling or by compile-time exhaustiveness:
 
 - **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/watchdogs/check_layers.sh` rejects violations.
-- **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen_lower::labels::*`. Codegen diagnostic strings live in `axle_codegen_lower::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
+- **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen_lowering::labels::*`. Codegen diagnostic strings live in `axle_codegen_lowering::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
 - **Single codegen path.** `axle_codegen` has no `axle_ast` dependency at all, and no front-end or sema dependency in its normal dependencies; `axle_lexer`, `axle_parser` and `axle_sema` appear only as dev-dependencies, for its tests.
 - **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema_passes` (`hir_checks/`, `hir_passes/memory/escape/`, `hir_analyses/`) and are scheduled by `axle_sema_passes::pipeline`, which `axle_sema::analyze_with_opts` runs — there is no separate analyser crate.
-- **Exhaustive dispatchers.** `HirExprKind` and `HirStmtKind` are matched without a wildcard arm in `axle_codegen_lower::*`. Adding a HIR variant fails to compile until codegen handles it.
+- **Exhaustive dispatchers.** `HirExprKind` and `HirStmtKind` are matched without a wildcard arm in `axle_codegen_lowering::*`. Adding a HIR variant fails to compile until codegen handles it.
 
 ### CI watchdog scripts
 
@@ -114,15 +114,15 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 |---|---|
 | `check_layers.sh` | Cross-crate dependency layering (R-01 … R-09) |
 | `axle_internal_lint` `hir-visit-in-codegen` | Codegen never imports / impls `HirVisit` or `HirVisitMut` |
-| `axle_internal_lint` `inline-symbol-literal` | LLVM labels come from `axle_codegen_lower::labels::*` (or a file-local `const` in `axle_codegen_llvm_kernel`); FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |
+| `axle_internal_lint` `inline-symbol-literal` | LLVM labels come from `axle_codegen_lowering::labels::*` (or a file-local `const` in `axle_codegen_llvm_kernel`); FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |
 | `axle_internal_lint` `diag-message-inline` | No `format!("{:?}", ty)` at diagnostic sites |
 | `axle_internal_lint` `diag-message-inline` | No multi-line `format!()` at diagnostic sites |
 | `axle_internal_lint` `no-dummy-span` | No `Span::dummy()` in production code |
 | `axle_internal_lint` `unsupported-ratchet` | `CodegenError::Unsupported` count stays at baseline |
 | `axle_internal_lint` `no-typeid-zero` | No `TypeId::new(0)` / `TypeId::default()` — the sentinel-id slot is reserved for `axle_hir`'s pre-seeded types |
 | `axle_internal_lint` `file-too-long` | Every production file ≤ 450 non-test lines |
-| `axle_internal_lint` `hir-walker-in-codegen` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema. Exempt: `axle_codegen_lower/src/read/`, the reading surface, where a fact-shaped signature is the reader being declared rather than a decision taken |
-| `axle_internal_lint` `hir-read-outside-reading-surface` | Every read of `cg.hir` sits inside `axle_codegen_lower/src/read/`, the reading surface carrying one function per stamped fact — a lowerer that cannot reach the HIR cannot re-derive a fact from it. Gates the *access*, not a helper signature, so the three shapes rustfmt gives `cg.hir` are all matched. The same invariant is asked a second way of a `&HirLocal` / `&HirParameter` / `&HirFunction`: a field read off one of those is the same finding, whether the node came from an accessor or arrived as a parameter — the anchor is the node's type, so the rule does not depend on how it was obtained. The node's own `id` is read anywhere: it addresses the node rather than saying anything about it, and it is what the surface's own readers take. Exempt: `axle_codegen_lower/src/ctx/resolve.rs` and `axle_codegen_lower/src/ctx/local_index.rs`, the addressing layer `read/` is built on, and `axle_codegen_lower/src/units.rs`, the unit partitioner, which `read/` (a private module of the crate) does not serve |
+| `axle_internal_lint` `hir-walker-in-codegen` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema. Exempt: `axle_codegen_lowering/src/read/`, the reading surface, where a fact-shaped signature is the reader being declared rather than a decision taken |
+| `axle_internal_lint` `hir-read-outside-reading-surface` | Every read of `cg.hir` sits inside `axle_codegen_lowering/src/read/`, the reading surface carrying one function per stamped fact — a lowerer that cannot reach the HIR cannot re-derive a fact from it. Gates the *access*, not a helper signature, so the three shapes rustfmt gives `cg.hir` are all matched. The same invariant is asked a second way of a `&HirLocal` / `&HirParameter` / `&HirFunction`: a field read off one of those is the same finding, whether the node came from an accessor or arrived as a parameter — the anchor is the node's type, so the rule does not depend on how it was obtained. The node's own `id` is read anywhere: it addresses the node rather than saying anything about it, and it is what the surface's own readers take. Exempt: `axle_codegen_lowering/src/ctx/resolve.rs` and `axle_codegen_lowering/src/ctx/local_index.rs`, the addressing layer `read/` is built on, and `axle_codegen_lowering/src/units.rs`, the unit partitioner, which `read/` (a private module of the crate) does not serve |
 | `axle_internal_lint` `kind-match-outside-dispatcher` | A `match` / `matches!` naming a `HirExprKind` / `HirStmtKind` variant, only inside the declared dispatchers and variant-unpackers |
 | `check_no_hir_stmt_walk_wildcard.sh` | A hand-rolled HIR statement walk (covering ≥3 loop variants) outside an `impl HirVisit*` is exhaustive — every `HirStmtKind` is enumerated so a new variant breaks the build instead of being silently skipped. Both spellings of the hole are caught: a `match` closed by a wildcard arm, and a run of `if let HirStmtKind::…` arms, which has no wildcard because falling off the end of the chain *is* the wildcard |
 | `check_no_manual_full_hir_walk.sh` | Stricter than the wildcard gate: a statement-kind `match` covering ≥4 loop variants (the signature of a full statement walk) is rejected even when fully enumerated, unless it sits inside an `impl HirVisit* / HirStmtRewrite` or delegates descent to `walk_hir_stmt*` — re-rolling the descent skeleton by hand duplicates `axle_hir::visitor` |

@@ -101,7 +101,7 @@ libc function, that the name reports.
 
 When the constructor may throw, `call_ctor` runs
 `exceptions::emit_polled_unwind_check`
-(`axle_codegen_lower/src/exceptions/post_call_check.rs`) with the allocation expression's
+(`axle_codegen_lowering/src/exceptions/post_call_check.rs`) with the allocation expression's
 own unwind edge. The owned locals live at `new C(…)` are then released if the
 constructor throws, and a heap or shared site also releases the block it obtained
 before the call (`emit_polled_unwind_check_abandoning`). `lower_alloc` reads which

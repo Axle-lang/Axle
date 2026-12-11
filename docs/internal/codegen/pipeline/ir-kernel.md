@@ -25,7 +25,7 @@ lowerer ── cg.ir() ──▶ FnBuilder ─┬─ emit / emit_named / emit_at
                                   └─ regions::{CondBranch, CondGuard, …} ──▶ sealed merge
 ```
 
-`ProgramCodegen::ir()` (`axle_codegen_lower/src/ctx/llvm_helpers.rs`) is the one way in.
+`ProgramCodegen::ir()` (`axle_codegen_lowering/src/ctx/llvm_helpers.rs`) is the one way in.
 
 ## Three carriers, and why they are three
 
@@ -183,4 +183,4 @@ builder it emits through, and the `types::Types` family its type mapper reads.
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| Codegen reaches `slot_in_entry` through the one canonical wrapper `ProgramCodegen::entry_slot` | `entry_slot` calls `alloca_in_entry` and builds the `Addr` itself; arena, join, handover and thunk lowerers call `slot_in_entry` directly, so those slots carry no lifetime marker | miswired | `crates/3-codegen/axle_codegen_lower/src/alloc/stack.rs` (`entry_slot`), `crates/3-codegen/axle_codegen_lower/src/alloc/arena_inline.rs`, `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mem/memory.rs` (`slot_in_entry`) |
+| Codegen reaches `slot_in_entry` through the one canonical wrapper `ProgramCodegen::entry_slot` | `entry_slot` calls `alloca_in_entry` and builds the `Addr` itself; arena, join, handover and thunk lowerers call `slot_in_entry` directly, so those slots carry no lifetime marker | miswired | `crates/3-codegen/axle_codegen_lowering/src/alloc/stack.rs` (`entry_slot`), `crates/3-codegen/axle_codegen_lowering/src/alloc/arena_inline.rs`, `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mem/memory.rs` (`slot_in_entry`) |

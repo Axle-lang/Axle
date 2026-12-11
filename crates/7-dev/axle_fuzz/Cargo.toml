@@ -23,7 +23,7 @@ axle_hir_exports = { path = "../../0-base/axle_hir_exports" }
 axle_hir_core = { path = "../../0-base/axle_hir_core" }
 axle_common = { path = "../../0-base/axle_common" }
 axle_codegen = { path = "../../3-codegen/axle_codegen" }
-axle_codegen_lower = { path = "../../3-codegen/axle_codegen_lower" }
+axle_codegen_lowering = { path = "../../3-codegen/axle_codegen_lowering" }
 axle_stdlib = { path = "../../5-stdlib/axle_stdlib" }
 axle_runtime = { path = "../../4-runtime/axle_runtime" }
 # The LLVM `Context` the codegen entry point takes is the kernel's, not

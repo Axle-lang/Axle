@@ -13,8 +13,9 @@
 //! Both read the property of the loop's own function, because the stdlib bodies
 //! linked into the module carry loop metadata of their own.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::loop_hints::VECTORIZE_ENABLE;
+
+use axle_codegen::OptLevel;
 
 use super::support::{ir_at, loop_properties_in, raw_ir_at};
 

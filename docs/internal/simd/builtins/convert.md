@@ -56,7 +56,7 @@ Each lane to `T`'s lane type, lane count kept.
 - A **narrower** lane keeps the low bits (`300` → `44` in an `i8`).
 - An **equal** width reads the same bits under the other signedness.
 
-Codegen (`axle_codegen_lower/src/vector_builtins/convert.rs::lower_convert`): `sext` /
+Codegen (`axle_codegen_lowering/src/vector_builtins/convert.rs::lower_convert`): `sext` /
 `zext` / `trunc`, or nothing at an equal width.
 
 ## `Saturate` — `T.saturate(v)`

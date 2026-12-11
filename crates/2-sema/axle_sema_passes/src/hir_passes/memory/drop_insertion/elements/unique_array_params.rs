@@ -36,9 +36,9 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram};
 use axle_hir_core::{CallerElements, FunctionId, LocalId, ParamId};
+
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-
 use axle_sema_kernel::ownership::{CallerHandovers, Handed, UniqueHandovers};
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;

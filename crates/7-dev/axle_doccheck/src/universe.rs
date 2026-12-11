@@ -55,7 +55,7 @@ impl Universe {
         Self {
             error_codes: from_pattern(
                 repo,
-                "crates/2-sema/axle_sema_base/src/error/code.rs",
+                "crates/2-sema/axle_sema_core/src/error/code.rs",
                 code_re(),
             ),
             conv_ids: from_pattern(repo, ".claude/rules/CONVENTIONS.md", conv_re()),
@@ -144,7 +144,7 @@ impl Namespace {
     /// Where a reader is pointed when the token is unknown.
     pub fn home(self) -> &'static str {
         match self {
-            Namespace::ErrorCode => "crates/2-sema/axle_sema_base/src/error/code.rs",
+            Namespace::ErrorCode => "crates/2-sema/axle_sema_core/src/error/code.rs",
             Namespace::ConvId => ".claude/rules/CONVENTIONS.md",
             Namespace::Script => "tools/ or crates/",
             Namespace::HirVariant => "crates/0-base/axle_hir/src/",

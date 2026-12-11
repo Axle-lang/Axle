@@ -12,6 +12,7 @@
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirFunction, HirStmt, HirStmtKind};
+
 use axle_sema_facts::cfg::loop_parts::LoopParts;
 
 use crate::error::SemanticError;

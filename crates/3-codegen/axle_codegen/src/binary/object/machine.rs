@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use axle_codegen_lower::error::{emit_err, CodegenError};
+use axle_codegen_lowering::error::{emit_err, CodegenError};
 
 use axle_codegen_llvm_kernel::machine::{
     self, BackendError, Machine, OptLevel, Reloc, TargetMachineError,

@@ -38,7 +38,7 @@
 //!
 //! [`__axle_simd_init`] installs the best kernel each shape has on this host,
 //! and codegen emits a call to it as the first statement of `main` (see
-//! `axle_codegen_lower::functions::main_prologue`).
+//! `axle_codegen_lowering::functions::main_prologue`).
 //!
 //! A trampoline reached before it finds a null slot and runs the baseline
 //! kernel instead, so a missing init costs the vectorised path and never
@@ -65,7 +65,7 @@ mod vmath;
 
 /// Initialise the SIMD dispatch tables for the current host. Called
 /// from generated `main` as its first statement — see
-/// `axle_codegen_lower::functions::main_prologue::emit_simd_init`.
+/// `axle_codegen_lowering::functions::main_prologue::emit_simd_init`.
 ///
 /// Idempotent: every re-entry probes the host again, picks the same
 /// level, and rewrites the same per-shape function pointers. The

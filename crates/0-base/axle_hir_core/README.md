@@ -9,7 +9,7 @@ program.
 |---|---|
 | **Layer** | L1 — data / core |
 | **Depends on** | `axle_common` (ABI names, `IntKind`, limits), `axle_interval` (the interval a proven range stores) |
-| **Depended on by** | `axle_hir` (the tree is built out of it), every sema crate, `axle_codegen_lower`, `axle_codegen`, the tools; `axle_project` stops here and names no tree |
+| **Depended on by** | `axle_hir` (the tree is built out of it), every sema crate, `axle_codegen_lowering`, `axle_codegen`, the tools; `axle_project` stops here and names no tree |
 | **Gates** | `tools/watchdogs/check_layers.sh` (it names no engine of sema and carries no span), `axle_internal_lint` rule `hir-module-direction` (the order of its modules) |
 | **Design pages** | `docs/internal/overview/crate-layout.md`, `docs/internal/sema/analyses/lowering-stamps.md` |
 

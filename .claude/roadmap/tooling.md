@@ -359,7 +359,7 @@ noted while re-reading the pages against the code:
 catalogue), one for `synchronized` on a struct, and a test of the E0292 text built with a target
 other than the host.
 
-**Where**: `crates/2-sema/axle_sema_base/src/error/msg/{unsupported,async_rules,simd}.rs`,
+**Where**: `crates/2-sema/axle_sema_core/src/error/msg/{unsupported,async_rules,simd}.rs`,
 `docs/internal/errors/catalogue.md`, `docs/internal/errors/codes/`.
 **Size**: S.
 
@@ -422,7 +422,7 @@ carried by the structured load of the diagnostics (`SemanticErrorData`, already 
 migratable diagnostic declares its replacement (text, extent); `fix` applies them and reruns until a
 fixed point. The same corrections become the editor's quick actions.
 
-**Where**: `crates/6-tools/axle_cli/src/commands/`, `crates/2-sema/axle_sema_base/src/error/diag.rs`
+**Where**: `crates/6-tools/axle_cli/src/commands/`, `crates/2-sema/axle_sema_core/src/error/diag.rs`
 (`SemanticErrorData`), `crates/6-tools/axle_lsp` (quick actions).
 **Guard**: a before/after corpus per migratable break, `fix` idempotent (a second pass changes
 nothing).
@@ -665,7 +665,7 @@ dumps for critical samples (`try_catch_basic.axle` and friends).
 Tripwire for refactors that silently change user-visible output.
 
 **Where**: `crates/6-tools/axle_lsp/` (hover / completion responses),
-`crates/2-sema/axle_sema_base/src/error/` (ariadne output per code),
+`crates/2-sema/axle_sema_core/src/error/` (ariadne output per code),
 `tests/samples/compile_pass/try_catch_basic.axle` (IR).
 **Docs**: `docs/internal/lsp/README.md`, `docs/internal/errors/README.md`.
 **Guard**: one snapshot per E0xxx code that breaks when the text changes without
@@ -731,7 +731,7 @@ file, written by `set_discharged_faults`) live on `HirProgram` beside the field 
 fact now occupies on its node. Their remaining readers are
 internal to sema, which is why they were kept; removing them is a migration of
 readers, one table at a time. The danger is written down in
-`crates/3-codegen/axle_codegen_lower/src/read/program.rs`: an indexed entry does not
+`crates/3-codegen/axle_codegen_lowering/src/read/program.rs`: an indexed entry does not
 follow a cloned sub-tree, and `inline_trivial` or generic instantiation
 renumber what they copy, so a copied allocation or `await` loses its cleanups, and
 every owned local of the frame leaks on that
@@ -739,7 +739,7 @@ unwind edge.
 
 > **To reconfirm:** `assume_suppressed` and `call_site_unwind_cleanups` are no
 > longer fields of `HirProgram` (the second now appears only as a function
-> in `axle_codegen_lower/src/exceptions/post_call_check.rs`); the initial finding still counted
+> in `axle_codegen_lowering/src/exceptions/post_call_check.rs`); the initial finding still counted
 > them.
 
 **Two sema-lowering findings with no batch.** `HirPattern::Unsupported(String)`
@@ -1156,7 +1156,7 @@ blind spots, of which only one is measured:
 4. **The resumptions of `async fn`** (*to reconfirm*): does each `poll` of a coroutine
    go through `emit_body` and count as a call?
 
-**Where**: `crates/4-runtime/axle_runtime/src/profile/`, `crates/3-codegen/axle_codegen_lower/src/functions/emit_body.rs`.
+**Where**: `crates/4-runtime/axle_runtime/src/profile/`, `crates/3-codegen/axle_codegen_lowering/src/functions/emit_body.rs`.
 **Docs**: `docs/internal/overview/profiler.md` (Limits).
 **Size**: S to establish 2 and 4, M for 1.
 **What blocks**: 1 waits for §42; 2 and 4 only need a reading of the IR.
@@ -2927,14 +2927,14 @@ the families `exceptions/`, `concurrency/`, `builtins/`, `ctx/`, `expr/`, `assig
 live in `src/tests/`, and it is coverage per gate that has to be read.
 
 The shared IR readers (`function_body`, `block_text`, `defining_line`, `position_of`,
-`compile_errors`) are in `axle_codegen_lower::test_support`; `alloc/arena_inline.rs`,
+`compile_errors`) are in `axle_codegen_lowering::test_support`; `alloc/arena_inline.rs`,
 `alloc/arena_ops.rs`, `alloc/shape_tests.rs` and `aggregates/array/concat.rs` keep a
 local copy of them, and program fixtures (a bare `ProgramCodegen`, a one-field class) are still
 rebuilt per module.
 
 **Repro** : for each `.rs` of the two crates, the number of lines against the number of `#[test]`.
 
-**Where** : `crates/3-codegen/axle_codegen_lower/src/`,
+**Where** : `crates/3-codegen/axle_codegen_lowering/src/`,
 `crates/3-codegen/axle_codegen_llvm_kernel/src/`.
 
 **Leads** : one wave per family, in a neighbouring `<nom>_tests.rs`; the local copies of the
@@ -3005,12 +3005,12 @@ code when they were moved here. Each entry names the guard that keeps it fixed.
 
 The sema factories (`SemanticError::*`, minted by `def_error!`) phrase their messages in several ways: "cannot X", "X is not allowed", "X rejected", with or without a subject, with different final punctuation. The style guide in `docs/internal/errors/README.md` states the pattern, but nothing reports the messages that deviate from it. The message-construction rules (CONV-008, CONV-009) are checked by `axle_internal_lint` (`diag-message-inline`), not the wording.
 
-Repro: `grep -rn '"cannot ' crates/2-sema/axle_sema_base/src/error/msg/` lists messages in a phrasing outside the pattern; a message starting with a capital letter breaks the style guide's first rule.
+Repro: `grep -rn '"cannot ' crates/2-sema/axle_sema_core/src/error/msg/` lists messages in a phrasing outside the pattern; a message starting with a capital letter breaks the style guide's first rule.
 
 MISSING FACT: a listing of the factories whose wording deviates from the style guide. It is informational: no CI gate, and no mass rewrite is asked for.
 
 **Guard**: a fixture pair for the report script (a deviating message is listed, a conforming one is not), and the report exits 0 in CI.
-**Where**: `crates/2-sema/axle_sema_base/src/error/msg/*.rs`, `crates/2-sema/axle_sema_base/src/error/diag.rs` (`def_error!`), `docs/internal/errors/README.md` (style guide), `crates/7-dev/axle_internal_lint/src/passes/diag_message_inline.rs`.
+**Where**: `crates/2-sema/axle_sema_core/src/error/msg/*.rs`, `crates/2-sema/axle_sema_core/src/error/diag.rs` (`def_error!`), `docs/internal/errors/README.md` (style guide), `crates/7-dev/axle_internal_lint/src/passes/diag_message_inline.rs`.
 **Size**: S
 **Source**: `.claude/audit/diagnostics/AXLE_DIAGNOSTICS_QUALITY_ERRORCODE_COVERAGE_2026-06-19.md`, section 1.
 
@@ -3113,12 +3113,12 @@ so an arena or refcount regression is seen by the scheduled run.
 
 ### §977 — Codegen is split per unit, not per function, and `mcg.functions` is keyed by index 🟡
 
-Missing fact: the bitcode of one function cannot be cached, because `emit_body` writes into the module of its unit, and `ModuleCg::functions` is indexed by `FunctionId.0`. The unit split (`axle_codegen_lower/src/units.rs`, `compiler/parallel.rs`, `--codegen-units`) already gives one LLVM context per unit; it is not the per-function granularity the cache needs.
-Static reading (not run): `crates/3-codegen/axle_codegen_lower/src/ctx/module_cg.rs` (private `functions: Vec<Function<'ctx>>`, written only by `declare_function`, frozen after pass 2); `axle_codegen_lower/src/functions/emit_body.rs`.
+Missing fact: the bitcode of one function cannot be cached, because `emit_body` writes into the module of its unit, and `ModuleCg::functions` is indexed by `FunctionId.0`. The unit split (`axle_codegen_lowering/src/units.rs`, `compiler/parallel.rs`, `--codegen-units`) already gives one LLVM context per unit; it is not the per-function granularity the cache needs.
+Static reading (not run): `crates/3-codegen/axle_codegen_lowering/src/ctx/module_cg.rs` (private `functions: Vec<Function<'ctx>>`, written only by `declare_function`, frozen after pass 2); `axle_codegen_lowering/src/functions/emit_body.rs`.
 Minimal repro to write: a build with `--codegen-units 2` whose unit boundary moves when one body grows; the object of the other unit must be byte-identical (to check).
 
 **Guard**: the byte-identity test `crates/6-tools/axle_cli/tests/integration/codegen_unit_equivalence.rs` stays green; a new test checks that a per-function bitcode is identical across two builds of an untouched function (to write).
-**Where**: `crates/3-codegen/axle_codegen_lower/src/ctx/{module_cg,program_codegen}.rs`, `axle_codegen_lower/src/functions/{declare,emit_body}.rs`, `crates/3-codegen/axle_codegen_lower/src/units.rs`.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/ctx/{module_cg,program_codegen}.rs`, `axle_codegen_lowering/src/functions/{declare,emit_body}.rs`, `crates/3-codegen/axle_codegen_lowering/src/units.rs`.
 **Size**: L (the most invasive of the blockers; depends on §975 for stable keys).
 **Source**: `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` §4 B-05, B-09; see also `.claude/roadmap/tooling.md` §15.2.
 

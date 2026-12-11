@@ -98,7 +98,7 @@ calls is a rule you are about to break.
    under it (CONV-039).
 
 7. **Single source of truth.** ABI symbols → `axle_common::abi`; LLVM labels →
-   `axle_codegen_lower::labels`; shared thresholds → `axle_common::limits`; diagnostic
+   `axle_codegen_lowering::labels`; shared thresholds → `axle_common::limits`; diagnostic
    text → `error::msg::*` / `SemanticError::*`. No inline literal (CONV-005…009).
 
 8. **Files ≤ 450 production lines, one responsibility each**, folders by
@@ -124,7 +124,7 @@ calls is a rule you are about to break.
 12. **A mechanism is written once, in a kernel.** A walk, a pairing, a scope
     stack, a fixpoint, a "which entries does this exit run" — anything a second
     site would have to get right again — is an engine in `axle_sema_kernel`, in
-    `axle_codegen_core` when it names no LLVM value, or in
+    `axle_codegen_kernel` when it names no LLVM value, or in
     `axle_codegen_llvm_kernel`, and sema and codegen only wire it. An engine is
     **total**: every input gets an answer or a refusal that is a value, a
     refusal changes nothing, and a verdict the caller could drop is
@@ -401,9 +401,9 @@ renames, test counts. The git tag annotation may carry that detail.
   inside a module family, crate-absolute `use crate::…` across families, never a
   `super::super::` chain. A type used only in `#[cfg(test)]` is imported *there*.
   Groups, blank-line separated: `std`, third-party crates (`inkwell`, …), the
-  vocabulary crates a file reasons in (`axle_common`, `axle_hir`, …), the kernel
-  it assembles through (`axle_codegen_llvm_kernel` / `axle_sema_kernel`) where there
-  is one, then local — one `use` per module, one module per `use` (G-6).
+  vocabulary crates a file reasons in (`axle_common`, `axle_hir`, …), the sema
+  crates (`axle_sema*`), the back-end crates (`axle_codegen*`, `axle_link`), then
+  local — one `use` per module, one module per `use` (G-6).
   A path stops where the name starts speaking: a type bare, a variant with its
   owner, a free function with its module (`mem::take`) — G-7.
 - **A function has a receiver.** Behaviour is a method on the type that owns the

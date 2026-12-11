@@ -1,5 +1,5 @@
 //! Layer: L2 — Analysis — pure functions over the L1 structures.
-//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_core (L1), axle_sema_facts (L2), axle_sema_decisions (L2), axle_sema_base (L2), axle_interval (L0), axle_sema_kernel (L0).
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_core (L1), axle_sema_facts (L2), axle_sema_decisions (L2), axle_sema_core (L2), axle_interval (L0), axle_sema_kernel (L0).
 //!
 //! Everything semantic analysis does to a program once it is HIR: the checks
 //! that verify it, the passes that rewrite it, the analyses that stamp the facts
@@ -20,11 +20,11 @@ pub(crate) mod hir_passes;
 pub(crate) mod pass;
 pub mod pipeline;
 
-pub(crate) use axle_sema_base::transform::Transform;
-pub(crate) use axle_sema_base::SemanticError;
+pub(crate) use axle_sema_core::transform::Transform;
+pub(crate) use axle_sema_core::SemanticError;
 
-pub(crate) use axle_sema_base::assignability;
-pub(crate) use axle_sema_base::error;
-pub(crate) use axle_sema_base::int_eval;
+pub(crate) use axle_sema_core::assignability;
+pub(crate) use axle_sema_core::error;
+pub(crate) use axle_sema_core::int_eval;
 #[cfg(test)]
 mod tests;

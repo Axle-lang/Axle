@@ -83,7 +83,7 @@ checkpoint. Nothing crosses unvalidated, unbounded or uncounted:
 | What | Where it lives | CONV |
 |---|---|---|
 | A runtime symbol `__axle_*` | `axle_common::abi::*` | CONV-005 |
-| An LLVM label / global | `axle_codegen_lower::labels::*` | CONV-006 |
+| An LLVM label / global | `axle_codegen_lowering::labels::*` | CONV-006 |
 | A shared numeric threshold | `axle_common::limits::*` | CONV-007 |
 | A diagnostic message | `error::msg::*` / `SemanticError::*` factory | CONV-008 |
 | A rendered type | `pretty::pretty_type(types, ty)`, never `{:?}` | CONV-009 |

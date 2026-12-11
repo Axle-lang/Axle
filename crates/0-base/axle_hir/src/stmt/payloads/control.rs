@@ -182,7 +182,7 @@ pub struct HirCatchClause {
     /// (`e.message`) and is never aliased into storage that outlives the
     /// catch, so the handler is the caught object's single owner and
     /// codegen frees it at the handler's normal-completion edge
-    /// (`axle_codegen_lower::exceptions::dispatch`). `false` (the conservative
+    /// (`axle_codegen_lowering::exceptions::dispatch`). `false` (the conservative
     /// default) leaves the object unfreed — a leak, but never a dangling
     /// alias — when the binding may escape or the fact was not analysed.
     /// Stamped by `hir_builder`'s try/catch lowering.

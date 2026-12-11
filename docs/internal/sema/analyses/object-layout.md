@@ -297,7 +297,7 @@ something outside the program reading the bytes, so without the marker the
 annotation gives up density for no audience.
 
 `sizeof<T>()` and `offsetof(T, field)` lower to `HirExprKind::LayoutQuery` and
-survive to codegen, where `axle_codegen_lower::expr::layout_query` reads the answer
+survive to codegen, where `axle_codegen_lowering::expr::layout_query` reads the answer
 off `AbiLayout`. Sema decides **what may be measured**, not what it measures
 to:
 

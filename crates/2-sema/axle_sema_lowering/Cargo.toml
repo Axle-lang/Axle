@@ -13,7 +13,7 @@ axle_hir.workspace = true
 axle_hir_exports.workspace = true
 axle_hir_core.workspace = true
 axle_sema_facts.workspace = true
-axle_sema_base.workspace = true
+axle_sema_core.workspace = true
 axle_interval.workspace = true
 axle_sema_kernel.workspace = true
 

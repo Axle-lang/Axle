@@ -23,8 +23,8 @@
 //! default, `Unread`.
 
 use axle_hir::HirProgram;
-use axle_sema_facts::ownership::param::receiver::ReceiverWalk;
 
+use axle_sema_facts::ownership::param::receiver::ReceiverWalk;
 use axle_sema_kernel::ownership::decide::Unconverged;
 use axle_sema_kernel::pass::Changed;
 

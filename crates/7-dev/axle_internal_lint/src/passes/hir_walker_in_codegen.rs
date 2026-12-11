@@ -23,7 +23,7 @@
 //!
 //! # The reading surface is the door
 //!
-//! A fact-shaped signature *inside* `axle_codegen_lower/src/read/` is the reader being
+//! A fact-shaped signature *inside* `axle_codegen_lowering/src/read/` is the reader being
 //! declared — the folder's whole purpose is one function per stamped fact, and
 //! its documentation already says so. This rule and the confinement rows share
 //! [`READING_SURFACE_DOOR`] as the door, so a reader is not indicted by the

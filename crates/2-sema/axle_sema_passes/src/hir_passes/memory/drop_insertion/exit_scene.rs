@@ -18,6 +18,7 @@ use axle_hir_core::{
     ArraySize, FunctionId, HirAllocStrategy, HirNodeId, HirType, MethodId, ParamId,
     RefcountAtomicity, TypeId,
 };
+
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
