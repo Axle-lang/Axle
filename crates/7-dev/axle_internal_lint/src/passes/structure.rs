@@ -200,7 +200,7 @@ impl Pass for EmitStateMirror {
         if matches!(&derived, Some(names) if names.is_empty()) {
             report.push(Finding {
                 rule: Rule::EmitStateMirror,
-                file: "crates/0-base/axle_hir/src/program/model/binding.rs".into(),
+                file: "crates/0-base/axle_hir/src/program/model/bindings/binding.rs".into(),
                 line: 0,
                 found: "no `HirLocal` / `HirParameter` / `HirFunction` field read from \
                         `axle_hir`"

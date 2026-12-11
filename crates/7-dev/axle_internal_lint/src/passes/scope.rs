@@ -4,9 +4,8 @@
 //! `HirExprKind`; codegen must not. A diagnostic factory is a sema and codegen
 //! duty and says nothing about the runtime. Each rule therefore carries the
 //! crates it is about, and carries them as a named scope rather than as a
-//! literal list repeated in the pass — a repeated list is what drifted in the
-//! shell suite, where two sibling gates audited eleven crates of twenty-five
-//! and reported OK for the rest.
+//! literal list repeated in the pass — a repeated list is what drifts: two
+//! sibling gates each audit their own subset and report OK for the rest.
 
 use crate::corpus::SourceFile;
 
@@ -113,6 +112,7 @@ pub const SEMA_AND_HIR: Scope = Scope {
     crates: &[
         "axle_sema",
         "axle_sema_core",
+        "axle_sema_facts",
         "axle_sema_lowering",
         "axle_sema_passes",
         "axle_hir",

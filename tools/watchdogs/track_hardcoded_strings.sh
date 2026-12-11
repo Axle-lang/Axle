@@ -162,7 +162,8 @@ ALLOW_PATTERNS=(
     # Target-triple constants (canonical home — every consumer
     # imports `TARGET_TRIPLE_*` from here) + `cfg!(target_os =
     # "linux")` host-detection (Rust attribute idiom).
-    'crates/0-base/axle_common/src/target.rs'
+    'crates/0-base/axle_common/src/target/identity.rs'
+    'crates/0-base/axle_common/src/target/mod.rs'
 
     # HIR invariant-violation diagnostics — every line is a
     # one-shot `panic!`/`debug_assert!` format string explaining
