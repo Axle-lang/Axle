@@ -123,9 +123,8 @@ masked field is: the relational engine infers `buf.length == cap` and
 `relational_consume.rs::test_masked_field_index_elides_under_a_capacity_guard`
 elides `self.buf[pos & self.mask]`. The proof goes through the guard
 `probed < self.cap`, which gives `cap >= 1` then `mask >= 0`; without that guard
-the same access keeps its check
-(`test_masked_field_index_keeps_check_without_a_capacity_guard`), which is the
-soundness boundary — `x & mask` is bounded only if `mask >= 0`.
+the same access keeps its check, which is the
+soundness boundary (no test holds that half; `test_masked_field_index_elides_under_a_capacity_guard` holds the other) — `x & mask` is bounded only if `mask >= 0`.
 
 **What is still missing**:
 
@@ -245,10 +244,9 @@ counts. The `newCap` of `__rehashInto` / `__growTo` is a **parameter**, and
 **Missing fact**: a finite, proven ceiling on the `newCap` parameter of a class
 method, so that the product `newCap × sizeof(elem) + header` fits.
 
-**Where**: the write is `hir_analyses/bounds/range` (seeds `nonneg_params`); the
+**Where**: the write is `hir_analyses/arithmetic/nonneg_params/` (the seeding pass); the
 read is `read/program.rs::proven_count_ceiling`, already in place.
-> **To reconfirm:** the exact point where `nonneg_params` is seeded, and that it
-> excludes only class methods.
+> **To reconfirm:** that the seeding excludes only class methods.
 
 The `carried_body` skip of `range` was suspected and then **measured inert**:
 lifted, it does not change a single character of the `-O0` IR of
@@ -271,7 +269,7 @@ so the ceiling has nothing to read.
 ### 1.7 — Growth computed *inside* the helper
 
 The growth transfer proves `cap' ≥ cap` by reading the product `self.cap * k`
-**at the call site** (`grow.rs`: `GrowHelper` requires that the value come from a
+**at the call site** (`bounds/relational/container/grow.rs`: `GrowHelper` requires that the value come from a
 parameter). A container that computes its new capacity inside the helper is
 invisible to this transfer. Two forms coexist in the stdlib. `ArrayList.__growTo(self.cap * 2)` makes the growth readable at the call site, and
 `len ≤ data.length` is proven; `StringBuilder._reserve`, which doubles in a loop,
@@ -309,9 +307,8 @@ enumerates `Term::Param(i)` and `Term::ContainerSize(Place::Param(i))`, and
 
 **Missing fact**: state, in the relational domain, a relation on a field of the
 receiver (`PlaceField` / `PlaceFieldLen`) instead of the parameter alone.
-**Where**: `whole_program/keys.rs` (enumeration of the terms), `TERMS_PER_PARAM`.
-> **To reconfirm:** the exact path of `whole_program/keys.rs` under
-> `hir_analyses/bounds/`.
+**Where**: `hir_analyses/bounds/relational/interproc/whole_program/keys.rs` (enumeration of the terms),
+`TERMS_PER_PARAM` in `interproc/interface.rs`.
 **What blocks**: `keys.rs` only enumerates `Term::Param(i)` and
 `Term::ContainerSize(Place::Param(i))`; the fact is stated in neither direction.
 **Bench / repro**: `strmap_intensive` (5 `panic_oob` in `StringBuilder._writeI64`
@@ -366,8 +363,7 @@ come from memory or from a container size, and no interval bounds them.
 (`relational/interproc/size_ctx.rs`, `size_ceiling`); making it available to the
 truncation witness would cover these sites without asking for an interval on the
 value.
-> **To reconfirm:** the line `size_ctx.rs:88` cited earlier, and that
-> `size_ceiling` can be called from `narrowing_fit`.
+> **To reconfirm:** that `size_ceiling` can be called from `narrowing_fit`.
 
 ### 1.12 — The three interprocedural pieces
 
@@ -458,7 +454,7 @@ What `range` proves is a flow fact, set in phase 5 after `cse`, `licm` and `auto
 
 The `trip_count` is stamped from the intervals for a `for` (`range/counter.rs`), but
 `short_trip` only refines `while`; `auto_vectorize/bounds.rs` (`owed_prechecks`) refuses a runtime start even
-`i32<0..3>` and does not remove the precheck when `n : i32<0..N>` covers the buffer; `array_move.rs` refuses
+`i32<0..3>` and does not remove the precheck when `n : i32<0..N>` covers the buffer; `hir_passes/idioms/array_idioms/array_move.rs` refuses
 any memset/memmove with a runtime bound; `bind_induction_range` only binds literal bounds;
 `mul_induction.rs` ignores the window of the variable; `licm/load_hoist.rs` treats every `Index` as trapping
 even `Elided`. **Repro**: `for i of 0..n { t = t + a[i]; }` with `n : i32<0..6>` then `memmove`
@@ -469,7 +465,7 @@ an empty range is clamped. **Cost**: 🟡.
 
 `range` now records the indices and loop bounds proved `≥ 0` in `nonneg_values`, and a window `lo >= 0` seeds
 `index_signedness`; nothing reads these entries yet. What remains: the order (`index_signedness` runs before
-`range`, see 1.15), and the literal-only reads of `strength_reduce.rs` (`dividend_is_nonneg`),
+`range`, see 1.15), and the literal-only reads of `hir_passes/numeric/strength_reduce.rs` (`dividend_is_nonneg`),
 `loop_bounds_hoist/exactness.rs` and `keys.rs`. **Repro**: `let i : i32 = seed & 255; a[i]` expects a
 `zext`. **Missing fact**: that `index_signedness` reads the interval fact through the single gate
 `nonneg_facts`. **Cost**: 🟡.
@@ -478,8 +474,8 @@ an empty range is clamped. **Cost**: 🟡.
 
 Three leftovers. (1) `NarrowingFit` has no unsigned read: an `UnsignedValue` would give `trunc nuw`
 when the operand's interval fits in `[0, 2^N − 1]`, whatever the sign of the source type, and
-`range/carry.rs::narrowing_fit` (`settle_value_fit(fits: bool)`) is the only writer, to be extended to three
-verdicts; `casts.rs::narrow` would read the variant. **Repro**: `let b : u8 = (n & 255) as u8` with `n : u64`
+`range/carry.rs::narrowing_fit` and `hir_builder/expr/primitive_members/convert.rs` are the two writers
+(`settle_value_fit(fits: bool)`), both to be extended to three verdicts; `casts.rs::narrow` would read the variant. **Repro**: `let b : u8 = (n & 255) as u8` with `n : u64`
 emits `trunc` without `nuw`. **Missing fact**: the variant and its stamp, an operand whose interval is
 non-negative being the only case where the unsigned read equals the signed read. (2) A bounded field carries
 no `!range` at the read, deliberately: a foreign or `unsafe` write, and the zero of a new object, would
@@ -721,7 +717,8 @@ Each `catch` clause compares the exception's type id against each catchable subc
 `icmp`/`or` — O(classes) per clause, O(clauses × classes) per site. The same file knows another way: trait
 dispatch already builds a `TagSwitch` in O(1) per arm.
 
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/trait_dispatch.rs` (catch chain).
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/exceptions/dispatch.rs` (the catch chain, `match_any_id`);
+`expr/trait_dispatch.rs` holds the `TagSwitch` form to follow.
 
 **Docs**: `docs/internal/codegen/lowering/exceptions.md`.
 
@@ -901,7 +898,7 @@ sound; the rest is a copy of the array per call site.
 without a copy (or that it is a `Local` after materialisation). Today the decision is taken at lowering.
 **Where**: `expr/args.rs::array_arg_pointer` (reading); the writing of the stamp would be in `hir_passes` / `hir_analyses`, per CONV-001.
 **Bench / repro**: no known hot site; to be taken up the day a hot site passes temporary arrays.
-**Guard**: `test_array_arg_pointer_spills_each_computed_argument_for_itself` (`expr/args.rs`) holds that an occurrence
+**Guard**: `test_array_arg_pointer_spills_each_computed_argument_for_itself` (`expr/args_tests.rs`) holds that an occurrence
 has its own spill; to be replaced by the test of the stamp once it exists.
 **Cost**: 🟢.
 **Depends on**: none.
@@ -1002,7 +999,7 @@ Repro: a loop of one million `pow` calls in an `axle bench` program; compare its
 MISSING FACT: a performance mode, opt-in and measured, that adds `-Wl,-z,relro,-z,now` and `-fno-plt` on the Linux executable path, and an explicit RELRO level chosen by the mode rather than by the distribution. The `pin_reloc_flags` guard (module flags follow the `RelocMode`) must not change.
 
 **Guard**: a link-argv test that the opt-in mode emits `-z now` and `-fno-plt` and that the default mode does not change its argv; a bench that shows the gain on a libm-heavy program.
-**Where**: `crates/3-codegen/axle_link/src/linker/argv.rs`, `crates/3-codegen/axle_codegen/src/compiler/mod.rs` (`reloc_mode`), `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/module_target.rs` (`pin_reloc_flags`), `docs/internal/codegen/binary/linker.md`.
+**Where**: `crates/3-codegen/axle_link/src/linker/argv.rs`, `crates/3-codegen/axle_codegen/src/compiler/builder.rs` (`reloc_mode`), `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/module_target.rs` (`pin_reloc_flags`), `docs/internal/codegen/binary/linker.md`.
 **Size**: S
 **Source**: `.claude/audit/perf/linker/PERF_LINKER_PIE_RELRO_2026-07-13.md` (S3 lazy binding, S3 RELRO).
 
