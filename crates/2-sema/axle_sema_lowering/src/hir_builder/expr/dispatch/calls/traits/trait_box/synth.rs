@@ -194,6 +194,9 @@ fn resolve_body(
         })
 }
 
+/// Leading parameters of a concrete body that carry its receiver.
+const RECEIVER_SLOTS: usize = 1;
+
 /// One shim for trait method `m`. The shim takes the box pointer as `self`,
 /// loads the boxed value, and tail-calls the concrete body with
 /// `[receiver, …forwarded params]`, where the receiver is `&self.value` when
@@ -208,6 +211,12 @@ fn synth_one_shim(
     span: axle_diagnostics::Span,
 ) -> Option<FunctionId> {
     let impl_fid = resolve_body(ctx, trait_id, boxable, &method.name)?;
+    // A body of another arity answers no slot of this contract: the row stays
+    // short, and the mismatch is reported where the body is judged against it.
+    let body_arity = ctx.program.function(impl_fid).params.len();
+    if body_arity != RECEIVER_SLOTS + method.params.len() {
+        return None;
+    }
     // The concrete body's own `self` slot decides the receiver shape.
     let wants_ptr = matches!(
         ctx.program.function(impl_fid).params.first().map(|p| &p.ty),
@@ -231,7 +240,7 @@ fn synth_one_shim(
         .function(impl_fid)
         .params
         .iter()
-        .skip(1)
+        .skip(RECEIVER_SLOTS)
         .map(|p| p.ownership)
         .collect();
     let mut fwd_ids = Vec::with_capacity(method.params.len());
@@ -334,5 +343,112 @@ fn type_span(ctx: &LowerCtx, id: TypeId) -> axle_diagnostics::Span {
         | HirTypeDef::Trait { span, .. }
         | HirTypeDef::Enum { span, .. }
         | HirTypeDef::Alias { span, .. } => *span,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::ParamId;
+
+    use axle_hir::program::ImplMethod;
+
+    use super::*;
+
+    const METHOD: &str = "scale";
+
+    fn value_param(id: u32, name: &str, ownership: OwnershipKind) -> HirParameter {
+        HirParameter::new(
+            ParamId::new(id),
+            name.to_string(),
+            HirType::I32,
+            ownership,
+            Span::dummy(),
+        )
+    }
+
+    /// A contract `scale(by, bias)`, and an `i32` impl-block body that takes
+    /// `value_params` after its receiver.
+    fn shim_over(value_params: Vec<HirParameter>) -> (LowerCtx, Option<FunctionId>) {
+        let mut ctx = LowerCtx::new();
+        let contract = HirTraitMethod {
+            name: METHOD.to_string(),
+            receiver: Some(OwnershipKind::default()),
+            params: vec![
+                value_param(0, "by", OwnershipKind::Mutable),
+                value_param(1, "bias", OwnershipKind::default()),
+            ],
+            return_type: HirType::I32,
+            throws: Vec::new(),
+            span: Span::dummy(),
+            has_default: false,
+        };
+        let trait_id = ctx.program.push_type(HirTypeDef::Trait {
+            name: "Scalable".into(),
+            type_params: Vec::new(),
+            methods: vec![contract.clone()],
+            extends: Vec::new(),
+            span: Span::dummy(),
+        });
+        let mut params = vec![value_param(0, "self", OwnershipKind::default())];
+        params.extend(value_params);
+        let body = ctx.program.push_function(HirFunction {
+            name: "i32_scale".into(),
+            params,
+            return_type: HirType::I32,
+            ..Default::default()
+        });
+        ctx.program.record_impl_method(ImplMethod {
+            trait_id,
+            receiver: HirType::I32,
+            method: METHOD.to_string(),
+            function: body,
+        });
+        let boxable = Boxable {
+            field_ty: HirType::I32,
+            kind: BoxKind::Primitive,
+            tag: "i32".into(),
+        };
+        let box_id = ctx.program.push_type(HirTypeDef::Trait {
+            name: "Box".into(),
+            type_params: Vec::new(),
+            methods: Vec::new(),
+            extends: Vec::new(),
+            span: Span::dummy(),
+        });
+        let shim = synth_one_shim(
+            &mut ctx,
+            trait_id,
+            box_id,
+            &boxable,
+            &contract,
+            Span::dummy(),
+        );
+        (ctx, shim)
+    }
+
+    /// The shim forwards every contract parameter, each under the ownership
+    /// the body gave it.
+    #[test]
+    fn test_synth_one_shim_forwards_each_parameter_with_the_body_ownership() {
+        let (ctx, shim) = shim_over(vec![
+            value_param(1, "by", OwnershipKind::default()),
+            value_param(2, "bias", OwnershipKind::default()),
+        ]);
+        let shim = ctx
+            .program
+            .function(shim.expect("the body answers the contract"));
+        let forwarded: Vec<OwnershipKind> =
+            shim.params.iter().skip(1).map(|p| p.ownership).collect();
+        assert_eq!(forwarded, vec![OwnershipKind::default(); 2]);
+    }
+
+    /// A body that takes fewer parameters than the contract gets no shim: one
+    /// built from the shorter list would answer the slot with the wrong
+    /// signature.
+    #[test]
+    fn test_synth_one_shim_refuses_a_body_of_another_arity() {
+        let (_, shim) = shim_over(vec![value_param(1, "by", OwnershipKind::default())]);
+        assert_eq!(shim, None);
     }
 }

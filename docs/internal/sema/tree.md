@@ -364,7 +364,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50849  (298 files)
+  hir_builder/                             50859  (298 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -398,7 +398,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  21946  (135 files)
+    expr/                                  21956  (135 files)
       layout_query.rs                        161
       mod.rs                                 404
       tests.rs                               328  [test]
@@ -455,10 +455,10 @@ src/
           pattern_lower.rs                   448
           pattern_variant.rs                 153
           tests.rs                           845  [test]
-      dispatch/                             7114  (56 files)
+      dispatch/                             7124  (56 files)
         concurrency.rs                       160
         mod.rs                                 6
-        calls/                              6948  (54 files)
+        calls/                              6958  (54 files)
           called_method.rs                    20
           method.rs                          441
           mod.rs                              47
@@ -513,14 +513,14 @@ src/
             handle_verbs.rs                  142
             method_dispatch.rs               536
             mod.rs                            29
-          traits/                           1148  (6 files)
+          traits/                           1158  (6 files)
             mod.rs                            14
             trait_dispatch.rs                188
             trait_fallback.rs                206
             trait_qualified.rs               107
-            trait_box/                       633  (2 files)
+            trait_box/                       643  (2 files)
               mod.rs                         295
-              synth.rs                       338
+              synth.rs                       348
       leaves/                                754  (5 files)
         identifier.rs                        204
         literals.rs                          171
