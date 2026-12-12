@@ -29,7 +29,7 @@ counted-`for` proof (`counted_for.rs`). Stamps two facts on each
 ### The counted `for`
 
 The shape is not recognised here. `counted_for.rs` asks the one counted-loop
-recogniser every consumer reads, `axle_hir_facts::loops::counted`, through
+recogniser every consumer reads, `axle_sema_facts::loops::counted`, through
 `of_for_either_way`: an induction stepped toward its limit under a strict `<` or
 `>`, either spelling, either direction, written by nothing but its own step, its
 address never taken. The proof adds what a `mustprogress` claim needs on top:
@@ -86,7 +86,7 @@ Two families of call edge are inserted by sema/codegen rather than written as a
 
 - a **constructor edge** — `new Foo()` lowers to an allocation expression and
   `super(...)` to a statement, both running a real ctor body. The allocation's
-  `Foo::__ctor` is resolved through the shared `axle_hir_facts::call`
+  `Foo::__ctor` is resolved through the shared `axle_sema_facts::call`
   resolution and the base ctor is read off the `base_ctor` the statement
   carries; both are fed to the fixpoint like any callee, so a program that only
   *allocates* keeps its proof instead of forfeiting it to a phantom opaque

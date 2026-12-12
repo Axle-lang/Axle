@@ -19,7 +19,10 @@
 
 mod support;
 
-use axle_hir::{HirProgram, HirStmtKind, HirType, LocalRole};
+use axle_hir_core::verdict::LocalRole;
+
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
 
 use axle_sema::{analyze_recovering, AnalyzeOptions, ErrorCode};
 
@@ -42,10 +45,7 @@ fn owning_enum_fields(program: &HirProgram) -> usize {
         .types
         .iter()
         .flat_map(|(_, def)| def.declared_fields())
-        .filter(|field| match &field.ty {
-            HirType::User(held) => axle_hir::ty::is_owning_enum(&program.types, *held),
-            _ => false,
-        })
+        .filter(|field| program.holds_owning_enum(&field.ty))
         .count()
 }
 

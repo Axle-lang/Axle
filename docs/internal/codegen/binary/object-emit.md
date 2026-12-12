@@ -13,7 +13,7 @@
  machine::write_module ── MachineSource: Shared(pass machine) | Build{cpu, opt, reloc}
       │
       ▼
- axle_codegen_kernel::machine::verify_and_write (Module::verify, then write_to_file)
+ axle_codegen_llvm_kernel::machine::verify_and_write (Module::verify, then write_to_file)
       │
       ▼
  scratch dir (TempBuildDir):  module.obj | module.<n>.obj | module.s
@@ -73,24 +73,24 @@ ends must read one field rather than two arguments that can drift.
 reuses the pass pipeline's machine so the pass run and the
 emit agree on CPU/features. The fresh-machine paths build their
 `Machine` through the one kernel constructor
-`axle_codegen_kernel::target::build_machine` (see *Reloc / code model*).
+`axle_codegen_llvm_kernel::machine::build_machine` (see *Reloc / code model*).
 
 ### The backend is reached through one door, and that door verifies
 
 `machine.rs::write_module` is the only Axle-side caller of
-`axle_codegen_kernel::machine::verify_and_write`, which is the only place in either
-crate that reaches LLVM's own `write_to_file`. The kernel function verifies
+`axle_codegen_llvm_kernel::machine::verify_and_write`, which is the only place in either
+crate that reaches LLVM's own `write_to_file`. The LLVM kernel function verifies
 the module and *then* writes it, and returns the two durations rather than
 letting a caller run one without the other.
 
 The pairing is the point. `write_to_file` accepts an invalid module: it writes
 an object, the linker accepts that object, the build is green, and the first
-sign is the produced program misbehaving — or, as the kernel's own guard shows,
+sign is the produced program misbehaving — or, as the LLVM kernel's own guard shows,
 LLVM's backend faulting inside the write. A rule spelled "every emit path must
 verify" has nothing to check, because a path that reached the backend on its own is
 exactly the path with no `verify` line to find. So the gate is on the call:
 `axle_internal_lint`'s `object-emit-outside-door` rule rejects
-`.write_to_file(` anywhere but the kernel's `emit.rs`, in both the inline and
+`.write_to_file(` anywhere but the LLVM kernel's `emit.rs`, in both the inline and
 the rustfmt-split shape.
 
 The split-binary path does not write through the pass pipeline's machine:
@@ -110,7 +110,7 @@ emit+link
 └── link              the link step: a subprocess on Unix, in-process LLD on Windows
 ```
 
-`verify` and `backend` are the two halves the kernel's door reports back
+`verify` and `backend` are the two halves the LLVM kernel's door reports back
 (`EmitTimings`), so they are filed with `Profiler::record` and their memory
 columns read `—`: the block they wrap is on the far side of the crate boundary.
 That is the price of the two being inseparable, and `obj-emit` above them still
@@ -133,11 +133,11 @@ pub enum TargetCpu { Generic, Native }   // default: Generic
 - `Generic` — `GENERIC_CPU` + empty feature string. Reproducible
   outputs (CI, the stdlib bitcode build, a level below `-O2` that rebuilds a
   machine on the emit path).
-- `Native` — `target::host_cpu()`'s name + features, so
+- `Native` — `machine::host_cpu()`'s name + features, so
   tight loops light up AVX2 / SSE4 / etc.
 
 The build's **default** CPU is neither: it is the effective target's portable
-baseline (`axle_codegen_kernel::target::baseline_cpu` — `x86-64-v2` / `generic`), stamped per
+baseline (`axle_codegen_llvm_kernel::machine::baseline_cpu` — `x86-64-v2` / `generic`), stamped per
 function at every level and carried into the pass machine's CPU string. It
 never names the build machine, so a binary built at `-O3` on one host still
 runs on another. An explicit `--target-cpu` / `--target-features`
@@ -156,7 +156,8 @@ per axis: explicit flag > the baseline-or-host default.
 ## Optimization level
 
 The user's `-O` level **is** forwarded to the codegen scheduler:
-`OptLevel::to_machine()` maps `O0 → None`, `O1 → Less`,
+`MachineLevel::to_machine()`, the driver's reading of an `OptLevel`
+(`compiler/machine_level.rs`), maps `O0 → None`, `O1 → Less`,
 `O2`/`Os`/`Oz → Default`, `O3 → Aggressive` (the IR pipeline string
 carries the size-vs-speed signal for `Os`/`Oz`; see
 [`../optimization/overview.md`](../optimization/overview.md)).
@@ -166,7 +167,7 @@ carries the size-vs-speed signal for `Os`/`Oz`; see
 Every machine — here, the pass machine
 ([`../optimization/overview.md`](../optimization/overview.md)), and the layout scrape the
 kernel's own triple pin performs — is built through the single kernel
-constructor `axle_codegen_kernel::target::build_machine(triple, cpu, features,
+constructor `axle_codegen_llvm_kernel::machine::build_machine(triple, cpu, features,
 opt, reloc)` (SSOT, CONV-005/007). The relocation choice lives in one place:
 
 - relocation model — `Compiler::reloc_mode()`, whose precedence is: an
@@ -175,19 +176,19 @@ opt, reloc)` (SSOT, CONV-005/007). The relocation choice lives in one place:
   driver only when the output is a linked binary) resolves to
   `Reloc::Static` (non-PIE), and every other case — macOS, Windows,
   the relocatable-artefact paths (`--emit=object|asm`), and the
-  reproducible bitcode blobs — keeps `axle_codegen_kernel::target::DEFAULT_RELOC`
+  reproducible bitcode blobs — keeps `axle_codegen_llvm_kernel::machine::DEFAULT_RELOC`
   (`Reloc::Pic`). See [`linker.md`](linker.md) §"Relocation / PIE
   policy" for the linker-side `-no-pie` that pairs with the static exe.
 - code model — not a parameter at all. Every machine is built `Small`, and a
   knob no caller varies is one whose other settings nothing checks.
 
-For reloc↔flag coherence, `axle_codegen_kernel::machine::pin_reloc_flags`
+For reloc↔flag coherence, `axle_codegen_llvm_kernel::machine::pin_reloc_flags`
 stamps the `PIC Level` / `PIE Level` module flags (value `2`) for a PIC build
 and nothing for a static one; the stamp is idempotent across the repeated pins one
 compile performs, because a module flag is write-once and a second write is
 what `verify()` rejects.
 
-Target registration is triple-aware — `target::ensure_backends_for`,
+Target registration is triple-aware — `machine::ensure_backends_for`,
 `Once`-guarded per triple family: native-only init for the host (cheap), the
 x86-64 + AArch64 pair only when the triple is not the host's. `build_machine`
 calls it first thing, so every path that reaches a machine — the object emit,
@@ -198,7 +199,7 @@ worker threads.
 
 ### The layout is pinned before the first instruction, from the target
 
-`hir_codegen::ctx::module_target::pin` installs the triple **and** the data
+`axle_codegen_lowering::ctx::module_target::pin` installs the triple **and** the data
 layout on the empty module, reading `CodegenOptions::target` (filled from
 `Compiler::effective_target`; `None` means the host). That ordering is not
 a preference: LLVM reads the ABI alignment of a load or store from the data
@@ -221,7 +222,7 @@ The guard is
 `tests::with_target_sets_matching_data_layout_not_the_host_one`. A test that checks only
 the triple cannot see a wrong layout, so the layout is asserted on its own.
 
-> The kernel's `build_machine` does not expose a `function-sections` setter,
+> The LLVM kernel's `build_machine` does not expose a `function-sections` setter,
 > so the ELF path emulates it manually: on a Linux target
 > `post_link::apply_section_partitioning` puts every defined **function**
 > in its own `.text.<name>` section (invoked from `prepare_user_module`
@@ -252,7 +253,7 @@ set behind for anything to link.
 
 ## See also
 
-- [`target-spec.md`](target-spec.md) — TargetSpec determining triple
+- [`target.md`](target.md) — the target determining the triple
 - [`linker.md`](linker.md) — links the object file into a binary
 - [`lib-lookup.md`](lib-lookup.md) — which libs are linked
 

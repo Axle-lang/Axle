@@ -1,5 +1,5 @@
 //! Layer: L0 — Kernel — language-agnostic mechanism.
-//! Depends on: axle_common (L1).
+//! Depends on: axle_common (L0), axle_interval (L0).
 //!
 //! Semantic construction kernel — Layer 0 (L0 KERNEL).
 //!
@@ -39,19 +39,15 @@
 //! - [`error`] — [`error::KernelError`], the one refusal every engine returns so
 //!   a caller composing several propagates with `?`, plus the message table and
 //!   the recommended numeric defaults.
-//! - [`interval`] — the integer interval abstract domain
-//!   ([`interval::Interval`]): the `[lo, hi]` lattice (join / meet / widening)
-//!   and the monotone integer-arithmetic transfers a range analysis rides on top
-//!   of the [`dataflow`] fixpoint. Pure algebra, no Axle type.
 //! - [`relational`] — the difference-bound domain ([`relational::Dbc`]): sparse
 //!   constraints `hi − lo ≤ c` over opaque keys with a hop-capped transitive
-//!   query, the between-variables layer the per-value [`interval`] domain cannot
+//!   query, the between-variables layer the per-value interval domain cannot
 //!   express. Beside it live the zone transfers, the summarize / rename /
 //!   instantiate trio, and [`relational::KeyIntern`] (the term → key table with
 //!   a reserved sentinel, a hard cap and deterministic iteration).
 //! - [`bounds`] — the proof obligation an indexed access poses,
 //!   `0 ≤ index < bound` ([`bounds::Obligation`]), discharged from the
-//!   [`interval`] and [`relational`] stores **together** over one shared key
+//!   interval and [`relational`] stores **together** over one shared key
 //!   space: each half is the minimum of what the two stores say about `hi − lo`,
 //!   so a term bounded by one above and the other below is bounded here.
 //! - [`induction`] — the induction algebra: canonical polynomials over opaque
@@ -63,20 +59,6 @@
 //!   justification an engine reports beside its answer, so a caller can tell an
 //!   exhausted hop budget from a fact nothing bounds from a self-contradicting
 //!   store — three refusals a bare `false` collapses into one.
-//! - [`ownership`] — the exactly-once release discipline:
-//!   [`ownership::Backings`] collapses every name reaching one piece of storage
-//!   onto a single [`ownership::BackingId`], and [`ownership::ReleaseLedger`]
-//!   files at most one release against each, carrying the plan its allocation
-//!   determined. A second filing is **refused** ([`ownership::Claim::Held`]), so
-//!   a double free stops being a defect a producer must remember to avoid and
-//!   becomes a state the structure cannot hold. [`ownership::Reach`] holds
-//!   which names a value read through a name may point into. Beside them,
-//!   [`ownership::ExitFrames`] holds the blocks, loops and handlers a walk is
-//!   inside and answers which entries each way out runs, so no exit is served
-//!   from a slice the consumer computed itself.
-//! - [`arith_fit`] — the window obligation: does a value, or the result of
-//!   `+ − × neg`, stay inside the window its type gives it
-//!   ([`arith_fit::Window`], [`arith_fit::FitVerdict`]).
 //! - [`claim`] — the first-claimant table ([`claim::ClaimTable`]): one key, one
 //!   holder, and every later claim learns who was first
 //!   ([`claim::ClaimOutcome`]) instead of the producer rescanning its rows.
@@ -84,23 +66,22 @@
 //!   ([`scope::ScopeStack`]): the frame-stack discipline (push/pop a nested
 //!   scope, inner bindings shadow outer, clear-across-all-frames on
 //!   invalidation) a flow-sensitive walker repeats for every scoped fact.
+//!
+//! The integer interval domain the range engines solve over is a crate of its
+//! own, [`axle_interval`]: the program model stores an interval and must not
+//! depend on a pass scheduler to name one. [`Lattice`] is implemented for it
+//! here, where the trait lives.
 
 #![forbid(unsafe_code)]
 
 pub mod annotation;
-pub mod arith_fit;
 pub mod bounds;
 pub mod claim;
 pub mod dataflow;
 pub mod error;
 pub mod graph;
 pub mod induction;
-pub mod interval;
-pub mod ownership;
 pub mod pass;
 pub mod provenance;
 pub mod relational;
 pub mod scope;
-
-pub use dataflow::lattice::{Lattice, MapLattice};
-pub use error::KernelError;

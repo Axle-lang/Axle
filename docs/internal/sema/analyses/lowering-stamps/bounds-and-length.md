@@ -88,7 +88,7 @@ is never re-bound, so `.length` on it is stamped `Const(k)`:
   too: a local the body re-binds answers `BufferCount::Rebound` and keeps its
   lowering `Header` stamp, because the count belongs to the first buffer.
 - **Premise check.** `run` in
-  [`len_source.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/length/len_source.rs)
+  [`len_source.rs`](/crates/2-sema/axle_sema_passes/src/hir_analyses/length/len_source.rs)
   asserts in debug builds that no frame-resident buffer reads as
   `BufferCount::Rebound`, so a broken premise fails loudly instead of stamping
   the first buffer's size on the second.
@@ -137,7 +137,7 @@ If the stack tier became reachable for a re-bindable repeat, the stamp would sta
 `Header` and codegen would read eight bytes below an alloca, a frame slot, as the
 element count. The mechanical guards are
 `test_decide_array_repeat_headered_forces_libc_malloc_not_stack` and the sample
-[`rebound_repeat_buffer_reads_its_header.axle`](../../../../../tests/samples/compile_pass/optimize/rebound_repeat_buffer_reads_its_header.axle),
+[`rebound_repeat_buffer_reads_its_header.axle`](/tests/samples/compile_pass/optimize/rebound_repeat_buffer_reads_its_header.axle),
 which runs the shape end to end.
 
 ### The re-binding scan, and why it is shared
@@ -150,7 +150,7 @@ does not hold. So the scan lives in one place and rides `HirVisit`, whose descen
 covers every part of a body.
 
 *Which* expressions write is not the scan's own list. It reads `ExprWrite`
-(`axle_hir::expr::writes`), a match that names every variant with no wildcard
+(`crates/0-base/axle_hir/src/expr/places/writes.rs`), a match that names every variant with no wildcard
 arm. Adding an expression kind that carries a place stops the build until the
 match classifies it. A per-caller `_ => None` would read as "writes nothing" and
 be believed. The relational engine's kill sets
@@ -199,7 +199,7 @@ length they could read. The tempting fallback, loading the header anyway, reads 
 header off a buffer that carries none (`index 13 out of bounds for length 0`).
 
 The access facts travel to codegen as one `IndexAccess` spec
-(`hir_codegen/mem/index/gep.rs`) rather than as positional arguments. Two of its
+(`axle_codegen_lowering/src/mem/index/gep.rs`) rather than as positional arguments. Two of its
 fields are same-typed enums, so a swap would be silent.
 
 ### Why the completion stops at the guard
@@ -302,7 +302,7 @@ Real capacities are products (`new i32[BLOCK_VALUES * BATCH_LANES]`,
 leave most tables stamped `Header`.
 
 - `count.rs` folds `+`, `-`, `*`, `/`, `%` and the bit operators through
-  [`axle_hir_facts::int::transfers`](../../../../../crates/2-sema/axle_hir_facts/src/int/transfers.rs),
+  [`axle_sema_facts::int::transfers`](/crates/2-sema/axle_sema_facts/src/int/transfers.rs),
   the same operator-to-interval table every other range consumer reads. It accepts
   the result only when the interval is a single point.
 - Evaluating the arithmetic here would re-open the question of what `*` does at the
@@ -332,7 +332,7 @@ of same-capacity buffers, many stores in a line, one guard.
 
 ### Where it lives
 
-One module per premise, under `crates/2-sema/axle_sema/src/hir_analyses/length/field_len/`:
+One module per premise, under `crates/2-sema/axle_sema_passes/src/hir_analyses/length/field_len/`:
 
 | Module | Responsibility |
 |---|---|
@@ -350,10 +350,10 @@ One module per premise, under `crates/2-sema/axle_sema/src/hir_analyses/length/f
   disagreeing pair, a runtime site and a class with a second constructor keep
   `Header`, and a method parameter is never read through the constructor's sites.
 - Three samples whose *exit code* shows a guard survived:
-  [`field_len_disagreeing_capacities_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/field_len_disagreeing_capacities_still_traps.axle),
-  [`field_len_runtime_capacity_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/field_len_runtime_capacity_still_traps.axle)
+  [`field_len_disagreeing_capacities_still_traps.axle`](/tests/samples/compile_pass/bounds/field_len_disagreeing_capacities_still_traps.axle),
+  [`field_len_runtime_capacity_still_traps.axle`](/tests/samples/compile_pass/bounds/field_len_runtime_capacity_still_traps.axle)
   and
-  [`field_len_inherited_field_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/field_len_inherited_field_still_traps.axle).
+  [`field_len_inherited_field_still_traps.axle`](/tests/samples/compile_pass/bounds/field_len_inherited_field_still_traps.axle).
   The last pins the `origin` premise. Drop the inheritance exclusion and a subclass's
   re-allocation is invisible to the base's key. The stale count stands, and the
   out-of-bounds write runs with no trap.
@@ -375,7 +375,7 @@ a = new i32[4];                // still Some(64): the count is now too large
 
 A count that is too large un-guards whatever trusts it past the end. So the field
 is never read raw. Every reader goes through
-`axle_hir_facts::place::counts::BufferCounts`, which reads the declared counts
+`axle_sema_facts::place::counts::BufferCounts`, which reads the declared counts
 against the body's writes and answers per local:
 
 | `BufferCount` | When | What a reader does with it |
@@ -418,8 +418,8 @@ Two shapes are proven, one for each kind of induction.
 `for x of lo..hi` or `lo..=hi`, with two integer-literal bounds. The iteration
 count is the span itself, so the weight derived from it is exact too.
 
-- The span arithmetic is not this pass's own. It reads `axle_hir::const_trip_count`
-  (`crates/0-base/axle_hir/src/query/trip_count.rs`), the single spelling shared
+- The span arithmetic is not this pass's own. It reads `axle_hir::query::trip_count::const_trip_count`
+  (`crates/0-base/axle_hir/src/query/flow/trip_count.rs`), the single spelling shared
   with the auto-vectoriser's profitability and empty-tail tests. The two cannot
   disagree about which loops are short.
 - An empty or reversed range (`5..0`) stamps `AtMost(1)`: the header is still
@@ -481,8 +481,8 @@ gives up forfeits a refinement and never misstates one.
   every loop is weighted either as before, or strictly less hot because a bound was
   proven.
 - The attach sites read the stamp through `HirLoopBuilder::with_trip_count`
-  (`hir_codegen/loops/mod.rs`) and `RangeLoopPlan::trip_count`
-  (`hir_codegen/loops/range/plan.rs`). The literal bounds are in scope at the
+  (`axle_codegen_lowering/src/loops/builder.rs`) and `RangeLoopPlan::trip_count`
+  (`axle_codegen_lowering/src/loops/range/plan.rs`). The literal bounds are in scope at the
   range-loop compare, and codegen still does not derive the count from them
   (CONV-001).
 

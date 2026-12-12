@@ -16,14 +16,16 @@
 
 use std::path::PathBuf;
 
-use axle_ast::{Declaration, Program};
 use axle_common::target::TargetFacts;
 use axle_common::{Profiler, SimdCapabilities};
 use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir::HirProgram;
+
+use axle_ast::declaration::Declaration;
+use axle_ast::program::Program;
+use axle_hir::program::HirProgram;
 
 use axle_lexer::{tokenize_with_source, SpannedToken};
-use axle_project::UnitFile;
+use axle_project::unit::UnitFile;
 use axle_sema::{EntryPoint, OptionalPasses, UnreachedBodies};
 
 use super::{stdlib_metadata, AnalyzeOptions, OptLevel};
@@ -209,7 +211,7 @@ pub(crate) fn analyse_unit(
         .with_unreached_bodies(unreached);
     // The cap `@vectorize(width: N)` is validated against, and the lane width
     // `auto_vectorize` plans, are the emitted target's (E0292).
-    analyze_opts.simd_capabilities = Some(simd);
+    analyze_opts.simd_capabilities = simd;
     // The same facts that pick a port's files pick a declaration's
     // `@target`: one target, one program, whichever granularity the
     // author wrote the condition at.

@@ -25,7 +25,7 @@ Thread t     ──►  join()                       (platform thread, not a Fut
 
 ## Concurrency dispatch (E0710-E0713)
 
-Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into a spawn thunk. The check is `crates/2-sema/axle_sema/src/hir_checks/unsupported_features.rs`; the factories are in `crates/2-sema/axle_sema/src/error/msg/unsupported.rs`.
+Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into a spawn thunk. The check is `crates/2-sema/axle_sema_passes/src/hir_checks/unsupported_features.rs`; the factories are in `crates/2-sema/axle_sema_core/src/error/msg/unsupported.rs`.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
@@ -56,7 +56,7 @@ samples `tests/samples/compile_fail/concurrency/await_consumed_future.axle` and
 ### E0729 — handle portability
 
 The launch thunk widens the result to an `i64` and the consuming verb narrows
-it back. `HirType::is_handle_portable` (in `axle_hir`, `ty/classify/storage.rs`) is the
+it back. `HirType::is_handle_portable` (in `axle_hir_core`, `ty/classify/storage.rs`) is the
 single list of types that round-trip:
 
 | Round-trips | Has no defined transport |
@@ -245,7 +245,7 @@ The last is an over-approximation, since which release is the last is decided at
 run time.
 
 Under `EdgeSemantics::CallerFrameOnly` each is an edge to that body
-(`resolve_cleanup_stmt` / `resolve_cleanup_expr` in `axle_hir_facts/src/call/resolve.rs`,
+(`resolve_cleanup_stmt` / `resolve_cleanup_expr` in `axle_sema_facts/src/call/resolution/resolve.rs`,
 over the class-to-destructor index `DtorIndex`). So a plain function whose scope
 exit runs a parking destructor is itself a parking frame, and its `async fn`
 callers are refused like any caller of one. `EdgeSemantics::EverySite` is shared
@@ -281,7 +281,7 @@ alone.
   another module, parks too.
 
 The metadata layout that carries `HirFunctionExport::wait` is versioned by
-`CURRENT_SCHEMA_VERSION` in `axle_hir/src/stdlib_metadata/types/mod.rs`; a change to
+`CURRENT_SCHEMA_VERSION` in `axle_hir_exports/src/schema/mod.rs`; a change to
 the field bumps it.
 
 #### Further rules
@@ -310,7 +310,7 @@ the field bumps it.
 
 #### How the reaching set is derived
 
-`axle_hir_facts/src/call/suspending/` computes the set as a fixpoint over the
+`axle_sema_facts/src/call/suspending/` computes the set as a fixpoint over the
 caller edges, with `spawn` targets and `async { }` blocks excluded (each is another
 body with a frame of its own).
 

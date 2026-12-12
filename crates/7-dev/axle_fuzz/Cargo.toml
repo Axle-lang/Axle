@@ -19,13 +19,17 @@ axle_lexer = { path = "../../1-frontend/axle_lexer" }
 axle_parser = { path = "../../1-frontend/axle_parser" }
 axle_sema = { path = "../../2-sema/axle_sema" }
 axle_hir = { path = "../../0-base/axle_hir" }
+axle_hir_exports = { path = "../../0-base/axle_hir_exports" }
+axle_hir_core = { path = "../../0-base/axle_hir_core" }
+axle_common = { path = "../../0-base/axle_common" }
 axle_codegen = { path = "../../3-codegen/axle_codegen" }
+axle_codegen_lowering = { path = "../../3-codegen/axle_codegen_lowering" }
 axle_stdlib = { path = "../../5-stdlib/axle_stdlib" }
 axle_runtime = { path = "../../4-runtime/axle_runtime" }
 # The LLVM `Context` the codegen entry point takes is the kernel's, not
 # inkwell's: `axle_codegen` no longer names that dependency, and a harness
 # that reached past it would be building a context the compiler cannot use.
-axle_codegen_kernel = { path = "../../3-codegen/axle_codegen_kernel" }
+axle_codegen_llvm_kernel = { path = "../../3-codegen/axle_codegen_llvm_kernel" }
 
 [[bin]]
 name = "fuzz_lexer"

@@ -10,13 +10,13 @@
 //! keeping a second copy of the shape match. The two modules are split by the
 //! question asked, not by the syntax looked at.
 
+use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
+
 use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
 use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
-use crate::ids::{FunctionId, LocalId};
-use crate::ops::CastKind;
-use crate::verdict::{ArithOverflow, PlainOverflow};
-use crate::visitor::{walk_hir_expr, HirVisit};
 
 impl HirExpr {
     /// The `i128` payload when `self` is an `IntLiteral`, else `None`.
@@ -83,25 +83,6 @@ impl HirExpr {
         expr
     }
 
-    /// `true` when evaluating `self` runs a call anywhere inside it. A lambda
-    /// body is not entered: creating a closure calls nothing.
-    pub fn contains_call(&self) -> bool {
-        struct Scan {
-            found: bool,
-        }
-        impl HirVisit for Scan {
-            fn visit_expr(&mut self, expr: &HirExpr) {
-                if matches!(expr.kind, HirExprKind::Call(_)) {
-                    self.found = true;
-                }
-                walk_hir_expr(self, expr);
-            }
-        }
-        let mut scan = Scan { found: false };
-        scan.visit_expr(self);
-        scan.found
-    }
-
     /// `true` when `self` is a bare read of `id`. A cast around the read is
     /// not looked through: a question about the value the program named
     /// wants the spelling it wrote, and [`Self::peel_casts`] is the door for
@@ -151,7 +132,7 @@ impl HirExpr {
     /// the target.
     ///
     /// Narrower than "does this expression write", and deliberately: handing out
-    /// an address ([`crate::ExprWrite::AddrOf`]) writes through an
+    /// an address ([`crate::expr::ExprWrite::AddrOf`]) writes through an
     /// operand without naming a destination, so it answers `None` here. A caller
     /// tracking every write — rather than every store target — asks
     /// [`HirExprKind::write`] and handles both arms.
@@ -390,20 +371,20 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, StringId, TypeId};
+    use axle_hir_core::ops::{ArithOp, CastKind, UnaryOp};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{
+        ArithFit, ArithOverflow, DivFacts, DivGuard, OverflowSafety, PlainOverflow,
+    };
 
     use super::*;
     use crate::expr::{
         CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirCoroCreate, HirFieldExpr,
         HirUnaryExpr,
     };
-    use crate::ids::{FunctionId, StringId, TypeId};
-    use crate::ops::{ArithOp, UnaryOp};
-    use crate::ty::HirType;
-    use crate::{
-        ArithFit, ArithOverflow, CastKind, DivFacts, DivGuard, HirAssignExpr, HirCastExpr,
-        HirNodeId, LocalId, OverflowSafety, ParamId, PassId, PlainOverflow, Reason,
-        ScalarSignedness, Stamped,
-    };
+    use crate::expr::{HirAssignExpr, HirCastExpr};
 
     const LITERAL: i128 = 42;
     const FIRST_FIELD: u32 = 0;
@@ -957,7 +938,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             ty,
-            HirExprKind::Global(crate::GlobalId::new(0)),
+            HirExprKind::Global(axle_hir_core::ids::GlobalId::new(0)),
         )
     }
 

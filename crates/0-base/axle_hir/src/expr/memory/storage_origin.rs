@@ -1,0 +1,224 @@
+//! The one exhaustive reading of what an expression is, as a source of storage.
+//!
+//! Every question of the form "does this expression make storage the receiver
+//! solely owns" starts from [`HirExpr::storage_origin`]: one `match` over every
+//! `HirExprKind`, no wildcard, so a new variant breaks here and nowhere else.
+//! The questions differ in how far they look through wrappers, whether they
+//! count a stack object, and what they ask of a struct's fields; each is a named
+//! projection on `HirExpr` or a `match` over the origin, never a second walk of
+//! the expression kinds.
+
+use axle_hir_core::ids::{LocalId, ParamId};
+
+use crate::expr::HirAllocation;
+use crate::expr::{HirCallExpr, HirExpr, HirExprKind, HirStructInit};
+use crate::stmt::HirBlock;
+
+/// Where the storage an expression evaluates to comes from, read off the node
+/// alone: no wrapper is peeled and no callee or tier is consulted.
+#[derive(Clone, Copy, Debug)]
+pub enum StorageOrigin<'e> {
+    /// `new T(..)`: one heap object, with its construction facts.
+    Object(&'e HirAllocation),
+    /// A stack or arena object: the frame reclaims it, no release frees it.
+    FrameObject,
+    /// `share new`: a counted object, released through its count.
+    SharedObject,
+    /// A count raised on an owned value: released through that count.
+    ShareOfOwned,
+    /// A lambda or closure: released through its environment's teardown.
+    Environment,
+    /// `new T[n]`: a zeroed buffer whose slots read null until written.
+    ZeroedBuffer,
+    /// An array literal: a buffer filled at construction by these elements.
+    ArrayLiteral(&'e [HirExpr]),
+    /// `T[n](value)`: one value written into every slot.
+    ArrayRepeat,
+    /// A buffer copied from other arrays.
+    ArrayConcat,
+    /// A `string` copied from other strings.
+    StringConcat,
+    /// A call: its result is fresh only when the callee hands it over.
+    Call(&'e HirCallExpr),
+    /// An awaited result or an awaited join.
+    Awaited,
+    /// A launch whose value arrives later: a spawn, an async block, a coroutine.
+    Launch,
+    /// A struct literal: a value with no header of its own.
+    StructLiteral(&'e HirStructInit),
+    /// An enum constructor: an inline value.
+    EnumLiteral(&'e [HirExpr]),
+    /// A tuple literal: an inline value.
+    TupleLiteral,
+    /// A block in value position; its tail is the value.
+    Block(&'e HirBlock),
+    /// A `?:`, a `match`, a `match type` or a `??`: one of several values.
+    Branch,
+    /// A cast: the same storage under another type.
+    Cast,
+    /// The `null` literal.
+    Null,
+    /// A string literal: static storage nobody releases.
+    StringLiteral,
+    /// A read of a local.
+    LocalRead(LocalId),
+    /// A read of a parameter.
+    ParamRead(ParamId),
+    /// A read of storage that already existed: a field, a slot, a global.
+    OtherRead,
+    /// A scalar, a query or an effect: no storage.
+    NoStorage,
+}
+
+impl HirExpr {
+    /// Where the storage `self` evaluates to comes from. The node is read bare:
+    /// a reader that looks through casts or blocks peels first.
+    pub fn storage_origin(&self) -> StorageOrigin<'_> {
+        match &self.kind {
+            HirExprKind::HeapAlloc(alloc) => StorageOrigin::Object(alloc),
+            HirExprKind::StackAlloc(_) | HirExprKind::ArenaAlloc(_) => StorageOrigin::FrameObject,
+            HirExprKind::SharedAlloc(_) => StorageOrigin::SharedObject,
+            HirExprKind::ShareOwned(_) => StorageOrigin::ShareOfOwned,
+            HirExprKind::Lambda(_) | HirExprKind::Closure(_) => StorageOrigin::Environment,
+            HirExprKind::NewArray(_) => StorageOrigin::ZeroedBuffer,
+            HirExprKind::ArrayInit(elements) => StorageOrigin::ArrayLiteral(elements),
+            HirExprKind::HeapArrayInit { elements, .. } => StorageOrigin::ArrayLiteral(elements),
+            HirExprKind::ArrayRepeat { .. } => StorageOrigin::ArrayRepeat,
+            HirExprKind::ArrayConcat { .. } => StorageOrigin::ArrayConcat,
+            HirExprKind::StringConcat { .. } => StorageOrigin::StringConcat,
+            HirExprKind::Call(call) => StorageOrigin::Call(call),
+            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => StorageOrigin::Awaited,
+            HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_) => StorageOrigin::Launch,
+            HirExprKind::StructInit(literal) => StorageOrigin::StructLiteral(literal),
+            HirExprKind::EnumCtor { payload, .. } => StorageOrigin::EnumLiteral(payload),
+            HirExprKind::TupleInit(_) => StorageOrigin::TupleLiteral,
+            HirExprKind::Block(block) => StorageOrigin::Block(block),
+            HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_) => StorageOrigin::Branch,
+            HirExprKind::Cast(_) => StorageOrigin::Cast,
+            HirExprKind::NullLiteral => StorageOrigin::Null,
+            HirExprKind::StringLiteral(_) => StorageOrigin::StringLiteral,
+            HirExprKind::Local(local) => StorageOrigin::LocalRead(*local),
+            HirExprKind::Param(param) => StorageOrigin::ParamRead(*param),
+            HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::EnvCapture(_) => StorageOrigin::OtherRead,
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::Unary(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::Prefetch(_)
+            | HirExprKind::Error => StorageOrigin::NoStorage,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AllocationShape, HirAllocStrategy};
+
+    use super::StorageOrigin;
+    use crate::expr::HirAllocation;
+    use crate::expr::{HirExpr, HirExprKind};
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    fn allocation() -> HirAllocation {
+        HirAllocation {
+            escape: Default::default(),
+            ctor: Default::default(),
+            ctor_fid: None,
+            ty: TypeId::new(1),
+            args: Vec::new(),
+            strategy: HirAllocStrategy::default(),
+            unwind: Default::default(),
+        }
+    }
+
+    #[test]
+    fn test_storage_origin_heap_alloc_is_an_object_shaped_allocation() {
+        let node = expr(HirExprKind::HeapAlloc(allocation()));
+        assert!(matches!(node.storage_origin(), StorageOrigin::Object(_)));
+        assert_eq!(node.allocation_shape(), Some(AllocationShape::Object));
+    }
+
+    #[test]
+    fn test_storage_origin_stack_object_is_frame_owned_not_a_shape() {
+        let stack = expr(HirExprKind::StackAlloc(allocation()));
+        assert!(matches!(stack.storage_origin(), StorageOrigin::FrameObject));
+        assert_eq!(stack.allocation_shape(), None);
+    }
+
+    #[test]
+    fn test_storage_origin_array_literal_carries_its_elements() {
+        let literal = expr(HirExprKind::ArrayInit(vec![expr(HirExprKind::IntLiteral(
+            1,
+        ))]));
+        let StorageOrigin::ArrayLiteral(elements) = literal.storage_origin() else {
+            panic!("an array literal must read as one");
+        };
+        assert_eq!(elements.len(), 1);
+        assert_eq!(
+            literal.allocation_shape(),
+            Some(AllocationShape::ArrayBuffer)
+        );
+    }
+
+    #[test]
+    fn test_storage_origin_reads_and_scalars_allocate_nothing() {
+        let read = expr(HirExprKind::Local(LocalId::new(3)));
+        assert!(matches!(
+            read.storage_origin(),
+            StorageOrigin::LocalRead(local) if local == LocalId::new(3)
+        ));
+        assert_eq!(read.allocation_shape(), None);
+        let scalar = expr(HirExprKind::IntLiteral(1));
+        assert!(matches!(scalar.storage_origin(), StorageOrigin::NoStorage));
+        assert_eq!(scalar.allocation_shape(), None);
+    }
+
+    #[test]
+    fn test_storage_origin_null_is_not_an_allocation() {
+        let null = expr(HirExprKind::NullLiteral);
+        assert!(matches!(null.storage_origin(), StorageOrigin::Null));
+        assert_eq!(null.allocation_shape(), None);
+    }
+}

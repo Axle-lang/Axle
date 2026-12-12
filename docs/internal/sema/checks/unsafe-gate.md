@@ -10,11 +10,12 @@ defence a language without a borrow checker has left — the
 *traceability* of the dangerous code — so it must hold.
 
 Unlike the other pages in `checks/`, this is **not** a post-lowering
-`hir_checks` pass riding `HirVisit`. It is an **inline lowering-time
-gate**: the diagnostic is raised from inside `hir_builder` while the
-AST → HIR conversion runs, by reading `LowerCtx::in_unsafe()` at each raw
-site. There is no dedicated unsafe-gate pass under `hir_checks`. Codegen never sees the
-distinction — `unsafe { … }` lowers to a plain `HirStmtKind::Block`
+`hir_checks` pass riding `HirVisit`. It is an **inline lowering-time gate**: the
+diagnostic is raised from inside `hir_builder` while the AST → HIR conversion
+runs, by reading `LowerCtx::in_unsafe()` at each raw site.
+
+There is no dedicated unsafe-gate pass under `hir_checks`. Codegen never sees
+the distinction — `unsafe { … }` lowers to a plain `HirStmtKind::Block`
 (CONV-001: sema decides, codegen reads).
 
 ## What is gated (every raw-pointer operation)
@@ -34,38 +35,42 @@ on failure, pushes `SemanticError::raw_ptr_op_outside_unsafe(op, span)`
 (`error::msg::memory`). The cast gate fires when **either** side is a raw
 `HirType::Ptr`.
 
-**Read and write gate separately, and both must.** They are distinct
-lowering paths — an rvalue goes through `index_access` / `dereference`,
-an lvalue through `access_grp::lvalue` — so a gate on one says nothing
-about the other. Gating only the write would leave the read as the one unmarked door into
-unchecked memory, so each path carries its own check. The reason the check cannot be
-deferred to a single downstream point is [above](#what-is-gated-every-raw-pointer-operation): `unsafe` lowers to
-a plain `HirStmtKind::Block`, so nothing after `hir_builder` knows the
-marker existed.
+**Read and write gate separately, and both must.** They are distinct lowering
+paths — an rvalue goes through `index_access` / `dereference`, an lvalue through
+`access_grp::lvalue` — so a gate on one says nothing about the other.
+
+Gating only the write would leave the read as the one unmarked door into
+unchecked memory, so each path carries its own check. The reason the check
+cannot be deferred to a single downstream point is
+[above](#what-is-gated-every-raw-pointer-operation): `unsafe` lowers to a plain
+`HirStmtKind::Block`, so nothing after `hir_builder` knows the marker existed.
 
 ## The sibling gate: `getUnchecked` / `setUnchecked` (E0708)
 
 `hir_builder::expr::dispatch::calls::intrinsics::unchecked_index` recognises two
-reserved call names — `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`
-— the Axle counterpart of Rust's `slice::get_unchecked`. Reserved at both
-ends: the call is intercepted by name ahead of every user function, and
-pass 1 (`preregister_ids`, through `passes::register_refusals`) refuses a user
-`fn` under either name with E0003 (`reserved_intrinsic_name`), the way a prelude
-name is refused, since such a declaration could never be reached. The refusal
-is made on top-level declarations; a nested `fn` is not visited by that pass. One owner for the list —
-`unchecked_index::is_reserved_intrinsic_name` — so the two gates cannot
-name different sets. The caller
-asserts `0 ≤ i < arr.length` and the access is stamped
-`BoundsCheckPolicy::Waived` (the author's signed bound, not a sema proof, so `Elided` stays reserved for the compiler's own proofs), and codegen emits a bare `inbounds` GEP with
-no `axle_panic_oob` trap. A wrong index is an out-of-bounds read/write
-with no diagnostic at runtime — the same hazard class as a raw `ptr<T>`
-deref — so the same `ctx.in_unsafe()` check gates it, pushing
-`SemanticError::unchecked_index_outside_unsafe(name, span)` on failure.
-What `unsafe` waives is the runtime guard only: the access still runs
-through `bounds::check_index_access` for its **diagnostics**, so a literal
-index proven past a static array's end (E0293) or entirely negative
-(E0294) is reported exactly as it is for `arr[i]`. The checker's guard
-*verdict* is discarded — the stamp is `Elided` whatever it decided.
+reserved call names — `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`.
+Reserved at both ends: the
+call is intercepted by name ahead of every user function, and pass 1
+(`preregister_ids`, through `pre_passes::register_refusals`) refuses a user `fn`
+under either name with E0003 (`reserved_intrinsic_name`), the way a prelude name
+is refused, since such a declaration could never be reached. The refusal is made
+on top-level declarations; a nested `fn` is not visited by that pass.
+
+One owner for the list — `unchecked_index::is_reserved_intrinsic_name` — so the
+two gates cannot name different sets. The caller asserts `0 ≤ i < arr.length`
+and the access is stamped `BoundsCheckPolicy::Waived` (the author's signed
+bound, not a sema proof, so `Elided` stays reserved for the compiler's own
+proofs), and codegen emits a bare `inbounds` GEP with no `axle_panic_oob` trap.
+A wrong index is an out-of-bounds read/write with no diagnostic at runtime — the
+same hazard class as a raw `ptr<T>` deref — so the same `ctx.in_unsafe()` check
+gates it, pushing `SemanticError::unchecked_index_outside_unsafe(name, span)` on
+failure.
+
+What `unsafe` waives is the runtime guard only: the access still runs through
+`bounds::check_index_access` for its **diagnostics**, so a literal index proven
+past a static array's end (E0293) or entirely negative (E0294) is reported
+exactly as it is for `arr[i]`. The checker's guard *verdict* is discarded — the
+stamp is `Elided` whatever it decided.
 
 The unchecked word-access intrinsics (`getU32BEUnchecked` and its siblings,
 named in `axle_common::word_access`) take the same gate and the same E0708,
@@ -86,12 +91,13 @@ it. There is therefore **no element-type gate** on the two intrinsics:
 whatever the checked spelling is worth on a given element type, the
 unchecked one is worth exactly the same.
 
-That is a statement about the *difference* between the two spellings, not
-a soundness claim about either. A cross-buffer move of an owned-class
-element aliases one object into two owning slots and frees it twice — and
-does so in plain `dst[j] = src[i]`, with no `unsafe` involved. Refusing the
-unchecked spelling of that would send its author to the spelling that crashes.
-This is recorded under Limits below.
+That is a statement about the *difference* between the two spellings, not a
+soundness claim about either. A cross-buffer move of an owned-class element
+aliases one object into two owning slots and frees it twice — and does so in
+plain `dst[j] = src[i]`, with no `unsafe` involved.
+
+Refusing the unchecked spelling of that would send its author to the spelling
+that crashes. This is recorded under Limits below.
 
 ```axle
 fn poke(addr : i64, v : i8) : void {
@@ -192,7 +198,7 @@ Two consequences the regression samples lock down:
 
 ## Adjacent array memory-safety rules (E0001, not E0707)
 
-These live in `expr::coerce::cast_classify::classify_cast` +
+These live in `CastKind::between` (`crates/0-base/axle_hir_core/src/cast_between.rs`) +
 `assignability::rules` (see [`../typing/assignability.md`](../typing/assignability.md))
 and close the same hole — an out-of-bounds write in "safe" code — from
 the array side. They are *invalid casts* (**E0001**), a strictly stronger
@@ -252,7 +258,7 @@ its sections on raw-pointer confinement and on the guarantees the surface does n
 ## See also
 
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0707/E0708 (and
-  the reserved E0702 / E0703 codes nearby, and the retired E0706)
+  the reserved E0702 / E0703 codes nearby, and E0706, a number that is not a slot)
 - [`../typing/assignability.md`](../typing/assignability.md) — the
   `HeapOwned<i8> → i8[]` bridge and dynamic-array decay rules
 - [`../lowering/lower-ctx.md`](../lowering/lower-ctx.md) — `unsafe_depth`,

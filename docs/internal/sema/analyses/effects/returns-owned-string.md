@@ -12,12 +12,13 @@ Index: [`../effects.md`](../effects.md). Read next: [FFI string ownership](ffi-s
 
 Classifies which user functions transfer ownership of a freshly-built
 `String` buffer to their caller, stamped as
-`HirFunction::returns_owned_string`. Runs early in `SemaPipeline::run_recovering`
-(before `materialize_temps` hoists such calls) as a
+`HirFunction::returns_owned_string`. Runs as two rows of the pre-check table
+(before `materialize_temps` hoists such calls, and again once `string_acquire`
+has added its copies) as a
 `axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set: a
 function joins once every return path hands back an owned buffer — a
 native `String` shim, an already-classified function, or a `__string_clone` —
-resolved through the shared `axle_hir_facts::ownership::strings` /
+resolved through the shared `axle_sema_facts::ownership::strings` /
 `ownership::retention::OwnershipFacts` (so a free function and a static
 method are treated identically) — or a never-written `own : string`
 parameter, whose buffer the caller transferred in and gets back.

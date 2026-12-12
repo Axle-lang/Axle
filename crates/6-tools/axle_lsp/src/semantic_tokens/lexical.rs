@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_lexer::token::primitive_ty;
 use axle_lexer::{tokenize_recovering, Token};
 

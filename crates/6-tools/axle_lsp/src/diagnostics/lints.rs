@@ -14,12 +14,15 @@ use std::collections::HashSet;
 
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
-use axle_ast::Mutability;
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{
-    naming, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirExpr, HirExprKind, HirFunction,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, HirVisit, SlotClass,
-};
+use axle_hir_core::naming;
+use axle_hir_core::verdict::SlotClass;
+
+use axle_ast::declaration::Mutability;
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 
 /// Diagnostic `code` for an unused binding.
 pub const UNUSED: &str = "axle.unused";
@@ -145,7 +148,7 @@ impl HirVisit for Usage<'_> {
             }
             HirExprKind::Lambda(id) => {
                 if let Some(l) = self.hir.lambdas.get(id.0 as usize) {
-                    axle_hir::walk_hir_lambda(self, l);
+                    axle_hir::visitor::walk_hir_lambda(self, l);
                 }
             }
             _ => {}

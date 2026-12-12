@@ -19,8 +19,13 @@ use tower_lsp::lsp_types::{
     SignatureInformation,
 };
 
-use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, Visibility};
-use axle_hir::{builtins, naming, BuiltinId};
+use axle_common::abi::stdlib_naming;
+use axle_hir_core::ids::BuiltinId;
+use axle_hir_core::naming;
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::tables::builtins;
+
+use axle_hir_exports::{HirClassExport, HirFunctionExport};
 
 use crate::completion::{format_type_ref, stdlib_static_export};
 use crate::hover::doc_comments;
@@ -138,7 +143,9 @@ pub(super) fn resolve_stdlib_static_export(
 /// signature.
 pub(super) fn resolve_builtin_export(id: BuiltinId) -> Option<&'static HirFunctionExport> {
     let name = builtins::name_for(id)?;
-    let method = name.strip_prefix(naming::INTERNAL_PREFIX).unwrap_or(name);
+    let method = name
+        .strip_prefix(stdlib_naming::INTERNAL_PREFIX)
+        .unwrap_or(name);
     for module in &stdlib().modules {
         for cls in &module.hir.classes {
             if let Some(export) =

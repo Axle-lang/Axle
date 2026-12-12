@@ -3,7 +3,7 @@
 use dashmap::DashMap;
 use tower_lsp::lsp_types::Url;
 
-use axle_hir::HirTypeDef;
+use axle_hir::program::HirTypeDef;
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{type_nav, workspace_symbols};

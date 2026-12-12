@@ -5,7 +5,7 @@ description: "Home page of the sema analyses region (`hir_analyses`: bounds and 
 
 # Region: the sema analyses
 
-**Owns** `crates/2-sema/axle_sema/src/hir_analyses/` and the facts they read in `axle_hir_facts`.
+**Owns** `crates/2-sema/axle_sema_passes/src/hir_analyses/` and the facts they read in `axle_sema_facts`.
 
 **Contract.** An analysis changes nothing: it **promises** something a later reader acts on. The bug is always the promise. State which way the default runs: what the conservative answer protects against and what it opens.
 
@@ -63,7 +63,7 @@ and the guard that would keep it fixed.
 
 ## Verify
 
-- `cargo test -p axle_sema --lib <analysis>` (through `guard`)
+- `cargo test -p axle_sema_passes --lib <analysis>` for the unit tests, `cargo test -p axle_sema --test pipeline <analysis>` for the source-driven ones (through `guard`)
 - `axle build file.axle -O 2 --emit=decisions`; MCP `axle_why`, `axle_matrix`
 - `cargo test -p axle_cli --test integration bench_ir_floor`
 

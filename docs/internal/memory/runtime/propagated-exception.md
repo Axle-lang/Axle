@@ -10,7 +10,7 @@ live at the call leaks, and a `Shared<T>` count stays raised. The release also m
 not run twice: the normal path does not run on the edge it leaves.
 
 **How to read it.** Sema snapshots the releases live at each raising site and stamps
-them on the site's own unwind edge (`axle_hir_facts::cfg::unwind`). Codegen replays
+them on the site's own unwind edge (`axle_sema_facts::cfg::unwind`). Codegen replays
 the stamp on whichever edge it takes. The snapshot is taken by
 `walker_ops::stamp_throwing_calls` from the `drop_insertion` walk.
 
@@ -39,7 +39,7 @@ frees it on the constructor's unwind arm, before the replayed locals, with the s
 `free` the scope exit of a raw heap block uses; a `SharedAlloc` site returns its
 refcounted block through the release a last strong drop calls, without a destructor or
 a count change. Both go through one door, `AbandonedBlock::release`
-(`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/abandoned.rs`), whose owner is the allocation's tier. The arm is private to
+(`crates/3-codegen/axle_codegen_lowering/src/alloc/abandoned.rs`), whose owner is the allocation's tier. The arm is private to
 the site: the address is a value of that site, so it is never shared with a twin of
 the same cleanup set.
 
@@ -60,7 +60,7 @@ that stored `self` in a field, a collection or a global, captured it, launched i
 passed it to a call that may keep it would leave a reference to freed memory.
 `hir_passes::memory::retention` stamps `HirFunction::receiver_retention` on every
 constructor it can read: `Contained` when the shared capture walk
-(`axle_hir_facts::ownership::param::capture`) never sees the receiver leave the
+(`axle_sema_facts::ownership::param::capture`) never sees the receiver leave the
 body, `Kept { at }` otherwise. The walk (`ReceiverWalk`) clears exactly one position
 the `nocapture` stamp refuses, `super(…)`, and only into a base constructor that is
 itself contained; the ownership kernel's `RetentionTable` solves that greatest

@@ -1,6 +1,6 @@
 //! Unit tests of the `plan` module.
 
-use axle_codegen_kernel::machine;
+use axle_codegen_llvm_kernel::machine;
 
 use super::*;
 
@@ -31,7 +31,7 @@ fn test_object_constructor_asks_for_an_object_file() {
 
 use std::ptr;
 
-use crate::target::{Arch, Platform};
+use axle_common::target::{Arch, Platform};
 
 fn host_machine() -> Machine {
     machine::build_machine(
@@ -114,7 +114,10 @@ fn test_object_without_a_profiler_has_none() {
 /// must carry the same relocation model the object was emitted with.
 #[test]
 fn test_plan_copy_carries_the_same_references_and_relocation_model() {
-    let target = TargetSpec::new(Platform::Linux, Arch::Aarch64);
+    let target = Target {
+        os: Platform::Linux,
+        arch: Arch::Aarch64,
+    };
     let output = Path::new("out");
     let link = LinkConfig::default();
     let plan = BinaryEmitPlan {

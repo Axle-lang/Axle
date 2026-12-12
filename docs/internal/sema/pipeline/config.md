@@ -12,20 +12,19 @@ presets that build them.
   build at -O1 and above    →  PipelineConfig::full()               every transform
   build at -O0             →  PipelineConfig::floor()              Lower-tier only
   LSP (inline_trivial off)  →  PipelineConfig::for_lsp()            full set minus 14,
-                                                                    ConstOnly lets,
-                                                                    ErrorsOnly
+                                                                    ConstOnly lets
 ```
 
-`PipelineConfig` is `pub(crate)` — the **internal** wiring between
+`PipelineConfig` is `pub` in `axle_sema_passes::pipeline`, with `pub(crate)` fields and presets: the **internal** wiring between
 `analyze_with_opts` and the transforms pipeline. `TransformsToggle` is `pub`,
-but its only public door is `try_disable`, which refuses a mandatory
-transform; its presets and raw setters are `pub(crate)`. Callers shape the
+but every door on it is `pub(crate)`: its presets, its raw setters and
+`try_disable`, which refuses a mandatory transform. Callers shape the
 pipeline through
 [`AnalyzeOptions`](../README.md), not by constructing a `PipelineConfig`
 directly. The editor preset has a named constructor —
 `AnalyzeOptions::for_lsp(meta)` — which sets `TrivialInlining::Disabled`
-(and `EntryPoint::Optional`); the orchestrator reads that signal through
-`LoweringOptions::emits_code()` (which is `trivial_inlining.is_enabled()`) and
+(and `EntryPoint::Optional`); the request reads that signal through
+`RunRequest::emits_code()` (which is `trivial_inlining.is_enabled()`) and
 selects `PipelineConfig::for_lsp()` (see below). The CLI path uses
 `AnalyzeOptions::for_user()` / `with_stdlib(meta)`, leaving
 `TrivialInlining::Enabled` → `PipelineConfig::full()`, or `PipelineConfig::floor()` when the level
@@ -39,7 +38,7 @@ in the `hir_passes/transforms_schedule/` tables —
 disabled passes.
 
 ```rust
-// crates/2-sema/axle_sema/src/hir_passes/pipeline.rs
+// crates/2-sema/axle_sema_passes/src/hir_passes/config.rs
 #[derive(Debug, Clone, Default)]
 pub struct TransformsToggle {
     // Phase A — scalar simplifications
@@ -89,12 +88,12 @@ pub struct TransformsToggle {
     pub ptr_offset: bool,
 
     // How each parameter crosses the call boundary, and the place a
-    // by-address one is lent; pre-check, first row. Mandatory (`Lower`)
+    // by-address one is lent; pre-check, after the five opening rows. Mandatory (`Lower`)
     pub param_passing: bool,
 
     // Signed `Div` / `Mod` whose divisor a literal or a bounded slot's window
-    // proves `>= 1`; post-check, before licm, which requires it along with
-    // cse and auto_vectorize. Optional (`Optimise`)
+    // proves `>= 1`; post-check, before licm, cse and auto_vectorize,
+    // which each require it. Optional (`Optimise`)
     pub div_guard: bool,
 }
 ```
@@ -105,9 +104,9 @@ one `bool` per shipped pass (one per `Transform::ALL` entry).
 
 A new transform lights up along a six-step chain, every link of it a
 compile error until it is written: the `bool` here; the variant in
-`hir_passes/transform.rs`; its `Transform::ALL` entry; its `tier()` arm
+`axle_sema_core/src/transform.rs`; its `Transform::ALL` entry; its `tier()` arm
 (the verdict that decides whether the floor may drop it); its `slot()`
-arm in `hir_passes/pipeline.rs` (the one place the typed vocabulary meets
+arm in `hir_passes/config.rs` (the one place the typed vocabulary meets
 the field table, so `enable` / `disable` cannot disagree about which field
 a transform owns); and the row in `hir_passes/transforms_schedule/`. The
 `Transform` enum's own doc states why it is typed — a caller cannot spell
@@ -117,36 +116,23 @@ The row is a `Row { label, tier, destroys, requires, gate, body }` literal
 reads the let-propagation inputs takes `RowBody::WithInputs`. `all()` and `floor()`
 are both built by one `selecting()` over `Transform::ALL`, so neither lists a field.
 
-## `DiagnosticToggle`
-
-```rust
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DiagnosticToggle {
-    #[default]
-    All,
-    ErrorsOnly,
-}
-```
-
-Controls whether warnings are surfaced. LSP / hover paths use
-`ErrorsOnly`; CLI / build paths use `All`.
-
 ## `PipelineConfig` presets
 
 ```rust
-pub(crate) struct PipelineConfig {
-    pub transforms:  TransformsToggle,
-    pub diagnostics: DiagnosticToggle,
-    // The compiling machine's CPU facts, threaded to `auto_vectorize`.
-    // `None` on the paths that never asked (tests, LSP) → falls back to the
-    // SIMD baseline.
-    pub simd_capabilities: Option<axle_common::SimdCapabilities>,
+pub struct PipelineConfig {
+    pub(crate) transforms:  TransformsToggle,
+    // What the emitted code executes, threaded to `auto_vectorize`. The SIMD
+    // baseline on the paths that never asked (tests, LSP).
+    pub(crate) simd_capabilities: axle_common::SimdCapabilities,
     // How far `const_fold`'s local substitution reaches: `Substitute` folds a
     // provably-unwritten `let` the way it folds a declared `const` — the two
     // spellings mean the same thing and should compile to the same facts —
     // while `ConstOnly` is the editor's, where an identifier replaced by its
     // literal is one hover cannot resolve.
-    pub lets: LetPropagation,
+    pub(crate) lets: LetPropagation,
+    // The crates of a workspace build, for the `crate_symbols` row. `None`
+    // when one crate is compiled alone.
+    pub(crate) crate_symbols: Option<Rc<CrateSymbols>>,
 }
 ```
 
@@ -159,9 +145,9 @@ or `TransformsToggle::floor()`. The CLI derives that bit from
 
 | Preset | Description |
 |---|---|
-| `PipelineConfig::full()` | Every shipped transform (`param_passing`, `const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `div_guard`, `strength_reduce`, `licm`, `cse`, `dce`, `branch_outline`, `unzeroed_alloc`, `monotonic_break`, `auto_vectorize`, `gather_prefetch`, `ptr_offset`, `slot_class`). `diagnostics = All`. `-O1` and above. |
+| `PipelineConfig::full()` | Every shipped transform: the 22 variants of `Transform`, listed in [`../transforms/overview.md`](../transforms/overview.md). `-O1` and above. |
 | `PipelineConfig::floor()` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower`. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is; [`overview.md`](overview.md) names them and gives each its reason. |
-| `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), sets `lets = LetPropagation::ConstOnly` so an unwritten `let` keeps its name for hover, and sets `diagnostics = ErrorsOnly`. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
+| `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), and sets `lets = LetPropagation::ConstOnly` so an unwritten `let` keeps its name for hover. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
 
 The floor is *not* the empty table, and the distinction is load-bearing: a
 transform classified `Lower` is not an optimisation too valuable to skip, it is
@@ -191,7 +177,7 @@ The LSP needs to see expressions **as the user wrote them** for
 hover / signature-help / goto-def. Transforms that rewrite or remove
 user expressions break the `HirNodeId` → source-span mapping, so
 `for_lsp()` turns off the fourteen transforms of its `SPAN_REWRITING` list
-(`hir_passes/pipeline.rs`):
+(`hir_passes/config.rs`):
 
 - `ctor_inline` splices a constructor body into the caller at the
   `new C(...)` site; the original allocation shape vanishes from the index.
@@ -222,9 +208,6 @@ Beside the fourteen, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`, s
 a `let` bound to a literal keeps its identifier in the HIR rather than being
 replaced by the value — the same reason as the fourteen above, applied to a fold
 that does not have its own toggle row.
-
-`diagnostics = ErrorsOnly` suppresses warning-class diagnostics that
-would clutter an editor's "problems" view during incremental edits.
 
 ## See also
 

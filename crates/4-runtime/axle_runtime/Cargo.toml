@@ -34,8 +34,10 @@ axle_lexer.workspace = true
 axle_parser.workspace = true
 axle_sema.workspace = true
 axle_hir.workspace = true
+axle_hir_exports.workspace = true
+axle_hir_core.workspace = true
 # What each exported body does with its parameters, written into the metadata.
-axle_hir_facts.workspace = true
+axle_sema_facts.workspace = true
 axle_codegen.workspace = true
 axle_ast.workspace = true
 bincode.workspace = true

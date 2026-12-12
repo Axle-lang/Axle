@@ -5,7 +5,7 @@ into a loop. A call is in tail position when its result is returned unchanged,
 so nothing remains to do in the caller once it returns. The recursion then needs
 one stack frame per call, and the loop needs one frame in total.
 
-Module: `crates/2-sema/axle_sema/src/hir_passes/loops/self_tail_call/` (`mod.rs`
+Module: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/self_tail_call/` (`mod.rs`
 driver, `transform.rs` per-function decision, `eligibility.rs` gates,
 `rewrite.rs` body rewriter, `journal.rs` refusal records). The row runs in the
 post-check schedule and is `PassTier::Lower`: the program would exhaust the stack
@@ -52,7 +52,7 @@ fn fact(n : i32, acc : i32) : i32 {
    `return Call(Function(self_id), args)` with `args.len() == arity`.
 2. **Shadow** (`prepare_shadows`): one mutable shadow local per
    parameter, seeded `let tre.param_i = param_i;`.
-3. **Swap** (`swap_params`): `axle_hir::ParamRename` rewrites every read,
+3. **Swap** (`swap_params`): `axle_hir::build::ParamRename` rewrites every read,
    store and closure capture of `Param(i)` in the body to `Local(shadow[i])`.
    A capture left on the parameter would read its slot, which keeps the first
    call's argument: a closure built on a later turn would see a stale value.

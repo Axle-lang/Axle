@@ -50,22 +50,20 @@
 | `§494` | `axle profile --sample`: Windows ignores `--frequency` and `--timeout`, the other platforms have nothing | 🟢 | Benchmarks and measurement |
 | `§496` | Auditing a program's memory and CPU: plan written, nothing built | 🟠 | Benchmarks and measurement |
 | `§X1` | One tool declaration, two facades: settle §234 without doubling the code | 🟠 | MCP server, introspection and tools for agents |
-| `§X2` | Tool outputs do not state their age: generalise §92, §210, §255 | 🟠 | MCP server, introspection and tools for agents |
+| `§X2` | Tool outputs do not state their age: generalise §961 and §210 | 🟠 | MCP server, introspection and tools for agents |
 | `§X11` | MCP: anchor families before analysis families | 🟠 | MCP server, introspection and tools for agents |
 | `§X20` | Docs and project memory: what can be computed is not written down | 🟠 | MCP server, introspection and tools for agents |
 | `§X21` | Effects in public signatures, during the exceptions workstream | 🟠 | MCP server, introspection and tools for agents |
 | `§X22` | `view_expanded` and `context_pack`: verbosity on demand | 🟠 | MCP server, introspection and tools for agents |
 | `§X25` | Value-flow summaries: the building block of design and performance reviews | 🟠 | MCP server, introspection and tools for agents |
 | `§X28` | Performance detectors: cache, vectorization, without compromising quality | 🟠 | MCP server, introspection and tools for agents |
-| `§X4` | Taxonomy of exit codes (completes §93) | 🟡 | MCP server, introspection and tools for agents |
+| `§X4` | Taxonomy of exit codes (completes §963) | 🟡 | MCP server, introspection and tools for agents |
 | `§X23` | findery × compiler: splitting by the parser, expansion through the graph | 🟡 | MCP server, introspection and tools for agents |
 | `§X24` | Designing architecture in Axle: sketches, layers, scenarios, conformance | 🟡 | MCP server, introspection and tools for agents |
 | `§X26` | Catalogue of design detectors | 🟡 | MCP server, introspection and tools for agents |
 | `§X27` | The improvement loop: convergence conditions | 🟡 | MCP server, introspection and tools for agents |
 | `§X29` | Aggregated findings prioritise the compiler's work | 🟢 | MCP server, introspection and tools for agents |
 | `§X30` | Split multi-agent work by graph partition | 🟢 | MCP server, introspection and tools for agents |
-| `§92` | The MCP envelope has no deterministic fingerprint | — | MCP server, introspection and tools for agents |
-| `§93` | No machine output on the CLI | — | MCP server, introspection and tools for agents |
 | `§210` | The MCP server can answer from a binary older than the tree, without refusing | — | MCP server, introspection and tools for agents |
 | `§234` | A family of analyses exposed to agents: `axle` subcommand or MCP tool? | — | MCP server, introspection and tools for agents |
 | `§X3` | Two Salsa layers planned, one too many? (§7 and §15.2) | 🟡 | Language server and editor |
@@ -88,9 +86,7 @@
 | `§9` | CLI / tooling | — | CLI, project and build chain |
 | `§15.2` | Incremental build / function-level cache | — | CLI, project and build chain |
 | `§25` | A Windows host cannot link for Linux | — | CLI, project and build chain |
-| `§129` | A path cited outside the gate's roots escapes `axle_doccheck` | 🟡 | Documentation and lint gates |
 | `§75` | The warnings family is not declared, and nothing emits it | 🟢 | Documentation and lint gates |
-| `§195` | A stdlib class method carrying `@link` would escape the expectations export | 🟢 | Documentation and lint gates |
 | `§203` | `fact-write-outside-setter` only knows the setters of `HirLocal` / `HirParameter` / `HirFunction` | 🟢 | Documentation and lint gates |
 | `§X14` | `llms.txt` and condensed docs, kept true by `axle_doccheck` | 🟢 | Documentation and lint gates |
 | `§26` | R9 does not see what a `use` binds across a seam | — | Documentation and lint gates |
@@ -105,6 +101,7 @@
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | 🟡 | Security and supply chain |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
+| `§1105` | The fact layer's tests lower sources through a second harness with a narrower prelude | 🟢 | tests · sema |
 
 ---
 
@@ -125,9 +122,9 @@ Four phases, in this order, each closed before the next:
    acquired.
 3. **Code cleanup** — [`cleanup.md`](cleanup.md) then [`refactor.md`](refactor.md), at
    constant behaviour. Exit: the workstream of `cleanup.md` closed, its entries deleted.
-4. **CLI functions** — the surface of this file: §X4, §93, §X8/§74, §X5, §333 to §337.
+4. **CLI functions** — the surface of this file: §X4, §963, §X8/§74, §X5, §333 to §337.
    Order proposed by dependency, to be confirmed: §X4 (exit codes, S, unblocks §X5 and §X8) →
-   §93 → §X8 → §X5 → §336 → §333 → §334 → §335 → §337.
+   §963 → §X8 → §X5 → §336 → §333 → §334 → §335 → §337.
 
 Why this order: a CLI surface frozen before optimisation freezes formats (`--emit`,
 reports, lockfile) that phases 1 to 3 still move; the reverse costs nothing. Cleanup comes
@@ -192,7 +189,7 @@ table pointing at the `.axle`, and the same sample without `-g` which renders no
 ### §334 — No web playground, and no WebAssembly target 🟡
 
 The intended playground assumes being able to target WebAssembly, or compiling server-side. No
-wasm target exists: `target.rs` cites `wasm32` only in a comment, the runtimes
+wasm target exists: no crate names `wasm32`, the runtimes
 (`axle_runtime`, `axle_stdlib`) are native archives, and stacked tasks switch stack through
 assembly specific to the architecture (`concurrency/stack/switch/`). Two forms, to
 settle:
@@ -203,7 +200,7 @@ settle:
   limited `--target wasm32` target (without stacked `spawn`, without libc FFI) **and** a compiler that
   runs in the browser, which statically linked LLVM 21 makes heavy.
 
-**Where**: `crates/3-codegen/axle_codegen/src/target.rs` (`TargetSpec`),
+**Where**: `crates/0-base/axle_common/src/target/identity.rs` (`Target`),
 `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/`, `web/apps/`.
 **Docs**: `docs/internal/overview/ports.md` (the target mechanism).
 **Size**: L. **Depends on**: §204 (the same target boundary for the blobs), §88.
@@ -229,7 +226,7 @@ without access to the site has only the repository. Three requests, one same gap
 - **available as `.md`**: the sources as they are, without going through rendering.
 
 The embedded form resolves the other two for an agent, and §X11 (`docs.concept`) is its MCP
-facade. The trap is the one of §210 and §255: an embedded doc that does not state its version is
+facade. The trap is the one of §210: an embedded doc that does not state its version is
 an artifact that does not state its age.
 
 **Where**: `crates/6-tools/axle_cli/src/cli_args.rs` (subcommand), `docs/public/`,
@@ -246,14 +243,14 @@ binary's version; a build whose embedded doc differs from `docs/public/` fails.
 
 ### §336 — A Windows host must install the system linker by hand (CRT, SDK) 🟡
 
-LLD is linked in-process (`axle_codegen_kernel::lld::link`): the user does not install
+LLD is linked in-process (`axle_codegen_llvm_kernel::machine::lld::link`): the user does not install
 `lld-link.exe`. What remains is what an MSVC link additionally requires, the C runtime and
 Windows SDK libraries, which `docs/public/getting-started/build-windows.md` has the user install by hand through the Visual
 Studio Build Tools. Intended: that `axle` fetches them itself (for example by driving `msvc-kit`, a
 downloader of the MSVC toolchain without Visual Studio) and writes the paths for the link. The
 repository mentions `msvc-kit` nowhere: it is a lead, not a dependency.
 
-**Where**: `crates/3-codegen/axle_codegen/src/binary/linker.rs` and `binary/linker/argv.rs`
+**Where**: `crates/3-codegen/axle_link/src/linker.rs` and `crates/3-codegen/axle_link/src/linker/argv.rs`
 (the link line and its `/LIBPATH:`), `docs/public/getting-started/build-windows.md`.
 **Docs**: `docs/internal/codegen/binary/linker.md`.
 **Size**: M. **Depends on**: §25 (the same toolchain probe), §X18 (pin the version).
@@ -343,7 +340,7 @@ noted while re-reading the pages against the code:
 - **E0709** (a field typed by a trait one of whose implementers is a class) has no sample
   either, and `compile_fail/oop/trait_typed_field.axle`, which writes exactly this form,
   expects **E0513**. Either E0513 fires first and E0709 is unreachable for this form, or
-  both pages (`errors/codes/unimplemented.md`, `language/traits-and-generics.md`) describe a rule
+  both pages (`docs/internal/errors/codes/unimplemented.md`, `docs/internal/language/traits-and-generics.md`) describe a rule
   that the compiler does not apply. To settle by reducing the case.
 - **E0770** also refuses a value type (struct, enum) as an operand of `synchronized`,
   but its hint (`error/msg/async_rules.rs`) does not name them.
@@ -358,7 +355,7 @@ noted while re-reading the pages against the code:
 catalogue), one for `synchronized` on a struct, and a test of the E0292 text built with a target
 other than the host.
 
-**Where**: `crates/2-sema/axle_sema/src/error/msg/{unsupported,async_rules,simd}.rs`,
+**Where**: `crates/2-sema/axle_sema_core/src/error/msg/{unsupported,async_rules,simd}.rs`,
 `docs/internal/errors/catalogue.md`, `docs/internal/errors/codes/`.
 **Size**: S.
 
@@ -421,7 +418,7 @@ carried by the structured load of the diagnostics (`SemanticErrorData`, already 
 migratable diagnostic declares its replacement (text, extent); `fix` applies them and reruns until a
 fixed point. The same corrections become the editor's quick actions.
 
-**Where**: `crates/6-tools/axle_cli/src/commands/`, `crates/2-sema/axle_sema/src/error/diag.rs`
+**Where**: `crates/6-tools/axle_cli/src/commands/`, `crates/2-sema/axle_sema_core/src/error/diag.rs`
 (`SemanticErrorData`), `crates/6-tools/axle_lsp` (quick actions).
 **Guard**: a before/after corpus per migratable break, `fix` idempotent (a second pass changes
 nothing).
@@ -463,7 +460,7 @@ control; a test that modifies the env does not influence the next one.
 ### §74. No `axle test`: a user test is an example with an exit code 🟡
 
 The CLI subcommands are `New, Build, Run, Check, Ports, Fmt, Bench,
-Profile` (`crates/6-tools/axle_cli/src/cli_args.rs`) — there is no `Test`.
+Toolchain, Profile` (`crates/6-tools/axle_cli/src/cli_args.rs`) — there is no `Test`.
 A user who wants to test their library writes a program that renders an
 exit code and compares it by hand.
 
@@ -489,15 +486,15 @@ is the method, which is at least a position rather than a silence.
 
 ### §88 — Cross-platform codegen (MSVC / ELF / Mach-O): the tests are thin 🟡
 
-Code generation targets Windows MSVC, Linux ELF and macOS Mach-O. The `test` job
-of `.github/workflows/ci.yml` runs `cargo test` on ubuntu, macos and windows.
+Code generation targets Windows MSVC, Linux ELF and macOS Mach-O. `.github/workflows/ci.yml` runs `cargo test` on ubuntu and windows (`tests-linux`,
+`tests-windows`); macOS runs in `nightly.yml` only.
 What this matrix does not prove: that the compile-and-run corpus
 (`cargo test -p axle_cli --test integration`) runs on all three, and that a
 sample exercises Mach-O instead of only compiling it.
 > **To reconfirm:** the content of the `test` job beyond `cargo test` (lines 54 to 60 of
 > `ci.yml`) has not been read in full.
 
-**Where**: `.github/workflows/ci.yml` (`test` job), `.gitlab/ci/` (the GitLab CI).
+**Where**: `.github/workflows/ci.yml` (`test` job), `.github/workflows/`.
 **Docs**: `docs/internal/codegen/binary/linker.md`.
 **Guard**: a `compile_pass` sample whose execution on macOS and Windows is
 compared to the Linux result; red if any of the three diverges.
@@ -510,7 +507,7 @@ only one platform does not see (§25, §57).
 
 `post_link::stamp_stack_probes` puts the `probe-stack` attribute on each
 definition of the module after folding, decided by
-`TargetSpec::probes_its_own_stack`; the `post_link` test checks it on a
+`Target::probes_its_own_stack`; the `post_link` test checks it on a
 hand-built module. No test checks it on the bodies that the
 compiler really synthesises — the `spawn` thunk, the resumption of a join,
 the arena operations — from a source.
@@ -616,8 +613,8 @@ releases is missing.
 `alloc_balanced::tally_of`) and run
 `cargo test -p axle_cli --test integration alloc_balanced`.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/parked_locals.rs`,
-`returns_fresh.rs`.
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/bindings/parked_locals.rs`,
+`drop_insertion/program/returns_fresh.rs`.
 
 **Guard.** The sweep builds at `-O1` and is green.
 
@@ -664,8 +661,8 @@ dumps for critical samples (`try_catch_basic.axle` and friends).
 Tripwire for refactors that silently change user-visible output.
 
 **Where**: `crates/6-tools/axle_lsp/` (hover / completion responses),
-`crates/2-sema/axle_sema/src/error/` (ariadne output per code),
-`tests/samples/compile_pass/try_catch_basic.axle` (IR).
+`crates/2-sema/axle_sema_core/src/error/` (ariadne output per code),
+`tests/samples/compile_pass/control_flow/try_catch_basic.axle` (IR).
 **Docs**: `docs/internal/lsp/README.md`, `docs/internal/errors/README.md`.
 **Guard**: one snapshot per E0xxx code that breaks when the text changes without
 an update; today `insta` appears in no `Cargo.toml`.
@@ -730,7 +727,7 @@ file, written by `set_discharged_faults`) live on `HirProgram` beside the field 
 fact now occupies on its node. Their remaining readers are
 internal to sema, which is why they were kept; removing them is a migration of
 readers, one table at a time. The danger is written down in
-`crates/3-codegen/axle_codegen/src/hir_codegen/read/program.rs`: an indexed entry does not
+`crates/3-codegen/axle_codegen_lowering/src/read/program.rs`: an indexed entry does not
 follow a cloned sub-tree, and `inline_trivial` or generic instantiation
 renumber what they copy, so a copied allocation or `await` loses its cleanups, and
 every owned local of the frame leaks on that
@@ -738,7 +735,7 @@ unwind edge.
 
 > **To reconfirm:** `assume_suppressed` and `call_site_unwind_cleanups` are no
 > longer fields of `HirProgram` (the second now appears only as a function
-> in `hir_codegen/exceptions/post_call_check.rs`); the initial finding still counted
+> in `axle_codegen_lowering/src/exceptions/post_call_check.rs`); the initial finding still counted
 > them.
 
 **Two sema-lowering findings with no batch.** `HirPattern::Unsupported(String)`
@@ -751,7 +748,7 @@ E0xxx and its samples.
 
 **Where**: `crates/0-base/axle_hir/src/program/mod.rs` (`nonneg_values`,
 `set_discharged_faults`), `crates/0-base/axle_hir/src/pattern.rs`
-(`HirPattern::Unsupported`), `crates/2-sema/axle_hir_facts/src/cfg/unwind.rs`
+(`HirPattern::Unsupported`), `crates/2-sema/axle_sema_facts/src/cfg/unwind.rs`
 (`node_unwind_cleanups`).
 **Docs**: `docs/internal/sema/README.md`, `docs/internal/memory/README.md`.
 **Guard**: a test of `inline_trivial` or generic instantiation on a copied `await`,
@@ -771,14 +768,14 @@ from `--workspace`), with eight harnesses
 (`fuzz_{lexer,parse,sema,codegen}`, `fuzz_runtime_{arena,refcount,
 exception}`, `fuzz_hir_meta_roundtrip`) — ten in all, since
 `crates/7-dev/axle_fuzz_kernel` added `fuzz_sema_kernel` / `fuzz_codegen_kernel`,
-property oracles for the two L0 kernels — the HIR structural oracle
+property oracles for the L0 mechanism that is pure algebra — the HIR structural oracle
 (`fuzz_targets/invariants.rs`, `assert_hir_well_formed` riding
 `HirVisit`), corpus seeding from `tests/samples` (`seed_corpus.sh`), and
 a GitLab CI `fuzz` stage. The known-panic tickets the audit found (T1–T5)
 are all fixed.
 
 **Where**: `crates/7-dev/axle_fuzz/fuzz_targets/` (harnesses), `crates/7-dev/axle_fuzz/seed_corpus.sh`,
-`crates/7-dev/axle_fuzz/regression/`, `.gitlab/ci/fuzz.yml` (the `fuzz` job).
+`crates/7-dev/axle_fuzz/regression/`, `.github/workflows/fuzz.yml` (the `fuzz` job).
 **Docs**: `crates/7-dev/axle_fuzz/README.md` (§ "CI"), `crates/7-dev/axle_fuzz_kernel/README.md`.
 **Guard**: each facet below must be red without it — a target that
 finds an injected crash, or a CI job that fails on a sanitizer that sees the fault.
@@ -787,8 +784,7 @@ finds an injected crash, or a CI job that fails on a sanitizer that sees the fau
 
 **What blocks**: the typed generators require a design decision
 (which AST trees are legal); the sanitizer lane requires an LLVM target and a
-sanitizer runtime on the CI side, which `.gitlab/ci/fuzz.yml` does not have (under `.gitlab/`,
-the only mention of a sanitizer is in `docker/Dockerfile`).
+sanitizer runtime on the CI side, which `.github/workflows/fuzz.yml` does not have.
 
 Remaining, genuinely unbuilt:
 
@@ -801,7 +797,7 @@ Remaining, genuinely unbuilt:
   code and stdout compared byte-for-byte across levels, in CI). What is missing
   is feeding it *fuzz-generated* sources instead of the curated corpus — a
   harness wrapper, not an oracle.
-- **No sanitizer lane.** `.gitlab/ci/fuzz.yml` has no ASan/UBSan job, which
+- **No sanitizer lane.** `.github/workflows/fuzz.yml` has no ASan/UBSan job, which
   blocks every runtime row of the audit's invariant catalogue — those name a
   sanitizer as their check. The heading of this entry promises a "sanitizers
   matrix" that its body never listed.
@@ -906,7 +902,7 @@ die, and asserts that a task parked by another thread is resumed.
 ### §877 — `test_find_axle_lib_exhausted_search_reports_every_step` depends on the state of `target/` 🟢
 
 Within `cargo test --workspace --no-fail-fast`, the test counted 5 search paths where it expects 6
-(`axle_codegen/src/binary/lib_lookup_tests.rs:542`), then passed three times in a row when run on its own
+(`axle_link/src/lib_lookup_tests.rs`), then passed three times in a row when run on its own
 (`cargo test -p axle_codegen --lib -- lib_lookup`). The candidate list therefore depends on what exists
 under `target/debug` (the `lib/axle` folder or a link to the binary) at the time of the run. **Repro**: the
 full suite right after an interrupted `cargo build -p axle_cli`, blocked by the lock on `axle.exe`.
@@ -1068,12 +1064,12 @@ of the threshold N.
 
 > **To reconfirm:** much of this may be closed. `mem/stats/module_release.rs` is a door that records, in a measured build, the module-allocated blocks the runtime releases itself (a task result, a frame slot, a join buffer, the string recycler), and the `alloc_balanced` sweep holds every sample to as many releases as allocations. What no reading has settled: whether `frees == allocs` is now a sound gate for the `async` subsystem (`N/0` signature) and whether the dependents of this entry (`§X12`, `§X28`, the profile entries) can drop their wait on it.
 
-`--alloc-stats` redirects eleven entries through
+`--alloc-stats` redirects thirteen entries through
 `axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS` (libc `malloc` / `calloc` /
 `realloc` / `free`, the huge trio, `buffer_realloc`, the string recycler pair,
 and the exit), via `redirect_allocators`, which rewrites the references **inside the
 LLVM module**. What is not covered: a `libc::free` / `libc::malloc` call that the Rust code
-of `axle_runtime` makes itself (`coro/types.rs` frees a coroutine's result slot that way). The archive is *linked*, not merged, so these calls are never
+of `axle_runtime` makes itself (`coro/consume.rs` frees a coroutine's result slot that way). The archive is *linked*, not merged, so these calls are never
 counted, whereas the matching allocation, made by the module, is. The
 `ALLOC_STATS_REDIRECTS` table and the `introspection.md` page describe this boundary.
 
@@ -1083,7 +1079,7 @@ corpus samples: 41 balanced, 55 in deficit, 102 that allocate nothing.
 The signature says these are not 55 distinct bugs — 48 of the deficits are at
 delta=1, and the whole `async` subsystem sits at `N/0` (`async_fn_basic.axle`:
 `allocs=1 bytes=4 frees=0`, the coroutine result slot that
-`coro/types.rs:126` frees with `libc::free`).
+`coro/consume.rs` frees with `libc::free`).
 
 **Re-measurement required.** The split above comes from a one-off run, and the
 corpus has grown since: it is an `--alloc-stats` sweep over the whole corpus
@@ -1106,17 +1102,17 @@ The second does not require a second archive and can be tested on its own.
 
 ### §492 — No profile MCP tool: an agent reads a terminal report 🟡
 
-`axle_mcp` exposes 22 tools (`crates/7-dev/axle_mcp/src/tools/mod.rs`) and none of them
+`axle_mcp` exposes its tools from `crates/7-dev/axle_mcp/src/tools/mod.rs` and none of them
 measures execution. `axle_trace` is the **compiler**'s profiler
 (`axle_common::Profiler`, passes and time); `axle_run` runs under a deadline without
 `--profile-hooks`. To find out where a program spends its time, an agent runs
 `axle profile` and reads a coloured output made for a human.
 
 The report type is already `Serialize` (`ProfileReport`), but:
-- the CLI has no machine output (§93), so no `--json` on `profile`;
+- the CLI has no machine output (§963), so no `--json` on `profile`;
 - the supervisor is in `axle_bench` and the tree folding in `axle_cli`
   (`profile_dump.rs`, `profile_map.rs`); `axle_mcp` depends on neither of them;
-- `self_ns` is not deterministic (§92), whereas `calls` is.
+- `self_ns` is not deterministic (§961), whereas `calls` is.
 
 **Proposed shape**: an `axle_profile` tool (verdict first, then the `top` per
 function with `calls` first, then `self_ns` and `peak_live`, bounded by
@@ -1127,7 +1123,7 @@ differential mode (§X12, §42).
 **Where**: `crates/7-dev/axle_mcp/src/tools/mod.rs`, `crates/6-tools/axle_cli/src/profile_dump.rs`,
 `crates/6-tools/axle_bench/src/profile/mod.rs`.
 **Docs**: `docs/internal/overview/introspection.md` ; `docs/internal/overview/profiler.md` (« Agents »).
-**Size**: M. **Depends on**: §X1, §93.
+**Size**: M. **Depends on**: §X1, §963.
 
 **What blocks**: where the folding lives. Moving it out of `axle_cli` into
 `axle_bench` (which by design has no internal Axle dependency) breaks its
@@ -1155,7 +1151,7 @@ blind spots, of which only one is measured:
 4. **The resumptions of `async fn`** (*to reconfirm*): does each `poll` of a coroutine
    go through `emit_body` and count as a call?
 
-**Where**: `crates/4-runtime/axle_runtime/src/profile/`, `crates/3-codegen/axle_codegen/src/hir_codegen/functions/emit_body.rs`.
+**Where**: `crates/4-runtime/axle_runtime/src/profile/`, `crates/3-codegen/axle_codegen_lowering/src/functions/emit_body.rs`.
 **Docs**: `docs/internal/overview/profiler.md` (Limits).
 **Size**: S to establish 2 and 4, M for 1.
 **What blocks**: 1 waits for §42; 2 and 4 only need a reading of the IR.
@@ -1192,13 +1188,13 @@ extended profiler (sites, series and peak, execution counters, stack), joined by
 **Absorbs** §492 (the profile MCP tool) and the « first step » of §X12. **Overlaps** §X25
 (same store of interprocedural summaries) and §X28 (the detectors read the cost facts).
 
-**Where**: `crates/2-sema/axle_sema/src/hir_analyses/`, `crates/4-runtime/axle_runtime/src/profile/`,
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/`, `crates/4-runtime/axle_runtime/src/profile/`,
 `crates/7-dev/axle_mcp/src/tools/`, `crates/6-tools/axle_cli/src/profile_dump.rs`.
 **Docs**: `.claude/audit/proposals/resource-audit/README.md` ; `docs/internal/overview/profiler.md`.
 **Size**: L (eight phases, deliverable only one by one).
 **First step**: P0 — close §42: a measurement that lies poisons the oracle.
 
-**What blocks**: P0 first; the decision on the `axle_profile` crate (27 crates); the
+**What blocks**: P0 first; the decision on the `axle_profile` crate (39 crates); the
 public `type_sizes` gate of codegen; and §234 / §X1 for the shape of the facades. The seven
 decisions that fall to the user are listed at the end of card 06.
 
@@ -1227,10 +1223,10 @@ generic subcommand (`axle query <tool> --json '…'`), not through ten
 hand-written subcommands. The text rendering for a human is a function
 of the `Report`, never a second computation.
 
-A useful side effect: §93 (no machine output on the CLI) closes in the same
+A useful side effect: §963 (no machine output on the CLI) closes in the same
 move for all analyses, since the `Report` is already JSON.
 
-**Finding (verified)**: the registry exists only on the MCP side — `crates/7-dev/axle_mcp/src/tools/mod.rs` holds the `tools/list` catalogue (schemas written by hand in `json!`) and the `tools/call` dispatch. The CLI has no machine facade (§93) nor generic subcommand: a tool is written twice as soon as a CLI facade is added.
+**Finding (verified)**: the registry exists only on the MCP side — `crates/7-dev/axle_mcp/src/tools/mod.rs` holds the `tools/list` catalogue (schemas written by hand in `json!`) and the `tools/call` dispatch. The CLI has no machine facade (§963) nor generic subcommand: a tool is written twice as soon as a CLI facade is added.
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/mod.rs`, `crates/7-dev/axle_mcp/src/tools/handlers/mod.rs`, `crates/6-tools/axle_cli/src/commands/`.
 **Docs**: `docs/internal/overview/introspection.md` ; `crates/7-dev/axle_mcp/README.md`.
@@ -1239,15 +1235,15 @@ move for all analyses, since the `Report` is already JSON.
 
 **What blocks**: the decision of §234, reworded as « a single surface **or** a
 single registry with two facades ». `axle_mcp` already links the compiler in-process
-(§93), so the logic exists and is moved rather than rewritten.
+(§963), so the logic exists and is moved rather than rewritten.
 
 **Guard**: for each tool of the registry, a test calls both facades on the
 same fixture and compares the `data` field byte for byte. A facade that recomputes
 instead of projecting is red.
 
-### §X2 — Tool outputs do not state their age: generalise §92, §210, §255 🟠
+### §X2 — Tool outputs do not state their age: generalise §961 and §210 🟠
 
-Three entries, one same failure mode, named by §255: « an artefact that does not say
+Two entries, one same failure mode: « an artefact that does not say
 its age ». §210 gives its real cost — a lagging MCP server typed `spawn` as
 `Task<i32>` and made all of `compile_pass/concurrency/` « fail » with verdicts that looked normal.
 
@@ -1255,17 +1251,17 @@ Proposal: **every** machine output — JSON diagnostics, MCP reports,
 `bench --format json`, a future resolved graph, a future lockfile — carries a header
 `{format_version, compiler: {version, commit, fingerprint}, stdlib_fingerprint}`.
 The building block exists (`axle_stdlib_drift::fingerprint`). A consumer (agent, CI,
-cache) that expects another state refuses: it is `expect_fingerprint` of §92, extended
+cache) that expects another state refuses: it is `expect_fingerprint` of §961, extended
 from the MCP envelope to every format the toolchain emits.
 
-**Finding (verified)**: the source fingerprint exists (`axle_stdlib_drift::fingerprint`, consumed by `crates/6-tools/axle_cli/src/stdlib_guard.rs`), but the MCP envelope (§92) publishes none; `bench` and the JSON diagnostics have no version header.
+**Finding (verified)**: the source fingerprint exists (`axle_stdlib_drift::fingerprint`, consumed by `crates/6-tools/axle_cli/src/stdlib_guard.rs`), but the MCP envelope (§961) publishes none; `bench` and the JSON diagnostics have no version header.
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/mod.rs` (envelope), `crates/6-tools/axle_stdlib_drift/` (fingerprint).
 **Docs**: `docs/internal/overview/watchdogs.md` ; `crates/7-dev/axle_mcp/README.md`.
 **Size**: S for the MCP envelope, M for all facades.
 **First step**: add `stdlib_fingerprint` to the MCP envelope, read from `axle_stdlib_drift::fingerprint`.
 
-**What blocks**: §92 (wiring the fingerprint into the MCP envelope) first,
+**What blocks**: §961 (wiring the fingerprint into the MCP envelope) first,
 since it is the only consumer that already exists.
 
 **Guard**: the stale dummy binary of the guard of §210, extended to each facade:
@@ -1301,9 +1297,9 @@ table that drifts).
 ### §X20 — Docs and project memory: what can be computed is not written 🟠
 
 A project memory written by hand in `.md` ends up lying, and this file gives
-repeated proof of it: §209 (a table that drifts without going red), §129 (citations
-of a file that never existed), §255 (a snapshot that does not say
-its age). An AI trusts what it reads.
+repeated proof of it: §209 (a table that drifts without going red), citations
+of a file that never existed, a snapshot that does not say
+its age. An AI trusts what it reads.
 
 Rule: separate two kinds of knowledge.
 
@@ -1319,8 +1315,8 @@ Proposed mechanisms:
    `axle_doccheck -- --write`. The rest is written by hand.
 2. **Notes anchored to symbols.** A note carries the symbol's identifier, the fingerprint
    of its content at writing time and its provenance (`human` or `model:<name>, <date>`).
-   A `notes_stale` tool lists the notes whose symbol has changed since. This is §129
-   extended from paths to symbols.
+   A `notes_stale` tool lists the notes whose symbol has changed since. This is the path check
+   of `axle_doccheck` extended from paths to symbols.
 3. **AI-generated docs: draft, then promotion.** `docs_draft(symbol)` writes in the
    notes zone, with the provenance, and without inventing a « why » (generated docs
    describe the *what*). `docs_promote(symbol)` inserts the doc-comment into the
@@ -1352,7 +1348,7 @@ and a doc-comment that says *why* does not trigger it.
 ### §X21 — Effects in public signatures, during the exceptions workstream 🟠
 
 An AI that reads a call must know what it can do **without opening the body**. The
-exceptions it may raise and the fact « may park » (already computed and propagated, cf. §195
+exceptions it may raise and the fact « may park » (already computed and propagated, cf.
 `@wait(parks)`) are the two effects that matter.
 
 Proposal (illustrative syntax):
@@ -1367,9 +1363,9 @@ The LSP offers « insert the inferred effects », the human has nothing to type.
 « Verbose to read, not to write »: the source stays concise inside the bodies;
 it is the public boundary that carries the contracts.
 
-**Finding (verified)**: the surface is written `: R ! E1, E2` (the parser reads `Token::Not` in `crates/1-frontend/axle_parser/src/declarations/functions.rs`); there is no `throws` keyword, the word only serves as an internal field name. The form proposed above is therefore a **new keyword**: to be settled against `! E`. The `may_throw` set is computed by sema (`crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`).
+**Finding (verified)**: the surface is written `: R ! E1, E2` (the parser reads `Token::Not` in `crates/1-frontend/axle_parser/src/declarations/functions.rs`); there is no `throws` keyword, the word only serves as an internal field name. The form proposed above is therefore a **new keyword**: to be settled against `! E`. The `may_throw` set is computed by sema (`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs`).
 
-**Where**: `crates/1-frontend/axle_parser/src/declarations/functions.rs`, `crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`.
+**Where**: `crates/1-frontend/axle_parser/src/declarations/functions.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs`.
 **Docs**: `docs/internal/language/` ; `docs/internal/errors/README.md`.
 **Size**: M.
 **First step**: check that a `pub` function does not declare fewer than its `may_throw`.
@@ -1422,9 +1418,9 @@ Computed bottom-up over the call graph, fixpoint on the strongly connected compo
 Same family of algorithm as the escape analysis, already monotone and with a
 fixpoint (§16.2 makes it a tested property).
 
-**Finding (verified)**: no per-parameter summary nor argument provenance exists; the only interprocedural computation present is `may_throw` (`crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`), which only propagates a set.
+**Finding (verified)**: no per-parameter summary nor argument provenance exists; the only interprocedural computation present is `may_throw` (`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs`), which only propagates a set.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_analyses/effects/` (prior fixpoint), a future analysis module.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/` (prior fixpoint), a future analysis module.
 **Docs**: `docs/internal/sema/analyses/` (lowering-stamps, effects).
 **Size**: L.
 **First step**: summarise a single fact (« the parameter is passed on to a callee ») on the strongly connected components, without exposing it.
@@ -1534,7 +1530,7 @@ whose measured gain is not significant is refused and recorded as such ; a
 performance proposal that degrades a metric of §X26 is refused by the Pareto
 criterion, whatever its gain.
 
-### §X4 — Taxonomy of exit codes (completes §93) 🟡
+### §X4 — Taxonomy of exit codes (completes §963) 🟡
 
 Today: `0` success, `1` for any user error. An agent or a CI cannot
 tell « your code does not compile » from « your toolchain is
@@ -1683,7 +1679,7 @@ it must flag and a **neighbouring** case it must keep silent (e.g. passing `cust
 separately to respect Demeter does not trigger « derivable argument » when `Order`
 comes from another layer). And the refusal rate in review is measured per detector: beyond
 a threshold, recalibrate or disable. A detector that cries wolf is a detector
-that gets silenced (§129).
+that gets silenced.
 
 ### §X27 — The improvement loop: convergence conditions 🟡
 
@@ -1773,36 +1769,11 @@ on a lagging binary are eight false verdicts confirming each other.
 
 ---
 
-### 92. The MCP envelope has no deterministic fingerprint
-
-`crates/7-dev/axle_mcp` returns `verdict` / `summary` / `data` / `truncated` and nothing
-else. The fingerprint that the spec calls A2 gates three announced behaviours:
-`flow.guard` (anti-loop), a content-addressed cache invalidated by the compiler
-version, and `expect_fingerprint` (an agent that says which state it believes it
-works on). The building block exists and is not wired up — `axle_stdlib_drift::fingerprint`,
-which `crates/7-dev/axle_mcp/src/tools/health.rs` already uses for the freshness of the stdlib.
-
-Source: [`../audit/proposals/agent-tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](../audit/proposals/agent-tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md) §1.
-
-**Where**: `crates/7-dev/axle_mcp/src/tools/health.rs` (consumer),
-`crates/6-tools/axle_stdlib_drift/src/lib.rs` (the building block, `fingerprint` included via `#[path]`).
-**Docs**: `docs/internal/overview/introspection.md`.
-**Size**: M. **Depends on**: §X11, §X2.
-
-### 93. No machine output on the CLI
-
-`--format json` lives only on `axle bench`; `axle check` takes only `input` /
-`--target` / `--features`, and no `--emit` outputs JSON. The typed diagnostics exist, but **in the MCP server**, which links the compiler in-process
-(`axle_mcp::compile::diag`) — so the beneficiary of an `axle --format=json`
-is not MCP, which does not need it, but scripting, CI and an editor integration that does not want to link the compiler.
-
----
-
 ### 210. The MCP server can answer from a binary older than the tree, without refusing
 
 `~/.claude.json` launches the `axle` server through `./target/release/axle-mcp`. The rebuild recipe shown by `axle_restart` is now the release one: `REBUILD_COMMAND`
 is `cargo build --release -p axle_mcp` (`crates/7-dev/axle_mcp/src/tools/health.rs`,
-tested in `tests/tools.rs`). What remains is the half that a recipe does not fix: a
+tested in `crates/7-dev/axle_mcp/tests/tools.rs`). What remains is the half that a recipe does not fix: a
 lagging server keeps answering.
 
 It is a silent trap, not a mere nuisance: the compiler is **linked
@@ -1826,7 +1797,7 @@ that lies in silence.
 **Guard**: a test that fabricates an `axle-mcp` binary lagging behind HEAD and
 requires that the analysis tools refuse, not only `axle_doctor` which goes to
 `Degraded`; red today, since `health.rs` compares only the stdlib source.
-**Size**: M. **Depends on**: §92 (the fingerprint that would say which binary answers).
+**Size**: M. **Depends on**: §961 (the fingerprint that would say which binary answers).
 
 **What blocks**: the binary / HEAD comparison has no reliable source — the
 current drift only reads the stdlib source. The CLI already refuses (exit 1, « built from
@@ -1872,8 +1843,8 @@ whose header itself says "overlap to be settled before resuming".
 
 | Addition | Blocked by | Unblocks |
 |---|---|---|
-| §X1 single registry | decision §234 | §93, §X11, §X12 |
-| §X2 fingerprints | §92 | §X5 (lockfile), §X13 |
+| §X1 single registry | decision §234 | §963, §X11, §X12 |
+| §X2 fingerprints | §961 | §X5 (lockfile), §X13 |
 | §X3 single Salsa | @arch decision before §15.2 Phase 1 | LSP (§7), §X1 |
 | §X4 exit codes | — | §X5, §X8, §X18 |
 | §X5 packages | §X4, virtual root of `axle new --workspace` (decision to make) | §X6, §X7, §X19 |
@@ -1921,12 +1892,12 @@ Latent: `axle_lsp` never switches off the optional passes. On the day an editor 
 allows it, hover and go-to-definition resolve to nodes that
 the user did not write.
 
-**Repro**: a test in `hir_passes/pipeline.rs` that builds the configuration for
+**Repro**: a test in `hir_passes/config.rs` that builds the configuration for
 (no code emitted, optional passes switched off) and checks that no transformation of
 `SPAN_REWRITING` is active.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/pipeline/orchestrate.rs` (`build`),
-`crates/2-sema/axle_sema/src/hir_passes/pipeline.rs` (`SPAN_REWRITING`, `floor`). Also
+**Where**: `crates/2-sema/axle_sema/src/driver/orchestrate.rs` (`build`),
+`crates/2-sema/axle_sema_passes/src/hir_passes/config.rs` (`SPAN_REWRITING`, `floor`). Also
 to settle: is a `Lower` transformation that the editor disables really mandatory,
 or is its tier wrong?
 
@@ -1991,7 +1962,7 @@ characters. Probable cause: by default, LSP positions are in
 
 **Finding (verified)**: the UTF-16 column ↔ byte conversion exists (`crates/0-base/axle_diagnostics/src/source.rs`, `column_utf16_to_bytes` / `span_to_lsp_range`); the shift of semantic tokens has not been reproduced, **to reconfirm**.
 
-**Where**: `crates/6-tools/axle_lsp/src/conversions.rs`, `crates/0-base/axle_diagnostics/src/source.rs`.
+**Where**: `crates/6-tools/axle_lsp/src/session/conversions.rs`, `crates/0-base/axle_diagnostics/src/source.rs`.
 **Docs**: `docs/internal/lsp/`; `.claude/roadmap/lsp-roadmap.md`.
 **Size**: S.
 **First step**: reproduce the shift on a line with `é` before any change.
@@ -2009,8 +1980,8 @@ lookups and sub-300-ms re-analysis on files > 1 kLOC. The
 remaining ancillary items are listed in
 [`lsp-roadmap.md`](lsp-roadmap.md).
 
-**Where**: `crates/6-tools/axle_lsp/src/analysis.rs` (`analyze_once`, which reruns
-the pipeline from start to finish), `crates/6-tools/axle_lsp/src/dispatch.rs` (the
+**Where**: `crates/6-tools/axle_lsp/src/session/analysis.rs` (`analyze_once`, which reruns
+the pipeline from start to finish), `crates/6-tools/axle_lsp/src/server/dispatch.rs` (the
 document store that receives each `didChange`).
 **Docs**: `docs/internal/lsp/README.md` (§ "Limits / Uncabled").
 **Guard**: to write — a re-analysis test that counts the passes rerun after
@@ -2026,7 +1997,7 @@ the LSP's or the front end's), §15.2.
 **Known navigation gap.** `await all futures` (the sugar spelling) can never
 resolve to `JoinCreate`: sema stamps it with the exact same span as its
 wrapping `Await`. Not fixable inside `axle_lsp`; tracked with the root cause in
-[`lsp-roadmap.md`](lsp-roadmap.md) §"P1 — Navigation completeness" for
+[`lsp-roadmap.md`](lsp-roadmap.md) §"1. Navigation & symbols" for
 `@arch`/`@dev`.
 
 ### 7.1 Editor distributions
@@ -2054,7 +2025,7 @@ Subcommands, project model, dependencies, cross-compilation, incremental cache a
 
 ### §22.2 — `bincode` is dead: `stdlib_meta.bin` depends on an unmaintained crate 🟠
 
-**Where**: `crates/0-base/axle_hir` (`stdlib_metadata`), `crates/5-stdlib/axle_stdlib/build.rs`.
+**Where**: `crates/0-base/axle_hir_exports`, `crates/5-stdlib/axle_stdlib/build.rs`.
 **Guard**: `stdlib_metadata()` must decode the blob after the replacement (an existing round-trip test).
 **Size**: S if `wincode`, M if `rkyv`. **Depends on**: §7 tripwire (`CURRENT_SCHEMA_VERSION`).
 > **To reconfirm:** the exact version of `bincode` in the workspace `Cargo.toml`.
@@ -2065,9 +2036,9 @@ a README announcing the end of development. `2.0.1` remains functional — we
 are there — but nothing more will come after it.
 
 What depends on it in our code: the serialization of `stdlib_meta.bin`
-(`axle_hir::stdlib_metadata`, encoded by `axle_stdlib/build.rs`, decoded at
+(`axle_hir_exports`, encoded by `axle_stdlib/build.rs`, decoded at
 CLI startup) and the round-trips of `axle_hir` (`verdict::abi`,
-`stdlib_metadata`, `HirFunction`). The blob is
+`axle_hir_exports`, `HirFunction`). The blob is
 regenerated at each build, so a format change is not a backward-compatibility
 problem — it is a mechanical replacement, not a migration
 of data.
@@ -2201,8 +2172,7 @@ same symbol are two signatures that the linker resolves to a single body: if
 they diverge on the width of a parameter or on who owns the returned
 buffer, the divergence is a miscompilation with no diagnostic on either side.
 
-Three pairs exist today (the fourth, `memcpy`, has disappeared: `libc_memcpy`
-is now declared only once, in `libc/mem.axle`). None was visible to
+Four pairs exist today. None was visible to
 `axle_internal_lint` `single-libc-binding`, which built its canonical table with
 `canonical[sym]=file` — a duplicate *inside* `std/ffi` therefore overwrote its own
 predecessor — and which read only the stdlib tree.
@@ -2212,9 +2182,7 @@ predecessor — and which read only the stdlib tree.
 | symbol | `libc/cstr.axle` | `libc/mem.axle` |
 |---|---|---|
 | `strlen` | `(s : string) : i64` | `libc_strlen(s : ptr) : i64` |
-
-> **Status:** the `memcpy` line no longer exists as a pair: only
-> `libc_memcpy(dst : ptr, src : ptr, n : i64) : ptr` is declared, in `libc/mem.axle`.
+| `memcpy` | `copyFromString(dst : ptr, src : string, n : i64) : ptr` | `libc_memcpy(dst : ptr, src : ptr, n : i64) : ptr` |
 
 This looks like a typed convenience: passing a `string` where libc wants a
 `char*`. Whether that is safe depends on what `string` becomes at the boundary — if
@@ -2234,7 +2202,7 @@ is whether the two FFI surfaces should share one.
 `crates/4-runtime/axle_runtime/axle/console.axle`,
 `crates/7-dev/axle_internal_lint/src/passes/single_libc_binding.rs` (`CANONICAL_TREE`).
 **Docs**: `crates/5-stdlib/axle_stdlib/axle/ffi/README.md`, `docs/public/interop/ffi.md`.
-**Guard**: the fixture in `tests/passes.rs` that must reject a second binding of
+**Guard**: the fixture in `crates/7-dev/axle_internal_lint/tests/passes.rs` that must reject a second binding of
 `fflush` outside `std/ffi`, and the one that must accept the canonical binding alone.
 **Size**: S. **Depends on**: none.
 
@@ -2259,8 +2227,8 @@ the `SHSTK` property on Linux), and nothing checks it — the runtime does not p
 it, the CLI has no guard on its link line.
 
 **Where**: `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/mod.rs`,
-`crates/3-codegen/axle_codegen/src/binary/linker/argv.rs` (link line).
-**Docs**: `docs/internal/runtime/modules/concurrency.md` ("What the switch does not carry").
+`crates/3-codegen/axle_link/src/linker/argv.rs` (link line).
+**Docs**: `docs/internal/runtime/modules/concurrency/stackful-tasks.md` ("What the switch does not carry").
 **Size**: S for the gate (a), M for the probe (b). **Depends on**: §194.
 
 **Repro**: link an Axle program with `/CETCOMPAT` on a CET-capable Windows 11
@@ -2290,7 +2258,7 @@ then `axle build pidrepro.axle --target x86_64-unknown-linux-gnu --emit=llvm` on
 Windows; the emitted module calls `@_getpid`.
 
 **Where**: `crates/3-codegen/axle_codegen/src/compiler/fold.rs` (the folding of the blobs),
-`crates/0-base/axle_hir/src/stdlib_metadata/mod.rs`, `crates/5-stdlib/axle_stdlib/build.rs`.
+`crates/0-base/axle_hir_exports/src/lib.rs`, `crates/5-stdlib/axle_stdlib/build.rs`.
 **Docs**: `docs/internal/overview/ports.md`.
 **Size**: M. **Depends on**: §25 (the same target boundary).
 
@@ -2367,7 +2335,7 @@ binary". the
 `-g` of §9 will bring absolute paths into the DWARF; timestamps and the
 iteration order are the usual suspects.
 
-**Finding (to reconfirm)**: no reproducibility test has been looked for; the `llvm.ident` leak is closed (`rename_producer` in `compiler/pipeline.rs`), and no other is known in the inputs.
+**Finding (to reconfirm)**: no reproducibility test has been looked for; the `llvm.ident` leak is closed (`rename_producer` in `axle_codegen_llvm_kernel/src/annotate/metadata/rewrite.rs`), and no other is known in the inputs.
 
 **Where**: `crates/6-tools/axle_cli/src/pipeline/` (binary output), `tools/watchdogs/`.
 **Docs**: `docs/internal/overview/watchdogs.md`.
@@ -2452,9 +2420,9 @@ of the official repository.
 
 > Scoping note: the flags below (`--sanitize`, `-g` DWARF, `--no-strip`,
 > the valgrind memcheck hook, the musl lib-list) all bottom out in
-> **`axle_codegen`** — the linker invocation (`binary/linker.rs`
+> **`axle_codegen`** — the linker invocation (`crates/3-codegen/axle_link/src/linker.rs`
 > `link_to_executable`, whose Unix link line is assembled by
-> `binary/linker/argv.rs::unix`) and the instrumentation / debug-info emitters —
+> `crates/3-codegen/axle_link/src/linker/argv.rs::unix`) and the instrumentation / debug-info emitters —
 > not in `axle_cli`. They are CLI-*surfaced* but codegen-*owned*, so a
 > pure-CLI pass cannot land them without a matching codegen change (add
 > the flag to `PipelineOptions`, thread it through `make_compiler`, and
@@ -2462,9 +2430,9 @@ of the official repository.
 > the driver-side entry points; the mechanism is a codegen item.
 >
 > **Where**: `crates/6-tools/axle_cli/src/cli_args.rs` (surface),
-> `crates/3-codegen/axle_codegen/src/binary/linker.rs`,
-> `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs` and
-> `binary/linker/flags.rs` (`elf_strip_flag`, `LINKER_STRIP_DEBUG`).
+> `crates/3-codegen/axle_link/src/linker.rs`,
+> `crates/3-codegen/axle_link/src/linker/argv.rs` and
+> `crates/3-codegen/axle_link/src/linker/flags.rs` (`elf_strip_flag`, `LINKER_STRIP_DEBUG`).
 > **Docs**: `docs/internal/codegen/binary/linker.md`, `docs/public/toolchain/cli.md`.
 > **Guard**: each sub-entry below must be red without its feature
 > (a sample that fails without the flag, or a test of the pure selector).
@@ -2485,7 +2453,7 @@ of the official repository.
       lldb / `perf` has nothing to read. (codegen emitter.)
 - [ ] `--no-strip` — do not strip the symbols of the final binary. The
       mechanism already exists but has no CLI surface: the decision is
-      taken by `binary/linker/flags.rs::elf_strip_flag`, driven by the
+      taken by `crates/3-codegen/axle_link/src/linker/flags.rs::elf_strip_flag`, driven by the
       environment sentinel `AXLE_DEBUG_INFO` that `axle profile`
       sets. What remains is to lift it to a flag.
 - [ ] Macro `debug_log(msg)` or `@Debug` annotation, no-op in release.
@@ -2501,14 +2469,14 @@ of the official repository.
 
 ##### Link-target coverage
 
-- **musl / non-glibc Unix unsupported** — `binary/linker/argv.rs::unix`
+- **musl / non-glibc Unix unsupported** — `crates/3-codegen/axle_link/src/linker/argv.rs::unix`
   hardcodes `-lrt -lutil` and assumes glibc CRT objects; musl folds
   those symbols into libc. Needs per-target lib lists or a documented
   wrapper path.
 
 ##### Workflow
 
-- The cross-pass invariants suite (14 tests) in
+- The cross-pass invariants suite (22 tests) in
   `crates/2-sema/axle_sema/tests/invariants.rs`. Add more as new pass
   orderings ship.
 
@@ -2539,8 +2507,8 @@ memoization. Phase 0 design is done on paper. Distinct from LSP Phase 5
 (LSP has its own Salsa layer §7) — this is for the batch
 compiler.
 
-**Where**: `crates/6-tools/axle_cli/src/build_cache.rs` (`workspace_key`,
-`build_project_command`), `crates/6-tools/axle_cli/tests/integration/incremental_workspace.rs`.
+**Where**: `crates/6-tools/axle_cli/src/build_cache.rs` (`workspace_key`),
+`crates/6-tools/axle_cli/src/commands/build.rs` (`build_project_command`), `crates/6-tools/axle_cli/tests/integration/incremental_workspace.rs`.
 **Docs**: `crates/6-tools/axle_cli/README.md` (§ "Build cache (`--incremental`)").
 **Guard**: the integration test `incremental_workspace.rs` holds the existing
 cache; the workstream adds a test that modifies the body of a single function and
@@ -2582,19 +2550,17 @@ Everything crosses **except linking**. Measured on this machine:
   Both ELF `.a` files exist.
 
 It is the link driver that stops, for two distinct reasons in
-[`binary/linker.rs`](../../crates/3-codegen/axle_codegen/src/binary/linker.rs):
+[`crates/3-codegen/axle_link/src/linker.rs`](../../crates/3-codegen/axle_link/src/linker.rs):
 
 1. `find_on_path` does `dir.join(name)` on the bare names `cc` / `gcc` /
    `clang`. On Windows an executable is `clang.exe`, never `clang`:
    the probe can structurally find nothing, even with LLVM on the
    `PATH`. The message then advises `sudo apt install gcc`.
 2. The Unix link line carries **neither `--target` nor `--sysroot`** — it
-   assumes that the host *is* the target. The file says so itself:
-   "this code path is gated on `target.is_windows() == false`, which
-   never holds on a non-Unix host targeting Unix".
+   assumes that the host *is* the target.
 
-**Where**: `crates/3-codegen/axle_codegen/src/binary/linker.rs` (`find_on_path`,
-`locate_ld_lld`), `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`.
+**Where**: `crates/3-codegen/axle_link/src/linker/driver.rs` (`find_on_path`,
+`locate_ld_lld`), `crates/3-codegen/axle_link/src/linker/argv.rs`.
 **Docs**: `docs/internal/codegen/binary/linker.md`.
 **Guard**: a test of `find_on_path` with a Windows extension (`clang.exe`) and an
 expected Unix link line with `--target`; the existing test covers only the absence.
@@ -2620,9 +2586,9 @@ from a Windows runner, and an
 
 ### §75. The warnings family is not declared, and nothing emits it 🟢
 
-**Where**: `crates/6-tools/axle_lsp/src/lints.rs` (only emission of an unused warning,
-`axle.unused` / `axle.unused-mut`, editor side);
-`crates/2-sema/axle_sema/src/hir_builder/stmt/block.rs` (E0021 `unreachable_code`).
+**Where**: `crates/6-tools/axle_lsp/src/diagnostics/lints.rs` (only emission of an unused warning,
+`axle.unused` / `axle.unused-var`, editor side);
+`crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/block.rs` (E0021 `unreachable_code`).
 **Docs**: `docs/internal/lsp/lints.md`.
 > **To reconfirm:** `.claude/roadmap/docs.md` (§17) asserts that sema's `ErrorCode`
 > still carries `W0101…` "never emitted"; the removal described below must be
@@ -2651,7 +2617,7 @@ reuse.
 **Where** : `crates/7-dev/axle_internal_lint/src/passes/hir_fields.rs`,
 `crates/7-dev/axle_internal_lint/src/passes/confine/table.rs`.
 **Docs** : `.claude/rules/CONVENTIONS.md` (CONV-040).
-**Guard** : `tests/passes.rs`, a source to reject and a source to accept (below).
+**Guard** : `crates/7-dev/axle_internal_lint/tests/passes.rs`, a source to reject and a source to accept (below).
 **Size** : S. **Depends on** : none.
 
 The CONV-040 rule of `axle_internal_lint` derives its subject from the
@@ -2677,7 +2643,7 @@ not recognise these nodes: a `HirSpawn` arrives through a
 HirProgram` parameter, neither through an accessor. It takes a table of setters
 per struct and an anchor per struct (variant pattern, typed parameter).
 
-**Guard** : in `tests/passes.rs`, a source that writes `spawn.result = …` under
+**Guard** : in `crates/7-dev/axle_internal_lint/tests/passes.rs`, a source that writes `spawn.result = …` under
 `if let HirExprKind::Spawn(spawn) = &mut e.kind` outside the declaring folder,
 which the rule must refuse, and the same write through `spawn.set_result(…)`,
 which it must accept.
@@ -2774,7 +2740,7 @@ invisible — the contract of `handles::with` rests entirely on
 the trust placed in codegen. The build.rs panics (a known mangling guard),
 but the mangling does not carry the types.
 
-**Where** : `crates/5-stdlib/axle_stdlib/build_modules/native_scan.rs` (`RustSig` = `{ param_count, exc_ptr_count }`, `arity_issue`).
+**Where** : `crates/5-stdlib/axle_stdlib/build_modules/native_scan.rs` (`RustSig` = `{ param_count, exc_ptr_count, raised }`, `arity_issue`).
 
 **What blocks** : the parameter types are readable in the shim's `.rs` file
 (syn: `syn::ReturnType`, `Pat::Type`) and in the `.axle` declaration that the
@@ -2809,11 +2775,11 @@ were no longer a fixed point.
 
 **Status** : phase 1 done — `Declaration.extent` and the spans of
 `FunctionDecl` / `ConstructorDecl` / `DestructorDecl` are set by the parser,
-and `member_span.rs` is now only three accessors: `decl_start`,
-`method_start`, `prev_boundary`, `lead_start` and their byte scanners are
-removed. Phase 2 remains, the trivia stream carried by `Program`.
+and `member_span.rs` holds three accessors (`struct_item_start`, `enum_item_start`,
+`member_start`); `decl_start`, `method_start`, `prev_boundary`, `lead_start` and their
+byte scanners are removed. Phase 2 remains, the trivia stream carried by `Program`.
 
-**Guard** : `tests/preserves_the_program.rs` (fixed point over the repository
+**Guard** : `crates/6-tools/axle_fmt/tests/preserves_the_program.rs` (fixed point over the repository
 corpus) and the per-rule format tests.
 
 **Size** : M.
@@ -2822,7 +2788,7 @@ corpus) and the per-rule format tests.
 
 ### §501 — The corpus sweeps redo the same compilations 🟠
 
-Three tests of the integration binary go through the 1,730 samples with
+Three tests of the integration binary go through the 2,199 samples with
 `EXPECTED_EXIT` one after another, over several minutes: the equivalence between
 one and four codegen units (`codegen_unit_equivalence`), the one between `-O0`,
 `-O1` and `-O2` (`opt_floor_equivalence`), the allocation count
@@ -2926,15 +2892,15 @@ the families `exceptions/`, `concurrency/`, `builtins/`, `ctx/`, `expr/`, `assig
 live in `src/tests/`, and it is coverage per gate that has to be read.
 
 The shared IR readers (`function_body`, `block_text`, `defining_line`, `position_of`,
-`compile_errors`) are in `hir_codegen::test_support`; `alloc/arena_inline.rs`,
+`compile_errors`) are in `axle_codegen_lowering::test_support`; `alloc/arena_inline.rs`,
 `alloc/arena_ops.rs`, `alloc/shape_tests.rs` and `aggregates/array/concat.rs` keep a
 local copy of them, and program fixtures (a bare `ProgramCodegen`, a one-field class) are still
 rebuilt per module.
 
 **Repro** : for each `.rs` of the two crates, the number of lines against the number of `#[test]`.
 
-**Where** : `crates/3-codegen/axle_codegen/src/hir_codegen/`,
-`crates/3-codegen/axle_codegen_kernel/src/`.
+**Where** : `crates/3-codegen/axle_codegen_lowering/src/`,
+`crates/3-codegen/axle_codegen_llvm_kernel/src/`.
 
 **Leads** : one wave per family, in a neighbouring `<nom>_tests.rs`; the local copies of the
 IR readers replaced by those of `test_support`; a shared program fixture.
@@ -2960,7 +2926,7 @@ prefix on Linux), or serialise the network tests of the binary.
 
 ### §825 — One hundred and seventy-eight internal rustdoc links do not resolve, and no gate sees it 🟡
 
-`cargo doc -p axle_hir -p axle_sema -p axle_hir_facts -p axle_sema_kernel --no-deps
+`cargo doc -p axle_hir -p axle_sema -p axle_sema_facts -p axle_sema_kernel --no-deps
 --document-private-items` prints 178 `warning: unresolved link` (2026-11-22). `axle_doccheck`
 resolves the paths cited in a comment, not its rustdoc links in brackets: a link to a
 deleted method (`CtorFieldInit::report_missing`, fixed) or to a moved field
@@ -3004,12 +2970,12 @@ code when they were moved here. Each entry names the guard that keeps it fixed.
 
 The sema factories (`SemanticError::*`, minted by `def_error!`) phrase their messages in several ways: "cannot X", "X is not allowed", "X rejected", with or without a subject, with different final punctuation. The style guide in `docs/internal/errors/README.md` states the pattern, but nothing reports the messages that deviate from it. The message-construction rules (CONV-008, CONV-009) are checked by `axle_internal_lint` (`diag-message-inline`), not the wording.
 
-Repro: `grep -rn '"cannot ' crates/2-sema/axle_sema/src/error/msg/` lists messages in a phrasing outside the pattern; a message starting with a capital letter breaks the style guide's first rule.
+Repro: `grep -rn '"cannot ' crates/2-sema/axle_sema_core/src/error/msg/` lists messages in a phrasing outside the pattern; a message starting with a capital letter breaks the style guide's first rule.
 
 MISSING FACT: a listing of the factories whose wording deviates from the style guide. It is informational: no CI gate, and no mass rewrite is asked for.
 
 **Guard**: a fixture pair for the report script (a deviating message is listed, a conforming one is not), and the report exits 0 in CI.
-**Where**: `crates/2-sema/axle_sema/src/error/msg/*.rs`, `crates/2-sema/axle_sema/src/error/diag.rs` (`def_error!`), `docs/internal/errors/README.md` (style guide), `crates/7-dev/axle_internal_lint/src/passes/diag_message_inline.rs`.
+**Where**: `crates/2-sema/axle_sema_core/src/error/msg/*.rs`, `crates/2-sema/axle_sema_core/src/error/diag.rs` (`def_error!`), `docs/internal/errors/README.md` (style guide), `crates/7-dev/axle_internal_lint/src/passes/diag_message_inline.rs`.
 **Size**: S
 **Source**: `.claude/audit/diagnostics/AXLE_DIAGNOSTICS_QUALITY_ERRORCODE_COVERAGE_2026-06-19.md`, section 1.
 
@@ -3047,7 +3013,7 @@ Repro: two identical `axle_check` calls in one session return two envelopes with
 
 **Guard**: a test that the same input gives the same fingerprint across two runs and changes when the compiler version changes; a test that `expect_fingerprint` refuses a stale write.
 
-**Where**: `crates/7-dev/axle_mcp/src/` (the envelope and the tools that mutate); `crates/6-tools/axle_cli/src/build_cache.rs` (the stamp to reuse).
+**Where**: `crates/7-dev/axle_mcp/src/` (the envelope and the tools that mutate); `crates/6-tools/axle_cli/src/build_cache.rs` (the stamp to reuse); `crates/6-tools/axle_stdlib_drift/src/lib.rs` (`fingerprint`, the building block `tools/health.rs` already uses for the freshness of the stdlib).
 
 **Size**: M
 
@@ -3084,14 +3050,14 @@ Repro: `axle check file.axle --format json` is refused by the argument parser.
 ### §965 — The three `fuzz_runtime_*` targets are not wired into a CI job 🟢
 
 `fuzz_runtime_arena`, `fuzz_runtime_refcount` and `fuzz_runtime_exception` build
-and run locally, but `.gitlab/ci/fuzz.yml` defines jobs only for the front-end
+and run locally, but `.github/workflows/fuzz.yml` defines jobs only for the front-end
 targets (`fuzz:lexer`, `fuzz:parse`, `fuzz:sema`, `fuzz:codegen`,
 `fuzz:hir_meta_roundtrip`). The missing fact is a job per runtime target, gated
 like the others (`$CI_PIPELINE_SOURCE == "schedule"` or `$RUN_FUZZ == "true"`),
 so an arena or refcount regression is seen by the scheduled run.
 
 **Guard**: a scheduled `fuzz:runtime_*` job that goes red on an injected arena or refcount fault.
-**Where**: `.gitlab/ci/fuzz.yml`.
+**Where**: `.github/workflows/fuzz.yml`.
 **Size**: S.
 **Source**: `crates/7-dev/axle_fuzz/README.md:L100-L104` ("The three `fuzz_runtime_*` targets are buildable locally but not wired into a CI job yet").
 
@@ -3112,25 +3078,14 @@ so an arena or refcount regression is seen by the scheduled run.
 
 ### §977 — Codegen is split per unit, not per function, and `mcg.functions` is keyed by index 🟡
 
-Missing fact: the bitcode of one function cannot be cached, because `emit_body` writes into the module of its unit, and `ModuleCg::functions` is indexed by `FunctionId.0`. The unit split (`axle_codegen/src/units.rs`, `compiler/parallel.rs`, `--codegen-units`) already gives one LLVM context per unit; it is not the per-function granularity the cache needs.
-Static reading (not run): `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/module_cg.rs` (private `functions: Vec<Function<'ctx>>`, written only by `declare_function`, frozen after pass 2); `hir_codegen/functions/emit_body.rs`.
+Missing fact: the bitcode of one function cannot be cached, because `emit_body` writes into the module of its unit, and `ModuleCg::functions` is indexed by `FunctionId.0`. The unit split (`axle_codegen_lowering/src/units.rs`, `compiler/parallel.rs`, `--codegen-units`) already gives one LLVM context per unit; it is not the per-function granularity the cache needs.
+Static reading (not run): `crates/3-codegen/axle_codegen_lowering/src/ctx/module_cg.rs` (private `functions: Vec<Function<'ctx>>`, written only by `declare_function`, frozen after pass 2); `axle_codegen_lowering/src/functions/emit_body.rs`.
 Minimal repro to write: a build with `--codegen-units 2` whose unit boundary moves when one body grows; the object of the other unit must be byte-identical (to check).
 
 **Guard**: the byte-identity test `crates/6-tools/axle_cli/tests/integration/codegen_unit_equivalence.rs` stays green; a new test checks that a per-function bitcode is identical across two builds of an untouched function (to write).
-**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/{module_cg,program_codegen}.rs`, `hir_codegen/functions/{declare,emit_body}.rs`, `crates/3-codegen/axle_codegen/src/units.rs`.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/ctx/{module_cg,program_codegen}.rs`, `axle_codegen_lowering/src/functions/{declare,emit_body}.rs`, `crates/3-codegen/axle_codegen_lowering/src/units.rs`.
 **Size**: L (the most invasive of the blockers; depends on §975 for stable keys).
 **Source**: `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` §4 B-05, B-09; see also `.claude/roadmap/tooling.md` §15.2.
-
-### §988 — `AXLE_SAMPLE_FILTER` filters nothing in the integration suite 🟡
-
-`AXLE_SAMPLE_FILTER=globals cargo test -p axle_cli --test integration` ran 544 tests: no filter applied. The non-vacuity guard described in the session memory did not show.
-
-MINIMAL REPRO: the command above, counting the tests run.
-
-**Guard**: the integration harness asserts that a non-empty filter selects at least one sample and fewer than all.
-**Where**: `crates/6-tools/axle_cli/tests/integration/` (the sample filter).
-**Size**: S
-**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§6, §7 item 7)
 
 ### §989 — Six `control_flow/` samples have no `EXPECTED_EXIT`, so their exit code is not held 🟡
 
@@ -3154,7 +3109,7 @@ MINIMAL REPRO: the command above, counting the tests run.
 
 (a) The stdin writer in `exec.rs` ignores `write_all` errors, so a child that exits before reading reports as if it had read everything. (b) `initialize_result` answers with whatever `protocolVersion` the client sent instead of one the server implements; the supported set and what a newer client does with an older answer need a decision. (c) The sandbox root `<tmp>/axle-mcp` is shared across users and `sandbox_list` without a session lists every session.
 
-**Guard**: a `tests/tools.rs` case that a program closing stdin early reports the short write in its envelope; (b) an `initialize` test with an unknown version; (c) a per-user root test.
+**Guard**: a `crates/7-dev/axle_mcp/tests/tools.rs` case that a program closing stdin early reports the short write in its envelope; (b) an `initialize` test with an unknown version; (c) a per-user root test.
 **Where**: `crates/7-dev/axle_mcp/src/{exec,protocol,sandbox}.rs`.
 **Size**: M
 **Source**: scout hunt of the language server and dev tools.
@@ -3191,7 +3146,7 @@ MINIMAL REPRO: the command above, counting the tests run.
 TO CONFIRM. REPRO: `use std::text::StringBuilder;` then a `main` with `let mut sb : StringBuilder = new StringBuilder();`, a loop of `sb.appendI32(i); let s : string = sb.toString();`; `axle_own` with `unreleased: true` lists one binding `own$discard$<n>` of type `StringBuilder*`, `released: false`, while the `toString()` result `s` is released. Whether the builder is truly leaked at scope end or the pass misreports a discarded temporary is not settled.
 
 **Guard**: `axle build f.axle -O 0 --alloc-stats` run to compare allocations and releases, then a sample with `ALLOC_UNBALANCED` if it leaks, or a fix of the report if it does not.
-**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`StringBuilder`), `crates/2-sema/axle_sema/src/hir_passes/memory/`.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`StringBuilder`), `crates/2-sema/axle_sema_passes/src/hir_passes/memory/`.
 **Size**: S
 **Source**: scout hunt of ledger sync.
 
@@ -3237,3 +3192,26 @@ Lines: `action.yml:26-28` and `:65`; `Dockerfile:12` and `:90`.
 **Where**: `.github/actions/setup-llvm/action.yml`, `llvm.sh`
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.
+
+## Test harnesses
+
+### §1105 — The fact layer's tests lower sources through a second harness with a narrower prelude 🟢
+
+`crates/2-sema/axle_sema_facts/src/test_support.rs` keeps its own `stdlib_metadata()` and
+`analyze_code`. It decodes `axle_stdlib::STDLIB_METADATA` alone.
+
+The harness every other sema crate shares, `axle_sema_testkit`, also merges
+`axle_runtime::RUNTIME_METADATA`, as the CLI does. Two fixtures written from the same source
+can therefore see two preludes: a fixture here that declares `class E extends Exception`
+does not resolve the base the way a real compilation does.
+
+**Repro**: lower `class E extends Exception {}` through `axle_sema_facts`'s `analyze_code`
+and through `axle_sema_testkit::analyze_code`, and compare the diagnostics.
+
+**Fix**: `axle_sema_facts` takes `axle_sema_testkit` as a dev-dependency and drops
+`test_support.rs`. Any test whose result moves is a test that was reading the narrower
+prelude.
+**Guard**: the crate's own tests, green under the shared harness; no second
+`fn stdlib_metadata` under `crates/2-sema/`.
+**Where**: `crates/2-sema/axle_sema_facts/src/test_support.rs`
+**Size**: S

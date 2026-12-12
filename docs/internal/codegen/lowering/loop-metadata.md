@@ -4,7 +4,7 @@
 
 **Why.** The decision to unroll or vectorise is a fact about the program: a user annotation, or a heuristic over trip count and access shape. Sema makes that decision and stamps it. Codegen only states it to LLVM, on the one branch LLVM reads.
 
-**How.** `HirLoopMeta::unroll_directive` carries a `LoopUnrollDirective`. `loops/mod.rs::vectorize_hint_from_directive` maps it to a `VectorizeHint`. `loops/metadata.rs::attach_loop_metadata` writes the property node at the latch.
+**How.** `HirLoopMeta::unroll_directive` carries a `LoopUnrollDirective`. `loops/lowerers.rs::vectorize_hint_from_directive` maps it to a `VectorizeHint`. `loops/metadata.rs::attach_loop_metadata` writes the property node at the latch.
 
 ## From directive to hint
 
@@ -78,7 +78,7 @@ user loops built by `HirLoopBuilder` and `for_of_range` receive one.
 
 | Question | Where |
 |---|---|
-| Which hint does a directive map to? | `loops/mod.rs`, `vectorize_hint_from_directive` |
+| Which hint does a directive map to? | `loops/lowerers.rs`, `vectorize_hint_from_directive` |
 | Which property goes on the node? | `loops/metadata.rs`, `attach_loop_metadata` |
 | The remainder property | `loops/metadata.rs`, `remainder_property`; the key is `axle_common::abi::loop_hints::UNROLL_FOLLOWUP_REMAINDER` |
 | The hint's definition | `axle_common::vectorize::VectorizeHint` |

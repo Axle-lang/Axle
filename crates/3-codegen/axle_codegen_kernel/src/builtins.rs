@@ -1,11 +1,11 @@
-//! Generic builtin dispatcher — Layer 0 (L0 KERNEL).
+//! Generic builtin dispatcher.
 //!
 //! The mechanism a back-end reuses to route a numeric builtin id to a
 //! concrete lowering, without re-rolling the id → entry table and the
 //! parallel arity/dispatch string-compare chains by hand. It is fully
 //! generic over the carrier `C` (the back-end's codegen state), the
 //! argument type `A`, the produced value `V`, and the error `E`: it
-//! names no HIR / Axle type, so it stays L0 (R-09) and is testable in
+//! names no HIR / Axle type, so it stays a kernel (R-09) and is testable in
 //! isolation with dummy types.
 //!
 //! A back-end builds one [`BuiltinDispatcher`], [`register`]s each
@@ -18,7 +18,7 @@
 //! [`register`]: BuiltinDispatcher::register
 //! [`dispatch`]: BuiltinDispatcher::dispatch
 
-use crate::caches::DenseMap;
+use crate::dense_map::DenseMap;
 
 /// Argument-count contract for a registered builtin.
 ///

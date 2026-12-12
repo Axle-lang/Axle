@@ -1,7 +1,7 @@
 //! IR-shape guard for the divisor-zero trap on the nonneg→unsigned
 //! `/`/`%` path.
 //!
-//! `crates/3-codegen/axle_codegen/src/hir_codegen/ops/arith.rs` selects
+//! `crates/3-codegen/axle_codegen_lowering/src/ops/arith.rs` selects
 //! `udiv`/`urem` when sema's `hir_analyses::range` proves BOTH `Div`/`Mod`
 //! operands `>= 0`, because the unsigned form has no `INT_MIN / -1`
 //! overflow shape. That reasoning covers the *overflow* clause of the
@@ -19,7 +19,9 @@
 //! *constant* non-zero divisor is provably guard-free and must emit no
 //! compare at all.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
+use axle_codegen_lowering::labels;
 
 use super::support::{emit_ir, workspace_root};
 

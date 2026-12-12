@@ -4,7 +4,7 @@
 
 **Why.** An address-of that names a temporary instead of the storage is silent: the write through the pointer lands in dead memory, and nothing diagnoses it. A `Shared<T>` handle that points at the wrong word breaks every refcount primitive that reads its header. Both addresses must name the storage the program means.
 
-**How.** `assignment/mod.rs::addr_of` answers `&place` by the storage of the operand. `expr/casts.rs` answers the two `CastKind`s that sema inserts for a `Shared<T>` handle.
+**How.** `assignment/addr_of.rs::addr_of` answers `&place` by the storage of the operand. `expr/casts.rs` answers the two `CastKind`s that sema inserts for a `Shared<T>` handle.
 
 ## Address-of by operand
 
@@ -64,7 +64,7 @@ codegen transcribes the kind.
 | `CastKind` | Inserted at | Emitted |
 |---|---|---|
 | `SharedPayload` | a method receiver on a handle (sema's method-call lowering) | nothing: the handle already is the object's address |
-| `SharedArrayPayload` | `s[i]`, `s[i] = v` and `s.length` on a `Shared<T[]>`, lowered by `crates/2-sema/axle_sema/src/hir_builder/expr/mem/shared_array.rs` | the element address: the handle advanced past the `[capacity \| length]` header |
+| `SharedArrayPayload` | `s[i]`, `s[i] = v` and `s.length` on a `Shared<T[]>`, lowered by `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/shared_array.rs` | the element address: the handle advanced past the `[capacity \| length]` header |
 
 The array handle is the address of the `[capacity | length]` header, not of the
 elements. The refcount words sit in front of the handle at negative offsets, so
@@ -83,7 +83,7 @@ handle ─► [ capacity | length ] [ T … ]
 
 | Question | Where |
 |---|---|
-| Which case does `&x` take? | `assignment/mod.rs`, `addr_of` |
+| Which case does `&x` take? | `assignment/addr_of.rs`, `addr_of` |
 | The write path's resolvers | `assignment/lvalue.rs` |
 | The shared array view | `expr/casts.rs`, `shared_array_payload` |
 | Global loads | `expr/leaves/globals.rs`, `load_global` |

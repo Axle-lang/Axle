@@ -40,7 +40,7 @@ allocator tier).
 For the **array** allocation sites (`HeapAlloc` / `StackAlloc` /
 `SharedAlloc` / `ArenaAlloc` / `NewArray` / `ArrayRepeat`), the
 `hir_analyses::alloc_routing` pass (an `impl HirVisitMut` in
-`crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/`) stamps a
+`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/`) stamps a
 `HirAllocStrategy` so codegen reads the routing instead of recomputing
 it. The variants are :
 
@@ -83,7 +83,7 @@ whatever its size.
 
 ## Codegen dispatch
 
-`hir_codegen/alloc/` dispatches on the variant:
+`axle_codegen_lowering/src/alloc/` dispatches on the variant:
 
 | HIR variant | Lowering site | Runtime symbol |
 |---|---|---|
@@ -96,7 +96,7 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
 
 1. Allocate storage
 2. `emit_memset_zero` — skipped when `read::class::needs_zero_init` is false
-   (`hir_codegen/read/class/policy.rs`). That function reads sema's
+   (`axle_codegen_lowering/src/read/class/policy.rs`). That function reads sema's
    `HirProgram::requires_zero_init` map, keyed by the allocated `TypeId` and
    stamped by the `hir_analyses::zero_init` pass from each constructor's
    `HirFunction.ctor_inits_all`; an absent key reads as `true` (memset required). The array-allocation paths
@@ -107,7 +107,7 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
 3. `construct_into` runs the constructor and stamps the RTTI `TypeId`. It
    calls `call_ctor` (user-defined constructor or default). The call is
    **skipped** when the node carries
-   [`CtorDisposition::InlinedAtSite`](../../../../crates/0-base/axle_hir/src/verdict/ctor.rs)
+   [`CtorDisposition::InlinedAtSite`](/crates/0-base/axle_hir_core/src/verdict/class/ctor.rs)
    — sema's `ctor_inline` pass already spliced the constructor body in as
    explicit statements at the site (the owned-graph arena promotion), so
    re-invoking it would double-construct; the alloca / zero-init / RTTI
@@ -197,7 +197,7 @@ from. See [`block-cache.md`](block-cache.md).
 
 ## Centralisation
 
-- All runtime calls go through `hir_codegen/runtime/call_builder.rs::RuntimeCall`.
+- All runtime calls go through `axle_codegen_lowering/src/runtime/call_builder.rs::RuntimeCall`.
   The runtime function is declared once through `ProgramCodegen::declare_runtime`.
 - ABI names come from `axle_common::abi::symbol::*` — never
   hand-typed string literals on the codegen side.

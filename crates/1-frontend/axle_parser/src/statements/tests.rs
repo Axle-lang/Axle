@@ -5,7 +5,7 @@
 mod tests {
     #[test]
     fn test_parse_if_statement() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -33,7 +33,7 @@ mod tests {
 
     #[test]
     fn test_parse_for_loop() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -67,7 +67,8 @@ mod tests {
 
     #[test]
     fn test_parse_let_mut_is_writable() {
-        use axle_ast::{Mutability, StatementKind};
+        use axle_ast::declaration::Mutability;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -86,7 +87,8 @@ mod tests {
 
     #[test]
     fn test_parse_let_plain_is_immutable() {
-        use axle_ast::{Mutability, StatementKind};
+        use axle_ast::declaration::Mutability;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -128,7 +130,8 @@ mod tests {
 
     #[test]
     fn test_parse_let_mut_destructuring_is_writable() {
-        use axle_ast::{Mutability, StatementKind};
+        use axle_ast::declaration::Mutability;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -149,7 +152,7 @@ mod tests {
 
     #[test]
     fn test_parse_for_of_simple() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -169,7 +172,7 @@ mod tests {
 
     #[test]
     fn test_parse_for_of_destructure() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -189,7 +192,7 @@ mod tests {
 
     #[test]
     fn test_parse_for_loops_integration() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -231,7 +234,7 @@ mod tests {
 
     #[test]
     fn test_parse_while_loop() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -251,7 +254,7 @@ mod tests {
 
     #[test]
     fn test_parse_return_statement() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -271,7 +274,7 @@ mod tests {
 
     #[test]
     fn test_parse_break_statement() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -291,7 +294,7 @@ mod tests {
 
     #[test]
     fn test_parse_continue_statement() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -311,7 +314,7 @@ mod tests {
 
     #[test]
     fn test_parse_defer_statement() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -331,7 +334,7 @@ mod tests {
 
     #[test]
     fn test_parse_synchronized_with_lock_parses_to_synchronized() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -364,7 +367,8 @@ mod tests {
     /// the retired `Type name` declaration that two adjacent words would otherwise open.
     #[test]
     fn test_parse_ownership_verb_statements_are_expressions() {
-        use axle_ast::{ExpressionKind, StatementKind};
+        use axle_ast::expression::ExpressionKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -400,7 +404,7 @@ mod tests {
 
     #[test]
     fn test_parse_drop_statement_takes_bare_operand() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -429,7 +433,7 @@ mod tests {
 
     #[test]
     fn test_parse_try_catch_name_first() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -470,7 +474,7 @@ mod tests {
 
     #[test]
     fn test_parse_try_catch_multi_catch() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -494,7 +498,7 @@ mod tests {
 
     #[test]
     fn test_parse_throw_statement() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -514,7 +518,7 @@ mod tests {
 
     #[test]
     fn test_parse_atomic_i32_variable() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -534,7 +538,7 @@ mod tests {
 
     #[test]
     fn test_parse_atomic_i64_variable() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -554,7 +558,7 @@ mod tests {
 
     #[test]
     fn test_parse_atomic_boolean_variable() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -574,7 +578,7 @@ mod tests {
 
     #[test]
     fn test_parse_multiple_atomic_variables() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -617,7 +621,7 @@ mod tests {
     /// `let`, `atomic` being a type and not a modifier keyword.
     #[test]
     fn test_parse_let_with_atomic_type() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -637,7 +641,7 @@ mod tests {
 
     #[test]
     fn test_parse_multiple_atomic_types() {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
 
         use axle_lexer::tokenize;
 
@@ -669,7 +673,8 @@ mod tests {
 
     #[test]
     fn test_vectorize_for_of_parses_with_enable_hint() {
-        use axle_ast::{StatementKind, VectorizeHint};
+        use axle_ast::statement::StatementKind;
+        use axle_ast::VectorizeHint;
 
         use axle_lexer::tokenize;
 
@@ -687,7 +692,8 @@ mod tests {
 
     #[test]
     fn test_vectorize_disable_for_loop_parses_with_disable_hint() {
-        use axle_ast::{StatementKind, VectorizeHint};
+        use axle_ast::statement::StatementKind;
+        use axle_ast::VectorizeHint;
 
         use axle_lexer::tokenize;
 
@@ -705,7 +711,8 @@ mod tests {
 
     #[test]
     fn test_vectorize_width_parses_to_width_variant() {
-        use axle_ast::{StatementKind, VectorizeHint};
+        use axle_ast::statement::StatementKind;
+        use axle_ast::VectorizeHint;
 
         use axle_lexer::tokenize;
 
@@ -725,7 +732,8 @@ mod tests {
 
     #[test]
     fn test_unroll_parses_to_unroll_variant() {
-        use axle_ast::{StatementKind, VectorizeHint};
+        use axle_ast::statement::StatementKind;
+        use axle_ast::VectorizeHint;
 
         use axle_lexer::tokenize;
 
@@ -792,7 +800,7 @@ mod tests {
 
     #[test]
     fn test_parse_block_missing_semicolon_keeps_following_statements() {
-        use axle_ast::DeclarationKind;
+        use axle_ast::declaration::DeclarationKind;
 
         use axle_lexer::tokenize;
 
@@ -830,7 +838,7 @@ mod tests {
 
     #[test]
     fn test_parse_missing_semicolon_preserves_later_declarations() {
-        use axle_ast::DeclarationKind;
+        use axle_ast::declaration::DeclarationKind;
 
         use axle_lexer::tokenize;
 

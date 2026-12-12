@@ -20,7 +20,7 @@ tree that sema annotates and codegen reads; it is the only input codegen sees.
 [L2] axle_parser       : Vec<SpannedToken> → Program (AST)
    │
    ▼
-[L2] axle_sema         : &Program → HirProgram
+[L2] axle_sema_lowering → axle_sema_passes         : &Program → HirProgram
                          (typing + ownership + exceptions + escape
                           + transforms + checks + analyses)
    │
@@ -33,12 +33,12 @@ tree that sema annotates and codegen reads; it is the only input codegen sees.
                          in-process (R-05)
 ```
 
-Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.md).
+Orchestrated by [`axle_cli::pipeline`](/crates/6-tools/axle_cli/README.md).
 
 ## Key points
 
 - **HIR is the only codegen path.** `axle_codegen` has zero `axle_ast` dependency — it consumes `HirProgram` and nothing else from the upstream phases.
-- **Exceptions, strings, generics are not distinct phases.** They are `HirExprKind` / `HirStmtKind` consumed by `axle_codegen::hir_codegen::*`.
+- **Exceptions, strings, generics are not distinct phases.** They are `HirExprKind` / `HirStmtKind` consumed by `axle_codegen_lowering::*`.
 - **Sema is pure (L2).** No I/O, no globals, no `process::exit`. Diagnostics are returned (`Result<HirProgram, Vec<SemanticError>>`).
 - **Codegen is exhaustive.** The expr/stmt dispatchers have no wildcard arms. Adding a HIR variant breaks codegen compilation until handled.
 
@@ -46,16 +46,16 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.m
 
 1. **Lexer** — `logos`, longest-match, escape sequences, doc-comments preserved. See `crates/1-frontend/axle_lexer/README.md`.
 2. **Parser** — recursive descent for decls/stmts/types, Pratt for expressions. Multi-level error recovery (accumulator + sync + speculation). See `crates/1-frontend/axle_parser/README.md`.
-3. **Sema** — driven by `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator (one method per phase).
+3. **Sema** — driven by `driver::SemaPipeline`, which runs the lowering and then `ProgramRun`, the named-stage orchestrator of the passes (one method per phase).
    Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses.
 
    The list above is the coarse shape. The executed sequence, in the order `SemaPipeline::run_recovering` runs it, is in the sema pipeline page; the crate README gives a coarser split.
-   The blocking-check order is held as data by the pass table in `pipeline/checks_schedule.rs`, run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`. Each row declares a `PassTier` — `Verify`, `Lower` or `Optimise` — and `check_order` refuses a table where an `Optimise` row precedes a `Verify` one, or where anything mandatory `requires` an optional pass. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
+   The blocking-check order is held as data by the pass table in `pipeline/checks_schedule.rs`, run by the kernel driver `axle_sema_kernel::pass::Pipeline`. Each row declares a `PassTier` — `Verify`, `Lower` or `Optimise` — and `check_order` refuses a table where an `Optimise` row precedes a `Verify` one, or where anything mandatory `requires` an optional pass. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md).
-   Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are linked into the user module verbatim.
+   Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are folded into the user module by need: only the definitions the program reaches come in, and a whole fold is the fallback when the need cannot be computed.
    A handful of hot native (Rust) runtime leaves (`axle_runtime::RUNTIME_NATIVE_IR` — the `Shared<T>` free/downgrade/upgrade trio and the string free/length-read leaves) are imported as `available_externally` so LLVM inlines them at the call site instead of crossing the opaque `libaxle_runtime.a` boundary.
    See [`../runtime/modules/native-ir-leaves.md`](../runtime/modules/native-ir-leaves.md). This is an IR merge, not link-time optimisation: there is no LTO plugin at the `lld` step.
-5. **Binary emission** — `axle_codegen_kernel::machine::verify_and_write` (the one door, and it verifies first), then lld. Windows links **in this process** through the kernel's `machine::lld_link`, so a user needs no `lld-link.exe` on their `PATH`; Unix spawns a cc driver over `ld.lld`. See [`../codegen/binary/`](../codegen/binary/).
+5. **Binary emission** — `axle_codegen_llvm_kernel::machine::verify_and_write` (the one door, and it verifies first), then lld. Windows links **in this process** through `axle_codegen_llvm_kernel`'s `machine::lld_link`, so a user needs no `lld-link.exe` on their `PATH`; Unix spawns a cc driver over `ld.lld`. See [`../codegen/binary/`](../codegen/binary/).
    After a successful link, the CLI's `deploy_link_dlls` (`crates/6-tools/axle_cli/src/pipeline/emit.rs`) copies each `--link-lib` / manifest `[link]` library's `<lib>.dll` found in the `--lib-path` directories next to the produced executable (Windows sidecar deployment).
    A missing DLL is fine (static / system libs); a failed copy warns without failing the build.
 
@@ -75,10 +75,10 @@ analyses files nobody imported yet.
 
 ```rust
 let tokens   = axle_lexer::tokenize_with_source(source, source_id)?;
-let program  = axle_parser::parse(tokens)?;                            // → axle_ast::Program
+let program  = axle_parser::parse(tokens)?;                            // → axle_ast::program::Program
 var opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
-opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
-let hir      = axle_sema::analyze_with_opts(&program, opts)?;          // → axle_hir::HirProgram
+opts.simd_capabilities = compiler.simd_capabilities();
+let hir      = axle_sema::analyze_with_opts(&program, opts)?;          // → axle_hir::program::HirProgram
 let bytes    = axle_codegen::Compiler::new(...).compile_hir_to_binary(&hir, &out)?;
 ```
 
@@ -87,8 +87,8 @@ Notes:
   It verifies each blob's `schema_version` against `CURRENT_SCHEMA_VERSION` and returns a typed `MetaDecodeError` (not a raw bincode panic) on decode failure or stale schema.
   A mismatch in the embedded binary is the "binary is corrupt, reinstall" case.
   Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
-- `host_simd_capabilities()` is cached inside `axle_codegen` and fed back into sema so the `vectorize` checks reject hints unsupported on the host.
-- The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header,decisions}`. Only the final step differs per emit kind; `decisions` additionally brackets the analysis with a `axle_hir::decision` recorder, since the journal records only while one is live.
+- `Compiler::simd_capabilities()` answers for the target and CPU the build emits, from the same `--target`, `--target-cpu` and `--target-features` codegen is given, and is fed back into sema so the `vectorize` checks reject hints the emitted code cannot run. Sema records what it planned on the program (`HirProgram::planned_simd`), and `Compiler::compile_module` refuses a plan wider than its own target offers. `host_simd_capabilities()` is the host-only snapshot behind it for a native build.
+- The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header,decisions}`. Only the final step differs per emit kind; `decisions` additionally brackets the analysis with a `axle_sema_decisions` recorder, since the journal records only while one is live.
 - **The parsed tree is released when the analysis returns.** The HIR owns everything emission reads, so the driver empties `Program::declarations` before codegen starts (`EmitKind::prints_the_parsed_tree` names the one artefact that still needs it, `--emit=ast`). Held through emission, the tree sits under codegen's memory peak for nothing; a new artefact that reads the AST must answer `true` there or it prints an empty program.
 - LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`server/dispatch.rs` / `server/server.rs`).
   Open and save re-analyse immediately. There is no incremental (Salsa) memoisation.
@@ -100,11 +100,11 @@ Notes:
 
 The pipeline upholds the following invariants. They are enforced either by tooling or by compile-time exhaustiveness:
 
-- **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/watchdogs/check_layers.sh` rejects violations.
-- **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen::labels::*`. Codegen diagnostic strings live in `axle_codegen::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
+- **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the kernel crates reference no Axle domain type. `tools/watchdogs/check_layers.sh` rejects violations.
+- **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen_lowering::labels::*`. Codegen diagnostic strings live in `axle_codegen_lowering::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
 - **Single codegen path.** `axle_codegen` has no `axle_ast` dependency at all, and no front-end or sema dependency in its normal dependencies; `axle_lexer`, `axle_parser` and `axle_sema` appear only as dev-dependencies, for its tests.
-- **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema` (`hir_checks/`, `hir_passes/memory/escape/`, `hir_analyses/`) and are scheduled by `analyze_with_opts` — there is no separate analyser crate.
-- **Exhaustive dispatchers.** `HirExprKind` and `HirStmtKind` are matched without a wildcard arm in `axle_codegen::hir_codegen::*`. Adding a HIR variant fails to compile until codegen handles it.
+- **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema_passes` (`hir_checks/`, `hir_passes/memory/escape/`, `hir_analyses/`) and are scheduled by `axle_sema_passes::pipeline`, which `axle_sema::analyze_with_opts` runs — there is no separate analyser crate.
+- **Exhaustive dispatchers.** `HirExprKind` and `HirStmtKind` are matched without a wildcard arm in `axle_codegen_lowering::*`. Adding a HIR variant fails to compile until codegen handles it.
 
 ### CI watchdog scripts
 
@@ -114,15 +114,15 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 |---|---|
 | `check_layers.sh` | Cross-crate dependency layering (R-01 … R-09) |
 | `axle_internal_lint` `hir-visit-in-codegen` | Codegen never imports / impls `HirVisit` or `HirVisitMut` |
-| `axle_internal_lint` `inline-symbol-literal` | LLVM labels come from `axle_codegen::labels::*` (or a file-local `const` in the kernel); FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |
+| `axle_internal_lint` `inline-symbol-literal` | LLVM labels come from `axle_codegen_lowering::labels::*` (or a file-local `const` in `axle_codegen_llvm_kernel`); FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |
 | `axle_internal_lint` `diag-message-inline` | No `format!("{:?}", ty)` at diagnostic sites |
 | `axle_internal_lint` `diag-message-inline` | No multi-line `format!()` at diagnostic sites |
 | `axle_internal_lint` `no-dummy-span` | No `Span::dummy()` in production code |
 | `axle_internal_lint` `unsupported-ratchet` | `CodegenError::Unsupported` count stays at baseline |
 | `axle_internal_lint` `no-typeid-zero` | No `TypeId::new(0)` / `TypeId::default()` — the sentinel-id slot is reserved for `axle_hir`'s pre-seeded types |
 | `axle_internal_lint` `file-too-long` | Every production file ≤ 450 non-test lines |
-| `axle_internal_lint` `hir-walker-in-codegen` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema. Exempt: `hir_codegen/read/`, the reading surface, where a fact-shaped signature is the reader being declared rather than a decision taken |
-| `axle_internal_lint` `hir-read-outside-reading-surface` | Every read of `cg.hir` in `axle_codegen` sits inside `hir_codegen/read/`, the reading surface carrying one function per stamped fact — a lowerer that cannot reach the HIR cannot re-derive a fact from it. Gates the *access*, not a helper signature, so the three shapes rustfmt gives `cg.hir` are all matched. The same invariant is asked a second way of a `&HirLocal` / `&HirParameter` / `&HirFunction`: a field read off one of those is the same finding, whether the node came from an accessor or arrived as a parameter — the anchor is the node's type, so the rule does not depend on how it was obtained. The node's own `id` is read anywhere: it addresses the node rather than saying anything about it, and it is what the surface's own readers take. Exempt: `hir_codegen/ctx/resolve.rs` and `hir_codegen/ctx/local_index.rs`, the addressing layer `read/` is built on, and `axle_codegen/src/units.rs`, the unit partitioner `read/` is `pub(in crate::hir_codegen)`-closed to |
+| `axle_internal_lint` `hir-walker-in-codegen` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema. Exempt: `axle_codegen_lowering/src/read/`, the reading surface, where a fact-shaped signature is the reader being declared rather than a decision taken |
+| `axle_internal_lint` `hir-read-outside-reading-surface` | Every read of `cg.hir` sits inside `axle_codegen_lowering/src/read/`, the reading surface carrying one function per stamped fact — a lowerer that cannot reach the HIR cannot re-derive a fact from it. Gates the *access*, not a helper signature, so the three shapes rustfmt gives `cg.hir` are all matched. The same invariant is asked a second way of a `&HirLocal` / `&HirParameter` / `&HirFunction`: a field read off one of those is the same finding, whether the node came from an accessor or arrived as a parameter — the anchor is the node's type, so the rule does not depend on how it was obtained. The node's own `id` is read anywhere: it addresses the node rather than saying anything about it, and it is what the surface's own readers take. Exempt: `axle_codegen_lowering/src/ctx/resolve.rs` and `axle_codegen_lowering/src/ctx/local_index.rs`, the addressing layer `read/` is built on, and `axle_codegen_lowering/src/units.rs`, the unit partitioner, which `read/` (a private module of the crate) does not serve |
 | `axle_internal_lint` `kind-match-outside-dispatcher` | A `match` / `matches!` naming a `HirExprKind` / `HirStmtKind` variant, only inside the declared dispatchers and variant-unpackers |
 | `check_no_hir_stmt_walk_wildcard.sh` | A hand-rolled HIR statement walk (covering ≥3 loop variants) outside an `impl HirVisit*` is exhaustive — every `HirStmtKind` is enumerated so a new variant breaks the build instead of being silently skipped. Both spellings of the hole are caught: a `match` closed by a wildcard arm, and a run of `if let HirStmtKind::…` arms, which has no wildcard because falling off the end of the chain *is* the wildcard |
 | `check_no_manual_full_hir_walk.sh` | Stricter than the wildcard gate: a statement-kind `match` covering ≥4 loop variants (the signature of a full statement walk) is rejected even when fully enumerated, unless it sits inside an `impl HirVisit* / HirStmtRewrite` or delegates descent to `walk_hir_stmt*` — re-rolling the descent skeleton by hand duplicates `axle_hir::visitor` |
@@ -143,12 +143,12 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `vestigial-handle` | A `handle : i64` field only lives on a real handle class (one with a constructor or methods that populate it) |
 | `check_hash_seed_before_use.sh` | The seed store's predicate stays wired: `HirProgram::uses_hash_key` is written only by the whole-program `hir_analyses::hash_key_usage` (never by an AST-lowering site, which is blind to the container templates), the analysis is scheduled, `emit_hash_seed_init` stays in `main`'s prologue, and no pre-main static initialiser is emitted — so no `hash_key` ever hashes against the zero key (the HashDoS guard at the codegen boundary) |
 | `check_platform_cross.sh` | The platform-bearing crates (`axle_runtime`, `axle_stdlib`) must `cargo check` for each of `x86_64-pc-windows-gnu`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and `aarch64-pc-windows-msvc`; every OS-specific lives behind a single seam, so an import outside it fails the gate instead of breaking the other platform; the `stdlib.bc` / `runtime.bc` each cross build writes must carry that target's triple, not the host's. `axle_tls` is out of scope: `ring` compiles C, so cross-checking it needs a cross `cc` |
-| `check_l0_purity.sh` | The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) reference no Axle domain type and depend only on `axle_common` / `inkwell` (R-09) |
-| `axle_internal_lint` `raw-builder-in-codegen` | Every codegen IR op goes through the kernel's guarded `FnBuilder` (`cg.ir()`); no raw `cg.mcg.builder` use except the `unsafe` GEP builders the kernel cannot wrap |
-| `axle_internal_lint` `panicking-downcast` | No panicking LLVM `into_*_value()` / `into_*_type()` downcast in codegen — the kernel's fallible `downcast::expect_*` / `expect_*_type` families surface a typed `IrError::Shape` instead |
+| `check_l0_purity.sh` | The kernel crates (`axle_interval`, `axle_sema_kernel`, `axle_codegen_llvm_kernel`) reference no Axle domain type and depend only on `axle_common` / `axle_interval` / `inkwell` (R-09) |
+| `axle_internal_lint` `raw-builder-in-codegen` | Every codegen IR op goes through `axle_codegen_llvm_kernel`'s guarded `FnBuilder` (`cg.ir()`); no raw `cg.mcg.builder` use except the `unsafe` GEP builders the kernel cannot wrap |
+| `axle_internal_lint` `panicking-downcast` | No panicking LLVM `into_*_value()` / `into_*_type()` downcast in codegen — `axle_codegen_llvm_kernel`'s fallible `downcast::expect_*` / `expect_*_type` families surface a typed `IrError::Shape` instead |
 | `axle_internal_lint` `alloca-outside-entry` | Every stack allocation is emitted in the function entry block (`ProgramCodegen::entry_slot` → `FnBuilder::alloca_in_entry`; `FnBuilder::slot_in_entry` for a caller that wants the typed `Addr` straight); a body-positioned alloca re-allocates per loop iteration |
 | `axle_internal_lint` `std-in-runtime-leaf` | `axle_runtime`'s production code names none of `std::{env, fs, io, net, process, thread, time}` — each is an entry point whose body reaches `panic!`, and a staticlib fuses its codegen units into one object, so a single edge loads `std`'s unit (panic hook, backtrace reader, demangler) into every compiled program. Every one of them has a seam in the runtime already (`ffi/os_time.rs`, `ffi/os_env.rs`, `ffi/fs_shims/`, `concurrency/thread/os_thread.rs`, `concurrency/sync/platform/*.rs`, `diag.rs`), so the gate carries no allowlist. `Duration` is `core`'s and is spelled `core::time::Duration` for that reason |
-| `axle_internal_lint` `lld-reached-outside-door` + `linker-spawned-as-subprocess` | LLD is reached through `axle_codegen_kernel::machine::lld_link` and nowhere else. Two ways back: a second caller naming the shim's `axle_lld_link_*` symbol, which skips the poison flag that stops a link running on state LLD declared spent; and a `Command::new` naming a linker again, which silently puts `lld-link` back on the user's `PATH` as a requirement. The Unix `cc` driver is exempt — it is not a linker, it supplies `crt1.o` and the sysroot paths |
+| `axle_internal_lint` `lld-reached-outside-door` + `linker-spawned-as-subprocess` | LLD is reached through `axle_codegen_llvm_kernel::machine::lld_link` and nowhere else. Two ways back: a second caller naming the shim's `axle_lld_link_*` symbol, which skips the poison flag that stops a link running on state LLD declared spent; and a `Command::new` naming a linker again, which silently puts `lld-link` back on the user's `PATH` as a requirement. The Unix `cc` driver is exempt — it is not a linker, it supplies `crt1.o` and the sysroot paths |
 
 The authoritative script → rule mapping is the `Enforcement:` line each rule
 carries in `.claude/rules/CONVENTIONS.md`; this table mirrors it.
@@ -252,7 +252,7 @@ Every `unsafe` block across `axle_runtime` — its `mem/`, `concurrency/` and `f
 
 - [`philosophy.md`](philosophy.md) — why this pipeline
 - [`crate-layout.md`](crate-layout.md) — which crate does what
-- [`kernels.md`](kernels.md) — the L0 kernels the pass scheduler / fixpoint / IR builder come from
+- [`kernels.md`](kernels.md) — the kernels the pass scheduler / fixpoint / IR builder come from
 
 ## Limits / Uncabled
 
@@ -260,4 +260,4 @@ Every `unsafe` block across `axle_runtime` — its `mem/`, `concurrency/` and `f
 |---|---|---|
 | Link-time optimisation of the runtime into user code | Not wired. The runtime is merged as IR for a fixed set of leaves; there is no LTO plugin at the `lld` step. | `axle_codegen` binary emission, after the IR merge. |
 | Incremental (memoised) re-analysis in the LSP | Not built. Every edit re-runs lex, parse and sema for the file set. | LSP analysis driver (`axle_lsp`). |
-| In-process `lld` on Unix | Not wired. Unix links through a `cc` driver that runs `ld.lld`; only Windows links in-process. | `axle_codegen_kernel::machine::lld_link`. |
+| In-process `lld` on Unix | Not wired. Unix links through a `cc` driver that runs `ld.lld`; only Windows links in-process. | `axle_codegen_llvm_kernel::machine::lld_link`. |

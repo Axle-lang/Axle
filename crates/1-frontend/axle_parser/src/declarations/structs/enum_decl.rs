@@ -1,8 +1,9 @@
 //! `enum Name { variants }` declarations.
 
-use axle_ast::{
-    Annotation, AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, RawConversion,
+use axle_ast::declaration::{
+    Annotation, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, RawConversion,
 };
+use axle_ast::types::AxleType;
 
 use axle_lexer::Token;
 

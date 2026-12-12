@@ -28,7 +28,7 @@ Sema analysis ──▶ Decision ──▶ Stamp field on HIR node
 ```
 
 The passes are scheduled by `hir_analyses::run_all`
-(`crates/2-sema/axle_sema/src/hir_analyses/mod.rs`) over the ordered table in
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/mod.rs`) over the ordered table in
 `hir_analyses/schedule.rs`, run in declared order by
 `axle_sema_kernel::pass::Pipeline` (the `requires` column names the
 intra-phase data dependencies; `Pipeline::try_new` rejects a violated
@@ -37,15 +37,14 @@ on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build)
 catches any pass that didn't execute before codegen consumed the
 program.
 
-## Where a stamped fact lives — `axle_hir::verdict`
+## Where a stamped fact lives — `axle_hir_core::verdict`
 
 A fact reaches codegen one of two ways, and the choice is not cosmetic.
 
-**On the node.** `axle_hir::verdict::*` holds the fact types as **total enums**
-the HIR node carries — one module per family: `abandoned`, `abi`, `arith`, `class`,
-`confinement`, `ctor`, `div`, `escape`, `last_drop`, `monitor`, `range`, `rethrow`,
-`return_claim`, `sharing`, `trait_release`, `writes`. They live in `axle_hir`
-because the HIR *is* the contract between the two crates: a classification
+**On the node.** `axle_hir_core::verdict::*` holds the fact types as **total enums**
+the HIR node carries — one folder per family, one module per fact: `abi`, `access`,
+`arithmetic`, `class`, `control`, `effects`, `function`, `memory`. They live in `axle_hir_core`,
+under the nodes that carry them, because the HIR *is* the contract between the two crates: a classification
 written on the codegen side is a fact codegen derived (CONV-001 forbids it),
 and one written on the sema side with no carrier has to travel in a side table.
 
@@ -63,7 +62,7 @@ classification is a compile error until every consumer has decided what to do
 with it — rather than a silent fall-through to whichever boolean happened to be
 `false`.
 
-A fact may also carry **who proved it**: `axle_hir::Stamped<T>` wraps a value
+A fact may also carry **who proved it**: `axle_hir_core::stamp::Stamped<T>` wraps a value
 with the `PassId` that concluded it and the `Reason` it concluded from. That is
 what makes a wrong stamp traceable to a pass instead of merely visible in the
 emitted IR. It is worn **only when something consumes the provenance**: a reader
@@ -85,7 +84,7 @@ dereference for an answer it discards.
   not at the call sites: `HirCastExpr::settle_value_fit` (range) declines when the
   relational pass owns the stamp, `refine_width_fit` (relational) only raises it.
 - **The doors of the analysis stamps on `HirFunction`, `HirLocal`, loop metas,
-  accesses and allocations sit in `program/model/analysis_doors.rs`; the `HirLocal` and `HirParameter` doors sit in `program/model/binding_doors.rs`.**
+  accesses and allocations sit in `program/model/functions/analysis_doors.rs`; the `HirLocal` and `HirParameter` doors sit in `program/model/bindings/binding_doors.rs`.**
 - **The doors of a `HirProgram` fact sit in `program/fact_doors.rs`**, and the
   id-table doors in `program/doors.rs`. A program fact several sites write
   (`uses_exceptions`, `stdlib_classes`, `trait_default_impls`,
@@ -140,9 +139,9 @@ dereference for an answer it discards.
 | `access_bytes` | [abi](lowering-stamps/abi.md) | `hir_analyses::access_bytes` | codegen `optimization::metadata::tbaa::AliasTag`, `mem::field`, `mem::index::read`, `assignment`, `vector_builtins::memory` | `Reinterpreted` (no tag, byte alignment) |
 | `field_receiver` | [abi](lowering-stamps/abi.md#field_receiver) | `hir_analyses::field_receiver` | codegen `mem::field` | `Value` (the receiver is loaded whole) |
 | `call_effects` | [abi](lowering-stamps/abi.md) | `hir_analyses::call_effects` | codegen `expr::calls` | not-tail, clears every cache (conservative) |
-| `loop_unroll` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::loop_unroll` | codegen `loops::vectorize_hint_from_directive` | `Inherit` (no directive) |
+| `loop_unroll` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::loop_unroll` | codegen `loops::lowerers::vectorize_hint_from_directive` | `Inherit` (no directive) |
 | `unpredictable_branch` | [loops-and-calls](lowering-stamps/loops-and-calls.md#unpredictable_branch) | `hir_analyses::loops::unpredictable_branch`, through `HirProgram::set_unpredictable_branches` | codegen `stmt::if_stmt` (via `read::program::branch_predictability`) | `Unknown` (no `!unpredictable`) |
-| `short_trip` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::short_trip` (refines `unroll_directive` after `loop_unroll`, through `HirLoopMeta::refine_inherited_to_no_vectorize`) | codegen `loops::vectorize_hint_from_directive` | the directive `loop_unroll` chose (`Inherit`) |
+| `short_trip` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::short_trip` (refines `unroll_directive` after `loop_unroll`, through `HirLoopMeta::refine_inherited_to_no_vectorize`) | codegen `loops::lowerers::vectorize_hint_from_directive` | the directive `loop_unroll` chose (`Inherit`) |
 | `loop_arena_scope` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loop_arena_scope` | codegen `loops` | `false` (function-level scope only) |
 | `tail_expr` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::tail_expr` | codegen `functions::emit_body::lower_body` | `false` (fall-through) |
 | `subclass_closure` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::subclass_closure` | codegen `exceptions::dispatch::emit_dispatch_chain` (exceptions), `expr::rtti` (classes) | exceptions: query fallback `[expected]`; classes: empty `descendants`, meaning the target alone |
@@ -159,8 +158,8 @@ dereference for an answer it discards.
 | `CallSiteFacts::vector_math` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md#callsitefactsvector_math) | `hir_builder` primitive method dispatch (`try_numeric_method`) | codegen `ops::vector_math` (via `CallEffect::vector_math`) | `None` (no kernel offered; a widened call is one scalar call per lane) |
 | `atomic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::atomic_lowering` | codegen `read::function::atomic`; the call-site consumer is **Unverified** | `None` (call the native shim) |
 | `HirTryCatchStmt::rethrow` | [effects](effects.md) | `hir_analyses::call_effects` | codegen `exceptions::dispatch::emit_dispatch_chain`, `emit_rethrow_tail` | `Possible` (keep the rethrow tail) |
-| `HirSynchronizedStmt::exclusion` | [concurrency lowering](../../codegen/runtime-interface/synchronized.md) | `hir_analyses::monitor_exclusion` | codegen `runtime::synchronized` | `Observable` (take the monitor) |
-| `HirLocal::refcount_pair_is_net_zero` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::refcount_balance` (via `axle_hir_facts::ownership::rc::alias_pair_verdicts`) | `hir_passes::refcount_balance` (skips the inc), `drop_insertion::walk::decl` (skips the dec) | `false` (both halves emitted) |
+| `HirSynchronizedStmt::exclusion` | [concurrency lowering](../../codegen/runtime-interface/synchronized.md) | `hir_analyses::monitor_exclusion` | codegen `stmt::synchronized` | `Observable` (take the monitor) |
+| `HirLocal::refcount_pair_is_net_zero` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::refcount_balance` (via `axle_sema_facts::ownership::rc::alias_pair_verdicts`) | `hir_passes::refcount_balance` (skips the inc), `drop_insertion::walk::decl` (skips the dec) | `false` (both halves emitted) |
 | `HirFunction::reach` | [reach](../transforms/reach.md) | `hir_passes::reach` (through `HirFunction::set_reach`, which drops the body with it) | `HirFunction::is_source_body` / `is_rewritable_body` (every pass that selects bodies through them), codegen's `units::emits_a_body` | `Reached` (analysed and emitted) |
 | `HirLocal::binder_owns_payload` | [ownership flow](../checks/ownership.md) | `hir_passes::payload_binder_move` — see [below](#a-match-payload-binder-that-owns-the-payload) | `hir_checks::ownership::flow::binders` (a stamped binder is not a second release), `drop_insertion::walk` (`rewrite_arm_body` files the arm's release), codegen `expr::match_enum::clear_moved_payload_slots` | `false` (the scrutinee still releases the payload) |
 | `HirLocal::payload_moved_out` | [ownership flow](../checks/ownership.md) | `hir_passes::payload_binder_move` — see [below](#a-match-payload-binder-that-owns-the-payload) | `hir_checks::ownership::flow` (`note_scrutinee_payload_move` refuses every later read as E0501) | `false` (the enum is whole after the match) |
@@ -174,15 +173,16 @@ dereference for an answer it discards.
 | `HirSpawn::result` | [concurrency lowering](../../codegen/lowering/concurrency.md) | two halves, two writers — see [below](#spawn-result-fate-and-release) | codegen `concurrency::spawn` → `thunk` / `discard`; sema `async_check` (E0729) | `Discarded(None)` for a thread (a leak, never a release of storage another owner still holds) |
 | `HirSpawn::unclaimed_release` | [concurrency lowering](../../codegen/lowering/concurrency.md) | `hir_analyses::thread_result_release` — see [below](#spawn-arguments-and-the-unconsumed-result) | codegen `concurrency::spawn` (`spawn_door`) | `None` (a leak of an abandoned value, never a release of an alias) |
 | `HirSpawn::result_release` | [concurrency lowering](../../codegen/lowering/concurrency.md) | the escape pass's handover stamp (`hir_passes::escape::handover`), through `HirSpawn::set_result_release` — see [below](#spawn-result-fate-and-release) | codegen `concurrency::spawn` → `thunk` / `discard` (`release_one`) | `None` (a leak of a thread's `T[]`, destructor-bearing struct or stdlib handle — never a release of an alias) |
-| `HirSpawn::unwind` | [exceptions](../../codegen/lowering/exceptions.md) | `hir_passes::memory::drop_insertion` (a spawn is a raising site in `axle_hir_facts::cfg::unwind`) | codegen `concurrency::spawn` (the post-call unwind poll) | no cleanups (the owned locals leak on a refused launch) |
-| `HirFunction::wait` | [E0767](../../errors/codes/concurrency.md) | the declaration's `@wait(parks)` at synthesis; for a stdlib import, `HirFunction::set_wait` from the export's derived fact (`stdlib_class::free_function`) | `axle_hir_facts::call::suspending` (E0767) | `Returns` |
-| `HirFunction::writes_when_called` | [callee writes](effects/callee-writes.md) | `hir_analyses::effects::callee_writes` (rows `callee_writes`, then `callee_writes_final`), through `HirFunction::set_writes_when_called`, from `axle_hir_facts::call::writes::summarise` | sema only: the relational field barrier (through a `writes_nothing` snapshot) | `Anything` (every reader keeps its cache, relation or guard) |
+| `HirSpawn::unwind` | [exceptions](../../codegen/lowering/exceptions.md) | `hir_passes::memory::drop_insertion` (a spawn is a raising site in `axle_sema_facts::cfg::unwind`) | codegen `concurrency::spawn` (the post-call unwind poll) | no cleanups (the owned locals leak on a refused launch) |
+| `HirFunction::wait` | [E0767](../../errors/codes/concurrency.md) | the declaration's `@wait(parks)` at synthesis; for a stdlib import, `HirFunction::set_wait` from the export's derived fact (`stdlib_class::free_function`) | `axle_sema_facts::call::suspending` (E0767) | `Returns` |
+| `HirFunction::writes_when_called` | [callee writes](effects/callee-writes.md) | `hir_analyses::effects::callee_writes` (rows `callee_writes`, then `callee_writes_final`), through `HirFunction::set_writes_when_called`, from `axle_sema_facts::call::writes::summarise` | sema only: the relational field barrier (through a `writes_nothing` snapshot) | `Anything` (every reader keeps its cache, relation or guard) |
 | `HirFunction::trait_release_body` | [lifecycle](../../codegen/lowering/memory/lifecycle.md) | `hir_passes::dispatch::shared_trait_destroy`, through `HirFunction::set_trait_release_body`, on the function it synthesises | codegen `alloc::free::lower_drop_trait_object` (`read::function::is_trait_release_dispatcher`) | `Ordinary` (the release is a call, or the inline switch when the trait has no shared function) |
-| `HirFunction::return_pointer_claim` | [attrs](../../codegen/optimization/attrs-param.md) | `hir_analyses::abi::return_pointer_claim` (a mandatory row requiring `trait_box_synth` and `may_throw`), through `HirFunction::set_return_pointer_claim` | codegen `return_attrs::plan` (`read::function::return_claims_nonnull`) | `Unclaimed` (no `nonnull` / `noundef` / `dereferenceable` on the return) |
+| `HirFunction::return_pointer_claim` | [attrs](../../codegen/optimization/attrs-param.md) | `hir_analyses::abi::return_pointer_claim` (a mandatory row requiring `main_signature`, `trait_box_synth` and `may_throw`), through `HirFunction::set_return_pointer_claim` | codegen `return_attrs::plan` (`read::function::return_claims_nonnull`) | `Unclaimed` (no `nonnull` / `noundef` / `dereferenceable` on the return) |
 | `ParamAbiAttrs::window`, `HirFunction::result_window` | [attrs](../../codegen/optimization/attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here) | `hir_analyses::abi::window_claims` (an optional row requiring `param_ref_attrs`, `address_taken` and `may_throw`), through `HirParameter::set_entry_window` / `HirFunction::set_result_window`, gated by `HirFunction::windows_are_kept` and, for a result, `!may_throw()`. Neither is serialised | codegen `attrs/value_window.rs` (`entry_range`, `result_range`; `read::parameter::entry_window`, `read::function::result_window`) | `None` (no `range` on the parameter or the return) |
 | `HirFunction::uses_arena` | [shape](shape.md) | `hir_analyses::effects::arena_usage::compute`, one value per function (`HirProgram::set_uses_arena` is the program-level door) | codegen `read::function::uses_arena` | `false` |
 | `HirProgram::reraises_captured_exception` | [effects](effects.md) | `hir_builder::stdlib_class::native_fn`, where the `Thread.join` native is synthesised | `hir_analyses::may_throw` (seeds the throw fact the declaration cannot carry) | empty (the joined body's exception dies with the worker) |
-| `HirProgram::link_libs` | — | `hir_builder::api::with_link_libs`, through `HirProgram::set_link_libs`, the entry point that owns the target selection, **after** the pass schedule — the list is a fact of the filtered AST, written once, so no pass sees a half-written one | the CLI's link line (de-duplicated by `spend_program_link_libs`) | empty |
+| `HirProgram::planned_simd` | — | `ProgramRun::run` (`crates/2-sema/axle_sema_passes/src/pipeline/program_run.rs`), through `HirProgram::set_planned_simd`, from `AnalyzeOptions::simd_capabilities`, **before** the first pass so every pass and reader sees one value | `Compiler::compile_module`, which refuses a plan the target's `SimdCapabilities::covers` does not hold | empty (a hand-built program asks nothing of its target) |
+| `HirProgram::link_libs` | — | `with_link_libs` (`crates/2-sema/axle_sema/src/api.rs`), through `HirProgram::set_link_libs`, the entry point that owns the target selection, **after** the pass schedule — the list is a fact of the filtered AST, written once, so no pass sees a half-written one | the CLI's link line (de-duplicated by `spend_program_link_libs`) | empty |
 
 ## The concurrency stamps in detail
 
@@ -341,7 +341,7 @@ fact about the *launch*, written once at construction and read by codegen's
 cross a suspension point is checked against the resolved types, through
 `HirType::is_handle_portable` — the one predicate sema's gate and codegen's
 widen / narrow projection both read
-(`crates/2-sema/axle_sema/src/hir_checks/concurrency/async_check/async_rules.rs`).
+(`crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/async_check/async_rules.rs`).
 
 ### A `match` payload binder that owns the payload
 

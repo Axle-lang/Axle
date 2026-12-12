@@ -1,5 +1,5 @@
 //! IR-text guard for the widening-cast peel in the positivity discharge
-//! (`axle_sema::hir_analyses::bounds::relational::container::positivity`).
+//! (`axle_sema_passes::hir_analyses::bounds::relational::container::positivity`).
 //!
 //! A capacity grow helper `__regrow(newCap)` rebinds `cap` from an unconstrained
 //! parameter, so `cap >= 1` is a class invariant exactly when *every* call site
@@ -23,8 +23,9 @@
 //! the literal is a `Cast` the discharge refuses, both samples keep the trap, and
 //! the counts are equal — the fail-without-fix property.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 

@@ -75,7 +75,7 @@ messages are `arena: out of memory allocating chunk` (`bump.rs`) and
 
 A null from the slow path never reaches the constructor. Codegen's checked
 allocation door (`emit_refusable_alloc` in
-`hir_codegen/mem/array_alloc_guards.rs`) tests the result and calls
+`axle_codegen_lowering/src/mem/array_alloc_guards.rs`) tests the result and calls
 `axle_panic_msg`, which prints the refusal and exits. For the arena the message
 is `arena allocation: out of memory`, so the process ends before the
 `IllegalStateException` the runtime raised could be caught.
@@ -261,7 +261,7 @@ See [`../../overview/introspection.md`](../../overview/introspection.md).
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Arena OOM exception | The runtime raises `IllegalStateException`, but the codegen null check exits the process first, so the exception is not catchable on the emitted path. | `hir_codegen/alloc/arena_alloc.rs` (`ARENA_REFUSAL`) and `mem/arena/bump.rs`. |
+| Arena OOM exception | The runtime raises `IllegalStateException`, but the codegen null check exits the process first, so the exception is not catchable on the emitted path. | `axle_codegen_lowering/src/alloc/arena_alloc.rs` (`ARENA_REFUSAL`) and `mem/arena/bump.rs`. |
 | Coroutine frame release through the pool | Unverified: the allocation side is `axle_spawn_args_alloc`; the pairing release was not located. | The coroutine frame's release path, once located. |
 | Huge tier off Linux | Not provided. Every other target falls back to libc. | A Windows large-page path (needs a privilege token) or a macOS hint. |
 

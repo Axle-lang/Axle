@@ -12,11 +12,13 @@
 //! thing a call across the boundary cannot afford to get wrong; writing
 //! it also means a second ABI needs no new syntax, only a new spelling.
 
-use axle_ast::declaration::EmptyExternBlock;
-use axle_ast::{
-    Annotation, AxleType, Block, Declaration, DeclarationKind, ExternAbi, ExternBlockOrigin,
-    ExternLink, Span, Visibility,
+use axle_ast::declaration::{
+    Annotation, Declaration, DeclarationKind, EmptyExternBlock, ExternAbi, ExternBlockOrigin,
+    ExternLink, Visibility,
 };
+use axle_ast::statement::Block;
+use axle_ast::types::AxleType;
+use axle_ast::Span;
 
 use axle_lexer::Token;
 
@@ -73,7 +75,7 @@ impl Parser {
         &mut self,
         start: Span,
         abi: ExternAbi,
-    ) -> Result<axle_ast::DeclarationKind, ParseError> {
+    ) -> Result<axle_ast::declaration::DeclarationKind, ParseError> {
         let name = self.expect_identifier()?;
         let generic_params = self.maybe_parse_generic_params()?;
         self.expect(Token::LParen)?;
@@ -87,25 +89,27 @@ impl Parser {
         };
         self.expect(Token::Semicolon)?;
         let extent = start.merge(self.previous_span());
-        Ok(DeclarationKind::Function(axle_ast::FunctionDecl {
-            extern_from: None,
-            name,
-            span: extent,
-            params,
-            return_type,
-            return_clause_written,
-            body: Block::empty(self.previous_span()),
-            throws: Vec::new(),
-            is_synchronized: false,
-            is_async: false,
-            extern_link: Some(ExternLink::Import(abi)),
-            is_static: false,
-            generic_params,
-            annotations: Vec::new(),
-            // No marker is written on a block member; the rung the author
-            // wrote sits on the `extern` block's own declaration.
-            visibility: Visibility::Private,
-        }))
+        Ok(DeclarationKind::Function(
+            axle_ast::declaration::FunctionDecl {
+                extern_from: None,
+                name,
+                span: extent,
+                params,
+                return_type,
+                return_clause_written,
+                body: Block::empty(self.previous_span()),
+                throws: Vec::new(),
+                is_synchronized: false,
+                is_async: false,
+                extern_link: Some(ExternLink::Import(abi)),
+                is_static: false,
+                generic_params,
+                annotations: Vec::new(),
+                // No marker is written on a block member; the rung the author
+                // wrote sits on the `extern` block's own declaration.
+                visibility: Visibility::Private,
+            },
+        ))
     }
 
     /// Whether an `extern "<abi>" from "<lib>" {` block starts here.

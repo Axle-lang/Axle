@@ -28,10 +28,14 @@ way: a `crate::…` spelled in a comment, a doc comment or a string literal is n
 edge, because the parse drops the comment and keeps the literal as a token, not
 a path. The pass reads `axle_runtime`'s module tree from `lib.rs` (`#[path]`
 included) and the paths each file names, with its debt — the mutual pairs already present — in a
-`LISTED` table that only shrinks. Ownership and edges are two files:
-`passes/runtime_module_graph.rs` decides which module owns a file and how deep
-below the crate root it sits, `passes/runtime_module_mentions.rs` reads the
-modules a file names. A `super::` chain that climbs exactly to the root is the
+`LISTED` table that only shrinks. `hir-module-direction` asks the same graph
+of `axle_hir` a different question: each top-level module has a layer, and a
+read that goes up one is refused, with no table of exceptions. The graph is `passes/module_graph/`, three
+files: `graph.rs` decides which module owns a file and how deep below the crate
+root it sits, `mentions.rs` reads the names a file reaches at the root, and
+`root_names.rs` attributes a name the root re-exports to the module it comes
+from, so `crate::Thing` is the same edge as `crate::b::Thing`. A root glob
+brings up names nothing can attribute, and is reported. A `super::` chain that climbs exactly to the root is the
 same edge as `crate::` — a top-level module's file, `#[path]`-wired or not, is
 one step below the root, so its `super::b` *is* `crate::b` — while a shorter
 chain stays inside its own module. A `mod y;` inside an inline `mod x { … }` is

@@ -19,7 +19,7 @@ binding is an error.
 
 ## Where it lives
 
-`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop convergence (`walk_loop_fixpoint`) rides the shared L0 door `axle_sema_kernel::dataflow::loop_cycle::settle_loop_cycle`, built on `iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
+`crates/2-sema/axle_sema_passes/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop convergence (`walk_loop_fixpoint`) rides the shared L0 door `axle_sema_kernel::dataflow::loop_cycle::settle_loop_cycle`, built on `iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
 
 ## The lattice
 
@@ -84,7 +84,7 @@ partially dropped is reported at that read, and its exit report is withheld.
 | E0506 | Use after free — read after `drop x`, of a field place after `drop h.f`, of a constant-index slot after `drop a[0]`, of the alias/field pair after `drop` through the other spelling, or of a **name for the same storage**: `let b = a;` (or `b = a;`) and the result of a getter returning `a` or a field of it are released with `a`, and a field object read out of `h` is released with `h` (`flow/dependents.rs`). A rebinding of either name ends the relation, so `let old = head; head = head.next; drop old;` leaves `head` readable. A binding of a counted handle (`Shared<T>`, `Weak<T>`) states no relation |
 | E0521 | `share x` of a value the function does not own whole: a parameter it only borrows (`self` included, read through `Tracker::lent_param`, the test E0514 reads), a local naming such a parameter's storage or held inside another binding (`flow/dependents.rs`), a field or an element. Also `unshare s` of a reference the function does not hold: a parameter, `own` included (`Tracker::param`), a field or an element. The refused operand is not consumed. Detail: [`transitions.md`](transitions.md#the-right-to-share), [`transitions.md`](transitions.md#the-right-to-unshare) |
 
-**Reserved in the same range, never minted**: E0503, E0507 and E0508. The slots are held because the refcount nodes they would count are inserted after this walk, so the walk cannot see them. The authoritative source is `axle_sema::error::code::ErrorCode` (`crates/2-sema/axle_sema/src/error/code.rs`, mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
+**Reserved in the same range, never minted**: E0503, E0507 and E0508. The slots are held because the refcount nodes they would count are inserted after this walk, so the walk cannot see them. The authoritative source is `axle_sema_core::error::code::ErrorCode` (`crates/2-sema/axle_sema_core/src/error/code.rs`, mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
 
 ## `defer` semantics
 
@@ -116,7 +116,7 @@ the body, where the language puts it. The exit state is the header state with
 the test applied — control leaves a loop on the test's false arm.
 
 Which end of the cycle the test sits on is the language's, decided once by
-`axle_hir_facts::cfg::loop_parts::LoopParts` and read by this walker and by the
+`axle_sema_facts::cfg::loop_parts::LoopParts` and read by this walker and by the
 Closeable check alike. A `do … while` runs its body before its first test: the
 test is walked at the latch on the state the body left, the loop's exit state is
 that tested state, and a `continue` reaches the test. A binding consumed before
@@ -166,7 +166,7 @@ through the kernel's `ProtectedBlock::join_of_raising_sites` door, which a
 lattice of another policy cannot call
 ([`dataflow.md`](../../overview/kernels/dataflow.md#handler_entry--where-a-handler-starts)).
 The raising sites are a `throw` statement, and every
-expression `axle_hir_facts::cfg::unwind` names as a raising site (a call, an
+expression `axle_sema_facts::cfg::unwind` names as a raising site (a call, an
 allocation whose constructor runs, an `await`, a `spawn`), plus the base
 constructor a `super(...)` runs. A binding the block consumed before the raise
 is therefore spent in the handler, and its read there is reported.

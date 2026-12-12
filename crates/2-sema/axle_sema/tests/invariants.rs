@@ -9,8 +9,14 @@
 use std::mem;
 
 use axle_common::abi::fn_name;
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{builtins, visitor, ArraySize, Finalization, HirStmtKind, HirType, HirTypeDef};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::Finalization;
+
+use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::HirStmtKind;
+use axle_hir::visitor;
+use axle_hir_exports::StdlibMetadata;
 
 use axle_lexer::tokenize;
 use axle_parser::Parser;
@@ -206,7 +212,7 @@ fn escape_runs_before_slot_class() {
     // body should hold a StackAlloc (escape promoted it) and the
     // local should be at least classified — direct or alloca, but
     // NOT silently dropped.
-    use axle_hir::HirExprKind;
+    use axle_hir::expr::HirExprKind;
     let body_uses_stack_alloc = local_only.body.stmts.iter().any(|s| {
         if let HirStmtKind::VariableDecl(decl) = &s.kind {
             matches!(
@@ -263,8 +269,8 @@ fn container_move_arg_not_stack_promoted() {
         .iter()
         .find(|f| f.name == "main")
         .expect("main must exist");
+    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind};
 
     // Assert the invariant the doc states, not a proxy for it: **no**
     // `ArithBinary` over two literals survives anywhere in the body. Reading it
@@ -337,9 +343,10 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
     let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
         .expect("must analyze cleanly");
 
+    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind};
-    use axle_hir_facts::cfg::unwind;
+
+    use axle_sema_facts::cfg::unwind;
     struct AllocStamp {
         allocs: usize,
         stamped: usize,
@@ -370,7 +377,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
         allocs: 0,
         stamped: 0,
     };
-    axle_hir::walk_hir_function(&mut collector, holder);
+    axle_hir::visitor::walk_hir_function(&mut collector, holder);
     assert!(
         collector.allocs > 0,
         "holder must contain a ctor-invoking allocation expression"
@@ -418,7 +425,10 @@ fn spawn_launch_carries_unwind_cleanup_stamp() {
     let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
         .expect("must analyze cleanly");
 
-    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirVisit};
+    use axle_hir_core::ids::HirNodeId;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::visitor::HirVisit;
     struct SpawnSites {
         sites: Vec<(HirNodeId, usize)>,
     }
@@ -427,7 +437,7 @@ fn spawn_launch_carries_unwind_cleanup_stamp() {
             if let HirExprKind::Spawn(s) = &expr.kind {
                 self.sites.push((expr.id, s.unwind.cleanups().len()));
             }
-            axle_hir::walk_hir_expr(self, expr);
+            axle_hir::visitor::walk_hir_expr(self, expr);
         }
     }
     let holder = hir
@@ -436,7 +446,7 @@ fn spawn_launch_carries_unwind_cleanup_stamp() {
         .find(|f| f.name == "holder")
         .expect("holder must exist");
     let mut scan = SpawnSites { sites: Vec::new() };
-    axle_hir::walk_hir_function(&mut scan, holder);
+    axle_hir::visitor::walk_hir_function(&mut scan, holder);
     assert_eq!(
         scan.sites.len(),
         1,
@@ -468,8 +478,8 @@ fn spawn_launch_carries_unwind_cleanup_stamp() {
 /// would drop the Nullable alias inc and leave only 1.
 #[test]
 fn nullable_shared_alias_emits_balancing_inc() {
+    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind};
 
     let src = r#"
         class Cell {
@@ -551,7 +561,8 @@ fn nullable_shared_alias_emits_balancing_inc() {
 /// program built only from those cannot show the clone at all.
 #[test]
 fn container_acquires_a_string_element_by_clone_and_moves_only_an_owned_class() {
-    use axle_hir::{ContainerMove, HirType};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::ContainerMove;
     let src = r#"
         use std::collections::{ArrayList, HashMap};
 
@@ -704,9 +715,9 @@ fn base_edges_never_cross_the_class_exception_circuits() {
 
 /// `true` when some body acquires a `string` element with the `__string_clone`
 /// builtin — the emitted half of the element-acquisition rule.
-fn clones_a_string_element(hir: &axle_hir::HirProgram) -> bool {
+fn clones_a_string_element(hir: &axle_hir::program::HirProgram) -> bool {
+    use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
 
     #[derive(Default)]
     struct Find {
@@ -735,7 +746,7 @@ fn clones_a_string_element(hir: &axle_hir::HirProgram) -> bool {
 /// Analyse `src` and return its `HirProgram`, panicking on any
 /// lex / parse / sema failure. Used by the array-spread invariants to
 /// inspect the lowered `ArrayConcat` node's stamped fields.
-fn analyze_hir(src: &str) -> axle_hir::HirProgram {
+fn analyze_hir(src: &str) -> axle_hir::program::HirProgram {
     let tokens = tokenize(src).expect("lex must succeed");
     let program = Parser::new(tokens)
         .parse_program()
@@ -747,14 +758,20 @@ fn analyze_hir(src: &str) -> axle_hir::HirProgram {
 /// Collect every `ArrayConcat` node's `(result type, copy_inc)` from a
 /// program — the two facts the spread/concat invariants lock.
 fn collect_array_concats(
-    hir: &axle_hir::HirProgram,
-) -> Vec<(axle_hir::HirType, Option<axle_hir::TypeId>)> {
+    hir: &axle_hir::program::HirProgram,
+) -> Vec<(
+    axle_hir_core::ty::HirType,
+    Option<axle_hir_core::ids::TypeId>,
+)> {
+    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind};
 
     #[derive(Default)]
     struct Collect {
-        found: Vec<(axle_hir::HirType, Option<axle_hir::TypeId>)>,
+        found: Vec<(
+            axle_hir_core::ty::HirType,
+            Option<axle_hir_core::ids::TypeId>,
+        )>,
     }
     impl HirVisit for Collect {
         fn visit_expr(&mut self, expr: &HirExpr) {
@@ -870,8 +887,8 @@ fn array_concat_copy_inc_iff_shared_element() {
 fn stack_array_fill_nodes_have_unique_ids() {
     use std::collections::HashSet;
 
+    use axle_hir::expr::HirExpr;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::HirExpr;
 
     let hir = analyze_hir(
         r#"
@@ -926,8 +943,8 @@ fn stack_array_fill_nodes_have_unique_ids() {
 fn loop_bounds_hoist_prechecks_have_unique_ids() {
     use std::collections::HashSet;
 
+    use axle_hir::expr::HirExpr;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::HirExpr;
 
     let hir = analyze_hir(
         r#"
@@ -977,8 +994,8 @@ fn loop_bounds_hoist_prechecks_have_unique_ids() {
 /// global: classified as a memory access, it would lose `memory(none)`.
 #[test]
 fn loop_bounds_hoist_survives_a_call_to_a_const_reading_callee() {
+    use axle_hir::stmt::{HirForOfStmt, HirStmt, HirStmtKind};
     use axle_hir::visitor::HirVisit;
-    use axle_hir::{HirForOfStmt, HirStmt, HirStmtKind};
 
     let hir = analyze_hir(
         r#"
@@ -1031,8 +1048,8 @@ fn loop_bounds_hoist_survives_a_call_to_a_const_reading_callee() {
 /// in `loop_bounds_hoist::keys`.
 #[test]
 fn loop_bounds_hoist_reaches_a_nested_field_array() {
+    use axle_hir::stmt::{HirForOfStmt, HirStmt, HirStmtKind};
     use axle_hir::visitor::HirVisit;
-    use axle_hir::{HirForOfStmt, HirStmt, HirStmtKind};
 
     let hir = analyze_hir(
         r#"
@@ -1190,8 +1207,9 @@ fn every_class_agrees_on_whether_its_teardown_does_anything() {
 /// a terminator is "after the whole body", which is the wrong one.
 #[test]
 fn defer_body_is_scheduled_before_the_scope_release() {
+    use axle_hir::expr::HirExprKind;
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir::{HirExprKind, HirStmt, HirStmtKind};
 
     let hir = analyze_hir(
         r#"
@@ -1371,11 +1389,14 @@ fn a_refused_declaration_leaves_the_library_class_intact() {
 /// cancelled.
 #[test]
 fn a_conditionally_stored_handle_is_cleared_by_the_store() {
+    use axle_hir_core::ids::LocalId;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
 
     /// The locals a `CancelFutureHandle` statement names in `f`'s body.
-    fn cancelled(f: &axle_hir::HirFunction) -> Vec<LocalId> {
+    fn cancelled(f: &axle_hir::program::HirFunction) -> Vec<LocalId> {
         #[derive(Default)]
         struct Named {
             ids: Vec<LocalId>,
@@ -1407,7 +1428,7 @@ fn a_conditionally_stored_handle_is_cleared_by_the_store() {
         c.ids
     }
 
-    fn local_named(f: &axle_hir::HirFunction, name: &str) -> LocalId {
+    fn local_named(f: &axle_hir::program::HirFunction, name: &str) -> LocalId {
         f.locals
             .iter()
             .find(|l| l.name == name)
@@ -1416,7 +1437,7 @@ fn a_conditionally_stored_handle_is_cleared_by_the_store() {
     }
 
     /// The locals a body overwrites with the literal `0`.
-    fn cleared(f: &axle_hir::HirFunction) -> Vec<LocalId> {
+    fn cleared(f: &axle_hir::program::HirFunction) -> Vec<LocalId> {
         #[derive(Default)]
         struct Clears {
             ids: Vec<LocalId>,
@@ -1424,7 +1445,7 @@ fn a_conditionally_stored_handle_is_cleared_by_the_store() {
         impl HirVisit for Clears {
             fn visit_expr(&mut self, expr: &HirExpr) {
                 if let HirExprKind::Assign(a) = &expr.kind {
-                    if let (axle_hir::HirLValue::Local(id), HirExprKind::IntLiteral(0)) =
+                    if let (axle_hir::expr::HirLValue::Local(id), HirExprKind::IntLiteral(0)) =
                         (&a.target, &a.value.kind)
                     {
                         self.ids.push(*id);
@@ -1592,8 +1613,11 @@ fn a_conditionally_stored_handle_is_cleared_by_the_store() {
 fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
     use std::collections::HashSet;
 
+    use axle_hir_core::ids::LocalId;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::stmt::HirStmt;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId};
 
     #[derive(Default)]
     struct LocalReads {
@@ -1688,7 +1712,7 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
             .find(|f| f.name == name)
             .unwrap_or_else(|| panic!("the fixture declares `{name}`"));
         let mut sites = Sites::default();
-        axle_hir::walk_hir_function(&mut sites, f);
+        axle_hir::visitor::walk_hir_function(&mut sites, f);
         assert_eq!(
             sites.overlapping, 0,
             "`{name}`: a local released on the unwind edge must not be withheld to \

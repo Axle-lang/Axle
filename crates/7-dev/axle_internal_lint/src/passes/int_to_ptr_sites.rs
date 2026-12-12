@@ -47,12 +47,12 @@ const NAMES: [&str; 2] = ["int_to_ptr", "build_int_to_ptr"];
 /// outside them is the finding — one line a reader must look at, rather than a
 /// count nobody watches.
 const DOORS: [&str; 6] = [
-    "hir_codegen/expr/casts.rs",
-    "hir_codegen/ops/atomic.rs",
-    "hir_codegen/concurrency/discard.rs",
-    "hir_codegen/concurrency/await_op.rs",
-    "axle_codegen_kernel/src/builder/abi64.rs",
-    "axle_codegen_kernel/src/builder/casts.rs",
+    "axle_codegen_lowering/src/expr/casts.rs",
+    "axle_codegen_lowering/src/ops/atomic.rs",
+    "axle_codegen_lowering/src/concurrency/discard.rs",
+    "axle_codegen_lowering/src/concurrency/await_op.rs",
+    "axle_codegen_llvm_kernel/src/builder/operators/abi64.rs",
+    "axle_codegen_llvm_kernel/src/builder/operators/casts.rs",
 ];
 
 impl Pass for IntToPtrSites {

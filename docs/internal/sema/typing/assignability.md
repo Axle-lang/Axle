@@ -1,6 +1,6 @@
 # Assignability — coercion + numeric promotion
 
-`crates/2-sema/axle_sema/src/assignability/` — rules for deciding whether `T` is assignable to `U`, and what coercion to apply.
+`crates/2-sema/axle_sema_core/src/assignability/` — rules for deciding whether `T` is assignable to `U`, and what coercion to apply.
 
 **What this page answers:** given a lowered value of type `from` reaching a slot
 of type `to` in a given `AssignContext`, is the flow legal, and what coercion must
@@ -48,7 +48,7 @@ context can accept a lossy conversion.
 ### Numeric conversion
 
 One matrix decides, in every context: `HirType::conversion(&self, to)`
-(`crates/0-base/axle_hir/src/ty/conversion.rs`) answers `Lossless`, `Narrowing`
+(`crates/0-base/axle_hir_core/src/ty/numeric/conversion.rs`) answers `Lossless`, `Narrowing`
 or `Refused`, and `numeric_assignable` accepts exactly `Lossless`. The `as`
 classifier and the checked conversions read the same matrix, so assignability and
 the cast kinds cannot disagree about whether `u32` fits `i64`.
@@ -70,8 +70,8 @@ A lossy conversion is refused in every context — `VariableInit`, `CallArgument
 E0001, and the site writes `as`, `T.clamp`, `T.from` or `T.exact`
 ([`../../language/types.md`](../../language/types.md#numeric-conversions-as)).
 
-An accepted conversion is materialised by `wrap_implicit_widening`, which asks
-`classify_cast` for the kind and leaves the signedness to the stamp: the cast
+An accepted conversion is materialised by `HirExpr::widen_into`, which asks
+`CastKind::between` for the kind and leaves the signedness to the stamp: the cast
 reads the **source** type's signedness (`zext` from `u32`, `sext` from `i32`;
 `sitofp` against `uitofp`), because an LLVM integer carries no signedness —
 `4000000000` and `-294967296` are the same bits.
@@ -220,7 +220,7 @@ The only cast off a dynamic array is `array → ptr` (a `Reinterpret` to the buf
 - `array → array` (`i8[] as i32[]`, element-stride reinterpret) — rejected
 - `array → i64` — rejected
 
-`is_reinterpretable_ptr` deliberately excludes arrays so bounds checks cannot be silently defeated (see `expr::coerce::cast_classify::classify_cast`).
+`is_reinterpretable_ptr` deliberately excludes arrays so bounds checks cannot be silently defeated (see `CastKind::between`).
 
 The `unsafe` gate in `type_ops::cast` keys on the raw `HirType::Ptr` shape. It fires when the cast's source **or** target is a `Ptr`:
 
@@ -233,7 +233,7 @@ A nullable is pointer-shaped only when its payload is:
 - **Reference payload** (a class, an exception, a trait object, `string`, an array, a heap wrapper): `null` takes a sentinel, so `Nullable<T>` is `T`.
 - **Inline payload** (a scalar, a struct, an enum, a tuple, a static array, a function value): `Nullable<T>` is the tagged `{ i1 present, T }` pair, and any cast of that pair is an invalid cast (E0001).
 
-The rule is `axle_hir::nullable::is_tagged`, the same one codegen types the nullable by. `expr::coerce::type_ops::cast` asks it with the program's type table before the user-pair classifier, so `Nullable<Entry> as ptr<Entry>` and `Nullable<Entry> as Entry` are both refused before codegen.
+The rule is `axle_hir_core::ty::nullable::is_tagged`, the same one codegen types the nullable by. `expr::coerce::type_ops::cast` asks it with the program's type table before the user-pair classifier, so `Nullable<Entry> as ptr<Entry>` and `Nullable<Entry> as Entry` are both refused before codegen.
 
 ### Class hierarchy
 - `Subclass → Superclass`: allowed (upcast)
@@ -321,7 +321,7 @@ store, a struct literal's field — is a `Cast` in the HIR.
 `hir_builder::expr::coerce::into_slot::lower_into_slot` wraps the value once it
 is assignable under `VariableInit`, the context every storing caller checks
 under, exactly as it wraps a value into a `T | null` slot. Call arguments are
-cast by `wrap_implicit_widening` and returns by
+cast by `HirExpr::widen_into` and returns by
 `hir_passes::numeric::return_widening`, after their own checks.
 
 The arms of an `if` expression and of a `match` are cast the same way, where

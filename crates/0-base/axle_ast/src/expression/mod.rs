@@ -161,7 +161,7 @@ pub enum ExpressionKind {
     /// because the name has to survive from the parser to the point where the
     /// callee's signature is known, and that point is in sema.
     ///
-    /// Reaching [`crate::ExpressionKind`]'s ordinary lowering means it was
+    /// Reaching [`crate::expression::ExpressionKind`]'s ordinary lowering means it was
     /// written somewhere no signature could check it; that is a diagnostic,
     /// not a silent unwrap, so a name is never quietly ignored.
     NamedArg {
@@ -402,7 +402,7 @@ pub enum ExpressionKind {
 
     // === Match expression ===
     /// match value { arm1, arm2, ... }
-    /// In Axle, match is an expression (returns a value) like Rust.
+    /// In Axle, match is an expression (returns a value).
     /// StatementKind::Match exists for parser compatibility but semantically
     /// wraps this ExpressionKind::Match inside StatementKind::Expression.
     Match {

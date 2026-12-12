@@ -23,7 +23,7 @@ the bit length of a coefficient.
 - Sema: `vector_builtins/lanewise.rs::build_lanewise`, whose
   `lane_kind_admits` holds the lane-kind rules. The operand count comes from
   `VectorOp::lanewise_operands`, the one table sema and codegen both read.
-  Codegen: `hir_codegen/vector_builtins/lanewise.rs`, routed op by op from
+  Codegen: `axle_codegen_lowering/src/vector_builtins/lanewise.rs`, routed op by op from
   `vector_builtins/mod.rs::lower` — `LaneIntrinsic` for the seven that are one
   intrinsic, `lower_mul_high` and `lower_dot_pairs` for the two that are
   widening arithmetic.
@@ -79,6 +79,6 @@ nothing.
 | item | state | where it would plug in |
 |---|---|---|
 | `dotPairs` on unsigned lanes, and `abs` on unsigned lanes | not built, by design: each is refused with **E0718**, since an unsigned pair sum has no wider signed double and an unsigned lane is its own absolute value | `VectorShape::pair_sums` and the sema check in `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/lanewise.rs` |
-| A dedicated intrinsic for `mulHigh` or `dotPairs` | not built: LLVM has no target-free intrinsic for either, so the widening pattern is the lowering | a new `LaneIntrinsic`-style lowering in `hir_codegen/vector_builtins/lanewise.rs` if LLVM gains one |
+| A dedicated intrinsic for `mulHigh` or `dotPairs` | not built: LLVM has no target-free intrinsic for either, so the widening pattern is the lowering | a new `LaneIntrinsic`-style lowering in `axle_codegen_lowering/src/vector_builtins/lanewise.rs` if LLVM gains one |
 
 > **Unverified:** the InstCombine rewrite described in "Why `mulHigh` and `dotPairs` are patterns" is LLVM behaviour, not checked against the LLVM version this tree builds with.

@@ -7,7 +7,8 @@
 //! stands, refusing an endpoint it holds no node for so the caller re-lays it
 //! out rather than reading a stale graph.
 
-use crate::interval::NEG_INF;
+use axle_interval::NEG_INF;
+
 use crate::relational::{
     query_diff, query_diff_bound, BudgetUse, Dbc, DiffBound, DiffKey, Graph, MaxBound,
 };

@@ -9,7 +9,8 @@ use std::collections::HashSet;
 
 use tower_lsp::lsp_types::{FoldingRange, FoldingRangeKind};
 
-use axle_hir::{walk_hir_block, walk_hir_program, HirBlock, HirVisit};
+use axle_hir::stmt::HirBlock;
+use axle_hir::visitor::{walk_hir_block, walk_hir_program, HirVisit};
 
 use crate::session::document::Document;
 

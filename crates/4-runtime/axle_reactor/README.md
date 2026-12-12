@@ -115,4 +115,4 @@ assembles it to the whole set.
 
 Part of the Axle Runtime Library: `AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`. A program the Axle compiler builds
 may be released under any license; see
-[`LICENSE-RUNTIME-EXCEPTION`](../../../LICENSE-RUNTIME-EXCEPTION).
+[`LICENSE-RUNTIME-EXCEPTION`](/LICENSE-RUNTIME-EXCEPTION).

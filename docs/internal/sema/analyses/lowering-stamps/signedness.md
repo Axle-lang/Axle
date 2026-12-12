@@ -90,13 +90,13 @@ value that can be negative) turns a negative index into a large positive one, wh
 is an out-of-bounds access with no diagnostic.
 
 - **The non-negative half.** The unit tests in
-  `crates/3-codegen/axle_codegen/src/hir_codegen/mem/tests.rs` build a
+  `crates/3-codegen/axle_codegen_lowering/src/mem/tests.rs` build a
   `KnownNonNeg` index by hand and check that it widens with `zext` and never `sext`.
   That proves codegen follows the field. The `nonneg_*` integration tests under
   `crates/6-tools/axle_cli/tests/integration/` cover `assume`, `udiv` and `urem`, and
   the folded guard. A generous stamp would make these greener.
 - **The signed half.** `signed_index_widening_ir.rs` reads
-  [`signed_index_widening.axle`](../../../../../tests/samples/compile_pass/optimize/signed_index_widening.axle).
+  [`signed_index_widening.axle`](/tests/samples/compile_pass/optimize/signed_index_widening.axle).
   An `i % 32` index on a signed dividend, and a range over two parameters, must widen
   with `sext` and compare `slt`. A control function, whose `for-of` induction widens
   with `zext` and whose literal range compares `ult`, sits beside them. The sample is
@@ -114,7 +114,7 @@ and `HirCastExpr`. Codegen then picks the signed or unsigned integer instruction
 form.
 
 The witness comes from the pure `HirType::scalar_signedness`
-(`crates/0-base/axle_hir/src/ty/classify/scalar.rs`), which is the single producer:
+(`crates/0-base/axle_hir_core/src/ty/classify/scalar.rs`), which is the single producer:
 
 - arithmetic and comparison read their `unified_ty`;
 - a bitwise node reads its **left** operand, since a shift count does not join the type;
@@ -137,7 +137,7 @@ unsigned value. Skipping the pass is not a lost fold: `4000000000 / 2` would ans
 `-147483648`. The IR stays well-formed, so nothing downstream fails. For that reason the
 pass has **no `analyses_run` bit**. Every consumer reads the stamp off the node. The
 pass is verified through the emitted instruction, by
-[`unsigned_repr_widening.axle`](../../../../../tests/samples/compile_pass/enums/unsigned_repr_widening.axle),
+[`unsigned_repr_widening.axle`](/tests/samples/compile_pass/enums/unsigned_repr_widening.axle),
 which returns the tag it declared and not its sign-extended reading.
 
 ## `nonneg_params`

@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::interval::Interval;
+use axle_interval::Interval;
 
 /// The per-term interval store: a key's proven `[lo, hi]`. An absent key is ⊤
 /// (nothing proven). Keyed in the same `u32` space as the difference store.
@@ -61,8 +61,9 @@ fn normalised(interval: Interval) -> Interval {
 
 #[cfg(test)]
 mod tests {
+    use axle_interval::{Interval, POS_INF};
+
     use super::*;
-    use crate::interval::{Interval, POS_INF};
 
     #[test]
     fn test_intervals_an_absent_key_is_top_and_an_empty_store_says_so() {

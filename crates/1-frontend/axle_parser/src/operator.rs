@@ -1,4 +1,4 @@
-use axle_ast::{BinaryOp, MEMBER_BINDING_POWER, PREFIX_BINDING_POWER};
+use axle_ast::expression::{BinaryOp, MEMBER_BINDING_POWER, PREFIX_BINDING_POWER};
 use axle_lexer::Token;
 
 /// Get infix operator binding power (left_bp, right_bp)
@@ -49,7 +49,7 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
 /// Get prefix operator binding power.
 ///
 /// Only the unit tests read this table: the live parser binds prefix
-/// operands at `axle_ast::PREFIX_BINDING_POWER`, the value this table answers.
+/// operands at `axle_ast::expression::PREFIX_BINDING_POWER`, the value this table answers.
 #[allow(dead_code)]
 pub fn prefix_binding_power(op: &Token) -> Option<u8> {
     match op {

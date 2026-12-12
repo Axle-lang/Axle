@@ -1,5 +1,5 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_common (L1), axle_ast (L1), axle_lexer (L2), axle_parser (L2),
+//! Depends on: axle_common (L0), axle_ast (L1), axle_lexer (L2), axle_parser (L2),
 //! axle_project (L3).
 //!
 //! Axle source formatter.

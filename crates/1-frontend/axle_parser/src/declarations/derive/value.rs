@@ -10,8 +10,11 @@
 //! Neither posts a trait conformance: the equality is the presence of the
 //! `equals` method, which is what `==` resolves.
 
-use axle_ast::declaration::{EnumDecl, EnumVariant, StructDecl};
-use axle_ast::{AxleType, BinaryOp, Expression, FunctionDecl, Pattern, Span};
+use axle_ast::declaration::{EnumDecl, EnumVariant, FunctionDecl, StructDecl};
+use axle_ast::expression::{BinaryOp, Expression};
+use axle_ast::pattern::Pattern;
+use axle_ast::types::AxleType;
+use axle_ast::Span;
 
 use super::build::synth_arm;
 use super::{eq, hashable};
@@ -254,7 +257,7 @@ fn named_type(name: &str) -> AxleType {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::DeclarationKind;
+    use axle_ast::declaration::DeclarationKind;
 
     use axle_lexer::tokenize;
 

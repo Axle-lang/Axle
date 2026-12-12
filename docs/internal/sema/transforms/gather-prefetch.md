@@ -10,7 +10,7 @@ that load. Past the last-level cache, the stall dominates the loop.
 element the loop will read `D` iterations later, so the line is already in cache
 when the load arrives.
 
-Pass: `crates/2-sema/axle_sema/src/hir_passes/loops/gather_prefetch/` (`mod.rs`,
+Pass: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/gather_prefetch/` (`mod.rs`,
 `recognise.rs`, `tests.rs`). A receiver the loop body declares is refused by
 `recognise::declared_inside`, since the hint re-emits receivers at the head of the body.
 Row: post-check table, `PassTier::Optimise`, `requires = ["auto_vectorize"]`.
@@ -45,7 +45,7 @@ reason:
   The value at `j + D` is a shift of an expression the pass can re-materialise.
   A scattered inner index would have to be run forward to be known.
 
-Both classifications come from `axle_hir_facts::place::index::classify`. It
+Both classifications come from `axle_sema_facts::place::index::classify`. It
 answers about the whole index expression, not about whether the index is
 spelled as a bare local. `table[seq[i] * 4 + seq[i + 1]]` and
 `table[k]` (with `let k = seq[i] * 4 + seq[i + 1]`) classify as the same scatter.

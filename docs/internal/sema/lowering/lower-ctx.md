@@ -33,14 +33,19 @@ user-facing type rendering), `ctx/snapshot.rs` (per-function save / restore),
 
 ## The caller's request (`opts: LoweringOptions`)
 
-Copied from `AnalyzeOptions` **as one struct** by `LoweringOptions::from_analyze`,
-called from `ctx_from_opts` (in `hir_builder/api.rs`). Nothing in lowering writes a knob
-back, so every reader sees what the caller asked for.
+The part of the caller's request lowering reads: whose source this is, under
+which module, for which target and which SIMD capabilities. The entry point
+builds it **as one struct literal** (`AnalyzeOptions::lowering_options`, in
+`crates/2-sema/axle_sema/src/api.rs`) and hands it to `Lowering`.
+
+Nothing in lowering writes a knob back, so every reader sees what the caller
+asked for. What the caller asks of the pass tables travels separately, as the
+passes' `RunRequest`: lowering cannot read it.
 
 Grouping them is the point. There are two entry points (single-crate and
 workspace), and a knob copied field by field at each is a knob that can be
 missed on one of them and silently take its default there. A field added to
-`LoweringOptions` is a compile error until `from_analyze` answers for it.
+`LoweringOptions` is a compile error until that literal answers for it.
 
 | Field | Role |
 |---|---|
@@ -50,7 +55,7 @@ missed on one of them and silently take its default there. A field added to
 | `disabled_transforms: Vec<Transform>` | transforms to run without, for pass attribution |
 | `optional_passes: OptionalPasses` | whether the optional passes run at all — `Floor` is the `-O0` floor |
 | `entry_point: EntryPoint` | gate for `E0001` (main-present check) — `Required` for the CLI, `Optional` for the LSP |
-| `simd_capabilities: Option<SimdCapabilities>` | host SIMD features for `@vectorize` validation |
+| `simd_capabilities: SimdCapabilities` | SIMD features of the emitted code for `@vectorize` validation; the baseline by default |
 | `target_facts: TargetFacts` | what this build compiles for; the same value `@target(…)` filtered declarations with |
 
 ## Per-program state (on `LowerCtx` directly)
@@ -63,7 +68,7 @@ Survives the whole sema run.
 | `errors: Vec<SemanticError>` | accumulated diagnostics |
 | `naming: NamingCache` | grouped ids + signatures; `naming.ids.freeze()` runs after the body-lowering pass (which may still register nested-function names) and before the blocking checks / analyses |
 | `stdlib_meta: Arc<StdlibMetadata>` | empty by `new()`; populated via `with_stdlib_metadata(meta)` (production) or injected by tests |
-| `node_ids: NodeIdAllocator` | the `HirNodeId` minter, exposed through the `axle_hir::NodeBuilder` impl — the same allocator type the post-lowering passes use, so both halves of sema share one fresh-id mechanism |
+| `node_ids: NodeIdAllocator` | the `HirNodeId` minter, exposed through the `axle_hir::build::NodeBuilder` impl — the same allocator type the post-lowering passes use, so both halves of sema share one fresh-id mechanism |
 | `type_param_scope: Vec<String>` | the generic type params in scope at this point in the walk; push/pop balanced via `with_type_param_scope` |
 | `current_module: ModuleKey` | the module whose declarations are being lowered — set once per top-level declaration by the walk. The per-declaration half of the workspace state; its per-crate companion lives on `crate_ctx` (see below) |
 

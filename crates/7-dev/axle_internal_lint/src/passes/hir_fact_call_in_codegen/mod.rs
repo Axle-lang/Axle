@@ -1,7 +1,7 @@
 //! The rule, read at the **call**: no codegen call to an `axle_hir` helper
 //! that derives a fact from an `&HirExpr`. The sibling rules ask where a helper
 //! is *declared*; a helper hosted in `axle_hir` passes both and is still codegen
-//! deriving a fact at the moment it is called. `PointerNullability::of_operand`
+//! deriving a fact at the moment it is called. `HirExpr::operand_nullability`
 //! and `HirExpr::reinterprets_bytes` were both that — a `fn(&HirExpr)` in L0
 //! called from codegen to decide an emission detail.
 //!
@@ -20,7 +20,7 @@
 //! and never a finding.
 //!
 //! `axle_hir` is the whole perimeter: it is the one back-end crate that can name
-//! `HirExpr`, neither `axle_codegen_kernel` nor any other using the type or
+//! `HirExpr`, neither `axle_codegen_llvm_kernel` nor any other using the type or
 //! depending on the crate that declares it. A helper has nowhere else to live.
 //!
 //! # What has no name to follow is refused, not passed

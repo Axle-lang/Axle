@@ -5,7 +5,7 @@
 //! (a class of that name) and `new unzeroed[n]` (an array of it) ordinary; the
 //! shape tests hold the form itself.
 
-use axle_ast::{Expression, ExpressionKind};
+use axle_ast::expression::{Expression, ExpressionKind};
 use axle_common::DataInit;
 use axle_lexer::tokenize;
 

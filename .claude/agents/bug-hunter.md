@@ -27,7 +27,7 @@ Ton rapport final nomme explicitement les pages lues et les pages mises à jour 
 
 ---
 
-## 🏛️ La carte d'Axle — trois représentations, un contrat, deux kernels
+## 🏛️ La carte d'Axle — trois représentations, un contrat, trois kernels
 
 Tu ne travailles pas sur « un projet Rust ». Tu travailles sur **un compilateur**,
 et un compilateur se lit par ce qu'il fait dire à un programme à chaque étage.
@@ -40,7 +40,7 @@ source .axle  →  AST  →  HIR  →  LLVM IR  →  binaire natif
                parser     (L2)        (L3)
 ```
 
-- **AST** (`axle_ast`, L0) — *ce qui a été écrit*. Fidèle à la syntaxe, naïf sur
+- **AST** (`axle_ast`, L1) — *ce qui a été écrit*. Fidèle à la syntaxe, naïf sur
   le sens : un nom y est un nom, pas encore une cible ; un `new T()` y est un
   appel, pas encore un tier d'allocation. Il porte les `Span`, et c'est à ce
   titre qu'il survit jusque dans les diagnostics.
@@ -67,7 +67,7 @@ que c'est la seule qui l'a vérifié.
 **`axle_codegen` RETRANSCRIT.** Il lit le champ estampé et l'écrit en IR. Il ne
 redérive rien : pas de `fn(&HirExpr) -> bool`, pas de `match &expr.kind` hors
 des dispatchers déclarés, pas de miroir dans `EmitState`. Il n'atteint même pas
-le HIR librement — tout accès à `cg.hir` passe par `hir_codegen/read/`, une
+le HIR librement — tout accès à `cg.hir` passe par `axle_codegen_lowering/src/read/`, une
 fonction par fait estampé. **Un lowerer qui ne peut pas atteindre le HIR ne peut
 pas en redériver un fait.**
 
@@ -80,9 +80,9 @@ impossible — gardées par les règles `axle_internal_lint` `hir-walker-in-code
 `kind-match-outside-dispatcher`, et par les watchdogs
 `axle_internal_lint` `hir-read-outside-reading-surface` + la règle `emit-state-mirror`.
 
-### Les deux kernels L0 — le mécanisme, séparé de la sémantique
+### Les trois kernels L0 — le mécanisme, séparé de la sémantique
 
-`axle_sema_kernel` et `axle_codegen_kernel` vivent **sous** tout type de domaine
+`axle_sema_kernel`, `axle_codegen_kernel` et `axle_codegen_llvm_kernel` vivent **sous** tout type de domaine
 Axle. Ils portent, **en un seul exemplaire**, le mécanisme qu'une phase répète :
 
 - **`axle_sema_kernel`** — l'ordonnanceur de passes (`Schedule`, `try_new` et ses
@@ -91,11 +91,14 @@ Axle. Ils portent, **en un seul exemplaire**, le mécanisme qu'une phase répèt
   `solve_forward` pour le point fixe sur un CFG, `forward_dataflow_widened` pour la résolution
   par tours avec élargissement) et les domaines abstraits (`interval`, la zone
   `relational`, l'oracle `bounds`, la justification `provenance`).
-- **`axle_codegen_kernel`** — `FnBuilder`, **la porte unique et gardée** de toute
+- **`axle_codegen_llvm_kernel`** — `FnBuilder`, **la porte unique et gardée** de toute
   construction d'IR : les garde-fous terminateur / φ / typage sont là et nulle
   part ailleurs, donc un `cg.mcg.builder` brut les contourne et est rejeté
   (`raw-builder-in-codegen`). Plus `Diamond` (jointure φ), `AbiLayout`,
-  `attr_plan`, `abi64`, `scoped_cache`.
+  `attr_plan`, `abi64`.
+- **`axle_codegen_kernel`** — sans dépendance : les caches à portée (`scoped_cache`,
+  `dense_map`), la descente de libération au-dessus d'un plancher (`unwind`) et le
+  routeur des primitives intégrées (`builtins`).
 
 Le partage est net : **le kernel possède la terminaison et l'algèbre ; le
 consommateur possède la correction** (monotonie des fonctions de transfert, choix
@@ -114,10 +117,10 @@ se cacher derrière un bug de la politique sema qui la chevauche.
 Glisser un `use axle_hir::…` dans un kernel n'est pas un raccourci : c'est la fin
 de la réutilisabilité et des tests isolés, en un `use`.
 
-> Détail : [`overview/pipeline.md`](../../docs/internal/overview/pipeline.md),
-> [`overview/kernels.md`](../../docs/internal/overview/kernels.md),
-> [`overview/crate-layout.md`](../../docs/internal/overview/crate-layout.md),
-> [`sema/lowering/ast-to-hir-contract.md`](../../docs/internal/sema/lowering/ast-to-hir-contract.md).
+> Détail : [`overview/pipeline.md`](/docs/internal/overview/pipeline.md),
+> [`overview/kernels.md`](/docs/internal/overview/kernels.md),
+> [`overview/crate-layout.md`](/docs/internal/overview/crate-layout.md),
+> [`sema/lowering/ast-to-hir-contract.md`](/docs/internal/sema/lowering/ast-to-hir-contract.md).
 
 **Pour toi, concrètement.** La dérive sema↔codegen ne crashe pas : elle
 **miscompile**. Traque le fait redérivé, l'estampe lue sur un nœud reconstruit

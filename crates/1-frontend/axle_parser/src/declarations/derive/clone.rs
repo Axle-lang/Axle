@@ -7,7 +7,7 @@
 //! downstream.
 
 use axle_ast::declaration::ClassDecl;
-use axle_ast::Expression;
+use axle_ast::expression::Expression;
 
 use super::build::{class_self_type, field_names, has_method, implement_trait};
 use crate::error::ParseError;
@@ -54,7 +54,7 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{ClassMember, DeclarationKind};
+    use axle_ast::declaration::{ClassMember, DeclarationKind};
 
     use axle_lexer::tokenize;
 

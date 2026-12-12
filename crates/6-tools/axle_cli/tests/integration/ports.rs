@@ -18,12 +18,13 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs, process};
 
-use axle_common::target::TargetFacts;
+use axle_common::target::{Arch, Platform, Target, TargetFacts};
 
 use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
 use axle_cli::{pipeline, port_audit};
-use axle_codegen::{Arch, Platform, TargetSpec};
-use axle_project::{ActivePorts, Manifest, PortResolveError, PortTable, ResolveError};
+use axle_project::graph::ResolveError;
+use axle_project::manifest::Manifest;
+use axle_project::ports::{ActivePorts, PortResolveError, PortTable};
 
 /// The marker each port returns, distinct per port so a merged unit says
 /// which file it took.
@@ -47,7 +48,7 @@ fn write(path: &Path, body: &str) {
 
 /// The unit's files as one text, for a marker search: which file carried
 /// a marker is the resolver's business (its own tests), not this one's.
-fn joined(files: &[axle_project::UnitFile]) -> String {
+fn joined(files: &[axle_project::unit::UnitFile]) -> String {
     files
         .iter()
         .map(|f| f.sema_source.as_str())
@@ -115,7 +116,10 @@ fn project_promising(tag: &str, dirs: &[(&str, &str)], targets: &str) -> PathBuf
 /// The options a `--target <triple>` build carries.
 fn opts_for(platform: Platform) -> PipelineOptions {
     PipelineOptions {
-        target: Some(TargetSpec::new(platform, Arch::X86_64)),
+        target: Some(Target {
+            os: platform,
+            arch: Arch::X86_64,
+        }),
         ..PipelineOptions::default()
     }
 }
@@ -125,7 +129,10 @@ fn opts_for(platform: Platform) -> PipelineOptions {
 fn ports_for(dir: &Path, platform: Platform) -> Result<ActivePorts, String> {
     let manifest = Manifest::load(dir).expect("manifest parses");
     let table = PortTable::from_manifest(&manifest).map_err(|e| format!("{e:?}"))?;
-    let facts = TargetFacts::new(platform, Arch::X86_64);
+    let facts = TargetFacts::from(Target {
+        os: platform,
+        arch: Arch::X86_64,
+    });
     ActivePorts::select(table, &facts).map_err(|e| format!("{e:?}"))
 }
 
@@ -134,7 +141,8 @@ fn test_resolve_for_windows_takes_only_the_win32_port() {
     let dir = project_with("win", &[("win32", WIN_MARKER), ("x11", X11_MARKER)]);
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
 
-    let unit = axle_project::unit(&dir.join("src/main.axle"), &ports).expect("resolve for windows");
+    let unit =
+        axle_project::unit::unit(&dir.join("src/main.axle"), &ports).expect("resolve for windows");
     let source = joined(&unit.files);
 
     assert!(
@@ -153,7 +161,8 @@ fn test_resolve_for_linux_takes_only_the_x11_port() {
     let dir = project_with("lin", &[("win32", WIN_MARKER), ("x11", X11_MARKER)]);
     let ports = ports_for(&dir, Platform::Linux).expect("a port applies");
 
-    let unit = axle_project::unit(&dir.join("src/main.axle"), &ports).expect("resolve for linux");
+    let unit =
+        axle_project::unit::unit(&dir.join("src/main.axle"), &ports).expect("resolve for linux");
     let source = joined(&unit.files);
 
     assert!(
@@ -179,7 +188,7 @@ fn test_cross_target_emit_carries_the_active_ports_code() {
     let opts = opts_for(Platform::Linux);
 
     let source = joined(
-        &axle_project::unit(&entry, &ports)
+        &axle_project::unit::unit(&entry, &ports)
             .expect("resolve for linux")
             .files,
     );
@@ -213,7 +222,7 @@ fn test_a_module_the_active_port_lacks_is_a_typed_error() {
     let dir = project_with("missing", &[("win32", WIN_MARKER)]);
     let ports = ports_for(&dir, Platform::Linux).expect("a port applies");
 
-    let err = axle_project::unit(&dir.join("src/main.axle"), &ports)
+    let err = axle_project::unit::unit(&dir.join("src/main.axle"), &ports)
         .expect_err("a linux build of a win32-only module must fail");
 
     match err {
@@ -245,7 +254,7 @@ fn test_a_portable_module_shadowed_by_a_port_is_rejected() {
     );
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
 
-    let err = axle_project::unit(&dir.join("src/main.axle"), &ports)
+    let err = axle_project::unit::unit(&dir.join("src/main.axle"), &ports)
         .expect_err("two implementations of one path must fail");
 
     let ambiguous = matches!(
@@ -297,7 +306,7 @@ fn test_without_a_port_table_no_directory_belongs_to_a_port() {
     );
 
     let source = joined(
-        &axle_project::unit(&dir.join("src/main.axle"), &ActivePorts::default())
+        &axle_project::unit::unit(&dir.join("src/main.axle"), &ActivePorts::default())
             .expect("resolution must not fail over an ordinary directory")
             .files,
     );
@@ -310,8 +319,8 @@ fn test_without_a_port_table_no_directory_belongs_to_a_port() {
 
 /// The workspace a scratch project resolves to, for the checks that read
 /// the manifest rather than the source.
-fn workspace_of(dir: &Path) -> Result<axle_project::Workspace, String> {
-    axle_project::load_workspace(dir).map_err(|e| format!("{e:?}"))
+fn workspace_of(dir: &Path) -> Result<axle_project::workspace::Workspace, String> {
+    axle_project::workspace::load_workspace(dir).map_err(|e| format!("{e:?}"))
 }
 
 /// R8 — a port missing a seam another port has is a refusal, but only
@@ -325,7 +334,7 @@ fn test_an_incomplete_port_is_refused_once_the_project_promises_its_target() {
         "targets = [\"x86_64-pc-windows-msvc\", \"x86_64-unknown-linux-gnu\"]\n",
     );
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
-    let seams = axle_project::unit(&dir.join("src/main.axle"), &ports)
+    let seams = axle_project::unit::unit(&dir.join("src/main.axle"), &ports)
         .expect("resolve for windows")
         .seams;
     let ws = workspace_of(&dir).expect("workspace loads");
@@ -351,7 +360,7 @@ fn test_an_incomplete_port_is_refused_once_the_project_promises_its_target() {
 fn test_an_incomplete_port_is_accepted_while_nothing_is_promised() {
     let dir = project_promising("r8_unpromised", &[("win32", WIN_MARKER)], "");
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
-    let seams = axle_project::unit(&dir.join("src/main.axle"), &ports)
+    let seams = axle_project::unit::unit(&dir.join("src/main.axle"), &ports)
         .expect("resolve for windows")
         .seams;
     let ws = workspace_of(&dir).expect("workspace loads");
@@ -442,17 +451,20 @@ fn test_a_declared_directory_that_exists_nowhere_is_refused() {
 fn test_a_file_named_directly_resolves_in_its_projects_context() {
     let dir = project_with("file_ctx", &[("win32", WIN_MARKER), ("x11", X11_MARKER)]);
     let entry = dir.join("src/main.axle");
-    let facts = TargetFacts::new(Platform::Windows, Arch::X86_64);
+    let facts = TargetFacts::from(Target {
+        os: Platform::Windows,
+        arch: Arch::X86_64,
+    });
 
-    let (root, ports) = axle_project::file_context(&entry, &facts);
+    let (root, ports) = axle_project::model::file_context(&entry, &facts);
     assert_eq!(
-        axle_project::canon(&root),
-        axle_project::canon(&dir.join("src")),
+        axle_project::graph::canon(&root),
+        axle_project::graph::canon(&dir.join("src")),
         "the crate root is the package's source directory, not the file's folder"
     );
 
     let source = joined(
-        &axle_project::unit_at(&entry, &root, &ports)
+        &axle_project::unit::unit_at(&entry, &root, &ports)
             .expect("resolve the named file")
             .files,
     );
@@ -471,10 +483,16 @@ fn test_a_file_named_directly_resolves_in_its_projects_context() {
 fn test_a_file_outside_any_project_roots_at_its_own_directory() {
     let dir = scratch("file_loose");
     write(&dir.join("main.axle"), "fn main() : i32 { return 0; }\n");
-    let facts = TargetFacts::new(Platform::Windows, Arch::X86_64);
+    let facts = TargetFacts::from(Target {
+        os: Platform::Windows,
+        arch: Arch::X86_64,
+    });
 
-    let (root, ports) = axle_project::file_context(&dir.join("main.axle"), &facts);
-    assert_eq!(axle_project::canon(&root), axle_project::canon(&dir));
+    let (root, ports) = axle_project::model::file_context(&dir.join("main.axle"), &facts);
+    assert_eq!(
+        axle_project::graph::canon(&root),
+        axle_project::graph::canon(&dir)
+    );
     assert!(ports.is_empty(), "no manifest, no ports");
 
     let _ = fs::remove_dir_all(&dir);
@@ -537,7 +555,7 @@ fn test_a_cross_check_analyses_the_other_ports_source() {
     let entry = dir.join("src/main.axle");
     let check = |platform: Platform| {
         let ports = ports_for(&dir, platform).expect("a port applies");
-        let files = axle_project::unit(&entry, &ports)
+        let files = axle_project::unit::unit(&entry, &ports)
             .expect("resolution succeeds either way")
             .files;
         pipeline::run_check_pipeline_unit(&files, opts_for(platform))
@@ -623,7 +641,7 @@ fn test_one_target_decides_both_the_port_and_the_declaration() {
     );
 
     let ports = ports_for(&dir, Platform::Linux).expect("a port applies");
-    let files = axle_project::unit(&dir.join("src/main.axle"), &ports)
+    let files = axle_project::unit::unit(&dir.join("src/main.axle"), &ports)
         .expect("resolve")
         .files;
     let out = dir.join("both.ll");
@@ -698,7 +716,7 @@ fn test_two_ports_implementing_a_seam_differently_are_refused() {
     );
 
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
-    let seams = axle_project::unit(&dir.join("src/main.axle"), &ports)
+    let seams = axle_project::unit::unit(&dir.join("src/main.axle"), &ports)
         .expect("the host's port resolves — its file has the method")
         .seams;
     let ws = workspace_of(&dir).expect("workspace loads");
@@ -765,7 +783,7 @@ fn test_two_ports_agreeing_on_a_seams_surface_are_accepted() {
     }
 
     let ports = ports_for(&dir, Platform::Windows).expect("a port applies");
-    let seams = axle_project::unit(&dir.join("src/main.axle"), &ports)
+    let seams = axle_project::unit::unit(&dir.join("src/main.axle"), &ports)
         .expect("resolve")
         .seams;
     let ws = workspace_of(&dir).expect("workspace loads");

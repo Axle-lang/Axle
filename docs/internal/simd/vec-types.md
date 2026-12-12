@@ -15,7 +15,7 @@ pub enum HirType {
 }
 ```
 
-Lives in `axle_hir::ty::HirType`. The boxed inner `elem` is a numeric scalar
+Lives in `axle_hir_core::ty::HirType`. The boxed inner `elem` is a numeric scalar
 (`I8`…`I64`, `U8`…`U64`, `F32`, `F64`) and carries the whole of the lane's
 identity, signedness included: `u8x16` holds `elem = U8` and `i8x16` holds
 `elem = I8`. The operations that differ between them (`umax`/`smax`,
@@ -70,7 +70,7 @@ and by `VectorShape::from_vec_type` at the dispatch boundary, so the
 rest of the pipeline treats the `Vec` arm as `(numeric elem, lane
 count, signedness)` without re-checking.
 
-## Lane elem + shape — `axle_hir::expr::vector_shape`
+## Lane elem + shape — `axle_hir_core::vector::VectorShape`
 
 A pair of tiny `Copy + Eq + Hash` types accompany every SIMD op so
 the enclosing `HirCallTarget::VectorBuiltin { shape, op }` stays
@@ -116,7 +116,7 @@ pub struct VectorShape {
 ## Parser rule
 
 ```rust
-// crates/2-sema/axle_sema/src/hir_builder/types/names.rs
+// crates/2-sema/axle_sema_lowering/src/hir_builder/types/names.rs
 pub(crate) fn parse_simd_vec_name(name: &str) -> Option<HirType>
 ```
 
@@ -157,7 +157,7 @@ A second recogniser sees the same spelling first. The parser's `parse_simd_sugar
 (`crates/1-frontend/axle_parser/src/types.rs`) turns the name into `AxleType::Simd`
 and accepts only the lane counts 2, 4, 8, 16, 32 and 64; a name it does not take falls
 through to ordinary name resolution. Sema resolves `AxleType::Simd` in
-`crates/2-sema/axle_sema/src/hir_builder/types/resolve_ctx.rs` through the same
+`crates/2-sema/axle_sema_lowering/src/hir_builder/types/resolve_ctx.rs` through the same
 `VectorElem` / `VectorShape` pair, so `u8x16` reaches one `HirType::Vec` by either road.
 `test_parse_simd_vec_name_agrees_with_the_shape_constructor` in `names.rs` holds that
 agreement. The 64 / 128 / 256 / 512-bit gate is the one in `parse_simd_vec_name`.
@@ -218,7 +218,7 @@ is `align 8`.
   `Mul(local, IntLiteral)`, provable in one match) and
   `hir_passes::loops::auto_vectorize`, which knows its own stride and can stamp
   `MultipleOf(lanes)` as it rewrites the loop;
-- the field in `CallSiteFacts` (`expr/call_effect.rs`) — the boxed group of
+- the field in `CallSiteFacts` (`expr/calls/call_effect.rs`) — the boxed group of
   **per-site** facts — and not on `HirCallTarget::VectorBuiltin`, which
   describes the target;
 - on the codegen side, `align = min(elem_align · witness, lanes · sizeof(elem))`.
@@ -233,4 +233,4 @@ obligation whose failure is a memory fault rather than a slowdown. See Limits / 
 | item | state | where it would plug in |
 |---|---|---|
 | `align 64` on a vector `load` or `store` whose index is a multiple of the lane count | not built; the access carries the element alignment | an `index_divisibility` congruence analysis (`MultipleOf` joined by gcd) over the index of a `VectorBuiltin` `Load` or `Store`, stamped by sema, with the codegen alignment `min(elem_align · witness, lanes · sizeof(elem))` |
-| The per-site field that would carry that congruence | not built | `CallSiteFacts` in `expr/call_effect.rs`, not `HirCallTarget::VectorBuiltin` |
+| The per-site field that would carry that congruence | not built | `CallSiteFacts` in `expr/calls/call_effect.rs`, not `HirCallTarget::VectorBuiltin` |

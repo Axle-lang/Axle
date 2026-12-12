@@ -5,7 +5,7 @@ which release statements the pass can emit (the vocabulary), and how a storage
 backing receives **one** release, with the withholdings that take a binding out of
 that answer.
 
-The ledger named here is the kernel's `axle_sema_kernel::ownership::ReleaseLedger`,
+The ledger named here is the kernel's `axle_sema_ownership::ReleaseLedger`,
 the bookkeeping of one body's releases. It is not an open-work list.
 
 ## What it emits
@@ -36,7 +36,7 @@ runs the concrete class's dtor (when it has one), then the object's release.
 ## One backing, one release
 
 Every single-owner cleanup is filed against the *storage*, not the binding that
-names it. The filing lives in the kernel's `axle_sema_kernel::ownership::ReleaseLedger`.
+names it. The filing lives in the kernel's `axle_sema_ownership::ReleaseLedger`.
 
 - A re-bind (`let b = a`) and a field projection parked in a local
   (`let old = obj.buf`) each give one piece of storage a second name. A second
@@ -80,7 +80,7 @@ at all. The tier `alloc_routing` stamps `StackAlloca` or `ArenaBump` is asked th
 `ByType` would emit is a `free` of a stack address.
 
 "Never re-bound, only indexed or measured" is
-`axle_hir_facts::ownership::index_only::IndexOnlyLocals`. It is the floor that the
+`axle_sema_facts::ownership::index_only::IndexOnlyLocals`. It is the floor that the
 escape stamp that placed the buffer there reads a looser door of: a buffer lent to a
 reading callee is confined, and still named here.
 
@@ -101,7 +101,7 @@ Two more places release a `Trait` in its own way:
 - a local `Trait[]` takes the same dispatch as its per-slot cleanup when
   `elements/elem_ownership.rs` proves every slot sole-owned;
 - a `Trait[]` **field** is walked by the class's synthesized destructor
-  (`synth_dtor/field_cleanup.rs`).
+  (`synth_destructors/field_cleanup.rs`).
 
 A bare trait-typed field is still refused (E0709).
 
@@ -662,7 +662,7 @@ refusal differently.
 
 ### The floor: every store onto an owning target has a verdict
 
-`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/decision/store_sites.rs`
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/decision/store_sites.rs`
 reads, before the walk rewrites the body, the assignments whose value type
 `ReclaimableTypes::admits`: an owned object, a dynamic array, a trait object, a struct
 with a teardown, an enum with an owning payload, a nullable of one. A scalar, a

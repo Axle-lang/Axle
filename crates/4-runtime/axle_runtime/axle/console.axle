@@ -1,7 +1,7 @@
 /**
  * runtime/console — stdout / stderr typed output surface.
  *
- * Lives in `axle_runtime` because every method here acts on a
+ * Lives in the runtime because every method here acts on a
  * process-wide stdio handle, not on per-instance state. The class is
  * **fully static**: no fields, no constructor, no receiver synthesised
  * at the call site. Every method is a `static fn` whose body lowers —
@@ -12,9 +12,8 @@
  * portable shims (`axle_libc_stdout` / `axle_libc_stderr`) that paper
  * over the POSIX (`extern static FILE*`)
  * vs MSVC CRT (`__acrt_iob_func(idx)`) divergence — the Console surface
- * itself never sees a `#[cfg]`. The shim definitions live in
- * `axle_runtime/src/ffi/printf.rs`; the bindings below resolve to them at link
- * time.
+ * itself never sees the divergence. The runtime defines the shims; the
+ * bindings below resolve to them at link time.
  *
  * One signature handles every printable type on stdout:
  *
@@ -29,7 +28,7 @@
  * `@link(symbol = …)` mints one extern per declared signature and LLVM
  * auto-renames duplicates of the same C symbol (`printf.1`, `printf.2`,
  * …) so the linker can't find them. Typed prints therefore keep routing
- * through the codegen builtin (`axle_codegen::hir_codegen::builtins::print`)
+ * through the compiler's print builtin
  * onto the matching `axle_printf_*` runtime helper, which itself is a
  * one-liner over libc. The string overload below sits alongside the
  * builtin without colliding — sema's overload resolution prefers the
@@ -63,7 +62,7 @@ extern "C" fn libc_fputs(s : string, stream : ptr) : i32;
 @link(symbol = "fflush")
 extern "C" fn libc_fflush(stream : ptr) : i32;
 
-// ─── Portable FILE* accessors (defined in axle_runtime::ffi) ──
+// ─── Portable FILE* accessors (defined by the runtime) ────────
 
 /** The process-wide stdout `FILE*` (portable POSIX / MSVC shim). */
 @link(symbol = "axle_libc_stdout")

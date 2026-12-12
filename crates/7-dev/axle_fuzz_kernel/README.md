@@ -1,7 +1,8 @@
 # axle-fuzz-kernel
 
-Coverage-guided fuzz harnesses for the two **L0 kernels** —
-`axle_sema_kernel` and `axle_codegen_kernel`.
+Coverage-guided fuzz harnesses for the **L0 mechanism that is pure algebra** —
+`axle_interval`, `axle_sema_kernel`, `axle_codegen_kernel`, and the number theory both ends read
+from `axle_common`. The LLVM kernel is not here: this crate links no LLVM.
 
 ## Why a separate crate from `axle_fuzz`
 
@@ -11,7 +12,7 @@ Two reasons, and both are the point rather than packaging convenience.
 language-agnostic mechanism (R-09, `check_l0_purity.sh`): they reference no HIR
 node, no Axle type, and are meant to be testable apart from Axle's semantics.
 A harness that had to pull in `axle_sema` to exercise them would be evidence
-against that claim. This crate depends on `axle_common` and the two kernels,
+against that claim. This crate depends on `axle_common`, `axle_interval`, `axle_sema_kernel` and `axle_codegen_kernel`,
 nothing else, and a kernel that stopped being self-contained would fail to
 build here.
 
@@ -23,7 +24,7 @@ out of that graph keeps them runnable.
 
 ## Why these targets exist at all
 
-Both kernels are pure algebra with no `unsafe`, so a crash is the least
+Both surfaces are pure algebra with no `unsafe`, so a crash is the least
 interesting thing they can do. What they can do is answer a question wrongly,
 and every consumer of that answer **removes a runtime guard** on the strength of
 it. So neither target's oracle is "it did not crash":

@@ -107,7 +107,7 @@ A type may ask for more — a SIMD lane asks for its width, 32 bytes for an
 `f64x4` — and is placed in that storage all the same. So emitted code never
 claims more than 16 about an address: the kernel caps the alignment on every
 load, store and memory intrinsic, and on every `align` attribute
-(`claimable_align` in `crates/3-codegen/axle_codegen_kernel/src/attributes/align.rs`).
+(`claimable_align` in `crates/3-codegen/axle_codegen_llvm_kernel/src/annotate/attributes/align.rs`).
 A claim of 32 would let LLVM pick an aligned move, which faults on that storage
 from `-O2` on. A stack slot or a global that really is 32-aligned loses the
 claim and nothing else: an aligned and an unaligned move cost the same on the

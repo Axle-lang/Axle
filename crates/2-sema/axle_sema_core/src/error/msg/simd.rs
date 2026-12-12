@@ -1,0 +1,157 @@
+//! SIMD vector method dispatch diagnostics — E0714 … E0718.
+//!
+//! Every factory mints a `SemanticError` with the `Exxxx`
+//! code in the user-facing string so the dispatcher emitting them
+//! (`hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/`) stays a
+//! thin caller — no inline `format!` strings.
+
+use axle_diagnostics::Span;
+
+use crate::error::diag::def_error;
+use crate::error::{ErrorCode, SemanticError};
+
+impl SemanticError {
+    def_error!(
+        vector_method_unknown(vec_type: &str, method: &str) = E0714,
+        "Vector type `{vec_type}` has no method `{method}`"
+    );
+
+    def_error!(
+        vector_op_needs_instance_receiver(vec_type: &str, method: &str) = E0714,
+        "`{method}` operates on a vector value, not the `{vec_type}` type",
+        hint = "Call it on the vector value: `v.{method}(…)` instead of `{vec_type}.{method}(v, …)`.",
+    );
+
+    def_error!(
+        vector_op_needs_type_receiver(vec_type: &str, method: &str) = E0714,
+        "`{method}` constructs a `{vec_type}` value; call it on the type, not on a value",
+        hint = "Use the type form: `{vec_type}.{method}(…)`.",
+    );
+
+    def_error!(
+        vector_method_arity(vec_type: &str, method: &str, expected: usize, got: usize) = E0715,
+        "`{vec_type}.{method}` expects {expected} argument(s), got {got}"
+    );
+
+    def_error!(
+        vector_method_arg_type(vec_type: &str, method: &str, expected: &str, got: &str) = E0716,
+        "`{vec_type}.{method}` expects {expected}, got {got}"
+    );
+
+    def_error!(
+        vector_literal_lane_mismatch(vec_type: &str, expected: u32, got: usize) = E0717,
+        "Literal-list constructor for `{vec_type}` expects {expected} lane(s), got {got}"
+    );
+
+    def_error!(
+        vector_lane_index_out_of_range(vec_type: &str, idx: i128, lanes: u32) = E0716,
+        "Lane index {idx} is out of range for `{vec_type}` (valid lanes: 0..{lanes})",
+        hint = "Lane indices are 0-based; use a literal in `[0, lanes)`.",
+    );
+
+    def_error!(
+        vector_lane_index_not_const(vec_type: &str) = E0716,
+        "Lane index for `{vec_type}` must be a compile-time constant",
+        hint = "Write a literal like `v[2]` / `v.lane(2)`; dynamic lane access is not supported.",
+    );
+
+    def_error!(
+        vector_shuffle_index_not_const(vec_type: &str) = E0716,
+        "Shuffle index array for `{vec_type}` must contain compile-time constants",
+        hint = "A `shufflevector` mask is fixed at compile time; every entry must be an integer literal.",
+    );
+
+    def_error!(
+        vector_shuffle_index_out_of_range(vec_type: &str, idx: i128, bound: u32) = E0716,
+        "Shuffle index {idx} is out of range for `{vec_type}` (valid indices: 0..{bound})",
+        hint = "Each index picks a lane: the receiver's first, then the second \
+                vector's when `shuffle(b, indices)` names one.",
+    );
+
+    def_error!(
+        vector_shuffle_result_shape(vec_type: &str, count: usize, result: &str) = E0716,
+        "Shuffling `{vec_type}` with {count} indices gives `{result}`, which is not a vector type",
+        hint = "A vector is 64, 128, 256 or 512 bits wide; pick an index count that fits.",
+    );
+
+    def_error!(
+        vector_convert_lane_count(
+            to: &str,
+            method: &str,
+            from: &str,
+            from_lanes: u32,
+            to_lanes: u32
+        ) = E0716,
+        "`{to}.{method}` keeps the lane count, but `{from}` has {from_lanes} lanes \
+         and `{to}` has {to_lanes}",
+        hint = "Split or join the vector with `shuffle` first.",
+    );
+
+    def_error!(
+        vector_saturate_not_narrowing(to: &str, from: &str) = E0716,
+        "`{to}.saturate` narrows lanes, but `{from}` lanes are no wider than `{to}` lanes",
+        hint = "Use `{to}.convert(v)` to widen lanes or change their signedness.",
+    );
+
+    def_error!(
+        vector_reinterpret_width(to: &str, from: &str, from_bits: u32, to_bits: u32) = E0716,
+        "`{to}.reinterpret` keeps every bit, but `{from}` is {from_bits} bits wide \
+         and `{to}` is {to_bits}",
+    );
+
+    def_error!(
+        vector_lane_op_requires_integer(vec_type: &str, op: &str) = E0718,
+        "`{vec_type}.{op}` works on integer lanes (i8 … u64), not float lanes",
+    );
+
+    def_error!(
+        vector_op_requires_signed(vec_type: &str, op: &str) = E0718,
+        "`{vec_type}.{op}` requires signed integer lanes (i8 / i16 / i32 / i64)",
+    );
+
+    def_error!(
+        vector_dot_pairs_lanes(vec_type: &str) = E0718,
+        "`{vec_type}.dotPairs` requires signed integer lanes of 8, 16 or 32 bits",
+        hint = "Each pair sum takes a lane twice as wide, and no lane is wider than 64 bits.",
+    );
+
+    def_error!(
+        vectorize_on_iteration_protocol() = E0292,
+        "`@vectorize` cannot apply to a `for … of` over an iteration protocol: \
+         the loop is a `while` over the iterable's own method calls",
+        hint = "Drop the annotation, or iterate a counted loop \
+                (`for (i of 0..n) {{ … }}`) over the data the vector loop \
+                should cover."
+    );
+
+    def_error!(
+        vectorize_width_unsupported(width: u32, max: u32) = E0292,
+        "`@vectorize(width: {width})` exceeds the lane count this \
+         machine can execute (max {max})",
+        hint = "Drop the explicit width to let LLVM pick a supported \
+                lane count, or lower the width to one this machine \
+                executes."
+    );
+
+    /// E0718 — FMA / float-only op invoked on an integer-lane vector.
+    pub fn vector_op_requires_float(vec_type: &str, op: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0718,
+            format!("`{vec_type}.{op}` requires a floating-point lane type (f32 / f64)"),
+            span,
+            "Use the matching scalar arithmetic on integer-lane vectors instead.",
+        )
+    }
+
+    /// E0718 — an integer-only op (`movemask`) invoked on a float-lane
+    /// vector. A float lane carries no integer MSB to pack, so the sign
+    /// bit has no direct representation for the mask.
+    pub fn vector_op_requires_integer(vec_type: &str, op: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0718,
+            format!("`{vec_type}.{op}` requires an integer lane type (i8 / i16 / i32 / i64)"),
+            span,
+            "Compare the float vector first (`a.eq(b)` yields an integer mask), then pack that.",
+        )
+    }
+}

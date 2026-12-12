@@ -40,7 +40,7 @@ const SCOPE: Scope = CODEGEN;
 pub const BASELINE: usize = 3;
 
 /// Where the variant and its factory live — definitions, not sites.
-const DEFINITION: &str = "axle_codegen/src/error/";
+const DEFINITION: &str = "axle_codegen_lowering/src/error/";
 
 impl Pass for UnsupportedRatchet {
     fn rule(&self) -> Rule {

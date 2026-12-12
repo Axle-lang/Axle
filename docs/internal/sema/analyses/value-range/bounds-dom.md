@@ -63,7 +63,7 @@ would ask. That is what makes the struct-of-arrays shape — one index, a row of
 same-capacity buffers, many stores in a line — cost one guard instead of one
 per buffer. Two *different* constants are two different comparisons and cover
 nothing:
-[`const_len_dom_distinct_capacity_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/const_len_dom_distinct_capacity_still_traps.axle)
+[`const_len_dom_distinct_capacity_still_traps.axle`](/tests/samples/compile_pass/bounds/const_len_dom_distinct_capacity_still_traps.axle)
 is the sample whose exit code says so.
 
 ## The region

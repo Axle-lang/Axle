@@ -40,7 +40,7 @@ the user sees.
 | `crates/5-stdlib/axle_stdlib/build_modules/` | how the two are checked against each other |
 | `crates/5-stdlib/axle_stdlib/build.rs` | the gate: it panics on any FFI-mangling divergence |
 | `crates/5-stdlib/axle_stdlib_macros/` | the macros that keep the declarations and the shims in one place |
-| `crates/2-sema/axle_sema` — the stdlib synth stage | where the builtin classes are preregistered into the program |
+| `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/` — the stdlib synth stage | where the builtin classes are synthesised into the program |
 
 ## The facts you alone write
 

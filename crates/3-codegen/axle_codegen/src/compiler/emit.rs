@@ -5,44 +5,44 @@
 //! and emits through [`crate::binary`]; the bitcode path bypasses it because it
 //! produces the blobs user compiles later fold in.
 
-use std::collections::HashSet;
-use std::num::NonZeroUsize;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::{fs, thread};
 
 use axle_common::{timed, Profiler};
 
-use axle_codegen_kernel::ir::{Context, Function};
-use axle_codegen_kernel::machine::{EmitFormat, Reloc};
-use axle_codegen_kernel::module::Module;
+use axle_hir::program::HirProgram;
 
-use super::pipeline;
-use super::{parallel, Compiler, DefaultLinkage};
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::machine::{EmitFormat, Reloc};
+use axle_codegen_llvm_kernel::module::Module;
+use axle_codegen_lowering::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lowering::units::UnitPlan;
+use axle_link::system_libs::{HostPaths, SystemLibs};
+use axle_link::RuntimeArchives;
+
+use super::machine_level::MachineLevel;
+use super::{parallel, pipeline, Compiler, DefaultLinkage};
 use crate::binary::{
     self, module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
     BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
 };
-use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
+use crate::error::msg;
 use crate::post_link;
 use crate::timings::{EMIT_LINK, IR_BUILD, LLVM_OPT, REACH_PROBE, STAGE_DEPTH};
-use crate::units::{self, EmittedSet, UnitPlan};
 
 impl Compiler {
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text, after
+    /// Compile a [`HirProgram`] to LLVM IR text, after
     /// the `extra_bitcodes` fold and the level's pass pipeline, so it matches
     /// what [`compile_hir_to_binary`](Self::compile_hir_to_binary) feeds the
     /// backend.
-    pub fn compile_hir_to_ir_str(
-        &self,
-        hir: &axle_hir::HirProgram,
-    ) -> Result<String, Vec<CodegenError>> {
+    pub fn compile_hir_to_ir_str(&self, hir: &HirProgram) -> Result<String, Vec<CodegenError>> {
         let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
         Ok(module.ir_text())
     }
 
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text **as this
+    /// Compile a [`HirProgram`] to LLVM IR text **as this
     /// crate emits it**, before `run_passes` touches it.
     ///
     /// [`compile_hir_to_ir_str`](Self::compile_hir_to_ir_str) prints the module
@@ -57,10 +57,7 @@ impl Compiler {
     ///
     /// `extra_bitcodes` are folded in, so it is the module the pipeline would
     /// have optimised.
-    pub fn compile_hir_to_ir_str_raw(
-        &self,
-        hir: &axle_hir::HirProgram,
-    ) -> Result<String, Vec<CodegenError>> {
+    pub fn compile_hir_to_ir_str_raw(&self, hir: &HirProgram) -> Result<String, Vec<CodegenError>> {
         let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         Ok(module.ir_text())
@@ -72,13 +69,13 @@ impl Compiler {
     /// The module is the one [`Self::compile_hir_to_ir_str_raw`] prints, so a
     /// refusal here is the refusal `--emit=llvm-raw` reports, without rendering
     /// the text or touching the LLVM pass pipeline, the linker or the disk.
-    pub fn verify_lowering(&self, hir: &axle_hir::HirProgram) -> Result<(), Vec<CodegenError>> {
+    pub fn verify_lowering(&self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
         let context = Context::new();
         self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         Ok(())
     }
 
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a native
+    /// Compile a [`HirProgram`] directly to a native
     /// binary.
     ///
     /// At `-O ≥ 2` the configured target machine is built once and shared
@@ -90,7 +87,7 @@ impl Compiler {
     /// rows). `None` costs nothing.
     pub fn compile_hir_to_binary(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         output: &Path,
         prof: Option<&Profiler>,
     ) -> Result<(), Vec<CodegenError>> {
@@ -98,12 +95,10 @@ impl Compiler {
 
         // A typed `RuntimeLibNotFound` before a full codegen pass that would
         // only fail at lld.
-        target
-            .verify_runtime_libs_available()
-            .map_err(|e| vec![e])?;
+        RuntimeArchives::locate(&target).map_err(|e| vec![e.into()])?;
 
         // Likewise for an `AXLE_SYSROOT` that cannot serve the link.
-        target.verify_system_libs_located().map_err(|e| vec![e])?;
+        SystemLibs::locate(&target, &HostPaths::from_environment()).map_err(|e| vec![e.into()])?;
 
         // Otherwise a missing `dist/` in `-o dist/app` surfaces as a low-level
         // lld error instead of `failed_to_create_dir`.
@@ -124,18 +119,13 @@ impl Compiler {
             return self.emit_split_binary(hir, &units, &plan);
         }
 
-        // Otherwise the whole-program module is built first whatever the unit
-        // count: it is the single-module build, and the reachability probe a
-        // split needs when nothing was stamped, since then only
-        // `internalize_post_link` + `globaldce` say which bodies are reached.
-        // Its timing row is decided from the HIR alone (`may_split`) before it
-        // is built, so the stage carries the same memory reading as every
-        // other.
+        // The whole-program module is both the single-module build and the
+        // reachability probe of an unstamped split; its timing row is decided
+        // from the HIR before it is built.
         let context = Context::new();
-        let row = if self.may_split(hir) {
-            REACH_PROBE
-        } else {
-            IR_BUILD
+        let row = match self.may_split(hir) {
+            true => REACH_PROBE,
+            false => IR_BUILD,
         };
         let module = timed(prof, row, STAGE_DEPTH, || {
             self.prepare_user_module(hir, &context, &UnitPlan::whole_program())
@@ -181,7 +171,7 @@ impl Compiler {
     /// archives on its command line, not the number of objects.
     fn emit_split_binary(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         units: &[UnitPlan],
         plan: &BinaryEmitPlan<'_>,
     ) -> Result<(), Vec<CodegenError>> {
@@ -197,71 +187,10 @@ impl Compiler {
         })
     }
 
-    /// Whether this build can end up with more than one unit, decided from the
-    /// HIR before any module exists.
-    ///
-    /// Only over-estimates: the weight covers every emittable body and the
-    /// built module's reachability can only remove some. A `false` is final,
-    /// which lets the whole-program module be timed under its real row from
-    /// the start.
-    fn may_split(&self, hir: &axle_hir::HirProgram) -> bool {
-        match self.codegen_units {
-            Some(n) => n > 1,
-            None => {
-                let all = EmittedSet::whole_program(hir);
-                units::unit_count_for(units::total_weight(hir, &all), host_parallelism()) > 1
-            }
-        }
-    }
-
-    /// The units of a split build planned from the reachability sema stamped,
-    /// or `None` when there is none to read or the program fits one unit.
-    ///
-    /// "None to read" is a program in which no function is stamped unreached:
-    /// either sema dropped nothing, or it was not asked to. Both take the
-    /// probe below, which is always right and costs one whole-program module.
-    fn units_from_stamped_reach(&self, hir: &axle_hir::HirProgram) -> Option<Vec<UnitPlan>> {
-        if self.codegen_units == Some(1) {
-            return None;
-        }
-        if !units::reach_is_stamped(hir) {
-            return None;
-        }
-        let emitted = EmittedSet::whole_program(hir);
-        let requested = match self.codegen_units {
-            Some(n) => n,
-            None => units::unit_count_for(units::total_weight(hir, &emitted), host_parallelism()),
-        };
-        let units = units::plan(hir, requested, &emitted);
-        (units.len() > 1).then_some(units)
-    }
-
-    /// The codegen units this build emits, in unit order.
-    ///
-    /// An explicit `--codegen-units` wins; otherwise the count follows the
-    /// program's stamped weight and the machine's parallelism
-    /// ([`crate::units::unit_count_for`]), cross-compile included.
-    fn unit_plans(&self, hir: &axle_hir::HirProgram, probe: &Module<'_>) -> Vec<UnitPlan> {
-        // The pin is answered without reading the probe.
-        if self.codegen_units == Some(1) {
-            return vec![UnitPlan::whole_program()];
-        }
-        let emitted = EmittedSet::from_defined_symbols(hir, &defined_symbols(probe));
-        // `units::plan` holds the ceiling for both paths.
-        let requested = match self.codegen_units {
-            Some(n) => n,
-            None => units::unit_count_for(units::total_weight(hir, &emitted), host_parallelism()),
-        };
-        units::plan(hir, requested, &emitted)
-    }
-
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) straight to LLVM
+    /// Compile a [`HirProgram`] straight to LLVM
     /// bitcode, the stdlib build's entry point. It skips the bitcode fold and
     /// the layout pin: it produces the blobs user compiles fold in.
-    pub fn compile_hir_to_bitcode(
-        &self,
-        hir: &axle_hir::HirProgram,
-    ) -> Result<Vec<u8>, Vec<CodegenError>> {
+    pub fn compile_hir_to_bitcode(&self, hir: &HirProgram) -> Result<Vec<u8>, Vec<CodegenError>> {
         let blob = self.blob_compiler();
         let context = Context::new();
         let module = blob.compile_module(hir, &context, &UnitPlan::whole_program())?;
@@ -292,7 +221,7 @@ impl Compiler {
     /// directory.
     pub fn compile_hir_to_bitcode_file(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
         let bytes = self.compile_hir_to_bitcode(hir)?;
@@ -304,7 +233,7 @@ impl Compiler {
     /// Compile HIR to a native assembly file (`.s`).
     pub fn compile_hir_to_asm(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
         self.compile_hir_to_target_file(hir, output, EmitFormat::Assembly)
@@ -314,7 +243,7 @@ impl Compiler {
     /// (`--emit=object`).
     pub fn compile_hir_to_object(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
         self.compile_hir_to_target_file(hir, output, EmitFormat::Object)
@@ -329,7 +258,7 @@ impl Compiler {
     /// Below `-O2` no pass machine exists and the emit machine is generic.
     fn compile_hir_to_target_file(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         output: &Path,
         file_type: EmitFormat,
     ) -> Result<(), Vec<CodegenError>> {
@@ -354,14 +283,6 @@ impl Compiler {
     }
 }
 
-/// How many units the machine can build at once; one when the platform will
-/// not say, so such a build does not split into work it has no threads for.
-fn host_parallelism() -> usize {
-    thread::available_parallelism()
-        .map(NonZeroUsize::get)
-        .unwrap_or(1)
-}
-
 /// `mkdir -p` for an output path's parent; a no-op for a bare filename or an
 /// existing directory.
 fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
@@ -375,39 +296,30 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
         .map_err(|e| codegen_err_vec(msg::failed_to_create_dir(parent.display(), e)))
 }
 
-/// The LLVM symbol of every function `module` **defines**.
-///
-/// Read after internalisation and dead-stripping, so it is the set the program
-/// reaches, which the HIR cannot say. A bodyless declaration is excluded; a
-/// name that is not valid UTF-8 cannot match an Axle symbol and is dropped
-/// rather than lossily converted.
-fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
-    module
-        .functions()
-        .filter(|f| f.block_count() > 0)
-        .map(Function::name)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process, thread};
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::machine::Reloc;
-
+    use axle_common::target::{Arch, Platform, Target};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType, Reach,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::Reach;
 
-    use super::{defined_symbols, ensure_parent_dir};
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::machine::Reloc;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+
+    use axle_codegen_lowering::error::CodegenError;
+
+    use super::ensure_parent_dir;
+    use crate::compiler::unit_planning::defined_symbols;
     use crate::compiler::{Compiler, DefaultLinkage, FinalArtifact};
-    use crate::error::CodegenError;
-    use crate::target::{Arch, Platform, TargetSpec};
 
     /// A final ELF/Linux executable would resolve to `Static`, but the blob
     /// path stays `PIC`: absolute relocations in a relocatable blob break the
@@ -415,7 +327,10 @@ mod tests {
     #[test]
     fn test_blob_compiler_forces_pic_over_final_exe_linux() {
         let compiler = Compiler::new("blob_test")
-            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_target(Target {
+                os: Platform::Linux,
+                arch: Arch::X86_64,
+            })
             .with_final_exe(FinalArtifact::Executable)
             .with_internal_linkage_default(DefaultLinkage::Internal);
         let blob = compiler.blob_compiler();
@@ -557,7 +472,10 @@ mod tests {
 
     /// A Linux x86-64 compiler, so the output format does not follow the host.
     fn linux_compiler(module_name: &str) -> Compiler {
-        Compiler::new(module_name).with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+        Compiler::new(module_name).with_target(Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        })
     }
 
     /// A directory unique to this test process, emptied before use; the test

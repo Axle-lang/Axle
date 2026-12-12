@@ -21,7 +21,7 @@ path = "src/main.rs"
 # the Debian FHS:
 #   - binaries in `/usr/bin/`
 #   - architecture-specific staticlibs under `/usr/lib/axle/`
-# `find_axle_lib` (axle_codegen::binary) resolves the staticlibs via the
+# `find_axle_lib` (`axle_link`) resolves the staticlibs via the
 # 4th search path (`<exe_dir>/../lib/axle/`), so no postinst is required
 # to make `axle build hello.axle` work.
 [package.metadata.deb]
@@ -77,7 +77,11 @@ axle_sema.workspace = true
 axle_project.workspace = true
 axle_fmt.workspace = true
 axle_codegen.workspace = true
+axle_link.workspace = true
 axle_hir.workspace = true
+axle_hir_exports.workspace = true
+axle_hir_core.workspace = true
+axle_sema_decisions.workspace = true
 # `Profiler` / `PassSample` back the `--verbose` per-pass timing + RSS
 # report; the RSS probe that feeds it is the per-OS block below.
 axle_common.workspace = true
@@ -112,3 +116,6 @@ windows-sys.workspace = true
 # `hir_ab.rs` test reconstructs the pipeline to compare AST vs HIR
 # codegens — needs access to the individual stages.
 axle_stdlib.workspace = true
+# The IR-text suites read the label table and the lowering attribution from
+# the crate that owns them; the binary itself drives `axle_codegen` alone.
+axle_codegen_lowering.workspace = true

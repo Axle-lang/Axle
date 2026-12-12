@@ -12,10 +12,9 @@ use syn::Expr;
 use crate::corpus::Corpus;
 use crate::passes::hir_fact_call_in_codegen::declarations::{collect_declarations, Declaration};
 use crate::passes::hir_fact_call_in_codegen::reach::{reach, Reach};
+use crate::passes::scope::CODEGEN;
 use crate::passes::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::report::{Finding, Report, Rule};
-
-const CODEGEN_CRATE: &str = "axle_codegen";
 
 pub struct HirFactCallInCodegen;
 
@@ -37,7 +36,7 @@ impl Pass for HirFactCallInCodegen {
         }
 
         for file in corpus.production() {
-            if file.crate_name() != Some(CODEGEN_CRATE) {
+            if !CODEGEN.covers(file) {
                 continue;
             }
             let mut v = Walk {

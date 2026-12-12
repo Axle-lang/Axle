@@ -5,17 +5,6 @@ edition = "2021"
 license.workspace = true
 authors.workspace = true
 
-# Compiles `lld_shim.cpp`, the C++ translation unit that holds LLD's
-# library entry point. Build-time only — nothing links `cc` itself.
-[build-dependencies]
-cc.workspace = true
-# The target vocabulary and the door that reads it from cargo's environment.
-axle_common.workspace = true
-
+# No dependency, on purpose: what lives here names neither a language nor a
+# code generator, and the empty table is what holds that.
 [dependencies]
-inkwell.workspace = true
-axle_common.workspace = true
-
-[dev-dependencies]
-# A scratch directory for the link the fatal-error test refuses.
-tempfile.workspace = true

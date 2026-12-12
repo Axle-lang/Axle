@@ -13,13 +13,14 @@
 //! controlled wildcard is correct (it pairs with the exhaustive positive
 //! arms, which the build still checks).
 
+use axle_hir_core::ids::{GlobalId, LocalId, ParamId, StringId, TypeId};
+
 use super::{
     HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary,
     HirCompoundExpr, HirConditional, HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr,
     HirIndexExpr, HirLogicBinary, HirMatch, HirMatchType, HirNullCoalesce, HirRangeBinary,
     HirUnaryExpr,
 };
-use crate::ids::{GlobalId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
 
 /// Borrowed view of a place-read expression — the family projected by
@@ -249,7 +250,7 @@ impl ControlFlowRef<'_> {
     /// projected once via [`HirExpr::as_control_flow`].
     ///
     /// A second consumer of this same classifier — `expr_can_break` in
-    /// [`crate::control_flow`] — also matches `ControlFlowRef`
+    /// [`crate::query::control_flow`] — also matches `ControlFlowRef`
     /// exhaustively (the break-reachability walk). Both routing through the
     /// closed `ControlFlowRef` enum is what keeps them synchronised: a new
     /// control-flow variant breaks both matches at compile time. That walk
@@ -390,12 +391,12 @@ pub enum MutationRef<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::expr::{HirMatchArm, HirMatchTypeArm, HirMatchTypePattern};
-    use crate::ids::HirNodeId;
     use crate::pattern::HirPattern;
-    use crate::ty::HirType;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

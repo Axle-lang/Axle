@@ -1,40 +1,16 @@
 //! Constructors and shape queries on [`HirBlock`].
 //!
-//! A property of a block — its size, whether it is one assignment, whether its
-//! tail can be read as a statement — lives here so two passes asking the same
+//! A property of a block — whether it is one assignment, whether its tail can
+//! be read as a statement — lives here so two passes asking the same
 //! question get one answer. The block type itself is declared in the parent.
 
 use axle_diagnostics::Span;
 
 use crate::expr::{HirAssignExpr, HirExpr, HirExprKind};
-use crate::visitor::{self, HirVisit};
 
 use super::{HirBlock, HirStmt, HirStmtKind};
 
 impl HirBlock {
-    /// Statements at **every nesting depth** — a loop body, both `if` arms and a
-    /// nested block all count. Rides [`crate::visitor::HirVisit`], so a new
-    /// `HirStmtKind` is counted without anyone editing this (CONV-028).
-    ///
-    /// A property of the block, not of an analysis, which is why it lives here:
-    /// two analyses asking a body's size must get one answer. When the count and
-    /// a threshold it feeds are read in two places, the two can disagree about
-    /// what a body costs while both look right.
-    pub fn stmt_count(&self) -> usize {
-        struct Counter {
-            count: usize,
-        }
-        impl HirVisit for Counter {
-            fn visit_stmt(&mut self, stmt: &HirStmt) {
-                self.count += 1;
-                visitor::walk_hir_stmt(self, stmt);
-            }
-        }
-        let mut c = Counter { count: 0 };
-        visitor::walk_hir_block(&mut c, self);
-        c.count
-    }
-
     /// The assignment a block holds when it is exactly one expression
     /// statement and no tail expression, or `None` for any other shape.
     ///

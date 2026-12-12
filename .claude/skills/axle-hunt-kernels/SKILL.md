@@ -1,6 +1,6 @@
 ---
 name: axle-hunt-kernels
-description: "Bug-hunt map of the two L0 kernels — `axle_sema_kernel` (pass scheduler, fixpoint engines, CFG and dominance, exactly-once release ledger, induction algebra, interval/relational/bounds domains, annotation engine) and `axle_codegen_kernel` (guarded IR builder, regions, bounds proofs, ABI layout, attribute plan, scoped caches). The kernel must never contain a bug: how to prove termination, soundness of the algebra, overflow-free arithmetic and the purity boundary. Use when auditing or changing an engine, or when a sema or codegen bug might really be a kernel gap."
+description: "Bug-hunt map of the kernels — `axle_interval` (the interval domain and the window obligation), `axle_sema_kernel` (pass scheduler, fixpoint engines, CFG and dominance, exactly-once release ledger, induction algebra, relational/bounds domains, annotation engine) and `axle_codegen_llvm_kernel` (guarded IR builder, regions, bounds proofs, ABI layout, attribute plan) and `axle_codegen_kernel` (scoped caches, release walk, builtin router). The kernel must never contain a bug: how to prove termination, soundness of the algebra, overflow-free arithmetic and the purity boundary. Use when auditing or changing an engine, or when a sema or codegen bug might really be a kernel gap."
 ---
 
 # Hunting in the kernels
@@ -13,12 +13,13 @@ with unit tests over toy lattices and toy graphs.
 
 ## The region
 
-`axle_sema_kernel/src/{pass, dataflow, graph, ownership, induction, interval, relational, bounds, annotation}` and
-`axle_codegen_kernel/src/{builder, attributes, metadata, cond_branch}` (plus its large `tests/`).
+`axle_interval/src/` (the interval lattice, `arith_fit`), `axle_sema_kernel/src/{pass, dataflow, graph, induction, relational, bounds, annotation}` and
+`axle_codegen_llvm_kernel/src/{ir, builder, regions, heap, annotate, module, machine}` (plus its large `tests/`, same tree),
+and `axle_codegen_kernel/src/{scoped_cache, dense_map, unwind, builtins}`.
 
 ## Read first
 
-- @docs/internal/overview/kernels.md and each page of @docs/internal/overview/kernels/ — scheduler, dataflow, graph, ownership, induction, domains, annotations, ir-builder.
+- @docs/internal/overview/kernels.md and each page of @docs/internal/overview/kernels/ — scheduler, dataflow, graph, induction, domains, annotations, ir-builder.
 - @docs/internal/overview/crate-layout.md — rule **R-09** (purity) and `tools/watchdogs/check_l0_purity.sh`.
 - `axle-guide-kernel` — when the right fix is to move a mechanism *into* a kernel.
 
@@ -38,7 +39,7 @@ with unit tests over toy lattices and toy graphs.
 ## Census
 
 - `Grep` `unsafe|unwrap\(\)|expect\(|panic!|unreachable!` — must be absent in production kernel code.
-- `Grep` `\+ |\* |\- ` on integer algebra without `checked_`/`saturating_`/`wrapping_` — every raw operator in `induction/`, `interval/`, `relational/`, `bounds/`.
+- `Grep` `\+ |\* |\- ` on integer algebra without `checked_`/`saturating_`/`wrapping_` — every raw operator in `induction/`, `relational/`, `bounds/` and the whole of `axle_interval`.
 - `Grep` `as (i|u)(8|16|32|64|128|size)` — narrowing.
 - `Grep` `loop\s*\{|while ` — what bounds each iteration?
 - `Grep` `_ =>` on a domain enum.

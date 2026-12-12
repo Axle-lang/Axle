@@ -6,7 +6,7 @@
 locals cannot live on the native stack. This pass moves them into a heap frame
 and splits the body at each suspension.
 
-A dedicated pipeline stage (`SemaPipeline::lower_async`) runs between
+A dedicated pipeline stage (`ProgramRun::lower_async`) runs between
 `run_blocking_checks` and `run_post_check`. It is skipped on the LSP path,
 where hover wants source-shaped HIR, and whenever a blocking check reported an
 error.
@@ -27,7 +27,7 @@ return a + b;                         if (__state == 0) { __frame.a = f();
 ```
 
 The picture is a simplification. The real arms carry the frame writes, the
-unwind edges, and the `__state = DONE` store that every return now performs.
+unwind edges, and the `__state = DONE` store that every return performs.
 
 ## Why this position
 
@@ -169,7 +169,7 @@ call** to such a function from an `async fn`'s machine: the callee's frame and
 the machine would share one stack with no suspend point between them.
 
 The fact is **transitive** and is derived once per compilation by
-`axle_hir_facts::call::suspending::derive`, a fixpoint over the calls a body
+`axle_sema_facts::call::suspending::derive`, a fixpoint over the calls a body
 makes in its own right. The distance between the machine and the suspension is
 therefore irrelevant: the fixpoint has already answered at the site, and the
 gate reads only the call sites the `async fn`'s own body writes.
@@ -299,7 +299,7 @@ observes it.
 ### 2. `frame`
 
 `frame` synthesises the `__AsyncFrame$<fn>` class as a post-freeze append (the
-`synth_dtor` precedent).
+`synth_destructors` precedent).
 
 ```text
 field 0          __state : i64    ← the event loop reads ONLY this word
@@ -465,8 +465,8 @@ refused.
 
 For a method, the walk carries a second index (`AsyncFrames::by_method_slot`)
 built from the classes' method tables before it takes `&mut` on the functions.
-Recognising only the id leaves a method call as a plain `Call` to what is now
-`i64 resume(frame*)`, still carrying the user's arguments. That is IR that
+Recognising only the id leaves a method call as a plain `Call` to a function whose
+signature is `i64 resume(frame*)`, still carrying the user's arguments. That is IR that
 fails LLVM verification with *Call parameter type does not match function
 signature* (`async_static_method_coro_create.axle`).
 

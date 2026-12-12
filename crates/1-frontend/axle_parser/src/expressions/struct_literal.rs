@@ -13,7 +13,8 @@
 //! `if flag { }` by content. The parser already knows which construct it is
 //! reading; that is the answer, and it does not have to be guessed.
 
-use axle_ast::{Expression, ExpressionKind, FieldInit, Span};
+use axle_ast::expression::{Expression, ExpressionKind, FieldInit};
+use axle_ast::Span;
 
 use axle_lexer::Token;
 

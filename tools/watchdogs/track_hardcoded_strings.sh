@@ -47,14 +47,14 @@ ROOT="${ROOT:-$(pwd)}"
 # legitimate role is "centralise strings".
 ALLOW_PATTERNS=(
     # LLVM label factory — every emitted label string flows through here.
-    'crates/3-codegen/axle_codegen/src/labels/'
+    'crates/3-codegen/axle_codegen_lowering/src/labels/'
 
     # Codegen diagnostic messages.
-    'crates/3-codegen/axle_codegen/src/error/msg/'
-    'crates/3-codegen/axle_codegen/src/error/mod.rs'
+    'crates/3-codegen/axle_codegen_lowering/src/error/msg/'
+    'crates/3-codegen/axle_codegen_lowering/src/error/mod.rs'
 
     # Sema diagnostic messages + the named error-factory module.
-    'crates/2-sema/axle_sema/src/error/'
+    'crates/2-sema/axle_sema_core/src/error/'
 
     # Parse / lex diagnostics.
     'crates/1-frontend/axle_parser/src/error.rs'
@@ -69,15 +69,15 @@ ALLOW_PATTERNS=(
 
     # HIR naming helpers — exception class names, internal prefixes,
     # ctor / dtor suffixes.
-    'crates/0-base/axle_hir/src/naming.rs'
+    'crates/0-base/axle_hir_core/src/naming.rs'
 
     # The handle-method half of the same module — compiler-recognised
     # method names, the same centralising role.
-    'crates/0-base/axle_hir/src/naming/'
+    'crates/0-base/axle_hir_core/src/naming/'
 
     # Stdlib metadata schema — class / function / trait export
     # records that include string fields by definition.
-    'crates/0-base/axle_hir/src/stdlib_metadata/'
+    'crates/0-base/axle_hir_exports/src/'
 
     # Runtime FFI surface — `extern "C"`, panic strings,
     # `AxleString` marshal helpers.
@@ -132,7 +132,7 @@ ALLOW_PATTERNS=(
     'crates/1-frontend/axle_parser/src/messages.rs'
 
     # Codegen attribute names (`@inline`, `@noinline`, …).
-    'crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/names.rs'
+    'crates/3-codegen/axle_codegen_lowering/src/optimization/attrs/names.rs'
 
     # Primitive-receiver method-name dispatch table. LHS spellings
     # (`"length"`, `"byteAt"`, …) are the AST-level method-name
@@ -141,12 +141,12 @@ ALLOW_PATTERNS=(
     # the lexer's token table : these are language keywords, not
     # contracts between modules. RHS FFI symbols already live in
     # `axle_common::abi::stdlib_text`.
-    'crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/primitives.rs'
+    'crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/intrinsics/primitives.rs'
 
     # LLVM metadata labels (TBAA leaves + future `range` / `fpmath`
     # / scoped-noalias node names). Single-file authoritative ;
     # not duplicated elsewhere in the codebase.
-    'crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/'
+    'crates/3-codegen/axle_codegen_lowering/src/optimization/metadata/'
 
     # Runtime native code carrying `extern "C"`, `#[cfg(target_os
     # = "linux")]`, panic-message format strings, and libc-side
@@ -162,17 +162,18 @@ ALLOW_PATTERNS=(
     # Target-triple constants (canonical home — every consumer
     # imports `TARGET_TRIPLE_*` from here) + `cfg!(target_os =
     # "linux")` host-detection (Rust attribute idiom).
-    'crates/3-codegen/axle_codegen/src/target.rs'
+    'crates/0-base/axle_common/src/target/identity.rs'
+    'crates/0-base/axle_common/src/target/mod.rs'
 
     # HIR invariant-violation diagnostics — every line is a
     # one-shot `panic!`/`debug_assert!` format string explaining
     # an internal-consistency check (no two `panic!`s share a
     # template).
-    'crates/0-base/axle_hir/src/program/invariants.rs'
+    'crates/0-base/axle_hir/src/integrity/invariants.rs'
 
     # Sema's IdTable freeze diagnostics — `assert_unfrozen` format
     # context per call site. Same shape as invariants.rs.
-    'crates/2-sema/axle_sema/src/hir_builder/tables/names.rs'
+    'crates/2-sema/axle_sema_lowering/src/hir_builder/tables/names.rs'
 
     # LLVM-attribute API thin wrappers — `debug_assert` messages
     # naming the attribute that failed to resolve.

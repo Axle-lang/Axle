@@ -221,8 +221,8 @@ class ArrayList<T> {
      */
     pub fn get(self, index : i64) : T | null {
         // The guard is the body's leading statement and the happy path mentions
-        // no local: that is the shape `hir_analyses::relational` splices into
-        // the caller to discharge the bound.
+        // no local: that is the shape the bounds-check elision splices into the
+        // caller to discharge the bound.
         if (index < 0 || index >= self.len) {
             return null;
         }

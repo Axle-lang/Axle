@@ -6,7 +6,7 @@
 
 **How.** A raise either writes a failure record and returns a tag, or stashes into a thread-local slot. Every call site that can fail polls for it and branches to a dispatch chain.
 
-`hir_codegen/exceptions/` — Axle's try/catch implementation is a
+`axle_codegen_lowering/src/exceptions/` — Axle's try/catch implementation is a
 **polling design** (the failure transport in its polling form), not strict LLVM-EH.
 
 Two transports carry a failure out of a callee. A function carries one or the
@@ -257,7 +257,7 @@ poll for it. A fat (Axle) value may hold a closure that throws, and keeps it.
   call mark a whole caller chain as throwing.
 - The lowerer gates its merge-block poll on the same set.
 - The table is filled after `may_throw`'s position in the schedule, so
-  `may_throw` derives its own copy through `axle_hir_facts::call::trait_rows::TraitRows` — the
+  `may_throw` derives its own copy through `axle_sema_facts::call::trait_rows::TraitRows` — the
   same pure builder, coercion-box rows included, so the two cannot disagree
   about which bodies are reachable. Every reader of a trait's targets (the
   throw, suspension and reachability walks) takes that one value.
@@ -379,7 +379,7 @@ Two more sites take the same path:
 
   When it names a release, `emit_polled_unwind_check_abandoning` runs it through
   `AbandonedBlock::release`
-  (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/abandoned.rs`: `free`
+  (`crates/3-codegen/axle_codegen_lowering/src/alloc/abandoned.rs`: `free`
   for a heap block, the refcounted release for a shared one) on the arm ahead of
   those locals. The object is not built, so no destructor runs, and the arm stays
   out of the shared-arm cache, since the address is the site's own.
@@ -463,7 +463,7 @@ caught or not. The free is gated on two facts, both read off the HIR
 (CONV-001):
 
 - `HirCatchClause::binding_owned` — stamped by `hir_builder`'s try/catch
-  lowering via `axle_hir::value_escapes_block`: `true` only when the caught
+  lowering via `axle_hir::query::value_escapes_block`: `true` only when the caught
   pointer does **not** escape the handler (it is read only to reach its own
   fields, never aliased into storage that outlives the catch, never captured
   by a closure/`spawn`). When it may escape, the object is deliberately
@@ -541,7 +541,7 @@ cannot hold a view: capturing a `string`, a nullable one or an exception is
 E0731, so the capture set never reaches this decision. An **array element** is
 not a separate position either — a `string[]` literal lowers to one
 header-bearing heap buffer plus one `arr[i] = e` store per element
-(`crates/2-sema/axle_sema/src/hir_builder/expr/mem/array_buf_binding.rs`), and
+(`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/array_buf_binding.rs`), and
 those stores are assignments, which the rule above covers. A `super(e.message)`
 is a message position of the base constructor, so it takes the `new E(..)` rule.
 
@@ -585,7 +585,7 @@ The active `finally` bodies live on `ScopeStacks`' `finally_stack`
 (cloned from the HIR — the scope stacks are `'ctx`-only). `TryScope` and
 `LoopContext` each snapshot the stack depth so an abrupt exit runs
 only the `finally` of the constructs it actually leaves. The walk is the
-kernel's `unwinding::Pending`, shared with the cleanup, owned-FFI-string and
+core's `unwinding::Pending`, shared with the cleanup, owned-FFI-string and
 caught-object sweeps: those three copy the entries above their floor and
 release them newest first whatever the block looks like, while the `finally`
 walk is the one with `Termination::StopWhen(current_block_is_terminated)`, so
@@ -763,7 +763,7 @@ of N times. Three things have to hold, and they are checked, not assumed.
 **The sites must replay one list, and sema says which.** `walker_ops.rs` mints
 fresh node ids per site, so a `HirNodeId` is not an identity; and `drop_insertion`
 interns the entry list it built the statements from — the released locals, in
-order — into a `CleanupSetId` (`crates/0-base/axle_hir/src/ids.rs`) that two
+order — into a `CleanupSetId` (`crates/0-base/axle_hir_core/src/ids.rs`) that two
 sites with the same list share. A list holding a `defer` body is never
 interned, because that body is user code a second site would run against its own
 frame. The statements need no fingerprint at interning time: they are a function
@@ -804,5 +804,5 @@ emits no debug info.
 |---|---|---|
 | Strict LLVM-EH (`invoke` / `landingpad` / `resume`, with MSVC SEH funclets) | not built; the kernel opens no catch pad, catch switch or cleanup pad | a kernel door for the EH pads, then the call sites in `expr/calls.rs` and `exceptions/post_call_check.rs` emitting `invoke` where a poll is emitted today |
 | The exit release for the locals a `try` withholds (a selector slot per `try`, one store per raising site, a switch at the rethrow that runs each site's withheld release after the `finally`) | built for a call and a `throw` statement in a synchronous body; open for an allocation, an `await`, an `async fn`, and a local declared inside the outermost `try`, all of which leak when the exception leaves the frame | the withheld list stamped by `walker_ops::stamp_throwing_calls` for the other raising shapes, read by `exceptions/exit_release.rs` |
-| A caught object whose binding may escape the handler (`binding_owned = false`) is leaked by design, since no owner takes it | deliberate leak, not a release path; a handler that hands the object on needs an owner transfer | the escape verdict `axle_hir::value_escapes_block` would have to name the new owner before `axle_exception_free` could run on that edge |
+| A caught object whose binding may escape the handler (`binding_owned = false`) is leaked by design, since no owner takes it | deliberate leak, not a release path; a handler that hands the object on needs an owner transfer | the escape verdict `axle_hir::query::value_escapes_block` would have to name the new owner before `axle_exception_free` could run on that edge |
 | An indirect call through a fat function value keeps the runtime-slot poll, because no callee id classifies it | conservative: a closure that cannot throw still pays the probe | a points-to or effect summary over function values, read by `expr/calls.rs` in place of the unconditional poll |

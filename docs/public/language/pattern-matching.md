@@ -88,7 +88,7 @@ fn main() : i32 {
 ```
 
 > **Note** — a `{ block }` arm runs statements for their effect; it does
-> not *yield* a value the way a Rust block does. In expression position —
+> not *yield* a value. In expression position —
 > where the `match` produces a value — write an **expression** arm
 > (`2 => "even"`), not a block.
 

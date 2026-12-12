@@ -3,7 +3,8 @@
 // A trait applied to type arguments names the same contract wherever the trait
 // is expected: as an array element, whose literal members are coerced into the
 // trait slot, and as the supertype a trait extends. The supertrait edge records
-// no arguments, so the sub-trait is reached through its own methods.
+// the arguments it applies the supertrait to, so a class listing only the
+// sub-trait still owes the supertrait's contract with them bound.
 trait Source<T> {
     fn pull(self) : T;
 }

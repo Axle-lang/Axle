@@ -36,7 +36,7 @@ agree.
 
 - **Args**: each `Vec<elem, lanes>`.
 - **Sema**: `vector_builtins/instance.rs::build_compare` (`check_vec_operands`);
-  result type from `return_ty::vector_builtin_return_type`.
+  result type from `VectorOp::result_type`.
 - **Codegen**: `vector_builtins/cmp.rs::lower_compare`:
   - float lanes: `fcmp oeq` (**o**rdered — both operands non-NaN) → `<N x i1>`;
   - integer lanes: `icmp eq` → `<N x i1>`;

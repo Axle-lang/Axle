@@ -51,10 +51,10 @@ struct TableEntry {
 }
 
 /// The label table — one directory, re-exported flat by its `mod.rs`.
-const LABELS: &str = "crates/3-codegen/axle_codegen/src/labels/";
+const LABELS: &str = "crates/3-codegen/axle_codegen_lowering/src/labels/";
 
 /// The message table — one directory, re-exported flat by its `mod.rs`.
-const MESSAGES: &str = "crates/3-codegen/axle_codegen/src/error/msg/";
+const MESSAGES: &str = "crates/3-codegen/axle_codegen_lowering/src/error/msg/";
 
 /// Whether a repository-relative path is one of the two tables, on either
 /// side of the question: a declaration to collect, or a root a reader's scan

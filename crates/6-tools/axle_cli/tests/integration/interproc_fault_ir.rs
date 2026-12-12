@@ -1,5 +1,5 @@
 //! IR-text guard for the interprocedural conditional-fault elision
-//! (`axle_sema::hir_analyses::relational::fault::interproc_fault` +
+//! (`axle_sema_passes::hir_analyses::relational::fault::interproc_fault` +
 //! `relational::fault_lower`).
 //!
 //! A free function reading `h.get(i) ?? 0` under a local guard `i < n` cannot,

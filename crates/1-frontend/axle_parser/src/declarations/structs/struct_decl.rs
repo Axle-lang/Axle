@@ -1,6 +1,6 @@
 //! `struct Name { … }` declarations.
 
-use axle_ast::{DeclarationKind, FunctionDecl, StructDecl, StructField};
+use axle_ast::declaration::{DeclarationKind, FunctionDecl, StructDecl, StructField};
 
 use axle_lexer::Token;
 
@@ -105,7 +105,7 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::DeclarationKind;
+    use axle_ast::declaration::DeclarationKind;
 
     use axle_lexer::tokenize;
 
@@ -138,8 +138,8 @@ mod tests {
                 crate::messages::ERR_FIELD_OWNERSHIP_QUALIFIER
             );
             let field_kept = program.declarations.iter().any(|d| {
-                matches!(&d.kind, axle_ast::DeclarationKind::Class(c)
-                    if c.members.iter().any(|m| matches!(m, axle_ast::ClassMember::Field(f) if f.name == "inner")))
+                matches!(&d.kind, axle_ast::declaration::DeclarationKind::Class(c)
+                    if c.members.iter().any(|m| matches!(m, axle_ast::declaration::ClassMember::Field(f) if f.name == "inner")))
             });
             assert!(field_kept, "{qualifier}: the field survives its qualifier");
         }

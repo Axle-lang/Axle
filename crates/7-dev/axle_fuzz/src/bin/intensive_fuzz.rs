@@ -26,10 +26,13 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 use std::{env, fs, process, str};
 
-use axle_codegen::{hir_codegen, TargetSpec};
-use axle_codegen_kernel::ir::Context;
+use axle_common::target::Target;
 use axle_parser::Parser;
+
 use axle_sema::AnalyzeOptions;
+
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_lowering::{CodegenOptions, ProgramLowering};
 
 // Reuse the merged-stdlib-metadata helper the nightly fuzz_targets
 // share — single source of truth for `StdlibMetadata::decode` + the
@@ -189,17 +192,18 @@ fn run_one(input: &[u8]) -> Result<(), String> {
         let hir = axle_sema::analyze_with_opts(&program, opts).ok()?;
         // Sema-clean — exercise codegen + verify.
         LLVM_TARGETS_READY
-            .call_once(|| axle_codegen::ensure_backends_for(TargetSpec::host().triple()));
+            .call_once(|| axle_codegen::ensure_backends_for(Target::host().triple()));
         LLVM_CTX.with(|context| {
             // A sema-clean program codegen refuses is the finding this harness
             // exists for: `axle check` accepted it, and the first build would
             // report an internal error for source that checked clean.
-            let module = match hir_codegen::compile_hir_to_module_with_meta(
-                &hir,
-                context,
-                "intensive_fuzz",
-                meta,
-            ) {
+            let lowering = ProgramLowering {
+                hir: &hir,
+                module_name: "intensive_fuzz",
+                metadata: meta,
+                options: CodegenOptions::default(),
+            };
+            let module = match lowering.lower(context) {
                 Ok(module) => module,
                 Err(error) => {
                     return Some(format!("codegen refused a sema-clean program: {error:?}"));

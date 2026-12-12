@@ -13,10 +13,11 @@
 
 use std::path::{Path, PathBuf};
 
-use axle_ast::declaration::{UseItem, UseTree};
-use axle_ast::{
-    AxleType, ClassMember, Declaration, DeclarationKind, FunctionDecl, Program, StructField,
+use axle_ast::declaration::{
+    ClassMember, Declaration, DeclarationKind, FunctionDecl, StructField, UseItem, UseTree,
 };
+use axle_ast::program::Program;
+use axle_ast::types::AxleType;
 use axle_fmt::{format_source, FmtConfig};
 
 fn fmt(src: &str) -> String {

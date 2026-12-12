@@ -1,5 +1,5 @@
 //! IR-text guard for the read-modify-write fold
-//! (`axle_sema::hir_builder::expr::assignment::rmw`).
+//! (`axle_sema_lowering::hir_builder::expr::assignment::rmw`).
 //!
 //! `count[seq[i]] = count[seq[i]] + 1` names the same indexed place twice.
 //! Sema rebuilds it into the `Compound` node `count[seq[i]] += 1` produces, so

@@ -5,7 +5,7 @@ returned allocation into the `let` that calls it: the gap it closes, where it
 sits, why running it before the checks is admissible, the gate a site must pass,
 and the splice machinery it shares.
 
-Module: `crates/2-sema/axle_sema/src/hir_passes/dispatch/factory_inline/`.
+Module: `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/factory_inline/`.
 
 `factory_inline` makes `let a = make(i)` visible to the escape analysis as
 `let a = new Node(i)`. A **factory** is a function whose body is one
@@ -73,7 +73,7 @@ the tier rules reject.
 - The row declares `SemaFact::DropPlan` as a fact it may clear, like the other
   pre-check rows that move where a binding's storage lives (`ctor_inline`,
   `escape_analyse`, `escape_promote`).
-- It is disabled on the LSP path (`SPAN_REWRITING` in `hir_passes/pipeline.rs`):
+- It is disabled on the LSP path (`SPAN_REWRITING` in `hir_passes/config.rs`):
   hover on the call would otherwise find a `new T(...)` the user never wrote at
   that position.
 

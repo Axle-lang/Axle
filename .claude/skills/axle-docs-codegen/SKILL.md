@@ -1,6 +1,6 @@
 ---
 name: axle-docs-codegen
-description: "LLVM codegen (`axle_codegen`) — the 3-pass pipeline, the two HIR dispatchers and their exhaustiveness contract, the state carriers (`ProgramCodegen` / `ModuleCg` / `EmitState`), per-construct lowering (calls, control flow, loops, memory and GEPs, allocation, lifecycle, exceptions polling MVP, concurrency), the LLVM annotation catalogue (function and parameter attributes, metadata, TBAA, fast-math, lifetime intrinsics, divisor strength reduction), type mapping / labels / naming, the runtime interface (`AbiResolver`, `RuntimeCall`, `synchronized`) and binary emission (object emit, codegen units, in-process `lld`, staticlib lookup, `TargetSpec`). Load when adding or debugging a lowering, reading emitted IR, or changing an attribute, a metadata node or a label."
+description: "LLVM codegen (`axle_codegen`) — the 3-pass pipeline, the two HIR dispatchers and their exhaustiveness contract, the state carriers (`ProgramCodegen` / `ModuleCg` / `EmitState`), per-construct lowering (calls, control flow, loops, memory and GEPs, allocation, lifecycle, exceptions polling MVP, concurrency), the LLVM annotation catalogue (function and parameter attributes, metadata, TBAA, fast-math, lifetime intrinsics, divisor strength reduction), type mapping / labels / naming, the runtime interface (`AbiResolver`, `RuntimeCall`, `synchronized`) and binary emission (object emit, codegen units, in-process `lld`, staticlib lookup, `Target`). Load when adding or debugging a lowering, reading emitted IR, or changing an attribute, a metadata node or a label."
 ---
 
 # Axle — codegen (HIR → LLVM IR → binary)
@@ -57,7 +57,7 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 - @docs/internal/codegen/binary/codegen-units.md — one program, several object files: the unit plan and the workers.
 - @docs/internal/codegen/binary/linker.md — the linker chosen by **target**, and the in-process `lld` path.
 - @docs/internal/codegen/binary/lib-lookup.md — how the precompiled Axle staticlibs are located.
-- @docs/internal/codegen/binary/target-spec.md — `TargetSpec`: arch / OS / ABI and the knobs derived from it.
+- @docs/internal/codegen/binary/target.md — `Target`: the one OS / architecture value of a build, who resolves it and the knobs derived from it.
 
 ## Introspection
 

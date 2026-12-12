@@ -4,7 +4,7 @@
 across a call: the **entry facts** every caller guarantees, and the
 **whole-program fixpoint** that verifies a loop invariant and an entry
 precondition together. All paths are under
-`crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/` unless they start
+`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/` unless they start
 with `crates/` or `tests/`.
 
 ## What, why, how
@@ -60,7 +60,7 @@ formal names the actual's buffer; at exit it may name another (`a = b` in the bo
 over its length would be instantiated on the caller's actual. The exit summary and the proposals
 keep `Unit::interface_basis`.
 
-Guard: `crates/2-sema/axle_sema/src/tests/relational_array_param_len.rs` — a callee reading
+Guard: `crates/2-sema/axle_sema/tests/pipeline/relational_array_param_len.rs` — a callee reading
 `a[7]` elides when every site passes a buffer of at least 8, keeps its guard when one site passes
 a shorter or an unknown one or when the callee rebinds `a`, and a literal count equal to the length
 bounds `for (i of 0..n) a[i]`.
@@ -222,7 +222,7 @@ Two invariants keep this sound:
 
 ### Tests
 
-`crates/2-sema/axle_sema/src/tests/relational_whole_program.rs` pairs fixtures of
+`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/whole_program_tests.rs` pairs fixtures of
 one shape: the covered one must close, the uncovered one must **not**. The
 uncovered half is the anti-OOB tripwire, since an engine that proved the
 invariant there would elide a genuinely out-of-range access.

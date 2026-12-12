@@ -2,15 +2,17 @@
 //!
 //! Each carries the strategy and teardown facts sema stamps; codegen reads them.
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{ArenaId, FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{
+    AllocEscape, ArrayCountProof, CtorDisposition, FrameConfinement, HirAllocStrategy,
+};
 
 use crate::expr::{HirExpr, HirReallocSource, ObjectAllocRef, UnwindEdge};
-use crate::ids::{ArenaId, FunctionId, TypeId};
-use crate::program::{ArrayCountProof, DataInit, HirAllocStrategy};
-use crate::ty::HirType;
-use crate::verdict::{AllocEscape, CtorDisposition, FrameConfinement};
 
-/// One segment of an [`crate::HirExprKind::ArrayConcat`]: either a single
+/// One segment of an [`crate::expr::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied
 /// in. The element type of every segment matches the concat result's
 /// element type (checked by sema before this node is built).
@@ -58,13 +60,13 @@ pub struct HirAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
     /// Routing strategy finalised by
-    /// `axle_sema::hir_analyses::alloc_routing`. Codegen
+    /// `axle_sema_passes::hir_analyses::alloc_routing`. Codegen
     /// dispatches on the variant; the default
     /// [`HirAllocStrategy::LibcMalloc`] is overridden by sema for
     /// every reachable allocation site.
     pub strategy: HirAllocStrategy,
     /// Whether this site still owes a constructor call, or had the
-    /// constructor's body spliced into it — see [`crate::CtorDisposition`].
+    /// constructor's body spliced into it — see [`axle_hir_core::verdict::CtorDisposition`].
     ///
     /// A node field rather than a program-level set of allocation node ids,
     /// because the set does not survive a clone: inlining and generic
@@ -75,18 +77,18 @@ pub struct HirAllocation {
     ///
     /// Not persisted: the splice is performed per compilation, and a serialised
     /// body carries the shape without the rewrite. A fresh compilation starts at
-    /// [`crate::CtorDisposition::Invoked`], which constructs every object
+    /// [`axle_hir_core::verdict::CtorDisposition::Invoked`], which constructs every object
     /// exactly once.
     #[serde(skip)]
     pub ctor: CtorDisposition,
     /// Whether the value allocated here outlives the scope that made it —
-    /// stamped by `axle_sema::hir_passes::escape`'s mandatory analysis, read by
+    /// stamped by `axle_sema_passes::hir_passes::escape`'s mandatory analysis, read by
     /// its optional promotion and by `drop_insertion`.
     ///
     /// A node field for the same reason `ctor` is one: a spliced or instantiated
     /// clone carries its own answer. Not persisted — the analysis runs per
     /// compilation, and a serialised body carries the shape without the verdict.
-    /// See [`crate::verdict::AllocEscape`] for which way its default runs.
+    /// See [`axle_hir_core::verdict::AllocEscape`] for which way its default runs.
     #[serde(skip)]
     pub escape: AllocEscape,
     /// The cleanups the frame's unwind edge must replay when this allocation's
@@ -196,7 +198,7 @@ pub struct HirArenaAllocation {
     /// Stamped by `hir_passes::escape::arena` at the moment it decides the
     /// tier, because that is where both halves of the question are in hand:
     /// whether this allocation may live in the arena, and whether its class's
-    /// [`Finalization`](crate::Finalization) leaves anything to run. Codegen
+    /// [`Finalization`](axle_hir_core::verdict::Finalization) leaves anything to run. Codegen
     /// reads the field and resolves no registry of its own (CONV-001).
     #[serde(skip)]
     pub finalizer: Option<FunctionId>,
@@ -244,13 +246,13 @@ pub struct HirNewArray {
     pub elem: HirType,
     pub count: Box<HirExpr>,
     /// Routing strategy finalised by
-    /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_new_array`.
+    /// `axle_sema_passes::hir_analyses::alloc_routing::strategy::decide_new_array`.
     pub strategy: HirAllocStrategy,
     /// What sema proved about `count`, which decides the two guards codegen
     /// emits (the sign test and the size-overflow trap). The sign guard is
     /// seeded through [`Self::set_count_check`] by `hir_analyses::alloc_routing`,
     /// then both halves are concluded through
-    /// [`HirExprKind::set_array_count_proof`](crate::HirExprKind::set_array_count_proof)
+    /// [`HirExprKind::set_array_count_proof`](crate::expr::HirExprKind::set_array_count_proof)
     /// by `hir_analyses::array_count_check_downgrade`.
     ///
     /// Never serialised, so a body carried in the stdlib metadata arrives with
@@ -264,7 +266,7 @@ pub struct HirNewArray {
     /// fully written before any read or teardown. The builder states the written
     /// request in the literal; after it, [`Self::set_data_init`] has two callers,
     /// both run before `alloc_routing` derives the tier from it:
-    /// [`crate::HirStmt::set_declared_array_uninit_ok`], the door of the proofs
+    /// [`crate::stmt::HirStmt::set_declared_array_uninit_ok`], the door of the proofs
     /// (`unzeroed_alloc` and the calloc elision of `array_idioms`, which only move
     /// toward `Unzeroed`), and [`Self::settle_unzeroed_request`], which moves a
     /// request back to `Zeroed` for an element that owns something.
@@ -281,8 +283,8 @@ pub struct HirNewArray {
     pub data_init: DataInit,
     /// The buffer this allocation **supersedes**, when the surrounding
     /// allocate / copy / free is one `realloc` written out — see
-    /// [`crate::HirReallocSource`]. Stamped by
-    /// `axle_sema::hir_passes::idioms::realloc_idiom`, which also deletes the copy and
+    /// [`crate::expr::HirReallocSource`]. Stamped by
+    /// `axle_sema_passes::hir_passes::idioms::realloc_idiom`, which also deletes the copy and
     /// the free it subsumes, so a consumer that ignores this field would emit an
     /// allocation whose contents are never carried over.
     ///
@@ -294,18 +296,18 @@ pub struct HirNewArray {
     /// in, and a generic stdlib method is monomorphised per user compile — a
     /// carried stamp would name a numbering the instance does not share.
     ///
-    /// Unlike [`crate::HirFunction::accessor`], which is also skipped, this stamp
+    /// Unlike [`crate::program::HirFunction::accessor`], which is also skipped, this stamp
     /// cannot simply be re-derived: recognising it **deletes** the copy and the
     /// free, so a serialised body that had been rewritten would arrive with the
     /// shape consumed and the stamp gone — an allocation nothing fills. The two
     /// halves travel together or not at all, which is why
-    /// `axle_sema::hir_passes::idioms::realloc_idiom` returns early on
+    /// `axle_sema_passes::hir_passes::idioms::realloc_idiom` returns early on
     /// `HirProgram::is_stdlib_build`.
     #[serde(skip)]
     pub supersedes: Option<Box<HirReallocSource>>,
     /// Whether the buffer is reachable only from the frame that allocates it —
     /// see [`FrameConfinement`]. Written through [`Self::set_confinement`] by
-    /// `axle_sema::hir_passes::escape`, read by `hir_analyses::alloc_routing`'s
+    /// `axle_sema_passes::hir_passes::escape`, read by `hir_analyses::alloc_routing`'s
     /// one classifier, which both the allocation tier and the scope-exit release
     /// consult.
     ///

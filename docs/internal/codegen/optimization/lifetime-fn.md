@@ -1,6 +1,6 @@
 # Lifetime intrinsics — function-scope
 
-**What.** `hir_codegen/optimization/intrinsics/lifetime.rs` emits `@llvm.lifetime.start.p0` / `@llvm.lifetime.end.p0` around the stack slots codegen allocates.
+**What.** `axle_codegen_lowering/src/optimization/intrinsics/lifetime.rs` emits `@llvm.lifetime.start.p0` / `@llvm.lifetime.end.p0` around the stack slots codegen allocates.
 
 **Why.** The markers tell LLVM when a slot's bytes are live, so the backend's stack colouring can share one slot between values whose lifetimes do not overlap.
 
@@ -8,12 +8,12 @@
 
 ```text
 ProgramCodegen::entry_slot(ty)                       emit_function_exit(reason)
---------------------------------                     -----------------------------------
+────────────────────────────────                     ───────────────────────────────────
 alloca in entry block                                finally bodies, cleanup chain, arena rewind
-  |                                                    |
-  +-- runs_ir_pipeline()? no (-O0) -> stop             v
-  +-- emit lifetime.start(size, slot)                 for each registered slot:
-  +-- push LifetimeSlot onto scope stack ---------->    emit lifetime.end(size, slot)
+  │                                                    │
+  ├── runs_ir_pipeline()? no (-O0) ─► stop             ▼
+  ├── emit lifetime.start(size, slot)                 for each registered slot:
+  └── push LifetimeSlot onto scope stack ──────────►    emit lifetime.end(size, slot)
                                                        then the terminator
 ```
 
@@ -27,7 +27,7 @@ call void @llvm.lifetime.end.p0(i64 <size>, ptr %slot)
 ```
 
 Both markers are declared through the one shared helper
-`declare_lifetime_intrinsic`, which goes through the kernel's
+`declare_lifetime_intrinsic`, which goes through the LLVM kernel's
 `module::get_or_declare_fn` with the signature `void(i64, ptr)`. The names
 come from `labels::LL_INTR_LIFETIME_START` / `LL_INTR_LIFETIME_END`, so the
 intrinsic name lives once in `labels/`. `emit_start` / `emit_end` return the

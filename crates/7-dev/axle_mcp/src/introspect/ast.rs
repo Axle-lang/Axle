@@ -10,7 +10,8 @@
 
 use serde_json::{json, Value};
 
-use axle_ast::{Declaration, DeclarationKind, Mutability, Program};
+use axle_ast::declaration::{Declaration, DeclarationKind, Mutability};
+use axle_ast::program::Program;
 
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;

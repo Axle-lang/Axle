@@ -5,9 +5,9 @@ description: "Home page of the codegen region (`axle_codegen`: the two exhaustiv
 
 # Region: codegen
 
-**Owns** `crates/3-codegen/axle_codegen/` (`hir_codegen`, `compiler`, `binary`, `labels`, `error`).
+**Owns** `crates/3-codegen/axle_codegen_lowering/` (the lowerers, `labels`, `error`) and `crates/3-codegen/axle_codegen/` (`compiler`, `binary`).
 
-**Contract.** **Sema decides, codegen transcribes.** Codegen reads stamped fields through `hir_codegen/read/`, emits through the kernel builder, and derives nothing.
+**Contract.** **Sema decides, codegen transcribes.** Codegen reads stamped fields through `axle_codegen_lowering/src/read/`, emits through the kernel builder, and derives nothing.
 
 This page is the region's home: it holds no design content. It says where the knowledge is,
 what the region is working towards, and how to tell that a change here is right.

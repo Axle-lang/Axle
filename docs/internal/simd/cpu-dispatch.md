@@ -293,7 +293,7 @@ x.sin()  on an f32                     sema resolves the method to __f32Sin
    │                                   CallSiteFacts::vector_math = SinF32
    ▼  codegen, function in @float(fast), kernels folded into this module
 call fast @sinf  + "vector-function-abi-variant"="_ZGV_LLVM_N4v_sinf(__axle_simd_sin_f32x4)"
-   │                                   axle_codegen_kernel::annotate::name_vector_variants
+   │                                   axle_codegen_llvm_kernel::annotate::name_vector_variants
    ▼  Compiler::fold_vector_kernels
 kernel body in the module, external + alwaysinline through the pipeline
    │
@@ -310,7 +310,7 @@ Four decisions carry the design:
 1. **Sema names the routine at the method.** `x.sin()` resolves to the stdlib
    function `__f32Sin`, whose body forwards to `sinf`. Only the method dispatch
    knows which routine that is, so it stamps the call there. The stamp is keyed
-   on the stdlib function the method table names (`axle_hir::VectorMath`), not
+   on the stdlib function the method table names (`axle_hir_core::tables::vector_math::VectorMath`), not
    on a link symbol: the libm binding has one declaration, in `std/ffi/libm`,
    and the method does not reach it by name.
 2. **Codegen calls the routine, not the forwarder.** From a `FpMode::Fast`
@@ -351,9 +351,9 @@ pub fn simd_reduce_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
 }
 ```
 
-- `elem_tag` always comes from `axle_hir::VectorElem::name()` — no
+- `elem_tag` always comes from `axle_hir_core::vector::VectorElem::name()` — no
   inline `"f32"` / `"f64"` string literals at the codegen call sites.
-- `op_tag` comes from `axle_hir::VectorOp::reduce_op_tag()` —
+- `op_tag` comes from `axle_hir_core::vector::VectorOp::reduce_op_tag()` —
   returns `Some("fadd"/"fmax"/"fmin")` for the three reductions,
   `None` for everything else.
 - The factories are the only place that knows the trampoline naming
@@ -383,7 +383,7 @@ slot.
 ## Shapes NOT routed through the runtime
 
 `RuntimeKernel::of(shape)`
-(`axle_codegen::hir_codegen::vector_builtins::runtime_kernel`) is the gate: a
+(`axle_codegen_lowering::vector_builtins::runtime_kernel`) is the gate: a
 typed enum of exactly the four float shapes below, `None` for any other.
 
 | Variant | Shape | Kernel symbols |

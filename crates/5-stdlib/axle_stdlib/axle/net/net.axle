@@ -34,7 +34,7 @@ use std::text::{addrAsPtr, bufferAddr, bytesToString, spanFits};
  * direction truncates. A read of a larger buffer is served a bound's worth and
  * the caller's loop reads on; a write of a larger buffer is split here into
  * calls that each fit. The number is the native read's own clamp
- * (`MAX_READ_BYTES` in `native/net/stream.rs`); the write side has no such
+ * (`MAX_READ_BYTES` in the native stream); the write side has no such
  * clamp and takes the same figure so the two directions agree.
  */
 const MAX_TRANSFER_BYTES : i64 = 65536;

@@ -19,7 +19,7 @@
 
 use std::fmt;
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 
 /// A class method that states a link symbol of its own.
 #[derive(Debug, PartialEq, Eq)]

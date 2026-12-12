@@ -1,22 +1,23 @@
 # Codegen — HIR → LLVM IR → binary
 
-Codegen consumes `HirProgram` (produced by sema) and emits LLVM IR, which becomes an object file through the kernel's `Machine`, which becomes an executable via `lld`.
+Codegen consumes `HirProgram` (produced by sema) and emits LLVM IR, which becomes an object file through the LLVM kernel's `Machine`, which becomes an executable via `lld`.
 
 ## Public surface
 
 `Compiler` is the only entry point, split across `compiler/`:
-`mod.rs` (the builder struct + `with_*` configuration surface),
+`builder.rs` (the builder struct + `with_*` configuration surface),
 `pipeline.rs` (module preparation + the LLVM pass pipeline),
 `fold.rs` (folding the foreign bitcode and the native leaves into the
-user module), and `emit.rs` (the terminal `compile_hir_to_*` emitters).
+user module), `unit_planning.rs` (how many codegen units, and which
+bodies each owns), and `emit.rs` (the terminal `compile_hir_to_*` emitters).
 Build with `Compiler::new(module_name)` then chain the builders, finally
 one of the terminal methods.
 
 ```rust
-// Builders (compiler/mod.rs)
+// Builders (compiler/builder.rs)
 Compiler::new(module_name: impl Into<String>) -> Self
-    .with_target(spec: TargetSpec)         -> Self
-    .with_stdlib(meta: StdlibMetadata)     -> Self   // override default metadata
+    .with_target(target: Target)           -> Self
+    .with_stdlib(meta: StdlibMetadata)     -> Self   // replace the role bindings (default: StdlibMetadata::with_defaults)
     .with_opt_level(level: OptLevel)       -> Self
     .with_internal_linkage_default(linkage: DefaultLinkage) -> Self   // stamp `Linkage::Internal` on user fns
     .with_extra_bitcode(bc: &'static [u8]) -> Self   // fold Axle-defined stdlib/runtime bitcode verbatim
@@ -61,11 +62,12 @@ command-line flag crosses into the enum once, through `AllocStats::requested` or
 
 ## Errors
 
-`CodegenError` has six variants: `LlvmError`, `EmitError`,
-`Unsupported { feature }`, `Internal`, `RuntimeLibNotFound` and
-`SystemLibsNotFound { missing, searched }` (the Windows system libraries an image links).
-The kernel's `IrError` converts into them through one `From` impl — LLVM's
-own refusal keeps the `LlvmError` mapping, a shape the kernel refused to
+`CodegenError` has five variants: `LlvmError`, `EmitError`,
+`Unsupported { feature }`, `Internal` and `Link`, which carries `axle_link`'s
+`LinkError` whole (a refused link, a missing Axle archive, the missing Windows
+system libraries).
+The LLVM kernel's `IrError` converts into them through one `From` impl — LLVM's
+own refusal keeps the `LlvmError` mapping, a shape the LLVM kernel refused to
 assemble becomes an `Internal` — so call sites use `?` without naming either.
 
 ## Foreign code folded into the user module
@@ -102,7 +104,7 @@ native runtime hot leaves".
 
 ## Layer
 
-L3. Depends on `axle_common` + `axle_diagnostics` + `axle_hir` **only** among the domain crates (R-06) — zero `axle_ast`, zero `axle_sema`, zero `axle_parser`, zero `axle_lexer` — plus the L0 `axle_codegen_kernel` (R-09), the HIR-agnostic IR-assembly mechanism it builds its lowerers on (see [`pipeline/overview.md`](pipeline/overview.md) §"The L0 IR kernel" and `crates/3-codegen/axle_codegen_kernel/README.md`).
+L3. Depends on `axle_common` + `axle_diagnostics` + `axle_hir_core` + `axle_hir` **only** among the domain crates (R-06) — zero `axle_ast`, zero `axle_sema`, zero `axle_parser`, zero `axle_lexer` — plus the L0 crate `axle_interval` (the stored range it reads), the two back-end kernels `axle_codegen_kernel` (no dependency) and `axle_codegen_llvm_kernel` (R-09), the HIR-agnostic IR-assembly mechanism it builds its lowerers on, and the link crate `axle_link`, which names no back end (see [`pipeline/overview.md`](pipeline/overview.md) §"The IR kernel" and `crates/3-codegen/axle_codegen_llvm_kernel/README.md`).
 
 ## Status
 
@@ -115,7 +117,7 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
   - [`pipeline/overview.md`](pipeline/overview.md) — the 3-pass structure
   - [`pipeline/bitcode-fold.md`](pipeline/bitcode-fold.md) — folding the stdlib / runtime bitcode by need, in blob order
   - [`pipeline/state-carriers.md`](pipeline/state-carriers.md) — `EmitState`
-  - [`pipeline/ir-kernel.md`](pipeline/ir-kernel.md) — the L0 IR kernel behind `cg.ir()`: the emission guard, φ seals, regions, element addresses, entry slots
+  - [`pipeline/ir-kernel.md`](pipeline/ir-kernel.md) — the IR kernel behind `cg.ir()`: the emission guard, φ seals, regions, element addresses, entry slots
 - [`types/`](types/) — type mapping, naming, labels
   - [`types/rtti-tag.md`](types/rtti-tag.md) — the `__type_id` slot: where it lives, its width and its value
   - [`types/field-layout.md`](types/field-layout.md) — where a field sits: the stamped permutation and inline children
@@ -126,14 +128,14 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
   - [`lowering/memory.md`](lowering/memory.md) — the memory index → [`allocation`](lowering/memory/allocation.md), [`addressing`](lowering/memory/addressing.md), [`length-source`](lowering/memory/length-source.md), [`address-of`](lowering/memory/address-of.md), [`array-layout`](lowering/memory/array-layout.md), [`lifecycle`](lowering/memory/lifecycle.md), [`transitions`](lowering/memory/transitions.md), [`prefetch-hint`](lowering/memory/prefetch-hint.md)
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
-- [`binary/`](binary/) — target-spec, object emit, [codegen units](binary/codegen-units.md), linker, lib lookup, [Windows system libraries](binary/system-libs.md)
+- [`binary/`](binary/) — [target](binary/target.md), object emit, [codegen units](binary/codegen-units.md), linker, lib lookup, [Windows system libraries](binary/system-libs.md)
 - [`introspection.md`](introspection.md) — lowering attribution: which HIR node produced which SSA value, observed without emitting anything (the byte-identity guard)
-- `hir_codegen/read/` — the reading surface onto the HIR (see below)
+- `axle_codegen_lowering/src/read/` — the reading surface onto the HIR (see below)
 
 ## The reading surface
 
 Every fact codegen consumes was decided by an `axle_sema` pass and stamped on
-the HIR (CONV-001). `hir_codegen/read/` is where those stamps are read, and
+the HIR (CONV-001). `axle_codegen_lowering/src/read/` is where those stamps are read, and
 the only place in `axle_codegen` that may open `cg.hir`.
 
 | File | Facts it answers |
@@ -152,7 +154,7 @@ and returns either a stamped value or the field's own conservative default. A
 fact the HIR does not carry has **no** function here — a reader that would have
 to *compute* one is a decision, and belongs in sema.
 
-`hir_codegen/ctx/resolve.rs` and `hir_codegen/ctx/local_index.rs` are the
+`axle_codegen_lowering/src/ctx/resolve.rs` and `axle_codegen_lowering/src/ctx/local_index.rs` are the
 addressing layer this folder is built on: `current_fn` / `type_def` and
 `current_local` / `current_param` answer *which node*, the `read/` functions
 answer *what it says*. They are the exemptions to the confinement gate, because
@@ -162,37 +164,37 @@ a bounds-checked table lookup decides nothing.
 
 1. **All dispatchers exhaustive.** No wildcard on `HirExprKind` / `HirStmtKind` / `HirCallTarget`.
 2. **HIR only.** No AST fallback.
-3. **No silent fallback.** Variants without lowering → `CodegenError::Unsupported`. Two reads answer where they could refuse: `field_count` (`hir_codegen/read/class/layout.rs`) counts zero fields for an id naming no type, and a trait `is` test over an empty implementer set folds to `false`.
+3. **No silent fallback.** Variants without lowering → `CodegenError::Unsupported`. Two reads answer where they could refuse: `field_count` (`axle_codegen_lowering/src/read/class/layout.rs`) counts zero fields for an id naming no type, and a trait `is` test over an empty implementer set folds to `false`.
 4. **All LLVM labels from `labels/`.**
 5. **All runtime symbols from `axle_common::abi`.**
-6. **All runtime declarations through `declare_runtime` / `declare_shaped_fn`** — which refuse each other's symbols — usually by way of `RuntimeCall`; `llvm.*` intrinsics through the kernel's `module::get_or_declare_fn`.
+6. **All runtime declarations through `declare_runtime` / `declare_shaped_fn`** — which refuse each other's symbols — usually by way of `RuntimeCall`; `llvm.*` intrinsics through the LLVM kernel's `module::get_or_declare_fn`.
 7. **All allocations dispatch on a sema stamp** — array buffers on the sema-stamped `HirAllocStrategy`, object construction on the HIR variant (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`). Codegen emits the matching sequence and never re-derives the tier from size or threshold.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
-9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::ir::FnBuilder`. The raw `cg.mcg.builder` is reached only through that accessor (`ctx/llvm_helpers.rs`); a lowerer that names it directly is a finding of `axle_internal_lint`'s `raw-builder-in-codegen`.
+9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_llvm_kernel::ir::FnBuilder`. The raw `cg.mcg.builder` is reached only through that accessor (`ctx/llvm_helpers.rs`); a lowerer that names it directly is a finding of `axle_internal_lint`'s `raw-builder-in-codegen`.
 10. **All value & type downcasts through `downcast::expect_*` / `expect_*_type`** — LLVM's panicking `into_*_value()` / `into_*_type()` are banned in production (`axle_internal_lint`'s `panicking-downcast`).
-11. **The HIR is read only through `hir_codegen/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it. The rule holds the node's own fields to the same rule: a field read off a `&HirLocal` / `&HirParameter` / `&HirFunction` is a finding wherever it sits, `id` excepted (`axle_internal_lint`'s `hir-read-outside-reading-surface`).
-12. **All allocas in the entry block** — via `ProgramCodegen::entry_slot` over the kernel's `slot_in_entry` (`axle_internal_lint`, rule `alloca-outside-entry`).
-13. **LLVM's backend is invoked through one door, which verifies first** — `axle_codegen_kernel::machine::verify_and_write`, reached from `binary/object/machine.rs::write_module` (`axle_internal_lint`'s `object-emit-outside-door`). A module written without verification produces an object the linker accepts.
+11. **The HIR is read only through `axle_codegen_lowering/src/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it. The rule holds the node's own fields to the same rule: a field read off a `&HirLocal` / `&HirParameter` / `&HirFunction` is a finding wherever it sits, `id` excepted (`axle_internal_lint`'s `hir-read-outside-reading-surface`).
+12. **All allocas in the entry block** — via `ProgramCodegen::entry_slot` over the LLVM kernel's `slot_in_entry` (`axle_internal_lint`, rule `alloca-outside-entry`).
+13. **LLVM's backend is invoked through one door, which verifies first** — `axle_codegen_llvm_kernel::machine::verify_and_write`, reached from `binary/object/machine.rs::write_module` (`axle_internal_lint`'s `object-emit-outside-door`). A module written without verification produces an object the linker accepts.
 
 ## IR-shape policies
 
-- **Zero-offset GEPs are elided.** A struct-field access at field 0 reuses the receiver's pointer and emits no `getelementptr` (`hir_codegen/mem/index/field_gep.rs`, `cached_struct_field_gep`; pinned by `field_access_zero_index_skips_gep` in `mem/tests.rs`).
+- **Zero-offset GEPs are elided.** A struct-field access at field 0 reuses the receiver's pointer and emits no `getelementptr` (`axle_codegen_lowering/src/mem/index/field_gep.rs`, `cached_struct_field_gep`; pinned by `field_access_zero_index_skips_gep` in `mem/tests.rs`).
 - **Zero-field structs skip their zero-initialising store.** `ProgramCodegen::emit_memset_zero` (`alloc/stack.rs`) returns before emitting anything when the struct has no fields.
-- **Diamond with identical arms skips the phi.** `Diamond::seal` (`axle_codegen_kernel/src/diamond.rs`) returns the shared SSA value when both live arms yield the same one and emits no φ (`diamond_both_live_identical_value_skips_the_phi`).
-- **Function-signature lowering** — `read::function::effective_return_type` (in `read/function.rs`) returns a borrowed `&HirType` read off the stamped field, so no clone is paid for the lookup; `HirTypeMapper::callable_fn_type` (`hir_codegen/types/callable.rs`) takes the parameters as a slice, `&[&HirType]`.
+- **Diamond with identical arms skips the phi.** `Diamond::seal` (`axle_codegen_llvm_kernel/src/regions/diamond.rs`) returns the shared SSA value when both live arms yield the same one and emits no φ (`diamond_both_live_identical_value_skips_the_phi`).
+- **Function-signature lowering** — `read::function::effective_return_type` (in `read/function.rs`) returns a borrowed `&HirType` read off the stamped field, so no clone is paid for the lookup; `HirTypeMapper::callable_fn_type` (`axle_codegen_lowering/src/types/callable.rs`) takes the parameters as a slice, `&[&HirType]`.
 - **`BlockCaches`** maps are created with 64 buckets each (`CACHE_PRESIZE_BUCKETS`, `Default for BlockCaches`, `ctx/cache/block_cache_state.rs`), so the codegen hot path does not rehash while it fills.
-- **`RuntimeCall::build_basic`** delegates to `build` and turns a `None` (a void callee) into a typed `Internal` error that names the symbol (`hir_codegen/runtime/call_builder.rs`).
+- **`RuntimeCall::build_basic`** delegates to `build` and turns a `None` (a void callee) into a typed `Internal` error that names the symbol (`axle_codegen_lowering/src/runtime/call_builder.rs`).
 
 ## See also
 
 - [`../overview/pipeline.md`](../overview/pipeline.md) — codegen's place
 - [`../sema/`](../sema/) — the HIR producer
 - [`../memory/runtime/allocator-routing.md`](../memory/runtime/allocator-routing.md) — how codegen routes allocs
-- `crates/3-codegen/axle_codegen_kernel/README.md` — the L0 IR-assembly kernel (`FnBuilder`, `regions`, `downcast::expect_*`)
+- `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — the L0 IR-assembly kernel (`FnBuilder`, `regions`, `downcast::expect_*`)
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Zero-length constant array fill | `emit_memset_fill` has no early return for a zero count, so a constant zero fill still emits `@llvm.memset.inline` with length 0. No IR test was located that pins it. | `hir_codegen/aggregates/array/fill.rs` (`emit_memset_fill`) and an IR test in `aggregates/array/` |
-| `compile_hir_to_binary` linking on Unix in-process | Unix links through a `cc` driver (`cc`, then `gcc`, then `clang`) that runs `ld.lld`; only the Windows link runs in this process | `binary/linker.rs` and `axle_codegen_kernel::machine::lld_link` |
+| Zero-length constant array fill | `emit_memset_fill` has no early return for a zero count, so a constant zero fill still emits `@llvm.memset.inline` with length 0. No IR test was located that pins it. | `axle_codegen_lowering/src/aggregates/array/fill.rs` (`emit_memset_fill`) and an IR test in `aggregates/array/` |
+| `compile_hir_to_binary` linking on Unix in-process | Unix links through a `cc` driver (`cc`, then `gcc`, then `clang`) that runs `ld.lld`; only the Windows link runs in this process | `crates/3-codegen/axle_link/src/linker.rs` and `axle_codegen_llvm_kernel::machine::lld_link` |

@@ -77,10 +77,9 @@ pub enum AllocStats {
 impl AllocStats {
     /// The intent a command-line flag states.
     pub fn requested(flag: bool) -> Self {
-        if flag {
-            Self::On
-        } else {
-            Self::Off
+        match flag {
+            true => Self::On,
+            false => Self::Off,
         }
     }
 
@@ -102,10 +101,9 @@ pub enum Profiling {
 impl Profiling {
     /// The intent a command-line flag states.
     pub fn requested(flag: bool) -> Self {
-        if flag {
-            Self::On
-        } else {
-            Self::Off
+        match flag {
+            true => Self::On,
+            false => Self::Off,
         }
     }
 

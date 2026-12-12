@@ -54,11 +54,11 @@ HirProgram (immutable, sema-stamped)
         │                          ▼
         │                     LLVM IR
         ▼
-  binary/linker.rs  (object file → executable)
+  crates/3-codegen/axle_link/src/linker.rs  (object file → executable)
 ```
 
 The statement dispatcher is reached as `dispatch_stmt` from the rest of
-`hir_codegen`, and the expression dispatcher as `cg.lower_expr`.
+the crate, and the expression dispatcher as `cg.lower_expr`.
 `stmt::dispatcher::lower_block` lowers the statements in order and stops at the
 first terminator. A block not already terminated then lowers its trailing `result`
 for its side effects, so the value is dropped on the statement path.

@@ -12,7 +12,7 @@ richest source of double frees and leaks, and the reason `-O0` already runs thes
 ## The region
 
 `hir_passes/{memory, idioms, loops, redundancy, numeric, nullability, dispatch, concurrency, branch_outline, transforms_schedule}`
-plus `transform.rs` (the `Transform` enum and each pass's `PassTier`) and `pipeline.rs`.
+plus the `Transform` enum and each pass's `PassTier` (`crates/2-sema/axle_sema_core/src/transform.rs`, re-exported as `hir_passes::transform`) and `config.rs`.
 `memory/` holds `drop_insertion/`, `escape/` (collector, promoter, arena frame-escape, handover,
 owned-stack), `unzeroed_alloc/`, refcount balance, slot class.
 

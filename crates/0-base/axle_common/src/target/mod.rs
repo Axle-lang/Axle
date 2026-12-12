@@ -1,0 +1,29 @@
+//! What a compilation target is, which of its facts a build may ask for, and
+//! the relocation model code generation and the link must agree on.
+//!
+//! | File | Holds |
+//! |---|---|
+//! | `identity.rs` | [`Target`], [`Platform`], [`Arch`], the triple table, [`TargetFacts`] |
+//! | `axis.rs` | the names of the axes a target is selected on |
+//! | `predicate.rs` | [`TargetPredicate`], a `@target(…)` condition tested against [`TargetFacts`] |
+//! | `features.rs` | [`SimdCapabilities`], the lane-width caps a CPU advertises |
+//! | `relocation.rs` | [`Reloc`], the relocation model |
+//!
+//! Every public item of `identity.rs` is re-exported here, so a consumer
+//! names `axle_common::target::Target` whichever file holds it.
+
+pub mod axis;
+pub mod features;
+mod identity;
+pub mod predicate;
+pub mod relocation;
+
+pub use features::SimdCapabilities;
+pub use identity::{
+    all_triples, axes_of_triple, triple_for, Arch, CargoTargetError, Platform, Target, TargetFacts,
+    CARGO_TARGET_ARCH_VAR, CARGO_TARGET_OS_VAR, TARGET_TRIPLE_LINUX_AARCH64,
+    TARGET_TRIPLE_LINUX_X86_64, TARGET_TRIPLE_MACOS_AARCH64, TARGET_TRIPLE_MACOS_X86_64,
+    TARGET_TRIPLE_WINDOWS_AARCH64, TARGET_TRIPLE_WINDOWS_X86_64,
+};
+pub use predicate::TargetPredicate;
+pub use relocation::Reloc;

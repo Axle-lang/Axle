@@ -24,8 +24,6 @@ mod variable;
 #[cfg(test)]
 mod tests;
 
-use std::fmt::{self, Display, Formatter};
-
 pub use annotation::{
     link_symbol, Annotation, AnnotationArg, DERIVE, FLOAT, HEAT, INLINE, LAYOUT, LINK, LINK_FIELDS,
     LINK_SYMBOL, TARGET, UPSERT, WAIT,
@@ -46,81 +44,12 @@ pub use type_alias::TypeAliasDecl;
 pub use use_decl::{PathSegment, UseDecl, UseItem, UseTree};
 pub use variable::{DestructureBinding, DestructureDecl, Mutability, OwnershipKind, VariableDecl};
 
+pub use axle_common::lang::Visibility;
+
 use axle_common::NodeId;
 use axle_diagnostics::Span;
 
 use crate::types::AxleType;
-
-/// How far a declaration reaches.
-///
-/// Four of the five name a **place**, nested: the declaring class, its
-/// file, its crate, everywhere. [`Visibility::Derived`] is the one that
-/// names a set of *types* instead — the declaring type and everything
-/// that derives from it, whether by extending a class or implementing a
-/// trait — so it is not comparable with `File` or `Crate`.
-///
-/// The absence of a marker is [`Visibility::Private`]: the smallest scope
-/// that encloses the declaration — its class for a member, its file for a
-/// top-level item.
-///
-/// `pub(derived)` grants nothing to the file or the crate. A neighbour
-/// that should see it too is `pub(file)` or `pub(crate)`, written as
-/// well and read as such.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Visibility {
-    /// No marker — the smallest scope enclosing the declaration.
-    #[default]
-    Private,
-    /// `pub(derived)` — the declaring type and its derivations.
-    Derived,
-    /// `pub(file)` — every declaration in the same file.
-    File,
-    /// `pub(crate)` — every file of the declaring crate.
-    Crate,
-    /// `pub` — everywhere, other crates included.
-    Public,
-}
-
-impl Visibility {
-    /// Whether this item crosses the boundary of the **crate** that
-    /// declares it — `pub`, and nothing else. The one place that answers
-    /// it, so no consumer re-spells the comparison and drifts from what
-    /// the keyword means.
-    pub fn is_exported(self) -> bool {
-        matches!(self, Visibility::Public)
-    }
-
-    /// The keyword an author writes for this rung, or `None` for the one
-    /// that has none — the absence of a marker *is* how `Private` is
-    /// spelled. Anything that re-emits source reads it here, so a rung
-    /// added to the ladder cannot be silently dropped by a printer that
-    /// only knew about `pub`.
-    pub fn marker(self) -> Option<&'static str> {
-        match self {
-            Visibility::Private => None,
-            Visibility::Derived => Some("pub(derived)"),
-            Visibility::File => Some("pub(file)"),
-            Visibility::Crate => Some("pub(crate)"),
-            Visibility::Public => Some("pub"),
-        }
-    }
-}
-
-impl Display for Visibility {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        // The source spelling, so a diagnostic quotes what the author would write
-        // to change the answer. The unmarked rung has none, and saying so beats
-        // naming a `private` keyword the language does not have.
-        let s = match self {
-            Visibility::Private => "unmarked",
-            Visibility::Derived => "pub(derived)",
-            Visibility::File => "pub(file)",
-            Visibility::Crate => "pub(crate)",
-            Visibility::Public => "pub",
-        };
-        f.write_str(s)
-    }
-}
 
 /// Top-level or block-scoped declaration.
 #[derive(Debug, Clone)]
@@ -273,6 +202,6 @@ pub enum DeclarationKind {
 
     /// use std::io::{X, Y as Z};
     ///
-    /// Rust-style path-based import.
+    /// Path-based import: a module path, then one name or a braced list.
     Use(UseDecl),
 }

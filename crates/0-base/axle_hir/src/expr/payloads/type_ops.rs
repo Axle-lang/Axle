@@ -1,10 +1,12 @@
 //! Type-directed payloads: casts, runtime type checks and layout queries.
 
-use crate::expr::{signedness, HirExpr};
-use crate::ids::TypeId;
-use crate::ops::CastKind;
-use crate::stamp::{PassId, Reason, Stamped};
-use crate::ty::HirType;
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::NarrowingFit;
+
+use crate::expr::HirExpr;
 
 /// `sizeof<T>()` / `offsetof(T, field)` — one payload for both, because
 /// they are one question asked with and without a field.
@@ -48,10 +50,10 @@ pub struct HirCastExpr {
     /// premise — a length, or a value the relational engine bounded by one —
     /// is invisible to an interval domain, which routes every memory read to ⊤;
     /// its silence is ignorance, not a counter-example. See
-    /// [`crate::stamp::Stamped`] and `range::carry::narrowing_fit` for the
+    /// [`axle_hir_core::stamp::Stamped`] and `range::carry::narrowing_fit` for the
     /// resulting who-wins rule.
     #[serde(default)]
-    pub narrowing_fit: Stamped<signedness::NarrowingFit>,
+    pub narrowing_fit: Stamped<NarrowingFit>,
     /// Which signed/unsigned instruction this cast lowers to — `sext` vs
     /// `zext` on an `IntWidening`, `sitofp` vs `uitofp` on an `IntToFloat`,
     /// `fptosi` vs `fptoui` on a `FloatToInt`.
@@ -63,7 +65,7 @@ pub struct HirCastExpr {
     /// read and the answer is still needed. Defaults to `Signed`. See
     /// [`HirArithBinary::signedness`].
     #[serde(default)]
-    pub signedness: signedness::ScalarSignedness,
+    pub signedness: ScalarSignedness,
 }
 
 impl HirCastExpr {
@@ -81,7 +83,7 @@ impl HirCastExpr {
         }
         self.set_narrowing_fit(if fits {
             Stamped::new(
-                signedness::NarrowingFit::SignedValue,
+                NarrowingFit::SignedValue,
                 PassId::Range,
                 Reason::OperandIntervalFitsTarget,
             )
@@ -95,7 +97,7 @@ impl HirCastExpr {
     /// pass is the one that owns refutation.
     pub fn refine_width_fit(&mut self) {
         self.set_narrowing_fit(Stamped::new(
-            signedness::NarrowingFit::SignedValue,
+            NarrowingFit::SignedValue,
             PassId::Relational,
             Reason::ContainerWidthBound,
         ));
@@ -104,7 +106,7 @@ impl HirCastExpr {
     /// The fact's write primitive (CONV-040), reached only through
     /// [`Self::settle_value_fit`] and [`Self::refine_width_fit`], which carry the
     /// ownership rule between the two passes that conclude it.
-    fn set_narrowing_fit(&mut self, narrowing_fit: Stamped<signedness::NarrowingFit>) {
+    fn set_narrowing_fit(&mut self, narrowing_fit: Stamped<NarrowingFit>) {
         self.narrowing_fit = narrowing_fit;
     }
 }

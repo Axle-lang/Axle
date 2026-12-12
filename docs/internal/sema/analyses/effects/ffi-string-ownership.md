@@ -34,7 +34,7 @@ The analysis is the symmetric counterpart of the [`../../../memory/runtime/destr
 The flag survives a call only when the callee is known not to keep the pointer.
 `facts.rs` answers that per kind of callee: a builtin by the `BUILTINS` effect
 table, a callee with **no body** by its declared signature, and a callee **with**
-a body by walking it (`axle_hir_facts::ownership::param::capture::captured_params_with`). A carried stdlib
+a body by walking it (`axle_sema_facts::ownership::param::capture::captured_params_with`). A carried stdlib
 body is walked like any other — the distinction that keeps this sound is between
 *walking* a body and *inferring from a stamp*: inferring "non-retaining" from the
 absence of `ContainerMove::Consumes` would be a false proof, because only element
@@ -106,7 +106,7 @@ polarity matters: a whitelist of eager shapes that omits arithmetic leaves
 `acc + j.toString().length` unbound, and so never freed. Two positions are
 deliberately left in place — a statement's root value and an **assignment's
 right-hand side**, both of which land in a place of their own; binding the latter
-also erased the shape `ffi_string_ownership::array_elems` matches on. The pass
+also erased the shape `string_array_release` matches on. The pass
 skips `carried_body` functions for the same reason `drop_insertion` does: a temp
 minted there would be freed on top of the cleanup the carried body already
 carries.

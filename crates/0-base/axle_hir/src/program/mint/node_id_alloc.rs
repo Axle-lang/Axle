@@ -16,8 +16,8 @@
 //!   lowering cannot land on a lowered node's key.
 
 use axle_common::id_alloc::IdAllocator;
+use axle_hir_core::ids::HirNodeId;
 
-use crate::ids::HirNodeId;
 use crate::program::HirProgram;
 
 /// Detachable minter of fresh [`HirNodeId`]s for Phase-2 passes that

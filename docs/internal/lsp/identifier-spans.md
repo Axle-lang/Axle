@@ -51,7 +51,7 @@ Every sema site that builds a `HirCallExpr` fills `callee_span` explicitly. The 
 
 `HirStructInit.name_span` is filled by `struct_init` in `hir_builder/expr/mem/struct_literal.rs`, from the AST `name_span`.
 
-`HirTypeDef.span` is filled by the type-definition lowerings in `hir_builder/type_def/`, which reuse the `span` that `hir_builder/passes/lower_decls.rs` passes down.
+`HirTypeDef.span` is filled by the type-definition lowerings in `hir_builder/type_def/`, which reuse the `span` that `hir_builder/pre_passes/lower_decls.rs` passes down.
 
 > **Unverified:** the list above names files that exist; the thread of `method_span` through each call path was not traced line by line. The vector-builtin fallback to the whole call span was not traced to the call builder that sets it.
 
@@ -71,7 +71,7 @@ impl HirProgram {
 }
 ```
 
-A third helper, `axle_hir::naming::is_synthetic_function`, answers "is this a compiler-synthesised constructor or destructor?" It tests the terminal `::__ctor` or `::__dtor` suffix, so a mid-string occurrence does not match. Completion and rename call it rather than open-coding a string test.
+A third helper, `axle_hir_core::naming::is_synthetic_function`, answers "is this a compiler-synthesised constructor or destructor?" It tests the terminal `::__ctor` or `::__dtor` suffix, so a mid-string occurrence does not match. Completion and rename call it rather than open-coding a string test.
 
 ## Consumption status
 
@@ -96,7 +96,7 @@ Sema already sees these spans at lowering time, so recording them there costs a 
 - [`hover.md`](hover.md): the expression step of hover resolves through `SpanIndex`.
 - [`../sema/lowering/ast-to-hir-contract.md`](../sema/lowering/ast-to-hir-contract.md): sema's full set of HIR guarantees.
 - `crates/0-base/axle_hir/src/expr/payloads/`: field definitions, one file per payload family.
-- `crates/0-base/axle_hir/src/program/model/type_def.rs`: the `HirTypeDef` shape.
+- `crates/0-base/axle_hir/src/program/model/type_defs/type_def.rs`: the `HirTypeDef` shape.
 - `crates/0-base/axle_hir/src/program/query/queries.rs`: the helpers.
 
 ## Limits / Uncabled

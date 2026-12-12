@@ -38,7 +38,7 @@ pub const REACTOR_STEM: &str = "axle_reactor";
 
 /// Env-var override pointing at a full path to a custom
 /// `libaxle_stdlib.a` / `axle_stdlib.lib`. Read by
-/// `axle_codegen::binary::lib_lookup` ahead of the relocatable
+/// `axle_link::lib_lookup` ahead of the relocatable
 /// search so a developer can swap in a locally-built copy.
 pub const STDLIB_PATH_ENV: &str = "AXLE_STDLIB";
 

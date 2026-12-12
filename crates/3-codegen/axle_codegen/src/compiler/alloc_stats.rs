@@ -8,9 +8,9 @@
 
 use axle_common::abi::symbol;
 
-use axle_codegen_kernel::ir::IrResult;
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::module::Module;
+use axle_codegen_llvm_kernel::ir::IrResult;
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::module::Module;
 
 /// The symbols `--alloc-stats` swaps, paired with what they become.
 ///
@@ -65,19 +65,17 @@ pub(crate) fn redirect_allocators(module: &Module<'_>) -> IrResult<usize> {
 mod tests {
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
 
     /// Every allocator entry a module can reference is in the table. A build
     /// that covers all but one reports less than it did — a number wrong in the
     /// direction of looking good, which is the failure this test exists to make
-    /// impossible. Two entries are here because their absence was caught that
-    /// way: the huge tier frees through the runtime, so an array-heavy program
-    /// read as never freeing; and the string recycler is where a string buffer
-    /// actually goes, so a text-heavy one reported a fraction of what it
-    /// performs.
+    /// impossible. The huge tier frees through the runtime and the string
+    /// recycler is where a string buffer goes: without either entry a program
+    /// reads as releasing less than it does.
     #[test]
     fn test_alloc_stats_redirects_cover_every_allocator_entry() {
         let sources: Vec<&str> = ALLOC_STATS_REDIRECTS

@@ -7,9 +7,11 @@
 //! between top-level items. A member's start offset anchors that
 //! sequencing; the synthetic zero-width span carries only the position.
 
-use axle_ast::{
-    AxleType, ClassDecl, ClassMember, EnumDecl, ExceptionDecl, Span, StructDecl, WhenBlock,
+use axle_ast::declaration::{
+    ClassDecl, ClassMember, EnumDecl, ExceptionDecl, StructDecl, WhenBlock,
 };
+use axle_ast::types::AxleType;
+use axle_ast::Span;
 
 use super::head::{DeclHead, HeadKeyword};
 use super::member_span::{enum_item_start, member_start, struct_item_start};

@@ -205,10 +205,9 @@ enum EntryArrival {
 
 impl EntryArrival {
     fn from_seeded(seeded: bool) -> Self {
-        if seeded {
-            Self::FromOutside
-        } else {
-            Self::GraphOnly
+        match seeded {
+            true => Self::FromOutside,
+            false => Self::GraphOnly,
         }
     }
 }

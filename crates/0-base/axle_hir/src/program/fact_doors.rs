@@ -8,30 +8,35 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_sema_kernel::interval::Interval;
+use axle_common::SimdCapabilities;
+use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+use axle_hir_core::verdict::{BranchPredictability, ColdArm};
+use axle_interval::Interval;
+
 use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;
 use super::facts::loop_guard::HirLoopGuardRanges;
 use super::model::dispatch_tables::{ImplMethod, TraitDefaultImpl, TraitEdgeArgs};
 use super::HirProgram;
-use crate::ids::{FunctionId, HirNodeId, TypeId};
-use crate::stmt::ColdArm;
 
 impl HirProgram {
     /// Replace the sites behind every class's sharing verdict — the one write
     /// door of [`crate::OwnershipProofs::sharing_witnesses`]. The list is sorted here, so a report
     /// read from it is byte-stable whatever order the analysis found the sites.
-    pub fn set_sharing_witnesses(&mut self, mut witnesses: Vec<crate::SharingWitness>) {
+    pub fn set_sharing_witnesses(
+        &mut self,
+        mut witnesses: Vec<axle_hir_core::verdict::SharingWitness>,
+    ) {
         witnesses.sort();
         witnesses.dedup();
         self.ownership_proofs.sharing_witnesses = witnesses;
     }
 
     /// Record what each field owns of its payload — the one write door of
-    /// [`crate::OwnershipProofs::field_payloads`]. Written once, by `synth_dtor`,
+    /// [`crate::OwnershipProofs::field_payloads`]. Written once, by `synth_destructors`,
     /// before the destructors that read it exist.
-    pub fn set_field_payloads(&mut self, payloads: crate::FieldPayloadOwnership) {
+    pub fn set_field_payloads(&mut self, payloads: crate::program::FieldPayloadOwnership) {
         self.ownership_proofs.field_payloads = Some(payloads);
     }
 
@@ -74,7 +79,7 @@ impl HirProgram {
 
     /// The native `close` teardown of handle class `id`, or `None` when the
     /// class declares none. Read by the
-    /// [`crate::HirStmtKind::CloseStdlibHandle`] lowering.
+    /// [`crate::stmt::HirStmtKind::CloseStdlibHandle`] lowering.
     pub fn stdlib_handle_teardown(&self, id: TypeId) -> Option<FunctionId> {
         self.stdlib_handle_teardowns.get(&id).copied()
     }
@@ -107,6 +112,12 @@ impl HirProgram {
     /// reads a half-written list.
     pub fn set_link_libs(&mut self, link_libs: Vec<String>) {
         self.link_libs = link_libs;
+    }
+
+    /// Record [`Self::planned_simd`]; the sema pipeline alone calls it, before
+    /// its first pass.
+    pub fn set_planned_simd(&mut self, planned_simd: SimdCapabilities) {
+        self.planned_simd = planned_simd;
     }
 
     /// Publish [`Self::discharged_faults`]; `hir_analyses::relational` concludes
@@ -196,6 +207,20 @@ impl HirProgram {
         self.cold_if_arms = cold_if_arms;
     }
 
+    /// Publish [`Self::unpredictable_branches`];
+    /// `hir_analyses::loops::unpredictable_branch` alone concludes it.
+    pub fn set_unpredictable_branches(&mut self, branches: HashSet<HirNodeId>) {
+        self.unpredictable_branches = branches;
+    }
+
+    /// The verdict for the `if` whose condition has node id `condition`.
+    pub fn branch_predictability(&self, condition: HirNodeId) -> BranchPredictability {
+        match self.unpredictable_branches.contains(&condition) {
+            true => BranchPredictability::Unpredictable,
+            false => BranchPredictability::Unknown,
+        }
+    }
+
     /// Replace [`Self::impl_methods`] with the methods the primitive-bound
     /// dispatch pass kept.
     pub fn set_impl_methods(&mut self, impl_methods: Vec<ImplMethod>) {
@@ -210,5 +235,25 @@ impl HirProgram {
     /// Record an impl-block method body lowered to a free function.
     pub fn record_impl_method(&mut self, method: ImplMethod) {
         self.impl_methods.push(method);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_branch_predictability_reads_the_stamped_condition_id() {
+        const STAMPED: u32 = 7;
+        let mut program = HirProgram::new();
+        program.set_unpredictable_branches(HashSet::from([HirNodeId::new(STAMPED)]));
+        assert_eq!(
+            program.branch_predictability(HirNodeId::new(STAMPED)),
+            BranchPredictability::Unpredictable
+        );
+        assert_eq!(
+            program.branch_predictability(HirNodeId::new(STAMPED + 1)),
+            BranchPredictability::Unknown
+        );
     }
 }

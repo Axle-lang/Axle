@@ -225,7 +225,7 @@ class HashSet<T> {
                     // drops it, one value per duplicate add.
                     // The store fires the element
                     // reclaim on the displaced value; both are the set's own,
-                    // since `hir_passes::string_acquire` copied the argument
+                    // since the compiler copied the argument
                     // at the call site unless its source was already dying.
                     self.keys[slot] = value;
                     return false;

@@ -6,7 +6,7 @@
 
 **How.** Sema decides each fact and stamps it on the `HirFunction`. `declare.rs` files the facts into one plan and attaches them together. Two attributes are stamped on the finished module instead, because they depend on the target and on code that never passes through the declaration.
 
-`hir_codegen/optimization/attrs/inline_hint.rs` (`alwaysinline` /
+`axle_codegen_lowering/src/optimization/attrs/inline_hint.rs` (`alwaysinline` /
 `inlinehint`) + `functions/declare.rs` — attach LLVM attributes on fn
 `declare` / `define`.
 
@@ -22,12 +22,12 @@ substring search cannot answer.
 
 ```text
 sema stamps on HirFunction / HirProgram      codegen                              finished module
----------------------------------------      -------------------------------      ---------------------------------
-inline_hint, purity, termination,       -->  DeclaredAttrs -> FnAttrPlan     -->  apply_fn_plan (declare / define)
+───────────────────────────────────────      ───────────────────────────────      ─────────────────────────────────
+inline_hint, purity, termination,       ──►  DeclaredAttrs ─► FnAttrPlan     ──►  apply_fn_plan (declare / define)
 cold_functions, abi::never_returns                                                 
-                                             post_link::stamp_stack_probes   -->  probe-stack   (every definition)
-                                             post_link::stamp_unwind_tables  -->  uwtable      (every definition)
-                                             post_link::normalize_module_attrs -> cold off main, personality off pad-less bodies (not at -O0)
+                                             post_link::stamp_stack_probes   ──►  probe-stack   (every definition)
+                                             post_link::stamp_unwind_tables  ──►  uwtable      (every definition)
+                                             post_link::normalize_module_attrs ─► cold off main, personality off pad-less bodies (not at -O0)
                                                                                   (runs after default<O...>)
 ```
 
@@ -67,7 +67,7 @@ and is not a pointer claim; its conditions, and the parameter half, are in
 | `memory(...)` | `purity.memory_effect` (any variant that maps to a spec) | `hir_analyses::effects::purity` |
 | `nofree` | `purity.no_free` | `hir_analyses::effects::purity` (+ the call-graph `hir_analyses::effects::nofree`) |
 | `nosync` | `purity.no_sync` | `hir_analyses::effects::purity` |
-| `"probe-stack"="inline-asm"` | every **defined** function, on a target whose task stacks grow on a fault — stamped on the finished module, not by the plan | `TargetSpec::probes_its_own_stack` — a target fact, not a sema one |
+| `"probe-stack"="inline-asm"` | every **defined** function, on a target whose task stacks grow on a fault — stamped on the finished module, not by the plan | `Target::probes_its_own_stack` — a target fact, not a sema one |
 | `uwtable` | every **defined** function, on every target — stamped on the finished module, not by the plan | a policy fact of the back end (a walkable stack); no sema input |
 | `fastcc` | `read::function::call_convention(f)` is `CallConvention::Fast` (sema's `hir_analyses::abi::call_convention`) **and** the body has internal linkage (`with_call_conv`) | `optimization/attrs/call_conv.rs` (`decl_conv`, `is_fastcc_eligible`); every direct call site reads the same predicate |
 | `"target-cpu"`, `"target-features"` | the build options name them; absent at `-O0` (`with_target`) | `functions/declare.rs`, from `cg.opts` |
@@ -120,7 +120,7 @@ folded blob bodies never met the declaration plan.
 
 `.with_purity` projects the sema `MemoryEffect` onto LLVM's **typed**
 `memory(...)` attribute via `memory_effect::memory_effect_spec`, which maps the
-sema effect onto the kernel's `MemoryEffectSpec` and files it as a field of the
+sema effect onto the LLVM kernel's `MemoryEffectSpec` and files it as a field of the
 plan — so it lands through `apply_fn_plan` like everything else rather than
 through a stamping call of its own. The single-bit `readnone` /
 `readonly` / `writeonly` fn-level enums are rejected by the LLVM
@@ -211,7 +211,7 @@ Two sources do stamp `willreturn`: the runtime catalogue
 (`optimization/attrs/runtime_attrs/catalogue.rs`) on rows whose callee provably
 returns, and `allocator_plan` on an allocator declaration.
 
-`allocator_plan` (`axle_codegen_kernel/src/attr_plan.rs`) files `allocsize(0)`,
+`allocator_plan` (`axle_codegen_llvm_kernel/src/annotate/attr_plan.rs`) files `allocsize(0)`,
 `noalias` on the return, `nounwind`, `nofree` and `willreturn`.
 `apply_allocator_attrs` refuses a callee that does not return a pointer or whose
 parameter 0 is not an integer, and `builtins/string_clone.rs` applies it to the

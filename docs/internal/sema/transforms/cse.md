@@ -50,9 +50,9 @@ earliest writing statement index. Occurrences that all precede that index share
 one write-free window, and an occurrence after it forms no key. The collector
 descends through nested blocks, so a nested `if` or loop that writes `r`
 attributes the write to the enclosing index. It also poisons every
-address-taken binding (`axle_hir_facts::place::addr_taken`) at any statement
+address-taken binding (`axle_sema_facts::place::addr_taken`) at any statement
 that can write memory (a store through a place, a bulk array statement, a
-release, a call, an allocation; classified by `crates/2-sema/axle_sema/src/hir_passes/write_effects.rs`, the
+release, a call, an allocation; classified by `crates/2-sema/axle_sema_passes/src/hir_passes/write_effects.rs`, the
 same classifier `licm` uses). That
 closes the hole an escaped `&x` would otherwise open, and it counts every call
 because the pass holds no purity facts: a false positive costs a missed merge,
@@ -146,7 +146,7 @@ pattern for a saved instruction. Associativity is never normalised, for any type
 | `dce` | `requires` `cse`: the single-use temporary `cse` may leave is cleaned up there |
 | `strength_reduce` | runs later, after `auto_vectorize`, so it canonicalises the shapes `cse` leaves, and not the reverse |
 
-`cse` is disabled on the LSP path (`SPAN_REWRITING` in `hir_passes/pipeline.rs`),
+`cse` is disabled on the LSP path (`SPAN_REWRITING` in `hir_passes/config.rs`),
 because it rewrites user expressions into synthesised temporaries.
 
 ## See also

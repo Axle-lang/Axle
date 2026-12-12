@@ -6,8 +6,9 @@
 //! caller that reads a recycled block sees another call's data. Each case below
 //! keeps one frame's buffer live across other frames' bumps and checks it after.
 
-use axle_codegen::OptLevel;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
+
+use axle_codegen::OptLevel;
 
 use super::alloc_stats::tally_at;
 use super::arena_matrix_support::{assert_arena_array, assert_balanced_run};

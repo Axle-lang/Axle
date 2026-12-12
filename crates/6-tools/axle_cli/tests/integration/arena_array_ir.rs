@@ -17,8 +17,11 @@
 //! scratch functions would pass on a compiler that stopped calling `malloc`
 //! everywhere.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
 use axle_common::abi::symbol;
+
+use axle_codegen_lowering::labels;
 
 use super::support::{call_needle, function_body, raw_ir_at};
 

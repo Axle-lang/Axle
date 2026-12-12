@@ -25,8 +25,11 @@
 //! forwards the entry seed into the loop and reaches the same IR. The slots plus
 //! their refill are the mechanism; the read site alone is a spelling.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
 use axle_common::abi::symbol;
+
+use axle_codegen_lowering::labels;
 
 use super::support::{block_labelled, block_named, emit_ir, workspace_root};
 

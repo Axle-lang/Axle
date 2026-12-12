@@ -1,0 +1,6 @@
+# Fixture: the interval algebra, clean, so this tree is judged on its subject alone.
+[package]
+name = "axle_interval"
+version = "0.0.0"
+
+[dependencies]

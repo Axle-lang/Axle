@@ -3,7 +3,8 @@
 //! The type form takes a bare type after `type` (no angle brackets):
 //! `match type T { i32 => …, _ => unsupported "msg" }`.
 
-use axle_ast::{Expression, ExpressionKind, MatchTypeArm, MatchTypeBody, Span};
+use axle_ast::expression::{Expression, ExpressionKind, MatchTypeArm, MatchTypeBody};
+use axle_ast::Span;
 
 use axle_lexer::Token;
 
@@ -69,7 +70,8 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{Expression, ExpressionKind, MatchTypeBody, TypePattern};
+    use axle_ast::declaration::TypePattern;
+    use axle_ast::expression::{Expression, ExpressionKind, MatchTypeBody};
 
     use axle_lexer::tokenize;
 

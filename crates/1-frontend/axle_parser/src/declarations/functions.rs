@@ -1,9 +1,12 @@
 //! Function, parameter, and exception parsing.
 
-use axle_ast::{
-    AxleType, Block, DeclarationKind, ExternAbi, ExternLink, FunctionDecl, OwnershipKind,
-    Parameter, Span, Visibility, TRAIT_PATH_SEP,
+use axle_ast::declaration::{
+    DeclarationKind, ExternAbi, ExternLink, FunctionDecl, OwnershipKind, Parameter, Visibility,
+    TRAIT_PATH_SEP,
 };
+use axle_ast::statement::Block;
+use axle_ast::types::AxleType;
+use axle_ast::Span;
 
 use axle_lexer::Token;
 
@@ -47,7 +50,7 @@ pub(crate) struct FunctionHeader {
     pub return_type: AxleType,
     /// The source wrote the `: T` clause.
     pub return_clause_written: bool,
-    pub generic_params: Vec<axle_ast::GenericParam>,
+    pub generic_params: Vec<axle_ast::declaration::GenericParam>,
     pub is_async: bool,
     pub extern_abi: Option<ExternAbi>,
     pub is_static: bool,

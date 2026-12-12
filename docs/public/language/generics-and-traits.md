@@ -32,10 +32,8 @@ below. This section explains them in plain terms; the syntax follows.
 
 A **trait** names a set of methods a type promises to provide — a
 *capability*, not a data layout. `trait Drawable { fn draw(self) : void; }`
-says "anything `Drawable` can be drawn" and nothing about its fields. It is
-Axle's equivalent of a Kotlin/Java **interface**, a Rust **trait**, or a
-TypeScript **interface**. A **class** bundles *data* (fields) with
-behaviour; a **trait** bundles *behaviour only*, and a class satisfies it
+says "anything `Drawable` can be drawn" and nothing about its fields.
+A **class** bundles *data* (fields) with behaviour; a **trait** bundles *behaviour only*, and a class satisfies it
 by providing the methods.
 
 | | Class | Trait |
@@ -83,7 +81,6 @@ trait Drawable { draw; area }         vtable rows (trait Drawable):
 | Concrete type known at | Compile time | Runtime |
 | Cost | None (direct call) | One tag read + one indexed load |
 | Triggered by | Class-typed receiver | Trait-typed / `Trait` receiver |
-| Rust analogue | Generic / `impl Trait` | `Trait` |
 
 ### Monomorphisation — one compiled copy per type argument
 
@@ -101,14 +98,11 @@ class Box<T>  (one template)
       └── Box<Point>   → body with T = Point    (compiled)
 ```
 
-This is the opposite of **type erasure** (Java/Kotlin generics, where
-`Box<Integer>` and `Box<String>` share one `Box<Object>` body and the
-element type is forgotten at runtime). Axle monomorphises exactly like
-**Rust** and C++ templates: each instantiation is fully typed, its calls
+This is the opposite of **type erasure**, where every instantiation shares
+one body and the element type is forgotten at runtime. Axle
+**monomorphises**: each instantiation is fully typed, its calls
 dispatch statically, and primitives are never boxed. The cost is code size
-(more copies); the benefit is zero abstraction overhead. TypeScript sits at
-neither extreme — its generics are erased and gone at runtime; Axle keeps
-and specialises them.
+(more copies); the benefit is zero abstraction overhead.
 
 > **Note** — generic free functions infer their type arguments, or take them
 > explicitly. A free function may be generic — `fn id<T>(v : T) : T` — and the
@@ -403,7 +397,7 @@ The block obeys the **orphan rule**: the trait is one this crate declares
 trait twice. A type this crate declares is refused as a target — it writes
 the trait in its header (**E0784**) — and so is a class or an exception. A
 method's signature is the trait's, parameter names excepted (**E0029**), and a
-generic trait is refused for now (**E0780**).
+generic trait is refused (**E0780**).
 
 A method with a default may be omitted; the default runs for that type. A
 method the type cannot offer is written `fn stop(self) : i32 { unsupported

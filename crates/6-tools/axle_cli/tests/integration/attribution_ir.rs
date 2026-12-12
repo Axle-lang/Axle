@@ -12,8 +12,8 @@
 //! — requires an SSA name taken out of the emitted text to resolve back to a
 //! HIR node. That is the join the whole facility exists to provide.
 
-use axle_codegen::attribution::{node_for_value, recorder};
 use axle_codegen::OptLevel;
+use axle_codegen_lowering::attribution::{node_for_value, recorder};
 
 use super::support::{emit_ir, workspace_root};
 

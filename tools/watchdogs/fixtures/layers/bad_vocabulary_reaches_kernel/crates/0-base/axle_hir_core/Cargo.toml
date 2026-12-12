@@ -1,0 +1,9 @@
+# Fixture: the vocabulary of the HIR naming the sema kernel. The edge descends
+# (L1 to L0), so no layer refuses it: only the enumerated row does. Must stay
+# rejected.
+[package]
+name = "axle_hir_core"
+version = "0.0.0"
+
+[dependencies]
+axle_sema_kernel.workspace = true

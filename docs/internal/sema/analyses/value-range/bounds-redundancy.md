@@ -5,7 +5,7 @@ earlier, wider guard covers a later one, how the pass runs, what it reports to t
 decision journal, and the tests that pin it.
 
 `hir_analyses::bounds_redundancy`
-(`crates/2-sema/axle_sema/src/hir_analyses/bounds/bounds_redundancy/`) is one tier
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/bounds_redundancy/`) is one tier
 of the bounds-elision ladder, run after `range` and `bounds_dom`. Where
 [`bounds-dom.md`](bounds-dom.md) elides a **textually identical** guard, this
 elides a *different* one: an `arr[v + kA]` whose guard is already covered by an
@@ -84,7 +84,7 @@ non-negativity and the CFG dominance, can.
 The only durable output is `BoundsCheckPolicy::Elided`, on the same
 `HirIndexExpr.check` / `HirLValue::Index.check` field [`range`](range.md) and
 [`bounds-dom`](bounds-dom.md) write; codegen reads it at
-`crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs` unchanged. The
+`crates/3-codegen/axle_codegen_lowering/src/mem/index/gep.rs` unchanged. The
 pass asks `relational::proven_nonneg_locals` for its non-negative locals, the door
 that unions `index_signedness`'s literal seeds with the relational proof, so every
 consumer shares one proof. It only ever writes `Elided` — an un-run pass, or any access it cannot

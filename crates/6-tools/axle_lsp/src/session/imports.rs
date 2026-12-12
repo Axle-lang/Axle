@@ -15,7 +15,7 @@ use super::conversions;
 /// Surface separator of `use` paths and qualified names (`a::b::C`) — the
 /// compiler's own separator, re-exported so the surface spelling has one
 /// home.
-pub use axle_hir::naming::QUALIFIED_SEP as PATH_SEP;
+pub use axle_hir_core::naming::QUALIFIED_SEP as PATH_SEP;
 
 /// Prefix of an import line — the `use` keyword plus its mandatory
 /// space, for prefix-scanning raw source lines.

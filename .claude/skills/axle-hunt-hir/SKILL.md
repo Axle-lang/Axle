@@ -1,6 +1,6 @@
 ---
 name: axle-hunt-hir
-description: "Bug-hunt map of the shared vocabulary every phase reads — `axle_hir` (the HIR, ids, stamps, verdicts, the serialised stdlib metadata blob, the visitor), `axle_ast`, `axle_common` (ABI symbols, limits, layout, shared language enums), `axle_diagnostics` and `axle_hir_facts` (the ownership/call/cfg/place fact crates). Where ids collide, sentinels lie, a field has two writers, a serialised layout drifts, or a 'conservative' default runs the wrong way. Use when auditing or changing the HIR model or a fact crate."
+description: "Bug-hunt map of the shared vocabulary every phase reads — `axle_hir_core` (ids, types, stamps, verdicts, the decision journal, the builtin tables), `axle_hir` (the tree, the program, the serialised stdlib metadata blob, the visitor), `axle_ast`, `axle_common` (ABI symbols, limits, layout, shared language enums), `axle_diagnostics` and `axle_sema_facts` (the ownership/call/cfg/place fact crates). Where ids collide, sentinels lie, a field has two writers, a serialised layout drifts, or a 'conservative' default runs the wrong way. Use when auditing or changing the HIR model or a fact crate."
 ---
 
 # Hunting in the HIR and its vocabulary
@@ -10,15 +10,17 @@ every pass, and a *rich* HIR is the cheapest bug prevention there is.
 
 ## The region
 
-- `axle_hir/src/`: `build/` (node and id construction), `decision/` (the journal), `expr/`, `stmt/`, `ty/`, `program/` (tables, model, `push_*` doors, fingerprint), `stamp/`, `verdict/`, `query/`, `tables/`, `naming/`, `stdlib_metadata/`, `visitor/`.
+- `axle_hir_core/src/`: `ids.rs`, `ops/`, `ty/`, `stamp/`, `verdict/`, `vector/`, `tables/`, `naming/`.
+- `axle_hir/src/`: `build/` (node and id construction), `pattern.rs`, `expr/`, `stmt/`, `program/` (tables, model, `push_*` doors, fingerprint), `query/`, `integrity/`, `pretty/`, `suspension.rs`, `visitor/`.
+- `axle_hir_exports/src/`: `schema/` (the serialised shapes and the schema version), `codec.rs`, `lookup/`, `defaults.rs`.
 - `axle_ast`, `axle_common` (`abi`, `limits`, `layout`, `lang`, `word_access`, …), `axle_diagnostics`.
-- `axle_hir_facts/src/{ownership,call,cfg,int,loops,place}`: the fact crates sema consults.
+- `axle_sema_facts/src/{ownership,call,cfg,int,loops,place}`: the fact crates sema consults.
 
 ## Read first
 
 - @docs/internal/sema/analyses/lowering-stamps.md — what is stamped, by whom, read by whom.
-- @docs/internal/sema/lowering/ast-to-hir-contract.md, @crates/0-base/axle_hir/README.md, @crates/2-sema/axle_hir_facts/README.md.
-- @crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md — the schema history.
+- @docs/internal/sema/lowering/ast-to-hir-contract.md, @crates/0-base/axle_hir/README.md, @crates/2-sema/axle_sema_facts/README.md.
+- @crates/0-base/axle_hir_exports/METADATA_VERSIONS.md — the schema history.
 
 ## How a bug is born here
 
@@ -46,4 +48,4 @@ Round-trip (serialise → deserialise) of **every** HIR type that reaches the bl
 
 ## Reports
 
-`.claude/audit/hir/HIR_<subfolder>_<subject>_<date>.md` (`expr`, `stmt`, `ty`, `program`, `stamp`, `verdict`, `stdlib_metadata`), `…/HIR_FACTS_<subfolder>_…`, `…/COMMON_<module>_…`.
+`.claude/audit/hir/HIR_<subfolder>_<subject>_<date>.md` (`expr`, `stmt`, `ty`, `program`, `stamp`, `verdict`, `exports`), `…/HIR_FACTS_<subfolder>_…`, `…/COMMON_<module>_…`.

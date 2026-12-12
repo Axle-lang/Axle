@@ -25,7 +25,7 @@ pub const EPRINTF_LU: &str = "axle_eprintf_lu";
 pub const EPRINTF_F: &str = "axle_eprintf_f";
 
 // `__`-prefixed dispatch ids for the `BuiltinId` table
-// (`axle_hir::builtins::BUILTINS`). A bare-prelude entry reaches its
+// (`axle_hir_core::tables::builtins::BUILTINS`). A bare-prelude entry reaches its
 // dispatch directly by its stripped name (`println`, `eprintln`, …) — the
 // `__` prefix only keeps the *raw* spelling reserved to internal callers
 // (`id_for("__println")`), never a spelling a user program can type.
@@ -159,9 +159,9 @@ pub const STRING_WORD32_AT: &str = "__string_word32_at";
 /// reserved keyword, so it can never be an ordinary parameter name.
 /// The single anchor for that string across the pipeline: the parser
 /// emits it for a `self` / `mut self` / `own self` receiver
-/// (`axle_ast::SELF_RECEIVER_NAME`), sema names the synthesised HIR
+/// (`axle_ast::declaration::SELF_RECEIVER_NAME`), sema names the synthesised HIR
 /// param with it, and codegen matches it verbatim to locate the
-/// receiver slot (`axle_hir::naming::SELF_PARAM_NAME`).
+/// receiver slot (`axle_hir_core::naming::SELF_PARAM_NAME`).
 pub const SELF_RECEIVER: &str = "self";
 
 /// Spelling of a parameter the body does not read. It keeps its slot but

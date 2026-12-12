@@ -32,7 +32,7 @@ pub struct ClassDecl {
     pub extern_abi: Option<ExternAbi>,
     /// Annotations written above this declaration.
     ///
-    /// Also present on the enclosing [`crate::Declaration`]; kept here so a
+    /// Also present on the enclosing [`crate::declaration::Declaration`]; kept here so a
     /// consumer holding only the `ClassDecl` — the stdlib build's metadata
     /// prediscovery, sema's type lowering — reads them the same way, and so a
     /// class is no different from a struct, which has carried its own since the

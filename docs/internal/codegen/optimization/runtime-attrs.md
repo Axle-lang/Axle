@@ -4,9 +4,9 @@
 
 **Why.** A runtime function has a fixed, known contract, so its attributes can be written down once. Sema has no analysis of a body it never compiles.
 
-**How.** Each row is projected onto the kernel plan and stamped when the symbol is declared, whichever door declared it.
+**How.** Each row is projected onto the LLVM kernel plan and stamped when the symbol is declared, whichever door declared it.
 
-`hir_codegen/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, in three files: `catalogue.rs` holds the column struct and the rows, `plan.rs` the projection onto the kernel plan and the three entry points that apply it, `mod.rs` the wiring. The table is the one file under `hir_codegen/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
+`axle_codegen_lowering/src/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, in three files: `catalogue.rs` holds the column struct and the rows, `plan.rs` the projection onto the LLVM kernel plan and the three entry points that apply it (its suite is `plan_tests.rs`), `mod.rs` the wiring. The table is the one file under `axle_codegen_lowering/src/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
 
 **Three entry points:**
 
@@ -15,7 +15,7 @@
 - `apply_if_readonly_query(types, symbol, fn_val)` — stamps onto a native `@link(symbol = …)` FFI declaration **only** when its row has `memory == MemoryEffect::ReadOnly`. A catalogued native whose row is allocator-shaped (`malloc` / `calloc` / `free`, …) is not reached here at all: `functions::declare` (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md), section "A native `@link(symbol = …)` import is the same door") declares it through `declare_runtime` before this gate runs, which stamps the row whole — `allocsize` / `alloc_family` / return-`noalias` included, because the symbol is the one external function whichever caller declares it first. This gate then only adds what the full-row declaration does not: the read-purity summary for a query the allocator path never reaches. `functions::declare` itself withholds a different set from that same shared declaration — the per-binding parameter-position plan (`with_params`) built from this one binding's own parameter types, which no other caller of the symbol agreed to.
 - `apply_if_native_producer(types, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
 
-All three look the row up in `plan.rs`, through the one lookup over `CATALOG`. Each projects the row onto the kernel's `FnAttrPlan` through
+All three look the row up in `plan.rs`, through the one lookup over `CATALOG`. Each projects the row onto the LLVM kernel's `FnAttrPlan` through
 `RuntimeAttrSet::plan(symbol)` and hands it to `apply_fn_plan`, the single
 site that reaches LLVM's attribute API. Two things follow. A row is testable as a
 **value** — `set.plan(sym) == FnAttrPlan { … }` needs no LLVM context and no
@@ -71,7 +71,7 @@ struct RuntimeAttrSet {
 
 const CATALOG: &[(&str, RuntimeAttrSet)] = &[ /* one row per symbol */ ];
 
-pub(in crate::hir_codegen) fn apply<'ctx>(
+pub(crate) fn apply<'ctx>(
     types: Types<'ctx>,
     symbol: &str,
     fn_val: Function<'ctx>,
@@ -244,7 +244,7 @@ catalogue stamps only the LLVM function attributes, the ordering lives in
 [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md)).
 The invariants above are test-locked in `runtime_attrs::plan::tests`.
 
-Memory effects are emitted as the typed `memory(...)` attribute. The catalogue's `memory` column is mapped by `memory_effect::memory_effect_spec` onto the kernel's `MemoryEffectSpec` and rides the same `FnAttrPlan` as everything else, so it lands through `annotate::apply_fn_plan` rather than through a stamping call of its own. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
+Memory effects are emitted as the typed `memory(...)` attribute. The catalogue's `memory` column is mapped by `memory_effect::memory_effect_spec` onto the LLVM kernel's `MemoryEffectSpec` and rides the same `FnAttrPlan` as everything else, so it lands through `annotate::apply_fn_plan` rather than through a stamping call of its own. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
 
 ## Benefit
 

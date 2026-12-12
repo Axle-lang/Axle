@@ -19,7 +19,7 @@
 //!   * `loop_hoist_trait_method_call_writes_keeps_guard.axle` — one implementer
 //!     re-points the array the loop indexes, so the loop keeps its guards.
 
-use axle_codegen::labels;
+use axle_codegen_lowering::labels;
 
 use super::support::{function_body, raw_ir};
 

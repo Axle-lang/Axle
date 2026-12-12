@@ -147,17 +147,17 @@ impl FmtConfig {
 
 /// The validated config the project owning `file` resolves to.
 ///
-/// Unlike [`axle_project::discover`], which degrades a malformed manifest to
+/// Unlike [`axle_project::model::discover`], which degrades a malformed manifest to
 /// an empty `[fmt]` table so analysis keeps working, this refuses: a file is
 /// never reformatted under defaults its own project did not choose.
 pub fn config_for_file(file: &Path) -> Result<FmtConfig, FmtConfigError> {
-    if let Some(fault) = axle_project::manifest_fault(file) {
+    if let Some(fault) = axle_project::model::manifest_fault(file) {
         return Err(FmtConfigError::ManifestUnreadable {
             manifest: fault.manifest,
             message: fault.message,
         });
     }
-    FmtConfig::for_project(&axle_project::discover(file))
+    FmtConfig::for_project(&axle_project::model::discover(file))
 }
 
 #[cfg(test)]

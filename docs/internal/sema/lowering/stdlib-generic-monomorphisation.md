@@ -45,15 +45,15 @@ its full lowered `HirFunction` — body included — plus a name table:
 
 The collector (`BodyRefCollector`, a read-only `HirVisit`) is the
 **mirror** of the user-side remap (`body_remap::remap_stdlib_body`, which
-drives the exhaustive `axle_hir::HirTypeIdRewrite` walker): the set of
+drives the exhaustive `axle_hir::build::HirTypeIdRewrite` walker): the set of
 id-bearing sites it enumerates must equal the set the rewrite touches
 (CONV-001), and both walks are exhaustive so a new id-bearing HIR variant
 breaks the build on both sides at once. A body reaching an id with **no
 portable name** — a `LambdaId` (its subprogram lives in a separate table, not
 carried) or a `GlobalId` (program-relative) — fails the build with an
 actionable message rather than leaking a stale id; no generic collection uses
-either today. Schema is `CURRENT_SCHEMA_VERSION`
-(`axle_hir::stdlib_metadata::types`).
+either. Schema is `CURRENT_SCHEMA_VERSION`
+(`axle_hir_exports::types`).
 
 ## The user-compilation side
 
@@ -83,7 +83,7 @@ template class from the carried bodies, then monomorphises per concrete arg:
    `instantiate::rebind_kind_class` helper, and registers them.
 2. **Remap build-relative ids → user program** —
    `stdlib_class::body_remap::remap_stdlib_body` drives the shared
-   `axle_hir::HirTypeIdRewrite` with hash-map closures built from the
+   `axle_hir::build::HirTypeIdRewrite` with hash-map closures built from the
    `generic_body_refs` name tables, rewriting every id site: `TypeId` (in
    `HirType`, alloc strategies, field/struct-init origins, type-checks, cast
    targets, match-type arms, …), `FunctionId` call targets, `StringId`
@@ -169,13 +169,15 @@ but never clear one; a read it makes is the one thing the proof does not see.
 **`Shared<U>` elements — re-derived per instance.** A `carried_body` collection
 skips `refcount_balance`, so a `Shared<U>` element store in its carried body
 gets no `RefcountInc` (the element was an abstract `TypeParam` at the stdlib
-build). The per-instance pass
-[`instantiate::element_ownership`](../../../../crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/element_ownership.rs)
+build).
+
+The per-instance pass
+[`instantiate::element_ownership`](/crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_ownership.rs)
 restores it: after `BodySubstituter` makes the element type concrete, it
 prepends a `RefcountInc` before each backing-array store whose value is a
 parameter read (`self.data[i] = value`). The instance's synthesised destructor
-already classifies the `Shared<U>[]` backing field as `RefcountDec` and
-releases each live slot once — so the inc + the per-slot dec balance.
+already classifies the `Shared<U>[]` backing field as `RefcountDec` and releases
+each live slot once — so the inc + the per-slot dec balance.
 
 Two filters keep it sound, neither hard-coding a collection name:
 - **Per store** — only a *parameter*-valued store co-owns a fresh element. An
@@ -220,8 +222,8 @@ element-teardown gaps:
   rehash moves, exactly like the store-inc gate.
 - **Owned `string` elements** — `owned_string_array_fields` records each
   instance field whose template type is `TypeParam(i)[]` instantiated at
-  `string` into `HirProgram::owned_string_array_fields`; `synth_dtor` reads it
-  (`synth_dtor/mod.rs`) and gives the field the per-slot string free
+  `string` into `HirProgram::owned_string_array_fields`; `synth_destructors` reads it
+  (`synth_destructors/mod.rs`) and gives the field the per-slot string free
   (`ArrayElementCleanup::FreeString`), so the synthesised destructor frees
   each live `string` slot.
 
@@ -232,16 +234,19 @@ where `Point` has a destructor or owns a heap field) is refused by
 on the order of the declarations: an element still a reservation at the
 instantiation is recorded (`GenericsCtx::awaited_elements`) and judged by
 `bounds::settle_awaited_elements` once `lower_bodies` has lowered the crate's
-declarations. The reason is **not** the
-teardown: `synth_dtor` skips a generic *template* and synthesises a destructor
-per instance from the concrete fields, and `owned_field_cleanup` hands
-`classify` `objects: SlotOwnership::Owned` unconditionally for a `T[]` field —
-so an instance whose element is `Shared<U>` already emits a per-slot walk, which
-the emitted IR shows. What the element's life still lacks is everything around
-that teardown: the caller-side sole-ownership guarantee covers only a `string`
-(`hir_passes::memory::string_acquire` detaches nothing else), `get` hands back a slot
-the collection still owns, and `clear` resets `len` without releasing one. The
-design that lifts this is a collection-level teardown that walks `len` slots through the per-slot release, with sole ownership on `get` and `clear`.
+declarations.
+
+The reason is **not** the teardown: `synth_destructors` skips a generic
+*template* and synthesises a destructor per instance from the concrete fields,
+and `owned_field_cleanup` hands `classify` `objects: SlotOwnership::Owned`
+unconditionally for a `T[]` field — so an instance whose element is `Shared<U>`
+already emits a per-slot walk, which the emitted IR shows. What the element's
+life still lacks is everything around that teardown: the caller-side
+sole-ownership guarantee covers only a `string`
+(`hir_passes::memory::string_acquire` detaches nothing else), `get` hands back a
+slot the collection still owns, and `clear` resets `len` without releasing one.
+The design that lifts this is a collection-level teardown that walks `len` slots
+through the per-slot release, with sole ownership on `get` and `clear`.
 
 This `carried_body` limitation is **distinct** from a *user-defined*
 generic class owning a single `own` class-typed field (`class Box<T> {
@@ -250,23 +255,23 @@ not carried — it is the user's own function, so the standard
 escape-promotion and drop passes run on it: the `own`-into-field argument
 is held heap-resident (the arena escape walker reads the constructor's
 parameter ownership off the shared
-`axle_hir_facts::ownership::retention::OwnershipFacts::allocation_ctor_args`) and the
+`axle_sema_facts::ownership::retention::OwnershipFacts::allocation_ctor_args`) and the
 synthesised destructor frees the concrete field exactly once. Only the
 per-element cleanup of a *stdlib collection* remains open.
 
 ## Files
 
-- Metadata carry: `crates/0-base/axle_hir/src/stdlib_metadata/types/function_export.rs`
+- Metadata carry: `crates/0-base/axle_hir_exports/src/schema/function_export.rs`
   (`generic_body`, `generic_body_refs`) and `types/mod.rs` (`CURRENT_SCHEMA_VERSION`),
   `crates/5-stdlib/axle_stdlib/build_modules/metadata.rs` (populate),
   `crates/5-stdlib/axle_stdlib/build_modules/generic_body_refs.rs` (collector + guard).
 - Shared walker: `crates/0-base/axle_hir/src/build/type_id_rewrite.rs`
   (`HirTypeIdRewrite`).
-- User side: `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/`
+- User side: `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/`
   `{generic_template, body_remap}.rs`, `instantiate/{body_subst, method_clone,
   subst, element_ownership, element_reclaim, respecialise, match_type_fold,
   bounds}.rs`.
-- Flag: `axle_hir::HirFunction::carried_body`.
+- Flag: `axle_hir::program::HirFunction::carried_body`.
 
 ## See also
 
@@ -282,4 +287,4 @@ per-element cleanup of a *stdlib collection* remains open.
 | Item | State | Where it would plug in |
 |---|---|---|
 | By-value owned class element of a stdlib collection (`ArrayList<Point>` with a destructor) | refused with **E0604** by `bounds::owned_element_in_carried_collection` | the owned-collections design: a collection-level `drop()` walking `len` slots, plus sole-ownership on `get` / `clear` |
-| Per-element teardown beyond `string` and `Shared<U>` | not in the tree | the same owned-collections design; `synth_dtor` already classifies the `T[]` field per instance |
+| Per-element teardown beyond `string` and `Shared<U>` | not in the tree | the same owned-collections design; `synth_destructors` already classifies the `T[]` field per instance |

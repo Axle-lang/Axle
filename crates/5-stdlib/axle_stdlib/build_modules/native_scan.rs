@@ -14,8 +14,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::{fs, iter};
 
-use axle_ast::{link_symbol, AxleType, ClassMember, DeclarationKind, ExternLink};
 use axle_common::abi::stdlib_symbol;
+
+use axle_ast::declaration::{link_symbol, ClassMember, DeclarationKind, ExternLink};
+use axle_ast::types::AxleType;
 
 use super::native_raise::{self, Fallibility, FallibleShim, RaisedClasses};
 use super::{metadata, BuildError};
@@ -327,7 +329,7 @@ struct NativeFnRef {
 /// `@link(symbol = "…")` — those declarations resolve to a direct linker
 /// symbol (libc, libm, …) and do not require a matching Rust
 /// `#[axle_native]` export. The coherence check skips them.
-fn names_its_symbol(decl: &axle_ast::Declaration) -> bool {
+fn names_its_symbol(decl: &axle_ast::declaration::Declaration) -> bool {
     link_symbol(&decl.annotations).is_some()
 }
 

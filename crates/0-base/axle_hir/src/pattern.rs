@@ -2,15 +2,16 @@
 //!
 //! `axle_sema` converts AST patterns to `HirPattern` during match
 //! lowering; codegen matches on `HirPattern` directly without
-//! depending on `axle_ast::Pattern`. Variant, or, range, struct, and
+//! depending on `axle_ast::pattern::Pattern`. Variant, or, range, struct, and
 //! string patterns are first-class variants codegen lowers. The shapes
 //! codegen cannot match — a float literal and a binding inside an
 //! or-pattern — land as [`HirPattern::Unsupported`] so the codegen path
 //! surfaces `CodegenError::Unsupported` instead of silently evaluating
 //! to `false`.
 
+use axle_hir_core::ids::{LocalId, StringId, TypeId};
+
 use crate::expr::HirExpr;
-use crate::ids::{LocalId, StringId, TypeId};
 
 /// A pattern that appears as the left-hand side of a match arm.
 ///

@@ -10,8 +10,9 @@
 //! Read on the **raw** module. Even `-O1` runs `simplifycfg`, and the whole point
 //! is what codegen emitted from the ownership stamp, not what survives.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 

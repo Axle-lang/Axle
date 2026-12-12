@@ -21,7 +21,7 @@
 
 use std::fmt;
 
-use crate::interval::Interval;
+use axle_interval::Interval;
 
 /// An abstract domain: a lattice with a least element (⊥), a greatest element
 /// (⊤), a join (least upper bound), the induced order, and a **widening** that
@@ -393,8 +393,9 @@ impl<L: Lattice> Lattice for Lifted<L> {
 
 #[cfg(test)]
 mod tests {
+    use axle_interval::{Interval, NEG_INF, POS_INF};
+
     use super::*;
-    use crate::interval::{Interval, NEG_INF, POS_INF};
 
     // ─────────────────────────────────────────────────────────────────
     // `Lattice for Interval`: the trait ops must agree with Interval's
@@ -402,7 +403,7 @@ mod tests {
     // behaviour of its own — it only re-exposes the algebra to the solvers.
     // ─────────────────────────────────────────────────────────────────
 
-    /// Endpoint ladder mirroring `interval.rs`: small finite values plus the
+    /// Endpoint ladder mirroring the one in `axle_interval`: small finite values plus the
     /// two ∓∞ sentinels.
     const LADDER: [i128; 7] = [NEG_INF, -2, -1, 0, 1, 2, POS_INF];
 

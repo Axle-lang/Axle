@@ -11,14 +11,13 @@
 
 use std::collections::HashSet;
 
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::module::{self, Module};
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::module::{self, Module};
+use axle_codegen_lowering::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lowering::runtime_attrs;
 
 use super::pipeline::module_link_error;
-use super::{Compiler, NativeLeaves};
-use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
-use crate::hir_codegen::optimization::runtime_attrs;
-use crate::TargetSpec;
+use super::Compiler;
 
 /// Buffer label of the `extra_bitcodes` blobs in a fold diagnostic; the whole
 /// fold suffixes each blob's index.
@@ -52,7 +51,8 @@ impl Compiler {
     /// in the staticlib, so no competing symbol is emitted and a non-inlined
     /// call still resolves.
     ///
-    /// Gated to `-O ≥ 2` (`runs_optimiser`) on a **host** target: the fold pays
+    /// Gated by [`Self::folds_native_leaves`], of which two conditions are
+    /// about cost — `-O ≥ 2` (`runs_optimiser`) on a **host** target: the fold pays
     /// only under the `default<O…>` pipeline that inlines and hoists these
     /// leaves, and the native IR carries the host datalayout and triple, which
     /// a cross-target module would contradict. A cross, `-O0` or `-O1` build
@@ -61,18 +61,16 @@ impl Compiler {
     /// The rustc-baked `target-cpu` / `target-features` attributes are
     /// stripped: an empty feature set is a subset of every caller's, and LLVM
     /// refuses to inline a callee whose features the caller lacks.
+    ///
+    /// The gate is [`Self::folds_native_leaves`], which the vector-kernel
+    /// verdict reads too: a module is told a leaf is folded exactly when this
+    /// step folds it.
     fn import_native_ir<'ctx>(
         &self,
         module: &Module<'ctx>,
         context: &'ctx Context,
     ) -> Result<(), Vec<CodegenError>> {
-        // Allocation counting needs the leaves out of line: an allocation inside
-        // an inlined leaf is invisible to the redirect, its release is not.
-        if !self.opt_level.runs_optimiser()
-            || self.effective_target() != TargetSpec::host()
-            || self.alloc_stats()
-            || self.native_leaves == NativeLeaves::OutOfLine
-        {
+        if !self.folds_native_leaves() {
             return Ok(());
         }
         if !self.native_ir.is_empty() {

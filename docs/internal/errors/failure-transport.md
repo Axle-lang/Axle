@@ -3,7 +3,7 @@
 > **STATUS** : the model is partly built. The page says what is built and what is not.
 >
 > **Built**: the escaping set is a mask with dense ranks (`ErrorMask` /
-> `ErrorRanks`, `crates/0-base/axle_hir/src/program/error_mask.rs`). A
+> `ErrorRanks`, `crates/0-base/axle_hir_core/src/verdict/effects/error_mask.rs`). A
 > function's signature can carry the failure (`read::function::fail_shape`).
 > The payload travels in the caller-owned **failure record**, and the call site
 > branches on the tag with no runtime call on that path. A `try` whose clauses

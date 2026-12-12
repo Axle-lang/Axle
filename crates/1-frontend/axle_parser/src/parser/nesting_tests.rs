@@ -13,7 +13,9 @@
 //!   names the way out;
 //! - the statements after the refused construct are still read.
 
-use axle_ast::{DeclarationKind, Program, StatementKind};
+use axle_ast::declaration::DeclarationKind;
+use axle_ast::program::Program;
+use axle_ast::statement::StatementKind;
 use axle_common::limits::{MAX_EXPRESSION_CHAIN, MAX_PARSE_DEPTH, MAX_STATEMENT_DEPTH};
 use axle_lexer::tokenize;
 

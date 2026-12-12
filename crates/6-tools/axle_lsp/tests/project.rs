@@ -9,7 +9,7 @@ use tower_lsp::lsp_types::{HoverContents, Position, Range, Url};
 use axle_lsp::analysis::analyze_project;
 use axle_lsp::document::Document;
 use axle_lsp::{completion, goto, hover, inlay_hints, rename};
-use axle_project::discover;
+use axle_project::model::discover;
 
 /// A throwaway `src/` tree under the OS temp dir; the caller removes it.
 fn scratch_src(tag: &str) -> PathBuf {

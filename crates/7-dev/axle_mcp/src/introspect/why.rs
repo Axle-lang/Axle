@@ -11,8 +11,8 @@
 //!     kind of lowering rather than a node.
 //!
 //! Both are answerable because the compiler records them: the decision
-//! journal (`axle_hir::decision`) keeps `Applied(Reason)` / `Declined(Blocker)`
-//! per site, and the lowering attribution (`axle_codegen::attribution`) keeps
+//! journal (`axle_sema_decisions`) keeps `Applied(Reason)` / `Declined(Blocker)`
+//! per site, and the lowering attribution (`axle_codegen_lowering::attribution`) keeps
 //! which node produced which SSA value. This module compiles *while those
 //! recorders are live* and joins the two.
 //!
@@ -24,11 +24,13 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
 
-use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
-use axle_hir::{FunctionId, HirNodeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId};
 
-use axle_codegen::attribution::{node_for_value, Lowering};
-use axle_codegen::{attribution, OptLevel};
+use axle_codegen::OptLevel;
+
+use axle_codegen_lowering::attribution;
+use axle_codegen_lowering::attribution::{node_for_value, Lowering};
+use axle_sema_decisions::{Blocker, Decision, Outcome, Subject};
 
 use crate::compile::{make_compiler, Unit};
 use crate::envelope::{Envelope, Verdict};
@@ -362,14 +364,14 @@ fn compile_recording_attribution(unit: &Unit) -> Option<Vec<Lowering>> {
 }
 
 /// Every `HirNodeId` inside a function body — the scope of a `fn:` answer.
-fn body_nodes(f: &axle_hir::HirFunction) -> HashSet<axle_hir::HirNodeId> {
+fn body_nodes(f: &axle_hir::program::HirFunction) -> HashSet<axle_hir_core::ids::HirNodeId> {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
     struct Ids {
-        ids: HashSet<axle_hir::HirNodeId>,
+        ids: HashSet<axle_hir_core::ids::HirNodeId>,
     }
     impl HirVisit for Ids {
-        fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
+        fn visit_expr(&mut self, e: &axle_hir::expr::HirExpr) {
             self.ids.insert(e.id);
             walk_hir_expr(self, e);
         }

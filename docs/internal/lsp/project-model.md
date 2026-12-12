@@ -2,7 +2,7 @@
 
 **What it is.** How the language server and the CLI decide which files make up a program. **Why it matters.** A file is analysed as part of its project, so `use crate::…` and cross-file navigation resolve the same way for both. **How to use it.** Read the consumer table first, then the section for the piece you touch.
 
-The crate is `crates/6-tools/axle_project`. It sits at L3, so both drivers can share it without an edge between them. It depends on `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir`, `axle_lexer` and `axle_parser`. It returns every failure as data (`ResolveError`, `WorkspaceError`), and rendering is the caller's job.
+The crate is `crates/6-tools/axle_project`. It sits at L3, so both drivers can share it without an edge between them. It depends on `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir_core`, `axle_lexer` and `axle_parser`. It returns every failure as data (`ResolveError`, `WorkspaceError`), and rendering is the caller's job.
 
 ## Two consumers, two shapes
 
@@ -131,7 +131,7 @@ Tests: `crates/6-tools/axle_lsp/tests/project.rs` (LSP side), plus the crate's o
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `ProjectModel` caching | Not cached across edits. Discovery reruns on each re-analysis. | `dispatch::reanalyze`, where `axle_project::discover` is called. |
+| `ProjectModel` caching | Not cached across edits. Discovery reruns on each re-analysis. | `dispatch::reanalyze`, where `axle_project::model::discover` is called. |
 | Doc of `ProjectModel` says the LSP caches it | The struct's own doc comment claims caching that the LSP does not perform. | `crates/6-tools/axle_project/src/model.rs`, the `ProjectModel` doc comment. |
 
 A save, and a watched-file change on disk, re-analyse every open document

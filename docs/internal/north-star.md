@@ -44,17 +44,17 @@ A lambda is classified by what it captures. A **non-capturing** lambda is
 hoisted to a top-level function and becomes a first-class function value
 (`HirExprKind::FnValue`). A lambda capturing **by-value scalars** or a
 **`Shared<T>` handle** becomes a real closure (`HirExprKind::Closure`, a
-`{ code, env }` pair that codegen builds in `hir_codegen::closures`). The
-lowering lives in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda.rs`.
-An `async` lambda, a lambda that references `self`, or a nested capturing
-closure is rejected with **E0700**. A capture of an owning or non-scalar value
+`{ code, env }` pair that codegen builds in `axle_codegen_lowering::closures`). The
+lowering lives in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs`.
+A lambda that references `self`, or a nested capturing
+closure, is rejected with **E0700**; an `async` lambda is a parse error. A capture of an owning or non-scalar value
 is rejected with **E0731**. A capture that writes back is rejected with
 **E0733**. A capturing closure that crosses a `spawn` or lives across an
 `await` is rejected with **E0734**.
 
 ## Shipped, and documented in detail
 
-- **Non-async closures** — non-capturing function values, by-value scalar capture, `Shared<T>` capture. Sema: `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda.rs`. Codegen: `crates/3-codegen/axle_codegen/src/hir_codegen/closures/`.
+- **Non-async closures** — non-capturing function values, by-value scalar capture, `Shared<T>` capture. Sema: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs`. Codegen: `crates/3-codegen/axle_codegen_lowering/src/closures/`.
 - **Types, nullable types, generics, SIMD** — [`language/types.md`](language/types.md).
 - **Traits, `<T: Trait>` bounds, `when`, `match type`, `@derive`** — [`language/traits-and-generics.md`](language/traits-and-generics.md) and [`sema/typing/traits-and-generics.md`](sema/typing/traits-and-generics.md).
 - **Full monomorphisation and user-side instantiation of stdlib generics** — [`sema/lowering/stdlib-generic-monomorphisation.md`](sema/lowering/stdlib-generic-monomorphisation.md).
@@ -75,16 +75,16 @@ Each one, with the reason it is blocked, is listed in
 |---|---|---|
 | `extension X : Tr wraps C` (transparent newtype adding a trait impl to a foreign type) | Design-only. Blocked on an ownership gap in the trait-impl model. | Parser keyword, then sema trait-impl registration and the ownership checks. |
 | `open trait` (externally extensible contract) | Design-only. | Parser and `axle_ast` trait declaration, then trait conformance in `hir_checks`. |
-| Fat-pointer trait dispatch | Design-only, and not on the current plan. A trait-typed receiver is a thin pointer, dispatched through a `__type_id` tag in the object header. A primitive, struct or enum reaching a trait is boxed into a synthesised class (`trait_box_synth`), which gives it that header. | Codegen trait dispatch (`hir_codegen/expr/trait_dispatch.rs`) would take a fat pointer if a design needs one. |
+| Fat-pointer trait dispatch | Design-only, and not on the current plan. A trait-typed receiver is a thin pointer, dispatched through a `__type_id` tag in the object header. A primitive, struct or enum reaching a trait is boxed into a synthesised class (`trait_box_synth`), which gives it that header. | Codegen trait dispatch (`axle_codegen_lowering/src/expr/trait_dispatch.rs`) would take a fat pointer if a design needs one. |
 | Postfix `!` capture into a `Result`-like value (`expr!`) | Reserved surface. The parser rejects a trailing `!` with a signposted message (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`). No `Result<T, E>` or `Option<T>` value type is synthesised. | Parser postfix expressions, then a carrier type in sema. |
-| `async (params) => body` lambda | Design-only. Rejected with E0700. | Async lowering, which needs the same closure capture as an `async` block. |
+| `async (params) => body` lambda | Design-only. A parse error (`ERR_EXPECTED_LBRACE_AFTER_ASYNC`). | Async lowering, which needs the same closure capture as an `async` block. |
 | `where` clause, `where T: … { … }` conditional method group | Design-only. The `when` block is the shipped form. | Sema generics bounds, beside the `<T: A + B>` check (E0601). |
-| `ArrayList<Job>` and `own` elements: a by-value owned class element in a stdlib collection | Design-only. A class with a destructor or an owned heap field is refused by E0604; the per-element teardown and the move-only readers are open. `Shared<T>` elements are the shipped route. | `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/` element ownership and the stdlib collection bodies. |
+| `ArrayList<Job>` and `own` elements: a by-value owned class element in a stdlib collection | Design-only. A class with a destructor or an owned heap field is refused by E0604; the per-element teardown and the move-only readers are open. `Shared<T>` elements are the shipped route. | `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/` element ownership and the stdlib collection bodies. |
 
 ## Uncabled / Unwired
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
 | Closures paragraph and Limits row: an `async (params) => body` lambda is "rejected with E0700" | The parser sets `is_async: false` on every lambda, and an `async` not followed by `{` is a parse error, so E0700 has no producer for this form | wrong | `crates/1-frontend/axle_parser/src/expressions/lambda.rs` (`finish_lambda`), `crates/1-frontend/axle_parser/src/expressions/prefix.rs` (`parse_async_block_expr`) |
-| Limits row: a primitive, struct or enum "reaching a trait is boxed" | Coercion boxes a struct or enum only when every field is a copy-safe scalar; a `string` and resource-owning values are never boxed | wrong | `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs` (`classify`, `is_copy_safe_value`) |
-| Closures paragraph: "The lowering lives in `lambda.rs`" | The E0700, E0731 and E0733 refusals are decided in `reject_capture` in `lambda_capture.rs`; E0734 is a separate concurrency pass | missing | `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda_capture.rs` (`reject_capture`), `crates/2-sema/axle_sema/src/hir_checks/concurrency/closure_capture.rs` |
+| Limits row: a primitive, struct or enum "reaching a trait is boxed" | Coercion boxes a struct or enum only when every field is a copy-safe scalar; a `string` and resource-owning values are never boxed | wrong | `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs` (`classify`, `is_copy_safe_value`) |
+| Closures paragraph: "The lowering lives in `lambda.rs`" | The E0700, E0731 and E0733 refusals are decided in `reject_capture` in `lambda_capture.rs`; E0734 is a separate concurrency pass | missing | `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda_capture.rs` (`reject_capture`), `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/closure_capture.rs` |

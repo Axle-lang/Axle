@@ -10,7 +10,7 @@ use ropey::Rope;
 use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position};
 
 use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir::HirVariableDecl;
+use axle_hir::stmt::HirVariableDecl;
 use axle_lexer::{brackets, tokenize_recovering, Token};
 
 use super::Collector;

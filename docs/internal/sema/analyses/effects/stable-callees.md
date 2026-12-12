@@ -10,7 +10,7 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [te
 
 ## Stable callees of a hoisted loop
 
-`loop_bounds_hoist` (`crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/stable_callees.rs`)
+`loop_bounds_hoist` (`crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/stable_callees.rs`)
 replaces a counted loop's per-iteration guards with one precheck taken before
 the loop. A call in the body keeps that sound only if its callee changes
 neither the array the precheck measured nor any value the precheck read, and
@@ -126,8 +126,8 @@ reverse. Callees that loop (`will_return` is false for any loop) stay refused;
 a counted-loop proof for callees is a separate piece of work.
 
 Guards: the unit tests of `stable_callees` (the gate over a stamped summary)
-and of `axle_hir_facts::call::writes` (one refusal per unsound shape above),
-`crates/2-sema/axle_sema/src/tests/loop_hoist_purity.rs` (front-end programs,
+and of `axle_sema_facts::call::writes` (one refusal per unsound shape above),
+`crates/2-sema/axle_sema/tests/pipeline/loop_hoist_purity.rs` (front-end programs,
 each refusal beside a twin that hoists), the sample pair
 `tests/samples/compile_pass/optimize/loop_hoist_callee_stores.axle` /
 `tests/samples/compile_pass/optimize/loop_hoist_method_call_writes_keeps_guard.axle`,

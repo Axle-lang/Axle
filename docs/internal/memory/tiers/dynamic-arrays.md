@@ -48,12 +48,12 @@ The plan is withheld in four cases, each of which keeps the dispatcher:
   source, an argument, a return, a capture or an element's address (`&buf[i]`)
   may hand the storage to a name with a different lifetime, and a libc `free`
   that LLVM can see would turn a read through that name into undefined behaviour
-  the opaque dispatcher used to hide;
+  the opaque dispatcher hides;
 - the count is **dynamic** or the total reaches the huge threshold;
 - the elements **need a per-slot walk** — that release is a `FreeArray`.
 
 "Never bound again, and only indexed or measured" is one answer for the whole
-compiler, `axle_hir_facts::ownership::index_only::IndexOnlyLocals`: the escape
+compiler, `axle_sema_facts::ownership::index_only::IndexOnlyLocals`: the escape
 stamp below and the release plan above read it, so the two cannot disagree about
 a local.
 
@@ -67,7 +67,7 @@ leaves its frame, so it is not allocated at all:
   and a region of `ARRAY_HEADER_SIZE + count * sizeof(T)` bytes within
   `limits::STACK_ALLOC_BYTES_MAX`. `HirNewArray::frame_region_bytes` answers it.
 - **Verdict.** `hir_passes::escape` stamps `HirNewArray::confinement`
-  ([`FrameConfinement`](../../../../crates/0-base/axle_hir/src/verdict/confinement.rs))
+  ([`FrameConfinement`](/crates/0-base/axle_hir_core/src/verdict/memory/allocation/confinement.rs))
   `Confined` for such a declaration, in the same mandatory row as the `HeapAlloc`
   escape stamp. Anything it cannot prove stays `Escapes`: the buffer is then the
   heap buffer the rest of this page describes. A body that is not the author's
@@ -147,7 +147,7 @@ drop buf;                                // explicit, or auto at scope exit
 ```
 
 `drop arr` is also inserted automatically by
-[`hir_passes::drop_insertion`](../../../../crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion)
+[`hir_passes::drop_insertion`](/crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion)
 at scope exit for any local typed `HirType::Array { size: Dynamic, .. }`.
 
 Static-size arrays (`i32[5]`) skip the auto-free: they live on the stack, and
@@ -167,7 +167,7 @@ the siblings and skips it; see [`../runtime/explicit-drop.md`](../runtime/explic
 | a struct of plain data | safe | safe | The slot is the value; nothing to release |
 | a struct whose fields hold storage, in a buffer this scope alone owns the elements of | the value is written over the slot; what the slot held is released first when the buffer passes `element_reclaim`, and left allocated otherwise | walk runs the struct's destructor on each slot's **address** before `libc::free(arr)`; an unwritten slot is a struct of null handles and releases nothing | `HirStmtKind::FreeArray { element_cleanup: ValueDtor(struct) }`; the stored value must be a literal over fresh storage or a call that hands its result over ([`../ownership/aggregates.md`](../ownership/aggregates.md#an-array-of-structs)) |
 | a struct whose fields hold storage, in any other buffer | safe | safe **against a double free**, and it leaks the elements' storage | The buffer is not proven the elements' only route |
-| `string` — a local `string[]` this scope allocated and fills with fresh payloads | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | Upgraded by `ffi_string_ownership::array_elems` when the four conditions below hold; `HirStmtKind::FreeArray { element_cleanup: FreeString }` |
+| `string` — a local `string[]` this scope allocated and fills with fresh payloads | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | Upgraded by `string_array_release` when the four conditions below hold; `HirStmtKind::FreeArray { element_cleanup: FreeString }` |
 | `string` — any other plain user `string[]` | safe | safe **against a double free**, and it leaks the payloads | The array is *borrowed*: its slots may hold literals, borrows, or payloads a container owns, so no per-slot cleanup |
 | `string` — a collection's stamped backing `string[]` | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::FreeString }`; owned elements freed once, no leak |
 | `Shared<MyClass>` (`HeapShared<T>`) | `RefcountInc(new)` on every store (co-own); a displaced live referent is decremented at the store once the buffer is proven **written-only** (`element_reclaim`), and conservatively leaked otherwise | walk decrements each non-null slot; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }`; no leak at teardown |
@@ -199,7 +199,7 @@ Whether the array *also* owns the payloads is a sema stamp:
 The distinction for a collection is a per-instance stamp,
 `HirProgram::owned_string_array_fields`, posted at generic instantiation for a
 monomorphised `T[] → string[]` field: `hir_builder::stdlib_class::instantiate`
-sets it and `synth_dtor` reads it.
+sets it and `synth_destructors` reads it.
 
 #### Which way *borrowed* runs
 
@@ -210,7 +210,7 @@ sets it and `synth_dtor` reads it.
 
 That leak is why a third case sits between the two: a local `string[]` **this
 scope allocated and filled with fresh payloads** does walk its slots.
-`hir_analyses::ffi_string_ownership::array_elems` upgrades its release when
+`hir_passes::string_array_release` upgrades its release when
 four things hold:
 
 1. the buffer came from a `new string[n]` here — never an alias (a
@@ -315,8 +315,8 @@ Index bounds enforcement is split by array kind:
 
 The guard logic lives in:
 
-- `axle_codegen::hir_codegen::mem::index` — static arrays;
-- `axle_codegen::hir_codegen::mem::index::gep` — dynamic length source;
+- `axle_codegen_lowering::mem::index` — static arrays;
+- `axle_codegen_lowering::mem::index::gep` — dynamic length source;
 - the free path, which reads `ptr - ARRAY_HEADER_SIZE` to recover the libc base
   (user code points past the header).
 
@@ -328,7 +328,7 @@ For element types that carry ownership, cleanup is
 ### Classification and dispatch
 
 `ArrayElementCleanup::classify` (called by `hir_passes::drop_insertion` and
-`synth_dtor`) decides the cleanup shape. A caller holding the program's type
+`synth_destructors`) decides the cleanup shape. A caller holding the program's type
 table answers the fuller question through `classify_with_facts`, whose
 `is_heap_class` tells a heap class from an inline struct, an enum and a stdlib
 handle:
@@ -383,7 +383,7 @@ Where each caller's answer comes from:
 |---|---|---|---|
 | `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elements::elem_ownership`, per binding | the same proof, per binding |
 | `hir_passes::drop_insertion`'s element store (`walk/element_store.rs`) | `Borrowed` | `Owned` | `Owned` — both name the shape only; the reclaim proof the store asks next is what licenses the release |
-| `hir_builder::synth_dtor` (a class's `T[]` field) | the instantiation stamp | `Owned`, unless the decision `synth_dtor/field_payloads.rs` stamps (`slots_may_be_shared`, from `synth_dtor/shared_slots.rs`'s list) names the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call not proven to hand its result over), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak | `Borrowed` — no field proof reaches a `T[][]`'s inner buffers, and a `drop()` may free them by hand |
+| `hir_passes::synth_destructors` (a class's `T[]` field) | the instantiation stamp | `Owned`, unless the decision `synth_destructors/field_payloads.rs` stamps (`slots_may_be_shared`, from `synth_destructors/shared_slots.rs`'s list) names the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call not proven to hand its result over), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak | `Borrowed` — no field proof reaches a `T[][]`'s inner buffers, and a `drop()` may free them by hand |
 | `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in | `Borrowed` |
 | `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn | — a `T[][]` buffer is always zeroed: its element is not a value primitive (`HirNewArray::may_start_unzeroed`) |
 
@@ -481,7 +481,7 @@ After the per-slot work, the buffer is freed at its base
 ### Slot reclaim (collection mutators)
 
 A local `T[]` has its scope-exit cleanup emitted by `drop_insertion`; a class
-field has its cleanup emitted by `synth_dtor`.
+field has its cleanup emitted by `synth_destructors`.
 
 **Slot reclaim.** When a collection mutator overwrites an owned slot,
 `instantiate::element_reclaim::insert_reclaim_and_mark_moves` inserts
@@ -490,7 +490,7 @@ displaced element.
 
 - It uses the same per-slot emitters and `ArrayElementCleanup` dispositions as
   the full array walk — one iteration: load, null-skip, apply cleanup, no loop.
-- Codegen lowers it in `hir_codegen::mem::reclaim_slot`.
+- Codegen lowers it in `axle_codegen_lowering::mem::reclaim_slot`.
 - The disposition is stamped by sema (CONV-001), never re-derived.
 
 ### Element store reclaim (user code)
@@ -837,13 +837,15 @@ is never freed twice.
 
 ### What `returns_fresh` answers
 
-`returns_fresh` answers that question, and it used to answer it from one
-provenance only: *was this allocated here*. A returned `own` parameter is the
-second, and reading only the first left every object that went through such a
-function leaking from both sides at once — the caller saw a call it could not
-prove fresh, the callee saw a parameter it had given away. The `T[]` shape did
-not share it, because the array declaration path claims unconditionally rather
-than on a provenance.
+`returns_fresh` answers that question from two provenances. The first is *was
+this allocated here*; a returned `own` parameter is the second.
+
+Read alone, the first leaves every object that goes through such a function
+leaking from both sides at once: the caller sees a call it cannot prove fresh,
+the callee sees a parameter it gave away.
+
+The `T[]` shape does not share the problem, because the array declaration path
+claims unconditionally rather than on a provenance.
 
 The refusal the widening leaves standing is `return self`. A returned
 *borrowed* parameter and a returned field are both
@@ -880,7 +882,7 @@ buf = new i64[32]    // old 16-elem buffer leaks; no double-free at exit
 `drop_insertion` frees dynamic-array **locals**, never a class's own fields. A
 class that stores `T[]` (or `Shared<U>`) fields and declares no explicit
 `drop()` would therefore leak those buffers when an instance is destroyed.
-`hir_builder::synth_dtor` closes that gap: for every such class it appends a
+`hir_passes::synth_destructors` closes that gap: for every such class it appends a
 `Destructor`-kind `HirFunction` whose body frees each owned field, in reverse
 declaration order.
 
@@ -977,8 +979,8 @@ not read or call qualifies. Any other is refused with **E0773**, which names the
 index loop that says what the author meant. Held end-to-end by:
 
 - `tests/samples/compile_pass/arrays/inline_array_field_filled_in_place.axle` —
-  which straddles the size at which the initialiser used to spill to a heap
-  buffer;
+  which straddles the size at which a fill built out of place would spill to
+  a heap buffer;
 - `tests/samples/compile_fail/arrays/inline_array_field_needs_constant_fill.axle`.
 
 ### The fill is typed by the slot's element
@@ -988,9 +990,9 @@ the fill's type. When the declaration states an element, `array_repeat_impl`
 types the fill through `into_slot::lower_scalar_constant` — the function a bare
 `let x : i64 = -5` goes through — so `-5`, `-1.5` and `0 - 5` become an `i64`,
 an `f64` and an `i64` constant in an `i64[N]` / `f64[N]` slot, and a small
-constant fill still lowers to `ArrayInit`. Left untyped, the prefix operator hid
-the literal from the slot: the fill stayed an `i32`, the heap form no longer
-matched the declared `i64[N]`, and an inline slot received a pointer.
+constant fill still lowers to `ArrayInit`. Left untyped, the prefix operator hides
+the literal from the slot: the fill stays an `i32`, the heap form does not
+match the declared `i64[N]`, and an inline slot receives a pointer.
 
 A fill whose value is not a constant keeps its own type, and a heap buffer built
 from a different numeric element is refused at the binding (E0001):
@@ -1024,7 +1026,7 @@ gated — refusing it would leave an inline slot holding a heap pointer, which i
 the same fault with the two sides swapped.
 
 The question is asked by
-[`hir_builder::rebound`](../../../../crates/2-sema/axle_sema/src/hir_builder/rebound.rs)
+[`hir_builder::rebound`](/crates/2-sema/axle_sema_lowering/src/hir_builder/rebound.rs)
 off the AST, before the body is lowered, because the reader decides a slot and a
 slot is emitted rather than revised. Its answer is by name, so two bindings
 sharing a name in sibling scopes share it — a false *yes* costs a promotion, a

@@ -36,8 +36,9 @@ use std::{env, fs};
 use axle_cli::pipeline::{
     compile_emit_with_opts, compile_to_binary_with_opts, EmitKind, PipelineOptions,
 };
-use axle_codegen::OptLevel;
 use axle_common::abi::runtime_env;
+
+use axle_codegen::OptLevel;
 
 use scratch::ScratchExe;
 

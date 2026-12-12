@@ -5,7 +5,7 @@ Guidance for Claude Code when working in this repository. This file is the
 
 | Question | Canonical source |
 |---|---|
-| How is the compiler structured? (pipeline, 27 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| How is the compiler structured? (pipeline, 39 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | How do I write the code? (CONV-001…044, Rust hygiene G-1…G-7) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | How do I get to a green PR? (prerequisites, definition of done) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -98,7 +98,7 @@ calls is a rule you are about to break.
    under it (CONV-039).
 
 7. **Single source of truth.** ABI symbols → `axle_common::abi`; LLVM labels →
-   `axle_codegen::labels`; shared thresholds → `axle_common::limits`; diagnostic
+   `axle_codegen_lowering::labels`; shared thresholds → `axle_common::limits`; diagnostic
    text → `error::msg::*` / `SemanticError::*`. No inline literal (CONV-005…009).
 
 8. **Files ≤ 450 production lines, one responsibility each**, folders by
@@ -123,13 +123,14 @@ calls is a rule you are about to break.
 
 12. **A mechanism is written once, in a kernel.** A walk, a pairing, a scope
     stack, a fixpoint, a "which entries does this exit run" — anything a second
-    site would have to get right again — is an engine in `axle_sema_kernel` or
-    `axle_codegen_kernel`, and sema and codegen only wire it. An engine is
+    site would have to get right again — is an engine in `axle_sema_kernel`, in
+    `axle_codegen_kernel` when it names no LLVM value, or in
+    `axle_codegen_llvm_kernel`, and sema and codegen only wire it. An engine is
     **total**: every input gets an answer or a refusal that is a value, a
     refusal changes nothing, and a verdict the caller could drop is
     `#[must_use]`. A door that only renames a call and answers the same thing
     is not an engine: a door must refuse something. Raw LLVM plumbing lives
-    behind `axle_codegen_kernel`, never inline in a lowerer.
+    behind `axle_codegen_llvm_kernel`, never inline in a lowerer.
     ([`docs/internal/overview/kernels.md`](docs/internal/overview/kernels.md))
 
 13. **Search before reading, and search widely.** `findery` first (many varied
@@ -167,7 +168,7 @@ Workspace, pipeline and L0–L4 layering: **[ARCHITECTURE.md](ARCHITECTURE.md)**
 Around it:
 
 ```
-crates/            27 workspace crates. Each has a README.
+crates/            39 workspace crates. Each has a README.
                    6-tools/ = shipped or linked by a shipped binary.
                    7-dev/   = contributor-only (doccheck, internal lint, doc
                    generator, MCP server, and the two nightly-only fuzz crates
@@ -274,8 +275,9 @@ with confidence. An absent page at least sends them to the source.
 backticked repo path, `file.rs:120` citation and closed-namespace name
 (`E0xxx`, `CONV-XXX`, a script name, a module path like `hir_builder::annotation::read`)
 must resolve — in `docs/internal/`, `docs/public/`,
-`CONVENTIONS.md`, the four top-level pages, the per-crate READMEs **and every
-Rust comment**. `--full` adds mesh + coverage. Runs with workspace tests and CI.
+`CONVENTIONS.md`, the skills and the agents, the four top-level pages, the
+per-crate READMEs **and every Rust comment**. A brace list is expanded:
+`src/{a, b}` is two paths, each held. `--full` adds mesh + coverage. Runs with workspace tests and CI.
 Design: [`docs/internal/overview/doc-integrity.md`](docs/internal/overview/doc-integrity.md).
 
 Open work goes in `.claude/roadmap/README.md`, never in ad-hoc scratch docs.
@@ -399,9 +401,10 @@ renames, test counts. The git tag annotation may carry that detail.
   inside a module family, crate-absolute `use crate::…` across families, never a
   `super::super::` chain. A type used only in `#[cfg(test)]` is imported *there*.
   Groups, blank-line separated: `std`, third-party crates (`inkwell`, …), the
-  vocabulary crates a file reasons in (`axle_common`, `axle_hir`, …), the kernel
-  it assembles through (`axle_codegen_kernel` / `axle_sema_kernel`) where there
-  is one, then local — one `use` per module, one module per `use` (G-6).
+  vocabulary crates a file reasons in (L0 `axle_common`, `axle_hir_core`, … then L1
+  `axle_ast`, `axle_hir`, …), the sema
+  crates (`axle_sema*`), the back-end crates (`axle_codegen*`, `axle_link`), then
+  local — one `use` per module, one module per `use` (G-6).
   A path stops where the name starts speaking: a type bare, a variant with its
   owner, a free function with its module (`mem::take`) — G-7.
 - **A function has a receiver.** Behaviour is a method on the type that owns the

@@ -25,7 +25,7 @@ source.axle
 AST  ── axle_ast
    │  axle_sema: lowering, checks, passes that stamp facts on the HIR
    ▼
-HIR  ── axle_hir                       (0-base, read by sema and codegen)
+HIR  ── axle_hir_core · axle_hir       (0-base, read by sema and codegen)
    │  axle_codegen: reads the stamps, never re-derives them
    ▼
 LLVM IR ── inkwell / LLVM 21
@@ -36,10 +36,10 @@ binary, linked with the four runtime staticlibs
 
 ## Recommended reading order
 
-1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
+1. **`overview/philosophy.md`** — language philosophy (no GC, no lifetime annotations, readable source)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
-3. **`overview/crate-layout.md`** — the 27 crates and the L0-L4 layering rules
-4. **`overview/kernels.md`** — the two L0 kernels (pass scheduler, fixpoint / interval domain, guarded IR builder)
+3. **`overview/crate-layout.md`** — the 39 crates and the L0-L4 layering rules
+4. **`overview/kernels.md`** — the kernels (pass scheduler, fixpoint / interval domain, the back end's neutral core, guarded IR builder)
 5. **`overview/ports.md`** — how one module path gets a per-backend implementation with no `#[cfg]`
 6. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `@derive`) and what is shipped vs design-only
 7. **`language.md`** — the shipped user surface: an index over one page per area in [`language/`](language/)
@@ -48,7 +48,7 @@ binary, linked with the four runtime staticlibs
 
 | Area | Contents |
 |---|---|
-| [`overview/`](overview/) | Philosophy + pipeline + layering + L0 kernels + [introspection](overview/introspection.md) (asking the compiler *why* an optimisation did not apply) + [the test suite](overview/test-suite.md) (which surface holds which contract) + [doc integrity](overview/doc-integrity.md) (what keeps this tree true: CONV-035, `axle_doccheck`, the mesh and coverage readings) + [profiler](overview/profiler.md) (`axle profile`: the instrumented call tree, from the emitted hooks to the flamegraphs, and where it stops) + [writing a page](overview/writing-docs.md) (what a page has to be for the gate to have something worth keeping true) + [commits](overview/commits.md) (the plan before the first commit, one subject per commit, the branch order, and verifying each commit compiles alone) + [ports](overview/ports.md) (one module path, one implementation per declared backend) + [watchdogs](overview/watchdogs.md) (what each CI gate holds, and the harness that proves it still looks for something) |
+| [`overview/`](overview/) | Philosophy + pipeline + layering + kernels + [introspection](overview/introspection.md) (asking the compiler *why* an optimisation did not apply) + [the test suite](overview/test-suite.md) (which surface holds which contract) + [doc integrity](overview/doc-integrity.md) (what keeps this tree true: CONV-035, `axle_doccheck`, the mesh and coverage readings) + [profiler](overview/profiler.md) (`axle profile`: the instrumented call tree, from the emitted hooks to the flamegraphs, and where it stops) + [writing a page](overview/writing-docs.md) (what a page has to be for the gate to have something worth keeping true) + [commits](overview/commits.md) (the plan before the first commit, one subject per commit, the branch order, and verifying each commit compiles alone) + [ports](overview/ports.md) (one module path, one implementation per declared backend) + [watchdogs](overview/watchdogs.md) (what each CI gate holds, and the harness that proves it still looks for something) |
 | [`memory/`](memory/) | Memory model: 4 tiers, ownership, escape analysis (flagship) |
 | [`concurrency/`](concurrency/) | Two worlds (threads + coroutines), event loop, handle space, IO reactor |
 | [`frontend/`](frontend/) | Lexer, parser and AST: total and recovering, speculation, signposted parse errors, the constructs of other languages refused by name |
@@ -71,7 +71,7 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 27 crates. Two more — `axle_fuzz` and
+The workspace has 39 crates. Two more — `axle_fuzz` and
 `axle_fuzz_kernel` — sit outside it (`exclude` in the root `Cargo.toml`)
 because they are nightly-only `cargo-fuzz` targets; `crates/7-dev/axle_fuzz/seed_corpus.sh`
 fills their corpus from `tests/samples/`, since coverage-guided fuzzing
@@ -82,17 +82,26 @@ Each crate carries its own README :
 |---|---|
 | `axle_common` | `crates/0-base/axle_common/README.md` |
 | `axle_diagnostics` | `crates/0-base/axle_diagnostics/README.md` |
+| `axle_interval` | `crates/0-base/axle_interval/README.md` |
+| `axle_hir_core` | `crates/0-base/axle_hir_core/README.md` |
 | `axle_lexer` | `crates/1-frontend/axle_lexer/README.md` |
 | `axle_parser` | `crates/1-frontend/axle_parser/README.md` |
 | `axle_ast` | `crates/0-base/axle_ast/README.md` |
 | `axle_hir` | `crates/0-base/axle_hir/README.md` |
-| `axle_hir_facts` | `crates/2-sema/axle_hir_facts/README.md` |
+| `axle_sema_facts` | `crates/2-sema/axle_sema_facts/README.md` |
+| `axle_sema_decisions` | `crates/2-sema/axle_sema_decisions/README.md` |
 | `axle_sema_kernel` | `crates/2-sema/axle_sema_kernel/README.md` |
+| `axle_sema_core` | `crates/2-sema/axle_sema_core/README.md` |
+| `axle_sema_lowering` | `crates/2-sema/axle_sema_lowering/README.md` |
+| `axle_sema_passes` | `crates/2-sema/axle_sema_passes/README.md` |
 | `axle_sema` | `crates/2-sema/axle_sema/README.md` |
 | `axle_project` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | `crates/6-tools/axle_fmt/README.md` |
 | `axle_codegen_kernel` | `crates/3-codegen/axle_codegen_kernel/README.md` |
+| `axle_codegen_llvm_kernel` | `crates/3-codegen/axle_codegen_llvm_kernel/README.md` |
+| `axle_codegen_lowering` | `crates/3-codegen/axle_codegen_lowering/README.md` |
 | `axle_codegen` | `crates/3-codegen/axle_codegen/README.md` |
+| `axle_link` | `crates/3-codegen/axle_link/README.md` |
 | `axle_runtime` | `crates/4-runtime/axle_runtime/README.md` |
 | `axle_reactor` | `crates/4-runtime/axle_reactor/README.md` |
 | `axle_stdlib` | `crates/5-stdlib/axle_stdlib/README.md` |
@@ -102,10 +111,12 @@ Each crate carries its own README :
 | `axle_lsp` | `crates/6-tools/axle_lsp/README.md` |
 | `axle_bench` | `crates/6-tools/axle_bench/README.md` |
 | `axle_stdlib_drift` | `crates/6-tools/axle_stdlib_drift/README.md` |
+| `axle_toolchain` | `crates/6-tools/axle_toolchain/README.md` |
 | `axle_doc` | `crates/7-dev/axle_doc/README.md` |
 | `axle_doccheck` | `crates/7-dev/axle_doccheck/README.md` |
 | `axle_internal_lint` | `crates/7-dev/axle_internal_lint/README.md` |
 | `axle_mcp` | `crates/7-dev/axle_mcp/README.md` |
+| `axle_sema_testkit` | `crates/7-dev/axle_sema_testkit/README.md` |
 | `axle_fuzz` | `crates/7-dev/axle_fuzz/README.md` |
 | `axle_fuzz_kernel` | `crates/7-dev/axle_fuzz_kernel/README.md` |
 
@@ -120,7 +131,6 @@ Each crate carries its own README :
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| Per-crate table covers the 27 workspace crates | The table has 26 workspace rows; `axle_toolchain` is a member with its own README and no row | missing | `crates/6-tools/axle_toolchain/README.md`, `Cargo.toml` |
-| SIMD row: the `VectorOp` builtins and dispatch kernels are where it "would plug in" | Both already exist and are wired: codegen `vector_builtins`, runtime `simd_dispatch` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/mod.rs`, `crates/4-runtime/axle_runtime/src/simd_dispatch/mod.rs` |
+| SIMD row: the `VectorOp` builtins and dispatch kernels are where it "would plug in" | Both already exist and are wired: codegen `vector_builtins`, runtime `simd_dispatch` | wrong | `crates/3-codegen/axle_codegen_lowering/src/vector_builtins/mod.rs`, `crates/4-runtime/axle_runtime/src/simd_dispatch/mod.rs` |
 | Area table: `simd/` is "SIMD types + auto-vectorize (PARTIAL)" | `simd/README.md` STATUS: typed surface is shipped; only the sema auto-vectoriser is PARTIAL | contradiction (`simd/README.md`) | `docs/internal/simd/README.md` |
 | Status convention: unshipped pages carry `> **STATUS** : SPEC ONLY` | `gpu/` pages carry no STATUS line; `gpu/README.md` uses a bare `SPEC ONLY — NOT IMPLEMENTED` blockquote | contradiction (`gpu/README.md`) | `docs/internal/gpu/README.md` |

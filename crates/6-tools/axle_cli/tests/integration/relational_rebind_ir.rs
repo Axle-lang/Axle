@@ -1,5 +1,5 @@
 //! IR-text guard for the shared self-field write scan
-//! (`axle_sema::hir_analyses::bounds::relational::container::field_write`).
+//! (`axle_sema_passes::hir_analyses::bounds::relational::container::field_write`).
 //!
 //! The grow-helper recognition, the positivity fixpoint and the
 //! grow-precondition taint all ask "which fields does this body rewrite?", and
@@ -18,8 +18,9 @@
 //! `Assign` would miss the `-=`, keep the floor, and make the two counts equal —
 //! the fail-without-fix property.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 

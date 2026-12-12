@@ -3,7 +3,7 @@
  * Shared across the stdlib by `use std::ffi::args::…`.
  */
 
-// ─── Command line (`axle_runtime::process_args`) ─────────────
+// ─── Command line ────────────────────────────────────────────
 //
 // Windows hands a process one UTF-16 command line rather than a vector,
 // and only `GetCommandLineW` reads it without loss for the same reason

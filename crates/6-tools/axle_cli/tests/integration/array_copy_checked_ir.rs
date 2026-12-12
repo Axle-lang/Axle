@@ -8,8 +8,9 @@
 //! both lengths. A `memcpy` with no check before it would be a copy past a
 //! buffer on the input the loop stopped at.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 

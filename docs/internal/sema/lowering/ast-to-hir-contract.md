@@ -6,9 +6,11 @@ re-derives no shape. Each guarantee below is a fact that sema has already
 settled before the handover.
 
 **How to read.** Each numbered guarantee names the property, the code that
-settles it and the consumer that relies on it. Items 15 and 16 are the long
-ones: 15 is the single door every typed slot passes, 16 the primitive-method
-tables. The Limits table at the end lists what is not yet cabled.
+settles it and the consumer that relies on it.
+
+Items 15 and 16 are the long ones: 15 is the single door every typed slot
+passes, 16 the primitive-method tables. The Limits table at the end lists what
+is not yet cabled.
 
 ```
   AST (what the author wrote)
@@ -26,7 +28,7 @@ tables. The Limits table at the end lists what is not yet cabled.
 2. **All id references are resolved.** Every `TypeId` or `FunctionId` in the HIR points to a populated slot. `assert_well_formed` validates in debug.
 3. **`IdTable` is frozen.** No mutation possible after pre-passes.
 4. **All types are resolved.** No ambiguous `HirType`. An `AxleType::Named { "T" }` that resolves to nothing is reported as E0014 and becomes `HirType::Error`, never a silent `Unit`. The one exception is a stdlib exception root named from a stdlib source that cannot see its sibling module (`UnknownExceptionPolicy::Degrade`), which resolves to `Unit` without a diagnostic. See [`type-resolution.md`](type-resolution.md).
-5. **Unlowered shapes are rejected at sema time, with a span.** `HirExprKind::Lambda` / `AsyncBlock` and unschedulable `spawn` targets are caught by the `unsupported_features` check (E0700/E0701/E0710–E0713) before codegen — see [`../checks/unsupported-features.md`](../checks/unsupported-features.md). A type declared in a function body (`class`, `exception`, `struct`, `enum`, `trait`, type alias) is refused by the lowering itself with E0705 at the statement's span (`hir_builder/stmt/nested.rs`), as are a `use` or a bare variable declaration in statement position; the statement becomes an `Error` placeholder so the block is still walked, and the pipeline stops before codegen. Only a nested `fn` survives: it is lifted to a top-level function and leaves a `NestedItem(Function)` marker. A name list in `for … of` over a range or an array (`for ([a, b] of 0..4)`) is E0754: the destructuring form binds the tuple an iterator class returns, and the range and array loops bind one value per pass. A range held in a variable is E0517, because the range loop counts between the bounds written in its header. `try (a : T = init; …) { … }` is not a shape codegen sees either: it is a desugar in the lowering (`{ let a = init; defer a.close(); … body }`), and `HirStmtKind` holds no variant for it — the construct never reaches the HIR. Standalone `RangeBinary` lowers normally (to a range struct value). `HirExprKind::Global` reaches codegen by design and is lowered as a load (`hir_codegen/expr/leaves/globals.rs`). `HirCallTarget::Import` is answered by codegen with a user-facing `Unsupported` error (`call_target_not_implemented`), so neither crashes silently.
+5. **Unlowered shapes are rejected at sema time, with a span.** `HirExprKind::Lambda` / `AsyncBlock` and unschedulable `spawn` targets are caught by the `unsupported_features` check (E0700/E0701/E0710–E0713) before codegen — see [`../checks/unsupported-features.md`](../checks/unsupported-features.md). A type declared in a function body (`class`, `exception`, `struct`, `enum`, `trait`, type alias) is refused by the lowering itself with E0705 at the statement's span (`hir_builder/stmt/nested.rs`), as are a `use` or a bare variable declaration in statement position; the statement becomes an `Error` placeholder so the block is still walked, and the pipeline stops before codegen. Only a nested `fn` survives: it is lifted to a top-level function and leaves a `NestedItem(Function)` marker. A name list in `for … of` over a range or an array (`for ([a, b] of 0..4)`) is E0754: the destructuring form binds the tuple an iterator class returns, and the range and array loops bind one value per pass. A range held in a binding, a field or a call result is walked from the bounds it carries (`hir_builder/stmt/loops/for_of_range_value.rs`). `try (a : T = init; …) { … }` is not a shape codegen sees either: it is a desugar in the lowering (`{ let a = init; defer a.close(); … body }`), and `HirStmtKind` holds no variant for it — the construct never reaches the HIR. Standalone `RangeBinary` lowers normally (to a range struct value). `HirExprKind::Global` reaches codegen by design and is lowered as a load (`axle_codegen_lowering/src/expr/leaves/globals.rs`). `HirCallTarget::Import` is answered by codegen with a user-facing `Unsupported` error (`call_target_not_implemented`), so neither crashes silently.
 6. **Ownership is annotated.** Every parameter carries its `OwnershipKind`. Every `HirLocal` carries its `SlotClass` (stack/arena/shared/heap) after the `slot_class` pass.
 7. **Allocation tier is decided.** Every `new T(...)` is `HirExprKind::{Stack|Arena|Heap|Shared}Alloc`, not an ambiguous placeholder.
 8. **Call targets are typed.** `HirCallTarget::{Function|Method|TraitMethod|Builtin|Constructor|VectorBuiltin|Indirect|Import}` exhaustively covers call sites.
@@ -189,7 +191,7 @@ tables. The Limits table at the end lists what is not yet cabled.
     narrower side of the very mismatch being closed.
 
     The *argument* boundaries settle the width in the HIR instead, by stamping
-    an explicit `wrap_implicit_widening` cast on the operand: `calls::args::signature`
+    an explicit `HirExpr::widen_into` cast on the operand: `calls::args::signature`
     for a call argument, `calls::path::enum_ctor` for an enum variant's payload. Every
     slot an operand can flow into belongs to one family or the other, and the
     enum payload is the case that shows why the enumeration has to be complete
@@ -213,7 +215,7 @@ tables. The Limits table at the end lists what is not yet cabled.
 
 16. **A method on a primitive receiver is an ordinary call by the time codegen
     looks.** `x.sqrt()`, `n.abs()`, `s.toI32()` resolve through the
-    `axle_hir::primitive_methods` tables — the single source of truth shared
+    `axle_hir_core::tables::primitive_methods` tables — the single source of truth shared
     with the LSP's member completion — and lower to
     `HirCallTarget::Function(fid)` on a stdlib free function with the receiver
     as argument 0. Nothing in `axle_codegen` reads the table, and a call minted

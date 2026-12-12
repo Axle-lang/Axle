@@ -1,4 +1,4 @@
-//! Per-analysis "has-run" bitmask carried on [`crate::HirProgram`].
+//! Per-analysis "has-run" bitmask carried on [`crate::program::HirProgram`].
 //!
 //! One bit per sema analysis, **declared once**: [`analyses_run!`] emits the
 //! struct *and* `HirProgram::assert_analyses_ran` from the same list, so a bit
@@ -39,7 +39,7 @@ macro_rules! analyses_run {
             $( $(#[$odoc])* pub $ofield: bool, )*
         }
 
-        impl $crate::HirProgram {
+        impl $crate::program::HirProgram {
             /// Panic when a mandatory analysis left its bit clear on a program
             /// that reached the end of sema.
             ///
@@ -92,7 +92,7 @@ analyses_run! {
         atomic_lowering,
         address_taken,
         /// The malloc / copy / free idiom has been folded into stamped
-        /// [`crate::HirNewArray::supersedes`] allocations. A consumer that
+        /// [`crate::expr::HirNewArray::supersedes`] allocations. A consumer that
         /// emits an allocation must honour the field once this is set — the copy
         /// and the free that carried the old contents are gone.
         realloc_idiom,
@@ -103,8 +103,8 @@ analyses_run! {
         /// anywhere.
         hash_key_usage,
         /// The escape stamp has been written: every allocation and closure
-        /// carries [`crate::AllocEscape::Escapes`] or
-        /// [`crate::AllocEscape::Confined`], and none is left `Unproven`.
+        /// carries [`axle_hir_core::verdict::AllocEscape::Escapes`] or
+        /// [`axle_hir_core::verdict::AllocEscape::Confined`], and none is left `Unproven`.
         ///
         /// Read by `drop_insertion`, which decides from exactly that whether a
         /// `new T()` local owes a scope-exit release. The *shape* proves nothing:

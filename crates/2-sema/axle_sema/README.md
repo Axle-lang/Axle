@@ -1,22 +1,23 @@
 # axle_sema
 
-`&axle_ast::Program` → [`axle_hir::HirProgram`](../../0-base/axle_hir/) plus a
-diagnostic list. This is the crate that **decides**; everything downstream
-transcribes.
+`&axle_ast::program::Program` → [`axle_hir::program::HirProgram`](/crates/0-base/axle_hir/) plus a
+diagnostic list. This is the door every caller of semantic analysis takes — the
+CLI, the editor server, the stdlib build — and the driver behind it. Sema
+**decides**; everything downstream transcribes.
 
 ## The six stages
 
 ```
 1. Stdlib synth          preregister the builtin classes (String, List, Future, …)
 2. Pre-passes            preregister ids and signatures, lower declarations, freeze
-3. Pre-check transforms  int_eval, const_fold, peephole, array idioms, factory and constructor inlining, escape → stack promotion
+3. Pre-check transforms  const_fold, peephole, array idioms, factory and constructor inlining, escape → stack promotion
 4. Blocking checks       ownership, exception and return flow, ranges, unsupported gates
 5. Post-check transforms inline_trivial, self-tail-call, licm, cse, dce, monotonic_break, branch_outline, auto_vectorize
 6. Analyses              effects (may_throw, purity), tail-call and inline, shape
 ```
 
 The ordering is not incidental and its rationale is a page of its own:
-[`docs/internal/sema/pipeline/overview.md`](../../../docs/internal/sema/pipeline/overview.md).
+[`docs/internal/sema/pipeline/overview.md`](/docs/internal/sema/pipeline/overview.md).
 Two properties of it are worth knowing before touching anything: a **pre-check**
 transform may never produce HIR that a later check would reject, and a
 **post-check** transform may never introduce a diagnostic. Break either and a
@@ -24,26 +25,33 @@ program's acceptance starts depending on the optimisation level.
 
 ## What is here
 
-**`hir_builder/`** is stage 1–2: the AST walk that resolves names, resolves
-types, and lowers declarations, statements and expressions into HIR nodes. It
-carries the scope environment, the id tables and their freeze, compile-time
-integer evaluation, builtin-class synthesis, bounds inference and
-nullable-narrowing.
+**`api.rs`** is the public surface: `AnalyzeOptions`, `CrateInput` and the
+three entry points. It splits the caller's options into what lowering reads and
+what the passes are asked, so neither half sees the other's knobs.
 
-**`hir_passes/` and `hir_checks/`** are stages 3–5: the rewrites and the gates.
-**`hir_analyses/`** is stage 6 — the stamping passes, and the reason the whole
-crate exists. Every field they write on a node is a question codegen will not
-have to ask (CONV-001).
+**`driver/`** owns one ordering and one gate: lower, then run the passes on a
+program lowering left clean.
 
-**`pass/`** is the Axle half of the scheduler. The kernel
-([`axle_sema_kernel`](../axle_sema_kernel/)) owns the mechanism — declared
-order, `requires` / `provides` / `forbids`, tier validation, timing, the
-fixpoint budget — and this side supplies what the kernel cannot know: the facts,
-the report, and the watches. A pass is a **row of that table**, never a
-statement in a driver; `check_pass_is_scheduled.sh` holds the difference.
+Stages 1–2 are a crate of their own,
+[`axle_sema_lowering`](/crates/2-sema/axle_sema_lowering/): the AST walk that resolves
+names and types and lowers declarations, statements and expressions into typed
+HIR, entered through its `lowering` module. It is the only crate of sema that
+walks the AST: this one receives the tree and hands it on.
 
-Around them: `assignability/` for coercion and numeric promotion, `error/` with
-its `msg/` submodule, and `pretty/` for the HIR printer and `pretty_type`.
+Stages 3–6 are a crate of their own too,
+[`axle_sema_passes`](/crates/2-sema/axle_sema_passes/): the rewrites, the gates and the
+stamping passes, entered through its `pipeline` module. Every field an analysis
+writes on a node is a question codegen will not have to ask (CONV-001). A pass
+is a **row of a table** there, never a statement in a driver;
+`check_pass_is_scheduled.sh` holds the difference.
+
+Below both, in [`axle_sema_core`](/crates/2-sema/axle_sema_core/): `assignability` for
+coercion and numeric promotion, `error` with its `msg/` factories, `int_eval`,
+and the names a caller configures a run with. The HIR printer and `pretty_type`
+are `axle_hir::pretty`.
+
+**`tests/`** holds the tests that run a source through the whole pipeline; the
+harness they share is `axle_sema_testkit`.
 
 ## Invariants
 
@@ -64,12 +72,12 @@ its `msg/` submodule, and `pretty/` for the HIR printer and `pretty_type`.
 cargo test -p axle_sema
 ```
 
-Fixtures are [`tests/samples/`](../../../tests/samples/) — `compile_pass` and
+Fixtures are [`tests/samples/`](/tests/samples) — `compile_pass` and
 `compile_fail`, with at least one failing fixture per E-code. Those, plus the
 cross-pass invariants in `tests/invariants.rs`, are the end-to-end language
 contract: a change that flips one is a change to the language (CONV-034).
 
 ## See also
 
-- [`docs/internal/sema/analyses/lowering-stamps.md`](../../../docs/internal/sema/analyses/lowering-stamps.md) — what is already stamped, before adding a field
-- [`docs/internal/errors/catalogue.md`](../../../docs/internal/errors/catalogue.md) — the E-code reference
+- [`docs/internal/sema/analyses/lowering-stamps.md`](/docs/internal/sema/analyses/lowering-stamps.md) — what is already stamped, before adding a field
+- [`docs/internal/errors/catalogue.md`](/docs/internal/errors/catalogue.md) — the E-code reference

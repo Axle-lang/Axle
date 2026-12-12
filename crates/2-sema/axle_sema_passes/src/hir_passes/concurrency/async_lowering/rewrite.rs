@@ -1,0 +1,447 @@
+//! Reference rewrite — every `Local` / `Param` becomes a frame
+//! field access, every `VariableDecl` a field store, and every
+//! `Return` is prefixed with the `__state = DONE` store.
+//!
+//! Runs on the *original* (post-drop-insertion) body BEFORE the
+//! segmenter splits it: the cleanup statements inserted by
+//! drop_insertion all carry `HirExpr` operands, so this uniform
+//! expression rewrite transports them onto the frame for free.
+
+use axle_common::abi::ASYNC_STATE_DONE;
+use axle_diagnostics::Span;
+use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_STATE_FIELD_INDEX};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::AccessBytes;
+
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirFieldExpr, HirLValue};
+use axle_hir::program::NodeIdAllocator;
+use axle_hir::stmt::{HirBlock, HirCatchClause, HirStmt, HirStmtKind};
+use axle_hir::visitor::{
+    walk_hir_catch_clause_mut, walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut,
+    HirVisitMut,
+};
+
+use axle_sema_facts::cfg::unwind;
+
+use crate::hir_passes::concurrency::async_lowering::frame::FrameLayout;
+use crate::hir_passes::concurrency::async_lowering::synth;
+
+/// Rewrite `block` in place against `layout`. `ids` mints node ids
+/// for the synthesised frame accesses.
+pub(super) struct RefRewriter<'a> {
+    pub(super) layout: &'a FrameLayout,
+    pub(super) ids: &'a mut NodeIdAllocator,
+    /// Source span of the statement currently being rewritten —
+    /// inherited by synthesised nodes that have no span of their
+    /// own (lvalue receivers).
+    pub(super) current_span: Span,
+}
+
+impl NodeBuilder for RefRewriter<'_> {
+    fn node_ids(&mut self) -> &mut axle_hir::program::NodeIdAllocator {
+        self.ids
+    }
+}
+
+impl RefRewriter<'_> {
+    pub(super) fn run(&mut self, block: &mut HirBlock) {
+        self.rewrite_block(block);
+    }
+
+    fn rewrite_block(&mut self, block: &mut HirBlock) {
+        for stmt in &mut block.stmts {
+            self.rewrite_stmt(stmt);
+        }
+        if let Some(result) = block.result.as_mut() {
+            self.visit_expr(result);
+        }
+    }
+
+    fn rewrite_stmt(&mut self, stmt: &mut HirStmt) {
+        self.current_span = stmt.span;
+        // `let x = init` → `frame.x = init` (the local now lives on
+        // the frame). A decl with no initialiser vanishes — the
+        // frame field is its storage.
+        if let HirStmtKind::VariableDecl(d) = &mut stmt.kind {
+            let Some(&index) = self.layout.locals.get(&d.local) else {
+                walk_hir_stmt_mut(self, stmt);
+                return;
+            };
+            let span = synth(stmt.span);
+            match d.init.take() {
+                Some(mut init) => {
+                    self.visit_expr(&mut init);
+                    let recv = self.frame_receiver(span);
+                    let origin = self.layout.type_id;
+                    let assign = self.build_expr(
+                        span,
+                        HirType::Unit,
+                        HirExprKind::Assign(HirAssignExpr {
+                            target: HirLValue::Field {
+                                receiver: Box::new(recv),
+                                index,
+                                origin,
+                                bytes: AccessBytes::default(),
+                            },
+                            value: Box::new(init),
+                        }),
+                    );
+                    stmt.kind = HirStmtKind::Expression(assign);
+                }
+                None => {
+                    // The frame field IS the storage — the decl
+                    // dissolves into an empty block.
+                    stmt.kind = HirStmtKind::Block(HirBlock::new(Vec::new(), span));
+                }
+            }
+            return;
+        }
+        // `return e` → `{ frame.__state = DONE; return e; }` so the
+        // pump reads completion off word 0.
+        if let HirStmtKind::Return(value) = &mut stmt.kind {
+            let span = synth(stmt.span);
+            let mut value = value.take();
+            if let Some(v) = value.as_mut() {
+                self.visit_expr(v);
+            }
+            let done = self.state_store(i128::from(ASYNC_STATE_DONE), span);
+            let ret = HirStmt::new(HirStmtKind::Return(value), span);
+            stmt.kind = HirStmtKind::Block(HirBlock::new(vec![done, ret], span));
+            return;
+        }
+        walk_hir_stmt_mut(self, stmt);
+    }
+
+    /// `frame.__state = <state>;` — the `ASYNC_STATE_FIELD_INDEX` store,
+    /// the word the runtime pump reads.
+    pub(super) fn state_store(&mut self, state: i128, span: Span) -> HirStmt {
+        let value = self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(state));
+        self.field_store(ASYNC_STATE_FIELD_INDEX, value, span)
+    }
+
+    /// `frame.<index> = <value>;` — the generic frame-field store, mirror
+    /// of [`Self::field_read`]. Centralises the `Param(ASYNC_FRAME_PARAM_ID)`
+    /// receiver + `origin = layout.type_id` construction so every frame
+    /// write (state word, pend slot) goes through one place.
+    pub(super) fn field_store(&mut self, index: u32, value: HirExpr, span: Span) -> HirStmt {
+        let recv = self.frame_receiver(span);
+        let origin = self.layout.type_id;
+        let assign = self.build_expr(
+            span,
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(recv),
+                    index,
+                    origin,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), span)
+    }
+
+    /// The frame pointer — the rewritten function's sole parameter.
+    pub(super) fn frame_receiver(&mut self, span: Span) -> HirExpr {
+        let ty = HirType::HeapOwned(Box::new(HirType::User(self.layout.type_id)));
+        self.build_expr(span, ty, HirExprKind::Param(ASYNC_FRAME_PARAM_ID))
+    }
+
+    pub(super) fn field_read(&mut self, index: u32, ty: HirType, span: Span) -> HirExpr {
+        let receiver = self.frame_receiver(span);
+        let origin = self.layout.type_id;
+        self.build_expr(
+            span,
+            ty,
+            HirExprKind::Field(HirFieldExpr {
+                receiver: Box::new(receiver),
+                index,
+                origin,
+                load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
+            }),
+        )
+    }
+}
+
+impl HirVisitMut for RefRewriter<'_> {
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        self.rewrite_stmt(stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        let index = match &expr.kind {
+            HirExprKind::Local(id) => self.layout.locals.get(id).copied(),
+            HirExprKind::Param(id) => self.layout.params.get(id).copied(),
+            HirExprKind::SelfExpr => self
+                .layout
+                .self_param
+                .and_then(|p| self.layout.params.get(&p).copied()),
+            _ => None,
+        };
+        if let Some(index) = index {
+            *expr = self.field_read(index, expr.ty.clone(), synth(expr.span));
+            // The replacement reads through `Param(ASYNC_FRAME_PARAM_ID)` —
+            // deliberately NOT revisited.
+            return;
+        }
+        // A raising node's own unwind-cleanup list holds clone-time copies of
+        // the scope-exit statements and needs the same redirection: a `Local`
+        // read left behind names storage the frame rewrite dissolved, so the
+        // edge would tear down whatever now occupies that slot. Scoped to this
+        // frame by construction.
+        if let Some(cleanups) = unwind::node_unwind_cleanups_mut_keeping_set(expr) {
+            for stmt in cleanups.iter_mut() {
+                self.rewrite_stmt(stmt);
+            }
+        }
+        walk_hir_expr_mut(self, expr);
+    }
+
+    fn visit_catch_clause(&mut self, clause: &mut HirCatchClause) {
+        // The catch binding is a body local, so `build_for` promoted it to a
+        // frame field and the body walk redirects every read of it there.
+        // Codegen synthesises the binding *store* outside the HIR, so this
+        // rewrite cannot reach it — stamp the field index instead, and codegen
+        // stores there rather than into a per-resume entry alloca a suspension
+        // would drop.
+        clause.frame_field = self.layout.locals.get(&clause.variable).copied();
+        walk_hir_catch_clause_mut(self, clause);
+    }
+
+    fn visit_lvalue(&mut self, lv: &mut HirLValue) {
+        let index = match lv {
+            HirLValue::Local(id) => self.layout.locals.get(id).copied(),
+            HirLValue::Param(id) => self.layout.params.get(id).copied(),
+            HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => None,
+        };
+        if let Some(index) = index {
+            *lv = HirLValue::Field {
+                receiver: Box::new(self.frame_receiver(synth(self.current_span))),
+                index,
+                origin: self.layout.type_id,
+                bytes: AccessBytes::default(),
+            };
+            return;
+        }
+        walk_hir_lvalue_mut(self, lv);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+
+    use axle_hir::program::{HirFunction, HirProgram};
+
+    use super::*;
+    use crate::hir_passes::concurrency::async_lowering::frame::build_for;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    /// A minimal async fn plus its synthesised frame layout — a real
+    /// `build_for` result (its private field counter cannot be constructed
+    /// by hand from this sibling module).
+    fn async_frame() -> (HirProgram, FrameLayout) {
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            name: "f".to_string(),
+            is_async: true,
+            body: HirBlock::new(Vec::new(), sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        let layout = build_for(&mut p, 0, sp());
+        (p, layout)
+    }
+
+    fn i64_literal() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(0),
+        )
+    }
+
+    #[test]
+    fn test_field_read_projects_from_the_frame_param() {
+        let (_p, layout) = async_frame();
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = RefRewriter {
+            layout: &layout,
+            ids: &mut ids,
+            current_span: sp(),
+        };
+        let read = rw.field_read(ASYNC_STATE_FIELD_INDEX, HirType::I64, sp());
+        let HirExprKind::Field(fe) = &read.kind else {
+            panic!("field_read must build a Field access");
+        };
+        assert_eq!(
+            fe.index, ASYNC_STATE_FIELD_INDEX,
+            "reads the state word slot"
+        );
+        assert_eq!(fe.origin, layout.type_id, "origin is the frame struct");
+        assert!(
+            matches!(fe.receiver.kind, HirExprKind::Param(p) if p == ASYNC_FRAME_PARAM_ID),
+            "the receiver is the sole frame parameter"
+        );
+    }
+
+    #[test]
+    fn test_field_store_targets_the_named_frame_index() {
+        let (_p, layout) = async_frame();
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = RefRewriter {
+            layout: &layout,
+            ids: &mut ids,
+            current_span: sp(),
+        };
+        let store = rw.field_store(3, i64_literal(), sp());
+        let HirStmtKind::Expression(e) = &store.kind else {
+            panic!("field_store must build an expression statement");
+        };
+        let HirExprKind::Assign(a) = &e.kind else {
+            panic!("the statement must be an assignment");
+        };
+        let HirLValue::Field { index, origin, .. } = &a.target else {
+            panic!("the assignment target must be a frame field");
+        };
+        assert_eq!(*index, 3, "stores into the named frame field");
+        assert_eq!(*origin, layout.type_id);
+    }
+
+    #[test]
+    fn test_state_store_writes_the_state_word_slot() {
+        let (_p, layout) = async_frame();
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = RefRewriter {
+            layout: &layout,
+            ids: &mut ids,
+            current_span: sp(),
+        };
+        let store = rw.state_store(i128::from(ASYNC_STATE_DONE), sp());
+        let HirStmtKind::Expression(e) = &store.kind else {
+            panic!("state_store must build an expression statement");
+        };
+        let HirExprKind::Assign(a) = &e.kind else {
+            panic!("the statement must be an assignment");
+        };
+        let HirLValue::Field { index, .. } = &a.target else {
+            panic!("the target must be a frame field");
+        };
+        assert_eq!(
+            *index, ASYNC_STATE_FIELD_INDEX,
+            "the state store targets word 0"
+        );
+        let HirExprKind::IntLiteral(v) = a.value.kind else {
+            panic!("the stored value must be the state literal");
+        };
+        assert_eq!(
+            v,
+            i128::from(ASYNC_STATE_DONE),
+            "the DONE state is written verbatim"
+        );
+    }
+
+    /// A minimal async fn with one local (`LocalId(0)`), plus its
+    /// synthesised frame layout.
+    fn async_frame_with_one_local() -> (HirProgram, FrameLayout) {
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            name: "f".to_string(),
+            is_async: true,
+            locals: vec![axle_hir::program::HirLocal {
+                id: LocalId::new(0),
+                name: "r".to_string(),
+                ty: HirType::I32,
+                span: sp(),
+                ..Default::default()
+            }],
+            body: HirBlock::new(Vec::new(), sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        let layout = build_for(&mut p, 0, sp());
+        (p, layout)
+    }
+
+    /// An `await` whose unwind edge replays a read of `local` — the shape
+    /// `drop_insertion` stamps, holding the original `Local` binding.
+    fn await_with_a_local_unwind_read(local: axle_hir_core::ids::LocalId) -> HirExpr {
+        let mut awaited = HirExpr::new(
+            HirNodeId::new(100),
+            sp(),
+            HirType::I32,
+            HirExprKind::Await(axle_hir::expr::HirAwait {
+                future: Box::new(HirExpr::new(
+                    HirNodeId::new(101),
+                    sp(),
+                    HirType::Future(Box::new(HirType::I32)),
+                    HirExprKind::NullLiteral,
+                )),
+                unwind: Default::default(),
+            }),
+        );
+        unwind::set_node_unwind_cleanups(
+            &mut awaited,
+            &[HirStmt::new(
+                HirStmtKind::Expression(HirExpr::new(
+                    HirNodeId::new(102),
+                    sp(),
+                    HirType::I32,
+                    HirExprKind::Local(local),
+                )),
+                sp(),
+            )],
+            axle_hir_core::ids::CleanupSetId::UNSHAREABLE,
+        );
+        awaited
+    }
+
+    /// A `Local` read living in a raising node's own unwind edge must be
+    /// redirected onto the frame field the frame rewrite promoted it to. Left
+    /// as a `Local`, the edge would resolve the id against storage the decl
+    /// dissolved and tear down the wrong value.
+    #[test]
+    fn test_ref_rewriter_redirects_a_local_read_in_a_node_unwind_edge() {
+        let (_p, layout) = async_frame_with_one_local();
+        let mut ids = NodeIdAllocator::new(1000);
+        let mut body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(await_with_a_local_unwind_read(LocalId::new(0))),
+                sp(),
+            )],
+            sp(),
+        );
+
+        RefRewriter {
+            layout: &layout,
+            ids: &mut ids,
+            current_span: sp(),
+        }
+        .run(&mut body);
+
+        let HirStmtKind::Expression(awaited) = &body.stmts[0].kind else {
+            panic!("expected the await expression statement");
+        };
+        let cleanups = unwind::node_unwind_cleanups(awaited).expect("the edge keeps its list");
+        let HirStmtKind::Expression(read) = &cleanups[0].kind else {
+            panic!("expected an Expression statement");
+        };
+        assert!(
+            matches!(read.kind, HirExprKind::Field(_)),
+            "the edge's Local read must become a frame-field read: {:?}",
+            read.kind
+        );
+    }
+}

@@ -38,7 +38,7 @@ harness exists, but each adds a separate runtime loader.
 
 The blob is built in-process, never by shelling out to `llc`: the repository's
 binary path builds a target machine with `build_machine`
-(`crates/3-codegen/axle_codegen_kernel/src/target.rs`), and the device path
+(`crates/3-codegen/axle_codegen_llvm_kernel/src/machine/target.rs`), and the device path
 would reuse the door consumers already use: `MachineCache::get_or_try_build`, which builds through `build_machine_for_key` from the key's parameters.
 
 ## Toolchain gap
@@ -46,7 +46,7 @@ would reuse the door consumers already use: `MachineCache::get_or_try_build`, wh
 The compiler's LLVM build includes no device back end:
 
 - `inkwell` is built with the `target-x86` and `target-aarch64` features only (the `inkwell` dependency in the workspace `Cargo.toml`).
-- `ensure_backends_for` in `crates/3-codegen/axle_codegen_kernel/src/target.rs` registers the native target, or x86 and AArch64 for a cross triple.
+- `ensure_backends_for` in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/host.rs` registers the native target, or x86 and AArch64 for a cross triple.
 
 So `build_machine` cannot resolve an NVPTX, SPIR-V or AMDGPU triple: it
 returns `TargetMachineError::UnknownTriple`. Linking those targets, and

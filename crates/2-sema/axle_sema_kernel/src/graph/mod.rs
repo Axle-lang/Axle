@@ -14,7 +14,6 @@
 
 pub mod build;
 pub mod cfg;
-pub mod chain;
 pub mod dominance;
 pub mod dominators;
 pub mod structured;

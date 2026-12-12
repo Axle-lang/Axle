@@ -331,9 +331,10 @@ where
 
 #[cfg(test)]
 mod in_state_tests {
+    use axle_interval::Interval;
+
     use super::*;
     use crate::dataflow::lattice::Lifted;
-    use crate::interval::Interval;
 
     /// `Lifted<Interval>` — the same reachability-lifted shape a real
     /// must-analysis rides, with `Unreached` as ⊥.
@@ -480,9 +481,10 @@ mod in_state_tests {
 
 #[cfg(test)]
 mod solver_tests {
+    use axle_interval::Interval;
+
     use super::*;
     use crate::dataflow::lattice::Lifted;
-    use crate::interval::Interval;
 
     type S = Lifted<Interval>;
 

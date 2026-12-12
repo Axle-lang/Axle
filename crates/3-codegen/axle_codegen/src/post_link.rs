@@ -8,15 +8,15 @@ use std::collections::HashSet;
 
 use axle_common::abi::fn_name;
 
-use axle_codegen_kernel::annotate::{self, AttrKind};
-use axle_codegen_kernel::module::{
+use axle_codegen_llvm_kernel::annotate::{self, AttrKind};
+use axle_codegen_llvm_kernel::module::{
     Linkage, Module, LL_ATTR_PROBE_STACK, LL_PROBE_STACK_INLINE_ASM,
 };
+use axle_codegen_lowering::labels;
+use axle_codegen_lowering::shared_state;
+use axle_codegen_lowering::units::{BodyRole, UnitPlan};
 
-use crate::hir_codegen::shared_state;
-use crate::labels;
-use crate::units::{BodyRole, UnitPlan};
-use crate::TargetSpec;
+use axle_common::target::Target;
 
 /// Demote every non-exported **defined** function and global from `External`
 /// to `Internal`, so the following `globaldce` can delete the ones no reachable
@@ -98,7 +98,7 @@ pub(crate) fn prune_dead_externals(module: &Module<'_>) {
 /// `.data` with incompatible flags, and the link fails.
 ///
 /// **ELF only**: COFF has no `--gc-sections` and Mach-O's `-dead_strip` is
-/// already subsection-granular; the caller gates on `TargetSpec::is_linux`.
+/// already subsection-granular; the caller gates on `Target::is_linux`.
 /// Declarations and functions that already chose a section are skipped; the
 /// suffix is the mangled name, so the object stays reproducible.
 pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
@@ -111,7 +111,7 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
 }
 
 /// Make every body in `module` probe a large frame when `target` asks for it
-/// ([`TargetSpec::probes_its_own_stack`]).
+/// ([`Target::probes_its_own_stack`]).
 ///
 /// The one stamping point, on the finished module rather than at each
 /// declaration: a task's first frame is a synthesised thunk and the folded
@@ -119,7 +119,7 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
 /// declaration-time plan. Called by `prepare_user_module` and, for the bitcode
 /// path that never reaches it, by `compile_hir_to_bitcode`. A function already
 /// carrying the attribute is left as it is.
-pub(crate) fn stamp_stack_probes(module: &Module<'_>, target: &TargetSpec) {
+pub(crate) fn stamp_stack_probes(module: &Module<'_>, target: &Target) {
     if target.probes_its_own_stack() {
         module
             .stamp_string_attribute_on_definitions(LL_ATTR_PROBE_STACK, LL_PROBE_STACK_INLINE_ASM);
@@ -178,7 +178,10 @@ pub(crate) fn normalize_module_attrs(module: &Module<'_>) {
 /// The binary's [shared module state](shared_state) is in the set for the same
 /// reason: the owning unit defines those globals `external`, and demoting them
 /// lets `globaldce` delete what the other units resolve against.
-pub(crate) fn link_visible_symbols(hir: &axle_hir::HirProgram, unit: &UnitPlan) -> HashSet<String> {
+pub(crate) fn link_visible_symbols(
+    hir: &axle_hir::program::HirProgram,
+    unit: &UnitPlan,
+) -> HashSet<String> {
     let mut names: HashSet<String> = hir
         .functions
         .iter()
@@ -206,16 +209,18 @@ mod tests {
 
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::calls::{CallArgs, FnParams};
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::module::{Linkage, Module};
+    use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::module::{Linkage, Module};
+
+    use axle_common::target::{Arch, Platform, Target};
+
+    use axle_codegen_llvm_kernel::widths::SignFill;
 
     use super::{
         apply_section_partitioning, internalize_post_link, link_visible_symbols,
         normalize_module_attrs, prune_dead_externals, stamp_stack_probes, stamp_unwind_tables,
     };
-    use crate::target::{Arch, Platform, TargetSpec};
-    use axle_codegen_kernel::widths::SignFill;
 
     /// `prune_dead_externals` deletes exactly the bodyless declares with
     /// no remaining uses: a *used* declare is kept (an operand dangle
@@ -328,7 +333,13 @@ mod tests {
 
         let ctx = Context::new();
         let unix = build(&ctx, "probe_unix");
-        stamp_stack_probes(&unix, &TargetSpec::new(Platform::Linux, Arch::X86_64));
+        stamp_stack_probes(
+            &unix,
+            &Target {
+                os: Platform::Linux,
+                arch: Arch::X86_64,
+            },
+        );
         let ir = unix.ir_text();
         assert_eq!(
             ir.matches("define void @").count(),
@@ -350,7 +361,13 @@ mod tests {
         assert!(ir.contains("\"probe-stack\"=\"inline-asm\""), "got:\n{ir}");
 
         let windows = build(&ctx, "probe_windows");
-        stamp_stack_probes(&windows, &TargetSpec::new(Platform::Windows, Arch::X86_64));
+        stamp_stack_probes(
+            &windows,
+            &Target {
+                os: Platform::Windows,
+                arch: Arch::X86_64,
+            },
+        );
         assert!(
             !windows.ir_text().contains("\"probe-stack\""),
             "a Windows target relies on __chkstk"
@@ -631,22 +648,25 @@ lpad:
     /// `globaldce` to drop.
     #[test]
     fn test_link_visible_symbols_whole_program_keeps_only_c_exports() {
-        let mut hir = axle_hir::HirProgram::default();
-        let mut exported = axle_hir::HirFunction::placeholder(
+        let mut hir = axle_hir::program::HirProgram::default();
+        let mut exported = axle_hir::program::HirFunction::placeholder(
             "axle_api".to_string(),
             axle_diagnostics::Span::dummy(),
         );
         exported.c_export = true;
         hir.push_function(exported);
-        hir.push_function(axle_hir::HirFunction::placeholder(
+        hir.push_function(axle_hir::program::HirFunction::placeholder(
             "helper".to_string(),
             axle_diagnostics::Span::dummy(),
         ));
 
-        let names = link_visible_symbols(&hir, &crate::units::UnitPlan::whole_program());
+        let names = link_visible_symbols(
+            &hir,
+            &axle_codegen_lowering::units::UnitPlan::whole_program(),
+        );
         assert!(names.contains("axle_api"));
         assert!(!names.contains("helper"));
-        assert!(!names.contains(crate::hir_codegen::shared_state::SYMBOLS[0]));
+        assert!(!names.contains(axle_codegen_lowering::shared_state::SYMBOLS[0]));
     }
 
     /// A split unit must keep what another unit calls: the bodies it owns and
@@ -654,14 +674,14 @@ lpad:
     /// so this unit's view of it is not something to keep visible.
     #[test]
     fn test_link_visible_symbols_split_unit_keeps_owned_bodies_and_shared_state() {
-        use crate::units::{BodyRole, BodySelection, UnitPlan};
+        use axle_codegen_lowering::units::{BodyRole, BodySelection, UnitPlan};
 
-        let mut hir = axle_hir::HirProgram::default();
-        hir.push_function(axle_hir::HirFunction::placeholder(
+        let mut hir = axle_hir::program::HirProgram::default();
+        hir.push_function(axle_hir::program::HirFunction::placeholder(
             "owned_fn".to_string(),
             axle_diagnostics::Span::dummy(),
         ));
-        hir.push_function(axle_hir::HirFunction::placeholder(
+        hir.push_function(axle_hir::program::HirFunction::placeholder(
             "other_fn".to_string(),
             axle_diagnostics::Span::dummy(),
         ));
@@ -673,7 +693,7 @@ lpad:
         let names = link_visible_symbols(&hir, &split);
         assert!(names.contains("owned_fn"));
         assert!(!names.contains("other_fn"));
-        assert!(names.contains(crate::hir_codegen::shared_state::SYMBOLS[0]));
+        assert!(names.contains(axle_codegen_lowering::shared_state::SYMBOLS[0]));
     }
 
     /// The entry point stays external although it is defined here and nothing in the
@@ -799,10 +819,10 @@ lpad:
     /// body: the caller in another unit resolves the name whichever unit defines it.
     #[test]
     fn test_link_visible_symbols_split_unit_keeps_a_c_export_it_does_not_own() {
-        use crate::units::{BodyRole, BodySelection, UnitPlan};
+        use axle_codegen_lowering::units::{BodyRole, BodySelection, UnitPlan};
 
-        let mut hir = axle_hir::HirProgram::default();
-        let mut exported = axle_hir::HirFunction::placeholder(
+        let mut hir = axle_hir::program::HirProgram::default();
+        let mut exported = axle_hir::program::HirFunction::placeholder(
             "axle_api".to_string(),
             axle_diagnostics::Span::dummy(),
         );
@@ -824,10 +844,10 @@ lpad:
     /// and this unit does not keep it visible.
     #[test]
     fn test_link_visible_symbols_split_unit_drops_a_replicated_body() {
-        use crate::units::{BodyRole, BodySelection, UnitPlan};
+        use axle_codegen_lowering::units::{BodyRole, BodySelection, UnitPlan};
 
-        let mut hir = axle_hir::HirProgram::default();
-        hir.push_function(axle_hir::HirFunction::placeholder(
+        let mut hir = axle_hir::program::HirProgram::default();
+        hir.push_function(axle_hir::program::HirFunction::placeholder(
             "inlined_helper".to_string(),
             axle_diagnostics::Span::dummy(),
         ));
@@ -847,10 +867,10 @@ lpad:
     /// make differ from the Axle name, so the set carries the native one.
     #[test]
     fn test_link_visible_symbols_names_the_native_link_symbol_of_an_owned_body() {
-        use crate::units::{BodyRole, BodySelection, UnitPlan};
+        use axle_codegen_lowering::units::{BodyRole, BodySelection, UnitPlan};
 
-        let mut hir = axle_hir::HirProgram::default();
-        let mut owned = axle_hir::HirFunction::placeholder(
+        let mut hir = axle_hir::program::HirProgram::default();
+        let mut owned = axle_hir::program::HirFunction::placeholder(
             "axle_owned".to_string(),
             axle_diagnostics::Span::dummy(),
         );

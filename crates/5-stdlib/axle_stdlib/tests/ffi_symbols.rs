@@ -17,7 +17,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use axle_common::abi::symbol;
-use axle_hir::naming;
+use axle_hir_core::naming;
 
 const MIN_EXPECTED: usize = 50;
 
@@ -347,7 +347,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
 /// rebuild, or a module disappearing from the build.
 #[test]
 fn stdlib_meta_deserializes_with_current_schema() {
-    use axle_hir::stdlib_metadata::{StdlibMetadata, CURRENT_SCHEMA_VERSION};
+    use axle_hir_exports::{StdlibMetadata, CURRENT_SCHEMA_VERSION};
 
     let bytes = axle_stdlib::STDLIB_METADATA;
     let meta =
@@ -370,7 +370,7 @@ fn stdlib_meta_deserializes_with_current_schema() {
 /// `Optional<T>`, so the entry is `Optional<T0>`.
 #[test]
 fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
-    use axle_hir::stdlib_metadata::{HirTypeRef, StdlibMetadata};
+    use axle_hir_exports::{HirTypeRef, StdlibMetadata};
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
         .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
@@ -403,7 +403,7 @@ fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
 /// The reserved `Closeable` contract is declared in the runtime source exactly
 /// as the compiler spells it.
 ///
-/// `axle_hir::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` are
+/// `axle_hir_core::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` are
 /// reserved language names, the way `AutoCloseable` is in Java — the leak check
 /// (E0511) finds the trait by the first and a release call by the second, and a
 /// stdlib handle class gets its scope-exit teardown from the same pair.
@@ -416,8 +416,9 @@ fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
 /// against each other.
 #[test]
 fn the_reserved_closeable_contract_is_declared_as_written() {
-    use axle_hir::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
-    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir_core::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
+
+    use axle_hir_exports::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
         .expect("RUNTIME_METADATA must deserialize as StdlibMetadata");
@@ -448,7 +449,7 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
 /// The iteration protocol is declared in the stdlib exactly as the compiler
 /// spells it.
 ///
-/// `axle_hir::naming::{ITERATOR_TRAIT_NAME, HAS_NEXT_METHOD, NEXT_METHOD,
+/// `axle_hir_core::naming::{ITERATOR_TRAIT_NAME, HAS_NEXT_METHOD, NEXT_METHOD,
 /// ITERABLE_TRAIT_NAME, NEXT_SLOT_METHOD, ELEMENT_AT_METHOD}` are the names
 /// `for (x of it)` recognises a type by and writes its loop in. **Nothing else
 /// would notice them drifting**: rename a method on one side and the loop is
@@ -456,11 +457,12 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
 /// other check still green.
 #[test]
 fn test_reserved_iteration_contract_is_declared_as_written() {
-    use axle_hir::naming::{
+    use axle_hir_core::naming::{
         ELEMENT_AT_METHOD, HAS_NEXT_METHOD, ITERABLE_TRAIT_NAME, ITERATOR_TRAIT_NAME, NEXT_METHOD,
         NEXT_SLOT_METHOD,
     };
-    use axle_hir::stdlib_metadata::StdlibMetadata;
+
+    use axle_hir_exports::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
         .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
@@ -505,9 +507,9 @@ fn test_reserved_iteration_contract_is_declared_as_written() {
 /// The reserved `Thread.join` verb is declared with the exact spelling the
 /// compiler keys its `may_throw` seed on.
 ///
-/// `axle_hir::naming::{THREAD_TYPE_NAME, THREAD_JOIN_METHOD}` are the pair
+/// `axle_hir_core::naming::{THREAD_TYPE_NAME, THREAD_JOIN_METHOD}` are the pair
 /// `hir_builder::stdlib_class::native_fn` matches to register a call in
-/// [`HirProgram::reraises_captured_exception`](axle_hir::HirProgram::reraises_captured_exception),
+/// [`HirProgram::reraises_captured_exception`](axle_hir::program::HirProgram::reraises_captured_exception),
 /// which is what puts the post-call poll after a `join`. The declaration names
 /// only `IllegalStateException` — the thread body chooses the class it throws —
 /// so the seed is what states that the body's exception crosses the join.
@@ -517,8 +519,9 @@ fn test_reserved_iteration_contract_is_declared_as_written() {
 /// declaration.
 #[test]
 fn the_reserved_thread_join_verb_is_declared_as_written() {
-    use axle_hir::naming::{THREAD_JOIN_METHOD, THREAD_TYPE_NAME};
-    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir_core::naming::{THREAD_JOIN_METHOD, THREAD_TYPE_NAME};
+
+    use axle_hir_exports::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
         .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
@@ -554,8 +557,9 @@ fn the_reserved_thread_join_verb_is_declared_as_written() {
 /// control: its `Process` is minted for the call.
 #[test]
 fn test_returned_argument_chained_setters_export_their_receiver() {
-    use axle_hir::naming;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir_core::naming;
+
+    use axle_hir_exports::StdlibMetadata;
 
     /// A method's receiver is its argument at this position.
     const RECEIVER: usize = 0;
@@ -607,7 +611,7 @@ fn test_returned_argument_chained_setters_export_their_receiver() {
 /// embedding `HirFunction` wholesale.
 #[test]
 fn stdlib_metadata_shape_is_pinned_to_schema_version() {
-    use axle_hir::stdlib_metadata::{
+    use axle_hir_exports::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
         HirTraitMethodExport, HirTypeExport, HirTypeExportKind, StdlibMetadata,
         CURRENT_SCHEMA_VERSION,
@@ -616,7 +620,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // Bump this in lock-step with `CURRENT_SCHEMA_VERSION`. What each version
     // changed, why the bytes move and what the mis-decode would have cost is
     // one entry per bump in
-    // `crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md` —
+    // `crates/0-base/axle_hir_exports/METADATA_VERSIONS.md` —
     // **read it before bumping, and add an entry when you do.** Note that the
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
@@ -652,21 +656,21 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         // way. It catches growth, not every schema break, and a new
         // serialisable field still needs its own `#[serde(default)]` on its
         // own account: `stdlib_metadata()` panics on a blob missing one.
-        ("HirFunction", size_of::<axle_hir::HirFunction>()),
+        ("HirFunction", size_of::<axle_hir::program::HirFunction>()),
         // Reached through a `Vec` on three statement payloads, so a field added
         // to it moves the blob without moving `HirStmt`.
         (
             "HirBoundsPrecheck",
-            size_of::<axle_hir::HirBoundsPrecheck>(),
+            size_of::<axle_hir::stmt::HirBoundsPrecheck>(),
         ),
         // Reached through `HirFunction::locals`, so a field added to it moves
         // every following local of every carried body without moving any pinned
         // struct — the shape a size canary is least able to see on its own.
-        ("HirLocal", size_of::<axle_hir::HirLocal>()),
-        ("HirType", size_of::<axle_hir::HirType>()),
-        ("HirBlock", size_of::<axle_hir::HirBlock>()),
-        ("HirStmt", size_of::<axle_hir::HirStmt>()),
-        ("HirExpr", size_of::<axle_hir::HirExpr>()),
+        ("HirLocal", size_of::<axle_hir::program::HirLocal>()),
+        ("HirType", size_of::<axle_hir_core::ty::HirType>()),
+        ("HirBlock", size_of::<axle_hir::stmt::HirBlock>()),
+        ("HirStmt", size_of::<axle_hir::stmt::HirStmt>()),
+        ("HirExpr", size_of::<axle_hir::expr::HirExpr>()),
     ];
     const EXPECTED: &[(&str, usize)] = &[
         ("StdlibMetadata", 280),
@@ -714,14 +718,14 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         (
             "HirFunction",
             encoded_len(bincode::serde::encode_to_vec(
-                axle_hir::HirFunction::default(),
+                axle_hir::program::HirFunction::default(),
                 config,
             )),
         ),
         (
             "CallEffect",
             encoded_len(bincode::serde::encode_to_vec(
-                axle_hir::CallEffect::default(),
+                axle_hir::expr::CallEffect::default(),
                 config,
             )),
         ),

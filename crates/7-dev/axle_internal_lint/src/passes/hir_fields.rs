@@ -3,7 +3,7 @@
 //! Three rules ask a question whose subject is a field of `HirLocal` /
 //! `HirParameter` / `HirFunction` — the `EmitState` mirror of a stamped fact
 //! (CONV-004), the reading-surface confinement that keeps every such read
-//! behind `hir_codegen/read/` (CONV-001), and the write confinement that keeps
+//! behind `axle_codegen_lowering/src/read/` (CONV-001), and the write confinement that keeps
 //! a stamped fact behind its setter (CONV-040). Each derives its subject here
 //! rather than carrying a list: a hand-kept list is the same failure one level
 //! up, because the day a stamp lands on `HirLocal` the list would not know and

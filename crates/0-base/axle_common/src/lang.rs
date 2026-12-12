@@ -1,5 +1,5 @@
-//! Cross-phase language primitives — mutability, ownership, enum tags, what a
-//! fresh buffer holds.
+//! Cross-phase language primitives — mutability, ownership, visibility, enum
+//! tags, what a fresh buffer holds.
 //!
 //! These enums describe *language semantics* that every phase
 //! (parser, AST, HIR, sema, codegen) consumes. Living in `axle_common`
@@ -8,6 +8,8 @@
 //! `HirGlobal`.
 //!
 //! `axle_ast` re-exports them, so a call site may name either module.
+
+use std::fmt::{self, Display, Formatter};
 
 /// The discriminant an `enum` variant with no `= value` takes, given the
 /// previous variant's.
@@ -187,6 +189,77 @@ pub mod exception_name {
     #[must_use]
     pub fn short(name: &str) -> &str {
         name.rsplit_once("::").map_or(name, |(_, leaf)| leaf)
+    }
+}
+
+/// How far a declaration reaches.
+///
+/// Four of the five name a **place**, nested: the declaring class, its
+/// file, its crate, everywhere. [`Visibility::Derived`] is the one that
+/// names a set of *types* instead — the declaring type and everything
+/// that derives from it, whether by extending a class or implementing a
+/// trait — so it is not comparable with `File` or `Crate`.
+///
+/// The absence of a marker is [`Visibility::Private`]: the smallest scope
+/// that encloses the declaration — its class for a member, its file for a
+/// top-level item.
+///
+/// `pub(derived)` grants nothing to the file or the crate. A neighbour
+/// that should see it too is `pub(file)` or `pub(crate)`, written as
+/// well and read as such.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Visibility {
+    /// No marker — the smallest scope enclosing the declaration.
+    #[default]
+    Private,
+    /// `pub(derived)` — the declaring type and its derivations.
+    Derived,
+    /// `pub(file)` — every declaration in the same file.
+    File,
+    /// `pub(crate)` — every file of the declaring crate.
+    Crate,
+    /// `pub` — everywhere, other crates included.
+    Public,
+}
+
+impl Visibility {
+    /// Whether this item crosses the boundary of the **crate** that
+    /// declares it — `pub`, and nothing else. The one place that answers
+    /// it, so no consumer re-spells the comparison and drifts from what
+    /// the keyword means.
+    pub fn is_exported(self) -> bool {
+        matches!(self, Visibility::Public)
+    }
+
+    /// The keyword an author writes for this rung, or `None` for the one
+    /// that has none — the absence of a marker *is* how `Private` is
+    /// spelled. Anything that re-emits source reads it here, so a rung
+    /// added to the ladder cannot be silently dropped by a printer that
+    /// only knew about `pub`.
+    pub fn marker(self) -> Option<&'static str> {
+        match self {
+            Visibility::Private => None,
+            Visibility::Derived => Some("pub(derived)"),
+            Visibility::File => Some("pub(file)"),
+            Visibility::Crate => Some("pub(crate)"),
+            Visibility::Public => Some("pub"),
+        }
+    }
+}
+
+impl Display for Visibility {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        // The source spelling, so a diagnostic quotes what the author would write
+        // to change the answer. The unmarked rung has none, and saying so beats
+        // naming a `private` keyword the language does not have.
+        let s = match self {
+            Visibility::Private => "unmarked",
+            Visibility::Derived => "pub(derived)",
+            Visibility::File => "pub(file)",
+            Visibility::Crate => "pub(crate)",
+            Visibility::Public => "pub",
+        };
+        f.write_str(s)
     }
 }
 

@@ -55,7 +55,7 @@ The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/C
 - **Files ≤ 450 production lines**, one responsibility per file, folders by language taxonomy.
 - **Comments explain *why*, not *what*** — and carry no temporal/process markers ("TODO", "for now", "previously", audit tags).
 - **Newtype every id** (`TypeId`, `LocalId`, …) — never a bare `u32` in a signature.
-- **A mechanism is written once.** A walk, a pairing or a scope stack that a second site would have to get right again belongs in one of the two kernels (`axle_sema_kernel`, `axle_codegen_kernel`) as an engine that answers or refuses every input; sema and codegen wire it.
+- **A mechanism is written once.** A walk, a pairing or a scope stack that a second site would have to get right again belongs in one of the kernels (`axle_sema_kernel`, `axle_codegen_kernel`, `axle_codegen_llvm_kernel`) as an engine that answers or refuses every input; sema and codegen wire it.
 
 ---
 

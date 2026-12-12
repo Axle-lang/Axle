@@ -33,13 +33,13 @@ tiers on one page), then the page the question names. Never `crates/` as a whole
 
 | Where | What it answers |
 |---|---|
-| `docs/internal/memory/` (17 pages) | the model: `tiers/`, `ownership/`, `runtime/` |
+| `docs/internal/memory/` (25 pages) | the model: `tiers/`, `ownership/`, `runtime/` |
 | `docs/internal/memory/tiers/overview.md` | the four tiers side by side, and the tier as a stamped HIR variant |
 | `docs/internal/memory/runtime/allocator-routing.md` | HIR variant → allocator symbol, and who routes |
 | `docs/internal/memory/runtime/destructors.md` | auto-dtors, `defer`, the synthetic `__dtor` a `drop()` compiles to |
-| `crates/2-sema/axle_sema/src/hir_passes/{escape,slot_class,drop_insertion,unzeroed_alloc,realloc_idiom}/` | the passes that decide the tier, the class and the release point |
-| `crates/2-sema/axle_sema/src/hir_passes/memory/refcount_balance.rs` | the `Shared<T>` inc/dec ledger |
-| `crates/3-codegen/axle_codegen/src/hir_codegen/{alloc,mem}/` | the emitters: GEPs, `malloc`, refcount, the drop call |
+| `crates/2-sema/axle_sema_passes/src/hir_passes/memory/{escape,slot_class,drop_insertion,unzeroed_alloc}/` and `hir_passes/idioms/realloc_idiom/` | the passes that decide the tier, the class and the release point |
+| `crates/2-sema/axle_sema_passes/src/hir_passes/memory/refcount_balance.rs` | the `Shared<T>` inc/dec ledger |
+| `crates/3-codegen/axle_codegen_lowering/src/{alloc,mem}/` | the emitters: GEPs, `malloc`, refcount, the drop call |
 | `crates/4-runtime/axle_runtime/src/mem/` | what actually runs: the arena, the block cache, the free paths |
 
 ## The facts you alone write
@@ -54,7 +54,7 @@ like it is deciding any of them, that is the bug.
 | `zero_init` | `hir_analyses::zero_init` | codegen `alloc::heap` | `true` — conservative, a memset is kept |
 | `thread_locality` | `hir_analyses::thread_locality` | codegen `alloc::refcount` | atomic — safe, slower |
 | `shared_weak_usage` | `hir_analyses::shared_weak_usage` | codegen `alloc::refcount::emit_refcount_dec_with_drop` | `false` — weak-aware free |
-| `verdict::escape` | escape analysis | the tier selection | an object stays on the heap |
+| `verdict::AllocEscape` | escape analysis | the tier selection | an object stays on the heap |
 
 The tier decision is read from `limits::STACK_ALLOC_BYTES_MAX` in **both** halves —
 sema routes by it, codegen emits the entry-block slot by it. One value, two

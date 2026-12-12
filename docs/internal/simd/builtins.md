@@ -6,7 +6,7 @@
 
 **How.** Every surface form becomes one `VectorBuiltin` HIR call. Sema checks it and codegen lowers it, one arm per operation.
 
-The 31 [`axle_hir::VectorOp`] variants are organized into six pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
+The 31 [`axle_hir_core::vector::VectorOp`] variants are organized into six pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
 
 `HirCallTarget::VectorBuiltin { shape: VectorShape, op: VectorOp }` is
 the single HIR variant covering every SIMD op (sema's `make_vec_call`
@@ -76,7 +76,7 @@ Detection at the call site:
 | `vec ⊕ vec`, `vec << n`, `~vec` (bitwise) | `expr::binary::bit_vector::check_operands` — see [`vector-arith.md`](vector-arith.md); a scalar shift count becomes a `Splat` built by `make_vec_call` |
 
 A method name resolves to its `VectorOp` through `VectorOp::from_method_name`
-(`axle_hir`), which is derived from `VectorOp::method_name`: a builtin's name
+(`axle_hir_core`), which is derived from `VectorOp::method_name`: a builtin's name
 is written once, and the lowering, the diagnostics and any tool that lists the
 builtins read the same table. The type-name path `type_receiver::dispatch_method` handles
 only the producers, `select` and the conversions (delegating to `splat.rs` /
@@ -176,7 +176,7 @@ and fail-loud during testing.
 ## Conventions enforced by CI watchdogs
 
 - LLVM SSA labels (`"vec.fma"`, `"vec.load"`, …) live in
-  `axle_codegen::labels::LL_VEC_*`. `axle_internal_lint`'s `inline-symbol-literal`
+  `axle_codegen_lowering::labels::LL_VEC_*`. `axle_internal_lint`'s `inline-symbol-literal`
   rejects any hand-typed `"vec.…"` string.
 - LLVM intrinsic names go through `labels::ll_*_intrinsic` factories.
 - Runtime trampoline symbol names go through
@@ -198,7 +198,7 @@ and fail-loud during testing.
 
 | item | state | where it would plug in |
 |---|---|---|
-| `movemask` on float lanes | not built; sema refuses it with **E0718** | `vector_builtins/mask.rs::check_movemask_shape` in sema, with a sign-bit bitcast in `hir_codegen/vector_builtins/mask.rs::lower_movemask` |
+| `movemask` on float lanes | not built; sema refuses it with **E0718** | `vector_builtins/mask.rs::check_movemask_shape` in sema, with a sign-bit bitcast in `axle_codegen_lowering/src/vector_builtins/mask.rs::lower_movemask` |
 | An aligned (`align 64`) vector access whose index is a multiple of the lane count | not built; the access carries the element alignment | the `index_divisibility` analysis described in [`vec-types.md`](vec-types.md#the-alignment-of-an-indexed-load--store) |
 
-[`axle_hir::VectorOp`]: ../../../crates/0-base/axle_hir/src/expr/vector_op.rs
+[`axle_hir_core::vector::VectorOp`]: /crates/0-base/axle_hir_core/src/vector/op.rs

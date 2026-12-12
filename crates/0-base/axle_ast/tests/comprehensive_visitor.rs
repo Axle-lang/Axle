@@ -1,5 +1,11 @@
+use axle_ast::declaration::*;
+use axle_ast::expression::*;
+use axle_ast::pattern::*;
+use axle_ast::program::*;
+use axle_ast::statement::*;
+use axle_ast::types::*;
 use axle_ast::visitor::walk_pattern;
-use axle_ast::*;
+use axle_ast::visitor::*;
 
 // ============================================================================
 // Visitor Pattern Tests

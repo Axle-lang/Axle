@@ -56,7 +56,7 @@ Calling an `async fn` allocates the frame and returns at once; the body runs onl
 | E0721 | `await` in a loop. | `async_await_in_loop.axle` |
 | E0722 | `await` under `defer`, `synchronized`, or a `try` with a `finally` (the three `ProtectedScope` variants). | `async_await_in_try_finally.axle` |
 | E0723 | `async fn main`. | `async_main.axle` |
-| E0725 | An arena allocation. No sample; the refusal is held by the unit test `test_async_check_arena_alloc_in_async_emits_e0725` in `crates/2-sema/axle_sema/src/hir_checks/concurrency/async_check/tests.rs`. | none |
+| E0725 | An arena allocation. No sample; the refusal is held by the unit test `test_async_check_arena_alloc_in_async_emits_e0725` in `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/async_check/tests.rs`. | none |
 | E0726 | A body with no suspension point. | `async_no_suspension.axle` |
 | E0767 | Anything that would park the task driving the machine: entering `synchronized`, or a call that reaches a function that waits. | `async_fn_enters_synchronized_is_e0767.axle` |
 
@@ -119,8 +119,8 @@ Captures are restricted to **by-value scalars** and `Shared<T>` handles. A `Shar
 | Capturing an owning or non-scalar value by value | E0731 | `functions/closure_capture_owned.axle` |
 | Writing to a captured binding. Captures are by value, so the write would not be visible outside the lambda. | E0733 | `functions/closure_capture_write.axle` |
 | A capturing closure flowing into `spawn`, or held live across `await`, where its environment could outlive the creating frame | E0734 | `functions/closure_capture_spawn.axle`, `concurrency/closure_in_a_struct_field_crosses_spawn_is_e0734.axle` |
-| An untyped parameter with no inferable type, because no expected function type supplies one | E0730 | none; the unit test `test_convert_fn_args_constructor_target_lambda_param_unresolved_errors` in `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/args/arg_slots.rs` |
-| A lambda that references `self`, or a nested capturing closure | E0700 | none; the refusal is `reject_capture` in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda_capture.rs` |
+| An untyped parameter with no inferable type, because no expected function type supplies one | E0730 | none; the unit test `test_convert_fn_args_constructor_target_lambda_param_unresolved_errors` in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/args/arg_slots.rs` |
+| A lambda that references `self`, or a nested capturing closure | E0700 | none; the refusal is `reject_capture` in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda_capture.rs` |
 
 Lambdas that do compile have their own samples: `compile_pass/functions/closure_capture_local.axle`, `closure_capture_shared.axle`, `lambda_discard_params.axle` and `lambda_block_body.axle`.
 
@@ -140,6 +140,6 @@ every lambda it builds, so it is unreachable. See [Limits](#limits--uncabled).
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `async (params) => body` lambda | Not produced by the parser. `expressions/lambda.rs` sets `is_async: false` on every lambda, so the form is unreachable and the E0700 row for it has no producer. | `crates/1-frontend/axle_parser/src/expressions/lambda.rs`, and the `lambda_not_implemented` diagnostic (E0700) in `crates/2-sema/axle_sema/src/error/msg/unsupported.rs`. |
-| Captures by reference or by move | Not built. Only by-value scalars and `Shared<T>` are captured. | Would need an escape analysis for the environment; see the captures note in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda.rs`. |
-| `Thread.join()` on a valid handle | Not finished: the verb is seeded as may-throw for `IllegalStateException`, so a caller that neither catches nor declares it is refused with E0005, even on the happy path. Catching it is the only way to call `join()` today. | `crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs` (module docs); `crates/5-stdlib/axle_stdlib/native/concurrent/thread.rs` (`__axle_stdlib_concurrent_Thread_join`) |
+| `async (params) => body` lambda | Not produced by the parser. `expressions/lambda.rs` sets `is_async: false` on every lambda, so the form is unreachable and the E0700 row for it has no producer. | `crates/1-frontend/axle_parser/src/expressions/lambda.rs`, and the `lambda_not_implemented` diagnostic (E0700) in `crates/2-sema/axle_sema_core/src/error/msg/unsupported.rs`. |
+| Captures by reference or by move | Not built. Only by-value scalars and `Shared<T>` are captured. | Would need an escape analysis for the environment; see the captures note in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs`. |
+| `Thread.join()` on a valid handle | Not finished: the verb is seeded as may-throw for `IllegalStateException`, so a caller that neither catches nor declares it is refused with E0005, even on the happy path. A caller catches it or lists it in its own `!` set. | `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs` (module docs); `crates/5-stdlib/axle_stdlib/native/concurrent/thread.rs` (`__axle_stdlib_concurrent_Thread_join`) |

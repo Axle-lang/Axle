@@ -7,8 +7,11 @@
 //! [`super::support`]'s, and these are re-exported through it so a guard still
 //! reaches every helper at `super::support::*`.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
 use axle_common::abi::symbol;
+
+use axle_codegen_lowering::labels;
 
 use super::support::{ir_at, raw_ir};
 use crate::ir_counts::{self, IrCounts};

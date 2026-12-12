@@ -36,7 +36,7 @@ obligation. The journal is that idea, generalised into a queryable record.
 
 ## The record
 
-`axle_hir::decision`:
+`axle_sema_decisions`:
 
 ```rust
 pub struct Decision {
@@ -57,7 +57,7 @@ pub enum Outcome {
 `Blocker` is the added vocabulary and the point of the whole module: the mirror
 of `Reason`. Its variants name the missing premise, for example
 `IndexNotProvenNonNegative`, `NoRecognisedLengthAccessor`, `DivisorNotLiteral`
-and `BodyTooLarge`. Each answers `what_would_unblock()` (`decision/repair.rs`)
+and `BodyTooLarge`. Each answers `what_would_unblock()` (`crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`)
 with the premise a reader could supply. An answer that only restates the
 question sends them back to the pass's source, which is the trip the journal
 exists to save.
@@ -75,7 +75,7 @@ only phase that files (`EmitKind::reads_the_journal`).
 
 **The check inventory starts from the guards.** `--emit=checks` walks the
 bodies codegen emits and prints every guard the program keeps in two sections.
-The walk (`HirProgram::walk_emitted_bodies`, `crates/0-base/axle_hir/src/query/emitted_bodies.rs`)
+The walk (`HirProgram::walk_emitted_bodies`, `crates/0-base/axle_hir/src/query/inventory/emitted_bodies.rs`)
 hands each node to `HirProgram::indexed_accesses` and `HirProgram::guard_sites`
 with a `BodyPosition` (the function and the loops around the node), and drops
 only template bodies. Unreached bodies are dropped earlier, by the pipeline
@@ -136,18 +136,14 @@ sits on the loops that drive the schedules — the analyses
 (`hir_analyses::schedule`) and the two transform schedules
 (`hir_passes::transforms_schedule`) — and reports, for **every one of them**,
 whether it ran, was gated out of this pipeline, or ran and left every decision
-field as it found it. `axle_sema::pass::watch` is the implementation; the
+field as it found it. `axle_sema_passes::pass::watch` is the implementation; the
 kernel stays language-agnostic because it never inspects `U`, the caller
 supplies the fingerprint (R-09, `check_l0_purity.sh`).
 
-A pass that runs **outside** a schedule is covered by the same tier rather than
-excused from it. `orchestrate` calls a handful of transforms directly, in a
-fixed order their comments justify (`upsert-idiom` before `string-acquire`,
-`string-acquire` before `materialize-temps`), and each goes through
-`pass::watch::run_step`, which takes the same fingerprint either side of the call
-and files the same verdict. Without it a transform's position in the pipeline
-decided whether it could be observed — and "not observed" is indistinguishable
-from "changed nothing" to whoever is reading the report.
+A pass that runs **outside** a schedule is not covered: the observer sits at
+the loop that drives a table, so a statement in the driver reaches the journal
+as a timing row with no verdict. That is one more reason a pass is a row, which
+`check_pass_is_scheduled.sh` holds.
 
 No count of the schedule appears here. The observer's coverage is *every
 scheduled pass, by construction*; a number written down beside it is a second
@@ -207,7 +203,7 @@ that starts with "the arena":
 | `TeardownHasNoDestructor` | the class's teardown does something and no destructor is named to register |
 
 The route is `EscapeRoute`
-(`crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/route.rs`): each rule of
+(`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/frame_escape/route.rs`): each rule of
 the frame-escape walk files its own, and an allocation keeps the first one met.
 One that escapes only through the reassignment seal or a container edge is
 filed as reassigned into an escaping name, or held by an escaping container.
@@ -228,14 +224,14 @@ repair them, so a refusal never hides behind one that is cheaper to fix.
 `ParameterRetainsReference` carries the **channel** in its `detail` — returned,
 stored, passed on to a call, moved into a spawned task, captured, address taken,
 copied into a local. The channel is `capture_channels`
-(`axle_hir_facts::ownership::param::capture`), recorded by the same walk that
+(`axle_sema_facts::ownership::param::capture`), recorded by the same walk that
 answers `captured_params`, beside the verdict and never consulted to reach it, so
 the keys of the one are exactly the set of the other. `ArgumentNotStable` names
 the shape of the first argument that was not a place the caller keeps (a fresh
 allocation, a call result, a computed value, read through a field or not) and the
 caller it sits in.
 
-The alias verdict is `axle_hir_facts::ownership::rc::alias_pair_verdicts`, which
+The alias verdict is `axle_sema_facts::ownership::rc::alias_pair_verdicts`, which
 returns the reason with the answer; `refcount_balance` stamps
 `HirLocal::refcount_pair_is_net_zero` from it and files the journal line from the
 same value, so the two cannot be two derivations. The facts crate returns data
@@ -260,7 +256,7 @@ its `detail`.
 
 ### What the fingerprint does and does not claim
 
-`axle_hir::program::hash_program` is the whole of it, and it lives in `axle_hir`
+`axle_hir::integrity::hash_program` is the whole of it, and it lives in `axle_hir`
 beside the definitions rather than in this crate: a consumer one crate away
 cannot notice that a table was added to `HirProgram`, and would go on reporting
 the pass that fills it as inert.
@@ -269,7 +265,7 @@ the pass that fills it as inert.
 
 | level | example | reached by |
 |---|---|---|
-| expression | `Index::check` | `decision::fields::for_each` + the node's discriminant |
+| expression | `Index::check` | `integrity::decision_fields::for_each` + the node's discriminant |
 | local | `HirLocal::slot_class` | `hash_function_facts` |
 | function | `HirFunction::uses_arena` | `hash_function_facts` |
 | program | `HirProgram::discharged_faults` | `hash_side_tables` |
@@ -316,20 +312,11 @@ It **under-reports** by design elsewhere: a rewrite that leaves every stamp and
 every shape identical reads as "changed nothing". That is the safe direction for
 a debugging aid, which must never claim an effect that did not happen.
 
-### A pass outside a schedule
+### A phase that contains a schedule
 
-A transform the AST → HIR orchestrator calls directly has no schedule around
-it. Without a report of its own it reaches the journal as a timing row with no
-verdict, which `axle_trace` prints as *not observed*, the reading reserved for
-a lowering phase.
-
-The leaves that the orchestrator drives directly (`site-constructors`, `synth-destructors`,
-`bound-dispatch`, `object-sharing`, `upsert-idiom`, `returns-owned-string`,
-`string-acquire`, `returns-owned-string-after-acquire`, `materialize-temps`)
-go through `pass::watch::run_step`, which takes the label once and uses it for
-both the timing and the verdict.
-A phase that *contains* an observed schedule stays out: reporting the container as well would file "changed
-something" over the sub-pass that actually did.
+A phase that *contains* an observed schedule is not reported itself: filing the
+container as well would put "changed something" over the sub-pass that
+actually did.
 
 ## Cost
 
@@ -349,19 +336,19 @@ to compare them, and two runs on two threads must not interleave their records.
 |---|---|---|
 | Per-pass hooks | only the sites listed in *Two tiers* and *The refcount decisions*; other passes report through `PassObserver` alone (ran / changed) | `record(...)` at the verdict of the pass, see *Where to hook* |
 | Rewrite that leaves every stamp identical | reads as "changed nothing" by design (under-report) | none: the fingerprint hashes stamps, not intent |
-| Stamp in a field the fingerprint does not hash | the pass reported as inert | `program/fingerprint.rs` `hash_function_facts` / `hash_side_tables` |
+| Stamp in a field the fingerprint does not hash | the pass reported as inert | `integrity/fingerprint.rs` `hash_function_facts`, `program/table_fingerprint.rs` `hash_side_tables` |
 
 ## Guards
 
 | Property | Guard |
 |---|---|
-| the closure never runs when nobody listens | `decision::tests::test_record_outside_a_recorder_does_not_run_the_closure` |
+| the closure never runs when nobody listens | `test_record_outside_a_recorder_does_not_run_the_closure` in `crates/2-sema/axle_sema_decisions/src/recorder.rs` |
 | a closure may ask `recording()` while it is being recorded | `…::test_record_closure_may_query_the_journal_it_is_writing_to` |
 | a stamp change moves the fingerprint | `pass::watch::tests::test_fingerprint_moves_when_only_a_stamp_changes` |
 | a local / function stamp moves it too | `…::test_fingerprint_moves_when_a_local_stamp_changes`, `…_when_a_function_stamp_changes` |
 | a program-level decision moves it | `…::test_fingerprint_moves_when_a_program_level_decision_is_dropped`, `…_when_a_proof_table_is_dropped` |
 | recording that an analysis ran does **not** | `…::test_fingerprint_ignores_the_has_run_bookkeeping` |
-| a transform outside the schedule reports too | `axle_mcp` `test_trace_reports_a_transform_the_orchestrator_drives_directly` |
+| a row no toggle reaches reports too | `axle_mcp` `test_trace_row_without_toggle_is_observed` |
 | an uninstrumented pass still reports | `axle_mcp` `test_trace_covers_every_pass_not_only_the_instrumented_ones` |
 | a refcount refusal names its channel, shape or cause | `param_rc_convention::tests::test_journal_*`, `refcount_balance::tests::test_journal_*`, `thread_locality::tests::test_thread_locality_refusal_names_*` |
 | journalling moves no stamp | `…::test_stamp_is_unchanged_by_recording` in `param_rc_convention` and `refcount_balance`, `thread_locality::tests::test_thread_locality_stamp_is_unchanged_by_recording` |

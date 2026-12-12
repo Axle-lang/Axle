@@ -35,7 +35,7 @@ for i of lo..hi { d[i] = a[i] * s + b[i]; }      scalar source loop
         ▼
 vector main loop (Load, ArithBinary on Vec, Store) + scalar tail
         │  HirCallTarget::VectorBuiltin { shape, op }
-        ▼  codegen: hir_codegen::vector_builtins::lower
+        ▼  codegen: axle_codegen_lowering::vector_builtins::lower
         ├─ Fma / Sum / Max / Min on float lanes of a RuntimeKernel shape
         │     call __axle_simd_<op>_<shape> ──► trampoline: Acquire load of the slot,
         │                                       indirect call to the kernel installed at startup
@@ -50,7 +50,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 | Capability | Pipeline reach | Status |
 |---|---|---|
 | Type-level `Vec<elem, lanes>` (`HirType::Vec`) — ten lane elem kinds: eight integer (`i8`/`i16`/`i32`/`i64` × signed/unsigned) + two float (`f32`/`f64`) | `parse_simd_vec_name` → `HirType::Vec` → LLVM `<lanes x elem>` via `HirTypeMapper` | Shipped |
-| Method dispatch — value form `v.method(args)` (`dispatch_vec_instance`), index form `v[k]`, static form `Tx<L>.method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/` → codegen `hir_codegen/vector_builtins/` | Shipped |
+| Method dispatch — value form `v.method(args)` (`dispatch_vec_instance`), index form `v[k]`, static form `Tx<L>.method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/` → codegen `axle_codegen_lowering/src/vector_builtins/` | Shipped |
 | Surface ops | `splat`, `load`, `store`, `storeCompressed`, `fma`, `sum`, `max`, `min`, `select`, `shuffle` (one or two sources, any result width), `eq`, `lt`, `gt`, `movemask` (up to 64 lanes), `lane` (`v[k]`), `withLane` + the bare `f32x8(…)` literal constructor | Shipped |
 | Lane conversions | `T.convert(v)` / `T.saturate(v)` / `T.reinterpret(v)` — widen, narrow, saturating pack, same-bits view — [`builtins/convert.md`](builtins/convert.md) | Shipped |
 | Lane-wise integer arithmetic | `laneMin`, `laneMax`, `abs`, `addSaturating`, `subSaturating`, `mulHigh`, `dotPairs`, `leadingZeros`, `popcount` — target-free patterns x86 selects as one instruction each — [`builtins/lanewise.md`](builtins/lanewise.md) | Shipped |
@@ -78,7 +78,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 
 | Page | Topic |
 |---|---|
-| [`vec-types.md`](vec-types.md) | `HirType::Vec` shape, the ten lane elem kinds (signed/unsigned ints + floats), the `parse_simd_vec_name` grammar (lane bit-widths × total bit-width), `VectorElem` / `VectorShape` helpers in `axle_hir::expr::vector_shape` |
+| [`vec-types.md`](vec-types.md) | `HirType::Vec` shape, the ten lane elem kinds (signed/unsigned ints + floats), the `parse_simd_vec_name` grammar (lane bit-widths × total bit-width), the `VectorElem` and `VectorShape` helpers, held in `axle_hir_core` |
 | [`builtins.md`](builtins.md) | Every `VectorOp` variant — arity, sema validators, codegen lowering, LLVM intrinsics, error codes |
 | [`vector-arith.md`](vector-arith.md) | `+ - * / %` and `& \| ^ ~ << >> >>>` on `Vec<elem, lanes>` — shape rule, the scalar shift count's `Splat`, sema check + codegen path |
 | [`cpu-dispatch.md`](cpu-dispatch.md) | `axle_runtime::simd_dispatch` — `cpuid` probe, `CpuLevel` (Baseline / V2 / V3 / V4), per-shape `AtomicPtr<()>` install/load, trampoline ABI, `uses_simd` gate |
@@ -89,20 +89,20 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 
 | Concern | Authoritative location |
 |---|---|
-| Lane elem + shape types | `axle_hir::expr::vector_shape::{VectorElem, VectorShape}`, `axle_hir::expr::vector_op::VectorOp` |
-| HIR call-target variant | `axle_hir::HirCallTarget::VectorBuiltin { shape, op }` |
-| Type-name parser (`f32x8` → `HirType::Vec`) | `axle_sema::hir_builder::types::parse_simd_vec_name` |
-| Sema method dispatch | `axle_sema::hir_builder::expr::dispatch::calls::vector_builtins::*` |
-| Vector arith check | `axle_sema::hir_builder::expr::binary::arith::check` |
-| Vector bitwise / shift check (stand-alone and compound) | `axle_sema::hir_builder::expr::binary::bit_vector::check_operands` |
-| Sema diagnostic factories (E0714-E0718, E0292 `@vectorize` width) | `axle_sema::error::msg::simd` |
-| Codegen lowering | `axle_codegen::hir_codegen::vector_builtins::*` |
-| LLVM intrinsic name factories | `axle_codegen::labels::ll_fma_intrinsic` + `ll_reduce_{fadd,fmax,fmin,smax,smin,iadd}_intrinsic` |
-| LLVM SSA label constants | `axle_codegen::labels::LL_VEC_*` |
+| Lane elem + shape types | `axle_hir_core::{VectorElem, VectorShape}`, `axle_hir_core::vector::VectorOp` |
+| HIR call-target variant | `axle_hir::expr::HirCallTarget::VectorBuiltin { shape, op }` |
+| Type-name parser (`f32x8` → `HirType::Vec`) | `axle_sema_lowering::hir_builder::types::parse_simd_vec_name` |
+| Sema method dispatch | `axle_sema_lowering::hir_builder::expr::dispatch::calls::vector_builtins::*` |
+| Vector arith check | `axle_sema_lowering::hir_builder::expr::binary::arith::check` |
+| Vector bitwise / shift check (stand-alone and compound) | `axle_sema_lowering::hir_builder::expr::binary::bit_vector::check_operands` |
+| Sema diagnostic factories (E0714-E0718, E0292 `@vectorize` width) | `axle_sema_core::error::msg::simd` |
+| Codegen lowering | `axle_codegen_lowering::vector_builtins::*` |
+| LLVM intrinsic name factories | `axle_codegen_lowering::labels::ll_fma_intrinsic` + `ll_reduce_{fadd,fmax,fmin,smax,smin,iadd}_intrinsic` |
+| LLVM SSA label constants | `axle_codegen_lowering::labels::LL_VEC_*` |
 | Runtime trampoline symbols | `axle_common::abi::symbol::{SIMD_INIT, simd_fma_symbol, simd_reduce_symbol}` |
 | Runtime kernels + dispatch table | `axle_runtime::simd_dispatch::{mod, cpu_features, fma, reduce}` |
-| `uses_simd` init gate | `axle_hir::HirProgram::uses_simd` (sema flips it in `make_vec_call`); codegen reads it in `functions::emit_body` |
-| Codegen prologue emission | `axle_codegen::hir_codegen::functions::main_prologue::emit_simd_init` |
+| `uses_simd` init gate | `axle_hir::program::HirProgram::uses_simd` (sema flips it in `make_vec_call`); codegen reads it in `functions::emit_body` |
+| Codegen prologue emission | `axle_codegen_lowering::functions::main_prologue::emit_simd_init` |
 
 ## Targeted gain
 
@@ -114,7 +114,7 @@ The gain is largest where a kernel is dominated by lane-wise work that the wired
 - [`../sema/analyses/lowering-stamps/loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md) — `loop_unroll` directive feeding auto-vectorize
 - [`../errors/codes/simd.md`](../errors/codes/simd.md) — SIMD vector method dispatch (E0714-E0718) and the `@vectorize` width gate
 
-[`HirCallTarget::VectorBuiltin`]: ../../../crates/0-base/axle_hir/src/expr/call_target.rs
+[`HirCallTarget::VectorBuiltin`]: /crates/0-base/axle_hir/src/expr/calls/call_target.rs
 
 ## Limits / Uncabled
 

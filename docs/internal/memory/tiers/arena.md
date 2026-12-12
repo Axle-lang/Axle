@@ -175,7 +175,7 @@ then moves the chunk bookkeeping while the five globals stay where they were —
 an arena a parked context cannot get back, silently.
 
 Source: `axle_runtime/src/mem/arena/slot.rs` is the context's half;
-`axle_codegen/src/hir_codegen/alloc/arena_ops.rs` is the program's.
+`axle_codegen_lowering/src/alloc/arena_ops.rs` is the program's.
 
 ## Hot path: `reset_to_mark`
 
@@ -211,7 +211,7 @@ runtime.
 ## When sema picks the arena
 
 Sema runs two escape passes back-to-back inside
-[`hir_passes::escape`](../../../../crates/2-sema/axle_sema/src/hir_passes/memory/escape):
+[`hir_passes::escape`](/crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape):
 
 1. **Stack promotion** ([`promoter::StackPromoter`]) — rewrites any
    `HeapAlloc` whose `HirNodeId` does **not** appear in any escape
@@ -245,7 +245,7 @@ the argument with `libc::free`, and an arena block cannot be freed that way.
 | `Pair { s: Slot::Full(new Node(..)), k: 2 }` | every allocation a field holds, nested payloads included |
 
 The operands come from `HirExpr::aggregate_flow`. Guards:
-`crates/2-sema/axle_sema/src/hir_passes/memory/escape/kept_aggregate_tests.rs`,
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/kept_aggregate_tests.rs`,
 `tests/samples/compile_pass/memory/enum_payload_handed_to_an_own_constructor_parameter_lives_on_the_heap.axle`
 and
 `tests/samples/compile_pass/memory/struct_literal_handed_to_an_own_constructor_parameter_keeps_its_fields_on_the_heap.axle`.
@@ -349,7 +349,7 @@ otherwise.
 The children are allocated inside the constructor, where the write target
 is `self` — a receiver parameter — so the per-function escape walker would
 treat them as escaping and keep them on the heap. The
-`axle_sema::hir_passes::dispatch::ctor_inline` pre-check pass lifts that. At a
+`axle_sema_passes::hir_passes::dispatch::ctor_inline` pre-check pass lifts that. At a
 `let p = new C(pure args)` site whose class `C` is a base-less
 **synth-only-dtor** container with a straight-line constructor (one
 `self.field = new LeafChild(...)` or pure-leaf per field), it splices the
@@ -399,7 +399,7 @@ Unwind exits run the same chain (`ctx::cleanup::steps::emit`), so a `throw` cros
 
 Between two calls the global lags behind the slot (see [Chunk layout](#chunk-layout)), so a buffer the function bumped before a loop sits above the global. A turn marked from the global would rewind below that buffer, and the turn's scratch would be bumped over it. A second slot per scope fails the same way after the loop: the code that follows would bump from where the loop rewound, not from where the function stands.
 
-Scopes nest strictly, so one slot serves them all: each rewind stores its own mark back into it. Source: `live_cursor` in `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/arena_inline.rs`. The guards are `crates/6-tools/axle_cli/tests/integration/loop_arena_array_ir.rs` and the `loop_arena_array_*` samples, which read the pre-loop buffer back.
+Scopes nest strictly, so one slot serves them all: each rewind stores its own mark back into it. Source: `live_cursor` in `crates/3-codegen/axle_codegen_lowering/src/alloc/arena_inline.rs`. The guards are `crates/6-tools/axle_cli/tests/integration/loop_arena_array_ir.rs` and the `loop_arena_array_*` samples, which read the pre-loop buffer back.
 
 ## The constructor disposition survives the promotion
 

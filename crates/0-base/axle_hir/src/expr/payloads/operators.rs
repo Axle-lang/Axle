@@ -7,11 +7,14 @@
 //! [`HirArithBinary`] (`can_trap_on_overflow`, `division_cannot_trap`) read only
 //! those stamps, so a pass that moves an operation asks them and nothing else.
 
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, CompoundOp, IncDecOp, LogicOp, UnaryOp};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{
+    ArithOverflow, DivFacts, OverflowSafety, PlainOverflow, RangeSignedness,
+};
+
 use crate::expr::call_target::HirLValue;
-use crate::expr::{signedness, HirExpr};
-use crate::ops::{ArithOp, BitOp, CmpOp, LogicOp, UnaryOp};
-use crate::ty::HirType;
-use crate::verdict::{ArithOverflow, DivFacts, OverflowSafety, PlainOverflow};
+use crate::expr::HirExpr;
 
 /// Eager arithmetic binary operator payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -21,7 +24,7 @@ pub struct HirArithBinary {
     pub rhs: Box<HirExpr>,
     /// Unified type the two operands must be coerced to before the
     /// operation. Computed by sema (using
-    /// `axle_sema::assignability::promote_numeric`) at lowering time;
+    /// `axle_sema_core::assignability::promote_numeric`) at lowering time;
     /// codegen reads the field instead of re-running the promotion
     /// rule. Defaults to `Unit` when sema couldn't promote — codegen
     /// then falls back to `lhs.ty`.
@@ -33,9 +36,9 @@ pub struct HirArithBinary {
     /// `stdlib_meta.bin` blobs deserialisable), the witness every current
     /// scalar carries.
     #[serde(default)]
-    pub signedness: signedness::ScalarSignedness,
+    pub signedness: ScalarSignedness,
     /// What must be emitted around an integer `Div` / `Mod`, and what the
-    /// interval analysis proved about each operand — see [`crate::DivFacts`].
+    /// interval analysis proved about each operand — see [`axle_hir_core::verdict::DivFacts`].
     /// Inert for every other [`ArithOp`]. Absent means every guard kept; the
     /// storage and persistence reasons are on [`DivFacts`].
     #[serde(skip)]
@@ -96,12 +99,12 @@ impl HirArithBinary {
 
     /// `true` when this division or remainder cannot trap, whatever the
     /// dividend. The one answer to "can this division abort", shared with
-    /// [`Self::can_trap`](crate::HirArithBinary::can_trap).
+    /// [`Self::can_trap`](crate::expr::HirArithBinary::can_trap).
     ///
     /// A float one never does: IEEE-754 answers a zero divisor with `±Inf` or
     /// `NaN`. An integer one traps on `0` and on `-1` (paired with `INT_MIN` the
     /// quotient overflows), so it is total in two cases: a literal divisor
-    /// other than those two, or a stamped [`crate::DivGuard`] that has dropped **both**
+    /// other than those two, or a stamped [`axle_hir_core::verdict::DivGuard`] that has dropped **both**
     /// guards — the divisor is proven `>= 1`, which excludes `0` and `-1` for
     /// every dividend. A guard that keeps either one (the default, or loop
     /// invariance alone) says nothing about the divisor's value, so it stays on
@@ -135,7 +138,7 @@ pub struct HirCmpBinary {
     /// predicate. Stamped by sema from [`Self::unified_ty`], read by
     /// codegen's `ops::cmp`. See [`HirArithBinary::signedness`].
     #[serde(default)]
-    pub signedness: signedness::ScalarSignedness,
+    pub signedness: ScalarSignedness,
 }
 
 impl HirCmpBinary {
@@ -183,7 +186,7 @@ pub struct HirBitBinary {
     /// 4147483648. `#[serde(default)]` keeps a pre-field `stdlib_meta.bin`
     /// deserialisable, and `Signed` is what every such blob meant.
     #[serde(default)]
-    pub signedness: signedness::ScalarSignedness,
+    pub signedness: ScalarSignedness,
 }
 
 /// Range expression payload — `lo..hi` or `lo..=hi`.
@@ -200,7 +203,7 @@ pub struct HirRangeBinary {
     /// pre-field `stdlib_meta.bin` blobs deserialisable, matching the sibling
     /// witnesses on [`HirArithBinary`] / [`HirCmpBinary`] / [`HirCastExpr`].
     #[serde(default)]
-    pub signedness: signedness::RangeSignedness,
+    pub signedness: RangeSignedness,
 }
 
 /// Unary operator payload — `-x`, `!x`, `~x`.
@@ -235,21 +238,6 @@ pub struct HirCompoundExpr {
     pub exactness: OverflowSafety,
 }
 
-/// Operator family carried by [`HirCompoundExpr`] — either an
-/// arithmetic op (`+=`, `-=`, `*=`, `/=`, `%=`) or a bitwise op
-/// (`|=`, `&=`, `^=`, `<<=`, `>>=`). Unifying both under one HIR
-/// variant lets codegen reuse the single read-modify-write path
-/// (one `lvalue_ptr` evaluation, one load, one store) for both
-/// families. A separate `Assign(BitBinary(target_read, rhs))`
-/// desugaring would re-evaluate any side effects in the target's
-/// index / field path twice; the unified variant evaluates the
-/// lvalue once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum CompoundOp {
-    Arith(ArithOp),
-    Bit(BitOp),
-}
-
 /// Increment / decrement payload — `x++`, `x--`, `++x`, `--x`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirIncDecExpr {
@@ -261,24 +249,15 @@ pub struct HirIncDecExpr {
     pub exactness: OverflowSafety,
 }
 
-/// Kind of pre/post increment or decrement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum IncDecOp {
-    PreInc,
-    PreDec,
-    PostInc,
-    PostDec,
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::verdict::DivGuard;
 
     use super::*;
     use crate::expr::HirExprKind;
-    use crate::ids::HirNodeId;
-    use crate::stamp::{PassId, Reason, Stamped};
-    use crate::verdict::DivGuard;
 
     fn operand(ty: HirType, kind: HirExprKind) -> Box<HirExpr> {
         Box::new(HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind))
@@ -298,7 +277,7 @@ mod tests {
 
     #[test]
     fn test_division_cannot_trap_float_runtime_divisor_is_total() {
-        let divisor = HirExprKind::Local(crate::ids::LocalId::new(0));
+        let divisor = HirExprKind::Local(axle_hir_core::ids::LocalId::new(0));
         assert!(division(HirType::F64, divisor).division_cannot_trap());
     }
 
@@ -322,7 +301,7 @@ mod tests {
 
     #[test]
     fn test_division_cannot_trap_integer_runtime_divisor_can_trap() {
-        let divisor = HirExprKind::Local(crate::ids::LocalId::new(0));
+        let divisor = HirExprKind::Local(axle_hir_core::ids::LocalId::new(0));
         assert!(!division(HirType::I32, divisor).division_cannot_trap());
     }
 
@@ -330,7 +309,7 @@ mod tests {
     fn runtime_division_guarded(guard: DivGuard) -> HirArithBinary {
         let mut op = division(
             HirType::I32,
-            HirExprKind::Local(crate::ids::LocalId::new(0)),
+            HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
         );
         op.div_mut().guard =
             Stamped::new(guard, PassId::DivGuard, Reason::ProvenPositiveDivisorRange);

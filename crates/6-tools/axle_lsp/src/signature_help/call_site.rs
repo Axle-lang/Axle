@@ -16,7 +16,7 @@
 use ropey::Rope;
 
 use axle_diagnostics::SourceId;
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr};
 use axle_lexer::{tokenize_recovering, SpannedToken, Token};
 
 /// Position of an argument among the arguments the user wrote — the receiver

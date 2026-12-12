@@ -53,7 +53,7 @@ Each tier proves a different fact, so each reaches a different set of guards:
 The bounds-elision tiers run in sequence, each pass only upgrading
 `Checked → Elided`, and the stamp records which tier did it first
 (`Stamped<BoundsCheckPolicy>`, [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md)). The schedule table is
-`crates/2-sema/axle_sema/src/hir_analyses/schedule.rs`; the bounds-tier rows
+`crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs`; the bounds-tier rows
 (`range`, `bounds_dom`, `bounds_redundancy`) are built in `schedule_bounds.rs`.
 The part that matters here, with `…` for rows that do not touch these guards:
 
@@ -78,7 +78,7 @@ the code-motion rows and hand them a division that cannot trap. Every row that r
 | `range` | `len_source` | reads the length source stamped on each access |
 | `bounds_dom` | `range`, `len_source` | reads `range`'s stamps and the stamped length source |
 | `bounds_redundancy` | `range`, `index_signedness` | reads `range`'s stamps and the lower-bound witness `relational::proven_nonneg_locals` |
-| `positive_range` | `range` | reads the intervals `range` fills (`crates/2-sema/axle_sema/src/hir_analyses/arithmetic/positive_range.rs`) to recover the variable divisors `div_guard` refused. It folds into the plan `div_guard` wrote, and that row sits in the transform table, so no `requires` here can name it: phase order holds the position and `whole_order`'s tests pin it |
+| `positive_range` | `range` | reads the intervals `range` fills (`crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/positive_range.rs`) to recover the variable divisors `div_guard` refused. It folds into the plan `div_guard` wrote, and that row sits in the transform table, so no `requires` here can name it: phase order holds the position and `whole_order`'s tests pin it |
 | `index_signedness` | — | runs *before* `range`, so an interval is no source for it: it classifies an index from the literal seed and from the declared window of a bounded slot the body never writes (`index_signedness/window_seed.rs`), both premises that need no interpretation. What `range` proves about an index or a range bound is filed in `nonneg_values` for the passes after it |
 | `loop_bounds_hoist` (optional) | `template_body`, `len_source`, `termination`, `may_throw_post_fault`, `trait_dispatch_rows` | runs late, so the length it hoists against is already stamped and a callee is admitted on its final exception set and termination proof; a trait call is admitted on the bodies of its dispatch rows |
 
@@ -97,7 +97,7 @@ last motion row has run, the HIR may carry only facts that hold at *every* posit
 | a literal | its value is the text |
 | the declared window of a slot the body never writes and never takes the address of | every store went through the window check, and no store is left to move |
 
-`BoundedSlots` (`axle_hir_facts::int::bounded_slots`) is the one writer of "which bounded
+`BoundedSlots` (`axle_sema_facts::int::bounded_slots`) is the one writer of "which bounded
 slots are premises": `BoundedSlots::of(&HirFunction)` answers a `LocalId` or `ParamId` with
 its window, and refuses (`None`) a slot the body writes or takes the address of
 (`binding_writes` counts `&x`), a window with `lo > hi`, and an id declared twice. It is
@@ -107,7 +107,7 @@ the ids a stored copy would be keyed by. Four readers share it:
 | Reader | What it reads the window for |
 |---|---|
 | `div_guard` (transform row, before `licm`) | a divisor read whose window floor is `>= 1` proves both the zero and the `INT_MIN / -1` fault impossible |
-| `trip_count` | a `for` bound that is a premise slot gives `HirTripCount::AtMost(ceiling)` through `axle_sema_kernel::interval::trip_ceiling`; never an exact count, and an empty range clamps to one header visit |
+| `trip_count` | a `for` bound that is a premise slot gives `HirTripCount::AtMost(ceiling)` through `axle_interval::trip_ceiling`; never an exact count, and an empty range clamps to one header visit |
 | `auto_vectorize` (`LaneSpan::is_profitable`) | a ceiling under `AUTOVEC_MIN_TRIP_COUNT` leaves the loop scalar |
 | `index_signedness` (`window_seed`) | a window floor `>= 0` makes an index read non-negative |
 
@@ -127,11 +127,11 @@ it because no value outside could be stored.
 
 | Piece | Where | What it does |
 |---|---|---|
-| the window | `Window::declared` (`axle_sema_kernel::arith_fit`), `HirType::Bounded` | the kernel's window, inclusive both ends, refused (`None`) when reversed; a slot's type carries it, an expression's never does |
+| the window | `Window::declared` (`axle_interval::arith_fit`), `HirType::Bounded` | the algebra's window, inclusive both ends, refused (`None`) when reversed; a slot's type carries it, an expression's never does |
 | the store marker | `hir_builder::expr::coerce::window_store` | at each boundary with a declared type (`let`, assignment, argument, `return`, the tail of a body, a field): the value as is when `infer_range` proves it inside the window, E0808 when it is a constant outside, else a `CheckedIntNarrowing` cast into the bounded type that **marks** an unproven store |
 | the proof | `range/window.rs`, `range/driver.rs` (`prove_windows`), the `window_proof` row | interprets every body that holds a marker with `RangeMode::Window`; when the operand is proven inside the window ([`value_verdict`](value-range/arith-fit.md)) the cast becomes the plain conversion. The one writer of `HirCastExpr::discharge_window_check` |
 | the refusal | `hir_checks::window_contract`, the `window_contract` row | a `Verify` row right after the proof: one E0820 per marker left, spanning the stored value |
-| the premise | `int_type_range` (`axle_hir_facts::int::ty_range`), `seed_declared_windows`, `RangeCtx::declared_windows` (`range/driver.rs`, `range/ctx.rs`) | a bounded type answers its declared window; a bounded **parameter** is seeded with it on entry *and* after any write to it; a bounded **local** is met with it on every read, because a join or a widening loses the stored interval but not the contract; a call reads the result window its callee's signature declares (`CalleeSummaries::return_range`); a **field** read (`HirExprKind::Field`) answers the window its slot declares (`CalleeSummaries::field_window`, `RangeCtx::field_read`), looked up by the `(origin, index)` the read names — the read's own type is peeled and says nothing. The premise is the store check's: a bounded field of an `extern "C"` record is refused (E0749), and a store through a raw address is the one channel the check does not see. Only a window containing `0` is read: a field starts zero-filled (a class no constructor assigns it, a struct left default) and that implicit store passes no check, so a window excluding `0` stays unread and the access keeps its check |
+| the premise | `int_type_range` (`axle_sema_facts::int::ty_range`), `seed_declared_windows`, `RangeCtx::declared_windows` (`range/driver.rs`, `range/ctx.rs`) | a bounded type answers its declared window; a bounded **parameter** is seeded with it on entry *and* after any write to it; a bounded **local** is met with it on every read, because a join or a widening loses the stored interval but not the contract; a call reads the result window its callee's signature declares (`CalleeSummaries::return_range`); a **field** read (`HirExprKind::Field`) answers the window its slot declares (`CalleeSummaries::field_window`, `RangeCtx::field_read`), looked up by the `(origin, index)` the read names — the read's own type is peeled and says nothing. The premise is the store check's: a bounded field of an `extern "C"` record is refused (E0749), and a store through a raw address is the one channel the check does not see. Only a window containing `0` is read: a field starts zero-filled (a class no constructor assigns it, a struct left default) and that implicit store passes no check, so a window excluding `0` stays unread and the access keeps its check |
 | the transfer | `transfers::int_cast` | a checked narrowing into a bounded type yields its operand met with the window |
 
 ### The proof runs in every configuration
@@ -189,7 +189,7 @@ like an explicit `return`.
 
 ## Complement — `loop_bounds_hoist`
 
-`crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/` replaces a
+`crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/` replaces a
 counted loop nest's **per-iteration** bounds guards with ONE preheader precheck
 per access group, then elides the in-body guards. It covers both
 `for (i of L..n) { arr[i] }` and the counted `while`
@@ -203,11 +203,11 @@ shape neither the lowering-time symbolic length bound, `bounds_redundancy` nor
 `relational` reaches.
 
 The precheck is `HirBoundsPrecheck`
-(`crates/0-base/axle_hir/src/stmt/bounds_precheck.rs`), stamped on the outermost
+(`crates/0-base/axle_hir/src/stmt/iteration/bounds_precheck.rs`), stamped on the outermost
 loop of the nest. It traps unless, over the whole nest, the group's smallest index
 is `>= 0` and its largest index plus the access extent is `<= length` (and `<` the
 index limit when one is stamped). Codegen transcribes it in the loop preheader
-(`crates/3-codegen/axle_codegen/src/hir_codegen/loops/precheck.rs`, shared by
+(`crates/3-codegen/axle_codegen_lowering/src/loops/precheck.rs`, shared by
 `for-of` ranges and the `while` / `for` builder).
 
 The hoist is sound only under conditions the pass checks before stamping. The
@@ -238,7 +238,7 @@ precheck type on a vector main loop.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `loop_bounds_hoist` refuses a loop whose body calls a callee that is not stable | by design: a callee that loops, throws, recurses, frees, re-points an array or stores through a pointer may move what the precheck read | [`effects.md`](effects.md), [`relational/limits.md`](relational/limits.md) |
-| Hoist of a generic template body | by design: the template is skipped and its concrete instance is hoisted, because the precheck does not survive the per-instance clone | `crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/run.rs` (`run`) |
+| Hoist of a generic template body | by design: the template is skipped and its concrete instance is hoisted, because the precheck does not survive the per-instance clone | `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/run.rs` (`run`) |
 
 ---
 
@@ -253,7 +253,8 @@ precheck type on a vector main loop.
   stamps (`index_signedness` feeds the same GEP path; `scalar_signedness`
   the same wrap-aware signedness discipline)
 - [`../../overview/crate-layout.md`](../../overview/crate-layout.md) — the
-  L0 `axle_sema_kernel` (interval lattice + dataflow engines) and R-09
+  L0 `axle_interval` (the interval lattice), `axle_sema_kernel` (the dataflow
+  engines) and R-09
 - [`shape.md`](shape.md) · [`effects.md`](effects.md) — the other analyses
-- `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs` — the `Elided`
+- `crates/3-codegen/axle_codegen_lowering/src/mem/index/gep.rs` — the `Elided`
   consumer (bounds-check emission)

@@ -1,6 +1,6 @@
 ---
 name: axle-docs-sema
-description: "Sema internals (`axle_sema`) — the AST→HIR pipeline and every pass that stamps a decision codegen later reads: lowering stamps, value-range / div-guard / dominance bounds elision, relational bounds-check elision, shape / effects / object-layout / tail-call analyses, the transform passes (const-fold, array idioms, LICM, CSE, TRE, escape promote, factory inline, async lowering, array spread-concat), the checks (ownership, flow, exceptions, closeable, visibility, unsafe gate), typing (assignability, narrowing, traits/generics/monomorphisation) and the `LowerCtx` lowering surface. Load when the question is what sema decides, which pass stamps which field, or when adding or changing a sema pass."
+description: "Sema internals (`axle_sema_lowering`, `axle_sema_passes`, `axle_sema_core`, `axle_sema`) — the AST→HIR pipeline and every pass that stamps a decision codegen later reads: lowering stamps, value-range / div-guard / dominance bounds elision, relational bounds-check elision, shape / effects / object-layout / tail-call analyses, the transform passes (const-fold, array idioms, LICM, CSE, TRE, escape promote, factory inline, async lowering, array spread-concat), the checks (ownership, flow, exceptions, closeable, visibility, unsafe gate), typing (assignability, narrowing, traits/generics/monomorphisation) and the `LowerCtx` lowering surface. Load when the question is what sema decides, which pass stamps which field, or when adding or changing a sema pass."
 ---
 
 # Axle — sema (AST → HIR)
@@ -18,7 +18,7 @@ workaround.
 ## Pipeline
 
 - @docs/internal/sema/pipeline/overview.md — `SemaPipeline` staged orchestration: what runs before lowering, before checks, after checks.
-- @docs/internal/sema/pipeline/pre-passes.md — the six sequential AST walkers (preregister + lower-declarations) that remove declaration-order constraints.
+- @docs/internal/sema/pipeline/pre-passes.md — the seven sequential AST walkers (preregister + lower-declarations) that remove declaration-order constraints.
 - @docs/internal/sema/pipeline/config.md — `TransformsToggle` / `PipelineConfig`, and which caller (CLI vs LSP vs opt level) gets which set.
 
 ## Lowering (AST → HIR)

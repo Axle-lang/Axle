@@ -22,7 +22,11 @@ use std::iter;
 use tower_lsp::lsp_types::{CodeActionOrCommand, CodeActionParams, TextEdit, Url, WorkspaceEdit};
 
 use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir::{naming, HirCallTarget, HirExprKind, HirField, HirProgram, HirTypeDef, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
+
+use axle_hir::expr::{HirCallTarget, HirExprKind};
+use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 
 use axle_lexer::Token;
 

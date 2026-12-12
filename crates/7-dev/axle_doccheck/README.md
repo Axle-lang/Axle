@@ -4,18 +4,19 @@ A written reference is a claim that rots: a page cites a file and a line, the
 file is split, and the citation now points past its end with nothing going red.
 This is the gate that reads every such claim and asks whether it still lands.
 
-**Five roots and the code.** The markdown under `docs/internal/`, `docs/`,
-`.claude/rules/` and `crates/` — the per-crate READMEs — plus the four
-top-level pages, and the **comments** of every Rust file under `crates/`. A
+**The roots and the code.** The markdown under `docs/internal/`, `docs/`,
+`.claude/rules/`, `.claude/skills/`, `.claude/agents/` and `crates/` — the
+per-crate READMEs — plus the four top-level pages, and the **comments** of
+every Rust file under `crates/`. A
 `//!` block cites the same things a page does: a repository path, a
 `file.rs:120` line, an `E0xxx`, a script name. Retiring a gate or splitting a
 file leaves those citations behind just as surely.
 
-The last three roots are there for a reason the documentation trees do not
-need. A page inside `docs/internal/` is cross-referenced by its siblings, so a
-drifting claim tends to contradict one of them; nothing has to agree with
-`CONVENTIONS.md`, with a crate README, or with the pages a reader consults
-before anything else.
+The roots outside the documentation trees are there for a reason those trees
+do not need. A page inside `docs/internal/` is cross-referenced by its
+siblings, so a drifting claim tends to contradict one of them; nothing has to
+agree with `CONVENTIONS.md`, with a skill or an agent file, with a crate
+README, or with the pages a reader consults before anything else.
 
 Only the comments are read: everything outside one is blanked before the checks
 run, so a gate name written as *test data* in a string literal is not a claim.
@@ -34,6 +35,7 @@ cargo run -p axle_doccheck -- --write  # regenerate the tree.md inventory blocks
 | Check | Question | Closed domain that makes it decidable |
 |---|---|---|
 | `dead-link` | does the link land? | the file system |
+| `climbing-link` | does a link that leaves its tree start at the repository root? | the first path component of the page and of the target |
 | `dead-anchor` | does `page.md#heading` exist? | the headings of the target page |
 | `dead-section` | does `§"Title"` name a section? | the headings and bold lead-ins of the linked pages, and of the page itself |
 | `dead-line-ref` | does `file.rs:120` have 120 lines? | the file's length |

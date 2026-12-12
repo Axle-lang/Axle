@@ -83,7 +83,7 @@ checkpoint. Nothing crosses unvalidated, unbounded or uncounted:
 | What | Where it lives | CONV |
 |---|---|---|
 | A runtime symbol `__axle_*` | `axle_common::abi::*` | CONV-005 |
-| An LLVM label / global | `axle_codegen::labels::*` | CONV-006 |
+| An LLVM label / global | `axle_codegen_lowering::labels::*` | CONV-006 |
 | A shared numeric threshold | `axle_common::limits::*` | CONV-007 |
 | A diagnostic message | `error::msg::*` / `SemanticError::*` factory | CONV-008 |
 | A rendered type | `pretty::pretty_type(types, ty)`, never `{:?}` | CONV-009 |
@@ -94,8 +94,8 @@ checkpoint. Nothing crosses unvalidated, unbounded or uncounted:
  1. token (axle_lexer)              if a new keyword
  2. AST variant (axle_ast)
  3. parsing (axle_parser)          + test_parse_<unit>_<scenario>_<expected>
- 4. HIR variant (axle_hir)         + naming
- 5. AST → HIR lowering (axle_sema)
+ 4. HIR variant (axle_hir)         + axle_hir_core::naming
+ 5. AST → HIR lowering (axle_sema_lowering)
  6. check E0xxx (hir_checks)       + its place in the registry, + requires()
  7. transform (hir_passes)         if the feature introduces one
  8. analysis (hir_analyses)        stamps the field — the SINGLE WRITER

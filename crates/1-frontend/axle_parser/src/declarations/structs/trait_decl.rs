@@ -6,7 +6,8 @@
 //! the trait by a module-level `impl Trait for Type` block (`trait_impl`), so
 //! an `impl` written inside the body is refused and pointed there.
 
-use axle_ast::{AxleType, DeclarationKind, TraitDecl, TraitMethod};
+use axle_ast::declaration::{DeclarationKind, TraitDecl, TraitMethod};
+use axle_ast::types::AxleType;
 
 use axle_lexer::Token;
 
@@ -124,7 +125,7 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{DeclarationKind, TraitDecl};
+    use axle_ast::declaration::{DeclarationKind, TraitDecl};
 
     use axle_lexer::tokenize;
 

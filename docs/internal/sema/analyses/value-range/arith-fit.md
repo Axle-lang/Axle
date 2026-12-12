@@ -5,7 +5,7 @@ exact result lie inside the window of its type? Under the wrapping policy the an
 buys the flagged instruction (`nsw` / `nuw`) and a rewrite that needs a result that
 cannot wrap; under the trapping policy it also removes the abort. The kernel
 answers it once
-(`axle_sema_kernel::arith_fit`: `Window`, `ArithObligation`, `arith_verdict` →
+(`axle_interval::arith_fit`: `Window`, `ArithObligation`, `arith_verdict` →
 `FitVerdict::{Proven, Unproven}`); sema stamps the answer on the node; codegen reads it.
 
 ```text
@@ -107,7 +107,7 @@ shapes give a loop-carried value one:
 Which way it errs: a counter whose range is unbounded (`0..n` for an unknown `n`),
 whose step sits under a branch or in a nested statement, that a second statement
 writes, or whose bound leaves the width, gets no pin and keeps its check. The
-recogniser of the step and the count of writes are `axle_hir_facts::loops`'s; a
+recogniser of the step and the count of writes are `axle_sema_facts::loops`'s; a
 wrapping step is not read as a step (`step_delta`), since it goes back to the
 bottom of the type.
 

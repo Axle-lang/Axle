@@ -1,0 +1,9 @@
+# Fixture: the vocabulary of the HIR naming the decision journal. The journal
+# is a property of one compilation run; a type that names it could not be
+# described without a recorder. Must stay rejected.
+[package]
+name = "axle_hir_core"
+version = "0.0.0"
+
+[dependencies]
+axle_sema_decisions.workspace = true

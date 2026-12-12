@@ -22,7 +22,11 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirProgram, HirType, HirVisit};
+use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirProgram;
+use axle_hir::visitor::HirVisit;
 
 /// Walk the whole program and panic on the first violated invariant.
 pub fn assert_hir_well_formed(hir: &HirProgram) {
@@ -47,11 +51,11 @@ pub fn assert_hir_well_formed(hir: &HirProgram) {
             f.name,
         );
         walker.enter(!f.is_template_body);
-        axle_hir::walk_hir_function(&mut walker, f);
+        axle_hir::visitor::walk_hir_function(&mut walker, f);
     }
     for lambda in &hir.lambdas {
         walker.enter(true);
-        axle_hir::walk_hir_lambda(&mut walker, lambda);
+        axle_hir::visitor::walk_hir_lambda(&mut walker, lambda);
     }
 }
 
@@ -99,6 +103,6 @@ impl HirVisit for WellFormed {
             "I-SEMA-3: HirType::Error on expression {:?} after Ok analysis",
             expr.id,
         );
-        axle_hir::walk_hir_expr(self, expr);
+        axle_hir::visitor::walk_hir_expr(self, expr);
     }
 }

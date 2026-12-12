@@ -7,8 +7,9 @@
 //! is handed out, while a throw leaves through the cleanup chain that rewinds the
 //! frame, and a catch inside the frame must find the buffer still live.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::ARRAY_ALLOC_COUNT_NEGATIVE_MSG;
+
+use axle_codegen::OptLevel;
 
 use super::alloc_stats::{build_source_and_run_at, AllocCounter};
 use super::arena_matrix_support::{

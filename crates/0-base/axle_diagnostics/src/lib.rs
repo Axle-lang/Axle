@@ -1,4 +1,4 @@
-//! Layer: L1 — Data / core — types and traits, no side effects.
+//! Layer: L0 — Vocabulary — what every phase names; depends on no tree.
 //! Depends on: nothing in-workspace.
 //!
 //! Source positions — Layer 1 (L1 DOMAIN).

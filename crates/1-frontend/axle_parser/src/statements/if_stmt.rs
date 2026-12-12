@@ -1,6 +1,6 @@
 //! Parse `if` / `else if` / `else` statements.
 
-use axle_ast::{Statement, StatementKind};
+use axle_ast::statement::{Statement, StatementKind};
 
 use axle_lexer::Token;
 

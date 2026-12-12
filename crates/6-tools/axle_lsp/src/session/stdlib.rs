@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 use axle_stdlib_drift::fingerprint::SourceDrift;
 
 static LOAD_FAILED: AtomicBool = AtomicBool::new(false);

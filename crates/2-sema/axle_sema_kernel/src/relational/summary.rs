@@ -191,8 +191,9 @@ pub fn intersect(summaries: &[Dbc]) -> Dbc {
 mod tests {
     use std::slice;
 
+    use axle_interval::POS_INF;
+
     use super::*;
-    use crate::interval::POS_INF;
     use crate::relational::query_diff;
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {

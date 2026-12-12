@@ -23,8 +23,10 @@ pub(crate) mod functions;
 pub(crate) mod structs;
 pub(crate) mod use_decl;
 
-use axle_ast::declaration::EmptyExternBlock;
-use axle_ast::{Annotation, Declaration, DeclarationKind, NodeId, Span, Visibility};
+use axle_ast::declaration::{
+    Annotation, Declaration, DeclarationKind, EmptyExternBlock, Visibility,
+};
+use axle_ast::{NodeId, Span};
 
 use axle_lexer::Token;
 
@@ -284,13 +286,13 @@ impl Parser {
 
 #[cfg(test)]
 mod visibility_tests {
-    use axle_ast::{ClassMember, DeclarationKind, Visibility};
+    use axle_ast::declaration::{ClassMember, DeclarationKind, Visibility};
 
     use axle_lexer::tokenize;
 
     use crate::Parser;
 
-    fn parse_one(src: &str) -> Result<axle_ast::Declaration, ()> {
+    fn parse_one(src: &str) -> Result<axle_ast::declaration::Declaration, ()> {
         let tokens = tokenize(src).expect("lex");
         let mut parser = Parser::new(tokens);
         parser.parse_declaration().map_err(|_| ())

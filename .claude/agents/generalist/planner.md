@@ -109,7 +109,7 @@ Fill this for every feature. It is what makes the implementation mechanical.
 | Lexer      | axle_lexer     | token `XxxKw`, or none                          |
 | Parser     | axle_parser    | the decl/stmt/expr rule, the Pratt precedence   |
 | AST        | axle_ast       | variant `AstX`                                  |
-| AST → HIR  | axle_sema      | lower to `HirExprKind::Xxx { … }`               |
+| AST → HIR  | axle_sema_lowering | lower to `HirExprKind::Xxx { … }`               |
 | Pre-pass   | hir_passes     | const_fold / escape? (or nothing)               |
 | Check      | hir_checks     | E0xxx, its place in CheckRegistry, requires()   |
 | Transform  | hir_passes     | a new rewrite? (post-check)                     |
@@ -131,7 +131,7 @@ Fill this for every feature. It is what makes the implementation mechanical.
  1. token (axle_lexer)          if a new keyword
  2. AST variant (axle_ast)
  3. parsing (axle_parser)      + test_parse_*
- 4. HIR variant (axle_hir)     + naming
+ 4. HIR variant (axle_hir)     + axle_hir_core::naming
  5. AST → HIR lowering (sema)
  6. check E0xxx (hir_checks)   + its place in CheckRegistry + requires()
  7. transform (hir_passes)     if the feature introduces one

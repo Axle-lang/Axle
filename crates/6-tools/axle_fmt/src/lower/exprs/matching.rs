@@ -6,7 +6,9 @@
 //! is what lets a nested switch re-indent correctly and keeps the
 //! formatting idempotent, since the AST stores no layout.
 
-use axle_ast::{AxleType, MatchTypeArm, MatchTypeBody, TypePattern};
+use axle_ast::declaration::TypePattern;
+use axle_ast::expression::{MatchTypeArm, MatchTypeBody};
+use axle_ast::types::AxleType;
 
 use super::lower_expr;
 use crate::doc::Doc;

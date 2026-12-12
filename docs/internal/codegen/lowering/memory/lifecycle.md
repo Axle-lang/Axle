@@ -4,7 +4,7 @@
 
 **Why.** Every allocation must be released exactly once, through the allocator that made it. A release through the wrong allocator, or twice, is a crash that can surface far from its cause.
 
-**How.** Sema decides the tier and the release shape, and stamps them. `hir_codegen/alloc/` and `hir_codegen/mem/` emit the matching free or cleanup sequence. The bulk operations, the ownership transitions, the array layout and the length source each have their own page, linked below.
+**How.** Sema decides the tier and the release shape, and stamps them. `axle_codegen_lowering/src/alloc/` and `axle_codegen_lowering/src/mem/` emit the matching free or cleanup sequence. The bulk operations, the ownership transitions, the array layout and the length source each have their own page, linked below.
 
 ## The release kinds
 

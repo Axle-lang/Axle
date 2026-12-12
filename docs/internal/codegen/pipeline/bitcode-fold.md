@@ -24,9 +24,9 @@ gives it two: `axle_stdlib::STDLIB_BITCODE` (`stdlib.bc`) and
 `axle_runtime::RUNTIME_BITCODE` (`runtime.bc`). A compile given no extra
 bitcode folds no blob. `Compiler::prepare_user_module` (`compiler/pipeline.rs`)
 calls `fold_foreign_code` (`compiler/fold.rs`), which calls
-`link_extra_bitcodes`. The mechanism is the kernel's: `module::link_bitcodes_by_need`
-(`crates/3-codegen/axle_codegen_kernel/src/link_needed.rs`) over the C++ entry
-points of `crates/3-codegen/axle_codegen_kernel/link_shim.cpp`.
+`link_extra_bitcodes`. The mechanism is the LLVM kernel's: `module::link_bitcodes_by_need`
+(`crates/3-codegen/axle_codegen_llvm_kernel/src/module/fold/link_needed.rs`) over the C++ entry
+points of `crates/3-codegen/axle_codegen_llvm_kernel/link_shim.cpp`.
 
 ## What a fold must leave
 
@@ -111,7 +111,7 @@ the data and their layout are the whole fold's.
 
 ## Guards
 
-- `crates/3-codegen/axle_codegen_kernel/src/tests/link_needed.rs`: blob order
+- `crates/3-codegen/axle_codegen_llvm_kernel/src/tests/module/link_needed.rs`: blob order
   restored against a chase that reaches symbols in another order
   (`test_link_bitcodes_by_need_lays_the_reached_symbols_out_in_blob_order`); the
   kept set equals the whole fold's minus the unreached

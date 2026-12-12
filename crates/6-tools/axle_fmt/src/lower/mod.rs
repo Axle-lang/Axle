@@ -7,7 +7,7 @@
 //! sequencing helpers below, which interleave recovered comments and
 //! source-faithful blank lines between sibling nodes.
 //!
-//! Entry invariant: an [`axle_ast::Program`] parsed from `src`, plus a
+//! Entry invariant: an [`axle_ast::program::Program`] parsed from `src`, plus a
 //! freshly-scanned [`Trivia`]. Exit invariant: a [`Doc`] whose every
 //! comment has been drained from the cursor exactly once.
 
@@ -22,7 +22,8 @@ pub(crate) use layout::{lower_seq, lower_seq_spaced, run_column, Separation};
 use std::cell::Cell;
 use std::collections::HashMap;
 
-use axle_ast::{Block, Program};
+use axle_ast::program::Program;
+use axle_ast::statement::Block;
 
 use crate::comments::Trivia;
 use crate::config::FmtConfig;

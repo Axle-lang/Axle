@@ -1,0 +1,8 @@
+# Fixture: a pass crate naming the lowering. Both are L2, so the derived pass
+# sees a same-layer edge and says nothing: only the enumerated row refuses it. Must stay rejected.
+[package]
+name = "axle_sema_passes"
+version = "0.0.0"
+
+[dependencies]
+axle_sema_lowering.workspace = true

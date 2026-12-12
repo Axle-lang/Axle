@@ -8,7 +8,7 @@ verdicts in a build: one before the blocking checks, one after them.
 runs, and every pass walks the whole program. Without the verdict, the cost of
 a build follows the size of its dependencies and not the size of the program.
 
-Code: `crates/2-sema/axle_sema/src/hir_passes/reach/`. Stamp:
+Code: `crates/2-sema/axle_sema_passes/src/hir_passes/reach/`. Stamp:
 `HirFunction::reach`, written through `HirFunction::set_reach`.
 
 ## Where it runs
@@ -47,7 +47,7 @@ A build of one crate has no dependency body, so the first verdict is skipped.
 
 | Decision | Reason |
 |---|---|
-| After `upsert-idiom` and the pre-check transforms | those steps mint calls to bodies nothing called before (a container's role methods, a bulk helper); the closure must see them |
+| After the pre-check table, `upsert_idiom` included | those steps mint calls to bodies nothing called before (a container's role methods, a bulk helper); the closure must see them |
 | Before the blocking checks | the checks and the transforms interleaved with them, drop insertion among them, are the largest part of what ran on dropped bodies |
 | The second verdict after async lowering | the state machines it mints are reached through their creation sites |
 | Not a row of a pass table | it is neither `Optimise` nor read by mandatory work; it is a hand step of the pipeline, like async lowering |
@@ -72,7 +72,7 @@ a node.
 
 | Edge | Source | Covers |
 |---|---|---|
-| A call | the call graph of `axle_hir_facts::call`, every site, trait slots expanded to their rows | calls, the constructor an allocation runs, `super(...)`, the destructor a release statement runs, every arm of a trait call |
+| A call | the call graph of `axle_sema_facts::call`, every site, trait slots expanded to their rows | calls, the constructor an allocation runs, `super(...)`, the destructor a release statement runs, every arm of a trait call |
 | A function named without being called | `references.rs` | a function value, a closure, a coroutine's resume function, an arena finaliser |
 | A type that is named | `references.rs` collects the types, `type_edges.rs` says what each brings | destructors and dispatch bodies codegen calls with no call written in the HIR |
 
@@ -116,11 +116,11 @@ reader can meet a function stamped unreached that still carries code.
 
 ## Guards
 
-- `crates/2-sema/axle_sema/src/tests/reach_dependencies.rs`: on two-crate
+- `crates/2-sema/axle_sema/tests/pipeline/reach_dependencies.rs`: on two-crate
   programs, an unreached dependency function is dropped unjudged, a reached
   one is judged, an uncalled function of the built crate is judged and so is
   what it calls, and a destructor reached through a type is kept.
-- `crates/2-sema/axle_sema/src/tests/reach.rs`: a function no path runs is
+- `crates/2-sema/axle_sema/tests/pipeline/reach.rs`: a function no path runs is
   stamped and bodiless; a trait call keeps every implementer and an unmentioned
   trait none; a destructor keeps what it calls; a function taken as a value is
   kept; a program without an entry point and an inspection run drop nothing;

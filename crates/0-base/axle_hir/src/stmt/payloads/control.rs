@@ -3,12 +3,12 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::MonitorExclusion;
 
 use crate::expr::{HirExpr, WithheldLevel};
-use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::stmt::{HirBlock, HirStmt};
-use crate::ty::HirType;
-use crate::verdict::MonitorExclusion;
 
 /// `throw expr;` payload. `thrown_class` is the resolved class id
 /// after sema peels pointer/nullable wrappers off `value.ty` — the
@@ -136,34 +136,6 @@ pub enum HirElseRef<'a> {
     ElseIf(&'a HirStmt),
 }
 
-/// Which arm of an `if` is provably always-cold — leaves the enclosing
-/// function via `throw`, or unconditionally calls a `cold` (always-throw)
-/// function, on **every** path through that arm.
-///
-/// Stamped per-`if` (keyed by the condition node) into
-/// [`crate::HirProgram::cold_if_arms`] by
-/// `axle_sema::hir_analyses::cold_fn`, and read by codegen's
-/// `stmt::if_stmt` lowering, which attaches a `!prof` `branch_weights`
-/// node skewing the optimiser's block layout away from the cold arm.
-///
-/// Advisory only: the weight steers LLVM's layout / inlining heuristics
-/// and never changes program semantics, so a wrong or missing value can
-/// only pessimise, never miscompile.
-///
-/// `Neither` — the default, and the value when **both** arms or **no** arm is
-/// cold — attaches no metadata (a branch with two cold arms gains nothing from
-/// a weight).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum ColdArm {
-    /// Neither arm is provably always-cold, or both are — no useful weight.
-    #[default]
-    Neither,
-    /// The `then` block is provably always-cold; the false edge is hot.
-    Then,
-    /// The `else` arm is provably always-cold; the true edge is hot.
-    Else,
-}
-
 /// `try { try_block } catch e : T { body } … finally { body }` payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirTryCatchStmt {
@@ -177,12 +149,12 @@ pub struct HirTryCatchStmt {
     /// through [`Self::set_rethrow`] by `hir_analyses::call_effects` alone.
     /// Not persisted: it is derived from the classes the program numbered.
     #[serde(skip)]
-    pub rethrow: crate::Rethrow,
+    pub rethrow: axle_hir_core::verdict::Rethrow,
 }
 
 impl HirTryCatchStmt {
     /// Stamp [`Self::rethrow`] — the fact's one write door (CONV-040).
-    pub fn set_rethrow(&mut self, rethrow: crate::Rethrow) {
+    pub fn set_rethrow(&mut self, rethrow: axle_hir_core::verdict::Rethrow) {
         self.rethrow = rethrow;
     }
 }
@@ -212,7 +184,7 @@ pub struct HirCatchClause {
     /// (`e.message`) and is never aliased into storage that outlives the
     /// catch, so the handler is the caught object's single owner and
     /// codegen frees it at the handler's normal-completion edge
-    /// (`hir_codegen::exceptions::dispatch`). `false` (the conservative
+    /// (`axle_codegen_lowering::exceptions::dispatch`). `false` (the conservative
     /// default) leaves the object unfreed — a leak, but never a dangling
     /// alias — when the binding may escape or the fact was not analysed.
     /// Stamped by `hir_builder`'s try/catch lowering.
@@ -275,10 +247,12 @@ pub enum NestedItemRef {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::verdict::{ColdArm, Rethrow};
+
     use super::*;
-    use crate::ids::HirNodeId;
+    use crate::expr::HirExprKind;
     use crate::stmt::HirStmtKind;
-    use crate::{HirExprKind, Rethrow};
 
     /// Statements in a block built only to be counted; `Break` is inert here.
     const THEN_STATEMENTS: usize = 1;

@@ -52,7 +52,7 @@ borrow, as a cancel outside a round releases it.
 ### `coro/io_poller.rs` declares the reactor rather than holding it
 
 The `extern "C"` entry points of
-[`axle_reactor`](../../../../../crates/4-runtime/axle_reactor/README.md), which owns
+[`axle_reactor`](/crates/4-runtime/axle_reactor/README.md), which owns
 the thread-local persistent `Poller` from the `polling` crate (epoll / kqueue /
 event ports / IOCP behind one API) and answers `arm` / `rearm` / `disarm_key` /
 `disarm` / `wait_ready` over oneshot registrations keyed by the handle. A handle

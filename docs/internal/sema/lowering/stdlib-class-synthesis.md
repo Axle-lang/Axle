@@ -35,7 +35,7 @@ stdlib_class/
 │                              and the retraction that leaves a class dispatching nothing
 ├── register_dtor.rs         — bind the `drop()` a non-generic class declares as an extern
 │                              `Destructor` linked to the `__dtor` compiled into
-│                              `stdlib.bc`, so the registry reports it and `synth_dtor`
+│                              `stdlib.bc`, so the registry reports it and `synth_destructors`
 │                              synthesises none
 ├── register_methods.rs      — register each synthesised class's methods as functions;
 │                              a method it cannot register abandons the whole table
@@ -402,7 +402,7 @@ instance's pretty name and resolved through the name table:
 - `bind_instance_name` is idempotent: a name either view already holds is kept.
 - `types::named_instance` refuses a rewritten occurrence whose name the table
   does not hold, as an internal E0001 rather than a user "undefined type".
-- A shape added to `TemplateShape` reaches `crates/2-sema/axle_sema/src/tests/workspace.rs` through
+- A shape added to `TemplateShape` reaches `crates/2-sema/axle_sema/tests/pipeline/workspace.rs` through
   `TemplateKind`, whose exhaustive matches break until the shape has a fixture.
 
 A `GenericsCtx::depth` counter bounds `try_instantiate` recursion at
@@ -426,7 +426,7 @@ holding `Wrapper<V>` reads `V` back, not `Wrapper`'s own first parameter.
 An abstract instance is never emitted. `HirProgram::class_is_abstract_instance`
 (closed over nested applications, `Wrapper<Pair<T, T>>`) is the one question the
 rest of the pipeline asks: `hir_analyses::template_body` stamps its methods
-`is_template_body`, `synth_dtor` and `trait_dispatch_rows` skip it, and
+`is_template_body`, `synth_destructors` and `trait_dispatch_rows` skip it, and
 `method_substitution` does not substitute its `type_args` a second time — its
 signatures were substituted in the enclosing class's parameter space when it was
 cut. Its bound check (`<U: Ord>`) and its flat-ABI check wait for the concrete
@@ -489,12 +489,12 @@ member asks `HirFunction::member_name`, never the qualified spelling.
 
 Cloned methods carry the mangled name
 `__axle_stdlib_<mod>_<Class>_<dim>_<method>`, where `<dim>` is one of the
-mono-dimension tags `axle_hir::ty::dimension::MONO_DIM_{I32,I64,F64,STRING}`
+mono-dimension tags `axle_hir_core::ty::repr::dimension::MONO_DIM_{I32,I64,F64,STRING}`
 (mirrored by `axle_common::abi::stdlib_symbol::MONO_DIMS`) — the dimension
 keys the *symbol name only*; the instance identity is the concrete
 type-argument tuple (see the generic-instantiation section above). The
 qualified `"Class.method"` export/resolution key goes through the
-`axle_hir::naming` helpers (`qualified_method_key`), never a hand-spliced
+`axle_hir_core::naming` helpers (`qualified_method_key`), never a hand-spliced
 string. See `crates/5-stdlib/axle_stdlib/README.md` (step 2) for FFI detail.
 
 ## See also
@@ -519,7 +519,7 @@ directive (`synthesis/mod.rs`), and the generic template's id remap
 
 A struct carries one thing an enum does not: **the default a field falls back
 to** when a literal omits it. That is source, evaluated at the literal's site,
-so the layout entry holds an `axle_ast::Expression` and `synthesize_struct`
+so the layout entry holds an `axle_ast::expression::Expression` and `synthesize_struct`
 re-materialises one from the constant the blob carried. Without it a stdlib
 option record would have to be written out in full at every call site — E0743
 on exactly the fields the author meant to leave alone — which is the whole

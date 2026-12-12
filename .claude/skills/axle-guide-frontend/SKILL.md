@@ -6,7 +6,7 @@ description: "How to change the front end — lexer tokens, the recursive-descen
 # Axle — the front end (source → AST)
 
 `axle_lexer` turns text into tokens, `axle_parser` turns tokens into an
-`axle_ast::Program`, and **nothing else decides anything**: no name resolution, no
+`axle_ast::program::Program`, and **nothing else decides anything**: no name resolution, no
 types, no ownership. What the parser emits is the shape that was written, right
 or wrong; sema judges it. A parser that starts answering semantic questions has to
 be re-run whenever an answer changes.

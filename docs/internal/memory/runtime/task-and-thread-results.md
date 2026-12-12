@@ -82,7 +82,7 @@ both read it through `AwaitedValues`. Other readers keep the older answer, a lea
 `join()` yields nothing, so no consumer narrows the value. The launch thunk releases
 it on the worker right after the target returns. The release is stamped as
 `SpawnResult::Discarded(release)` on the launch, and emitted by
-`hir_codegen/concurrency/discard.rs`.
+`axle_codegen_lowering/src/concurrency/discard.rs`.
 
 | Value | Release on the worker |
 |---|---|
@@ -109,7 +109,7 @@ or a free through the wrong primitive.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Thread entries that return an owned value of a shape with no stamped release (a tuple with owned fields, a handle class) | left alone, which leaks | `hir_codegen/concurrency/discard.rs` and the stamped `SpawnResult::Discarded` |
+| Thread entries that return an owned value of a shape with no stamped release (a tuple with owned fields, a handle class) | left alone, which leaks | `axle_codegen_lowering/src/concurrency/discard.rs` and the stamped `SpawnResult::Discarded` |
 
 ## See also
 
@@ -122,4 +122,4 @@ or a free through the wrong primitive.
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| A `Thread` entry returning a handle class has no stamped release and is left alone (body and Limits table); the release table has no handle row | A handle result is released by the worker through `HandedRelease::Handle`, a call to the class's native `__release` | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/fate.rs` (`thread_result_walk`) |
+| A `Thread` entry returning a handle class has no stamped release and is left alone (body and Limits table); the release table has no handle row | A handle result is released by the worker through `HandedRelease::Handle`, a call to the class's native `__release` | wrong | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/fate.rs` (`thread_result_walk`) |

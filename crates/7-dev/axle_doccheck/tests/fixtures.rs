@@ -43,12 +43,12 @@ impl Fixture {
         );
         write(
             root,
-            "crates/2-sema/axle_sema/src/error/code.rs",
+            "crates/2-sema/axle_sema_core/src/error/code.rs",
             "pub enum ErrorCode {\n    E0002, // Undefined variable\n}\n",
         );
         write(
             root,
-            "crates/0-base/axle_hir/src/expr/mod.rs",
+            "crates/0-base/axle_hir/src/expr/kind.rs",
             "pub enum HirExprKind {\n    Call(u32),\n}\n",
         );
         write(
@@ -59,22 +59,32 @@ impl Fixture {
         write(
             root,
             "crates/2-sema/axle_sema/src/lib.rs",
-            "pub mod hir_builder;\n#[path = \"elsewhere/moved.rs\"]\npub mod moved;\n",
+            "#[path = \"elsewhere/moved.rs\"]\npub mod moved;\n",
         );
         write(
             root,
-            "crates/2-sema/axle_sema/src/hir_builder/mod.rs",
+            "crates/2-sema/axle_sema_lowering/Cargo.toml",
+            "[package]\nname = \"axle_sema_lowering\"\n",
+        );
+        write(
+            root,
+            "crates/2-sema/axle_sema_lowering/src/lib.rs",
+            "pub mod hir_builder;\n",
+        );
+        write(
+            root,
+            "crates/2-sema/axle_sema_lowering/src/hir_builder/mod.rs",
             "pub mod annotation;\npub mod generated;\npub fn lower() {}\n",
         );
         write(
             root,
-            "crates/2-sema/axle_sema/src/hir_builder/annotation.rs",
+            "crates/2-sema/axle_sema_lowering/src/hir_builder/annotation.rs",
             "pub fn read() {}\npub const LL_VEC_LOAD: u32 = 0;\npub struct Resolved;\n\
              impl Resolved { pub fn word(&self) {} }\n",
         );
         write(
             root,
-            "crates/2-sema/axle_sema/src/hir_builder/generated.rs",
+            "crates/2-sema/axle_sema_lowering/src/hir_builder/generated.rs",
             "include!(concat!(env!(\"OUT_DIR\"), \"/table.rs\"));\n",
         );
         write(
@@ -153,6 +163,44 @@ fn test_dead_link_accepts_a_directory_target() {
     assert!(
         !f.rejects(Rule::DeadLink),
         "a link to a directory that exists is a reference that works for a reader"
+    );
+}
+
+// ── climbing-link ───────────────────────────────────────────────────
+
+#[test]
+fn test_climbing_link_rejects_a_dotted_chain_out_of_the_page_tree() {
+    let f = Fixture::with_page("See [the tools](../../tools/).\n");
+    assert!(
+        f.rejects(Rule::ClimbingLink),
+        "a link leaving its tree through `..` must be reported"
+    );
+}
+
+#[test]
+fn test_climbing_link_accepts_the_same_target_written_from_the_root() {
+    let f = Fixture::with_page("See [the tools](/tools/).\n");
+    assert!(
+        !f.rejects(Rule::ClimbingLink) && !f.rejects(Rule::DeadLink),
+        "a root-anchored link to a directory that exists is the accepted form"
+    );
+}
+
+#[test]
+fn test_climbing_link_accepts_a_relative_link_between_pages_of_one_tree() {
+    let f = Fixture::with_page("See [the other page](../internal/other.md).\n");
+    assert!(
+        !f.rejects(Rule::ClimbingLink),
+        "two pages of one tree link each other relatively"
+    );
+}
+
+#[test]
+fn test_dead_link_rejects_a_root_anchored_target_that_does_not_exist() {
+    let f = Fixture::with_page("See [nothing](/tools/nowhere.md).\n");
+    assert!(
+        f.rejects(Rule::DeadLink),
+        "a root-anchored link is resolved, not waved through"
     );
 }
 
@@ -367,7 +415,7 @@ fn test_dead_path_rejects_a_backticked_path_that_does_not_exist() {
 
 #[test]
 fn test_dead_path_accepts_a_backticked_path_that_exists() {
-    let f = Fixture::with_page("It lives in `crates/2-sema/axle_sema/src/error/code.rs`.\n");
+    let f = Fixture::with_page("It lives in `crates/2-sema/axle_sema_core/src/error/code.rs`.\n");
     assert!(
         !f.rejects(Rule::DeadPath),
         "a real path must not be reported"
@@ -384,8 +432,45 @@ fn test_dead_path_accepts_a_path_shape_carrying_a_placeholder() {
 }
 
 #[test]
+fn test_dead_path_rejects_a_brace_list_naming_a_folder_that_does_not_exist() {
+    let f = Fixture::with_page("It owns `crates/2-sema/axle_sema_core/src/{error, nowhere}`.\n");
+    assert!(
+        f.rejects(Rule::DeadPath),
+        "each alternative of a brace list claims a path, and one of these is dead"
+    );
+}
+
+#[test]
+fn test_dead_path_accepts_a_brace_list_whose_every_alternative_exists() {
+    let f = Fixture::with_page("It owns `crates/0-base/axle_hir/src/{expr, stmt}`.\n");
+    assert!(
+        !f.rejects(Rule::DeadPath),
+        "a list of real siblings must not be reported"
+    );
+}
+
+#[test]
+fn test_dead_path_accepts_a_brace_list_left_open() {
+    let f = Fixture::with_page("It owns `crates/2-sema/axle_sema_core/src/{error, …}`.\n");
+    assert!(
+        !f.rejects(Rule::DeadPath),
+        "the ellipsis names the siblings the page did not write out, which is no claim"
+    );
+}
+
+#[test]
+fn test_dead_path_accepts_a_braced_variable() {
+    let f = Fixture::with_page("A sample lives at `tests/samples/{family}/main.axle`.\n");
+    assert!(
+        !f.rejects(Rule::DeadPath),
+        "one name in braces is a variable, and the span is a shape"
+    );
+}
+
+#[test]
 fn test_dead_path_accepts_a_path_with_a_symbol_suffix() {
-    let f = Fixture::with_page("See `crates/2-sema/axle_sema/src/error/code.rs::ErrorCode`.\n");
+    let f =
+        Fixture::with_page("See `crates/2-sema/axle_sema_core/src/error/code.rs::ErrorCode`.\n");
     assert!(
         !f.rejects(Rule::DeadPath),
         "the file half is checkable and real; the item half is an open set"
@@ -494,7 +579,7 @@ fn test_dead_path_rejects_a_rootless_source_path_found_nowhere() {
 
 #[test]
 fn test_dead_line_ref_rejects_a_line_past_the_end_of_the_file() {
-    let f = Fixture::with_page("See `crates/2-sema/axle_sema/src/error/code.rs:9000`.\n");
+    let f = Fixture::with_page("See `crates/2-sema/axle_sema_core/src/error/code.rs:9000`.\n");
     assert!(
         f.rejects(Rule::DeadLineRef),
         "a citation past the end of the file must be reported"
@@ -503,7 +588,7 @@ fn test_dead_line_ref_rejects_a_line_past_the_end_of_the_file() {
 
 #[test]
 fn test_dead_line_ref_accepts_a_line_the_file_reaches() {
-    let f = Fixture::with_page("See `crates/2-sema/axle_sema/src/error/code.rs:2`.\n");
+    let f = Fixture::with_page("See `crates/2-sema/axle_sema_core/src/error/code.rs:2`.\n");
     assert!(
         !f.rejects(Rule::DeadLineRef),
         "line 2 of a three-line file exists"
@@ -768,7 +853,7 @@ fn rust_fixture(rel: &str, source: &str) -> TempDir {
     );
     write(
         root,
-        "crates/2-sema/axle_sema/src/error/code.rs",
+        "crates/2-sema/axle_sema_core/src/error/code.rs",
         "pub enum ErrorCode {\n    E0002, // Undefined variable\n}\n",
     );
     write(root, "tools/watchdogs/check_real_gate.sh", "#!/bin/sh\n");
@@ -950,7 +1035,7 @@ fn test_unknown_module_path_rejects_an_item_the_module_does_not_define() {
 
 #[test]
 fn test_unknown_module_path_rejects_a_module_missing_from_a_crate_path() {
-    let f = Fixture::with_page("See `axle_sema::hir_builder::nope::lower`.\n");
+    let f = Fixture::with_page("See `axle_sema_lowering::hir_builder::nope::lower`.\n");
     assert!(
         f.rejects(Rule::UnknownModulePath),
         "a module the crate does not hold must be reported"
@@ -972,7 +1057,7 @@ fn test_unknown_module_path_rejects_a_name_a_build_script_module_lacks() {
 fn test_unknown_module_path_accepts_items_methods_and_crate_paths() {
     let f = Fixture::with_page(
         "`hir_builder::annotation::read`, `annotation::word`, `annotation::Resolved`, \
-         `axle_sema::hir_builder::lower`, `axle_sema::moved::relocated`, \
+         `axle_sema_lowering::hir_builder::lower`, `axle_sema::moved::relocated`, \
          `axle_sema::build_modules::metadata::carry`.\n",
     );
     assert!(

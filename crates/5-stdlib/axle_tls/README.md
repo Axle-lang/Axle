@@ -43,14 +43,14 @@ never have to agree on who closes what.
 its shim routes to std's default heap. The linker takes the first
 definition it meets: with `libaxle_stdlib` and `libaxle_runtime` ahead of
 it, that is the libc allocator `axle_runtime` installs, and this crate's
-shim is never pulled. `axle_codegen::binary::linker` states the same
+shim is never pulled. `axle_link::linker` states the same
 invariant where the order is actually decided.
 
 **The error slot holds a fixed byte array, not a `String`.** A thread-local
 whose value has a destructor makes the compiler emit a TLS teardown
 callback; the PE's TLS directory references it, which makes it a linker
 root that `/OPT:REF` cannot drop, and it reaches std's panic printer. The
-measurement is in [`perf.md`](../../../.claude/roadmap/perf.md) §6.9.
+measurement is in [`perf.md`](/.claude/roadmap/perf.md) §6.9.
 
 ## Trust
 
@@ -63,4 +63,4 @@ what a platform store cannot promise.
 
 Part of the Axle Runtime Library: `AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`. A program the Axle compiler builds
 may be released under any license; see
-[`LICENSE-RUNTIME-EXCEPTION`](../../../LICENSE-RUNTIME-EXCEPTION).
+[`LICENSE-RUNTIME-EXCEPTION`](/LICENSE-RUNTIME-EXCEPTION).

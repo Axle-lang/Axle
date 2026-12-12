@@ -7,7 +7,7 @@
 //! (`FunctionDecl::span`, `ConstructorDecl::span`, `DestructorDecl::span`,
 //! `StructField::span`). Nothing here reads the source.
 
-use axle_ast::ClassMember;
+use axle_ast::declaration::ClassMember;
 
 use super::members::{EnumItem, StructItem};
 

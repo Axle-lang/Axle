@@ -1,0 +1,186 @@
+//! The door is a soundness gate, so most tests here are rejection tests: a count
+//! that survives a re-binding is an unguarded access past the end of an
+//! allocation, in every consumer that reads it.
+
+use axle_diagnostics::Span;
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirLocal;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirWhileStmt};
+
+use super::{BufferCount, BufferCounts};
+use crate::test_support::analyze_code;
+
+/// The count the buffer fixtures are declared with.
+const DECLARED: u64 = 64;
+
+/// The count of the second buffer in the per-local fixture.
+const NEIGHBOUR: u64 = 8;
+
+fn buffer_local(id: u32, count: u64) -> HirLocal {
+    HirLocal {
+        id: LocalId::new(id),
+        name: format!("b{id}"),
+        ty: HirType::HeapOwned(Box::new(HirType::I32)),
+        span: Span::dummy(),
+        static_buf_count: Some(count),
+        ..Default::default()
+    }
+}
+
+fn lit(v: i128) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I64,
+        HirExprKind::IntLiteral(v),
+    )
+}
+
+/// `local = <expr>;` — the re-binding that stales the count.
+fn rebind(id: u32) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(id)),
+                value: Box::new(lit(0)),
+            }),
+        )),
+        Span::dummy(),
+    )
+}
+
+fn door(locals: &[HirLocal], stmts: Vec<HirStmt>) -> BufferCounts {
+    BufferCounts::of(&HirBlock::new(stmts, Span::dummy()), locals)
+}
+
+#[test]
+fn test_buffer_counts_trust_a_local_the_body_never_writes() {
+    let counts = door(&[buffer_local(0, DECLARED)], vec![]);
+    assert_eq!(
+        counts.count(LocalId::new(0)),
+        Some(BufferCount::Trusted(DECLARED))
+    );
+}
+
+/// `a = new i32[4]` after `let a = new i32[64]` leaves the 64 behind. Answering
+/// it lets a loop store past the 4-element buffer with every guard elided — the
+/// count is *larger* than the length, the direction that admits an overrun.
+#[test]
+fn test_buffer_counts_refuse_the_count_of_a_rebound_local() {
+    let locals = [buffer_local(0, DECLARED)];
+    let counts = door(&locals, vec![rebind(0)]);
+    assert_eq!(counts.count(LocalId::new(0)), Some(BufferCount::Rebound));
+    assert!(counts.trusted().is_empty());
+    assert!(
+        BufferCounts::of(&HirBlock::new(vec![rebind(0)], Span::dummy()), &locals)
+            .trusted()
+            .is_empty()
+    );
+}
+
+/// A write to one buffer must not cost its neighbour its count.
+#[test]
+fn test_buffer_counts_refuse_per_local() {
+    let counts = door(
+        &[buffer_local(0, DECLARED), buffer_local(1, NEIGHBOUR)],
+        vec![rebind(1)],
+    );
+    assert_eq!(
+        counts.count(LocalId::new(0)),
+        Some(BufferCount::Trusted(DECLARED))
+    );
+    assert_eq!(counts.count(LocalId::new(1)), Some(BufferCount::Rebound));
+}
+
+/// A re-binding anywhere in the body counts — a door that only looked at
+/// top-level statements would miss a buffer swapped inside the loop that
+/// indexes it.
+#[test]
+fn test_buffer_counts_see_a_rebinding_nested_in_a_loop() {
+    let loop_stmt = HirStmt::new(
+        HirStmtKind::While(HirWhileStmt {
+            condition: lit(1),
+            body: HirBlock::new(vec![rebind(0)], Span::dummy()),
+            meta: Default::default(),
+            bounds_prechecks: Vec::new(),
+        }),
+        Span::dummy(),
+    );
+    let counts = door(&[buffer_local(0, DECLARED)], vec![loop_stmt]);
+    assert_eq!(counts.count(LocalId::new(0)), Some(BufferCount::Rebound));
+}
+
+/// A count read off a declaration by the caller joins the field's, and a
+/// re-binding refuses it the same way.
+#[test]
+fn test_buffer_counts_read_extra_declarations_against_the_same_writes() {
+    let counts = BufferCounts::with_declarations(
+        &HirBlock::new(vec![rebind(1)], Span::dummy()),
+        &[],
+        [(LocalId::new(0), DECLARED), (LocalId::new(1), NEIGHBOUR)],
+    );
+    assert_eq!(
+        counts.count(LocalId::new(0)),
+        Some(BufferCount::Trusted(DECLARED))
+    );
+    assert_eq!(counts.count(LocalId::new(1)), Some(BufferCount::Rebound));
+    assert_eq!(counts.count(LocalId::new(2)), None);
+}
+
+/// Through the real front end and the whole pipeline, because the fixtures
+/// above only prove the door agrees with *a model* of what a re-binding lowers
+/// to. The field itself keeps the first buffer's count to the end; the door is
+/// what refuses it.
+///
+/// The control half is what makes it a test: the same program **without** the
+/// re-binding must answer its count, or "every count is refused" would pass on
+/// a compiler that never stamped one.
+#[test]
+fn test_buffer_counts_refuse_a_rebound_count_through_the_front_end() {
+    let count_of_a = |src: &str| -> Option<BufferCount> {
+        let program = analyze_code(src).expect("fixture must analyse");
+        let main = program
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .expect("main is lowered");
+        let a = main
+            .locals
+            .iter()
+            .find(|l| l.name == "a")
+            .expect("`a` is a local of main");
+        BufferCounts::of(&main.body, &main.locals).count(a.id)
+    };
+
+    const STABLE: &str = r#"
+fn main() : i32 {
+    var a : i32[] = new i32[64];
+    return a[0];
+}
+"#;
+    const REBOUND: &str = r#"
+fn main() : i32 {
+    var a : i32[] = new i32[64];
+    a = new i32[4];
+    return a[0];
+}
+"#;
+
+    assert_eq!(
+        count_of_a(STABLE),
+        Some(BufferCount::Trusted(DECLARED)),
+        "the control must carry its count, else the assertion below is vacuous"
+    );
+    assert_eq!(
+        count_of_a(REBOUND),
+        Some(BufferCount::Rebound),
+        "a re-bound buffer must not answer its first buffer's count — 64 outliving \
+         the 4-element buffer un-guards every access built on it"
+    );
+}

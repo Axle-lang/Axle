@@ -6,11 +6,14 @@
 //! *stdlib* symbol (doc text carried in the embedded metadata), and the
 //! *type* a value resolves to (user or imported class/trait/struct/enum).
 
+use axle_common::abi::stdlib_naming;
 use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir::ids::{BuiltinId, TypeId};
-use axle_hir::{
-    builtins, naming, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef,
-};
+use axle_hir_core::ids::{BuiltinId, TypeId};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 use crate::hover::doc_comments::{self, DocComments};
 use crate::hover::render;
@@ -157,7 +160,9 @@ impl DocCtx<'_> {
 /// carries it — a class method (`Console`) first, then a free function.
 fn builtin_doc(id: BuiltinId) -> Option<String> {
     let name = builtins::name_for(id)?;
-    let bare = name.strip_prefix(naming::INTERNAL_PREFIX).unwrap_or(name);
+    let bare = name
+        .strip_prefix(stdlib_naming::INTERNAL_PREFIX)
+        .unwrap_or(name);
     for module in &stdlib::stdlib().modules {
         if let Some(doc) = module
             .hir

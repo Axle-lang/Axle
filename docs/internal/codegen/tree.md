@@ -1,4 +1,4 @@
-# `axle_codegen` — module inventory and the lowering pipeline as executed
+# The back end — module inventory and the lowering pipeline as executed
 
 **What.** The module map of the back end: where each lowering lives, how large each family is, and which pass runs when.
 
@@ -15,23 +15,23 @@ Two properties this page is written to expose, because neither is visible from
 any single file:
 
 - **The folder taxonomy and the execution order are different partitions.**
-  `hir_codegen/`'s folders follow the taxonomy of the compiled language
+  `axle_codegen_lowering/src/`'s folders follow the taxonomy of the compiled language
   (`mem/`, `loops/`, `exceptions/`, `concurrency/` …), while the order the
   compiler runs them in is three passes inside `ProgramCodegen::compile`,
   wrapped by an outer prepare-optimise-emit chain. No folder maps onto one
   pass, and no pass maps onto one folder.
-- **The bulk is one directory.** `hir_codegen/` counts far more production
-  lines than every other module of the crate together; the mechanism it stands
-  on (`axle_codegen_kernel`) is a separate crate, not a folder here.
+- **The bulk is one crate.** `axle_codegen_lowering` counts far more production
+  lines than the driver that calls it; the mechanism both stand on
+  (`axle_codegen_llvm_kernel`) is a third crate.
 
-## What this crate does not hold
+## What these two crates do not hold
 
-Four things a back end looks like it should own live elsewhere, and the
-boundary is what keeps the crate readable.
+Five things a back end looks like it should own live elsewhere, and the
+boundary is what keeps the two readable.
 
 - **The IR-assembly mechanism** is
-  [`axle_codegen_kernel`](../../../crates/3-codegen/axle_codegen_kernel/README.md)
-  (L0). `axle_codegen` does not depend on `inkwell` at all — it is absent from
+  [`axle_codegen_llvm_kernel`](/crates/3-codegen/axle_codegen_llvm_kernel/README.md)
+  (L3, below the lowerers). `axle_codegen` does not depend on `inkwell` at all — it is absent from
   the manifest, so a file here that names LLVM's own type does not compile.
   Every IR op goes through the kernel's guarded `FnBuilder` (`cg.ir()`), its
   type family (`cg.types()`) and its metadata builder (`cg.md()`). The boundary
@@ -42,65 +42,74 @@ boundary is what keeps the crate readable.
   consumes — is this index non-negative, which allocation tier, may this callee
   throw — was stamped on the HIR by a sema pass. Codegen borrows the
   `HirProgram` and writes none of it (CONV-001).
-- **The runtime bodies** are the four staticlibs, linked by `binary/`, not
-  implemented here. Codegen declares the symbols and models their signatures;
+- **The runtime bodies** are the four staticlibs, not implemented here. Codegen declares the symbols and models their signatures;
   `axle_common::abi` is the single source for the names (CONV-005).
+- **The link** is [`axle_link`](/crates/3-codegen/axle_link/README.md):
+  the archive search, the system libraries and the link line. It reads no
+  module and names no back end; this crate writes the objects and lends it the
+  in-process linker.
 - **The front end** is absent (R-06): zero `axle_ast`, `axle_parser`,
   `axle_lexer`. The crate consumes `HirProgram` and nothing else — no AST
   fallback.
 
 ## Volumetrics
 
-`src/` of `axle_codegen`. Every number is copied from the
+`src/` of the two crates. Every number is copied from the
 [generated tree](#full-tree) below, which `axle_doccheck` regenerates and gates:
-**production lines**, except `tests.rs`, a `[test]` file listed with its raw
-lines. The tables are that block's summary, written by hand, so nothing gates
-them — a change that moves the block's figures moves these with it.
+**production lines**, except a `[test]` entry, listed with its raw lines. The
+tables are that block's summary, written by hand, so nothing gates them — a
+change that moves the block's figures moves these with it.
 
-> **Unverified:** the figures in the two tables below were copied, not recounted, in this audit. Regenerate the full tree with `axle_doccheck --write` before quoting them.
-
-| Entry | Lines | Files | Role |
-|---|---:|---:|---|
-| `hir_codegen/` | 35 754 | 263 | the lowerers — one folder per language construct |
-| `error/` | 1 789 | 15 | `CodegenError`, and the `msg::*` factories (CONV-008) |
-| `compiler/` | 1 447 | 7 | the `Compiler` builder, the fold of foreign code, the pass-pipeline drive |
-| `binary/` | 1 373 | 10 | object emit, the linker, the staticlib lookup |
-| `labels/` | 1 534 | 20 | every LLVM label, intrinsic name and ELF section, split by family (CONV-006) |
-| `tests.rs` | 775 | 1 | the crate-level compile-and-verify tests |
-| `units.rs` | 269 | 1 | splitting one program across several modules |
-| `config.rs` | 207 | 1 | `OptLevel` and the per-level pass-pipeline spec |
-| `post_link.rs` | 203 | 1 | internalize, prune dead externals, stamp stack probes and unwind tables, partition sections |
-| `attribution.rs` | 148 | 1 | which lowered node produced which SSA value |
-| `bitcode_link.rs` | 115 | 1 | the single-blob link / merge helpers |
-| `target.rs` | 104 | 1 | `TargetSpec` |
-| `abi_resolver.rs` | 83 | 1 | internal role → FFI symbol |
-| `timings.rs` | 78 | 1 | the profiler's stage-row names |
-
-The bulk is under `hir_codegen/`, whose folders are the crate's second axis:
+`axle_codegen_lowering`, the lowering — its folders are the back end's second axis:
 
 | Folder | Lines | Files | Role |
 |---|---:|---:|---|
-| `optimization/` | 3 508 | 34 | function/parameter attributes, instruction metadata, `@llvm.*` intrinsics |
-| `expr/` | 3 347 | 25 | the expression dispatcher and its lowerers |
-| `alloc/` | 3 184 | 18 | allocation tiers, the inlined arena fast path, refcount |
-| `ctx/` | 2 963 | 20 | the carriers, the addressing, the block-scoped caches |
-| `mem/` | 2 759 | 18 | field and index addressing, the object header, realloc |
-| `concurrency/` | 2 268 | 15 | spawn and `Thread` launches, await, join, the coroutine frame |
-| `builtins/` | 2 182 | 9 | the primitive builtins (print, hash, sort key, strings) |
-| `loops/` | 2 060 | 13 | loop shapes, range lowering, the latch metadata |
-| `ops/` | 2 045 | 13 | arithmetic, comparison, the division guards |
-| `aggregates/` | 1 842 | 16 | array, enum, tuple, struct |
-| `vector_builtins/` | 1 571 | 12 | the SIMD lane operations |
-| `types/` | 1 362 | 7 | the HIR → LLVM type mapping |
-| `stmt/` | 1 228 | 9 | the statement dispatcher and its lowerers |
-| `read/` | 1 145 | 14 | the only surface onto the HIR |
-| `exceptions/` | 1 069 | 9 | try, throw, and the unwind chain |
-| `functions/` | 961 | 8 | the function half of all three passes |
-| `assignment/` | 925 | 7 | stores, lvalues, read-modify-write, narrowing |
-| `runtime/` | 391 | 3 | `RuntimeCall` and `synchronized` |
-| `closures/` | 319 | 5 | the closure environment |
-| `exit/` | 260 | 3 | the function-exit chain |
-| `state/` | 178 | 4 | slots, spills, shared state |
+| `alloc/` | 5 744 | 26 | allocation tiers, the inlined arena fast path, refcount |
+| `mem/` | 4 543 | 25 | field and index addressing, the object header, realloc |
+| `expr/` | 4 471 | 29 | the expression dispatcher and its lowerers |
+| `concurrency/` | 3 865 | 25 | spawn and `Thread` launches, await, join, the coroutine frame |
+| `optimization/` | 3 577 | 37 | function/parameter attributes, instruction metadata, `@llvm.*` intrinsics |
+| `ops/` | 3 243 | 18 | arithmetic, comparison, the division guards |
+| `ctx/` | 3 147 | 23 | the carriers, the addressing, the block-scoped caches |
+| `loops/` | 2 951 | 16 | loop shapes, range lowering, the latch metadata |
+| `types/` | 2 865 | 11 | the HIR → LLVM type mapping |
+| `builtins/` | 2 612 | 15 | the primitive builtins (print, hash, sort key, strings) |
+| `read/` | 2 407 | 18 | the only surface onto the HIR |
+| `error/` | 2 098 | 15 | `CodegenError`, and the `msg::*` factories (CONV-008) |
+| `labels/` | 1 672 | 21 | every LLVM label, intrinsic name and ELF section, split by family (CONV-006) |
+| `exceptions/` | 1 660 | 13 | try, throw, and the unwind chain |
+| `vector_builtins/` | 1 634 | 14 | the SIMD lane operations |
+| `aggregates/` | 1 586 | 16 | array, enum, tuple, struct |
+| `stmt/` | 1 493 | 9 | the statement dispatcher and its lowerers |
+| `assignment/` | 1 015 | 7 | stores, lowered places, read-modify-write, narrowing |
+| `functions/` | 953 | 9 | the function half of all three passes |
+| `exit/` | 447 | 5 | the function-exit chain |
+| `runtime/` | 426 | 4 | `RuntimeCall` and `synchronized` |
+| `closures/` | 288 | 6 | the closure environment |
+| `state/` | 154 | 4 | slots, spills, shared state |
+
+Beside the folders, at the crate root:
+
+| File | Lines | Role |
+|---|---:|---|
+| `units.rs` | 286 | splitting one program across several modules |
+| `attribution.rs` | 149 | which lowered node produced which SSA value |
+| `opt_level.rs` | 143 | `OptLevel` and what it answers about the HIR transforms and the IR pipeline |
+| `options.rs` | 97 | `CodegenOptions`, what one lowering run is tuned by |
+| `abi_resolver.rs` | 84 | internal role → FFI symbol |
+| `program.rs` | 59 | the `compile_hir_to_module*` entry points |
+
+`axle_codegen`, the driver:
+
+| Entry | Lines | Files | Role |
+|---|---:|---:|---|
+| `compiler/` | 1 976 | 10 | the `Compiler` builder, the fold of foreign code, the pass-pipeline drive |
+| `binary/` | 1 480 | 10 | object emit, and the in-process linker lent to `axle_link` |
+| `post_link.rs` | 202 | 1 | internalize, prune dead externals, stamp stack probes and unwind tables, partition sections |
+| `error/` | 127 | 3 | the wording of what fails after lowering |
+| `bitcode_link.rs` | 121 | 1 | the single-blob link / merge helpers |
+| `timings.rs` | 73 | 1 | the profiler's stage-row names |
+| `tests/` | 808 | 4 | `[test]` — the crate-level compile-and-verify tests |
 
 One file is past CONV-017's line cap by its nature rather than by neglect:
 `optimization/attrs/runtime_attrs/catalogue.rs` is a data table — a symbol
@@ -109,7 +118,7 @@ carries the allowlist row that says so. `labels/` was split by family.
 
 ## The pipeline as executed
 
-`ProgramCodegen::compile(hir)` (`hir_codegen/ctx/program_codegen.rs`) runs
+`ProgramCodegen::compile(hir)` (`axle_codegen_lowering/src/ctx/program_codegen.rs`) runs
 **three passes** over the immutable HIR, and `Compiler` wraps them in an outer
 chain. The three passes are separated not by a table but by a Rust body, and
 the invariant that makes the third safe is a `freeze`.
@@ -143,7 +152,7 @@ The outer chain, in `compiler/`:
 ## The founding contract, held mechanically
 
 **Sema decides, codegen transcribes.** The mechanism that holds it is a single
-reading surface: `hir_codegen/read/` is the only place in the crate that opens
+reading surface: `axle_codegen_lowering/src/read/` is the only place in the crate that opens
 `cg.hir`, and each function there answers one stamped fact. `axle_internal_lint`
 refuses the rest:
 
@@ -196,15 +205,15 @@ the tree puts them here:
   position that should come from here is `inline-symbol-literal`. Runtime ABI
   symbols are *not* here — they are `axle_common::abi`'s, because the runtime
   and the compiler must agree on them (CONV-005).
-- **`hir_codegen`'s submodules are crate-internal.** Their public surface is the
-  `compile_hir_to_module*` free functions; downstream crates drive codegen
-  through `Compiler` at the crate root. The root re-exports a curated set — each
-  name kept because it has a reader — and `EmitState` is deliberately *not*
-  re-exported, so a change to its visibility fails at the boundary rather than
-  two re-exports deep.
+- **The lowerers' families are private to `axle_codegen_lowering`.** Its public
+  surface is the `compile_hir_to_module*` free functions, the options they
+  take, and the tables a reader of IR needs (`labels`, `attribution`).
+  Downstream crates drive the back end through `Compiler` in `axle_codegen`,
+  and `EmitState` is deliberately *not* re-exported, so a change to its
+  visibility fails at the boundary rather than two re-exports deep.
 - **Both Rust module layouts appear.** `foo/mod.rs` is the rule; the sibling
-  pattern `foo.rs` + `foo/` is used once, at `binary/linker.rs` +
-  `binary/linker/`. A search for `mod.rs` there does not find the entry point.
+  pattern `foo.rs` + `foo/` is used once, at `crates/3-codegen/axle_link/src/linker.rs` +
+  `crates/3-codegen/axle_link/src/linker/`. A search for `mod.rs` there does not find the entry point.
 - **Folders follow the language, not the Rust type.** `mem/`, `loops/`,
   `exceptions/`, `concurrency/` group by the construct being lowered, not by the
   struct being implemented (CONV-018).
@@ -217,8 +226,8 @@ Three things a reader might expect a gate to enforce, and the honest boundary:
   mismatched φ, a second terminator — not a program that is wrong. A lowering
   that emits well-formed IR for the wrong decision passes it.
 - **The reading confinement is a lint over the narrowest visibility Rust can
-  express.** `cg.hir` is `pub(in crate::hir_codegen)` — the narrowest bound
-  expressible, since `read/` is a *child* of `hir_codegen` and `pub(in path)`
+  express.** `cg.hir` is `pub(crate)` in `axle_codegen_lowering` — the narrowest
+  bound expressible, since `read/` and `ctx/` are siblings and `pub(in path)`
   needs `path` to be an ancestor of the module defining the field. Inside that
   bound, `hir-read-outside-reading-surface` is what keeps a lowerer from
   opening it: the type system cannot say "this sub-tree only".
@@ -245,444 +254,247 @@ parent declares under `#[cfg(test)] mod …`, listed with its raw lines so its
 size is visible without being counted. Files come first in name order, then
 subdirectories.
 
+### `axle_codegen_lowering` — the lowering
+
+The crate that writes the modules: the lowerers, one folder per construct of
+the language, and the tables and options they share.
+
 ```
 src/
-  abi_resolver.rs                             84
-  attribution.rs                             149
-  bitcode_link.rs                            120
-  config.rs                                  275
+  abi_resolver.rs                             85
+  attribution.rs                             150
   lib.rs                                      91
-  post_link.rs                               202
-  target.rs                                  104
-  tests.rs                                    46  [test]
-  timings.rs                                  73
-  units.rs                                   286
-  binary/                                   3790  (20 fichiers)
-    lib_lookup.rs                            229
-    lib_lookup_tests.rs                      713
-    linker.rs                                270
-    linker_tests.rs                          273
+  opt_level.rs                               143
+  options.rs                                  97
+  program.rs                                  85
+  test_support.rs                            102
+  units.rs                                   288
+  aggregates/                               1565  (16 files)
+    enum_ctor.rs                             102
+    enum_layout.rs                            64
+    enum_tag.rs                               23
     mod.rs                                    29
-    linker/                                  474  (3 fichiers)
-      argv.rs                                170
-      flags.rs                               142
-      flags_tests.rs                         162
-    object/                                 1423  (8 fichiers)
-      compose.rs                             174
-      compose_tests.rs                       380
-      machine.rs                             109
-      machine_tests.rs                       392
-      mod.rs                                  19
-      plan.rs                                102
-      plan_tests.rs                          135
-      scratch.rs                             112
-    system_libs/                             379  (4 fichiers)
-      locate.rs                              188
-      mod.rs                                  26
-      required.rs                             76
-      sysroot.rs                              89
-  compiler/                                 1808  (9 fichiers)
-    alloc_stats.rs                            63
-    codegen_options.rs                        54
-    emit.rs                                  391
-    fold.rs                                  125
-    intent.rs                                116
-    mod.rs                                   381
-    parallel.rs                              152
-    pipeline.rs                              380
-    vector_kernels.rs                        146
-  error/                                    2332  (16 fichiers)
-    mod.rs                                   173
-    msg/                                    2159  (15 fichiers)
+    scoped_path.rs                            49
+    self_expr.rs                              32
+    tests.rs                                1198  [test]
+    tuple.rs                                  55
+    array/                                  1211  (8 files)
+      alloc.rs                               227
+      concat.rs                              348
+      fill.rs                                145
+      heap_init.rs                           122
+      init.rs                                 78
+      layout.rs                               62
+      mod.rs                                  25
+      repeat.rs                              204
+  alloc/                                    5825  (27 files)
+    abandoned.rs                              75
+    arena_alloc.rs                           369
+    arena_alloc_tests.rs                     463
+    arena_finalizer.rs                        90
+    arena_inline.rs                          425
+    arena_ops.rs                             302
+    array_free.rs                            397
+    dtor.rs                                   98
+    free.rs                                  163
+    free_tests.rs                            574
+    heap.rs                                  352
+    malloc.rs                                 52
+    mod.rs                                    25
+    shape_tests.rs                           526  [test]
+    site.rs                                   78
+    stack.rs                                 105
+    tests.rs                                 294  [test]
+    tier_resolver.rs                         106
+    trait_drop.rs                            144
+    trait_drop_tests.rs                      436
+    transitions.rs                           203
+    transitions_tests.rs                     479
+    refcount/                                889  (5 files)
+      count.rs                               145
+      count_tests.rs                         273
+      dec.rs                                 319
+      inc.rs                                 103
+      mod.rs                                  49
+  assignment/                               1063  (10 files)
+    addr_of.rs                               142
+    after_store.rs                           203
+    assign.rs                                283
+    deref.rs                                  34
+    inc_dec.rs                               106
+    inlined_field.rs                          50
+    lvalue.rs                                157
+    mod.rs                                    36
+    store_shape.rs                            52
+    tests.rs                                1942  [test]
+  builtins/                                 2674  (18 files)
+    bits.rs                                  245
+    call.rs                                   52
+    cmp3.rs                                  258
+    hash.rs                                  345
+    mod.rs                                    44
+    sortkey.rs                               239
+    sortkey_tests.rs                         325
+    string_clone.rs                          274
+    strings.rs                               146
+    table.rs                                 111
+    tests.rs                                 874  [test]
+    widen.rs                                  56
+    word.rs                                  134
+    print/                                   445  (5 files)
+      coerce.rs                              196
+      entries.rs                              48
+      lower.rs                               113
+      mod.rs                                  22
+      stream.rs                               66
+  closures/                                  291  (6 files)
+    capture.rs                                59
+    create.rs                                 85
+    drop_env.rs                               88
+    env_layout.rs                             29
+    mod.rs                                    30
+    tests.rs                                 249  [test]
+  concurrency/                              3892  (25 files)
+    abi64_map.rs                             111
+    args_block.rs                            118
+    args_plan.rs                             158
+    array_drop.rs                            112
+    await_op.rs                              243
+    contract_tests.rs                        908  [test]
+    coro_create.rs                           160
+    discard.rs                               235
+    discard_tests.rs                         368
+    drop_table.rs                            219
+    handed_release.rs                        184
+    handover.rs                              151
+    handover_tests.rs                        584  [test]
+    join_create.rs                           165
+    join_narrow.rs                           109
+    join_resume.rs                           323
+    mod.rs                                    69
+    raw_alloc.rs                              24
+    refused_launch.rs                        150
+    spawn.rs                                 335
+    spawn_args_layout.rs                      45
+    spawn_door.rs                             87
+    tests.rs                                 559  [test]
+    thunk.rs                                 436
+    thunk_cache.rs                            90
+  ctx/                                      3227  (25 files)
+    cleanup_chain.rs                         173
+    compile_passes.rs                         94
+    emit_fn_ctx.rs                            62
+    emit_state.rs                            146
+    layout_oracle.rs                          70
+    llvm_helpers.rs                          317
+    local_index.rs                            92
+    mod.rs                                    55
+    module_cg.rs                             156
+    module_target.rs                          28
+    program_codegen.rs                       158
+    program_codegen_tests.rs                 352
+    resolve.rs                               199
+    runtime_decl.rs                          110
+    scope_stacks.rs                          355
+    synth_state.rs                            31
+    cache/                                   623  (6 files)
+      block_cache_state.rs                   163
+      block_caches.rs                         53
+      cache_api.rs                           159
+      cache_api_addresses.rs                 113
+      cache_keys.rs                          110
+      mod.rs                                  25
+    cleanup/                                 206  (3 files)
+      dispatch.rs                             36
+      mod.rs                                  49
+      steps.rs                               121
+  error/                                    2119  (20 files)
+    codegen_error.rs                          64
+    constructors.rs                           51
+    ir_error.rs                               30
+    mod.rs                                    21
+    tests.rs                                 138  [test]
+    msg/                                    1953  (15 files)
       builtin.rs                             280
-      cast.rs                                 43
+      cast.rs                                 41
       exception.rs                            94
       gate_violations.rs                      84
       layout.rs                               98
-      linker.rs                              199
-      mod.rs                                  47
+      mod.rs                                  43
       runtime.rs                             147
-      invariants/                           1167  (7 fichiers)
+      invariants/                           1166  (8 files)
         concurrency.rs                       141
         control_flow.rs                      210
-        hir_contract.rs                      200
+        hir_contract.rs                      197
         lowering_sites.rs                    218
         memory.rs                            254
-        mod.rs                                41
+        mod.rs                                43
+        tests.rs                             162  [test]
         types.rs                             103
-  hir_codegen/                             49547  (331 fichiers)
-    mod.rs                                   213
-    aggregates/                             1593  (16 fichiers)
-      enum_ctor.rs                           100
-      enum_layout.rs                          64
-      enum_tag.rs                             23
-      mod.rs                                  31
-      scoped_path.rs                          49
-      self_expr.rs                            32
-      tests.rs                              1193  [test]
-      tuple.rs                                53
-      array/                                1241  (8 fichiers)
-        alloc.rs                             262
-        concat.rs                            346
-        fill.rs                              145
-        heap_init.rs                         119
-        init.rs                               76
-        layout.rs                             65
-        mod.rs                                27
-        repeat.rs                            201
-    alloc/                                  5763  (26 fichiers)
-      abandoned.rs                            78
-      arena_alloc.rs                         371
-      arena_alloc_tests.rs                   461
-      arena_finalizer.rs                      90
-      arena_inline.rs                        431
-      arena_ops.rs                           304
-      array_free.rs                          392
-      dtor.rs                                 98
-      free.rs                                161
-      free_tests.rs                          571
-      heap.rs                                349
-      mod.rs                                  24
-      shape_tests.rs                         523  [test]
-      site.rs                                 77
-      stack.rs                               105
-      tests.rs                               290  [test]
-      tier_resolver.rs                       108
-      trait_drop.rs                          149
-      trait_drop_tests.rs                    433
-      transitions.rs                         200
-      transitions_tests.rs                   478
-      refcount/                              883  (5 fichiers)
-        count.rs                             145
-        count_tests.rs                       270
-        dec.rs                               318
-        inc.rs                               101
-        mod.rs                                49
-    assignment/                             1015  (7 fichiers)
-      after_store.rs                         203
-      assign.rs                              281
-      inc_dec.rs                             103
-      lvalue.rs                              155
-      mod.rs                                 221
-      store_shape.rs                          52
-      tests.rs                              1926  [test]
-    builtins/                               2618  (15 fichiers)
-      bits.rs                                244
-      cmp3.rs                                256
-      hash.rs                                348
-      mod.rs                                 210
-      sortkey.rs                             237
-      sortkey_tests.rs                       322
-      string_clone.rs                        273
-      strings.rs                             145
-      tests.rs                               869  [test]
-      widen.rs                                56
-      word.rs                                133
-      print/                                 394  (4 fichiers)
-        coerce.rs                            196
-        lower.rs                             112
-        mod.rs                                20
-        stream.rs                             66
-    closures/                                288  (6 fichiers)
-      capture.rs                              59
-      create.rs                               85
-      drop_env.rs                             85
-      env_layout.rs                           29
-      mod.rs                                  30
-      tests.rs                               245  [test]
-    concurrency/                            3865  (25 fichiers)
-      abi64_map.rs                           111
-      args_block.rs                          118
-      args_plan.rs                           155
-      array_drop.rs                          112
-      await_op.rs                            241
-      contract_tests.rs                      907  [test]
-      coro_create.rs                         158
-      discard.rs                             232
-      discard_tests.rs                       364
-      drop_table.rs                          218
-      handed_release.rs                      182
-      handover.rs                            149
-      handover_tests.rs                      579  [test]
-      join_create.rs                         163
-      join_narrow.rs                         109
-      join_resume.rs                         322
-      mod.rs                                  69
-      raw_alloc.rs                            24
-      refused_launch.rs                      150
-      spawn.rs                               334
-      spawn_args_layout.rs                    45
-      spawn_door.rs                           88
-      tests.rs                               558  [test]
-      thunk.rs                               435
-      thunk_cache.rs                          86
-    ctx/                                    3230  (23 fichiers)
-      cleanup_chain.rs                       178
-      emit_fn_ctx.rs                          63
-      emit_state.rs                          146
-      llvm_helpers.rs                        318
-      local_index.rs                          92
-      mod.rs                                  53
-      module_cg.rs                           158
-      module_target.rs                        28
-      program_codegen.rs                     223
-      program_codegen_tests.rs               344
-      resolve.rs                             254
-      runtime_decl.rs                        113
-      scope_stacks.rs                        358
-      synth_state.rs                          31
-      cache/                                 665  (6 fichiers)
-        block_cache_state.rs                 154
-        block_caches.rs                       53
-        cache_api.rs                         177
-        cache_api_addresses.rs               146
-        cache_keys.rs                        110
-        mod.rs                                25
-      cleanup/                               206  (3 fichiers)
-        dispatch.rs                           36
-        mod.rs                                49
-        steps.rs                             121
-    exceptions/                             1664  (13 fichiers)
-      caught_object.rs                       125
-      dispatch.rs                            273
-      exit_release.rs                        134
-      finally.rs                             136
-      mod.rs                                  44
-      post_call_check.rs                     222
-      tests.rs                              1279  [test]
-      throw.rs                               196
-      try_catch.rs                            52
-      try_layout.rs                          102
-      unwind.rs                              139
-      unwind_arm.rs                           96
-      unwind_route.rs                        145
-    exit/                                    447  (5 fichiers)
-      clean.rs                               212
-      failure.rs                             181
-      mod.rs                                  16
-      termination.rs                          38
-      tests.rs                               145  [test]
-    expr/                                   4471  (29 fichiers)
-      args.rs                                227
-      args_tests.rs                          349
-      calls.rs                               336
-      casts.rs                               322
-      control.rs                             202
-      dispatcher.rs                          220
-      fn_value.rs                            142
-      int_width.rs                            48
-      layout_query.rs                         67
-      logic.rs                                45
-      match_enum.rs                          173
-      match_expr.rs                          204
-      match_pattern.rs                       424
-      mod.rs                                  53
-      narrow_convert.rs                      352
-      narrow_guard.rs                        167
-      numeric.rs                             142
-      payload_lowerers.rs                     55
-      range_value.rs                         132
-      rtti.rs                                133
-      strings.rs                             108
-      stubs.rs                                28
-      super_call.rs                           38
-      trait_dispatch.rs                      157
-      leaves/                                347  (5 fichiers)
-        globals.rs                            40
-        literals.rs                           72
-        locals.rs                             76
-        mod.rs                                12
-        string_literal.rs                    147
-    functions/                               959  (9 fichiers)
-      arena_scope.rs                          72
-      bind_params.rs                          73
-      declare.rs                             364
-      emit_body.rs                           157
-      main_prologue.rs                        93
-      mod.rs                                  20
-      prof_hooks.rs                          110
-      return_policy.rs                        70
-      tests.rs                               959  [test]
-    loops/                                  2952  (16 fichiers)
-      bulk_bounds.rs                         141
-      bulk_bounds_tests.rs                   310
-      emit.rs                                236
-      idiom.rs                               389
-      metadata.rs                            110
-      mod.rs                                 355
-      precheck.rs                            271
-      precheck_tests.rs                      445
-      tests.rs                               474  [test]
-      range/                                 695  (7 fichiers)
-        blocks.rs                             62
-        body.rs                               29
-        compare.rs                            93
-        latch.rs                             270
-        lower.rs                             171
-        mod.rs                                19
-        plan.rs                               51
-    mem/                                    4551  (25 fichiers)
-      array_alloc_guards.rs                  179
-      array_alloc_guards_tests.rs            367
-      array_size.rs                          238
-      field.rs                               220
-      field_tests.rs                         502
-      frame_buffer.rs                         80
-      mod.rs                                  47
-      new_array.rs                           364
-      object_header.rs                       182
-      prefetch.rs                            186
-      realloc_guard.rs                        92
-      reclaim_slot.rs                        123
-      struct_init.rs                          36
-      tests.rs                              2013  [test]
-      index/                                1752  (9 fichiers)
-        field_gep.rs                          59
-        gep.rs                               366
-        length.rs                            177
-        length_tests.rs                      358
-        mod.rs                                27
-        plan.rs                               64
-        read.rs                               40
-        receiver.rs                          225
-        receiver_tests.rs                    436
-      new_array/                             183  (2 fichiers)
-        arena.rs                              71
-        grow.rs                              112
-    ops/                                    3249  (18 fichiers)
-      arith.rs                               354
-      atomic.rs                              296
-      bit_vector.rs                           85
-      cmp.rs                                 292
-      cmp_tests.rs                            77
-      const_div.rs                           274
-      const_div_tests.rs                      97
-      div_guard.rs                           265
-      float_intrinsic.rs                      88
-      guard_msg.rs                            51
-      magic_div.rs                           214
-      mod.rs                                 277
-      overflow.rs                            351
-      tests.rs                              3090  [test]
-      vector_div_guard.rs                    110
-      vector_math.rs                         105
-      cmp/                                   313  (2 fichiers)
-        nullable.rs                          128
-        strings.rs                           185
-    optimization/                           3599  (37 fichiers)
-      mod.rs                                  31
-      attrs/                                1911  (17 fichiers)
-        call_conv.rs                          78
-        inline_hint.rs                        61
-        memory_effect.rs                      66
-        mod.rs                                44
-        names.rs                              37
-        pointee.rs                            91
-        return_attrs.rs                       78
-        value_window.rs                       85
-        param_attrs/                         316  (5 fichiers)
-          annotated.rs                        32
-          dereferenceable.rs                  42
-          mod.rs                             145
-          nullness.rs                         49
-          ref_attrs.rs                        48
-        runtime_attrs/                      1055  (4 fichiers)
-          catalogue.rs                      1026
-          hoist_tests.rs                     189  [test]
-          mod.rs                              29
-          plan.rs                           2281  [test]
-      intrinsics/                            410  (6 fichiers)
-        assume.rs                             48
-        fast_math.rs                          49
-        lifetime.rs                          106
-        memcpy_inline.rs                      96
-        memset_inline.rs                      91
-        mod.rs                                20
-      metadata/                             1247  (13 fichiers)
-        align_md.rs                           51
-        branch_weights.rs                    139
-        dereferenceable_md.rs                 53
-        invariant_md.rs                      110
-        mod.rs                                21
-        nonnull_md.rs                         43
-        noundef_md.rs                         29
-        range_md.rs                          184
-        unpredictable_md.rs                   29
-        tbaa/                                588  (4 fichiers)
-          class.rs                            42
-          mod.rs                              39
-          plan.rs                            121
-          tree.rs                            386
-    read/                                   2467  (18 fichiers)
-      function.rs                            328
-      layout.rs                               40
-      local.rs                                47
-      memory.rs                               29
-      mod.rs                                  36
-      parameter.rs                            29
-      place.rs                               188
-      program.rs                              98
-      program_tests.rs                       217
-      tests.rs                               318  [test]
-      class/                                1455  (8 fichiers)
-        hierarchy.rs                         142
-        hierarchy_tests.rs                   587
-        layout.rs                            128
-        layout_tests.rs                      382
-        mod.rs                                28
-        naming.rs                             93
-        policy.rs                             39
-        registry.rs                           56
-    runtime/                                 437  (4 fichiers)
-      call_builder.rs                        280
+  exceptions/                               1676  (13 files)
+    caught_object.rs                         126
+    dispatch.rs                              275
+    exit_release.rs                          136
+    finally.rs                               136
+    mod.rs                                    42
+    post_call_check.rs                       223
+    tests.rs                                1283  [test]
+    throw.rs                                 199
+    try_catch.rs                              52
+    try_layout.rs                            104
+    unwind.rs                                137
+    unwind_arm.rs                             99
+    unwind_route.rs                          147
+  exit/                                      447  (5 files)
+    clean.rs                                 212
+    failure.rs                               181
+    mod.rs                                    16
+    termination.rs                            38
+    tests.rs                                 148  [test]
+  expr/                                     4500  (29 files)
+    args.rs                                  229
+    args_tests.rs                            353
+    calls.rs                                 338
+    casts.rs                                 326
+    control.rs                               205
+    dispatcher.rs                            220
+    fn_value.rs                              143
+    int_width.rs                              48
+    layout_query.rs                           69
+    logic.rs                                  47
+    match_enum.rs                            176
+    match_expr.rs                            206
+    match_pattern.rs                         428
+    mod.rs                                    41
+    narrow_convert.rs                        355
+    narrow_guard.rs                          167
+    numeric.rs                               142
+    payload_lowerers.rs                       57
+    range_value.rs                           134
+    rtti.rs                                  136
+    strings.rs                               109
+    stubs.rs                                  28
+    super_call.rs                             40
+    trait_dispatch.rs                        154
+    leaves/                                  349  (5 files)
+      globals.rs                              42
+      literals.rs                             72
+      locals.rs                               76
       mod.rs                                  12
-      returned.rs                             67
-      synchronized.rs                         78
-    state/                                   156  (4 fichiers)
-      mod.rs                                   8
-      shared_state.rs                         43
-      slot.rs                                 81
-      spill.rs                                24
-    stmt/                                   1493  (9 fichiers)
-      break_continue.rs                       89
-      cleanup.rs                             122
-      dispatcher.rs                          151
-      drop_enum.rs                           286
-      if_stmt.rs                             167
-      mod.rs                                  39
-      return_stmt.rs                          30
-      tests.rs                               449
-      var_decl.rs                            160
-    types/                                  2883  (11 fichiers)
-      array_storage.rs                        91
-      callable.rs                            153
-      callable_tests.rs                      291
-      decl_types.rs                          325
-      mod.rs                                  18
-      nullable.rs                            287
-      nullable_tests.rs                      599
-      rtti_tag.rs                            194
-      rtti_tag_tests.rs                      500
-      table.rs                               357
-      union_storage.rs                        68
-    vector_builtins/                        1634  (14 fichiers)
-      blend.rs                               129
-      cmp.rs                                 105
-      convert.rs                             132
-      extract.rs                              33
-      fma.rs                                 145
-      insert.rs                               30
-      lanewise.rs                            255
-      mask.rs                                117
-      memory.rs                              171
-      memory_tests.rs                        300  [test]
-      mod.rs                                 153
-      reduce.rs                              241
-      runtime_kernel.rs                       50
-      splat.rs                                73
-  labels/                                   1672  (21 fichiers)
+      string_literal.rs                      147
+  functions/                                 953  (9 files)
+    arena_scope.rs                            72
+    bind_params.rs                            75
+    declare.rs                               365
+    emit_body.rs                             157
+    main_prologue.rs                          91
+    mod.rs                                    20
+    prof_hooks.rs                            107
+    return_policy.rs                          66
+    tests.rs                                 969  [test]
+  labels/                                   1675  (21 files)
     access.rs                                 43
-    aggregates.rs                            163
+    aggregates.rs                            166
     allocation.rs                            183
     builtins.rs                               80
     concurrency.rs                           142
@@ -702,9 +514,268 @@ src/
     strings.rs                                35
     testing.rs                                 9  [test]
     tests.rs                                 388  [test]
-  tests/                                     785  (4 fichiers)  [test]
-    emission.rs                              292
-    linkage.rs                               137
-    linking.rs                                77
-    target.rs                                279
+  loops/                                    2939  (18 files)
+    builder.rs                               151
+    bulk.rs                                  389
+    bulk_bounds.rs                           143
+    bulk_bounds_tests.rs                     311
+    emit.rs                                  238
+    lowerers.rs                              156
+    metadata.rs                              110
+    mod.rs                                    23
+    precheck.rs                              272
+    precheck_tests.rs                        449
+    shape.rs                                  45
+    tests.rs                                 479  [test]
+    range/                                   652  (6 files)
+      blocks.rs                               46
+      compare.rs                              93
+      latch.rs                               274
+      lower.rs                               170
+      mod.rs                                  18
+      plan.rs                                 51
+  mem/                                      4594  (26 files)
+    array_alloc_guards.rs                    179
+    array_alloc_guards_tests.rs              369
+    array_size.rs                            238
+    field.rs                                 223
+    field_tests.rs                           507
+    frame_buffer.rs                           80
+    mod.rs                                    45
+    new_array.rs                             364
+    object_header.rs                         182
+    prefetch.rs                              187
+    realloc_guard.rs                          93
+    reclaim_slot.rs                          125
+    struct_init.rs                            38
+    tests.rs                                2050  [test]
+    index/                                  1781  (10 files)
+      bounds_trap.rs                          69
+      field_gep.rs                            58
+      gep.rs                                 367
+      length.rs                              123
+      length_tests.rs                        362
+      mod.rs                                  27
+      plan.rs                                 64
+      read.rs                                 41
+      receiver.rs                            227
+      receiver_tests.rs                      443
+    new_array/                               183  (2 files)
+      arena.rs                                71
+      grow.rs                                112
+  ops/                                      3297  (20 files)
+    arith.rs                                 357
+    atomic.rs                                298
+    bit.rs                                   158
+    bit_vector.rs                             85
+    cmp.rs                                   295
+    cmp_tests.rs                              77
+    const_div.rs                             275
+    const_div_tests.rs                        97
+    div_guard.rs                             268
+    float_intrinsic.rs                        90
+    guard_msg.rs                              51
+    magic_div.rs                             217
+    mod.rs                                    42
+    overflow.rs                              353
+    tests.rs                                3100  [test]
+    unary.rs                                 104
+    vector_div_guard.rs                      110
+    vector_math.rs                           105
+    cmp/                                     315  (2 files)
+      nullable.rs                            129
+      strings.rs                             186
+  optimization/                             5659  (39 files)
+    mod.rs                                    28
+    attrs/                                  3972  (19 files)
+      call_conv.rs                            72
+      inline_hint.rs                          60
+      memory_effect.rs                        66
+      mod.rs                                  42
+      names.rs                                37
+      pointee.rs                              88
+      return_attrs.rs                         80
+      value_window.rs                         84
+      param_attrs/                           326  (6 files)
+        annotated.rs                          32
+        dereferenceable.rs                    42
+        mod.rs                                27
+        nullness.rs                           49
+        ref_attrs.rs                          48
+        walk.rs                              128
+      runtime_attrs/                        3117  (5 files)
+        catalogue.rs                        1026
+        hoist_tests.rs                       189  [test]
+        mod.rs                                27
+        plan.rs                              217  [test]
+        plan_tests.rs                       2064
+    intrinsics/                              410  (6 files)
+      assume.rs                               48
+      fast_math.rs                            49
+      lifetime.rs                            106
+      memcpy_inline.rs                        96
+      memset_inline.rs                        91
+      mod.rs                                  20
+    metadata/                               1249  (13 files)
+      align_md.rs                             51
+      branch_weights.rs                      139
+      dereferenceable_md.rs                   53
+      invariant_md.rs                        106
+      mod.rs                                  21
+      nonnull_md.rs                           43
+      noundef_md.rs                           29
+      range_md.rs                            184
+      unpredictable_md.rs                     29
+      tbaa/                                  594  (4 files)
+        class.rs                              42
+        mod.rs                                39
+        plan.rs                              124
+        tree.rs                              389
+  read/                                     2446  (18 files)
+    function.rs                              327
+    layout.rs                                 43
+    local.rs                                  43
+    memory.rs                                 30
+    mod.rs                                    36
+    parameter.rs                              32
+    place.rs                                 189
+    program.rs                                97
+    program_tests.rs                         220
+    tests.rs                                 319  [test]
+    class/                                  1429  (8 files)
+      hierarchy.rs                           131
+      hierarchy_tests.rs                     588
+      layout.rs                              116
+      layout_tests.rs                        384
+      mod.rs                                  28
+      naming.rs                               89
+      policy.rs                               40
+      registry.rs                             53
+  runtime/                                   345  (3 files)
+    call_builder.rs                          271
+    mod.rs                                     9
+    returned.rs                               65
+  state/                                     154  (4 files)
+    mod.rs                                     8
+    shared_state.rs                           41
+    slot.rs                                   81
+    spill.rs                                  24
+  stmt/                                     1574  (10 files)
+    break_continue.rs                         89
+    cleanup.rs                               124
+    dispatcher.rs                            151
+    drop_enum.rs                             287
+    if_stmt.rs                               168
+    mod.rs                                    22
+    return_stmt.rs                            30
+    synchronized.rs                           80
+    tests.rs                                 460
+    var_decl.rs                              163
+  types/                                    2900  (11 files)
+    array_storage.rs                          93
+    callable.rs                              156
+    callable_tests.rs                        291
+    decl_types.rs                            328
+    mod.rs                                    18
+    nullable.rs                              278
+    nullable_tests.rs                        602
+    rtti_tag.rs                              207
+    rtti_tag_tests.rs                        504
+    table.rs                                 355
+    union_storage.rs                          68
+  vector_builtins/                          1660  (14 files)
+    blend.rs                                 131
+    cmp.rs                                   107
+    convert.rs                               134
+    extract.rs                                35
+    fma.rs                                   147
+    insert.rs                                 32
+    lanewise.rs                              257
+    mask.rs                                  119
+    memory.rs                                174
+    memory_tests.rs                          307  [test]
+    mod.rs                                   156
+    reduce.rs                                243
+    runtime_kernel.rs                         50
+    splat.rs                                  75
+```
+
+### `axle_codegen` — the driver
+
+The crate that takes those modules to an artefact: the `Compiler` builder, the
+fold of foreign bitcode, the pass pipeline and object emission.
+
+```
+src/
+  bitcode_link.rs                            126
+  lib.rs                                      83
+  post_link.rs                               205
+  tests.rs                                    53  [test]
+  timings.rs                                  73
+  binary/                                   1482  (10 files)
+    in_process_lld.rs                         22
+    mod.rs                                    17
+    object/                                 1443  (8 files)
+      compose.rs                             177
+      compose_tests.rs                       389
+      machine.rs                             111
+      machine_tests.rs                       392
+      mod.rs                                  19
+      plan.rs                                103
+      plan_tests.rs                          138
+      scratch.rs                             114
+  compiler/                                 2040  (13 files)
+    alloc_stats.rs                            63
+    builder.rs                               364
+    codegen_options.rs                        56
+    cpu_attrs.rs                             128
+    emit.rs                                  298
+    fold.rs                                  123
+    intent.rs                                114
+    machine_level.rs                         160
+    mod.rs                                    34
+    parallel.rs                              155
+    pipeline.rs                              288
+    unit_planning.rs                         100
+    vector_kernels.rs                        157
+  error/                                     143  (4 files)
+    mod.rs                                     5
+    msg/                                     138  (3 files)
+      linker.rs                              116
+      mod.rs                                   8
+      target.rs                               14
+  tests/                                     828  (4 files)  [test]
+    emission.rs                              304
+    linkage.rs                               139
+    linking.rs                                79
+    target.rs                                306
+```
+
+### `axle_link` — the link
+
+The crate the object files are handed to: the Axle archives, the Windows system
+libraries, the link line and the target an image is built for. It names no back
+end, and its door is on its
+[README](/crates/3-codegen/axle_link/README.md).
+
+```
+src/
+  lib.rs                                      34
+  lib_lookup.rs                              226
+  lib_lookup_tests.rs                        739
+  linker.rs                                  207
+  linker_tests.rs                            277
+  error/                                     144  (2 files)
+    mod.rs                                    56
+    msg.rs                                    88
+  linker/                                    583  (4 files)
+    argv.rs                                  170
+    driver.rs                                109
+    flags.rs                                 142
+    flags_tests.rs                           162
+  system_libs/                               363  (4 files)
+    locate.rs                                180
+    mod.rs                                    26
+    required.rs                               76
+    sysroot.rs                                81
 ```

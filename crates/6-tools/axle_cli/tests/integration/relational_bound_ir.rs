@@ -1,5 +1,5 @@
 //! IR-text guard for the relational difference-bound bounds-check elision
-//! (`axle_sema::hir_analyses::relational`).
+//! (`axle_sema_passes::hir_analyses::relational`).
 //!
 //! The pass stamps `BoundsCheckPolicy::Elided` on an `arr[i]` whose index a
 //! chain of difference relations proves within `[0, len)` — here the two-hop
@@ -25,8 +25,9 @@
 //! and the comparison stops separating the two. The raw module is the one place
 //! only sema has acted.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir, emit_ir_raw, function_body, workspace_root};
 

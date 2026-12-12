@@ -25,7 +25,7 @@ sema pass  ──writes──▶  HIR field / side table  ──read by──▶
 | `field_layout` | `HirProgram.field_slots` | `hir_analyses::layout::field_layout` | `ProgramCodegen::phys_field_index` | the physical slot of each field |
 | `thread_locality` | `RefcountInc` / `RefcountDec` `atomicity`, `HirProgram.thread_local_shared_classes` | `hir_analyses::memory::thread_locality` | `read::memory::refcount_atomicity`, the refcount emitters | whether a `Shared<T>` count may be updated without atomics |
 | `shared_weak_usage` | `HirProgram.program_weak_free` | `hir_analyses::memory::shared_weak_usage` | `alloc::refcount::dec::free_role` | whether the last strong drop may use the bare dealloc |
-| `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and async lowering) | `hir_analyses::abi::call_convention`, `hir_analyses::failure_record`, `hir_analyses::abi::window_claims` | which functions are reached other than by a direct call |
+| `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and async lowering) | `hir_analyses::abi::call_convention`, `hir_analyses::effects::failure_record`, `hir_analyses::abi::window_claims` | which functions are reached other than by a direct call |
 | `call_convention` | `HirFunction.call_convention` (`CallConvention`) | `hir_analyses::abi::call_convention` (after `address_taken`) | `optimization::attrs::call_conv::is_fastcc_eligible`, with the build's linkage | whether the definition and every direct call may carry `fastcc` |
 | `failure_record` | `HirFunction.failure_record` (`FailureRecord`) | `hir_analyses::effects::failure_record` (after `may_throw` and `address_taken`) | `read::function::takes_failure_slot`, with the build's linkage | whether the signature may carry the failure transport: it can raise and every caller is a direct call |
 | `intrinsic_lowering` | `HirFunction.intrinsic` | `hir_analyses::dispatch::intrinsic_lowering` | the function-call lowerer (`ops::float_intrinsic`) | which libm bindings lower to an `@llvm` intrinsic |
@@ -145,7 +145,7 @@ is laid out in declaration order. A `(type, field)` pair absent from `inline_fie
 is a pointer field allocated separately. An un-run pass therefore reads as the
 unoptimised answer, never as a wrong one.
 
-All three are hashed by `hash_side_tables` (`axle_hir::program::fingerprint`).
+All three are hashed by `HirProgram::hash_side_tables` (`axle_hir`, `program/table_fingerprint.rs`).
 Neither pass touches a `HirField`, so the body walk that produces the rest of the
 fingerprint cannot see their effect. Without these entries the pass observer would
 report both passes as inert on every type they rearranged.
@@ -222,7 +222,7 @@ A per-**class** verdict on whether an instance may be held by more than one owni
 place. A class stored into a field, or into a slot of a field array, is released by
 the container's destructor on the assumption that the container is its only holder;
 `self.b[0] = self.a[0]` falsifies it, and both destructors then release the object.
-The pass runs once, after `bound-dispatch` and before the field cleanups are
+The pass runs once, after `bound_dispatch` and before the field cleanups are
 chosen. It stamps and files; it rewrites no expression.
 
 | Stamps onto | Field |
@@ -231,7 +231,7 @@ chosen. It stamps and files; it rewrites no expression.
 | `HirProgram.ownership_proofs` | `sharing_witnesses: Vec<SharingWitness>`, sorted: one row per site that decided a class's verdict, for every member of its family |
 | the decision journal | `Subject::ObjectSharing`, one `Declined(Blocker)` per site |
 
-**Algorithm** (`hir_passes/memory/object_sharing/`). A `SharingLedger` from the sema
+**Algorithm** (`hir_analyses/memory/object_sharing/`). A `SharingLedger` from the sema
 kernel (`ownership::sharing`) holds the lattice; this pass files into it.
 
 1. **Declare the families.** Every class carrying `ClassFacts` is declared and united
@@ -362,7 +362,7 @@ Stamped where a primitive method is resolved
 method resolves to. That door is the one place that knows `x.sin()` on an `f32`
 is the sine routine: past it, the call names a stdlib function
 (`__f32Sin`) whose body forwards to libm, and nothing in the HIR tells it from
-any other call. The table is `axle_hir::tables::vector_math`.
+any other call. The table is `axle_hir_core::tables::vector_math`.
 
 Codegen reads it through `CallEffect::vector_math`. From a function in
 `FpMode::Fast`, in a module the compiler folds the kernels into, the call goes
@@ -410,7 +410,7 @@ atomic at the call site, behind a null guard. It does not call the native shim.
 This is a sibling of `intrinsic_lowering`, not a variant of it. That table doubles as
 the pure-call whitelist, and an operation on shared memory must stay out of that
 whitelist. The field is serialised in `stdlib_meta.bin`, so the blob's schema version
-covers it (see `crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md`).
+covers it (see `crates/0-base/axle_hir_exports/METADATA_VERSIONS.md`).
 
 ## `upsert_role`
 

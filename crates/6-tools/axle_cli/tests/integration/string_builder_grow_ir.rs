@@ -10,8 +10,9 @@
 //! holds yet, which `array_idioms` lowers to a bulk `memcpy` instead of an
 //! element loop the vectoriser can only guard with a runtime alias check.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{call_needle, emit_ir_raw, function_body, workspace_root};
 

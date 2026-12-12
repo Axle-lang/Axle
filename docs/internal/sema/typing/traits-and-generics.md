@@ -36,7 +36,7 @@ names the pass for each row.
 | `impl Trait for Type { fn … }` | `ImplMethod { trait, receiver, method, function }` rows + `trait_impl_targets` membership | `TraitImplLowering` validates and lowers one body per method | no specialisation |
 | Trait-typed receiver | `HirCallTarget::TraitMethod` | dispatch row lookup by `(trait, class)` pair | read `__type_id`, index row |
 | `class C extends Base : Trait` | base from `extends`, traits from `:` | E0033 on a class in the `:` list; base-chain walk for conformance | no new code |
-| `class : Trait<Args>` | `HirTypeDef::Trait::type_params` + `HirProgram::trait_edge_args` row (read through `edge_args_of`) | `lower_class_inheritance` records the row; conformance binds `TypeParam(i)` to `args[i]` before comparing | no new code |
+| `class : Trait<Args>` | `HirTypeDef::Trait::type_params` + `HirProgram::trait_edge_args` row (read through `edge_args_of`, and `closure_args_of` for a supertrait) | `lower_class_inheritance` records the row, `trait_def` one per supertrait clause; conformance binds `TypeParam(i)` to `args[i]` before comparing | no new code |
 | `for (x of it)` over an `Iterator<T>` / `Iterable<T>` class | an ordinary `while` over the class's own methods | `loops::for_of_iteration` writes AST, recognition reads the declared methods | no new code |
 | Trait super-trait | trait chain | `trait_chain_reaches` walk for subtyping | unchanged |
 | Box-on-coercion | `HeapAlloc<box>` synthesised class | `try_box_coercion` at argument/field/return boundaries | unbox shim, zero ABI |

@@ -384,7 +384,7 @@ The rules of a block:
 | Each method has the trait's signature; the parameter names are yours | **E0029** |
 | Every method without a default is written | **E0782** |
 | A type gets a trait from one block | **E0783** |
-| The trait declares no type parameters, for now | **E0780** |
+| The trait declares no type parameters | **E0780** |
 
 A method with a default may be omitted; the default runs for that type. A
 method the type cannot offer is written `fn size(self) : i32 { unsupported

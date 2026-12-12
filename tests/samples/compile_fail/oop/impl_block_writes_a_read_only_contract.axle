@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0029
+// A body that declares `mut` a parameter its trait keeps read-only would write
+// to a value the caller never allowed it to write.
+class Bag {
+    n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+trait Peek {
+    fn look(self, bag : Bag) : i32;
+}
+
+impl Peek for i32 {
+    fn look(self, mut bag : Bag) : i32 {
+        bag.n = 0;
+        return self;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

@@ -26,7 +26,8 @@ use axle_common::target::TargetFacts;
 
 use axle_cli::pipeline::PipelineOptions;
 use axle_cli::project;
-use axle_project::{CrateNode, PortTable, SeamCoverage};
+use axle_project::ports::{PortTable, SeamCoverage};
+use axle_project::workspace::CrateNode;
 
 /// List the ports of the project rooted at `project_dir`.
 pub(crate) fn ports_command(project_dir: &Path, opts: PipelineOptions) -> Result<(), String> {

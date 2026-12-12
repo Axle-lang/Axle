@@ -3,7 +3,10 @@
 //! Entry: a `FunctionDecl` from the declaration dispatcher or from a class /
 //! struct member. Exit: one `Doc` whose body is attached to the head.
 
-use axle_ast::{AxleType, ExternLink, FunctionDecl, OwnershipKind, Parameter, SELF_RECEIVER_NAME};
+use axle_ast::declaration::{
+    ExternLink, FunctionDecl, OwnershipKind, Parameter, SELF_RECEIVER_NAME,
+};
+use axle_ast::types::AxleType;
 
 use crate::doc::Doc;
 use crate::lower::layout::braces;

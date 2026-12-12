@@ -6,7 +6,7 @@
 
 **How.** The four archives are searched as one set first, then one at a time, with an error that lists every path tried.
 
-`crates/3-codegen/axle_codegen/src/binary/lib_lookup.rs` — locates the
+`crates/3-codegen/axle_link/src/lib_lookup.rs` — locates the
 precompiled Axle staticlibs (`libaxle_stdlib.a` / `libaxle_runtime.a`,
 or their `.lib` counterparts on Windows) at link time. The search is
 **relocatable**: nothing is baked into the binary at build time, so
@@ -42,7 +42,7 @@ diagnostic; a full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
 5. `<exe_dir>/../lib/axle/<lib_name>` — Debian FHS / prefix install
    (binary at `<prefix>/bin/axle`, libs under `<prefix>/lib/axle/`)
 6. `AXLE_LIB_DIR` env — directory override
-7. Typed `CodegenError::RuntimeLibNotFound { lib_name, searched }` —
+7. Typed `LinkError::RuntimeLibNotFound { lib_name, searched }` —
    the error lists every path tried
 
 ```
@@ -58,7 +58,7 @@ diagnostic; a full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
               found for this archive?  ── yes ──▶ use it
                               │ no
                               ▼
-              CodegenError::RuntimeLibNotFound { lib_name, searched }
+              LinkError::RuntimeLibNotFound { lib_name, searched }
 ```
 
 A full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
@@ -69,13 +69,13 @@ by the per-archive search, even the archives that no override names.
 Env var names and the stems come from `axle_common::abi::libraries`
 (`STDLIB_STEM` / `RUNTIME_STEM` / `TLS_STEM` / `REACTOR_STEM` /
 `STDLIB_PATH_ENV` / `RUNTIME_PATH_ENV` / `TLS_PATH_ENV` /
-`REACTOR_PATH_ENV` / `LIB_DIR_ENV`). The same lookup is
-exposed as `TargetSpec::runtime_lib_paths` so the driver's build cache can fold
-the archives it will link against into its key.
+`REACTOR_PATH_ENV` / `LIB_DIR_ENV`). The lookup is one door,
+`RuntimeArchives::locate`, so the driver's build cache folds into its key the
+same archives the link will name.
 
-`TargetSpec::verify_runtime_libs_available` (`crates/3-codegen/axle_codegen/src/binary/lib_lookup.rs`) runs the
-same lookup as a pre-flight from `compile_hir_to_binary` (`crates/3-codegen/axle_codegen/src/compiler/emit.rs`),
-so a missing staticlib
+`compile_hir_to_binary` (`crates/3-codegen/axle_codegen/src/compiler/emit.rs`)
+asks the same door (`crates/3-codegen/axle_link/src/lib_lookup.rs`) as a
+pre-flight, so a missing staticlib
 surfaces as a typed error before any LLVM work instead of a doomed
 link step.
 
@@ -101,7 +101,7 @@ lld-link's own search ([`system-libs.md`](system-libs.md)). See
 ## See also
 
 - [`linker.md`](linker.md) — lld invocation consuming these paths
-- [`target-spec.md`](target-spec.md) — TargetSpec dictates suffix shape
+- [`target.md`](target.md) — the target dictates the suffix shape
 - `crates/5-stdlib/axle_stdlib/build.rs` — produces `libaxle_stdlib.a`
 
 ## Limits / Uncabled

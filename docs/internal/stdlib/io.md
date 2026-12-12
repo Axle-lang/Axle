@@ -227,7 +227,7 @@ per block rather than once per byte.
 
 ## Stream utilities
 
-- `copy(src : InputStream, dst : OutputStream) : i64` — Java's `transferTo`:
+- `copy(src : InputStream, dst : OutputStream) : i64` —
   streams every remaining byte through a fixed 8 KiB buffer (no whole-stream
   buffering), returning the total copied. Accepts any concrete stream.
 

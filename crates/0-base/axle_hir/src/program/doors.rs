@@ -3,7 +3,7 @@
 //!
 //! Entry invariant: every id equals the table length at the push, so an append
 //! never moves an id already handed out. That is what lets a pass run after the
-//! name tables freeze (`synth_dtor`, `async_lowering`) and still push.
+//! name tables freeze (`synth_destructors`, `async_lowering`) and still push.
 //! `set_function` and `set_type` overwrite a slot a push or a reservation
 //! already made, which moves nothing; neither checks that the slot was still
 //! empty, so the caller owns the "written once" half of the contract.
@@ -13,12 +13,12 @@
 //! already handed out, shifts a slot every consumer has indexed.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, GlobalId, LambdaId, StringId, TypeId};
 
 use super::model::function::HirFunction;
 use super::model::lambda::HirLambda;
 use super::model::type_def::{DeclaredKind, HirGlobal, HirTypeDef};
 use super::HirProgram;
-use crate::ids::{FunctionId, GlobalId, LambdaId, StringId, TypeId};
 
 /// The id a table of `len` entries mints next. A table past `u32::MAX` entries
 /// would alias an id, so exhaustion stops the compile instead of truncating.

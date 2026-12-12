@@ -1,7 +1,7 @@
 # Dispatch contract — exhaustiveness, addressing unpackers, CONV facts
 
 **What.** The rules the two dispatchers and their lowerers are held to: no
-wildcard arm, the nine files allowed to match on a HIR kind, and the stamped facts a
+wildcard arm, the eight files allowed to match on a HIR kind, and the stamped facts a
 lowerer reads instead of deriving them.
 
 ## Exhaustiveness invariant (CONV-003)
@@ -30,20 +30,21 @@ Variants reaching codegen without a runtime lowering are handled as data, never
 Matching on `HirExprKind` / `HirStmtKind` outside a declared dispatcher is a
 shape decision that belongs in sema. The `kind-match-outside-dispatcher` rule of
 `axle_internal_lint` (`passes/kind_match_outside_dispatcher.rs`, its `WHITELIST`)
-permits the match only in these **7 files**:
+permits the match only in these **8 files**:
 
 | File | Purpose | Pattern |
 |---|---|---|
 | `expr/dispatcher.rs` | primary expr router | dispatch all variants |
 | `stmt/dispatcher.rs` | primary stmt router | dispatch all variants |
-| `assignment/mod.rs` | lvalue routing | resolve write targets |
+| `assignment/addr_of.rs` | address-of operand | resolve the storage a `&operand` names |
+| `assignment/inlined_field.rs` | allocation unpacker | construct a folded child in its parent's storage |
 | `concurrency/spawn.rs` | spawn-arg shape | unpacking spawn arguments |
 | `loops/range/compare.rs` | range-iterable | `unpack_range_pattern` |
 | `expr/args.rs` | addressing unpacker | resolve static-array argument backing storage |
 | `read/place.rs` | addressing unpacker | recover `(class, field)` pair from stamped layout; `receiver_form`: the place a receiver names |
 
 The fixed-size test an addressing path needs is the predicate
-`HirType::is_static_array()` (`crates/0-base/axle_hir/src/ty/classify/storage.rs`), so a
+`HirType::is_static_array()` (`crates/0-base/axle_hir_core/src/ty/classify/storage.rs`), so a
 caller asks the type rather than re-matching its shape. The Limits table below
 records which unpacker reaches it.
 
@@ -68,8 +69,8 @@ stamps it and codegen reads the field:
 | **Unwind cleanups** | sema's drop-insertion → `CallEffect`'s site `unwind_cleanups` | `exceptions::emit_post_call_unwind_check` | re-lower stamped statements on no-enclosing-try edge |
 | **Bounds-check policy** | `hir_builder::bounds::check_index_access`, at lowering → `HirIndexExpr.check: BoundsCheckPolicy` | `mem::index` | elision proof or runtime guard |
 | **Length source** | `check_index_access` and `len_source` → `HirLenSource` | bounds guard + element count | where bounds guard reads buffer length |
-| **Array fill byte** | sema's `hir_passes::idioms::array_idioms` → `HirArrayFillStmt.fill_byte: FillByte` | `loops::idiom::lower_array_fill` | memset byte (const or runtime) |
-| **Array copy mode** | sema's `hir_passes::idioms::array_idioms` → `HirArrayCopyStmt.lower_mode: ArrayBulkMode` | `loops::idiom::lower_array_copy` | inline vs runtime memcpy |
+| **Array fill byte** | sema's `hir_passes::idioms::array_idioms` → `HirArrayFillStmt.fill_byte: FillByte` | `loops::bulk::lower_array_fill` | memset byte (const or runtime) |
+| **Array copy mode** | sema's `hir_passes::idioms::array_idioms` → `HirArrayCopyStmt.lower_mode: ArrayBulkMode` | `loops::bulk::lower_array_copy` | inline vs runtime memcpy |
 
 See [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md)
 for the producer side of every stamp.
@@ -107,4 +108,4 @@ The flow is drawn once, in [`../dispatch.md`](../dispatch.md#dispatch-flow): `fu
 |---|---|---|
 | `CastKind::Downcast` lowering | Refused with `Unsupported`: the RTTI tag check is not implemented (`DOWNCAST_NEEDS_RTTI`) | `expr/casts.rs` (the `Downcast` arm) and the RTTI tag machinery in `expr/rtti.rs` |
 | `Unsupported` sites in codegen | Counted against the ratchet baseline; each one is debt | `axle_internal_lint` `unsupported_ratchet.rs` (`BASELINE`) |
-| Unwind replay on `HirAwait` and `HirAwaitTimeout` | The carrier payloads hold the cleanup list (read by `node_unwind_cleanups`, `axle_hir_facts/src/cfg/unwind.rs`), and a constructor-invoking allocation consumes it in `alloc/heap.rs::call_ctor`. The codegen consumer of the await and timeout lists was not located. | `exceptions/post_call_check.rs` and the await lowerers in `concurrency/` |
+| Unwind replay on `HirAwait` and `HirAwaitTimeout` | The carrier payloads hold the cleanup list (read by `node_unwind_cleanups`, `axle_sema_facts/src/cfg/unwind.rs`), and a constructor-invoking allocation consumes it in `alloc/heap.rs::call_ctor`. The codegen consumer of the await and timeout lists was not located. | `exceptions/post_call_check.rs` and the await lowerers in `concurrency/` |

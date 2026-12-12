@@ -30,7 +30,7 @@ use crate::Scan;
 /// The top-level modules of Rust's standard library. A path starting with one
 /// is std's, and the workspace has modules that share the spelling (`mem`,
 /// `ffi`, `io`), so without this list `mem::take` would be read as a claim
-/// about `hir_codegen::mem`. It is the language's namespace, not this
+/// about `axle_codegen_lowering::mem`. It is the language's namespace, not this
 /// repository's, and changes only with Rust.
 const RUST_STD: &[&str] = &[
     "alloc",

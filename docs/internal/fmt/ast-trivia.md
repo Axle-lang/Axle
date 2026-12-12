@@ -46,7 +46,7 @@ keyword — through its body.
 accessors returning `node.span.start()`. `decl_start`, `method_start`,
 `prev_boundary`, `lead_start` and their byte scanners are deleted: the
 blank-line count anchors on a real AST fact, so a member's modifiers and
-annotations are no longer mistaken for the end of the previous member. The
+annotations are not mistaken for the end of the previous member. The
 same facts feed the sequencer's blank-line count, measured from the line
 start so a field span that opens mid-line (`pub(file) instances`) reads
 correctly.

@@ -43,7 +43,7 @@ class MyClass : Parent, Iface1, Iface2 {
   different arities. A call whose argument count matches no candidate is
   **E0006** (wrong argument count).
 - A derived constructor that does not open with `super(…)` runs the nearest
-  ancestor's zero-argument constructor first (`crates/2-sema/axle_sema/src/hir_builder/function/implicit_super.rs`),
+  ancestor's zero-argument constructor first (`crates/2-sema/axle_sema_lowering/src/hir_builder/function/implicit_super.rs`),
   as if `super()` were written, so the defaults that constructor sets up are
   never skipped. An ancestor with no zero-argument constructor has nothing to
   name: the omission is E0777.
@@ -337,5 +337,5 @@ independence, nested field writes, whole-field replacement) plus
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a `TypeKey` for the field place, in `crates/2-sema/axle_sema/src/hir_builder/narrowing/type_scope.rs`, after a purity proof on the read |
+| `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a `TypeKey` for the field place, in `crates/2-sema/axle_sema_lowering/src/hir_builder/narrowing/type_scope.rs`, after a purity proof on the read |
 | `copy` of a struct holding an object whose class declares no `clone()`, a function value, a `Weak<T>` or a nullable struct | refused with E0796; `own a` is accepted for it (see [`aggregates.md`](../memory/ownership/aggregates.md)) | a duplicate per field shape in `hir_builder::expr::mem::value_gestures` |

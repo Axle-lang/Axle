@@ -232,7 +232,7 @@ after the other.
 
 Where two spawns land is a property of the machine, so a sample that asserts it
 asserts the machine. The corpus's determinism rule — assert an invariant, or
-arrange the order — is [`tests/samples/README.md`](../../../tests/samples/README.md).
+arrange the order — is [`tests/samples/README.md`](/tests/samples/README.md).
 
 ### Which waits leave the carrier
 
@@ -250,7 +250,7 @@ Because `sleep` and `Process.waitFor` park the calling frame, each is declared
 ### Accept loops
 
 E0721 / E0722 gate the **body of an `async fn`** only
-(`crates/2-sema/axle_sema/src/hir_checks/concurrency/async_check/async_rules.rs`
+(`crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/async_check/async_rules.rs`
 builds its walker with `in_async_body: f.is_async`). A loop
 containing an `await` in an ordinary function — `main` fanning in over
 an array of futures, say — compiles and runs: see the two `for` loops in

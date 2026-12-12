@@ -12,7 +12,7 @@ establishable?*
 
 ## Where the facts come from
 
-- **Bounds and guards** — `hir_analyses/bounds/{value_range, relational, dominance, …}` driving the kernel interval/relational/bounds engines; stamps `BoundsCheckPolicy`, `idx_signedness`, `HirLenSource`, `narrowing_fit`, div-guard verdicts. Catalogue section "the value and relation domain — the master key" in @.claude/roadmap/optimisations.md.
+- **Bounds and guards** — `hir_analyses/bounds/{range, relational, bounds_dom, …}` and `hir_analyses/arithmetic/div_guard` driving the kernel interval/relational/bounds engines; stamps `BoundsCheckPolicy`, `idx_signedness`, `HirLenSource`, `narrowing_fit`, div-guard verdicts. Catalogue section "the value and relation domain — the master key" in @.claude/roadmap/optimisations.md.
 - **Effects** — `hir_analyses/effects/{purity, nofree, termination, may_throw, call_effects, cold_fn, tail_call}` → `memory(...)`, `nofree`, `nosync`, `willreturn`, tail calls, exception polls.
 - **Memory placement** — `hir_passes/memory/{escape, unzeroed_alloc}` + `hir_analyses/memory/{alloc_routing, thread_locality}` → tier, zeroing, atomic vs plain refcount.
 - **Loops** — `hir_analyses/loops` and `hir_passes/loops/*` (trip count, unroll, vectorise, hoist, gather prefetch, monotonic break).

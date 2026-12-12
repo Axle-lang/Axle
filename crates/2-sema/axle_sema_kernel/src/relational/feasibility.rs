@@ -14,7 +14,8 @@
 //! hop budget, goes unseen). Incomplete only ever means "treated as reachable",
 //! which keeps checks.
 
-use crate::interval::NEG_INF;
+use axle_interval::NEG_INF;
+
 use crate::relational::{relax_from, row_bound, Dbc, SENTINEL_KEY};
 
 impl Dbc {
@@ -35,8 +36,9 @@ impl Dbc {
 
 #[cfg(test)]
 mod tests {
+    use axle_interval::POS_INF;
+
     use super::*;
-    use crate::interval::POS_INF;
     use crate::relational::{tighten_all, DiffKey, MaxBound};
 
     const HOPS: u32 = 16;

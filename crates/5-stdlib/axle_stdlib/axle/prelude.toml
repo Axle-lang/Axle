@@ -19,7 +19,7 @@
 #   - `String` (a language primitive),
 #   - `print` / `println` / `eprint` / `eprintln`, which are not
 #     entries here at all: they are builtins carrying `bare_prelude`
-#     (`axle_hir::tables::builtins`),
+#     (`axle_hir_core::tables::builtins`),
 #   - the integer-typed system / process free fns,
 #   - the facades that survive — `Console`, `Random`, `Async`,
 #     `ProcessBuilder`, `Process`, `Float`, `Char`.

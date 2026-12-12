@@ -7,7 +7,10 @@
 //! Entry invariant: a resolved [`HirExpr`] kind from the analysed HIR.
 //! Exit invariant: a short, source-flavoured label string.
 
-use axle_hir::{builtins, naming, HirCallTarget, HirExprKind};
+use axle_common::abi::stdlib_naming;
+use axle_hir_core::tables::builtins;
+
+use axle_hir::expr::{HirCallTarget, HirExprKind};
 
 use crate::hover::hover_docs::DocCtx;
 use crate::hover::render;
@@ -124,7 +127,7 @@ impl DocCtx<'_> {
             Builtin(id) => match builtins::name_for(*id) {
                 Some(n) => format!(
                     "builtin `{}`",
-                    n.strip_prefix(naming::INTERNAL_PREFIX).unwrap_or(n)
+                    n.strip_prefix(stdlib_naming::INTERNAL_PREFIX).unwrap_or(n)
                 ),
                 None => "builtin".into(),
             },

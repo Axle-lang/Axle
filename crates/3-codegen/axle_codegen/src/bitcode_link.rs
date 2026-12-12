@@ -1,17 +1,18 @@
 //! Bitcode-level linking helpers — bridge between user codegen and
 //! the prebuilt stdlib bitcode shipped by `axle_stdlib/build.rs`.
 //!
-//! Bitcode-level merging is distinct from `binary/linker.rs`, which
+//! Bitcode-level merging is distinct from `crates/3-codegen/axle_link/src/linker.rs`, which
 //! drives `lld` to link object files into an executable. This module
-//! operates entirely on in-memory [`Module`](axle_codegen_kernel::module::Module)
+//! operates entirely on in-memory [`Module`](axle_codegen_llvm_kernel::module::Module)
 //! blobs.
 //!
 //! Two flows:
 //!
-//! * [`Compiler::link_with_stdlib`] — a test-only helper compiling a user
-//!   `HirProgram` to a fresh module and folding the embedded stdlib bitcode
-//!   into it. The production path is [`Compiler::with_extra_bitcode`] inside
-//!   [`prepare_user_module`](Compiler::prepare_user_module), not this.
+//! * [`Compiler::link_with_stdlib`] — compile a user `HirProgram` to a fresh
+//!   module and fold a stdlib bitcode blob into it, returning the merged
+//!   bitcode. It is the entry the stdlib crate and the tests drive; the compile
+//!   path folds through [`Compiler::with_extra_bitcode`] inside
+//!   [`prepare_user_module`](Compiler::prepare_user_module) instead.
 //! * [`Compiler::merge_bitcodes`] — N built blobs linked into one
 //!   accumulator, used by the stdlib build to merge per-module `.bc`
 //!   artefacts into `stdlib.bc`.
@@ -30,13 +31,14 @@
 //! [`compile_hir_to_bitcode`](Compiler::compile_hir_to_bitcode) before folding,
 //! so the output starts from valid IR.
 
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::module;
+use axle_codegen_lowering::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lowering::labels;
+use axle_codegen_lowering::units::UnitPlan;
+
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::module;
 
 use crate::compiler::{module_link_error, Compiler};
-use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
-use crate::labels;
-use crate::units::UnitPlan;
 
 /// Buffer label for the embedded stdlib blob folded by [`Compiler::link_with_stdlib`].
 const STDLIB_BLOB_LABEL: &str = "stdlib.bc";
@@ -54,7 +56,7 @@ impl Compiler {
     /// sees consistent optimisation across every entry point.
     pub fn link_with_stdlib(
         &self,
-        user_hir: &axle_hir::HirProgram,
+        user_hir: &axle_hir::program::HirProgram,
         stdlib_bitcode: &[u8],
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::new();
@@ -100,11 +102,14 @@ impl Compiler {
     }
 }
 
+/// Width in bytes of the unit a bitcode stream is a whole number of.
+const BITCODE_WORD_BYTES: usize = 4;
+
 /// Strip the trailing nul terminator from bitcode bytes destined for a
 /// **file read by a strict external tool** (`llvm-dis`, `clang -flto`, the
 /// LTO plugin).
 ///
-/// [`Module::bitcode`](axle_codegen_kernel::module::Module::bitcode) answers
+/// [`Module::bitcode`](axle_codegen_llvm_kernel::module::Module::bitcode) answers
 /// the bitcode stream **plus one** trailing nul byte — the byte layout the
 /// kernel's own bitcode reader expects back, and strips again.
 ///
@@ -115,7 +120,8 @@ impl Compiler {
 /// drops the terminator (never a real byte, since the true length is already
 /// word-aligned).
 pub fn bitcode_bytes_for_file(bytes: &[u8]) -> &[u8] {
-    &bytes[..bytes.len() & !3]
+    let whole_words = bytes.len() - bytes.len() % BITCODE_WORD_BYTES;
+    &bytes[..whole_words]
 }
 
 #[cfg(test)]

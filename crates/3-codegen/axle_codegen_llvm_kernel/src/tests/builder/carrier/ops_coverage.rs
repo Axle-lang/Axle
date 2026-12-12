@@ -1,0 +1,285 @@
+//! Emission coverage — every [`FnBuilder`] op that builds an
+//! instruction is exercised inside a function that must pass
+//! `module.verify()`, so a broken wrapper (wrong builder call, wrong
+//! operand order) reddens here instead of shipping invalid IR.
+
+use axle_common::IntBits;
+
+use crate::builder::{call_site_basic, FloatCmp, IntCmp, Signedness};
+use crate::calls::{CallArgs, FnParams};
+use crate::ir::{Context, Value};
+use crate::tests::i64_fn_fixture;
+use crate::types::FloatBits;
+use crate::widths::{FlaggedOp, IntWrapFlags, SignFill};
+
+#[test]
+fn arithmetic_and_pointer_ops_build_valid_ir() {
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
+    let builder = ctx.open_builder();
+    let i64t = ctx.types().int(IntBits::B64);
+    let i32t = ctx.types().int(IntBits::B32);
+    let f = module.declare_function("f", FnParams::new().and(i32t).fn_type(i64t), None);
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+    let fb = builder.ir();
+
+    let p = f.param(0).and_then(Value::as_int).unwrap();
+    let widened = fb.int_s_extend(p, i64t, "sext").unwrap();
+    let zwidened = fb.int_z_extend(p, i64t, "zext").unwrap();
+    let sum = fb.int_add(widened, zwidened, "add").unwrap();
+    let diff = fb
+        .int_sub(sum, i64t.const_bits(1, SignFill::Zeroed), "sub")
+        .unwrap();
+    let prod = fb
+        .int_mul(diff, i64t.const_bits(2, SignFill::Zeroed), "mul")
+        .unwrap();
+    let bumped = fb
+        .int_arith_flags(
+            FlaggedOp::Add,
+            prod,
+            i64t.const_bits(1, SignFill::Zeroed),
+            IntWrapFlags::NSW,
+            "nsw",
+        )
+        .unwrap();
+    let masked = fb
+        .and(bumped, i64t.const_bits(0xff, SignFill::Zeroed), "and")
+        .unwrap();
+
+    let slot = fb.alloca(i64t, "s").unwrap();
+    let null_test = fb.is_null(slot, "isn").unwrap();
+    let notnull = fb.is_not_null(slot, "isnn").unwrap();
+    let addr = fb.ptr_to_int(slot, i64t, "p2i").unwrap();
+    let cond_sum = fb.cond_and(null_test, notnull, "and2").unwrap();
+    let picked = fb.select(cond_sum, masked, addr, "sel").unwrap();
+    fb.ret(Some(picked.into())).unwrap();
+
+    assert_valid!(module);
+}
+
+#[test]
+fn memory_ops_build_valid_ir() {
+    let ctx = Context::new();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let i8t = ctx.types().int(IntBits::B8);
+    let fb = builder.ir();
+
+    let src = fb.alloca(i64t, "src").unwrap();
+    let dst = fb.alloca(i64t, "dst").unwrap();
+    let p = f.param(0).and_then(Value::as_int).unwrap();
+    let store_inst = fb.store(src, p).unwrap();
+    // Insert an extra slot before the store via position_before, then
+    // resume at the block end.
+    fb.position_before(store_inst);
+    fb.alloca(i64t, "early").unwrap();
+    let entry = fb.insert_block().unwrap();
+    fb.position(entry);
+
+    fb.memset(
+        dst,
+        8,
+        i8t.const_zero(),
+        i64t.const_bits(8, SignFill::Zeroed),
+    )
+    .unwrap();
+    fb.memcpy(dst, 8, src, 8, i64t.const_bits(8, SignFill::Zeroed))
+        .unwrap();
+    let loaded = fb.load(i64t, dst, "ld").unwrap();
+    fb.ret(Some(loaded.into())).unwrap();
+
+    assert_valid!(module);
+}
+
+/// A bulk memory op's `align` operand is validated **at the door**: a value
+/// LLVM's `Align` has no encoding for (`0`, `3`) is refused before any
+/// instruction is emitted, rather than reaching the intrinsic as invalid IR.
+#[test]
+fn memory_ops_refuse_a_non_power_of_two_alignment() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let i8t = ctx.types().int(IntBits::B8);
+    let fb = builder.ir();
+    let dst = fb.alloca(i64t, "dst").unwrap();
+    for bad in [0u32, 3, 12] {
+        assert!(
+            fb.memset(
+                dst,
+                bad,
+                i8t.const_zero(),
+                i64t.const_bits(8, SignFill::Zeroed)
+            )
+            .is_err(),
+            "memset align {bad} must be refused"
+        );
+        assert!(
+            fb.memcpy(dst, bad, dst, 8, i64t.const_bits(8, SignFill::Zeroed))
+                .is_err(),
+            "memcpy align {bad} must be refused"
+        );
+        assert!(
+            fb.memmove(dst, 8, dst, bad, i64t.const_bits(8, SignFill::Zeroed))
+                .is_err(),
+            "memmove align {bad} must be refused"
+        );
+    }
+    let ir = module.ir_text();
+    assert!(!ir.contains("memset"), "a refused op emits nothing:\n{ir}");
+    assert!(!ir.contains("memcpy"), "a refused op emits nothing:\n{ir}");
+}
+
+#[test]
+fn bitwise_and_cast_ops_build_valid_ir() {
+    let ctx = Context::new();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+
+    let p = f.param(0).and_then(Value::as_int).unwrap();
+    let x = fb
+        .xor(p, i64t.const_bits(0b1010, SignFill::Zeroed), "xor")
+        .unwrap();
+    let o = fb
+        .or(x, i64t.const_bits(1, SignFill::Zeroed), "or")
+        .unwrap();
+    let n = fb.not(o, "not").unwrap();
+    // Already at the target width, so both signednesses take the bit-cast
+    // path rather than emitting an extension.
+    let s = fb.int_widen(n, i64t, Signedness::Signed, "sbc").unwrap();
+    let z = fb.int_widen(s, i64t, Signedness::Unsigned, "zbc").unwrap();
+    let as_f64 = fb
+        .bit_cast(z, ctx.types().float(FloatBits::B64), "bc")
+        .unwrap();
+    let back = fb.bit_cast(as_f64, i64t, "bc2").unwrap();
+    let flag = fb.const_bool(true);
+    let wide_flag = fb.int_z_extend(flag.as_int(), i64t, "flag").unwrap();
+    let out = fb.int_add(back, wide_flag, "out").unwrap();
+    fb.ret(Some(out.into())).unwrap();
+
+    assert_valid!(module);
+}
+
+#[test]
+fn float_ops_build_valid_ir() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let f64t = ctx.types().float(FloatBits::B64);
+    let f32t = ctx.types().float(FloatBits::B32);
+    let fb = builder.ir();
+
+    let a = f64t.const_value(1.5);
+    let narrowed = fb.float_trunc(a, f32t, "trunc").unwrap();
+    let widened = fb.float_ext(narrowed, f64t, "ext").unwrap();
+    let cmp = fb
+        .float_compare(FloatCmp::Lt, widened, f64t.const_value(2.0), "lt")
+        .unwrap();
+    let out = fb.int_z_extend(cmp.as_int(), i64t, "zext").unwrap();
+    fb.ret(Some(out.into())).unwrap();
+
+    assert_valid!(module);
+}
+
+#[test]
+fn phi_seal_with_zero_incomings_is_a_shape_error() {
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = builder.ir();
+    fb.position(fb.insert_block().unwrap());
+    let phi = fb.phi_seal(ctx.types().int(IntBits::B64), "empty").unwrap();
+    assert!(
+        matches!(phi.seal(), Err(crate::ir::IrError::Shape { .. })),
+        "sealing a φ with no incoming edges must be a Shape error, not invalid IR"
+    );
+}
+
+#[test]
+fn phi_seal_with_mismatched_incoming_type_is_a_shape_error() {
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = builder.ir();
+    let entry = fb.insert_block().unwrap();
+    fb.position(entry);
+    // An i64 φ fed an i32 incoming — a type-inconsistent φ that only
+    // `verify()` would otherwise catch. `add_incoming` stays chainable; the
+    // mismatch surfaces at `seal`.
+    let mut phi = fb.phi_seal(ctx.types().int(IntBits::B64), "bad").unwrap();
+    phi.add_incoming(
+        ctx.types()
+            .int(IntBits::B32)
+            .const_bits(1, SignFill::Zeroed),
+        entry,
+    );
+    assert!(
+        matches!(phi.seal(), Err(crate::ir::IrError::Shape { .. })),
+        "sealing a φ whose incoming type differs from the φ type must be a Shape error"
+    );
+}
+
+#[test]
+fn switch_and_phi_seal_build_valid_ir() {
+    let ctx = Context::new();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+
+    let p = f.param(0).and_then(Value::as_int).unwrap();
+    let case1 = fb.append("case1").unwrap();
+    let case2 = fb.append("case2").unwrap();
+    let default = fb.append("default").unwrap();
+    let merge = fb.append("merge").unwrap();
+    fb.switch(
+        p,
+        default,
+        &[
+            (i64t.const_bits(1, SignFill::Zeroed), case1),
+            (i64t.const_bits(2, SignFill::Zeroed), case2),
+        ],
+    )
+    .unwrap();
+
+    for bb in [case1, case2, default] {
+        fb.position(bb);
+        fb.br(merge).unwrap();
+    }
+
+    fb.position(merge);
+    // The two-phase φ: built empty, incomings added once the
+    // predecessors exist, then sealed (non-empty checked).
+    let mut phi = fb.phi_seal(i64t, "sel").unwrap();
+    phi.add_incoming(i64t.const_bits(10, SignFill::Zeroed), case1)
+        .add_incoming(i64t.const_bits(20, SignFill::Zeroed), case2)
+        .add_incoming(i64t.const_zero(), default);
+    let out = phi.seal().unwrap();
+    fb.ret(Some(out)).unwrap();
+
+    assert_valid!(module);
+}
+
+#[test]
+fn call_and_global_string_build_valid_ir() {
+    let ctx = Context::new();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let callee = module.declare_function("g", FnParams::new().and(i64t).fn_type(i64t), None);
+    let fb = builder.ir();
+
+    let p = f.param(0).and_then(Value::as_int).unwrap();
+    let site = fb.call(callee, &CallArgs::new().and(p), "call").unwrap();
+    let returned = call_site_basic(site)
+        .and_then(Value::as_int)
+        .expect("g returns i64, so the call yields a basic value");
+
+    let text = fb.global_string_ptr("hello", "str").unwrap();
+    let text_ptr = text.address();
+    let same = fb
+        .ptr_compare(IntCmp::Eq, text_ptr, text_ptr, "eq")
+        .unwrap();
+    let bump = fb.int_z_extend(same.as_int(), i64t, "z").unwrap();
+    let out = fb.int_add(returned, bump, "out").unwrap();
+    fb.ret(Some(out.into())).unwrap();
+
+    assert_valid!(module);
+}

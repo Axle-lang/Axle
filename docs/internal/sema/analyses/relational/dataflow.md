@@ -142,7 +142,7 @@ A call to a parking callee is the same hand-off spelled as a call:
 `self.channel.receive()` is handed a field place, which no argument test flags,
 yet the parked frame lets another task rebind `self.data` and `self.len` through a
 `Shared` handle. The question is answered by the suspension fixpoint
-`axle_hir_facts` derives for E0767 (`call::suspending`), lifted once per program
+`axle_sema_facts` derives for E0767 (`call::suspending`), lifted once per program
 into `graph::parking_callees::ParkingCallees` and read through
 `WriteFacts::may_park`, ahead of the no-write proof. It errs toward parking: a
 function whose frame reaches a call the program cannot name is in the set, and so
@@ -252,7 +252,7 @@ The kernel engine `axle_sema_kernel::relational::TypeWindows` (`crates/2-sema/ax
 | `Len`, `FieldLen`, `PlaceFieldLen` | `limits::ARRAY_HEADER_KIND` | an expression of array type whose length it is, in the window scan |
 | `ContainerSize` | the accessor's return width, or `STDLIB_CONTAINER_SIZE_MAX` | `size_ceiling`, at the call |
 
-The window scan is `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/graph/cfg/window_scan.rs`,
+The window scan is `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/graph/cfg/window_scan.rs`,
 a full walk of the body rather than the spine: a term read only behind a
 barrier is typed all the same. A length takes its window from an array-typed
 expression, never from its shape, because a `FieldLen` key can name a scalar
@@ -275,7 +275,7 @@ at the step, with `n` compared in `i`'s own width, qualifies: the step runs only
 after the header, so `i` is at most the maximum minus one.
 
 Any other write, or a bound in another width, leaves the step unproven and the
-counter's non-negativity unproven with it. `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/dataflow/guarded_steps.rs`
+counter's non-negativity unproven with it. `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/guarded_steps.rs`
 (`GuardedSteps`) records the steps proven this way and `nonneg.rs` reads them.
 
 The proof is about the counter's own step, not about monotonicity. A counter that
@@ -582,7 +582,7 @@ bounds.
 ### Why the witness carries its provenance
 
 `narrowing_fit` is written by two passes, from premises that cannot see each
-other. The field is wrapped in `Stamped<T>` (`axle_hir/src/stamp/mod.rs`), which
+other. The field is wrapped in `Stamped<T>` (`axle_hir_core/src/stamp/mod.rs`), which
 records the writer:
 
 - `range` proves a *value* premise and rewrites its verdict every round, negative

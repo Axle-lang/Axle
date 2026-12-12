@@ -34,26 +34,28 @@ fixing something it lists **deletes** the entry.
 
 ## The gate — `axle_doccheck`
 
-[`crates/7-dev/axle_doccheck/`](../../../crates/7-dev/axle_doccheck/README.md)
+[`crates/7-dev/axle_doccheck/`](/crates/7-dev/axle_doccheck/README.md)
 checks, on every `cargo test --workspace`, the markdown of these sources:
 
 - the two documentation trees `docs/internal` and `docs`;
 - the rules file `.claude/rules`;
+- the routers `.claude/skills` and `.claude/agents`;
 - the per-crate markdown under `crates/`;
 - the four top-level pages `README.md`, `CLAUDE.md`, `ARCHITECTURE.md` and `CONTRIBUTING.md`.
 
 Rust comments join the same corpus.
 
 ```text
-roots: docs/internal, docs, .claude/rules, crates, four top-level pages
-  |  corpus::load_root          rust_comments (every .rs comment)
-  v
-Scan::load --- drop pages git does not track (untracked.rs)
-  |
-  +--> Universe, ModuleTree, Exceptions (tools/doccheck.toml)
-  v
+roots: docs/internal, docs, .claude/{rules, skills, agents}, crates, four top-level pages
+  │  corpus::load_root          rust_comments (every .rs comment)
+  ▼
+Scan::load ─── drop pages git does not track (untracked.rs)
+  │
+  ├──► Universe, ModuleTree, Exceptions (tools/doccheck.toml)
+  ▼
 checks: link, anchor, section, line-ref, path, symbol, module path, inventory
-  v
+  │
+  ▼
 Report: findings not allowed; a stale exception fails the run
 ```
 
@@ -61,12 +63,14 @@ A run also fails when it proved nothing (no page scanned, no reference checked,
 or an unpopulated universe or module tree): a clean report over nothing read is not a clean
 tree (`Report::is_clean`).
 
-The last three roots (the rules file, the crate markdown, the top-level pages)
-are there for a reason the documentation trees do not need:
+The roots outside the two documentation trees (the rules file, the routers,
+the crate markdown, the top-level pages) are there for a reason those trees do
+not need:
 **nothing has to agree with them.** A page inside `docs/internal` is
 cross-referenced by its siblings, so a claim that drifts tends to contradict
-one of them. [`CONVENTIONS.md`](../../../.claude/rules/CONVENTIONS.md) is contradicted by
-nobody; a crate README is the only page about its crate; and the top-level
+one of them. [`CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) is contradicted by
+nobody; a skill or an agent file names the folders a region owns and is read
+instead of the tree; a crate README is the only page about its crate; and the top-level
 pages are what a reader consults *before* anything else, so a wrong path there
 is followed rather than checked. Each is a place where a name that names
 nothing survives indefinitely, and a reader who trusts it goes looking for a
@@ -75,11 +79,12 @@ script that was never written.
 | Check | The claim it decides | The closed set that decides it |
 |---|---|---|
 | `dead-link` | the link lands | the files a checkout has |
+| `climbing-link` | a link leaving its page's top-level tree is written from the repository root (`/crates/…`), not through a `..` chain | the first path component of the page and of the target |
 | `dead-anchor` | `page.md#heading` exists | the target page's headings |
 | `dead-section` | `§"Title"` names a section | the headings and bold lead-ins of the linked pages and of the page itself |
 | `dead-line-ref` | `file.rs:120` has 120 lines | the file's length |
 | `dead-path` | a backticked path exists | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
-| `unknown-symbol` | a name exists | `E0xxx` (`crates/2-sema/axle_sema/src/error/code.rs`), `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `HirExprKind::` / `HirStmtKind::` variants |
+| `unknown-symbol` | a name exists | `E0xxx` (`crates/2-sema/axle_sema_core/src/error/code.rs`), `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `HirExprKind::` / `HirStmtKind::` variants |
 | `unknown-module-path` | a Rust path into the workspace leads somewhere | every crate's module tree and the names each module defines |
 | `stale-inventory` | a `tree.md` describes the tree it counts | the files under the directories the page's registry declares |
 
@@ -103,7 +108,7 @@ is read from the paragraph holding it: every page that paragraph links to, plus
 the page the reference sits on, since a page indexing its own sections writes
 the reference with no link beside it. What counts as a section is a heading or
 a bold lead-in opening a paragraph
-([`crates/7-dev/axle_doccheck/src/corpus.rs`](../../../crates/7-dev/axle_doccheck/src/corpus.rs)),
+([`crates/7-dev/axle_doccheck/src/corpus.rs`](/crates/7-dev/axle_doccheck/src/corpus.rs)),
 and a reference resolves when a candidate's section *starts with* it: the
 corpus quotes the head of a title and drops the tail.
 
@@ -178,7 +183,7 @@ fixtures:
   verifies; a `-` means the token is half of a word, and half of a word claims
   nothing.
 
-Exceptions live in [`tools/doccheck.toml`](../../../tools/doccheck.toml), one
+Exceptions live in [`tools/doccheck.toml`](/tools/doccheck.toml), one
 entry per silenced finding, each carrying its `why`. **An entry that silences
 nothing is reported as stale and fails the run** — without that, the file
 becomes in six months the list nobody dares touch, which is how a guardian
@@ -208,7 +213,7 @@ is the only state worth acting on.
 
 - [`watchdogs.md`](watchdogs.md) — the `tools/watchdogs/check_*.sh` suite, the
   same apparatus applied to the code.
-- [`../../rules/CONVENTIONS.md`](../../../.claude/rules/CONVENTIONS.md) — CONV-035 and
+- [`../../rules/CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) — CONV-035 and
   CONV-036 in full.
 
 ## Limits / Uncabled

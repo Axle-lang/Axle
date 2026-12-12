@@ -10,9 +10,9 @@ mechanisms are described in the pages linked at the end.
 - **Garbage collectors ruin tail latency.** Stop-the-world pauses are
   incompatible with a server handling 100 k requests per second. So there is
   no GC.
-- **Borrow checkers are correct but costly to learn.** Rust gets the
-  semantics right, but its learning cost is high. Axle aims for
-  TypeScript-shaped ergonomics without paying that price.
+- **Borrow checkers are correct but costly to learn.** A checker the user
+  must satisfy gets the semantics right at a high learning cost. Axle aims for
+  the same safety with no ownership rule to write.
 - **Arenas match HTTP semantics.** Allocate, run, release. The compiler infers
   this shape without annotations: request-scoped is the default, and
   cross-request data needs `Shared<T>`.

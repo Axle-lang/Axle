@@ -19,8 +19,11 @@
 //! pointer, a `free` of an arena address, a leaked string or an unbounded pile
 //! if its buffer were bumped, so each must still reach the allocator.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
 use axle_common::abi::symbol;
+
+use axle_codegen_lowering::labels;
 
 use super::support::{call_needle, function_body, raw_ir_at};
 

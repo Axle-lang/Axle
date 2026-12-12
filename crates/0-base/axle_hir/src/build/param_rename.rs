@@ -18,8 +18,11 @@
 
 use std::collections::HashMap;
 
+use axle_hir_core::ids::{LocalId, ParamId};
+
+use crate::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
+use crate::stmt::HirBlock;
 use crate::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
-use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId};
 
 /// The parameters a body's names move onto locals.
 #[derive(Debug, Clone, Copy)]
@@ -102,13 +105,13 @@ impl HirVisitMut for Renamer<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
+    use crate::expr::{Capture, CaptureMode, EnvTier, HirAssignExpr, HirClosure};
+    use crate::stmt::{HirStmt, HirStmtKind};
     use crate::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-    use crate::{
-        Capture, CaptureMode, EnvTier, FunctionId, HirAssignExpr, HirClosure, HirNodeId, HirStmt,
-        HirStmtKind, HirType,
-    };
 
     const PARAM: ParamId = ParamId::new(0);
     const RECEIVER: ParamId = ParamId::new(1);

@@ -1,6 +1,6 @@
 # `RuntimeCall` builder
 
-**What.** `RuntimeCall` in `crates/3-codegen/axle_codegen/src/hir_codegen/runtime/call_builder.rs`, the single fluent entry point for emitting a call into the runtime.
+**What.** `RuntimeCall` in `crates/3-codegen/axle_codegen_lowering/src/runtime/call_builder.rs`, the single fluent entry point for emitting a call into the runtime.
 
 **Why.** Every runtime call needs the same four steps (declare, look up, build the call, unwrap the result). One builder means the declaration, the signature check and the void/value handling are written once.
 
@@ -10,10 +10,10 @@ The path from the ABI table to the emitted `call`, with the file that owns each 
 
 ```
  abi::runtime_fn row  (axle_common, one per symbol: signature + attributes)
-      │  declare_runtime(symbol)            hir_codegen/ctx/runtime_decl.rs
+      │  declare_runtime(symbol)            axle_codegen_lowering/src/ctx/runtime_decl.rs
       ▼
  LLVM declaration  (signature from the row; runtime_attrs::apply attaches the catalogue attributes)
-      │  RuntimeCall::new(cg, symbol).arg(..)   hir_codegen/runtime/call_builder.rs
+      │  RuntimeCall::new(cg, symbol).arg(..)   axle_codegen_lowering/src/runtime/call_builder.rs
       │    checks argument count and widths against the row
       ▼
  build / build_basic:  flush arena cursor ─► call ─► reload chunk slots
@@ -84,18 +84,18 @@ the arena or swap its chunk. It then drops the local load cache, because the
 callee may write through a pointer it was handed. The exception poll is the row
 that writes nothing, so it takes neither step.
 
-`ShapedReturn` is `axle_codegen_kernel`'s, and names shapes rather than LLVM
+`ShapedReturn` is `axle_codegen_llvm_kernel`'s, and names shapes rather than LLVM
 types: `Handle` for a pointer the callee produced, `WordPair` for the register
 pair `axle_sdiv_magic` answers in. It has no `Void`, because a `void` return is
 one `ReturnTy` can spell and a symbol with one wants a row.
 
 `arg` takes the value and nothing else. The parameter type the declaration
 needs is the value's own — every LLVM value carries it — so the builder holds
-one list, the kernel's `CallArgs`, and no restatement of the types beside it
+one list, the LLVM kernel's `CallArgs`, and no restatement of the types beside it
 for the two to disagree about. A pointer, an integer and a struct go through
 the same door.
 
-## Reading the value at a kind — `crates/3-codegen/axle_codegen/src/hir_codegen/runtime/returned.rs`
+## Reading the value at a kind — `crates/3-codegen/axle_codegen_lowering/src/runtime/returned.rs`
 
 A site that reads a runtime call's value as an integer or a pointer goes
 through `returned::of_call::<K>(site, symbol)` (a call it emitted itself) or
@@ -121,7 +121,7 @@ of `axle_has_exception`, under the one label `LL_HAS_EXCEPTION_CALL`.
 The array-bounds trap is not in this table either: every guard that aborts
 through `axle_panic_oob(index, len)` — an element access, a word's span, a
 bulk copy's range, a hoisted precheck, a checked `realloc` copy — goes through
-`mem::emit_bounds_trap` (defined in `mem/index/length.rs`), which takes an
+`mem::emit_bounds_trap` (defined in `mem/index/bounds_trap.rs`), which takes an
 `IndexGuard` (an index against a length, or a fault condition the caller
 computed) and names its compare, blocks and call with
 `labels::IDX_BOUNDS_GUARD`.
@@ -135,7 +135,7 @@ readings are built from `axle_common::abi::narrow_trap`, which the runtime
 takes apart with the same constants.
 
 The two guard helpers above share the `emit_guard_with` skeleton, and that
-skeleton is itself the kernel's: `FnBuilder::guard_split` owns the two blocks,
+skeleton is itself the LLVM kernel's: `FnBuilder::guard_split` owns the two blocks,
 the branch, and the fold of a compare that cannot be true. `emit_guard_with`
 is `guard_split` plus a caller-filled abort body; `FnBuilder::guard_condition`
 is `guard_split` plus a call-and-`unreachable`, which is what the checked
@@ -228,7 +228,7 @@ runtime symbol is declared through `declare_runtime` (catalogued) or
 `declare_shaped_fn` (shaped at the site) — usually by way of `RuntimeCall`, and
 directly where a site builds its own call (`alloc/arena_alloc.rs`'s slow path,
 the SIMD trampolines). An LLVM intrinsic (`llvm.*`) is neither: it is declared
-through the kernel's `module::get_or_declare_fn`, since no runtime row can
+through the LLVM kernel's `module::get_or_declare_fn`, since no runtime row can
 describe it and no runtime attribute set applies. `axle_internal_lint`'s
 `inline-symbol-literal` rejects any `"axle_*"` / `"__axle_*"` string literal
 outside `axle_common::abi::symbol`, which forces every site to import the typed
@@ -282,7 +282,7 @@ declaration of its own, which the module names with a suffix: that is how two
 overloads of one stdlib method, sharing a mangled stem, stay apart, in the
 order the stdlib's own build declared them. A program's own second binding of
 one uncatalogued C symbol is refused by sema before codegen with E0778
-(`hir_builder::passes::native_symbol_collision`); the stdlib build is exempt,
+(`hir_builder::pre_passes::native_symbol_collision`); the stdlib build is exempt,
 because its overloads share a mangled stem by construction.
 
 Which of those bindings may put a parameter claim on the declaration is

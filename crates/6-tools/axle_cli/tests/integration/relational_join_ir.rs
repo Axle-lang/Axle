@@ -1,5 +1,5 @@
 //! IR-text guard for the relational bounds solve at a **join**
-//! (`axle_sema::hir_analyses::bounds::relational::dataflow::merge`).
+//! (`axle_sema_passes::hir_analyses::bounds::relational::dataflow::merge`).
 //!
 //! The sift-down pick `smallest = l`, overridden by `smallest = r` in a branch,
 //! leaves the read `h.get(smallest) ?? 0` in the statement that merges the two

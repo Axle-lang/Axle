@@ -8,7 +8,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_sema_kernel::interval::Interval;
+use axle_common::SimdCapabilities;
+use axle_hir_core::ids::{FunctionId, HirNodeId, StringId, TypeId};
+use axle_hir_core::ty::LayoutRepr;
+use axle_hir_core::verdict::{ColdArm, ErrorRanks, PurityInfo, TerminationInfo};
+use axle_interval::Interval;
+
 use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;
@@ -23,11 +28,7 @@ use super::model::function::HirFunction;
 use super::model::lambda::HirLambda;
 use super::model::type_def::{HirGlobal, HirTypeDef};
 use super::query::trait_call_arms::TraitCallSlot;
-use super::{AnalysesRun, ErrorRanks};
-use crate::analysis::{PurityInfo, TerminationInfo};
-use crate::ids::{FunctionId, HirNodeId, StringId, TypeId};
-use crate::stmt::ColdArm;
-use crate::ty::LayoutRepr;
+use super::AnalysesRun;
 
 /// Top-level HIR container.
 ///
@@ -59,7 +60,7 @@ pub struct HirProgram {
     /// [`Self::reserve_type`], emptied by [`Self::set_type`].
     pub reserved_types: HashSet<TypeId>,
     pub lambdas: Vec<HirLambda>,
-    /// Top-level `let` / `const` bindings, addressed by [`crate::GlobalId`].
+    /// Top-level `let` / `const` bindings, addressed by [`axle_hir_core::ids::GlobalId`].
     pub globals: Vec<HirGlobal>,
     /// Interned string literals addressed by `StringId`.
     pub strings: Vec<String>,
@@ -81,7 +82,7 @@ pub struct HirProgram {
     pub stdlib_classes: HashSet<TypeId>,
     /// Per handle class (a member of [`Self::stdlib_handle_classes`]), the
     /// [`FunctionId`] of its native `close` teardown, if declared. `drop_insertion`
-    /// stamps a scope-exit [`crate::HirStmtKind::CloseStdlibHandle`] from it on
+    /// stamps a scope-exit [`crate::stmt::HirStmtKind::CloseStdlibHandle`] from it on
     /// the sole owner of a handle local. Absent means torn down by no one: a
     /// leak, never a double free (`handles::release` double-frees an aliased `i64`).
     pub stdlib_handle_teardowns: HashMap<TypeId, FunctionId>,
@@ -90,7 +91,7 @@ pub struct HirProgram {
     /// is per program and a bare name is unique only by coincidence, while the
     /// stdlib merges per-module bitcode blobs: two modules declaring one class
     /// name would hand LLVM one label for two layouts. Read by codegen when it
-    /// mints a name (`hir_codegen::read::class::qualified_name`).
+    /// mints a name (`axle_codegen_lowering::read::class::qualified_name`).
     ///
     /// **Declaring, never compiling:** a class declared in `std/net` and named
     /// from `std/io` is synthesised into the *using* module's HIR, so keying on
@@ -171,7 +172,7 @@ pub struct HirProgram {
     /// by comparing two loaded values inside a loop, keyed like
     /// [`Self::cold_if_arms`]. Filled by `hir_analyses::loops::unpredictable_branch`;
     /// codegen attaches `!unpredictable` so the choice stays a conditional move.
-    /// Advisory; absent is [`crate::stmt::BranchPredictability::Unknown`]. Written
+    /// Advisory; absent is [`axle_hir_core::verdict::BranchPredictability::Unknown`]. Written
     /// through [`Self::set_unpredictable_branches`].
     pub unpredictable_branches: HashSet<HirNodeId>,
     /// Per-function memory-effect summary from `hir_analyses::purity`, driving
@@ -184,7 +185,7 @@ pub struct HirProgram {
     /// The proven [`Interval`] of every integer expression the `range` analysis
     /// proved `>= 0`, keyed by `HirNodeId`, recorded only where codegen reads it:
     /// a `Call` argument (`llvm.assume(arg >= lo)`, plus `<= hi` when `hi` is
-    /// finite rather than [`axle_sema_kernel::interval::POS_INF`]) and a `Div` /
+    /// finite rather than [`axle_interval::POS_INF`]) and a `Div` /
     /// `Mod` operand (`urem` / `udiv` when *both* operands are listed).
     ///
     /// Two doors (CONV-040): `hir_analyses::range` **replaces** it
@@ -366,6 +367,17 @@ pub struct HirProgram {
     /// [`Self::set_link_libs`], by the `axle_sema` entry point after the pass
     /// schedule; the driver reads it and derives nothing.
     pub link_libs: Vec<String>,
+    /// The SIMD capabilities sema planned this program against: the widest
+    /// lane `@vectorize` was validated for, the lanes `auto_vectorize` shaped
+    /// loops to, and whether a multiply-add may be fused. Codegen reads it to
+    /// refuse a target that offers less, since an instruction the machine lacks
+    /// is a crash at run time and not a diagnostic.
+    ///
+    /// The default is empty: a program no pass planned against asks nothing of
+    /// its target. Written once, through [`Self::set_planned_simd`], by the
+    /// sema pipeline before its first pass, so every pass and every reader sees
+    /// the one value.
+    pub planned_simd: SimdCapabilities,
     /// Trait impl-block method bodies lowered to free functions, one per arm
     /// and per defaulted method a block omits. Method-call resolution dispatches a trait method
     /// statically on a concrete (notably primitive) receiver through it, since a
@@ -406,14 +418,14 @@ pub struct HirProgram {
     /// without the bitmask a program reaching codegen with an analysis missing
     /// would silently consume the conservative-but-wrong default.
     pub analyses_run: AnalysesRun,
-    /// The [`crate::FieldSlot`] of every generic-collection instance whose
+    /// The [`axle_hir_core::verdict::FieldSlot`] of every generic-collection instance whose
     /// backing array holds **owned** `string` elements — a template field `T[]`
     /// monomorphised to `string[]` (`HashMap<string, _>.keys`). Stamped by
-    /// `stdlib_class::instantiate`; `synth_dtor` classifies the field as
-    /// [`crate::ArrayElementCleanup::FreeString`] so the instance destructor
+    /// `stdlib_class::instantiate`; `synth_destructors` classifies the field as
+    /// [`axle_hir_core::verdict::ArrayElementCleanup::FreeString`] so the instance destructor
     /// frees each live slot. A plain user `string[]` field is never stamped, so
     /// its possibly aliased elements are left alone.
-    pub owned_string_array_fields: HashSet<crate::FieldSlot>,
+    pub owned_string_array_fields: HashSet<axle_hir_core::verdict::FieldSlot>,
     /// Class `TypeId`s whose `Shared<T>` handle is **proven** never to cross a
     /// `spawn` boundary: never captured into a `spawn` argument or retained
     /// parameter/return, never handed to a body-less `extern "C"` function, and
@@ -421,7 +433,7 @@ pub struct HirProgram {
     /// Per-**class**, so aliases of one class cannot inc atomically at one site
     /// and non-atomically at another.
     ///
-    /// [`crate::RefcountAtomicity`] is stamped directly on every `RefcountInc` /
+    /// [`axle_hir_core::verdict::RefcountAtomicity`] is stamped directly on every `RefcountInc` /
     /// `RefcountDec` node and `ArrayElementCleanup::RefcountDec` cleanup from this
     /// set (CONV-001). The set stays here for the codegen sites with **no** HIR
     /// refcount node — a bare-pointer inc/dec in a closure capture, an env-drop,
@@ -437,9 +449,9 @@ pub struct HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::FunctionId;
 
     use super::*;
-    use crate::ids::FunctionId;
     use crate::program::{DeclaredKind, HirFunction};
     use crate::stmt::HirBlock;
 

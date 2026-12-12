@@ -17,7 +17,7 @@ use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
 
 /// Where the dispatch decision is made.
-const CRATE: &str = "axle_sema";
+const CRATE: &str = "axle_sema_lowering";
 
 pub struct StaticFnSelfArg;
 

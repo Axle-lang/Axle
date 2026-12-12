@@ -1,0 +1,66 @@
+//! Function-level return type promotion + fallback terminator
+//! emission.
+//!
+//! [`signature_return_type`] reads sema's pre-stamped
+//! [`HirFunction::effective_return_type`]; [`emit_default_return`]
+//! wraps a body that fell off the end with a sema-correct terminator.
+
+use std::borrow::Cow;
+
+use axle_hir_core::ty::HirType;
+
+use axle_hir::program::HirFunction;
+
+use crate::error::CodegenError;
+use crate::exit::ExitReason;
+use crate::{read, ProgramCodegen};
+
+/// The return type the LLVM signature declares for `f` — the field sema's
+/// `hir_analyses::main_signature::run` stamps, recomputed from the signature
+/// fields alone when a test fixture built the [`HirFunction`] by hand and left
+/// the stamp at its `Unit` default.
+///
+/// "Codegen reads, sema decides" holds: the fallback **calls** the canonical
+/// promoter on [`HirFunction`] rather than restating the rule.
+pub(crate) fn signature_return_type(f: &HirFunction) -> Cow<'_, HirType> {
+    let effective = read::function::effective_return_type(f);
+    let declared = read::function::return_type(f);
+    let needs_fallback = matches!(effective, HirType::Unit)
+        && (!matches!(declared, HirType::Unit) || read::function::is_promoted_entry(f));
+    if needs_fallback {
+        // Test fixtures bypass `main_signature::run`; recompute the
+        // promoted type from the signature fields alone (no whole-function
+        // clone). Production HIR hits the borrow path below.
+        return Cow::Owned(f.promoted_effective_return_type());
+    }
+    Cow::Borrowed(effective)
+}
+
+/// Terminate a function body that fell off the end without an
+/// explicit `return`.
+///
+/// Policy:
+/// - `Unit` return → `ret void` via the canonical exit chain.
+/// - `fn main()` whose source declared `void` but was promoted to
+///   `i32` → `ret 0` via the canonical exit chain (C expects main
+///   to exit cleanly when it falls off the end). The zero
+///   substitution lives in [`crate::ProgramCodegen::zero_for_promoted_return`],
+///   so both shapes route through `emit_function_exit(Return { value: None })`
+///   with no value-side handling here.
+/// - Any other shape → `unreachable` direct (no defers / cleanups
+///   / arena rewind — those would themselves be unreachable). Sema's
+///   `type_check` emits a "missing return" diagnostic so this
+///   branch is unreachable in a sema-clean program; emitting
+///   `unreachable` makes LLVM verify loud if one slips through.
+pub(super) fn emit_default_return<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    f: &HirFunction,
+    effective_ret: &HirType,
+) -> Result<(), CodegenError> {
+    if matches!(effective_ret, HirType::Unit) || read::function::is_promoted_entry(f) {
+        return cg.emit_function_exit(ExitReason::Return { value: None });
+    }
+    // `unreachable` terminator — abort path, no clean exit chain.
+    cg.ir().unreachable()?;
+    Ok(())
+}

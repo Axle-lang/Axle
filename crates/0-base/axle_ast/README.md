@@ -40,5 +40,5 @@ skipped by a pass that predates it.
 
 ## See also
 
-- [`docs/internal/overview/pipeline.md`](../../../docs/internal/overview/pipeline.md) — where the AST sits, and what the next stage does to it
+- [`docs/internal/overview/pipeline.md`](/docs/internal/overview/pipeline.md) — where the AST sits, and what the next stage does to it
 - [`axle_hir`](../axle_hir/) — the analysed counterpart, and the one codegen reads

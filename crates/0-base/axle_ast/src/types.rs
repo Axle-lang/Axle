@@ -71,7 +71,7 @@ pub enum AxleType {
     /// nobody named — and is a **reading aid only**: `(w: i32, h: i32)` and
     /// `(i32, i32)` resolve to the same type. What the names buy is
     /// `size.w` beside `size.0`; they buy no distinction between two tuples
-    /// of the same elements. See `axle_hir::TupleShape`, which is where the
+    /// of the same elements. See `axle_hir_core::ty::TupleShape`, which is where the
     /// rule is enforced.
     Tuple(Vec<AxleType>, Vec<Option<String>>),
 

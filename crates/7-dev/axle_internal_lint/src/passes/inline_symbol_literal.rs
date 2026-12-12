@@ -1,7 +1,7 @@
 //! CONV-005 / CONV-006 — an ABI symbol and an LLVM label are written once.
 //!
 //! Every `__axle_*` FFI symbol is a `pub const` in `axle_common::abi`, and
-//! every label handed to inkwell comes from `axle_codegen::labels`. A literal
+//! every label handed to inkwell comes from `axle_codegen_lowering::labels`. A literal
 //! spelled at the call site is a second copy of a name the linker resolves:
 //! rename the runtime symbol and the build fails, or worse links the wrong
 //! one; respell a label and the naming convention contradicts itself at the
@@ -45,7 +45,7 @@ use crate::report::{Finding, Report, Rule};
 
 /// The files that *declare* the names, and so must hold them literally.
 const SSOT: &[&str] = &[
-    "crates/3-codegen/axle_codegen/src/labels",
+    "crates/3-codegen/axle_codegen_lowering/src/labels",
     "crates/0-base/axle_common/src/abi",
 ];
 

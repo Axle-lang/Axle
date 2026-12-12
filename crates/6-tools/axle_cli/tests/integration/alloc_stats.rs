@@ -30,8 +30,9 @@ use std::process::{self, Command};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
-use axle_codegen::OptLevel;
 use axle_common::abi::alloc_report::{self, ALLOCS, FREES, LINE_PREFIX};
+
+use axle_codegen::OptLevel;
 
 use super::support::workspace_root;
 

@@ -9,7 +9,7 @@ not a bug in the engine that could be patched.
 ## The remaining gap is the upper half, not the composition
 
 An access is safe when `0 ≤ idx < bound` holds. The obligation is stated once,
-in [`axle_sema_kernel::bounds`](../../../../../crates/2-sema/axle_sema_kernel/src/bounds.rs),
+in [`axle_sema_kernel::bounds`](/crates/2-sema/axle_sema_kernel/src/bounds.rs),
 and discharged from the interval and difference stores **together**, so a half
 proven by either store closes. Splitting the verdict by half sorts every
 unproven access into one of four cells:
@@ -63,7 +63,7 @@ array's *contents*, not its length. The local engine does not carry one.
 `loop_bounds_hoist` replaces a counted loop's per-iteration guard with one
 preheader precheck. Its scan refuses a loop that contains a call to user code:
 `runs_user_code` in
-[`loops/loop_bounds_hoist/scan.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/scan.rs)
+[`loops/loop_bounds_hoist/scan.rs`](/crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/scan.rs)
 returns `true` for a `Function` target. A call is exempt when the function it
 names — a free function, a method resolved to its body (class dispatch is
 static), or every implementer of a trait slot — is a **stable callee**: its write
@@ -100,9 +100,9 @@ caller's state. Loosening each one moves little, for different reasons.
 
 | Veto | What it refuses | Why loosening it does not move much |
 |---|---|---|
-| `invariance::body_writes_memory` in [`licm/invariance.rs`](../../../../../crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs) | loops whose body may write memory | LICM's load arm is constrained by `is_hoistable_load`, which excludes `Index` and `Deref` because they can trap. The veto is not the binding constraint. |
+| `invariance::body_writes_memory` in [`licm/invariance.rs`](/crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm/invariance.rs) | loops whose body may write memory | LICM's load arm is constrained by `is_hoistable_load`, which excludes `Index` and `Deref` because they can trap. The veto is not the binding constraint. |
 | `loop_bounds_hoist::scan::runs_user_code` | loops containing a call to user code that is not a stable callee | the non-induction indices remain, as above |
-| `call_effects::caches::preserves_caller_locals` in [`effects/call_effects/caches.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects/caches.rs) | calls after which caller-held caches are dropped | a perfect oracle would change the `-O0` output of a small fraction of modules |
+| `call_effects::caches::preserves_caller_locals` in [`effects/call_effects/caches.rs`](/crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects/caches.rs) | calls after which caller-held caches are dropped | a perfect oracle would change the `-O0` output of a small fraction of modules |
 
 An oracle may still pay for optimisations that do not exist yet, such as
 `noalias` on borrowed parameters. That is a different bet: the optimisation
@@ -160,8 +160,8 @@ facts the local engine carries:
 | Item | State | Where it would plug in |
 |---|---|---|
 | Whole-program data-invariant facts (contents of arrays) | not built | a new sema analysis feeding the `relational` domain, read by the `relational` row |
-| Alias oracle for calls that may reallocate an alias | not built | behind the three vetoes in `crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs`, `crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/scan.rs` and `crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs` |
-| `!invariant.load` on user-declared immutable fields | not built; only the RTTI class id carries it today | `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/invariant_md.rs`, fed by a sema stamp |
+| Alias oracle for calls that may reallocate an alias | not built | behind the three vetoes in `crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm/invariance.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/scan.rs` and `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs` |
+| `!invariant.load` on user-declared immutable fields | not built; only the RTTI class id carries it today | `crates/3-codegen/axle_codegen_lowering/src/optimization/metadata/invariant_md.rs`, fed by a sema stamp |
 | `noalias` on borrowed parameters | not built | the parameter attributes in `docs/internal/codegen/optimization/attrs-param.md` |
-| Buffer supersession across a scope | not built; no consumer | `crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom` |
-| Paired rewrite that hoists an in-loop allocation with its `free` | not built | a `realloc_idiom`-shaped rewrite beside `crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom` |
+| Buffer supersession across a scope | not built; no consumer | `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom` |
+| Paired rewrite that hoists an in-loop allocation with its `free` | not built | a `realloc_idiom`-shaped rewrite beside `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom` |

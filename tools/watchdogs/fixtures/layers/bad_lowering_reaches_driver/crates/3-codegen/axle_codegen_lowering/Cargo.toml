@@ -1,0 +1,8 @@
+# Fixture: the lowering naming its driver. Both sit in L3, so the derived pass
+# allows the edge; only the enumerated row refuses it. Must stay rejected.
+[package]
+name = "axle_codegen_lowering"
+version = "0.0.0"
+
+[dependencies]
+axle_codegen.workspace = true

@@ -19,7 +19,7 @@
  fn_name key ──► abi::runtime_fn row ──► runtime_symbol(key) ──► declare_runtime / RuntimeCall
 ```
 
-`crates/3-codegen/axle_codegen/src/abi_resolver.rs::AbiResolver` — resolves
+`crates/3-codegen/axle_codegen_lowering/src/abi_resolver.rs::AbiResolver` — resolves
 **internal roles** (`StringConcat`, `ArrayIndexGet`, …) to concrete FFI
 symbols via `StdlibMetadata`.
 
@@ -75,7 +75,7 @@ link-time failure. See [`runtime-calls.md`](runtime-calls.md).
 ## Internal roles
 
 ```rust
-// crates/0-base/axle_hir/src/stdlib_metadata/types/container.rs
+// crates/0-base/axle_hir_exports/src/schema/container.rs
 pub enum InternalRole {
     StringConcat,
     StringifyAndConcat,
@@ -126,14 +126,14 @@ rename.
 `AbiResolver` is where codegen crosses from an operation's role to a stdlib
 symbol. Without this indirection, codegen would need to know stdlib mangling,
 which would break R-06 (codegen depends only on `axle_common`,
-`axle_diagnostics` and `axle_hir`, plus its L0 kernel `axle_codegen_kernel`;
+`axle_diagnostics`, `axle_hir_core` and `axle_hir`, plus the L0 crate `axle_interval`, the two back-end kernels `axle_codegen_kernel` and `axle_codegen_llvm_kernel`, and the link crate `axle_link`;
 see [`../../overview/crate-layout.md`](../../overview/crate-layout.md)).
 
 ## See also
 
 - [`runtime-calls.md`](runtime-calls.md) — pure runtime symbols (vs stdlib)
 - `crates/5-stdlib/axle_stdlib/README.md` — `StdlibMetadata` shape + generation
-- `crates/0-base/axle_hir/src/stdlib_metadata/` — the embedded metadata schema
+- `crates/0-base/axle_hir_exports/src/` — the embedded metadata schema
 
 ## Limits / Uncabled
 

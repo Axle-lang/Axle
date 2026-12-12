@@ -20,7 +20,7 @@ AST ─► preregister_ids ─► preregister_signatures ─► preregister_fiel
 | [`preregister_signatures`](#preregister_signatures) | Resolve parameter and return types so call sites see signatures before bodies are walked. |
 | [`preregister_field_layouts`](#preregister_field_layouts) | Compute the flattened, base-first field layout of every class body. |
 | [`preregister_method_tables`](#preregister_method_tables) | Install the method table of every type that declares methods. |
-| `check_inheritance` | Validate the inheritance graph once every type id is registered, independent of declaration order. Rejects any inheritance cycle (E0032); a chain that exhausts the depth bound is refused as too deep rather than called a cycle. The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. Whether a `base` edge crosses between the class and exception circuits is a different question, answered later by `hir_checks::type_circuit` (E0001), where a synthesised base carries the variant that decides it. |
+| [`check_inheritance`](#check_inheritance) | Validate the inheritance graph once every type id is registered, independent of declaration order (E0032). |
 | [`preregister_inheritance`](#preregister_inheritance) | Resolve every class's and exception's `extends Base : Trait` clause onto its reserved slot, once. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
@@ -81,6 +81,17 @@ methods would read as missing in cascade after the one error that mattered.
   instance body and a free function alike, on a static callee or an instance
   one.
 
+### `check_inheritance`
+
+- It rejects any inheritance cycle (E0032).
+- A chain that exhausts the depth bound is refused as too deep, not called a cycle.
+- The guard lives here and not in per-class body lowering, because a
+  forward-referenced base is still a placeholder during `lower_declarations`.
+
+Whether a `base` edge crosses between the class and exception circuits is a
+different question. `hir_checks::type_circuit` answers it later (E0001), where a
+synthesised base carries the variant that decides it.
+
 ### `preregister_inheritance`
 
 - Resolves the `extends Base : Trait` clause of every user `class` and `exception`
@@ -99,7 +110,7 @@ methods would read as missing in cascade after the one error that mattered.
 
 ## A `class` and an `exception` are two declarations, one body grammar
 
-`exception E extends Base { … }` is [`axle_ast::ExceptionDecl`](../../../../crates/0-base/axle_ast/src/declaration/exception.rs),
+`exception E extends Base { … }` is [`axle_ast::declaration::ExceptionDecl`](/crates/0-base/axle_ast/src/declaration/exception.rs),
 its own `DeclarationKind`, not a `ClassDecl` carrying a flag. It declares a
 name, a base, the traits it may not have, its members and its annotations —
 and nothing else: no type parameters it would only be refused for, no `when`
@@ -131,11 +142,11 @@ still a reservation — and a lowering-time rule that asks about one of those ge
 its answer from the reservation.
 
 So the reservation carries the **declared kind**
-([`HirTypeDef::reserved`](../../../../crates/0-base/axle_hir/src/program/model/type_def_accessors.rs)).
+([`HirTypeDef::reserved`](/crates/0-base/axle_hir/src/program/model/type_defs/type_def_accessors.rs)).
 A kind-blind reservation — every declaration reserved as an empty `Struct` —
 would answer two rules wrongly for anything declared below its use:
 
-- `b as i32` on an `enum`: `cast_classify::is_enum_type` would answer "not an
+- `b as i32` on an `enum`: `HirProgram::is_enum_type` would answer "not an
   enum", the `EnumToInt` arm would be skipped, and the program would be refused
   with `invalid cast: cannot cast Btn to i32`.
 - `Box { x: 7 }` on a `class`: the refusal that keeps a class from being
@@ -215,7 +226,7 @@ root naming a declared dependency goes to `xcrate::register_xcrate_use`, which
 resolves each leaf against that crate's export table (E0036 / E0028). Everything
 else is classified against the standard library.
 
-**Classification** (`passes/use_tree.rs`, `classify_use_bindings`) splits a
+**Classification** (`pre_passes/use_tree.rs`, `classify_use_bindings`) splits a
 tree's leaves into module aliases and symbol imports. A leaf whose joined path
 matches a stdlib module exactly, or is a strict prefix of one, is a **module**
 alias; anything else is a **symbol**. Short spellings resolve first through
@@ -257,32 +268,41 @@ collision) and records the alias.
 ctx.naming.ids.freeze()
 ```
 
-Locks the name → id tables and publishes `next_node_id` on the program so later passes can mint fresh `HirNodeId`s without colliding. Every typed setter on `IdTable` asserts `assert_unfrozen` so transforms can't accidentally mint a new id codegen wouldn't recognise. The `try_insert_*` pair reports a collision and writes nothing on it, so the first declaration of a name is the one the table keeps and E0003 points the duplicate at.
+Locks the name → id tables and publishes `next_node_id` on the program, so
+later passes mint fresh `HirNodeId`s without colliding.
 
-The freeze reaches the **maps**, not the id-indexed **vectors**: `HirProgram::{functions, types, globals}` are append-only, never frozen. `push_function` / `push_type` / `push_global` mint the id from the table length, so a push after the freeze moves no id already handed out — which is what lets `synth_dtor` and `async_lowering` push below. The only forbidden write is a direct `.push` on the `pub` field, the one caller that could compute its own id; `check_program_tables_pushed_through_one_door.sh` holds every crate but `axle_hir` to that.
+- Every typed setter on `IdTable` asserts `assert_unfrozen`, so a transform
+  cannot mint an id codegen would not recognise.
+- The `try_insert_*` pair reports a collision and writes nothing on it. The
+  first declaration of a name is the one the table keeps, and E0003 points at
+  the duplicate.
 
-After the freeze — and before any check runs — `synth_dtor::run` synthesises field-freeing destructors:
+### What the freeze does not reach
 
-- For each class that owns heap fields and declares no `drop()`.
-- Running post-freeze gives fresh `FunctionId`s with no index shift.
-- Running pre-check lets escape / drop passes read the registry.
-- Stamps each class's `ClassFacts::dtor` with a `DtorOrigin` (`Synthesised` / `UserWritten`) so arena promotion can distinguish synth-only from user-written destructors.
+The freeze reaches the **maps**, not the id-indexed **vectors**:
+`HirProgram::{functions, types, globals}` are append-only, never frozen.
 
-See [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md).
+- `push_function` / `push_type` / `push_global` mint the id from the table
+  length, so a push after the freeze moves no id already handed out. That is
+  what lets `synth_destructors` and `async_lowering` push below.
+- The only forbidden write is a direct `.push` on the `pub` field, the one
+  caller that could compute its own id.
+  `check_program_tables_pushed_through_one_door.sh` holds every crate but
+  `axle_hir` to that.
 
 ## Source
 
-- `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_ids.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_reserve.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_signatures.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/field_layouts.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/method_tables.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/type_def/class_methods.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/inheritance_check.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/inheritance_clause.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/lower_decls.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/use_tree.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/xcrate.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/preregister_ids.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/preregister_reserve.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/preregister_signatures.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/field_layouts.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/method_tables.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/class_methods.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/inheritance_check.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/inheritance_clause.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/lower_decls.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/use_tree.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/xcrate.rs`
 
 ## See also
 

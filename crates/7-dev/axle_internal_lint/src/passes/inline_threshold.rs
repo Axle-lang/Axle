@@ -58,7 +58,7 @@ const CANONICAL: &str = "axle_common/src/limits.rs";
 ///
 /// `axle_runtime` is the bottom of the stack and carries no `axle_common`
 /// dependency at runtime, so its allocator bound ships standalone; `axle_bench`
-/// is a harness setting its own scratch limits. The L0 kernels are here for a
+/// is a harness setting its own scratch limits. The kernels are here for a
 /// different reason and it is the stronger one: R-09 forbids a kernel to read
 /// `axle_common::limits` at all, so telling it to move a bound there would be
 /// telling it to break the layering.
@@ -66,7 +66,7 @@ const EXEMPT: &[&str] = &[
     "axle_runtime/src/mem/heap/memory.rs",
     "axle_bench/",
     "axle_sema_kernel/",
-    "axle_codegen_kernel/",
+    "axle_codegen_llvm_kernel/",
 ];
 
 impl Pass for InlineThreshold {

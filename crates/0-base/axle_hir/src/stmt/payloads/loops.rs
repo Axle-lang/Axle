@@ -1,8 +1,10 @@
 //! Loop statement payloads and the metadata sema stamps on every loop.
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::LoopUnrollDirective;
+
 use crate::expr::HirExpr;
-use crate::ids::LocalId;
-use crate::stmt::{HirBlock, HirBoundsPrecheck, HirStmt, LoopUnrollDirective};
+use crate::stmt::{HirBlock, HirBoundsPrecheck, HirStmt};
 
 /// Optimisation metadata shared by the four loop payloads
 /// (`While` / `DoWhile` / `ForLoop` / `ForOf`).
@@ -18,7 +20,7 @@ pub struct HirLoopMeta {
     pub arena_per_iteration: bool,
 
     /// `true` when that per-iteration scope also registers an arena finalizer
-    /// ([`crate::HirArenaAllocation::finalizer`]) — the loop's twin of
+    /// ([`crate::expr::HirArenaAllocation::finalizer`]) — the loop's twin of
     /// [`HirFunction::uses_arena_finalizers`], kept separate from
     /// [`Self::arena_per_iteration`] on the same argument.
     ///
@@ -44,7 +46,7 @@ pub struct HirLoopMeta {
     /// is a function of it: `Unknown` keeps the untightened default,
     /// a proven bound weights the back-edge by the bound itself.
     ///
-    /// Defaults to [`crate::HirTripCount::Unknown`], which is exactly the
+    /// Defaults to [`axle_hir_core::verdict::HirTripCount::Unknown`], which is exactly the
     /// weighting every loop carried before the analysis existed — so an
     /// un-run pass costs the refinement and nothing else.
     ///
@@ -53,13 +55,13 @@ pub struct HirLoopMeta {
     /// `CURRENT_SCHEMA_VERSION` bump, because bincode is positional and
     /// never learns a field was absent.
     #[serde(default)]
-    pub trip_count: crate::HirTripCount,
+    pub trip_count: axle_hir_core::verdict::HirTripCount,
     /// Whether the last step of an inclusive range loop stays inside the
     /// counter type, decided by sema's `trip_count` analysis. Codegen's latch
     /// is unconditional when it does and wrap-guarded otherwise; the default
     /// is the guarded one, correct for every bound.
     #[serde(default)]
-    pub inclusive_step: crate::InclusiveStep,
+    pub inclusive_step: crate::stmt::InclusiveStep,
 }
 
 impl HirLoopMeta {
@@ -98,7 +100,7 @@ pub struct HirWhileStmt {
     pub body: HirBlock,
     /// Access groups prechecked once before the loop, whose guards the body
     /// then runs `Elided` — stamped by
-    /// [`axle_sema::hir_analyses::loop_bounds_hoist`] on the outermost loop of
+    /// [`axle_sema_passes::hir_analyses::loop_bounds_hoist`] on the outermost loop of
     /// the nest a group spans. Empty otherwise.
     #[serde(default)]
     pub bounds_prechecks: Vec<HirBoundsPrecheck>,
@@ -138,7 +140,7 @@ pub struct HirForOfStmt {
     pub body: HirBlock,
     /// Access groups prechecked once before the loop, whose guards the body
     /// then runs `Elided`. Empty unless
-    /// [`axle_sema::hir_analyses::loop_bounds_hoist`] proved them; meaningful
+    /// [`axle_sema_passes::hir_analyses::loop_bounds_hoist`] proved them; meaningful
     /// only after the analysis ran.
     #[serde(default)]
     pub bounds_prechecks: Vec<HirBoundsPrecheck>,
@@ -151,7 +153,7 @@ pub struct HirForOfStmt {
     /// - `false` → fold the increment into the body's tail, saving
     ///   a basic block + a latch branch.
     ///
-    /// Computed by [`axle_sema::hir_analyses::loop_shape::run`].
+    /// Computed by [`axle_sema_passes::hir_analyses::loop_shape::run`].
     /// Defaults to `false`; the field stays meaningful only after
     /// the analysis ran. `#[serde(default)]` keeps pre-field
     /// `stdlib_meta.bin` blobs deserialisable, matching the sibling

@@ -64,7 +64,7 @@ dispatch, `throws` matching), `stdlib_symbol::*` the mangled stdlib set,
 `abi::RUNTIME_FUNCTIONS` is the table codegen's `declare_runtime` reads a
 symbol's `FunctionType` off, so a call site cannot state a shape the callee does
 not have; `abi::resolve_symbol` is the Axle-name → LLVM-symbol lookup derived
-from it. [`contract_tests.rs`](../../../crates/0-base/axle_common/src/contract_tests.rs)
+from it. [`contract_tests.rs`](/crates/0-base/axle_common/src/contract_tests.rs)
 locks what a `const` assert cannot reach — every row round-trips, names and
 symbols are unique, the non-libc symbols carry the runtime prefix. Whether the
 runtime's own `#[no_mangle]` spelling still agrees with the constant is held by
@@ -155,18 +155,18 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17931  (126 fichiers)
+  concurrency/                             17931  (126 files)
     frame_pool.rs                            196
     refusal.rs                               203
     result_drop.rs                           127
     resume_cells.rs                           26
     shard.rs                                  40
     synchronized.rs                           65
-    blocker/                                 173  (3 fichiers)
+    blocker/                                 173  (3 files)
       handoff.rs                             114
       mod.rs                                  59
       tests.rs                               595  [test]
-    carrier/                                1678  (11 fichiers)
+    carrier/                                1678  (11 files)
       deference.rs                           258
       drain.rs                                92
       drive.rs                               179
@@ -178,13 +178,13 @@ src/
       spawn.rs                               156
       step.rs                                191
       tests.rs                               713  [test]
-    channel/                                 372  (5 fichiers)
+    channel/                                 372  (5 files)
       mod.rs                                  63
       recv.rs                                 86
       send.rs                                 85
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4156  (23 fichiers)
+    coro/                                   4156  (23 files)
       consume.rs                             259
       create.rs                              144
       idle_park.rs                           176
@@ -199,31 +199,31 @@ src/
       task_wait_tests.rs                     245  [test]
       tests.rs                               951  [test]
       types.rs                               130
-      offload/                               710  (4 fichiers)
+      offload/                               710  (4 files)
         gate.rs                               54
         mod.rs                               119
         outcome.rs                           157
         pool.rs                              380
-      scheduler/                             359  (5 fichiers)
+      scheduler/                             359  (5 files)
         capture.rs                            88
         look_budget.rs                        50
         messages.rs                           24
         reactor_advance.rs                   176
         registration.rs                       21
-    distribute/                              853  (4 fichiers)
+    distribute/                              853  (4 files)
       loan.rs                                221
       settle.rs                              113
-      injector/                              519  (2 fichiers)
+      injector/                              519  (2 files)
         mod.rs                               230
         route.rs                             289
-    inbox/                                   688  (6 fichiers)
+    inbox/                                   688  (6 files)
       mailbox.rs                             314
       messages.rs                             93
       mod.rs                                  41
       notifier_wait.rs                        70
       park.rs                                113
       slot.rs                                 57
-    stack/                                  3410  (22 fichiers)
+    stack/                                  3410  (22 files)
       block.rs                               400
       block_sys_unix.rs                       82
       block_sys_windows.rs                    90
@@ -232,7 +232,7 @@ src/
       grow_sys_windows.rs                    153
       mod.rs                                  35
       pool.rs                                189
-      switch/                               1745  (14 fichiers)
+      switch/                               1745  (14 files)
         aarch64_aapcs64.rs                   190
         aarch64_win64.rs                     284
         activation_release.rs                 83
@@ -242,30 +242,30 @@ src/
         teb.rs                                27
         x86_64_unix.rs                       182
         x86_64_win64.rs                      365
-        tests/                              2272  (5 fichiers)  [test]
+        tests/                              2272  (5 files)  [test]
           arm_aarch64_unix.rs                263
           arm_aarch64_windows.rs             342
           arm_x86_64_unix.rs                 185
           arm_x86_64_windows.rs              436
           mod.rs                            1046
-    sync/                                   1328  (10 fichiers)
+    sync/                                   1328  (10 files)
       mod.rs                                  72
-      platform/                              751  (4 fichiers)
+      platform/                              751  (4 files)
         thread_id.rs                          48
         unix.rs                              315
         unix_futex.rs                        127
         windows.rs                           261
-      primitives/                            505  (5 fichiers)
+      primitives/                            505  (5 files)
         condvar.rs                            71
         mutex.rs                             108
         oneshot.rs                           119
         publish_once.rs                       88
         rwlock.rs                            119
-    synchronized/                            230  (3 fichiers)
+    synchronized/                            230  (3 files)
       entries.rs                             120
       registry.rs                            110
       tests.rs                               416  [test]
-    task/                                   1814  (10 fichiers)
+    task/                                   1814  (10 files)
       context_state.rs                        74
       fault.rs                               117
       handle_bind.rs                         125
@@ -276,7 +276,7 @@ src/
       table_wake.rs                          147
       table_write.rs                         372
       tcb.rs                                 396
-    thread/                                 1386  (12 fichiers)
+    thread/                                 1386  (12 files)
       finish.rs                              126
       mod.rs                                  65
       os_pair.rs                             266
@@ -289,7 +289,7 @@ src/
       tests.rs                               116  [test]
       thread_names.rs                         35
       wake.rs                                 38
-    wait/                                   1186  (11 fichiers)
+    wait/                                   1186  (11 files)
       closed.rs                               36
       drive.rs                               210
       holder.rs                               29
@@ -301,7 +301,7 @@ src/
       semaphore.rs                            99
       sleep.rs                                25
       tests.rs                               696  [test]
-  exception/                                1423  (10 fichiers)
+  exception/                                1423  (10 files)
     context.rs                                38
     free.rs                                   88
     mod.rs                                    68
@@ -312,7 +312,7 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5885  (38 fichiers)
+  ffi/                                      5885  (38 files)
     contract_tests.rs                        167
     ffi.rs                                    97
     os_env.rs                                284
@@ -321,16 +321,16 @@ src/
     printf.rs                                373
     stdio_streams.rs                          83
     win32.rs                                  74
-    fs_shims/                               2368  (16 fichiers)
+    fs_shims/                               2368  (16 files)
       abi.rs                                 193
       mod.rs                                 164
       path.rs                                158
       tree.rs                                145
-      sys_unix/                              555  (3 fichiers)
+      sys_unix/                              555  (3 files)
         mod.rs                               345
         open.rs                               87
         process_path.rs                      123
-      sys_windows/                          1153  (9 fichiers)
+      sys_windows/                          1153  (9 files)
         descend.rs                           171
         ffi.rs                               191
         mod.rs                                50
@@ -340,7 +340,7 @@ src/
         query.rs                             124
         walk.rs                               84
         wide.rs                              258
-    marshal/                                 953  (8 fichiers)
+    marshal/                                 953  (8 files)
       byte_at.rs                              60
       char_count.rs                           61
       exception.rs                           197
@@ -349,22 +349,22 @@ src/
       string_concat.rs                        64
       string_free.rs                         115
       string_len.rs                           54
-    process_args/                            483  (4 fichiers)
+    process_args/                            483  (4 files)
       abi.rs                                  75
       mod.rs                                  77
       sys_unix.rs                            158
       sys_windows.rs                         173
-    process_env/                             476  (2 fichiers)
+    process_env/                             476  (2 files)
       abi.rs                                 153
       mod.rs                                 323
-  host/                                      864  (5 fichiers)
+  host/                                      864  (5 files)
     cache_query.rs                           292
     cpu_count.rs                             260
     largest_cache.rs                          39
     llc.rs                                   246
     mod.rs                                    27
-  mem/                                      6848  (32 fichiers)
-    arena/                                  3796  (15 fichiers)
+  mem/                                      6848  (32 files)
+    arena/                                  3796  (15 files)
       blob.rs                                 79
       bump.rs                                194
       chunk.rs                               123
@@ -373,7 +373,7 @@ src/
       mod.rs                                 299
       slot.rs                                307
       state.rs                               223
-      tests/                                2270  (7 fichiers)
+      tests/                                2270  (7 files)
         big.rs                               327
         bump.rs                              395
         chunks.rs                            330
@@ -381,20 +381,20 @@ src/
         marks.rs                             416
         slots.rs                             261
         support.rs                           173
-    heap/                                    752  (5 fichiers)
+    heap/                                    752  (5 files)
       global_alloc.rs                        192
       huge_pages.rs                           65
       mapping_move.rs                         90
       memory.rs                              308
       mmap_registry.rs                        97
-    recycle/                                 588  (3 fichiers)
+    recycle/                                 588  (3 files)
       block_cache.rs                         314
       shared_cache.rs                        145
       string_cache.rs                        129
-    shared/                                  540  (2 fichiers)
+    shared/                                  540  (2 files)
       refcount.rs                            191
       shared_obj.rs                          349
-    stats/                                  1172  (7 fichiers)
+    stats/                                  1172  (7 files)
       alloc_report.rs                        143
       alloc_stats.rs                         376
       alloc_track.rs                         416
@@ -402,7 +402,7 @@ src/
       module_release_count.rs                 35
       recorder_slot.rs                        80
       shared_block_trace.rs                   48
-  profile/                                  1028  (9 fichiers)
+  profile/                                  1028  (9 files)
     dump.rs                                  270
     entry.rs                                  42
     hooks.rs                                 151
@@ -412,13 +412,13 @@ src/
     stop_event.rs                             65
     stop_signal.rs                            55
     tree.rs                                  158
-  simd_dispatch/                             974  (5 fichiers)
+  simd_dispatch/                             974  (5 files)
     cpu_features.rs                          149
     fma.rs                                   220
     mod.rs                                    85
     reduce.rs                                266
     vmath.rs                                 254
-  stress/                                    587  (5 fichiers)  [test]
+  stress/                                    587  (5 files)  [test]
     arena_reentrance_tests.rs                166
     mutex_contention_tests.rs                147
     refcount_drop_race_tests.rs              119
@@ -430,7 +430,7 @@ src/
 
 ```
 axle/
-  console.axle                               127
+  console.axle                               126
   lang.axle                                   88
 ```
 

@@ -28,7 +28,7 @@ declared count (BufferCounts)?
 ```
 
 - A local declared with a compile-time buffer size carries `static_buf_count`.
-  Read through `axle_hir_facts::place::counts::BufferCounts`, a count the body
+  Read through `axle_sema_facts::place::counts::BufferCounts`, a count the body
   never re-binds **wins** over `Header`. The two describe the same buffer, and a
   compile-time length lets LLVM's SCEV drop a guard that a loaded length cannot.
 - A re-bound local's count is refused by the door. A re-binding may shrink the
@@ -94,9 +94,9 @@ which leaves no header load to order against the allocation-site store.
 
 For `T[N]`, a `T[N]` filled with a value, and `new T[N]` locals, the count is
 stamped on `HirLocal::static_buf_count`. Sema reads it through `BufferCounts`
-(`axle_hir_facts::place::counts`) for its length and bounds proofs; codegen does
-not read the field. The layout helpers live under `hir_codegen/aggregates/array/`.
-`hir_codegen/types/array_storage.rs` is a different table: it widens the `Bool`
+(`axle_sema_facts::place::counts`) for its length and bounds proofs; codegen does
+not read the field. The layout helpers live under `axle_codegen_lowering/src/aggregates/array/`.
+`axle_codegen_lowering/src/types/array_storage.rs` is a different table: it widens the `Bool`
 element between `i8` and `i1`.
 
 ## Reading the code
@@ -105,7 +105,7 @@ element between `i8` and `i1`.
 |---|---|
 | Which class does this access carry? | `hir_builder/bounds/mod.rs`, `len_source_of` |
 | Which class after the local is known? | `hir_analyses/length/len_source.rs` |
-| Is the count still stable? | `axle_hir_facts/src/place/counts.rs`, `BufferCounts` |
+| Is the count still stable? | `axle_sema_facts/src/place/counts.rs`, `BufferCounts` |
 | What does the guard compare against? | `mem/index/gep.rs`, `discharge_bounds` |
 | What does the header load claim? | `mem/index/length.rs`, `load_dynamic_array_len` |
 | The realloc guard | `mem/realloc_guard.rs` |

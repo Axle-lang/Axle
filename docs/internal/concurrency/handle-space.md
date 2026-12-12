@@ -77,7 +77,7 @@ holds the handle and the thread module builds it with no edge between the two:
 ### A wake returns a verdict, not a bool
 
 `TaskTable::wake_handle` answers
-[`WakeOutcome`](../../../crates/4-runtime/axle_runtime/src/concurrency/task/table_write.rs),
+[`WakeOutcome`](/crates/4-runtime/axle_runtime/src/concurrency/task/table_write.rs),
 because the three outcomes lead to three different places and a table can only
 speak for its own rows:
 

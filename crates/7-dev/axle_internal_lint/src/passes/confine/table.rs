@@ -6,7 +6,7 @@
 //! broke onto its own line is still the same call.
 
 use crate::passes::scope::{
-    Scope, CODEGEN, CODEGEN_AND_KERNEL, NAME_TABLE_READERS, SEMA, SEMA_AND_HIR,
+    Scope, CODEGEN, CODEGEN_AND_KERNEL, LINKING, NAME_TABLE_READERS, SEMA, SEMA_AND_HIR,
 };
 use crate::report::Rule;
 
@@ -117,7 +117,7 @@ pub struct Confinement {
 /// signature there is the reader being declared, not a lowerer deriving a fact,
 /// and the sibling rule that bans the signature shape has to concede the same
 /// door this table already does.
-pub(crate) const READING_SURFACE_DOOR: &str = "hir_codegen/read/";
+pub(crate) const READING_SURFACE_DOOR: &str = "axle_codegen_lowering/src/read/";
 
 /// The confinement table — one row per invariant of this family.
 pub const TABLE: &[Confinement] = &[
@@ -125,8 +125,8 @@ pub const TABLE: &[Confinement] = &[
         rule: Rule::ObjectEmitOutsideDoor,
         scope: CODEGEN_AND_KERNEL,
         shape: Shape::MethodCall(&["write_to_file"]),
-        doors: &["axle_codegen_kernel/src/emit.rs"],
-        remedy: "emit through `axle_codegen_kernel::machine::verify_and_write`, or — \
+        doors: &["axle_codegen_llvm_kernel/src/machine/emit.rs"],
+        remedy: "emit through `axle_codegen_llvm_kernel::machine::verify_and_write`, or — \
                  from axle_codegen — through `binary::write_module`. A module written \
                  without that verification produces an object the linker accepts and \
                  the program does not survive, with no diagnostic naming either",
@@ -153,17 +153,17 @@ pub const TABLE: &[Confinement] = &[
     },
     Confinement {
         rule: Rule::LldReachedOutsideDoor,
-        scope: CODEGEN_AND_KERNEL,
+        scope: LINKING,
         shape: Shape::IdentPrefix("axle_lld_link_"),
-        doors: &["axle_codegen_kernel/src/lld.rs"],
-        remedy: "link through `axle_codegen_kernel::machine::lld_link`. Reaching the \
+        doors: &["axle_codegen_llvm_kernel/src/machine/lld.rs"],
+        remedy: "link through `axle_codegen_llvm_kernel::machine::lld_link`. Reaching the \
                  shim directly skips the poison flag that stops a second link running \
                  on state LLD has already declared spent — an image nothing reports as \
                  suspect",
     },
     Confinement {
         rule: Rule::LinkerSpawnedAsSubprocess,
-        scope: CODEGEN_AND_KERNEL,
+        scope: LINKING,
         shape: Shape::CallArgLiteral {
             path: &["Command", "new"],
             // `cc` / `gcc` / `clang` are deliberately absent: that driver is not
@@ -171,9 +171,9 @@ pub const TABLE: &[Confinement] = &[
             // sysroot search paths, none of which this compiler synthesises.
             any_of: &["lld-link", "ld.lld"],
         },
-        doors: &["axle_codegen_kernel/src/lld.rs"],
+        doors: &["axle_codegen_llvm_kernel/src/machine/lld.rs"],
         remedy: "LLD is linked into this compiler; call it through \
-                 `axle_codegen_kernel::machine::lld_link`. Spawning it puts `lld-link` \
+                 `axle_codegen_llvm_kernel::machine::lld_link`. Spawning it puts `lld-link` \
                  back on the user's PATH as a requirement, which is the whole thing the \
                  in-process link removes",
     },
@@ -181,7 +181,7 @@ pub const TABLE: &[Confinement] = &[
         rule: Rule::BulkWriteOutsideFacade,
         scope: CODEGEN,
         shape: Shape::MethodCall(&["memset", "memcpy", "memmove"]),
-        doors: &["hir_codegen/ctx/llvm_helpers.rs"],
+        doors: &["axle_codegen_lowering/src/ctx/llvm_helpers.rs"],
         remedy: "emit it through `ProgramCodegen::memset_buffer` / `memcpy_buffer` / \
                  `memmove_buffer`, which drop the value caches the write invalidates. \
                  A load cached before the write otherwise answers from memory the write \
@@ -214,10 +214,14 @@ pub const TABLE: &[Confinement] = &[
             // The addressing layer `read/` is built on: `current_fn` / `type_def`
             // answer *which node*, `read/` answers *what it says*. A
             // bounds-checked lookup is not a decision.
-            "hir_codegen/ctx/resolve.rs",
+            "axle_codegen_lowering/src/ctx/resolve.rs",
+            // The three passes of the lowering walk the program's tables to
+            // declare and emit: they iterate what a stamp describes, and
+            // decide nothing from it.
+            "axle_codegen_lowering/src/ctx/compile_passes.rs",
         ],
         remedy: "every fact codegen consumes was stamped by an `axle_sema` pass \
-                 (CONV-001). Add a reader to `hir_codegen/read/` named after the fact \
+                 (CONV-001). Add a reader to `axle_codegen_lowering/src/read/` named after the fact \
                  and call it from the lowerer, so the fact has one reader. A read that \
                  would have to COMPUTE something is a decision, and belongs in sema",
     },
@@ -233,17 +237,15 @@ pub const TABLE: &[Confinement] = &[
             READING_SURFACE_DOOR,
             // The addressing layer that hands the node out: reading one of its
             // own fields where it is resolved is addressing, not a decision.
-            "hir_codegen/ctx/resolve.rs",
-            "hir_codegen/ctx/local_index.rs",
-            // The unit partitioner sits outside the surface rather than in
-            // spite of it: `read/` is `pub(in crate::hir_codegen)`, so the
-            // reader this rule would prescribe cannot be called from here. Its
-            // two questions are what it decides *with*, before any codegen unit
-            // exists to read a HIR fact for.
-            "axle_codegen/src/units.rs",
+            "axle_codegen_lowering/src/ctx/resolve.rs",
+            "axle_codegen_lowering/src/ctx/local_index.rs",
+            // The unit partitioner sits outside the surface: its two questions
+            // are what it decides *with*, before any codegen unit exists to
+            // read a HIR fact for.
+            "axle_codegen_lowering/src/units.rs",
         ],
         remedy: "the stamp is a fact: read it through a named reader in \
-                 `hir_codegen/read/` (CONV-001) rather than off the node you hold. A \
+                 `axle_codegen_lowering/src/read/` (CONV-001) rather than off the node you hold. A \
                  `match` on the field is a decision codegen is taking, and it belongs \
                  in sema. The node's own `id` is the one exception — it addresses the \
                  node rather than saying anything about it",
@@ -274,10 +276,10 @@ pub const TABLE: &[Confinement] = &[
             "axle_hir/src/program/query/",
             // The stdlib metadata's own tables: a lookup there names an
             // *exported* symbol, which is what those tables are keyed by.
-            "axle_hir/src/stdlib_metadata/",
+            "axle_hir_exports/src/",
             // The synthesis of a stub from an export: it scans the metadata's
             // export table, whose `functions` are keyed by the exported name.
-            "axle_sema/src/hir_builder/stdlib_class/",
+            "axle_sema_lowering/src/hir_builder/stdlib_class/",
             // The editor and the introspection tools: the name is the request.
             "axle_lsp/",
             "axle_mcp/",

@@ -2,17 +2,17 @@
 
 use std::collections::HashMap;
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{ArenaId, BuiltinId, HirNodeId, LocalId, MethodId};
+use axle_hir_core::ops::{ArithOp, CastKind, CmpOp};
+use axle_hir_core::ty::ScalarSignedness;
+use axle_hir_core::verdict::{AccessBytes, ArrayBulkMode, HirAllocStrategy, RefcountAtomicity};
 
 use super::*;
-use crate::expr::{AccessBytes, Capture, CaptureMode, CaptureSource, EnvTier, OwnedEnvField};
-use crate::ids::{ArenaId, BuiltinId};
-use crate::ops::CastKind;
-use crate::program::DataInit;
-use crate::{
-    ArithOp, ArrayBulkMode, CmpOp, FillByte, HirAllocStrategy, HirBlock, HirExprKind, HirNodeId,
-    LocalId, MethodId, RefcountAtomicity, ScalarSignedness,
-};
+use crate::expr::HirExprKind;
+use crate::expr::{Capture, CaptureMode, CaptureSource, EnvTier, OwnedEnvField};
+use crate::stmt::{FillByte, HirBlock};
 
 fn tid(n: u32) -> TypeId {
     TypeId::new(n)
@@ -108,7 +108,7 @@ fn test_rewrite_retargets_field_origin_and_reallocs_ids() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::User(tid(3)),
-        HirExprKind::Field(crate::HirFieldExpr {
+        HirExprKind::Field(crate::expr::HirFieldExpr {
             receiver: Box::new(recv),
             index: 0,
             origin: tid(3),
@@ -178,7 +178,7 @@ fn test_rewrite_retargets_arith_and_cmp_unified_ty() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::User(tid(3)),
-        HirExprKind::ArithBinary(crate::HirArithBinary {
+        HirExprKind::ArithBinary(crate::expr::HirArithBinary {
             div: Default::default(),
             op: ArithOp::Add,
             lhs: user3(HirExprKind::SelfExpr),
@@ -193,7 +193,7 @@ fn test_rewrite_retargets_arith_and_cmp_unified_ty() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::CmpBinary(crate::HirCmpBinary {
+        HirExprKind::CmpBinary(crate::expr::HirCmpBinary {
             op: CmpOp::Eq,
             lhs: Box::new(arith),
             rhs: user3(HirExprKind::SelfExpr),
@@ -226,19 +226,22 @@ fn test_rewrite_retargets_reclaim_slot_cleanup_class() {
         HirExprKind::SelfExpr,
     );
     let stmt = HirStmt::new(
-        crate::HirStmtKind::ReclaimSlot {
+        crate::stmt::HirStmtKind::ReclaimSlot {
             place,
-            cleanup: crate::ArrayElementCleanup::DtorThenFree(tid(3)),
+            cleanup: axle_hir_core::verdict::ArrayElementCleanup::DtorThenFree(tid(3)),
         },
         Span::dummy(),
     );
     let mut block = HirBlock::new(vec![stmt], Span::dummy());
     let mut ids = NodeIdAllocator::new(0);
     with_map3to11(&mut block, &mut ids);
-    let crate::HirStmtKind::ReclaimSlot { cleanup, .. } = &block.stmts[0].kind else {
+    let crate::stmt::HirStmtKind::ReclaimSlot { cleanup, .. } = &block.stmts[0].kind else {
         unreachable!("test fixture pushed a ReclaimSlot above");
     };
-    assert_eq!(*cleanup, crate::ArrayElementCleanup::DtorThenFree(tid(11)));
+    assert_eq!(
+        *cleanup,
+        axle_hir_core::verdict::ArrayElementCleanup::DtorThenFree(tid(11))
+    );
 }
 
 // ── visit_stmt: the compiler-inserted teardown statements ──────────
@@ -331,7 +334,7 @@ fn test_rewrite_retargets_trait_object_element_cleanup() {
     let mut stmt = HirStmt::new(
         HirStmtKind::FreeArray {
             ptr: dummy_expr(HirType::I32),
-            element_cleanup: crate::ArrayElementCleanup::TraitObject(tid(3)),
+            element_cleanup: axle_hir_core::verdict::ArrayElementCleanup::TraitObject(tid(3)),
         },
         Span::dummy(),
     );
@@ -345,7 +348,7 @@ fn test_rewrite_retargets_trait_object_element_cleanup() {
     };
     assert_eq!(
         *element_cleanup,
-        crate::ArrayElementCleanup::TraitObject(tid(11))
+        axle_hir_core::verdict::ArrayElementCleanup::TraitObject(tid(11))
     );
 }
 
@@ -371,7 +374,7 @@ fn test_rewrite_retargets_free_array_refcount_dec_class() {
     let mut stmt = HirStmt::new(
         HirStmtKind::FreeArray {
             ptr: dummy_expr(HirType::I32),
-            element_cleanup: crate::ArrayElementCleanup::RefcountDec(
+            element_cleanup: axle_hir_core::verdict::ArrayElementCleanup::RefcountDec(
                 Some(tid(3)),
                 RefcountAtomicity::default(),
             ),
@@ -388,7 +391,10 @@ fn test_rewrite_retargets_free_array_refcount_dec_class() {
     };
     assert_eq!(
         *element_cleanup,
-        crate::ArrayElementCleanup::RefcountDec(Some(tid(11)), RefcountAtomicity::default())
+        axle_hir_core::verdict::ArrayElementCleanup::RefcountDec(
+            Some(tid(11)),
+            RefcountAtomicity::default()
+        )
     );
 }
 
@@ -399,7 +405,7 @@ fn test_rewrite_leaves_free_array_string_cleanup_untouched() {
     let mut stmt = HirStmt::new(
         HirStmtKind::FreeArray {
             ptr: dummy_expr(HirType::String),
-            element_cleanup: crate::ArrayElementCleanup::FreeString,
+            element_cleanup: axle_hir_core::verdict::ArrayElementCleanup::FreeString,
         },
         Span::dummy(),
     );
@@ -411,16 +417,19 @@ fn test_rewrite_leaves_free_array_string_cleanup_untouched() {
     else {
         unreachable!("test fixture built a FreeArray above");
     };
-    assert_eq!(*element_cleanup, crate::ArrayElementCleanup::FreeString);
+    assert_eq!(
+        *element_cleanup,
+        axle_hir_core::verdict::ArrayElementCleanup::FreeString
+    );
 }
 
 #[test]
 fn test_rewrite_retargets_array_fill_elem_ty() {
     let mut stmt = HirStmt::new(
-        HirStmtKind::ArrayFill(crate::HirArrayFillStmt {
+        HirStmtKind::ArrayFill(crate::stmt::HirArrayFillStmt {
             dst: dummy_expr(HirType::User(tid(3))),
             elem_ty: HirType::User(tid(3)),
-            range: crate::HirRangeBinary {
+            range: crate::expr::HirRangeBinary {
                 inclusive: false,
                 lo: Box::new(dummy_expr(HirType::I32)),
                 hi: Box::new(dummy_expr(HirType::I32)),
@@ -442,18 +451,18 @@ fn test_rewrite_retargets_array_fill_elem_ty() {
 #[test]
 fn test_rewrite_retargets_array_copy_elem_ty() {
     let mut stmt = HirStmt::new(
-        HirStmtKind::ArrayCopy(crate::HirArrayCopyStmt {
+        HirStmtKind::ArrayCopy(crate::stmt::HirArrayCopyStmt {
             dst: dummy_expr(HirType::User(tid(3))),
             src: dummy_expr(HirType::User(tid(3))),
             elem_ty: HirType::User(tid(3)),
-            range: crate::HirRangeBinary {
+            range: crate::expr::HirRangeBinary {
                 inclusive: false,
                 lo: Box::new(dummy_expr(HirType::I32)),
                 hi: Box::new(dummy_expr(HirType::I32)),
                 signedness: Default::default(),
             },
             lower_mode: ArrayBulkMode::RuntimeIntrinsic,
-            bounds: crate::BulkBounds::Proven,
+            bounds: axle_hir_core::verdict::BulkBounds::Proven,
         }),
         Span::dummy(),
     );
@@ -468,11 +477,11 @@ fn test_rewrite_retargets_array_copy_elem_ty() {
 #[test]
 fn test_rewrite_retargets_array_move_elem_ty() {
     let mut stmt = HirStmt::new(
-        HirStmtKind::ArrayMove(crate::HirArrayMoveStmt {
+        HirStmtKind::ArrayMove(crate::stmt::HirArrayMoveStmt {
             dst: dummy_expr(HirType::User(tid(3))),
             src: dummy_expr(HirType::User(tid(3))),
             elem_ty: HirType::User(tid(3)),
-            range: crate::HirRangeBinary {
+            range: crate::expr::HirRangeBinary {
                 inclusive: false,
                 lo: Box::new(dummy_expr(HirType::I32)),
                 hi: Box::new(dummy_expr(HirType::I32)),
@@ -494,7 +503,7 @@ fn test_rewrite_retargets_array_move_elem_ty() {
 #[test]
 fn test_rewrite_retargets_throw_class_when_some() {
     let mut stmt = HirStmt::new(
-        HirStmtKind::Throw(crate::HirThrowStmt {
+        HirStmtKind::Throw(crate::stmt::HirThrowStmt {
             value: dummy_expr(HirType::User(tid(3))),
             thrown_class: Some(tid(3)),
             value_owned: false,
@@ -515,7 +524,7 @@ fn test_rewrite_retargets_throw_class_when_some() {
 #[test]
 fn test_rewrite_leaves_throw_none_class_untouched() {
     let mut stmt = HirStmt::new(
-        HirStmtKind::Throw(crate::HirThrowStmt {
+        HirStmtKind::Throw(crate::stmt::HirThrowStmt {
             value: dummy_expr(HirType::I32),
             thrown_class: None,
             value_owned: false,
@@ -583,7 +592,7 @@ fn test_rewrite_retargets_drop_closure_env_field_tys_and_owned_class() {
 #[test]
 fn test_rewrite_retargets_super_call_base_ctor_via_fid_map() {
     let mut stmt = HirStmt::new(
-        HirStmtKind::SuperCall(crate::HirSuperCall {
+        HirStmtKind::SuperCall(crate::stmt::HirSuperCall {
             args: Vec::new(),
             base_ctor: Some(FunctionId::new(5)),
         }),
@@ -768,7 +777,7 @@ fn test_rewrite_retargets_heap_alloc_ty() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::User(tid(3)),
-        HirExprKind::HeapAlloc(crate::HirAllocation {
+        HirExprKind::HeapAlloc(crate::expr::HirAllocation {
             ctor: Default::default(),
             ty: tid(3),
             args: Vec::new(),
@@ -798,7 +807,7 @@ fn test_rewrite_retargets_arena_alloc_ty() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::User(tid(3)),
-        HirExprKind::ArenaAlloc(crate::HirArenaAllocation {
+        HirExprKind::ArenaAlloc(crate::expr::HirArenaAllocation {
             ty: tid(3),
             args: Vec::new(),
             arena: ArenaId::new(0),
@@ -823,7 +832,7 @@ fn test_rewrite_retargets_struct_init_ty() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::User(tid(3)),
-        HirExprKind::StructInit(crate::HirStructInit {
+        HirExprKind::StructInit(crate::expr::HirStructInit {
             ty: tid(3),
             fields: Vec::new(),
             name_span: Span::dummy(),
@@ -843,7 +852,7 @@ fn test_rewrite_retargets_new_array_elem_ty() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Unit,
-        HirExprKind::NewArray(crate::HirNewArray {
+        HirExprKind::NewArray(crate::expr::HirNewArray {
             elem: HirType::User(tid(3)),
             count: Box::new(dummy_expr(HirType::I32)),
             strategy: HirAllocStrategy::default(),
@@ -907,7 +916,7 @@ fn test_rewrite_retargets_cast_to_type() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::User(tid(3)),
-        HirExprKind::Cast(crate::HirCastExpr {
+        HirExprKind::Cast(crate::expr::HirCastExpr {
             expr: Box::new(dummy_expr(HirType::I32)),
             to: HirType::User(tid(3)),
             kind: CastKind::Reinterpret,
@@ -929,7 +938,7 @@ fn test_rewrite_retargets_type_check_against() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::TypeCheck(crate::HirTypeCheck {
+        HirExprKind::TypeCheck(crate::expr::HirTypeCheck {
             expr: Box::new(dummy_expr(HirType::User(tid(3)))),
             against: tid(3),
         }),
@@ -964,7 +973,7 @@ fn test_rewrite_retargets_string_literal_via_sid_map() {
 /// in the merged interner — a wrong answer with a green build.
 #[test]
 fn test_rewrite_retargets_string_pattern_via_sid_map() {
-    let mut arm = crate::HirMatchArm {
+    let mut arm = crate::expr::HirMatchArm {
         pattern: HirPattern::StringLiteral {
             value: StringId::new(2),
             scrutinee_nullable: false,
@@ -994,9 +1003,9 @@ fn test_rewrite_retargets_match_type_arms_when_enabled() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Unit,
-        HirExprKind::MatchType(crate::HirMatchType {
+        HirExprKind::MatchType(crate::expr::HirMatchType {
             scrutinee_ty: HirType::User(tid(3)),
-            arms: vec![crate::HirMatchTypeArm {
+            arms: vec![crate::expr::HirMatchTypeArm {
                 pattern: HirMatchTypePattern::Exact(HirType::User(tid(3))),
                 body: dummy_expr(HirType::Unit),
                 unsupported: None,
@@ -1025,9 +1034,9 @@ fn test_rewrite_leaves_match_type_arms_untouched_when_disabled() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Unit,
-        HirExprKind::MatchType(crate::HirMatchType {
+        HirExprKind::MatchType(crate::expr::HirMatchType {
             scrutinee_ty: HirType::User(tid(3)),
-            arms: vec![crate::HirMatchTypeArm {
+            arms: vec![crate::expr::HirMatchTypeArm {
                 pattern: HirMatchTypePattern::Exact(HirType::User(tid(3))),
                 body: dummy_expr(HirType::Unit),
                 unsupported: None,
@@ -1103,7 +1112,7 @@ fn test_rewrite_retargets_coro_create_frame_type_and_resume_fid() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Unit,
-        HirExprKind::CoroCreate(crate::HirCoroCreate {
+        HirExprKind::CoroCreate(crate::expr::HirCoroCreate {
             resume: FunctionId::new(5),
             frame_type: tid(3),
             args: Vec::new(),
@@ -1140,7 +1149,7 @@ fn test_rewrite_retargets_closure_fid_and_capture_types() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Unit,
-        HirExprKind::Closure(crate::HirClosure {
+        HirExprKind::Closure(crate::expr::HirClosure {
             escape: Default::default(),
             fid: FunctionId::new(5),
             captures: vec![Capture {

@@ -10,8 +10,10 @@
 //! prep (the whole feature), `O1` must not (it is gated off, where LICM cannot
 //! hoist the prep and it would be a per-iteration loss).
 
-use axle_codegen::{OptLevel, TargetSpec};
 use axle_common::abi::symbol;
+use axle_common::target::Target;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir, workspace_root};
 
@@ -25,7 +27,7 @@ fn count(ir: &str, needle: &str) -> usize {
 /// Is the magic-divisor leaf call enabled on the host running this test?
 ///
 /// Mirrors `CodegenOptions::runtime_div_magic_ok` (built in
-/// `compiler::pipeline`) by reading the **same** [`TargetSpec::host`] rather
+/// `compiler::pipeline`) by reading the **same** [`Target::host`] rather
 /// than restating the platform as a `cfg!`, so the two cannot drift: the leaf
 /// returns `{ i64, i64 }`, which SysV / AAPCS hand back in a register pair but
 /// the x86-64 Windows C ABI returns through a hidden `sret` pointer — codegen
@@ -35,7 +37,7 @@ fn count(ir: &str, needle: &str) -> usize {
 /// instead of skipping: a silent skip on Windows is what let this guard sit
 /// red, asserting a feature the target had deliberately disabled.
 fn magic_enabled_on_host() -> bool {
-    !TargetSpec::host().is_windows()
+    !Target::host().is_windows()
 }
 
 #[test]

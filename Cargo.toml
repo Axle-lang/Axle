@@ -6,14 +6,25 @@ members = [
     "crates/1-frontend/axle_lexer",
     "crates/1-frontend/axle_parser",
     "crates/0-base/axle_ast",
+    "crates/0-base/axle_interval",
     "crates/0-base/axle_hir",
+    "crates/0-base/axle_hir_core",
+    "crates/0-base/axle_hir_exports",
     "crates/2-sema/axle_sema_kernel",
-    "crates/2-sema/axle_hir_facts",
+    "crates/2-sema/axle_sema_ownership",
+    "crates/2-sema/axle_sema_facts",
+    "crates/2-sema/axle_sema_decisions",
+    "crates/2-sema/axle_sema_core",
+    "crates/2-sema/axle_sema_lowering",
+    "crates/2-sema/axle_sema_passes",
     "crates/2-sema/axle_sema",
     "crates/6-tools/axle_project",
     "crates/6-tools/axle_fmt",
     "crates/3-codegen/axle_codegen_kernel",
+    "crates/3-codegen/axle_codegen_llvm_kernel",
+    "crates/3-codegen/axle_codegen_lowering",
     "crates/3-codegen/axle_codegen",
+    "crates/3-codegen/axle_link",
     "crates/4-runtime/axle_reactor",
     "crates/4-runtime/axle_runtime",
     "crates/5-stdlib/axle_stdlib",
@@ -26,6 +37,7 @@ members = [
     "crates/7-dev/axle_doccheck",
     "crates/7-dev/axle_internal_lint",
     "crates/7-dev/axle_mcp",
+    "crates/7-dev/axle_sema_testkit",
     "crates/6-tools/axle_stdlib_drift",
     "crates/6-tools/axle_toolchain",
 ]
@@ -51,16 +63,27 @@ license = "AGPL-3.0-only"
 axle_common        = { path = "crates/0-base/axle_common",        version = "0.24.0" }
 axle_diagnostics   = { path = "crates/0-base/axle_diagnostics",   version = "0.24.0" }
 axle_ast           = { path = "crates/0-base/axle_ast",           version = "0.24.0" }
+axle_interval      = { path = "crates/0-base/axle_interval",      version = "0.24.0" }
 axle_hir           = { path = "crates/0-base/axle_hir",           version = "0.24.0" }
+axle_hir_core      = { path = "crates/0-base/axle_hir_core",      version = "0.24.0" }
+axle_hir_exports   = { path = "crates/0-base/axle_hir_exports", version = "0.24.0" }
 axle_sema_kernel   = { path = "crates/2-sema/axle_sema_kernel",   version = "0.24.0" }
-axle_hir_facts     = { path = "crates/2-sema/axle_hir_facts",     version = "0.24.0" }
+axle_sema_ownership = { path = "crates/2-sema/axle_sema_ownership", version = "0.24.0" }
+axle_sema_facts     = { path = "crates/2-sema/axle_sema_facts",     version = "0.24.0" }
+axle_sema_decisions = { path = "crates/2-sema/axle_sema_decisions", version = "0.24.0" }
 axle_lexer         = { path = "crates/1-frontend/axle_lexer",         version = "0.24.0" }
 axle_parser        = { path = "crates/1-frontend/axle_parser",        version = "0.24.0" }
+axle_sema_core     = { path = "crates/2-sema/axle_sema_core",     version = "0.24.0" }
+axle_sema_lowering = { path = "crates/2-sema/axle_sema_lowering", version = "0.24.0" }
+axle_sema_passes   = { path = "crates/2-sema/axle_sema_passes",   version = "0.24.0" }
 axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.24.0" }
 axle_project       = { path = "crates/6-tools/axle_project",       version = "0.24.0" }
 axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.24.0" }
-axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.24.0" }
+axle_codegen_kernel  = { path = "crates/3-codegen/axle_codegen_kernel",  version = "0.24.0" }
+axle_codegen_llvm_kernel = { path = "crates/3-codegen/axle_codegen_llvm_kernel", version = "0.24.0" }
+axle_codegen_lowering = { path = "crates/3-codegen/axle_codegen_lowering", version = "0.24.0" }
 axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.24.0" }
+axle_link          = { path = "crates/3-codegen/axle_link",          version = "0.24.0" }
 axle_reactor       = { path = "crates/4-runtime/axle_reactor",       version = "0.24.0" }
 axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.24.0" }
 axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.24.0", default-features = false }
@@ -69,10 +92,11 @@ axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0
 axle_tls           = { path = "crates/5-stdlib/axle_tls",           version = "0.24.0" }
 axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.24.0" }
 axle_doc           = { path = "crates/7-dev/axle_doc",           version = "0.24.0" }
+axle_sema_testkit  = { path = "crates/7-dev/axle_sema_testkit",  version = "0.24.0" }
 axle_doccheck      = { path = "crates/7-dev/axle_doccheck",      version = "0.24.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
-# Axle emits only x86-64 and aarch64 (the two `axle_codegen::target::Arch`
+# Axle emits only x86-64 and aarch64 (the two `axle_common::target::Arch`
 # variants), so we drop inkwell's default `target-all` and link just those
 # two LLVM backends. This matches the reduced target set the official LLVM
 # release ships on Windows and keeps the compiler binary/link lean.
@@ -126,7 +150,7 @@ toml = "1"
 getrandom = "0.4"
 # ── native build dependencies ───────────────────────────────────────
 # Compiles the C++ shim over LLD's library entry point
-# (`axle_codegen_kernel/lld_shim.cpp`). Build-time only: nothing links `cc`
+# (`axle_codegen_llvm_kernel/lld_shim.cpp`). Build-time only: nothing links `cc`
 # itself, and it is already in the lockfile through `ring`.
 cc = "1"
 

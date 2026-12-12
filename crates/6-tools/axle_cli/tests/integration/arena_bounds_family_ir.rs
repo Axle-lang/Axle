@@ -29,9 +29,12 @@
 //! (`bounds_redundancy_ir`, `relational_bound_ir`, `interproc_fault_ir`); this
 //! file carries the arena half, whose emission none of them reads.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
 use axle_common::abi::symbol;
 use axle_common::limits;
+
+use axle_codegen_lowering::labels;
 
 use super::support::{block_named, function_body, raw_ir_at};
 

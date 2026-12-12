@@ -18,7 +18,7 @@ use crate::{marshal, module_release, refcount};
 /// in-body release reaches: a resolved `Future<T>` result `axle_coro_cancel`
 /// discards unawaited, an owned coroutine frame field still live at teardown,
 /// or a join's collected element result it will never hand on. The kind is
-/// sema's (`axle_hir::AsyncDropKind`, read by codegen and passed as its
+/// sema's (`axle_hir_core::verdict::AsyncDropKind`, read by codegen and passed as its
 /// `axle_common::abi` discriminant); the runtime never re-derives it.
 ///
 /// A join frame's collector box is not a value of any `T` and has its own

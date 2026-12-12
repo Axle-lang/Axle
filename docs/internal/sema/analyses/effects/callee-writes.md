@@ -10,7 +10,7 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [st
 
 ## The lattice
 
-`axle_hir::CalleeWrites`, three heights joined by `CalleeWrites::join`:
+`axle_hir_core::verdict::CalleeWrites`, three heights joined by `CalleeWrites::join`:
 
 | Level | Means | Reader that survives it |
 |---|---|---|
@@ -22,7 +22,7 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [st
 
 ## How a summary is built
 
-`axle_hir_facts::call::writes::summarise(program, traits)` returns one summary per function, indexed by position in `program.functions`:
+`axle_sema_facts::call::writes::summarise(program, traits)` returns one summary per function, indexed by position in `program.functions`:
 
 1. A function `purity` proves to write nothing and free nothing (`PurityInfo::writes_nothing_and_frees_nothing`) is **pinned** to `Nothing`: seeded so, and it receives nothing from its callees. The summary never answers below what purity already proved.
 2. Every other function is seeded explicitly, because the engine's bottom is `Nothing` and an unseeded node would read as writing nothing:
@@ -34,7 +34,7 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [st
    | a call site the graph could not resolve | `Anything` |
    | otherwise | what its own body reaches (below) |
 
-3. The seeds flow from each callee to its callers along `axle_hir_facts::call::from_hir::build`'s graph (`EverySite`), joined at every node: `axle_sema_kernel::dataflow::propagate_joined`, the engine `may_throw` rides. Node positions throughout, never `FunctionId.0`.
+3. The seeds flow from each callee to its callers along `axle_sema_facts::call::from_hir::build`'s graph (`EverySite`), joined at every node: `axle_sema_kernel::dataflow::propagate_joined`, the engine `may_throw` rides. Node positions throughout, never `FunctionId.0`.
 
 What one body reaches by itself:
 
@@ -105,7 +105,7 @@ Whether the call **returns**. A recursion that stores nothing is `Nothing`; `ter
 
 Toward `Anything`. A store the walk cannot bound, a call it cannot follow and a statement that frees or runs hidden code raise the summary to the top, which costs a reader an optimisation. A summary one step too low lets a reader keep a cached load, a bounds relation or a hoisted precheck across a call that changed what it rests on. A call graph that fails to build is the same refusal: no summary is returned, and the caller reads every function as `Anything`.
 
-Guards: the unit tests of `axle_hir_facts::call::writes` (`writes_tests.rs`) — one refusal per unbounded store, one per seed shape, the pin, the trait policies, and a front-end loop that writes only locals beside its storing twin.
+Guards: the unit tests of `axle_sema_facts::call::writes` (`writes_tests.rs`) — one refusal per unbounded store, one per seed shape, the pin, the trait policies, and a front-end loop that writes only locals beside its storing twin.
 
 ## See also
 

@@ -19,11 +19,13 @@ Alongside, two catalogues that are not task lists:
 
 Each thematic file opens with an index table (id, title, severity or cost, area) and groups its entries by category; each entry carries the lines **Where** (verified paths), **Docs** (the `docs/internal` page to read first), **What blocks**, **Guard** and, depending on the file, **Repro**, **Size**, **Severity** or **Cost**, and **Depends on**. A line `> **To reconfirm:**` marks what no reading of the code has yet confirmed.
 
-A workstream in progress has its own file: [`cleanup.md`](cleanup.md) — the simplification of the five core crates (`axle_hir`, `axle_sema`, `axle_sema_kernel`, `axle_codegen`, `axle_codegen_kernel`), with the findings, their batch and their proof.
+A workstream in progress has its own file: [`cleanup.md`](cleanup.md) — the simplification of the core crates (`axle_hir`, the sema crates `axle_sema`, `axle_sema_lowering`, `axle_sema_passes`, `axle_sema_core` and `axle_sema_kernel`, and the back-end crates `axle_codegen`, `axle_codegen_lowering`, `axle_codegen_kernel` and `axle_codegen_llvm_kernel`), with the findings, their batch and their proof.
 
 The WebAssembly workstream has its own: [`wasm.md`](wasm.md) — what is needed for a wasm target to exist (pointers, back-end, runtime, limited mode), with what is verified and what is not. Its umbrella entry is `§334`.
 
 The runtime conversion to Axle has its own: [`runtime-conversion.md`](runtime-conversion.md) — a file-by-file inventory of what could be written in Axle, what each batch requires of the language, and what must stay in Rust.
+
+Object sharing has its own: [`object-sharing.md`](object-sharing.md) — a design for counting a class held by more than one owning place, so `self.b[0] = self.a[0]` copies the reference and is safe by construction. It closes `§370`.
 
 A workstream spec lives here for as long as it is being coded, and **leaves with it**. What survives of it is what remains open, folded into the thematic file that concerns it — a resolved fact does not stay in the ledger, otherwise the only way to know what remains is to reread everything.
 
@@ -132,7 +134,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§26` | R9 does not see what a `use` binds across a seam | [`tooling.md`](tooling.md) |
 | `§27` | Field privacy stops at the stdlib threshold | [`features.md`](features.md) |
 | `§28` | A struct literal initialises a field the site does not see | [`features.md`](features.md) |
-| `§31` | `int_eval` derives a shared fact from `hir_builder` | [`refactor.md`](refactor.md) |
+| `§31` | `int_eval` folds a shared fact under a policy | [`refactor.md`](refactor.md) |
 | `§32` | `HirProgram` carries side tables | [`refactor.md`](refactor.md) |
 | `§35` | A program-wide derivation is redone up to nine times | [`refactor.md`](refactor.md) |
 | `§38` | A `static` field is a constant, not yet mutable storage | [`features.md`](features.md) |
@@ -172,8 +174,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§86` | `axle_mutex_destroy` has no producer | [`features.md`](features.md) |
 | `§88` | Cross-platform codegen: the tests are thin | [`tooling.md`](tooling.md) |
 | `§89` | Asynchronous file streams (`readAsync` / `writeAsync`) | [`features.md`](features.md) |
-| `§92` | The MCP wrapper has no deterministic fingerprint | [`tooling.md`](tooling.md) |
-| `§93` | No machine output on the CLI | [`tooling.md`](tooling.md) |
 | `§94` | A foreign symbol linked twice, on both sides of a boundary | [`tooling.md`](tooling.md) |
 | `§95` | No measurement of heap drift over time | [`perf.md`](perf.md) |
 | `§108` | A handle whose index comes out as `i64` keeps its register slot | [`bugs.md`](bugs.md) |
@@ -215,7 +215,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§204` | A cross build folds the stdlib and the host runtime into the target module | [`tooling.md`](tooling.md) |
 | `§208` | The injector looks for a carrier's oldest task by scanning the queue | [`perf.md`](perf.md) |
 | `§209` | The "ten largest files" table in `sema/tree.md` is kept by hand and is not regenerated | [`tooling.md`](tooling.md) |
-| `§210` | The MCP server runs the release binary, and the documented rebuild recipe builds debug | [`tooling.md`](tooling.md) |
+| `§210` | The MCP server can answer from a binary older than the tree, without refusing | [`tooling.md`](tooling.md) |
 | `§212` | The invariant engine has no "a field ≤ a constant" form | [`perf.md`](perf.md) |
 | `§213` | The difference kernel cannot state a product invariant | [`perf.md`](perf.md) |
 | `§217` | Five refcount guard branches per iteration, and why LLVM keeps them | [`perf.md`](perf.md) |
@@ -303,7 +303,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§359` | The growth of `ArrayList` clones the guard of its copy in every inlined call | [`perf.md`](perf.md) |
 | `§360` | The bounds of `main` in `dijkstra_heap` survive `-O3` | [`perf.md`](perf.md) |
 | `§368` | An applied or generic trait keeps its `switch` per site | [`perf.md`](perf.md) |
-| `§372` | Class methods are chosen on the actual class, `@override` required (Java/JS behaviour) | [`features.md`](features.md) |
 | `§466` | A pool of reused cells leaks its moved cells: the resetting of a grid grows without end | [`bugs.md`](bugs.md) |
 | `§524` | `mut` is accepted on a scalar or enum parameter, where it changes nothing | [`bugs.md`](bugs.md) |
 | `§526` | Reassigning a `mut` parameter does not have the same effect for a class and for a struct | [`bugs.md`](bugs.md) |
@@ -316,9 +315,9 @@ The table below says where each id lives today. It is the only place to update w
 | `§548` | No scalar reinterpretation between float and integer | [`features.md`](features.md) |
 | `§549` | Manual SIMD: the float lanes have neither square root nor indexed read | [`features.md`](features.md) |
 | `§550` | No profile of a real program without administrator rights | [`tooling.md`](tooling.md) |
-| `§552` | `hash_key`, `cmp3`, `sort_key` and the coercion of `print` dispatch on the type in codegen | [`refactor.md`](refactor.md) |
+| `§552` | `hash_key`, `cmp3` and `sort_key` dispatch on the type in codegen | [`refactor.md`](refactor.md) |
 | `§553` | Two codegen readers keep in production a fallback that only the test fixtures reach | [`refactor.md`](refactor.md) |
-| `§555` | Twenty-two `mod.rs` carry logic, and four inline test modules remain to be extracted | [`refactor.md`](refactor.md) |
+| `§555` | Eighteen `mod.rs` carry logic, and four inline test modules remain to be extracted | [`refactor.md`](refactor.md) |
 | `§556` | Monomorphisation recovers the class and the method of a symbol by splitting it, and synthesised names are written inline | [`refactor.md`](refactor.md) |
 | `§557` | The HIR abbreviates the names of the AST, and its nodes carry thirty-three `bool` flags | [`refactor.md`](refactor.md) |
 | `§558` | `fuse_entries` rewrites the accesses through a hand-rolled walk with a `_ =>` arm | [`refactor.md`](refactor.md) |
@@ -350,7 +349,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§586` | No wasm back-end: neither a target axis, nor LLVM, nor a linker | [`wasm.md`](wasm.md) |
 | `§587` | The runtime assumes an OS: allocator, console, clock, output | [`wasm.md`](wasm.md) |
 | `§588` | Nothing refuses `spawn`, networking or TLS in limited mode, with a named diagnostic | [`wasm.md`](wasm.md) |
-| `§589` | The `async fn` have no single-threaded event loop | [`wasm.md`](wasm.md) |
+| `§589` | `async fn` has no single-threaded event loop | [`wasm.md`](wasm.md) |
 | `§590` | The embedded stdlib and the inlined native leaves are built for the host only | [`wasm.md`](wasm.md) |
 | `§591` | The pure logic of the runtime could be written in Axle, to reduce the OS seam | [`wasm.md`](wasm.md) |
 | `§592` | Axle has no mutable global state | [`runtime-conversion.md`](runtime-conversion.md) |
@@ -375,9 +374,9 @@ The table below says where each id lives today. It is the only place to update w
 | `§757` | The archives shipped without `std`: `no_std` on the stable toolchain, Windows parity | [`runtime-conversion.md`](runtime-conversion.md) |
 | `§611` | `copy` duplicates neither a function value, nor a `Weak<T>`, nor a nullable struct | [`features.md`](features.md) |
 | `§470` | A `get(i) ?? d` access on a collection keeps its bound since `size()` became `i64` | [`perf.md`](perf.md) |
-| `§392` | A spawn with a boxed result pays an exception poll even when the target is proven non-throwing | [`optimisations.md`](optimisations.md) |
-| `§393` | The catch chain builds an `icmp eq`/`or` cascade in O(subclasses) per clause | [`optimisations.md`](optimisations.md) |
-| `§394` | An array-value receiver spreads into an entry alloca per access site | [`optimisations.md`](optimisations.md) |
+| `§392` | A spawn with a boxed result pays an exception poll even when the target is proven non-throwing (catalogue 3.5) | [`optimisations.md`](optimisations.md) |
+| `§393` | The catch chain builds an `icmp eq`/`or` cascade in O(subclasses) per clause (catalogue 3.6) | [`optimisations.md`](optimisations.md) |
+| `§394` | An array-value receiver spreads into an entry alloca per access site (catalogue 5.9) | [`optimisations.md`](optimisations.md) |
 | `§395` | `ArrayList.removeAt` reallocates the whole buffer on every removal | [`perf.md`](perf.md) |
 | `§396` | `indexOf` / `lastIndexOf` are naive O(n·m) scans, and `charAt(i)` is O(n) | [`perf.md`](perf.md) |
 | `§397` | Two independent derivations of "who can throw" | [`refactor.md`](refactor.md) |
@@ -387,7 +386,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§414` | TLS: all failures indistinguishable, negative timeout unspecified | [`bugs.md`](bugs.md) |
 | `§417` | `#[axle_native]`: no panic safety net → exception ahead of the C ABI | [`bugs.md`](bugs.md) |
 | `§418` | The native scan of `build.rs` checks only the name and the arity: neither the parameter types, nor the order, nor the return type | [`tooling.md`](tooling.md) |
-| `§420` | The five io classes hold a `FILE*` with no destructor: fd leak when the object lives in a field | [`bugs.md`](bugs.md) |
 | `§426` | `program.lambdas` is a dead table in production, and seventeen consumers plus four doc pages attach facts to it | [`refactor.md`](refactor.md) |
 | `§433` | Generic instantiation loses the unwind snapshots: the owned locals of the frame leak on the throwing path of stdlib generics | [`bugs.md`](bugs.md) |
 | `§435` | A thread prepared by `Thread::create` and never launched leaks its argument block | [`bugs.md`](bugs.md) |
@@ -406,7 +404,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§623` | Codegen again decides the allocation strategy, the constructor, the release and the layout of an environment | [`refactor.md`](refactor.md) |
 | `§624` | Codegen derives the shape of a GEP, a `catch` clause, an enum tag and a length from the shape of a type or a value | [`refactor.md`](refactor.md) |
 | `§625` | The split into codegen units derives from the shape of the program what sema knows | [`refactor.md`](refactor.md) |
-| `§626` | The codegen kernel decides policies that its caller should decide, and names the language | [`refactor.md`](refactor.md) |
+| `§626` | The LLVM kernel decides policies that its caller should decide, and names the language | [`refactor.md`](refactor.md) |
 | `§627` | `validate_references` looks at no call target and no expression `LocalId` | [`refactor.md`](refactor.md) |
 | `§628` | The fingerprint of the program does not read the content of strings and allocates a `String` per table entry | [`refactor.md`](refactor.md) |
 | `§629` | The `inbounds` proof is tied to the index, not to the allocation | [`refactor.md`](refactor.md) |
@@ -439,7 +437,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§652` | The `Walker` of `drop_insertion` copies the program's tables and redoes reads per function | [`refactor.md`](refactor.md) |
 | `§653` | Repetitions and names noted in `drop_insertion`, `relational` and the codegen of runtime calls | [`refactor.md`](refactor.md) |
 | `§654` | Recognisers copied and gates to open in `axle_hir`, noted in the passes and the analyses | [`refactor.md`](refactor.md) |
-| `§655` | Findings from the reread of the sema kernel, of `axle_hir_facts` and of the checks | [`refactor.md`](refactor.md) |
+| `§655` | Findings from the reread of the sema kernel, of `axle_sema_facts` and of the checks | [`refactor.md`](refactor.md) |
 | `§656` | Findings from the reread of the comments in `drop_insertion`, the HIR constructor and `peephole` | [`refactor.md`](refactor.md) |
 | `§657` | Comments flagged as doubtful by the unification pass, unverified | [`docs.md`](docs.md) |
 | `§666` | An object lent to an `async fn` is never released | [`bugs.md`](bugs.md) |
@@ -449,6 +447,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§672` | The owned child of an arena container built by a (non-inlined) call is forced onto the heap | [`perf.md`](perf.md) |
 | `§674` | A small object returned then released by the caller goes through the heap | [`perf.md`](perf.md) |
 | `§457` | The sema→codegen fact table (pass 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
+| `§471` | The formatter rebuilds comments, blank lines and extents from the bytes: the AST does not carry them | [`tooling.md`](tooling.md) |
 | `§472` | The findings of the review RFC-AXLE-2026-11 (language surface) | [`features.md`](features.md) |
 | `§847` | A string keeps an unknown escape as is, and `${` cannot be written literally | [`features.md`](features.md) |
 | `§848` | A `catch` clause already covered by an earlier clause is accepted and never runs | [`bugs.md`](bugs.md) |
@@ -527,7 +526,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§939` | For-of over a nullable range is rejected by a shape test that peels nothing | [`perf.md`](perf.md) |
 | `§940` | Array element storage: a debug-only guard that the storage type agrees with the HIR mapping | [`perf.md`](perf.md) |
 | `§941` | Loop exits re-emit the unwind steps by hand instead of reading the function-exit list | [`refactor.md`](refactor.md) |
-| `§942` | `PipelineConfig::diagnostics` (`DiagnosticToggle`) is written and never read in production | [`refactor.md`](refactor.md) |
 | `§943` | String-free calls are repeated in five codegen sites instead of one helper | [`refactor.md`](refactor.md) |
 | `§944` | A parameter array aliased by a non-`own` local: no evidence yet whether it is rejected | [`bugs.md`](bugs.md) |
 | `§945` | Two codegen watchdogs guard the single unwind chain and the single refcount release | [`tooling.md`](tooling.md) |
@@ -569,7 +567,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§985` | A read-only struct parameter is passed by value, with no inferred address-passing | [`perf.md`](perf.md) |
 | `§986` | A mutable global imported from a dependency is not refused as a constant | [`bugs.md`](bugs.md) |
 | `§987` | A user function that wraps `panicMsg` is not known never to return | [`bugs.md`](bugs.md) |
-| `§988` | `AXLE_SAMPLE_FILTER` filters nothing in the integration suite | [`tooling.md`](tooling.md) |
 | `§989` | Six `control_flow/` samples have no `EXPECTED_EXIT`, so their exit code is not held | [`tooling.md`](tooling.md) |
 | `§991` | `use` gives a module and a symbol the same syntax; the reader needs the module list to tell them apart | [`features.md`](features.md) |
 | `§992` | `Console::println` duplicates the prelude `println` | [`features.md`](features.md) |
@@ -594,6 +591,12 @@ The table below says where each id lives today. It is the only place to update w
 | `§1012` | Four cleanup mechanisms with four scopes: `defer` per block, `finally` per construction, scope destructor, arena rewind | [`refactor.md`](refactor.md) |
 | `§1013` | The out-of-memory policy differs by tier | [`bugs.md`](bugs.md) |
 | `§1014` | `synchronized` on a `Shared<T>` locks the object's identity, not the type | [`features.md`](features.md) |
+| `§1015` | A swap whose temporary is declared inside a loop body corrupts the heap | [`bugs.md`](bugs.md) |
+| `§1016` | A field assigned from a local array that then leaves scope is left dangling | [`bugs.md`](bugs.md) |
+| `§1017` | `x86-64-v4`: a pivot search loop yields a garbage index | [`bugs.md`](bugs.md) |
+| `§1018` | Two files of one package that import each other cannot see each other's struct fields | [`bugs.md`](bugs.md) |
+| `§1019` | A module or directory named `f32` cannot appear in a `use` path | [`bugs.md`](bugs.md) |
+| `§1020` | Two owned fields of a class cannot be swapped | [`bugs.md`](bugs.md) |
 | `§1023` | A misspelt top-level manifest table is ignored without a diagnostic | [`tooling.md`](tooling.md) |
 | `§1024` | `axle_mcp`: a stdin write failure is invisible in `exec`, the protocol version is echoed, and the sandbox root is shared by every user | [`tooling.md`](tooling.md) |
 | `§1025` | `axle_lsp` re-analysis re-discovers the project on every settle, spawns one analysis per open document without coalescing, and allocates a line per position conversion | [`tooling.md`](tooling.md) |
@@ -641,7 +644,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1067` | A generic `T` cannot require `Hashable`, so `hash_key` cannot be written for `i32` and `i64` in Axle | [`features.md`](features.md) |
 | `§1068` | The runtime cannot call Axle code, so its pure logic stays Rust | [`features.md`](features.md) |
 | `§1069` | The sema kernel's doors lean on a precondition the caller keeps, or truncate an id | [`refactor.md`](refactor.md) |
-| `§1070` | Doors of the codegen kernel accept what they cannot prove | [`refactor.md`](refactor.md) |
+| `§1070` | Doors of the LLVM kernel accept what they cannot prove | [`refactor.md`](refactor.md) |
 | `§1071` | Codegen lowerers answer a quiet default where a refusal is due | [`refactor.md`](refactor.md) |
 | `§1072` | A `void` call is accepted as a call argument and as the arm of a value `match` | [`bugs.md`](bugs.md) |
 | `§1073` | A `catch` of a pointer-like non-class type is accepted silently | [`bugs.md`](bugs.md) |
@@ -658,6 +661,37 @@ The table below says where each id lives today. It is the only place to update w
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | [`tooling.md`](tooling.md) |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | [`tooling.md`](tooling.md) |
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
+| `§1105` | The fact layer's tests lower sources through a second harness with a narrower prelude | [`tooling.md`](tooling.md) |
+| `§1106` | Findings of the `main..dev` review that are not yet closed | [`refactor.md`](refactor.md) |
+| `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
+| `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
+| `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |
+| `§X12` | Cost and complexity exposed to agents: static facts, measurements, and §42 first | [`tooling.md`](tooling.md) |
+| `§X1` | One tool declaration, two facades: settle §234 without duplicating the code | [`tooling.md`](tooling.md) |
+| `§X2` | Tool outputs do not state their age: generalise §961 and §210 | [`tooling.md`](tooling.md) |
+| `§X11` | MCP: anchoring families before analysis families | [`tooling.md`](tooling.md) |
+| `§X20` | Docs and project memory: what can be computed is not written | [`tooling.md`](tooling.md) |
+| `§X21` | Effects in public signatures, during the exceptions workstream | [`tooling.md`](tooling.md) |
+| `§X22` | `view_expanded` and `context_pack`: verbosity on demand | [`tooling.md`](tooling.md) |
+| `§X25` | Value-flow summaries: the building block of the design and performance reviews | [`tooling.md`](tooling.md) |
+| `§X28` | Performance detectors: cache, vectorisation, without a trade-off in quality | [`tooling.md`](tooling.md) |
+| `§X4` | Taxonomy of exit codes (completes §963) | [`tooling.md`](tooling.md) |
+| `§X23` | findery × compiler: splitting by the parser, expansion by the graph | [`tooling.md`](tooling.md) |
+| `§X24` | Designing architecture in Axle: sketches, layers, scenarios, conformance | [`tooling.md`](tooling.md) |
+| `§X26` | Catalogue of design detectors | [`tooling.md`](tooling.md) |
+| `§X27` | The improvement loop: convergence conditions | [`tooling.md`](tooling.md) |
+| `§X29` | Aggregated findings prioritise the compiler's work | [`tooling.md`](tooling.md) |
+| `§X30` | Splitting multi-agent work by graph partition | [`tooling.md`](tooling.md) |
+| `§X3` | Two Salsa layers planned, one too many? (§7 and §15.2) | [`tooling.md`](tooling.md) |
+| `§X17` | LSP: positions in UTF-16 code units | [`tooling.md`](tooling.md) |
+| `§X5` | Package manager: git sources, lockfile, resolved graph | [`tooling.md`](tooling.md) |
+| `§X7` | Check a library's semver with R9's machinery | [`tooling.md`](tooling.md) |
+| `§X10` | `build` from an AST (template generation, SaaS) | [`tooling.md`](tooling.md) |
+| `§X15` | Reproducible builds | [`tooling.md`](tooling.md) |
+| `§X16` | MD5 in the stdlib | [`tooling.md`](tooling.md) |
+| `§X18` | Toolchain pinned per project | [`tooling.md`](tooling.md) |
+| `§X19` | Project templates from a git source | [`tooling.md`](tooling.md) |
+| `§X14` | `llms.txt` and a condensed doc, held by `axle_doccheck` | [`tooling.md`](tooling.md) |
 
 ## How to add an entry
 

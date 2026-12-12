@@ -1,7 +1,7 @@
 # `own_arg_temps` — naming an owned rvalue so a release can be filed
 
-Pass: `crates/2-sema/axle_sema/src/hir_passes/memory/own_arg_temps.rs` and its
-walk, `crates/2-sema/axle_sema/src/hir_passes/memory/own_arg_temps/operands.rs`.
+Pass: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps.rs` and its
+walk, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs`.
 Row: a blocking-checks schedule row, after `ownership` and before
 `drop_insertion`, whose vocabulary it widens.
 

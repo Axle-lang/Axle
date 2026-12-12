@@ -1,6 +1,6 @@
 # Abstract domains — interval and relational lattices
 
-`axle_sema_kernel::{interval, relational, bounds}` — the value and relation domains.
+`axle_interval` and `axle_sema_kernel::{relational, bounds}` — the value and relation domains.
 
 **What it is.** The abstract values a range or relation analysis computes with. **Why it matters.** An abstract value that is too wide proves nothing, and one that is too narrow is unsound, so each domain states exactly which of its operations are sound. **How to use it.** Pick the domain that can express your fact: `interval` for one value's range, `relational` for the difference between two values, `bounds` to ask whether an access is in range, `provenance` to report why an answer is what it is.
 
@@ -25,6 +25,9 @@ Obligation { index = base + shift + off, bound }      0 ≤ index < bound
 ```
 
 ## `interval` — the integer interval lattice
+
+The crate `axle_interval`: the program model stores an interval on a node, so
+the algebra sits below the engines that solve over it.
 
 The lattice a **range analysis** rides. An `Interval` is either `Empty` (⊥ — an
 unreachable / contradictory state) or a `Range { lo, hi }` with `lo <= hi`.
@@ -291,13 +294,13 @@ paths stay the hot ones and pay nothing for the extra answer.
 
 ## See also
 
-- [`../kernels.md`](../kernels.md) — the L0 kernels overview
+- [`../kernels.md`](../kernels.md) — the kernels overview
 - [`dataflow.md`](dataflow.md) — the fixpoint engines these domains feed
 - [`graph.md`](graph.md) — the graph a relational or interval fact is read at
 - [`induction.md`](induction.md) — the index algebra that proves a whole loop's accesses in one precheck
 - [`../../sema/analyses/value-range/interval-domain.md`](../../sema/analyses/value-range/interval-domain.md) — the interval lattice as sema reads it
 - [`../../sema/analyses/relational/domain.md`](../../sema/analyses/relational/domain.md) — the difference-bound domain as sema reads it
-- `crates/2-sema/axle_sema_kernel/src/interval/mod.rs` — interval implementation
+- `crates/0-base/axle_interval/src/lattice/interval.rs` — interval implementation
 - `crates/2-sema/axle_sema_kernel/src/relational/mod.rs` — relational implementation
 - `crates/2-sema/axle_sema_kernel/src/bounds.rs` — access obligation
 - `crates/2-sema/axle_sema_kernel/src/provenance.rs` — proof justification

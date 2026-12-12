@@ -1,7 +1,7 @@
 //! Stdlib atomic-class FFI symbols — the `std/concurrent` methods whose body is
 //! a single hardware atomic on the object behind an `i64` handle.
 //!
-//! Sema reads this set to stamp `axle_hir::AtomicLowering`; codegen then
+//! Sema reads this set to stamp `axle_hir_core::tables::atomics::AtomicLowering`; codegen then
 //! emits the instruction in place of the `call`. The names are the mangled
 //! form `stdlib_symbol::mangle_method` produces, spelt once here so the
 //! stamp site names no literal, and the tests below hold each constant equal

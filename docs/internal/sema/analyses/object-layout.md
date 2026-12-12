@@ -252,7 +252,7 @@ learn, and the position says what it governs — a call there, a layout here.
 
 `hir_builder::type_def` records the type in `HirProgram::layout_repr` at
 the single point the declaration is read. The value is a
-[`LayoutRepr`](../../../../crates/0-base/axle_hir/src/ty/layout_repr.rs) —
+[`LayoutRepr`](/crates/0-base/axle_hir_core/src/ty/repr/layout_repr.rs) —
 `C` for the marker alone, `CPacked` when `@layout(packed)` refuses the padding too —
 and an absent entry is the ordinary, permutable layout. Both passes consult
 it:
@@ -297,7 +297,7 @@ something outside the program reading the bytes, so without the marker the
 annotation gives up density for no audience.
 
 `sizeof<T>()` and `offsetof(T, field)` lower to `HirExprKind::LayoutQuery` and
-survive to codegen, where `hir_codegen::expr::layout_query` reads the answer
+survive to codegen, where `axle_codegen_lowering::expr::layout_query` reads the answer
 off `AbiLayout`. Sema decides **what may be measured**, not what it measures
 to:
 
@@ -332,8 +332,8 @@ need the finished type table):
   it — and the declaration that breaks the promise is the subclass's, written
   elsewhere.
 
-> **Unverified:** the `rtti_layout` → `field_inline` → `field_layout` schedule
-> order was not checked against the schedule table.
+The schedule table holds the order: `field_inline` requires `rtti_layout`, and
+`field_layout` requires `field_inline`.
 
 ## Limits / Uncabled
 
@@ -349,5 +349,5 @@ need the finished type table):
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `field_layout` exclusions: stdlib, throwable, `async fn` frames, `layout_repr`, fewer than two fields | `run` also skips every class on either end of an inheritance edge (`inheritance_chains`), a sixth exclusion the page never states | missing | `crates/2-sema/axle_sema/src/hir_analyses/layout/field_layout/slots.rs`, `inheritance_chains` |
-| `field_inline` gate: neither side stdlib, throwable, async frame or `extern "C"` | `child_admits` also refuses a stdlib handle class as the child (`stdlib_handle_classes`) | missing | `crates/2-sema/axle_sema/src/hir_analyses/layout/field_inline/gate.rs`, `child_admits` |
+| `field_layout` exclusions: stdlib, throwable, `async fn` frames, `layout_repr`, fewer than two fields | `run` also skips every class on either end of an inheritance edge (`inheritance_chains`), a sixth exclusion the page never states | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/layout/field_layout/slots.rs`, `inheritance_chains` |
+| `field_inline` gate: neither side stdlib, throwable, async frame or `extern "C"` | `child_admits` also refuses a stdlib handle class as the child (`stdlib_handle_classes`) | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/layout/field_inline/gate.rs`, `child_admits` |

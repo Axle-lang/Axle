@@ -11,7 +11,8 @@
 //! ids from this parser's counter. What comes back therefore means, in both
 //! namespaces, what every consumer of a span or an id reads it to mean.
 
-use axle_ast::{Expression, ExpressionKind, Span, StringPart};
+use axle_ast::expression::{Expression, ExpressionKind, StringPart};
+use axle_ast::Span;
 
 use crate::error::ParseError;
 use crate::messages;

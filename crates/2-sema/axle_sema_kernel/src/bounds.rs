@@ -2,7 +2,7 @@
 //!
 //! An indexed access poses one question: **is `0 ≤ index < bound`?** Several
 //! analyses answer it in their own vocabulary (a constant against an
-//! [`crate::interval`], a difference from [`crate::relational`], a separate
+//! [`axle_interval`], a difference from [`crate::relational`], a separate
 //! non-negativity boolean), so an access whose lower half one store knows and whose
 //! upper half another knows is proven by neither. This module states the
 //! obligation once and discharges it from **both** stores at once.
@@ -50,7 +50,8 @@
 //! lookup (the same `diff_ub` against κ0) rather than an analysis every consumer
 //! rewrites.
 
-use crate::interval::{Interval, NEG_INF, POS_INF};
+use axle_interval::{Interval, NEG_INF, POS_INF};
+
 use crate::relational::{query_diff_bound, Dbc, DiffBound, SENTINEL_KEY};
 
 mod facts;

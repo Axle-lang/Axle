@@ -6,7 +6,8 @@
 //! Built as a nested ternary so the body is a single `return` (no locals).
 
 use axle_ast::declaration::ClassDecl;
-use axle_ast::{AxleType, BinaryOp, Expression};
+use axle_ast::expression::{BinaryOp, Expression};
+use axle_ast::types::AxleType;
 
 use super::build::{class_self_type, field_names, has_method, implement_trait};
 use crate::error::ParseError;
@@ -63,7 +64,7 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{ClassMember, DeclarationKind};
+    use axle_ast::declaration::{ClassMember, DeclarationKind};
 
     use axle_lexer::tokenize;
 

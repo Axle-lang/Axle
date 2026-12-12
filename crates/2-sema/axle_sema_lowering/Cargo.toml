@@ -1,0 +1,25 @@
+[package]
+name = "axle_sema_lowering"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+axle_ast.workspace = true
+axle_common.workspace = true
+axle_diagnostics.workspace = true
+axle_hir.workspace = true
+axle_hir_exports.workspace = true
+axle_hir_core.workspace = true
+axle_sema_facts.workspace = true
+axle_sema_core.workspace = true
+axle_interval.workspace = true
+axle_sema_kernel.workspace = true
+
+# A lowering rule is tested on real source through the whole front end, which
+# sits above this crate: the harness is a test edge.
+[dev-dependencies]
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_sema_testkit.workspace = true

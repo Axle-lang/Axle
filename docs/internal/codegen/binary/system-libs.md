@@ -9,16 +9,16 @@ link names, where they are found, and what a machine without them is told.
 says so in its own words: `could not open 'kernel32.lib'`, a file the user never
 named. The compiler knows what that means and says it.
 
-Code: `crates/3-codegen/axle_codegen/src/binary/system_libs/`.
+Code: `crates/3-codegen/axle_link/src/system_libs/`.
 
 ## The list
 
-`WINDOWS_SYSTEM_LIBS` in `binary/system_libs/required.rs` is the one list. It is
+`WINDOWS_SYSTEM_LIBS` in `crates/3-codegen/axle_link/src/system_libs/required.rs` is the one list. It is
 read three times, so a library added there is covered at once:
 
 | Reader | What it does with the list |
 |---|---|
-| The link line (`binary/linker/argv.rs`) | asks for each one with `/DEFAULTLIB:` |
+| The link line (`crates/3-codegen/axle_link/src/linker/argv.rs`) | asks for each one with `/DEFAULTLIB:` |
 | A sysroot (`Sysroot::missing`) | is complete only when it holds each one |
 | A failed link (`system_libs_missing_in`) | is a missing toolchain when LLD's report names one |
 
@@ -73,13 +73,13 @@ exists to prevent.
 
 ## What a machine without them is told
 
-`CodegenError::SystemLibsNotFound` names the libraries, every place searched,
+`LinkError::SystemLibsNotFound` names the libraries, every place searched,
 and the two ways out (the Visual Studio Build Tools, or `AXLE_SYSROOT`). It is
 raised at two points:
 
 | Point | Trigger |
 |---|---|
-| Before any LLVM work (`TargetSpec::verify_system_libs_located`, called beside the archive check) | `AXLE_SYSROOT` is set and incomplete |
+| Before any LLVM work (`SystemLibs::locate`, asked beside the archive check) | `AXLE_SYSROOT` is set and incomplete |
 | After a refused link (`SystemLibs::missing_toolchain`) | LLD's report says it could not open a library of the list |
 
 A link refused for any other reason, or for a library the user named, keeps
@@ -135,7 +135,7 @@ axle toolchain install
 
 ## Guards
 
-- `binary::system_libs` unit tests: the sysroot set rule and its per-architecture
+- `axle_link::system_libs` unit tests: the sysroot set rule and its per-architecture
   reading, the three sources and their order, the refused override, and both
   directions of the failed-link recognition.
 - `commands::toolchain::install` unit tests: the fetch lands beside the managed
@@ -144,7 +144,7 @@ axle toolchain install
 - `axle_toolchain` unit tests: only a plain `yes` accepts the licence, an
   unknown architecture is refused by name, and only library payloads are kept.
 - `test_windows_argv_searches_a_sysroot_after_the_user_directories`
-  (`binary/linker/argv.rs`): every library of the list is asked for, and a
+  (`crates/3-codegen/axle_link/src/linker/argv.rs`): every library of the list is asked for, and a
   sysroot's directories follow the user's.
 
 ## Limits

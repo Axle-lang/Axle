@@ -1,0 +1,31 @@
+// EXPECT_ERROR: E0029
+// `Relay<T>` passes its own `T` up to `Source<T>`, so a class that lists
+// `Relay<i32>` owes `pull() : i32`. The class lists only the sub-trait; the
+// contract it fails is the supertrait's, read with `T` bound to `i32`.
+// Its compile_pass twin, `supertrait_arguments_bind_the_contract`, holds the
+// same declarations with a matching `pull`.
+trait Source<T> {
+    fn pull(self) : T;
+}
+
+trait Relay<T> : Source<T> {
+    fn bump(self) : i32;
+}
+
+class Label : Relay<i32> {
+    s : string;
+
+    constructor(s : string) {
+        self.s = s;
+    }
+    fn pull(self) : string {
+        return self.s;
+    }
+    fn bump(self) : i32 {
+        return 1;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

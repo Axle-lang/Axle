@@ -28,7 +28,8 @@
 //! belongs to the other side of the boundary, so a field with no method beside
 //! it is that side's business.
 
-use axle_ast::{AxleType, ClassMember, DeclarationKind};
+use axle_ast::declaration::{ClassMember, DeclarationKind};
+use axle_ast::types::AxleType;
 
 use super::AxlePass;
 use crate::axle_corpus::AxleCorpus;

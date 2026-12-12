@@ -4,7 +4,7 @@
 own. Every caller then carries the cheap part of the function, and the heavy part
 is paid for once.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_passes/branch_outline/` — `mod.rs`
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/branch_outline/` — `mod.rs`
 (the module contract and the candidate filter), `pass.rs` (the driver loop),
 `region.rs` (which region may leave, and what it captures), `extract.rs` (the
 move). It runs post-check, right after `dce`. Tier `Optimise`.

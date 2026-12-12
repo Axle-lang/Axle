@@ -44,7 +44,7 @@ use collector::TokenCollector;
 pub use legend::{legend, token_modifiers, token_types};
 use tower_lsp::lsp_types::{Range, SemanticTokens};
 
-use axle_hir::HirVisit;
+use axle_hir::visitor::HirVisit;
 
 use crate::session::document::Document;
 

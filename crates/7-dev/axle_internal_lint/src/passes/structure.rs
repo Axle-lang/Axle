@@ -93,7 +93,7 @@ struct StructLitWalk {
 ///
 /// Compared as tokens with whitespace removed, so `HirType::Unit` and
 /// `HirType :: Unit` are one value, and a qualified spelling
-/// (`axle_hir::HirType::Unit`) ends in it.
+/// (`axle_hir_core::ty::HirType::Unit`) ends in it.
 fn writes_the_default(expr: &syn::Expr, default: &str) -> bool {
     use quote::ToTokens as _;
     let written: String = expr
@@ -200,7 +200,7 @@ impl Pass for EmitStateMirror {
         if matches!(&derived, Some(names) if names.is_empty()) {
             report.push(Finding {
                 rule: Rule::EmitStateMirror,
-                file: "crates/0-base/axle_hir/src/program/model/binding.rs".into(),
+                file: "crates/0-base/axle_hir/src/program/model/bindings/binding.rs".into(),
                 line: 0,
                 found: "no `HirLocal` / `HirParameter` / `HirFunction` field read from \
                         `axle_hir`"
@@ -254,7 +254,7 @@ impl Pass for EmitStateMirror {
 const DOWNCAST_SHAPES: [&str; 6] = ["int", "float", "pointer", "struct", "vector", "array"];
 
 /// The one module that owns the guarded conversion, and so must perform it.
-const DOWNCAST_DOOR: &str = "/hir_codegen/ops/mod.rs";
+const DOWNCAST_DOOR: &str = "/axle_codegen_lowering/src/ops/mod.rs";
 
 pub struct PanickingDowncast;
 
@@ -277,10 +277,11 @@ impl Pass for PanickingDowncast {
                     file: file.path.clone(),
                     line,
                     found: format!(".{name}()"),
-                    remedy: "go through the guarded conversion in `hir_codegen/ops` — an \
+                    remedy:
+                        "go through the guarded conversion in `axle_codegen_lowering/src/ops` — an \
                              inkwell downcast panics on the wrong shape, and a panic is \
                              not a diagnostic"
-                        .to_string(),
+                            .to_string(),
                 });
             }
         }

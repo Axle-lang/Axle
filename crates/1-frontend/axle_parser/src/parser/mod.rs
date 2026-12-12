@@ -27,8 +27,12 @@ mod nesting_tests;
 #[cfg(test)]
 mod tests;
 
-use axle_ast::{Expression, ExpressionKind, NodeId, Program, Span, Statement};
 use axle_common::limits;
+
+use axle_ast::expression::{Expression, ExpressionKind};
+use axle_ast::program::Program;
+use axle_ast::statement::Statement;
+use axle_ast::{NodeId, Span};
 
 use axle_lexer::{SpannedToken, Token};
 
@@ -223,9 +227,9 @@ impl Parser {
     /// Create statement helper — assigns a fresh NodeId.
     pub(crate) fn make_stmt(
         &mut self,
-        kind: axle_ast::StatementKind,
+        kind: axle_ast::statement::StatementKind,
         span: Span,
-    ) -> axle_ast::Statement {
+    ) -> axle_ast::statement::Statement {
         let id = self.next_id();
         Statement::new(kind, span, id)
     }

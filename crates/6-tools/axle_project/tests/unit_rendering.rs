@@ -18,8 +18,10 @@ use std::{env, fs, process};
 
 use axle_common::target::TargetFacts;
 
+use axle_project::graph::disk_read;
+use axle_project::model;
 use axle_project::ports::ActivePorts;
-use axle_project::{compilation_unit, disk_read, model, UnitFile};
+use axle_project::unit::{compilation_unit, UnitFile};
 
 fn scratch(tag: &str) -> PathBuf {
     let dir = env::temp_dir().join(format!("axle_unit_{}_{}", process::id(), tag));
@@ -48,7 +50,7 @@ fn assert_unit_renders(tag: &str, files: &[(&str, &str)], expect: &[(&str, usize
     }
     let entry = root.join("src/main.axle");
 
-    let built = axle_project::unit(&entry, &ActivePorts::default()).expect("build unit");
+    let built = axle_project::unit::unit(&entry, &ActivePorts::default()).expect("build unit");
     let lsp = compilation_unit(&model::discover(&entry), &[], &disk_read).expect("editor unit");
 
     for f in &built.files {
@@ -321,9 +323,9 @@ fn test_workspace_unit_keeps_cross_crate_use_and_blanks_local() {
     )
     .unwrap();
 
-    let resolved = axle_project::load_workspace(&app).expect("workspace loads");
-    let units =
-        axle_project::workspace_units(&resolved, &TargetFacts::host()).expect("units resolve");
+    let resolved = axle_project::workspace::load_workspace(&app).expect("workspace loads");
+    let units = axle_project::unit::workspace_units(&resolved, &TargetFacts::host())
+        .expect("units resolve");
 
     let app_unit = units.iter().find(|c| c.name == "app").expect("app crate");
     let rendered: String = app_unit

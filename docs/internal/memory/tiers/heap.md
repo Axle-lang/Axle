@@ -65,13 +65,13 @@ A heap array carries three guards, and they answer three different questions. Th
 |---|---|---|---|---|
 | Non-negativity | `count >= 0` | `alloc_routing` on a dynamic or negative-literal count | codegen | An unsigned read of a negative count is a huge size |
 | Bounds | `count x sizeof(elem) + header <= u64::MAX` | the interval `range` records for the count node, read as a `CountBound` | codegen | A wrapped product under-allocates a buffer whose header still records the full count |
-| Allocation refused | the returned pointer is not null | nothing — unconditional | codegen (`hir_codegen::mem::array_alloc_guards::emit_checked_alloc`) | Without it, the header write goes to `ptr - 8`. Through a null pointer that is a store near the top of the address space, so a refusal would fault with no message. The guard aborts with a message instead |
+| Allocation refused | the returned pointer is not null | nothing — unconditional | codegen (`axle_codegen_lowering::mem::array_alloc_guards::emit_checked_alloc`) | Without it, the header write goes to `ptr - 8`. Through a null pointer that is a store near the top of the address space, so a refusal would fault with no message. The guard aborts with a message instead |
 
 The third is unconditional because there is no fact to stamp: a machine can refuse any request. It is emitted once per **emitter**, in front of the three allocator tiers rather than inside them — `new T[n]` guards in `mem::new_array`, `T[N](v)` in `aggregates::array::alloc` (`try_calloc_buffer`). Both message with `ARRAY_ALLOC_OUT_OF_MEMORY_MSG` and exit 1, which is what separates it at an abort site from the two above: those name a request the program should never have made, this one a request the machine could not honour.
 
 Sema's `alloc_routing` runs before interval analysis, so only literal counts are known then. A dynamic `count` gets `ArrayCountCheck::RequireNonNegative` conservatively; `array_count_check_downgrade` re-asks after `range` proves the ceiling and can downgrade to `None` (eliminating the guard); it does the same for the headered `T[n](v)`, both allocations holding the one `count_proof`, so codegen decides neither guard. It is write-monotone — it only ever writes `None` — so an un-run pass leaves every guard standing. A non-negative literal (including `0`) carries `None` from the start.
 
-The overflow guard is never elided on the strength of non-negativity: non-negativity is what makes the product's *unsigned* reading meaningful, not what bounds it. What discharges it is stated by `CountBound` (`hir_codegen::mem::array_size`), one variant per reason a caller has for knowing the total fits:
+The overflow guard is never elided on the strength of non-negativity: non-negativity is what makes the product's *unsigned* reading meaningful, not what bounds it. What discharges it is stated by `CountBound` (`axle_codegen_lowering::mem::array_size`), one variant per reason a caller has for knowing the total fits:
 
 | `CountBound` | Held by | Discharges the trap when |
 |---|---|---|
@@ -85,7 +85,7 @@ When the constant total byte size is >= 2 MiB, routing stamps `HirAllocStrategy:
 
 ## Free path
 
-- If the type has a destructor (the `drop()` member), it compiles to `ClassName::__dtor(self)` (mangled by `axle_hir::naming::dtor_of`). Auto-invoked before `free` at scope exit (the cleanup placement is described in [`../runtime/destructors.md`](../runtime/destructors.md)).
+- If the type has a destructor (the `drop()` member), it compiles to `ClassName::__dtor(self)` (mangled by `axle_hir_core::naming::dtor_of`). Auto-invoked before `free` at scope exit (the cleanup placement is described in [`../runtime/destructors.md`](../runtime/destructors.md)).
 - Otherwise, plain `libc::free(ptr)`.
 - For dynamic arrays (`new T[n]`), the auto-emitted `drop arr` is shallow for POD element types ; for `Shared<U>` / dtor-bearing element types `hir_passes::drop_insertion` emits a per-slot cleanup walk before the `free`. The element-type safety matrix lives in [`dynamic-arrays.md`](dynamic-arrays.md).
 - A buffer whose tier sema **knows** — a `DropArray` on a `new T[n]` or `T[N](v)` local — is released through the one tier-correct emitter `alloc::tier_resolver::emit_buffer_free`, which reads the sema-stamped `free_size`: `Some(n)` → `__axle_runtime_huge_free(base, n)`, `None` → `libc::free(base)`.
@@ -133,4 +133,4 @@ rather than aborting, so `AxleString::build` can raise `IllegalStateException`.
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `NewArray` is heap, "except" a constant-count scalar buffer placed in the frame; the routes table lists only malloc, calloc and huge for `new T[n]` | A frame-confined scalar buffer whose count is dynamic, or past the frame-slot cap, is bumped in the arena (`ArenaBump`), files no release, and is never grown | missing | `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs` (`decide_new_array`, `lives_in_arena`) |
+| `NewArray` is heap, "except" a constant-count scalar buffer placed in the frame; the routes table lists only malloc, calloc and huge for `new T[n]` | A frame-confined scalar buffer whose count is dynamic, or past the frame-slot cap, is bumped in the arena (`ArenaBump`), files no release, and is never grown | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/strategy.rs` (`decide_new_array`, `lives_in_arena`) |

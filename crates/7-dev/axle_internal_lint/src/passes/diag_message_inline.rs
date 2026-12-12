@@ -1,6 +1,6 @@
 //! CONV-008 / CONV-009 — a user-facing message is written in its factory.
 //!
-//! Every message lives in a typed factory — `axle_codegen::error::msg::*` on
+//! Every message lives in a typed factory — `axle_codegen_lowering::error::msg::*` on
 //! one side, `SemanticError::*` on the other — so that changing a wording is
 //! one edit rather than a hunt through every site that duplicated it. And a
 //! type is rendered by `pretty_type`, never by `{:?}`, which prints the

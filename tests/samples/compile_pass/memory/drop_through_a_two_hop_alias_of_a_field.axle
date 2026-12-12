@@ -6,9 +6,9 @@
 // teardown releases `h.buf` too, so the `drop` has to empty that slot whichever
 // of the names it was written against: knowing only the name that read the
 // field directly would leave `drop b` to the destructor, which releases the
-// buffer a second time. The clear store itself is counted on the HIR in
-// `axle_sema::tests::drop_clears_the_field`; this sample keeps the shape
-// compiling and balanced end to end.
+// buffer a second time. The clear store itself is counted on the HIR by the
+// compiler's own tests; this sample keeps the shape compiling and balanced
+// end to end.
 
 class Holds {
     pub buf : i32[];

@@ -6,13 +6,10 @@ use std::collections::HashSet;
 
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
+use axle_hir_core::naming;
 
-use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
-use crate::naming;
-use crate::program::{
-    HirFunction, HirLambda, HirProgram, HirTypeDef, TraitDefaultImpl, TraitEdgeArgs,
-};
-use crate::ty::HirType;
+use crate::program::{HirFunction, HirLambda, HirProgram, HirTypeDef, TraitDefaultImpl};
 
 use super::trait_queries::{class_implements, collect_trait_closure};
 
@@ -276,68 +273,6 @@ impl HirProgram {
         )
     }
 
-    /// The type arguments `class_id` (or the nearest base in its chain that
-    /// lists `trait_id`) wrote for that trait — `[i32]` for
-    /// `class Counter : Iterator<i32>`. `Some(&[])` for a bare `: Iterator`
-    /// edge, `None` when no class in the chain lists the trait.
-    ///
-    /// Walks the chain because conformance asks about a subclass for the
-    /// contracts a base declared: the arguments belong to the class that wrote
-    /// the edge, not to the one being checked. The rows are few and read only
-    /// by the conformance check, so the lookup is a scan.
-    pub fn edge_args_of(&self, class_id: TypeId, trait_id: TypeId) -> Option<&[HirType]> {
-        self.edge_of(class_id, trait_id)
-            .map(|edge| edge.args.as_slice())
-    }
-
-    /// `true` when a value of `class` can stand behind a slot typed as
-    /// `trait_id` applied to `args` — its own clause bound the same arguments,
-    /// or it is a coercion box (which writes no clause and proves the contract
-    /// by its dispatch row). A struct or enum has no clause to compare.
-    ///
-    /// Errs **permissive**: a value type, or an id that names nothing, answers
-    /// `true`, because the rule rejects a clause binding other arguments and
-    /// such a type binds none. A class that lists the trait with different
-    /// arguments, or none, answers `false`.
-    pub fn serves_trait_application(
-        &self,
-        class: TypeId,
-        trait_id: TypeId,
-        args: &[HirType],
-    ) -> bool {
-        if self
-            .trait_box_rows
-            .iter()
-            .any(|row| row.box_class == class && row.trait_id == trait_id)
-        {
-            return true;
-        }
-        match self.types.get(class.0 as usize).map(|(_, def)| def) {
-            Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => {
-                self.edge_args_of(class, trait_id) == Some(args)
-            }
-            Some(
-                HirTypeDef::Struct { .. }
-                | HirTypeDef::Trait { .. }
-                | HirTypeDef::Enum { .. }
-                | HirTypeDef::Alias { .. },
-            )
-            | None => true,
-        }
-    }
-
-    /// The edge by which `class_id` (or the nearest base in its chain that
-    /// lists `trait_id`) lists the trait — the row [`Self::edge_args_of`] reads
-    /// the arguments from. Its [`TraitEdgeArgs::class`] is the class that wrote
-    /// the clause, which is not `class_id` for an inherited edge.
-    pub fn edge_of(&self, class_id: TypeId, trait_id: TypeId) -> Option<&TraitEdgeArgs> {
-        self.base_chain(class_id).find_map(|cls| {
-            self.trait_edge_args
-                .iter()
-                .find(|edge| edge.class == cls && edge.trait_id == trait_id)
-        })
-    }
-
     /// The `FunctionId` of the method named `method` reachable on `class_id`
     /// through its `base` chain — the most-derived class that declares it
     /// wins. Matches either body-name form a class carries: the dotted
@@ -346,7 +281,7 @@ impl HirProgram {
     /// method (which has no [`LLVM_SEP`], so a dotted-name extraction alone
     /// would miss it). `None` if no class in the chain declares it.
     ///
-    /// [`LLVM_SEP`]: crate::naming::LLVM_SEP
+    /// [`LLVM_SEP`]: axle_hir_core::naming::LLVM_SEP
     ///
     /// The single resolver shared by conformance and the vtable build: a
     /// contract slot must resolve identically on both paths, or conformance
@@ -394,7 +329,7 @@ impl HirProgram {
 /// the latter has no [`LLVM_SEP`], so the dotted extraction alone misses it
 /// and would leave a contract slot unresolved.
 ///
-/// [`LLVM_SEP`]: crate::naming::LLVM_SEP
+/// [`LLVM_SEP`]: axle_hir_core::naming::LLVM_SEP
 fn method_name_matches(fn_name: &str, class_name: &str, method: &str) -> bool {
     if simple_method_name(fn_name) == method {
         return true;
@@ -415,11 +350,11 @@ fn simple_method_name(name: &str) -> &str {
 mod tests {
     use axle_common::limits;
     use axle_diagnostics::Span;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::program::HirFunction;
     use crate::stmt::HirBlock;
-    use crate::ty::HirType;
 
     // ── HirProgram query helpers ────────────────────────────────────
 
@@ -788,6 +723,67 @@ mod tests {
             None,
             "an edge states arguments for its own trait only"
         );
+    }
+
+    /// The program of `trait Iterable<T> : Iterator<T>` and a class listing
+    /// `Iterable<i32>`: the class, `Iterable` and `Iterator` in that order.
+    fn iterable_program() -> (HirProgram, TypeId, TypeId, TypeId) {
+        let mut p = HirProgram::new();
+        let iterator = p.push_type(trait_def("Iterator", Vec::new()));
+        let iterable = p.push_type(trait_def("Iterable", vec![iterator]));
+        let class = p.push_type(HirTypeDef::Class {
+            name: "Counter".into(),
+            base: None,
+            traits: vec![iterable],
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+            facts: Default::default(),
+        });
+        p.record_trait_edge_args(crate::program::TraitEdgeArgs {
+            class,
+            trait_id: iterable,
+            args: vec![HirType::I32],
+        });
+        p.record_trait_edge_args(crate::program::TraitEdgeArgs {
+            class: iterable,
+            trait_id: iterator,
+            args: vec![HirType::TypeParam(0)],
+        });
+        (p, class, iterable, iterator)
+    }
+
+    /// A trait the class reaches only through one it lists is bound to the
+    /// arguments the supertrait edge passes up, with the subtrait's own
+    /// parameters replaced by what the class wrote.
+    #[test]
+    fn test_closure_args_of_binds_a_supertrait_through_the_listed_trait() {
+        let (p, class, iterable, iterator) = iterable_program();
+        assert_eq!(p.closure_args_of(class, iterable), Some(vec![HirType::I32]));
+        assert_eq!(p.closure_args_of(class, iterator), Some(vec![HirType::I32]));
+    }
+
+    #[test]
+    fn test_closure_args_of_answers_none_when_no_clause_reaches_the_trait() {
+        let (mut p, class, _, _) = iterable_program();
+        let unrelated = p.push_type(trait_def("Unrelated", Vec::new()));
+        assert_eq!(p.closure_args_of(class, unrelated), None);
+    }
+
+    /// A cyclic `extends` is diagnosed elsewhere; the walk must still end.
+    #[test]
+    fn test_closure_args_of_terminates_on_a_cyclic_extends() {
+        let (mut p, class, iterable, iterator) = iterable_program();
+        p.record_trait_edge_args(crate::program::TraitEdgeArgs {
+            class: iterator,
+            trait_id: iterable,
+            args: vec![HirType::TypeParam(0)],
+        });
+        let unrelated = p.push_type(trait_def("Unrelated", Vec::new()));
+        assert_eq!(p.closure_args_of(class, unrelated), None);
     }
 
     /// A wide closure (one trait extending many direct parents) is

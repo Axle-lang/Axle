@@ -22,7 +22,7 @@ trait objects and the nullable forms of those (`x === null` included).
 
 On a value (a number, `bool`, `char`, `string`, enum, struct, tuple, `T[N]`) the
 question has no meaning and the pair is **E0772**, with a hint toward `==`.
-Sema decides it in `crates/2-sema/axle_sema/src/hir_builder/expr/binary/cmp.rs` through `HirProgram::has_identity`;
+Sema decides it in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/cmp.rs` through `HirProgram::has_identity`;
 the node that reaches codegen is the same `CmpBinary` an address comparison of
 two handles already is, so codegen has no identity path of its own.
 
@@ -39,7 +39,7 @@ operand type (`HirCmpBinary::identity_type`, read back by
 
 **`==` is content equality.** Numbers and `string`s compare by value, a
 payload-free enum by tag. A struct, an enum with a payload and a class compare
-through their `equals` (`@derive(Eq)` or hand-written): `crates/2-sema/axle_sema/src/hir_builder/expr/binary/structural.rs`
+through their `equals` (`@derive(Eq)` or hand-written): `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/structural.rs`
 rewrites `a == b` into `a.equals(b)` at lowering, and `!=` into that call
 compared with `false`. A type with no `equals` keeps its `CmpBinary` and
 `aggregate_equality` refuses it with **E0761**, whose hint names `@derive(Eq)`
@@ -67,8 +67,7 @@ expressible without a defensive sign-bit mask.
 **A shift count is taken modulo the width of the value being shifted.** On an
 `i32` or `u32` the count is `n & 31`, on a 64-bit value `n & 63`, on a byte
 `n & 7`; a count that is negative at run time lands in the same window, so a
-`n` holding -1 shifts by `width - 1`. The rule is Java's, C#'s and
-JavaScript's, and it is what makes the rotate above correct at `n == 0`: the
+`n` holding -1 shifts by `width - 1`. Masking the count is what makes the rotate above correct at `n == 0`: the
 second count is the full width and shifts the value by nothing.
 
 A count written as a **literal** is refused instead when it falls outside
@@ -140,7 +139,7 @@ below require it to wrap or be proven; under `Wraps` they hold for every plain
 operation.
 
 The intent methods — `wrappingAdd/Sub/Mul/Neg`, `saturatingAdd/Sub/Mul`,
-`checkedAdd/Sub/Mul` — are rows of `axle_hir::integer_intents`, lowered by
+`checkedAdd/Sub/Mul` — are rows of `axle_hir_core::tables::integer_intents`, lowered by
 `hir_builder::expr::dispatch::calls::intrinsics::integer_intents` to an arithmetic
 node with that meaning (`wrappingNeg` is `0 wrappingSub x`; `checked*` is typed
 `T | null`). The receiver and the operand are one integer type: an integer literal
@@ -288,7 +287,7 @@ try (f : FileInputStream = open(p)) {
 }
 ```
 
-The tail guards the same block the resources close in, which fixes the order: **the closes run first**, then the `catch` the body routed to (the body's exception only reaches it once the block has unwound), then the `finally`. That is the order a Java `try (…) { … } catch (…) { … }` has.
+The tail guards the same block the resources close in, which fixes the order: **the closes run first**, then the `catch` the body routed to (the body's exception only reaches it once the block has unwound), then the `finally`.
 
 ### `synchronized (x) { … }`
 
@@ -350,6 +349,6 @@ escape, and the block then emits its body alone.
 |---|---|---|
 | `obj?.[i]`, the safe-navigation index form | Not implemented. Chain through a non-null binding instead. | The postfix index path in `axle_parser` and its lowering in sema. |
 | `for … of` over a string | Rejected with E0517: a `string` declares neither protocol. | `nextSlot` / `elementAt` on a string surface, once a character read exists. |
-| `for … of` over a trait-typed iterator (`it : Iterator<i32>`) | Rejected with E0517. | A trait value that carries its type arguments, beside `crates/2-sema/axle_sema/src/hir_builder/stmt/loops/for_of_protocol.rs`. The contract cannot name the element type. |
+| `for … of` over a trait-typed iterator (`it : Iterator<i32>`) | Rejected with E0517. | A trait value that carries its type arguments, beside `crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/loops/for_of_protocol.rs`. The contract cannot name the element type. |
 | `@vectorize` on a protocol `for … of` | Rejected with E0292. | The loop is a `while` over method calls. |
 | `for … of` over a map's entries | A `HashMap` iterates its keys; the value is `get(key)`. | A tuple-returning `elementAt` on the map. |

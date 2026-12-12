@@ -111,11 +111,11 @@ Details that matter:
 - **Any unmodelled use defaults to the disqualifying case.** The walk is a
   conservative over-approximation.
 
-The escape half is the shared walk `axle_hir_facts::ownership::param::capture`
+The escape half is the shared walk `axle_sema_facts::ownership::param::capture`
 (`captured_params`), which `hir_passes::param_rc_convention` also reads, so
 the two passes cannot disagree about what escapes. The read/write half is
 `hir_analyses::abi::param_ref_walk`, driven by `param_ref_attrs`. Source:
-[`capture/mod.rs`](../../../../../crates/2-sema/axle_hir_facts/src/ownership/param/capture/mod.rs).
+[`capture/mod.rs`](/crates/2-sema/axle_sema_facts/src/ownership/param/capture/mod.rs).
 
 **The `super(args)` case.** A `super(…)` call carries its arguments only. The
 `self` pointer is synthesised by codegen at the call site, so no argument list
@@ -332,4 +332,4 @@ reads the summary and requires the `callee_writes` row.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `LoadAbiAttrs` has no `noundef` field | not modelled: the struct carries `nonnull` and `dereferenceable` only | a `noundef` field on `axle_hir::LoadAbiAttrs`, stamped by `hir_analyses::abi::load_abi_attrs` |
+| `LoadAbiAttrs` has no `noundef` field | not modelled: the struct carries `nonnull` and `dereferenceable` only | a `noundef` field on `axle_hir_core::verdict::LoadAbiAttrs`, stamped by `hir_analyses::abi::load_abi_attrs` |

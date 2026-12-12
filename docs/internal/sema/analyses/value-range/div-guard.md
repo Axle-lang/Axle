@@ -61,7 +61,7 @@ wherever a later transform moves the division:
 
 - a **positive integer literal** (`>= 1`), whose value is fixed at compile time and cannot wrap;
 - a **read of a bounded slot** whose declared window has a floor `>= 1`
-  (`axle_hir_facts::int::bounded_slots::BoundedSlots`): a local or parameter the body neither
+  (`axle_sema_facts::int::bounded_slots::BoundedSlots`): a local or parameter the body neither
   writes nor takes the address of. Every store into such a slot went through the window check, so
   the window is a premise, and an address is the one channel that skips the check, which is why a
   slot whose address is taken is refused along with one that is reassigned. A window that

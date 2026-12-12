@@ -21,13 +21,10 @@
 use syn::visit::{self, Visit};
 use syn::{Expr, Member};
 
+use super::scope::CODEGEN;
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
-
-/// The crate this rule is about. The kernel owns the raw builder; its callers
-/// do not.
-const CRATE: &str = "axle_codegen";
 
 /// The field chain that reaches inkwell's builder: `<anything>.mcg.builder`.
 const CARRIER: &str = "mcg";
@@ -41,7 +38,7 @@ const UNSAFE_GEP: &[&str] = &["build_in_bounds_gep", "build_gep"];
 /// what every other site is told to use. The shell gate this replaces permitted
 /// the site by accident — its pattern spelled the `cg.` prefix, and this one
 /// reads `self.mcg.builder`.
-const WHITELIST: &[&str] = &["crates/3-codegen/axle_codegen/src/hir_codegen/ctx/llvm_helpers.rs"];
+const WHITELIST: &[&str] = &["crates/3-codegen/axle_codegen_lowering/src/ctx/llvm_helpers.rs"];
 
 pub struct RawBuilderInCodegen;
 
@@ -52,7 +49,7 @@ impl Pass for RawBuilderInCodegen {
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         for file in corpus.production() {
-            if file.crate_name() != Some(CRATE) {
+            if !CODEGEN.covers(file) {
                 continue;
             }
             let rel = file.path.to_string_lossy().replace('\\', "/");

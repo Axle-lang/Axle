@@ -5,10 +5,12 @@ use super::*;
 /// `link_with_stdlib` merges the user module with precompiled stdlib bitcode.
 #[test]
 fn link_with_stdlib_merges_two_modules() {
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     fn one_fn_hir(name: &str) -> HirProgram {
         let sp = Span::dummy();

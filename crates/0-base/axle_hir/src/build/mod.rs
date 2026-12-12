@@ -6,6 +6,7 @@
 //! reads the HIR) and [`crate::visitor`] (the traversal machinery).
 
 pub mod id_refresh;
+mod implicit_cast;
 pub mod node_builder;
 pub mod param_rename;
 pub mod splice;

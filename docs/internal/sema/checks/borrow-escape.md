@@ -38,10 +38,10 @@ here.
 
 | Piece | Location |
 |---|---|
-| The check | `crates/2-sema/axle_sema/src/hir_checks/ownership/borrow_escape.rs` |
-| Store-target classifier, value-out walk | `crates/2-sema/axle_hir_facts/src/ownership/escape.rs` (`classify_escape`, `for_each_value_out`) |
-| Reference-type predicate | `HirType::is_escapable_ref` (`axle_hir/src/ty/classify/ownership.rs`) |
-| Inert-value-type predicate | `HirProgram::is_inert_value_ty` / `is_inert_value_type` (`axle_hir/src/program/model/value_type.rs`) |
+| The check | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/borrow_escape.rs` |
+| Store-target classifier, value-out walk | `crates/2-sema/axle_sema_facts/src/ownership/values/escape.rs` (`classify_escape`, `for_each_value_out`) |
+| Reference-type predicate | `HirType::is_escapable_ref` (`axle_hir_core/src/ty/classify/ownership.rs`) |
+| Inert-value-type predicate | `HirProgram::is_inert_value_ty` / `is_inert_value_type` (`axle_hir/src/program/model/value_types/value_type.rs`) |
 
 `ownership::check` runs it per user function, after `mutate` and `flow`, and
 skips a `carried_body` generic (checked at the stdlib build). It rides `HirVisit`

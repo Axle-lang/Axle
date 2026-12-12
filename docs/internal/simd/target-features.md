@@ -43,7 +43,7 @@ pub struct SimdCapabilities {
 |---|---|
 | `baseline()` | the permissive default: `has_sse2_or_neon` set, nothing wider |
 | `from_target(arch, cpu, features)` | the capabilities of the code emitted for a CPU name plus feature string |
-| `from_feature_string("+avx2,+fma")` | parses a bare LLVM feature string |
+| `from_feature_string("+avx2,+fma")` | parses a bare LLVM feature string, starting from the baseline: only `-sse`, `-sse2` or `-neon` switches the 128-bit lanes off, `-sse4.2` does not |
 | `max_lane_bits()` | the widest register: 128, 256 or 512 |
 | `max_f32_lanes()` | the widest `f32` lane count: 4, 8 or 16 |
 | `supports_lane_width(n)` | the test sema applies to `@vectorize(width: N)` |
@@ -64,8 +64,16 @@ string, without asking LLVM:
 1. **Starting set.** AArch64 always has NEON and FMA, whatever the CPU name. An
    x86-64 CPU name is looked up in the two tables of `axle_common`, below.
 2. **Feature tokens.** The feature string is then applied on top, token by
-   token, later tokens winning as in LLVM. `+avx512f` also enables AVX2, and
-   `-avx2` also disables AVX-512F, the implication chain LLVM follows.
+   token, later tokens winning as in LLVM. Enabling a level enables what it
+   is built on, and disabling one disables what needs it, the implication
+   chain LLVM follows:
+
+   | Token | Also sets |
+   |---|---|
+   | `+avx2`, `+avx512f`, `+fma` | the 128-bit baseline on |
+   | `+avx512f` | AVX2 on |
+   | `-avx2` | AVX-512F off |
+   | `-sse`, `-sse2`, `-neon` | AVX2, AVX-512F and FMA off |
 
 An unknown CPU name answers the architecture's baseline by design: it
 under-vectorises and never licenses an instruction the target may lack.
@@ -98,15 +106,30 @@ initialisation.
 
 ## Sema usage
 
-`AnalyzeOptions::simd_capabilities` is an `Option<SimdCapabilities>`. The CLI
-fills it from `PipelineOptions::simd_capabilities`, which builds the same
-compiler the emit path uses, so sema and codegen cannot disagree. The value
-gates the `vectorize_width_unsupported` rejection
-(`axle_sema::error::msg::simd`, **E0292**) and feeds `auto_vectorize`.
+`AnalyzeOptions::simd_capabilities` is a `SimdCapabilities`, never absent. The
+CLI fills it from `PipelineOptions::simd_capabilities`, which builds the same
+compiler the emit path uses. The value gates the `vectorize_width_unsupported`
+rejection (`axle_sema_core::error::msg::simd`, **E0292**) and feeds
+`auto_vectorize`.
 
-`None` falls back to `SimdCapabilities::baseline()`. The LSP and the tests use
-that fallback: the editor preset `AnalyzeOptions::for_lsp` does not set the
-field, so it stays at `None`.
+Its default is `SimdCapabilities::baseline()`, held in one place, and it is what
+a build with no flag resolves to. The LSP and the tests keep it: the editor
+preset `AnalyzeOptions::for_lsp` does not set the field.
+
+### The plan is recorded and checked
+
+Sema writes the value it planned against on the program
+(`HirProgram::planned_simd`, through `set_planned_simd`, before its first pass).
+`Compiler::compile_module` then compares it with the capabilities of the build's
+own target: `SimdCapabilities::covers` refuses a plan that relies on a lane
+width or on FMA the target does not offer. A plan narrower than the target only
+leaves speed unused and passes.
+
+The providers (flags `--target`, `--target-cpu`, `--target-features`, the
+manifest profile's `target-cpu` / `target-features`, `native`) all merge into one
+`PipelineOptions` before either side reads it. The check is the net under a
+driver that builds sema's options and the `Compiler` from two different
+configurations: that mismatch is a diagnostic, not an illegal instruction.
 
 ## Cross-compile
 
@@ -148,6 +171,6 @@ without recompilation.
 
 | item | state | where it would plug in |
 |---|---|---|
-| A CPU name in neither table degrades to the baseline, so a wider CPU is planned narrow | not built; the tables list the names by hand | a new entry in `X86_AVX2_FMA_CPUS` or `X86_AVX512_CPUS` in `axle_common::target_features` |
+| A CPU name in neither table degrades to the baseline, so a wider CPU is planned narrow | not built; the tables list the names by hand | a new entry in `X86_AVX2_FMA_CPUS` or `X86_AVX512_CPUS` in `axle_common::target::features` |
 | AArch64 tiers beyond `has_sse2_or_neon` (SVE, wider NEON shapes) | not built; the struct has no AArch64 field past the 128-bit baseline | a new field on `SimdCapabilities`, set by `from_target` for the AArch64 arm |
 | Granular ISA queries (individual extensions beyond the four flags) | not built, by design: the struct is coarse | a direct `inkwell` `TargetMachine` query at the caller that needs it |

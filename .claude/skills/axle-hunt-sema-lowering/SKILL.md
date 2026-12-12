@@ -1,6 +1,6 @@
 ---
 name: axle-hunt-sema-lowering
-description: "Bug-hunt map of the AST→HIR half of sema — `hir_builder` (scopes, type resolution, narrowing, int evaluation, stdlib class synthesis and generic monomorphisation, destructor synthesis, visibility), `hir_checks` (ownership, flow, exceptions, traits, ffi, concurrency, constructor field init) and the diagnostics machinery (`error/`, `assignability/`). Where a construct is lowered twice or not at all, a scope or narrowing frame leaks, an instance identity collides, or a check cascades. Use when auditing or changing lowering, a check, or a diagnostic."
+description: "Bug-hunt map of the AST→HIR half of sema — `hir_builder` (scopes, type resolution, narrowing, stdlib class synthesis and generic monomorphisation, visibility), `hir_checks` (ownership, flow, exceptions, traits, ffi, concurrency, constructor field init) and the diagnostics machinery (`error/`, `assignability/`, `int_eval`, which sit in `axle_sema_core`). Where a construct is lowered twice or not at all, a scope or narrowing frame leaks, an instance identity collides, or a check cascades. Use when auditing or changing lowering, a check, or a diagnostic."
 ---
 
 # Hunting in sema lowering and checks
@@ -11,9 +11,9 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 
 ## The region
 
-- `hir_builder/`: `ctx/` (the `LowerCtx` carrier, scope doors, generics state), `expr/`, `stmt/` (blocks, loops, `var_decl`, `return`, defer, destructuring), `function/`, `type_def/`, `types/`, `narrowing/`, `int_eval/`, `bounds/`, `annotation/`, `visibility/`, `stdlib_class/` (synthesis and `instantiate/`), `synth_dtor/`, `synthesis/`, `pipeline/` (the check/transform tables as data), `passes/`, `tables/`.
-- `hir_checks/{ownership, flow, exceptions, traits, types, ffi, concurrency, ctor_field_init}`.
-- `error/` (codes, `msg/*` factories) and `assignability/`.
+- `hir_builder/`: `ctx/` (the `LowerCtx` carrier, scope doors, generics state), `expr/`, `stmt/` (blocks, loops, `var_decl`, `return`, defer, destructuring), `function/`, `type_def/`, `types/`, `narrowing/`, `bounds/`, `annotation/`, `visibility/`, `stdlib_class/` (synthesis and `instantiate/`), `synthesis/`, `pre_passes/`, `tables/`.
+- `crates/2-sema/axle_sema_passes/src/hir_checks/{ownership, flow, exceptions, traits, types, ffi, concurrency, ctor_field_init}`.
+- `crates/2-sema/axle_sema_core/src/{error, assignability, int_eval}`: the codes, the `msg/*` factories, the assignability rules and the literal-integer evaluator.
 
 ## Read first
 
@@ -29,7 +29,7 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 - **Inline gates**: the `unsafe` checks (E0707/E0708/E0787) run *during* lowering via `ctx.in_unsafe()`; there is no later pass to catch an access lowered through a path that forgot to ask. Every new raw or unchecked surface must ask at its single door.
 - **`unsafe { … }` that declares nothing is spliced** into the enclosing statements (`lower_unsafe_block`); one that owns a binding keeps its block. A new statement kind that can sit inside `unsafe` must be considered by `owns_scope_state`.
 - **For-of bindings are phi-bound** and mint a `LocalId` with no `HirLocal`: `f.locals` has holes.
-- **The pipeline tables are data** (`pipeline/checks_schedule.rs`): a check added to the table but not to the tier discipline (`axle-hunt-sema-passes`) is silently mis-scheduled.
+- **The pipeline tables are data** (`axle_sema_passes/src/pipeline/checks_schedule.rs`): a check added to the table but not to the tier discipline (`axle-hunt-sema-passes`) is silently mis-scheduled.
 
 ## How a bug is born here
 
@@ -38,7 +38,7 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 - A dead-code or unreachable diagnostic (`E0021`) computed from the AST disagrees with the terminator set the lowering actually used.
 - Visibility, trait conformance, or exception-coverage decided on a name that is not unique after monomorphisation.
 - A literal evaluated in `int_eval` at the wrong width or with silent wrap where the language says it errors.
-- Destructor synthesis (`synth_dtor`) that releases a field the constructor did not initialise on a throwing path (`ctor_field_init`).
+- Destructor synthesis (`synth_destructors`) that releases a field the constructor did not initialise on a throwing path (`ctor_field_init`).
 
 ## Census
 
@@ -51,7 +51,7 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 
 ## Tests to grow
 
-`compile_fail` samples with their codes for every refusal (the code is part of the contract); `src/tests/` cases that lower a real source and read the HIR (not hand-built trees — those only prove agreement with your model of sema); a test per scope door that an early return restores the frame; instance-identity tests (`ArrayList<File>` vs `ArrayList<Socket>`, the same instance requested from two scopes); a cascade test (one mistake, one error).
+`compile_fail` samples with their codes for every refusal (the code is part of the contract); `axle_sema/tests/pipeline/` cases that lower a real source and read the HIR (not hand-built trees — those only prove agreement with your model of sema); a test per scope door that an early return restores the frame; instance-identity tests (`ArrayList<File>` vs `ArrayList<Socket>`, the same instance requested from two scopes); a cascade test (one mistake, one error).
 
 ## Reports
 

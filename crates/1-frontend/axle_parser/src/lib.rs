@@ -1,5 +1,5 @@
 //! Layer: L2 — Front-end — pure functions over the L1 structures.
-//! Depends on: axle_lexer (L2), axle_ast (L1), axle_common (L1).
+//! Depends on: axle_lexer (L2), axle_ast (L1), axle_common (L0).
 //!
 //! Recursive descent parser for Axle language.
 //!
@@ -19,7 +19,8 @@ pub(crate) mod types;
 pub use error::ParseError;
 pub use parser::Parser;
 
-use axle_ast::{Program, Span};
+use axle_ast::program::Program;
+use axle_ast::Span;
 
 use axle_lexer::SpannedToken;
 

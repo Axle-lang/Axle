@@ -1,0 +1,387 @@
+//! **E0009 missing return statement** — every path through a non-Unit
+//! function must end on a `return`, `throw`, or tail expression.
+//!
+//! The structural termination walk lives in
+//! `HirBlock::terminates` (shared with
+//! `hir_passes::memory::drop_insertion`, which calls it with
+//! `TailExpression::FallsThrough`). Here `TailExpression::Exits`: a block's tail expression is the
+//! function's implicit return value, so it counts as termination.
+
+use axle_hir_core::ids::TypeId;
+
+use axle_hir::pretty::pretty_type;
+use axle_hir::program::{HirFunction, HirTypeDef};
+use axle_hir::query::control_flow::TailExpression;
+
+use crate::error::SemanticError;
+
+/// Emit `E0009 missing return statement` if the function body
+/// doesn't terminate on every path.
+pub(super) fn check_function(
+    f: &HirFunction,
+    types: &[(TypeId, HirTypeDef)],
+    errors: &mut Vec<SemanticError>,
+) {
+    // The structural termination walk is shared with
+    // `hir_passes::memory::drop_insertion` via `axle_hir::query::control_flow`; here a
+    // tail expression IS the function's implicit return, so
+    // `tail_is_exit = true`.
+    if !f.body.terminates(TailExpression::Exits) {
+        errors.push(SemanticError::missing_return(
+            &f.name,
+            &pretty_type(types, &f.return_type),
+            f.span,
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
+
+    use super::*;
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn unit_call_expr() -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), HirType::Unit, HirExprKind::Error)
+    }
+
+    fn fun(body: HirBlock) -> HirFunction {
+        HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body,
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn check(body: HirBlock) -> Vec<SemanticError> {
+        let mut errors = Vec::new();
+        check_function(&fun(body), &[], &mut errors);
+        errors
+    }
+
+    /// A body whose only stmt is `Expression(_)` (no `result`) must
+    /// NOT count as terminating: statement-position expressions are
+    /// side-effects only, the implicit-return value lives in
+    /// `block.result`.
+    #[test]
+    fn expression_stmt_alone_does_not_terminate_block() {
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(unit_call_expr()),
+                sp(),
+            )],
+            sp(),
+        );
+        let errs = check(body);
+        assert!(
+            errs.iter().any(|e| e.message.contains("missing a return")),
+            "expected missing-return diag, got {:?}",
+            errs
+        );
+    }
+
+    /// Companion: an expression-stmt followed by no tail / return is
+    /// still rejected even when several stmts precede it.
+    #[test]
+    fn trailing_expression_stmt_does_not_terminate() {
+        let body = HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Expression(unit_call_expr()), sp()),
+                HirStmt::new(HirStmtKind::Expression(unit_call_expr()), sp()),
+            ],
+            sp(),
+        );
+        let errs = check(body);
+        assert!(
+            errs.iter().any(|e| e.message.contains("missing a return")),
+            "expected missing-return diag, got {:?}",
+            errs
+        );
+    }
+
+    /// `if` whose `then` returns but `else` is absent does NOT
+    /// terminate. The top-level `iter().any` scan must not see the
+    /// nested `Return` inside the `If` arm and falsely accept the body.
+    #[test]
+    fn if_only_then_returns_does_not_terminate() {
+        let then_block = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(1),
+                    sp(),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(1),
+                ))),
+                sp(),
+            )],
+            sp(),
+        );
+        let cond = HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond,
+                then_block,
+                else_arm: None,
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![if_stmt], sp());
+        let errs = check(body);
+        assert!(
+            errs.iter().any(|e| e.message.contains("missing a return")),
+            "expected missing-return diag, got {:?}",
+            errs
+        );
+    }
+
+    /// `while (true) {}` with no break diverges — the function
+    /// "returns" in the never-falls-through sense. Without the While
+    /// arm in `HirStmt::terminates` this would falsely report E0001.
+    #[test]
+    fn while_true_without_break_terminates() {
+        let cond = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let body = HirBlock::new(vec![], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
+                condition: cond,
+                body,
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![while_stmt], sp());
+        assert!(check(outer).is_empty());
+    }
+
+    /// `while (true) { let _ = { break; 0 }; }` — the break is buried
+    /// inside an Expression-statement carrying a Block expr, but
+    /// `HirBlock::can_break` must still observe it.
+    #[test]
+    fn while_true_with_break_inside_block_expr_does_not_terminate() {
+        let cond = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let inner_block = HirBlock::new(vec![HirStmt::new(HirStmtKind::Break, sp())], sp());
+        let block_expr = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Block(Box::new(inner_block)),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(block_expr), sp())],
+            sp(),
+        );
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
+                condition: cond,
+                body,
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![while_stmt], sp());
+        let errs = check(outer);
+        assert!(
+            errs.iter().any(|e| e.message.contains("missing a return")),
+            "expected missing-return diag (loop can break via nested \
+             block expr), got {:?}",
+            errs
+        );
+    }
+
+    /// `while (true) { break; }` does fall through; the body has a
+    /// top-level break so we must still demand a return.
+    #[test]
+    fn while_true_with_break_does_not_terminate() {
+        let cond = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let inner = HirBlock::new(vec![HirStmt::new(HirStmtKind::Break, sp())], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
+                condition: cond,
+                body: inner,
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![while_stmt], sp());
+        let errs = check(outer);
+        assert!(
+            errs.iter().any(|e| e.message.contains("missing a return")),
+            "expected missing-return diag, got {:?}",
+            errs
+        );
+    }
+
+    /// `while (x) {}` (non-literal condition) is treated as possibly
+    /// terminating — we have no proof it never breaks out. Demand
+    /// a return after.
+    #[test]
+    fn while_variable_condition_does_not_terminate() {
+        let cond_var = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Bool,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let body = HirBlock::new(vec![], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
+                condition: cond_var,
+                body,
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![while_stmt], sp());
+        let errs = check(outer);
+        assert!(
+            errs.iter().any(|e| e.message.contains("missing a return")),
+            "expected missing-return diag, got {:?}",
+            errs
+        );
+    }
+
+    fn sp_node() -> HirNodeId {
+        HirNodeId::new(0)
+    }
+
+    /// `do { … } while (true)` without break diverges — mirror of
+    /// the existing `while (true)` case.
+    #[test]
+    fn do_while_true_without_break_terminates() {
+        let cond = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let body = HirBlock::new(vec![], sp());
+        let dw = HirStmt::new(
+            HirStmtKind::DoWhile(axle_hir::stmt::HirDoWhileStmt {
+                body,
+                condition: cond,
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![dw], sp());
+        assert!(check(outer).is_empty());
+    }
+
+    /// `for (;;) { … }` (no condition) diverges — canonical
+    /// C-style infinite loop.
+    #[test]
+    fn for_no_condition_without_break_terminates() {
+        let body = HirBlock::new(vec![], sp());
+        let fl = HirStmt::new(
+            HirStmtKind::ForLoop(axle_hir::stmt::HirForLoopStmt {
+                init: None,
+                condition: None,
+                update: None,
+                body,
+                meta: Default::default(),
+                bounds_prechecks: Vec::new(),
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![fl], sp());
+        assert!(check(outer).is_empty());
+    }
+
+    /// Sanity: a body with a top-level `return` IS terminating.
+    #[test]
+    fn top_level_return_terminates() {
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(0),
+                ))),
+                sp(),
+            )],
+            sp(),
+        );
+        assert!(check(body).is_empty());
+    }
+
+    fn return_one() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(2),
+                sp(),
+                HirType::I32,
+                HirExprKind::IntLiteral(1),
+            ))),
+            sp(),
+        )
+    }
+
+    /// `synchronized (lock) { return 1; }` as the sole statement of an
+    /// `i32` function terminates — the body returns on every path. The
+    /// wrapper must recurse into its body, not be classified as
+    /// non-terminating (which would emit a spurious E0001).
+    #[test]
+    fn synchronized_returning_body_terminates() {
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Synchronized(axle_hir::stmt::HirSynchronizedStmt {
+                    lock: HirExpr::new(
+                        HirNodeId::new(3),
+                        sp(),
+                        HirType::I32,
+                        HirExprKind::IntLiteral(0),
+                    ),
+                    body: HirBlock::new(vec![return_one()], sp()),
+                    exclusion: axle_hir_core::verdict::MonitorExclusion::default(),
+                }),
+                sp(),
+            )],
+            sp(),
+        );
+        assert!(
+            check(body).is_empty(),
+            "synchronized whose body returns must terminate the function"
+        );
+    }
+}

@@ -69,7 +69,7 @@ no round of the verification changes what its exits prove. `ConstructorSolves`
 (`invariant/invariant_solve.rs`) runs its dataflow on the first ask, and the
 inference and every round read that one `SolvedBody`.
 
-Guard: `crates/2-sema/axle_sema/src/tests/relational_constructor_solves.rs`, the
+Guard: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/constructor_solves_tests.rs`, the
 reused solve against a solve of its own, edge by edge.
 
 **Verification** is an assume-guarantee fixpoint. A candidate is kept only if
@@ -457,16 +457,16 @@ overflow `i64` is one whose backing `new T[cap]` aborted first, so the corrupted
 value never reaches an access.
 
 The one place this co-bound argument does **not** apply is the separate
-[`nonneg`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/dataflow/nonneg.rs)
+[`nonneg`](/crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg.rs)
 lower-bound witness. A local it proves `≥ 0` is trusted at runtime with **no upper
 co-bound**. It feeds, for example, `probed ≥ 0 ⟹ cap ≥ 1`, where `cap` is
 unbounded. So only overflow-safe forms may pass, and which forms those are is not
 decided here.
 
 `nonneg` evaluates a definition through
-[`axle_hir_facts::int::transfers`](../../../../../crates/2-sema/axle_hir_facts/src/int/transfers.rs),
+[`axle_sema_facts::int::transfers`](/crates/2-sema/axle_sema_facts/src/int/transfers.rs),
 which is the one Axle-operator → kernel-transfer table. It reads the verdict from
-[`nonneg_facts`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/shared/nonneg_facts.rs),
+[`nonneg_facts`](/crates/2-sema/axle_sema_passes/src/hir_analyses/shared/nonneg_facts.rs),
 the one non-negativity reader. A proven local is deposited as `[0, +∞)`, which is
 the floor the pass proves and all it may claim.
 
@@ -489,7 +489,7 @@ and both rest on how the program runs, not on the value's range:
 | Step | Admitted when | Why it cannot wrap |
 |---|---|---|
 | `i += c`, `i = i + c`, `i++` | the counter is a 64-bit type, its **starts** (the definitions that do not read it) are bounded above, and `c` is small enough that its repetitions from the highest start to the window's top exceed any run | no run makes that many steps |
-| the step of a counted `while` / `for` (`axle_hir_facts::loops::counted`), `c == 1`, header compared in the counter's own type | the loop header found `i < limit` just before, and nothing else in the loop writes `i` | `i` was at most the maximum minus one |
+| the step of a counted `while` / `for` (`axle_sema_facts::loops::counted`), `c == 1`, header compared in the counter's own type | the loop header found `i < limit` just before, and nothing else in the loop writes `i` | `i` was at most the maximum minus one |
 
 A narrow counter (`i8`, `i16`, `i32`) stepping outside such a loop wraps within a
 run and answers ⊤, as does a step of two or more, a second write in the loop, or a
@@ -572,7 +572,7 @@ shared walk, `container::field_write`:
 `for_each_self_field_write` walks a whole body, and `SelfFieldWrites` serves a
 consumer that taints per statement or arm. The walk counts every store form:
 `=`, `op=`, and `++` / `--`, classified once by `write()` in
-`axle_hir/src/expr/writes.rs`. It applies through `self`, through a proven
+`axle_hir/src/expr/places/writes.rs`. It applies through `self`, through a proven
 self-alias (`let r = self; r.F = …`), through any bare local or parameter, and through
 a field path (`h.ring.F = …`); each may be an unseen alias or another instance whose
 invariant is assumed. The

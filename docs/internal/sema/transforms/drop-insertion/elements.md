@@ -106,7 +106,7 @@ walk and leaks what a store overwrites — never a second release.
 
 "Aliasing" is asked in one place. `program/callee_returns.rs` answers what a call
 hands the caller, and a store, a return path and the ledger's acquisition all
-read it there. The passes before the walks — `synth_dtor`, `object_sharing`,
+read it there. The passes before the walks — `synth_destructors`, `object_sharing`,
 `result_alias` — reach it through `hir_analyses::memory::ProgramCallees`, solved by
 `solved_returns` without the taken-element refinement: proving less, never more,
 which the file's *Which way the early table errs* section states and `drop_insertion`
@@ -121,7 +121,7 @@ checks.
   owns (`return self.kept[0]`) makes the whole trait call unproven; a trait with
   no row, or a row missing the slot, is unproven too, because a call whose
   implementer set is not fully known must not read as a vacuous proof. The rows
-  are re-derived (`axle_hir_facts::call::trait_rows::TraitRows`) rather than read off the
+  are re-derived (`axle_sema_facts::call::trait_rows::TraitRows`) rather than read off the
   program, because this pass runs before the analysis that fills that field.
 
 The same proof answers two element kinds whose teardown is not a storage

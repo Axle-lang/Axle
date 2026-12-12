@@ -165,13 +165,13 @@ annotation to declare it.
 ## Limits
 
 - No inter-procedural tracking
-- No smart-cast on fields (Kotlin-style) — narrowing a field requires an intermediate local
+- No narrowing of a field in place — narrowing a field requires an intermediate local
 - No three-state tracking: a binding is "proven non-null" or "unknown"; there is no explicit "definitely null" state
 
 ## Where the wrap is stamped
 
 A value widening into a `T | null` slot carries a
-[`CastKind::NullableWrap`](../../../../crates/0-base/axle_hir/src/ops.rs), and
+[`CastKind::NullableWrap`](/crates/0-base/axle_hir_core/src/ops/operators.rs), and
 sema stamps it at **one** point: `expr::coerce::into_slot::lower_into_slot`,
 which an annotated `let`, a struct literal's field and an assignment's
 right-hand side all pass through. Codegen transcribes the cast and decides
@@ -187,7 +187,7 @@ wrapped in the same cast. A recogniser that reads a returned value peels the
 wrap (`HirExpr::peel_nullable_wrap`): it changes how the value is carried, not
 what it is.
 
-Codegen has two doors and no third (`hir_codegen/types/nullable.rs`):
+Codegen has two doors and no third (`axle_codegen_lowering/src/types/nullable.rs`):
 
 | Door | Used by | Decides from |
 |---|---|---|
@@ -220,7 +220,7 @@ assembly rather than a wrong answer at run time — which is what a guarded
 builder is for, since an LLVM pointer carries no pointee type and the raw
 store is well-formed IR.
 
-[`IrError::IllegalArgument`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/mod.rs
+[`IrError::IllegalArgument`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mod.rs
 
 ## `?.` over every receiver kind
 

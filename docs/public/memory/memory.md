@@ -90,7 +90,7 @@ Axle takes neither:
   program at unpredictable moments to do the scan — fatal for a
   server that must answer within a few milliseconds every time.
   **Axle has no GC and no pauses.**
-- **A borrow checker** (as in Rust) proves memory-safety at
+- **A borrow checker** proves memory-safety at
   compile time with zero runtime cost — but it makes you annotate
   lifetimes and fight the checker until the proof goes through.
   Correct, but a steep tax on everyday code. **Axle asks for no

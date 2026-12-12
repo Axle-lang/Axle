@@ -5,7 +5,8 @@
 //! method is written as any method is, and `{ unsupported "msg" }` is the body
 //! of one the type answers without being callable.
 
-use axle_ast::{AxleType, DeclarationKind, TraitImpl, TraitImplBody, TraitImplMethod};
+use axle_ast::declaration::{DeclarationKind, TraitImpl, TraitImplBody, TraitImplMethod};
+use axle_ast::types::AxleType;
 
 use axle_lexer::Token;
 
@@ -128,7 +129,8 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{AxleType, DeclarationKind, TraitImpl, TraitImplBody};
+    use axle_ast::declaration::{DeclarationKind, TraitImpl, TraitImplBody};
+    use axle_ast::types::AxleType;
 
     use axle_lexer::tokenize;
 

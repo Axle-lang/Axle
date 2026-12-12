@@ -60,7 +60,7 @@ impl Pass for Confined {
         if matches!(&node_fields, Some(names) if names.is_empty()) {
             report.push(Finding {
                 rule: row.rule,
-                file: "crates/0-base/axle_hir/src/program/model/binding.rs".into(),
+                file: "crates/0-base/axle_hir/src/program/model/bindings/binding.rs".into(),
                 line: 0,
                 found: "no field of `HirLocal` / `HirParameter` / `HirFunction` found \
                         in `axle_hir`"

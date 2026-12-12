@@ -19,6 +19,6 @@ hard half mechanically.
 
 - `CLAUDE.md` — the orientation map: non-negotiable rules, where things live, build and test commands, the ledger and CHANGELOG duties, the doctrine that a green check is a claim not a fact, and the agent routing table.
 - `CONTRIBUTING.md` — prerequisites and the definition of done.
-- `ARCHITECTURE.md` — pipeline, the 27 crates, the L0–L4 layering rules R-01…R-09.
+- `ARCHITECTURE.md` — pipeline, the 39 crates, the L0–L4 layering rules R-01…R-09.
 - @.claude/roadmap/README.md — the open-work ledger by theme, and the stable `§N.M` id table. Fixing something it lists **deletes** the entry; a fix it never listed touches nothing.
 - `CHANGELOG.md` — a version bump lands with its entry **and** the `README.md` version badge in the same change.

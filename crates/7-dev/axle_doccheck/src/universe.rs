@@ -53,11 +53,15 @@ impl Universe {
     /// Read every namespace out of the tree at `repo`.
     pub fn scan(repo: &Path) -> Self {
         Self {
-            error_codes: from_pattern(repo, "crates/2-sema/axle_sema/src/error/code.rs", code_re()),
+            error_codes: from_pattern(
+                repo,
+                "crates/2-sema/axle_sema_core/src/error/code.rs",
+                code_re(),
+            ),
             conv_ids: from_pattern(repo, ".claude/rules/CONVENTIONS.md", conv_re()),
             scripts: shell_scripts(repo, &["tools", "crates"]),
             crates: crate_names(repo),
-            analyses: tree_captures(&repo.join("crates/2-sema/axle_sema/src"), analysis_re()),
+            analyses: tree_captures(&repo.join("crates/2-sema"), analysis_re()),
             transforms: toggle_fields(repo),
             hir_variants: hir_variants(repo),
             stdlib_modules: axle_stems(&repo.join("crates/5-stdlib/axle_stdlib/axle")),
@@ -140,7 +144,7 @@ impl Namespace {
     /// Where a reader is pointed when the token is unknown.
     pub fn home(self) -> &'static str {
         match self {
-            Namespace::ErrorCode => "crates/2-sema/axle_sema/src/error/code.rs",
+            Namespace::ErrorCode => "crates/2-sema/axle_sema_core/src/error/code.rs",
             Namespace::ConvId => ".claude/rules/CONVENTIONS.md",
             Namespace::Script => "tools/ or crates/",
             Namespace::HirVariant => "crates/0-base/axle_hir/src/",
@@ -217,7 +221,8 @@ fn axle_stems(dir: &Path) -> BTreeSet<String> {
 fn axle_namespaces(repo: &Path) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     axle_dirs(&repo.join("crates/5-stdlib/axle_stdlib/axle"), &mut out);
-    let scoped = repo.join("crates/2-sema/axle_sema/src/hir_builder/expr/leaves/scoped_path.rs");
+    let scoped =
+        repo.join("crates/2-sema/axle_sema_lowering/src/hir_builder/expr/leaves/scoped_path.rs");
     let text = fs::read_to_string(scoped).unwrap_or_default();
     out.extend(
         target_namespace_re()
@@ -283,7 +288,10 @@ fn tree_captures(dir: &Path, re: &Regex) -> BTreeSet<String> {
 /// The transform names, read off `TransformsToggle`'s `pub … : bool` fields —
 /// the table a new pass lights up in, so the set cannot lag behind the passes.
 fn toggle_fields(repo: &Path) -> BTreeSet<String> {
-    let text = read(repo, "crates/2-sema/axle_sema/src/hir_passes/pipeline.rs");
+    let text = read(
+        repo,
+        "crates/2-sema/axle_sema_passes/src/hir_passes/config.rs",
+    );
     let Some(start) = text.find("pub struct TransformsToggle") else {
         return BTreeSet::new();
     };
@@ -301,7 +309,7 @@ fn toggle_fields(repo: &Path) -> BTreeSet<String> {
 fn hir_variants(repo: &Path) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for (rel, enum_name) in [
-        ("crates/0-base/axle_hir/src/expr/mod.rs", "HirExprKind"),
+        ("crates/0-base/axle_hir/src/expr/kind.rs", "HirExprKind"),
         ("crates/0-base/axle_hir/src/stmt/kind.rs", "HirStmtKind"),
     ] {
         let text = read(repo, rel);

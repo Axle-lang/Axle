@@ -12,14 +12,14 @@ key, lattice and payload types (rule **R-09**).
 | | |
 |---|---|
 | **Layer** | L0 — kernel |
-| **Depends on** | `axle_common`, its **mechanism modules** only — the modules that name no language, listed authoritatively as `MECHANISM_MODULES` in [`check_l0_purity.sh`](../../../tools/watchdogs/check_l0_purity.sh) (R-09) |
-| **Depended on by** | [`axle_hir`](../../0-base/axle_hir/) (the `Interval` a stamp carries), [`axle_hir_facts`](../axle_hir_facts/), [`axle_sema`](../axle_sema/), and the out-of-workspace [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) |
+| **Depends on** | [`axle_interval`](/crates/0-base/axle_interval/) (the interval domain the range engines solve over) and `axle_common`, its **mechanism modules** only — the modules that name no language, listed authoritatively as `MECHANISM_MODULES` in [`check_l0_purity.sh`](/tools/watchdogs/check_l0_purity.sh) (R-09) |
+| **Depended on by** | [`axle_hir`](/crates/0-base/axle_hir/) (the difference-bound store its tables carry), [`axle_sema_facts`](/crates/2-sema/axle_sema_facts/), [`axle_sema_core`](/crates/2-sema/axle_sema_core/), [`axle_sema_lowering`](/crates/2-sema/axle_sema_lowering/), [`axle_sema_passes`](/crates/2-sema/axle_sema_passes/), [`axle_sema`](/crates/2-sema/axle_sema/) (as a dev-dependency only), and the out-of-workspace [`axle_fuzz_kernel`](/crates/7-dev/axle_fuzz_kernel/README.md) |
 | **`unsafe`** | `#![forbid(unsafe_code)]` — none, anywhere |
 | **Gates** | `tools/watchdogs/check_l0_purity.sh` (R-09), `tools/watchdogs/check_layers.sh` (the forbidden edges) |
-| **Design pages** | [`docs/internal/overview/kernels.md`](../../../docs/internal/overview/kernels.md) and its sub-pages |
+| **Design pages** | [`docs/internal/overview/kernels.md`](/docs/internal/overview/kernels.md) and its sub-pages |
 
 The authoritative module map is the `//!` header of [`src/lib.rs`](src/lib.rs);
-the design lives under [`docs/internal/overview/kernels/`](../../../docs/internal/overview/kernels/).
+the design lives under [`docs/internal/overview/kernels/`](/docs/internal/overview/kernels).
 This page summarises both and links to them — where it and a design page
 disagree, the design page wins.
 
@@ -40,20 +40,21 @@ nothing about a program either — it computes a target's arithmetic, so it live
 with the other target arithmetic in `axle_common::layout`, beside
 `strength_reduce` and `target`.
 
-The other half of the pairing is [`axle_hir_facts`](../axle_hir_facts/): this
+The other half of the pairing is [`axle_sema_facts`](/crates/2-sema/axle_sema_facts/): this
 crate holds mechanism that names no program, that one holds facts derived
 *from* a program. Neither holds a pass.
 
 ## Layering
 
 ```
-L2  axle_sema ─────────┐   policy: the pass tables, the HIR → key mapping,
-    axle_hir_facts ────┤           the widening thresholds, the verdicts
-L1  axle_hir ──────────┤   data:   re-exports `Interval` / `POS_INF` for its stamps
+L2  axle_sema_passes ──┐   policy: the pass tables, the HIR → key mapping,
+    axle_sema_facts ────┤           the widening thresholds, the verdicts
+L1  axle_hir ──────────┤   data:   stores `Dbc` rows
                        ▼
 L0  axle_sema_kernel       mechanism: this crate
                        │
                        ▼
+L0  axle_interval          the interval domain the range engines solve over
 L1  axle_common            mechanism half only — never `limits`, never `abi`
 ```
 
@@ -62,16 +63,16 @@ language, so a kernel reads them; its **policy** modules — `limits`, which sta
 where a field of an *Axle* object lives, and `abi`, which names Axle's runtime
 symbols — a kernel reading would be one another language's front end could not
 reuse. The authoritative list of the mechanism modules is `MECHANISM_MODULES` in
-[`check_l0_purity.sh`](../../../tools/watchdogs/check_l0_purity.sh), the gate
+[`check_l0_purity.sh`](/tools/watchdogs/check_l0_purity.sh), the gate
 that enforces the split; this page states the rule and does not repeat the list,
 so a module added there is readable here at once rather than after a second edit.
 So a budget that is Axle policy — the relational analysis's
 `axle_common::limits::REL_MAX_HOPS` — is chosen above and handed in; the kernel
 only recommends a default (`error::defaults`). The full statement is R-09 in
-[`crate-layout.md`](../../../docs/internal/overview/crate-layout.md).
+[`crate-layout.md`](/docs/internal/overview/crate-layout.md).
 
 The sibling kernel on the back-end side is
-[`axle_codegen_kernel`](../../3-codegen/axle_codegen_kernel/README.md). The two
+[`axle_codegen_llvm_kernel`](/crates/3-codegen/axle_codegen_llvm_kernel/README.md). The two
 do not depend on each other.
 
 ## Module map
@@ -81,11 +82,9 @@ do not depend on each other.
 | [`pass`](src/pass.rs) | the pass driver and the ordering walk it validates against | `Pipeline`, `PipelineEntry`, `ScheduledPass`, `Changed`, `PassTier`, `check_order` |
 | [`dataflow`](src/dataflow/mod.rs) | the fixpoint engines and the lattice interface they are generic over | `Lattice`, `MapLattice`, `Lifted`, `grow_fixpoint`, `propagate`, `solve_forward`, `forward_dataflow_widened`, `WidenedSolve`, `loop_cycle::{settle_loop_cycle, TurnBound, CycleVerdict}`, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
 | [`graph`](src/graph/mod.rs) | control-flow graphs and the dominance oracle | `StructuredBuilder`, `BuiltCfg`, `CfgGraph`, `StructuredCfg`, `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest`, `walk_chain` |
-| [`interval`](src/interval/mod.rs) | the integer interval domain | `Interval`, `NEG_INF`, `POS_INF` |
 | [`relational`](src/relational/mod.rs) | the difference-bound (zone) domain and its transfers | `Dbc`, `DiffKey`, `MaxBound`, `query_diff`, `relax_from`, `Graph`, `KeyIntern`, `SENTINEL_KEY` |
 | [`bounds`](src/bounds.rs) | the `0 ≤ index < bound` obligation, discharged from both domains at once, and the same judgment on a concrete index window | `Obligation`, `Stores`, `discharge`, `verdict`, `window_standing`, `Intervals`, `FactStore`, `is_nonneg` |
 | [`induction`](src/induction/mod.rs) | the value of an index on each iteration of a loop nest | `Poly`, `Recurrence`, `wrap_exact_limit`, `admit` |
-| [`ownership`](src/ownership/mod.rs) | exactly-once release | `Backings`, `BackingId`, `ReleaseLedger`, `Claim`, `ResourceState` |
 | [`provenance`](src/provenance.rs) | the justification an engine reports beside its answer | `Why`, `Proven`, `SourceTag` |
 | [`claim`](src/claim.rs) | one key, one holder: the first claimant is filed and every later claim learns who was first | `ClaimTable`, `ClaimOutcome` |
 | [`scope`](src/scope.rs) | the lexically-scoped shadowing key → value stack | `ScopeStack` |
@@ -132,7 +131,7 @@ three edge kinds and two tier rules:
 `PassTier` is `Verify` (reads, rewrites nothing), `Lower` (mandatory) or
 `Optimise` (removable with no change to any diagnostic or behaviour). A
 malformed table is an `OrderError`, converted into `KernelError` — never a
-panic. Design: [`pass-scheduler.md`](../../../docs/internal/overview/kernels/pass-scheduler.md).
+panic. Design: [`pass-scheduler.md`](/docs/internal/overview/kernels/pass-scheduler.md).
 
 ## Fixpoint engines — `dataflow`
 
@@ -184,11 +183,10 @@ cannot be read as a fixpoint the way a public field behind an ignorable
 | Item | Answers |
 |---|---|
 | `nodes_on_cycle` | which nodes lie on a directed cycle (about nodes, not edges) |
-| `walk_ordered` + `Order` | reachability whose **visit order is the answer** (`Depth` / `Breadth`), for a caller that resolves a conflict by "first one wins" |
 | `transitive::accumulate_transitive` | a node's weight including its successors', memoised; cycles and bad ids contribute nothing |
 | `meet_all` / `in_state` / `back_edge_targets` / `EdgeKind` | the building blocks the forward solvers share |
 
-Design: [`dataflow.md`](../../../docs/internal/overview/kernels/dataflow.md).
+Design: [`dataflow.md`](/docs/internal/overview/kernels/dataflow.md).
 
 ## Graphs — `graph`
 
@@ -203,32 +201,15 @@ Design: [`dataflow.md`](../../../docs/internal/overview/kernels/dataflow.md).
 | `dominance::DomFrontier` | where a fact proven at `b` stops being guaranteed |
 | `dominance::PostDomTree` | "does `a` always run after `b`?", rooted at one virtual exit that never surfaces |
 | `dominance::LoopForest` / `NaturalLoop` | the *body* of each natural loop; a retreating edge whose target does not dominate its source goes to `irreducible_edges` and into **no** loop |
-| `chain::walk_chain` → `Chain` / `ChainEnd` | a bounded single-successor walk that ends at a `Root`, a reported `Cycle`, or the caller's `DepthLimit` |
 
-Design: [`graph.md`](../../../docs/internal/overview/kernels/graph.md).
+Design: [`graph.md`](/docs/internal/overview/kernels/graph.md).
 
-## Abstract domains — `interval`, `relational`, `bounds`
+## Abstract domains — `relational`, `bounds`
 
-### `interval`
-
-`Interval` is `Empty` (⊥) or `Range { lo, hi }` over `i128`, wide enough to hold
-both `u64::MAX` and `i64::MIN`; `NEG_INF` / `POS_INF` (`i128::MIN` / `i128::MAX`)
-are the ∓∞ sentinels. All arithmetic **saturates** to the sentinels rather than
-wrapping: an abstract bound that overflows is "unbounded on that side", which is
-sound.
-
-| Group | Members |
-|---|---|
-| construction | `top`, `empty`, `constant`, `range` (normalises a crossed range to ⊥), `nonneg_upto`, `of_kind` / `fit_in` (width and signedness through `IntKind`) |
-| lattice | `le`, `join`, `meet`, `widen`, `widen_thresholds`, `narrow` |
-| branch refinement | `narrow_lt`, `narrow_le`, `narrow_gt`, `narrow_ge`, `narrow_eq`, `narrow_ne` |
-| arithmetic | `add`, `sub`, `neg`, `mul`, `div`, `rem_const`, `rem_by` |
-| bitwise | `bitand`, `and_mask`, `bitor`, `bitor_mask`, `bitxor`, `shl_by`, `shl_const`, `shr_by`, `shr`, `ushr_by` |
-| queries | `is_nonneg`, `is_positive`, `excludes_zero`, `excludes_neg_one`, `fits_index` |
-
-The bitwise transfers take intervals for the mask and the shift count too; the
-constant forms are projections of those, so a bound has one definition whatever
-the operand's spelling.
+The per-value half, `Interval`, is the crate
+[`axle_interval`](/crates/0-base/axle_interval/): the program model stores an
+interval on a node, so the algebra sits below the engines that solve over it.
+`Lattice` is implemented for it here, in `dataflow::lattice`.
 
 ### `relational`
 
@@ -273,7 +254,7 @@ interval `[0, +∞)`.
   intersects, and `is_nonneg` / `lower_of` / `upper_of` / `nonneg_proof` read
   the answer off the same arithmetic the obligation's lower half runs.
 
-Design: [`domains.md`](../../../docs/internal/overview/kernels/domains.md).
+Design: [`domains.md`](/docs/internal/overview/kernels/domains.md).
 
 ## Induction algebra — `induction`
 
@@ -286,32 +267,7 @@ Design: [`domains.md`](../../../docs/internal/overview/kernels/domains.md).
 
 Every operation is checked: an overflow, a degree past the cap or a non-literal
 stride answers `None`, read as "no canonical form — keep the guards". Design:
-[`induction.md`](../../../docs/internal/overview/kernels/induction.md).
-
-## Exactly-once release — `ownership`
-
-| Item | Role |
-|---|---|
-| `Backings` / `BackingId` | **identity**: a union–find collapsing every name that reaches one storage (`intern`, `union`, `repoint`, `rebind`, `resolve`, `members`) |
-| `ReleaseLedger` | **arity**: at most one release per backing, filed with the plan its allocation determined (`declare`, `originate`, `alias`, `claim`, `withhold`, `withdraw`, `repoint`, `rebind`) |
-| `Origin` | `Acquired` or `Held` — how this body came to hold the storage; a release is granted only against an acquisition |
-| `Claim` | `Granted` / `Held` / `Withheld` / `Unproven` — four answers, because they mean four things |
-| `Displaced` / `Repointed` / `Merge` / `Moved` | what an operation did to the filings already in place |
-| `Resource` / `ResourceState` | a handle addressed to the storage, and the three states of a backing (`Claimed`, `Withheld`, `Unaccounted`) |
-| `unaccounted` / `unaccounted_acquired` / `unproven` / `withhold_unaccounted` | the floor: storage nobody decided about |
-| `Reach` | **pointing into**: which names a value read through a name may reach (`record`, `withdraw`, `sources_of`), and the closure of a set under that relation (`close`, `closure_of`) — one worklist, terminating on cycles |
-| `ExitFrames` / `FrameSerial` / `Raise` / `ExitFault` | **where**: the frames a walk is inside and the loops and handlers it is under (`open`, `close`, `register`, `register_in`, `retract`, `enter_loop`, `enter_handler`), and the entries each way out runs (`leaving_body`, `leaving_loop`, `raising`) — in run order, from the one slice that exit leaves; a question the stack cannot answer is refused and changes nothing |
-| `close` / `Closed` | the walk's closing answer: consumes the ledger and hands back the two readings of the floor, each backing **named** — `#[must_use]`, because the floor is a property of the walk and a walk that ends without asking reads like one that found nothing |
-| `SharingLedger` / `Sharing` / `Arity` / `Source` | **multiplicity**: per family of objects, whether some instance may have several holders (`store`, `require_count`, `forbid`, `unite`, `close`) and so must be counted — `Sole`, `Counted` or `Unrepresentable`; monotone, order-independent, deterministic |
-
-A second filing is **refused** rather than created, and storage released outside
-the ledger is withheld from filing whichever order the two facts are discovered
-in — so a double free stops being a defect a producer must remember to avoid and
-becomes a state the structure cannot hold. `Claim`, `Displaced` and `Repointed`
-are `#[must_use]`: a verdict nobody reads is the mechanism switched off. The
-consumer keeps *ordering* (LIFO within a scope, before a `return`, at a
-`break`); the ledger answers whether and what, never when. Design:
-[`ownership.md`](../../../docs/internal/overview/kernels/ownership.md).
+[`induction.md`](/docs/internal/overview/kernels/induction.md).
 
 ## Supporting modules — `provenance`, `claim`, `scope`, `error`
 
@@ -369,16 +325,15 @@ the direction its conservativity runs written beside it.
 
 | Consumer | Rides |
 |---|---|
-| `axle_sema`'s analysis / check / transform tables | `pass::Pipeline` |
+| `axle_sema_passes`'s analysis / check / transform tables | `pass::Pipeline` |
 | `returns_owned_string`, `relational::dataflow::nonneg` | `dataflow::grow_fixpoint` |
 | `may_throw` | `dataflow::propagate_joined` — taint along inverse call edges |
 | `nonneg_params` | `dataflow::iterate_to_fixpoint` |
 | the ownership flow, alias and closeable loop walks | `dataflow::loop_cycle::settle_loop_cycle` (a `TurnBound` argued from the lattice height and the loop size; a `#[must_use] CycleVerdict` that refuses as a value) |
-| `hir_analyses::range` | `interval` over the `dataflow` solvers |
+| `hir_analyses::range` | `axle_interval`'s `Interval` over the `dataflow` solvers |
 | `hir_analyses::relational` | `graph` + `relational` + `bounds`; its per-function CFG solve and whole-program greatest fixpoint are policy over exactly these parts |
-| `loop_bounds_hoist`, with `axle_hir_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
-| `drop_insertion` | `ownership::ReleaseLedger` |
-| the null-ness and bounds scopes of `hir_builder` | `scope::ScopeStack` |
+| `loop_bounds_hoist`, with `axle_sema_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
+| the null-ness and bounds scopes of `axle_sema_lowering`'s `hir_builder` | `scope::ScopeStack` |
 | the duplicate-target and duplicate-method refusals of `TraitImplLowering` | `claim::ClaimTable` |
 
 The per-engine consumer lists, and why each consumer is shaped the way it is,
@@ -392,24 +347,15 @@ so a bug in a convergence loop cannot hide behind a bug in the sema policy that
 rides it.
 
 - **Brute-force oracles.** The properties that decide whether a guard may be
-  removed are confronted with enumeration rather than examples:
-  [`src/interval/soundness_tests.rs`](src/interval/soundness_tests.rs) checks
-  every transfer's result contains every concrete result over an endpoint
-  ladder including both sentinels, plus the lattice laws, monotonicity and
-  widening / narrowing termination; the relational query and the
+  removed are confronted with enumeration rather than examples: the
+  relational query and the
   interprocedural trio are property-tested against a brute-force shortest-path
   oracle ([`src/relational/tests.rs`](src/relational/tests.rs)); the dominance
   oracle, the natural loops, the frontier and post-dominance are checked against
   path-enumeration definitions; the induction wrap argument is tested
   exhaustively at a small width.
-- **Every ordering.** The ownership ledger's guarantees are exercised over every
-  permutation of an operation soup
-  ([`src/ownership/ledger/tests.rs`](src/ownership/ledger/tests.rs)), because
-  the failure it prevents is two producers meeting in an order nobody drew. Each
-  such property also asserts it exercised the case it guards, so a green result
-  cannot mean "compared nothing".
-- **Fuzzing.** [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) (nightly,
-  outside the workspace) fuzzes `interval` and `relational` for concretisation
+- **Fuzzing.** [`axle_fuzz_kernel`](/crates/7-dev/axle_fuzz_kernel/README.md) (nightly,
+  outside the workspace) fuzzes `axle_interval` and `relational` for concretisation
   soundness and the lattice laws — precision is deliberately not asserted.
 
 ```bash
@@ -420,16 +366,15 @@ cargo test -p axle_sema_kernel
 
 | Page | Covers |
 |---|---|
-| [`overview/kernels.md`](../../../docs/internal/overview/kernels.md) | the two L0 kernels, why they exist, the purity boundary |
-| [`kernels/pass-scheduler.md`](../../../docs/internal/overview/kernels/pass-scheduler.md) | `Pipeline`, the tiers, the four adapters, the refusals, the observer |
-| [`kernels/dataflow.md`](../../../docs/internal/overview/kernels/dataflow.md) | every fixpoint engine, its termination argument and its consumers |
-| [`kernels/graph.md`](../../../docs/internal/overview/kernels/graph.md) | `BuiltCfg`'s invariants, irreducibility, which oracles have a reader |
-| [`kernels/domains.md`](../../../docs/internal/overview/kernels/domains.md) | `interval`, `relational`, `bounds`, `provenance` |
-| [`kernels/induction.md`](../../../docs/internal/overview/kernels/induction.md) | the wrap argument and the span arithmetic |
-| [`kernels/ownership.md`](../../../docs/internal/overview/kernels/ownership.md) | the ledger's operations, answers, asymmetries and invariants |
-| [`overview/crate-layout.md`](../../../docs/internal/overview/crate-layout.md) | the L0–L4 layers and R-09 |
-| [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) | the workspace and where L0 sits in it |
-| [`sema/analyses/value-range.md`](../../../docs/internal/sema/analyses/value-range.md) | the range analysis riding `interval` |
-| [`sema/analyses/relational.md`](../../../docs/internal/sema/analyses/relational.md) | the relational analysis riding `graph` + `relational` + `bounds` |
-| [`memory/ownership/flow-lattice.md`](../../../docs/internal/memory/ownership/flow-lattice.md) | the ownership flow analysis, its loop walks settling through `settle_loop_cycle` |
-| [`sema/pipeline/overview.md`](../../../docs/internal/sema/pipeline/overview.md) | the Axle tables that ride `Pipeline` |
+| [`overview/kernels.md`](/docs/internal/overview/kernels.md) | the kernels, why they exist, the purity boundary |
+| [`kernels/pass-scheduler.md`](/docs/internal/overview/kernels/pass-scheduler.md) | `Pipeline`, the tiers, the four adapters, the refusals, the observer |
+| [`kernels/dataflow.md`](/docs/internal/overview/kernels/dataflow.md) | every fixpoint engine, its termination argument and its consumers |
+| [`kernels/graph.md`](/docs/internal/overview/kernels/graph.md) | `BuiltCfg`'s invariants, irreducibility, which oracles have a reader |
+| [`kernels/domains.md`](/docs/internal/overview/kernels/domains.md) | the interval lattice of `axle_interval`, `relational`, `bounds`, `provenance` |
+| [`kernels/induction.md`](/docs/internal/overview/kernels/induction.md) | the wrap argument and the span arithmetic |
+| [`overview/crate-layout.md`](/docs/internal/overview/crate-layout.md) | the L0–L4 layers and R-09 |
+| [`ARCHITECTURE.md`](/ARCHITECTURE.md) | the workspace and where L0 sits in it |
+| [`sema/analyses/value-range.md`](/docs/internal/sema/analyses/value-range.md) | the range analysis riding the interval domain |
+| [`sema/analyses/relational.md`](/docs/internal/sema/analyses/relational.md) | the relational analysis riding `graph` + `relational` + `bounds` |
+| [`memory/ownership/flow-lattice.md`](/docs/internal/memory/ownership/flow-lattice.md) | the ownership flow analysis, its loop walks settling through `settle_loop_cycle` |
+| [`sema/pipeline/overview.md`](/docs/internal/sema/pipeline/overview.md) | the Axle tables that ride `Pipeline` |

@@ -3,27 +3,27 @@
 
 use std::collections::HashSet;
 
-use crate::FieldSlot;
+use axle_hir_core::verdict::FieldSlot;
 
 /// The ownership claims sema concludes once and several passes and lowerers
-/// consult, kept together on [`crate::HirProgram::ownership_proofs`].
+/// consult, kept together on [`crate::program::HirProgram::ownership_proofs`].
 #[derive(Debug, Clone, Default)]
 pub struct OwnershipProofs {
-    /// The sites that decided each class's [`crate::ClassSharing`], sorted: one
+    /// The sites that decided each class's [`axle_hir_core::verdict::ClassSharing`], sorted: one
     /// row per store that gave an instance a second holder, and one per
-    /// obstacle to counting. Empty until `hir_passes::memory::object_sharing` ran,
+    /// obstacle to counting. Empty until `hir_analyses::memory::object_sharing` ran,
     /// which reads as "no class was found to need a count". Written through
     /// [`HirProgram::set_sharing_witnesses`]; read by the introspection tools.
     ///
-    /// [`HirProgram::set_sharing_witnesses`]: crate::HirProgram::set_sharing_witnesses
-    pub sharing_witnesses: Vec<crate::SharingWitness>,
+    /// [`HirProgram::set_sharing_witnesses`]: crate::program::HirProgram::set_sharing_witnesses
+    pub sharing_witnesses: Vec<axle_hir_core::verdict::SharingWitness>,
     /// What each field owns of the payload it holds, decided once by
-    /// `synth_dtor` before it writes any destructor. `None` until it ran. Read
+    /// `synth_destructors` before it writes any destructor. `None` until it ran. Read
     /// through [`Self::owns_string_field`] and [`Self::slots_may_be_shared`], so
     /// the destructor and the overwrite reclaim of the same field cannot answer
     /// differently. Written through [`HirProgram::set_field_payloads`].
     ///
-    /// [`HirProgram::set_field_payloads`]: crate::HirProgram::set_field_payloads
+    /// [`HirProgram::set_field_payloads`]: crate::program::HirProgram::set_field_payloads
     pub field_payloads: Option<FieldPayloadOwnership>,
 }
 
@@ -59,8 +59,9 @@ impl OwnershipProofs {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::TypeId;
+
     use super::*;
-    use crate::ids::TypeId;
 
     const FIELD: FieldSlot = FieldSlot {
         origin: TypeId::new(1),

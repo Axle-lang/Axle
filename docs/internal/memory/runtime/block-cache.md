@@ -152,7 +152,7 @@ between per-thread caches, bounded by the per-class cap.
 String buffers are the allocation that the language makes most often: they are
 small, of a uniform size, and taken and released one per element. The per-benchmark
 allocation figures live in
-[`../../../../tests/bench/alloc-baseline.md`](../../../../tests/bench/alloc-baseline.md).
+[`tests/bench/alloc-baseline.md`](/tests/bench/alloc-baseline.md).
 
 The invariant holds here because the layout has exactly **one** allocation site
 and **one** free site:

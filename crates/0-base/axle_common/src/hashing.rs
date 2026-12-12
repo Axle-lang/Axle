@@ -6,7 +6,7 @@
 //!
 //! Consumers that must agree bit-for-bit:
 //! - `axle_codegen` — the inline double-keyed mix emitted for integer /
-//!   user-class `hash_key` (`hir_codegen::builtins::hash`).
+//!   user-class `hash_key` (`axle_codegen_lowering::builtins::hash`).
 //! - `axle_stdlib` native RNG seed expansion (`native/numeric/random.rs`)
 //!   and UUID v4 state advance (`native/text/uuid.rs`).
 //!

@@ -21,7 +21,7 @@ member and the type that declared it form a `Sight` triple, and
 Five rungs. Four name a **place**, nested, so each admits everything the
 one before it did; the fifth names a **set of types**.
 
-| `axle_ast::Visibility` | marker | admits |
+| `axle_ast::declaration::Visibility` | marker | admits |
 |---|---|---|
 | `Private` | *(none)* | the declaring class — for a `struct` or `enum`, **open**: as visible as the struct itself (`Public`), narrowed only by a written rung |
 | `Derived` | `pub(derived)` | the declaring class and every type deriving from it |
@@ -56,7 +56,7 @@ source its author never wrote.
 
 ## The module key
 
-[`ModuleKey`](../../../../crates/2-sema/axle_sema/src/hir_builder/module_key.rs)
+[`ModuleKey`](/crates/2-sema/axle_sema_lowering/src/hir_builder/module_key.rs)
 is `Stdlib`, or `User { krate, file }`. A module *is* a file: the language
 has no `mod` keyword and `axle_project` resolves an import to one file.
 
@@ -80,22 +80,20 @@ the seam both the registration pass and the lowering pass cross. Not from
 the expression's span: a trait's default body and a `when` method are
 grafted onto classes declared in other files.
 
-> **Unverified:** the single write site of `ctx.current_module` in `declaration_visitor` was not located by search; only its reset in `hir_builder/ctx/crate_ctx.rs` was confirmed.
-
 ## Where the check lives
 
 One point per kind of access, and each is the point where that access is
 **built** — never at the call sites, which is the same lesson twice.
 
 A **field** is asked in `lookup_field`
-([`expr/access_grp/access.rs`](../../../../crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs)),
+([`expr/access_grp/access.rs`](/crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs)),
 the one function every path to a field's index goes through — a read, a
 write, `obj?.field`, a destructuring pattern. It was three call sites
 before, and `obj?.field` and destructuring were the two that had forgotten
 it. A check a caller can forget is a check that will be forgotten.
 
 A **method** is asked in `finish_method_call`
-([`expr/dispatch/calls/method/finish.rs`](../../../../crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method/finish.rs)),
+([`expr/dispatch/calls/method/finish.rs`](/crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/method/finish.rs)),
 which every built method call passes through — the instance form and the
 `ClassName.method(…)` form alike. Deliberately not in the resolvers: those
 also answer a *type query* (`method_param_types` asks what a method's parameters
@@ -144,7 +142,7 @@ that build an export.
 The message names the field, the class that declared it, the rung, and
 who that rung admits; the hint names the markers that widen it. Built by
 `SemanticError::field_not_visible`
-([`error/msg/access.rs`](../../../../crates/2-sema/axle_sema/src/error/msg/access.rs)).
+([`error/msg/access.rs`](/crates/2-sema/axle_sema_core/src/error/msg/access.rs)).
 
 ```
 Cannot access field `value` of `Counter` - it is unmarked, so only
@@ -193,4 +191,4 @@ prefix to publish the method, or drop the marker to keep it internal.
 | Struct literal `S { … }` initialising a field that is not visible at the literal | not refused; only writes through an existing value are | `hir_builder/expr/access_grp/access.rs` (`lookup_field`), extended to the literal path |
 | Member confidentiality inside the stdlib | not enforced: `is_visible_here` returns `true` for every rung while `is_stdlib_module` is set | `hir_builder/visibility/mod.rs`, once the stdlib's own modules carry markers |
 | Constructor visibility | no rung; a constructor reaches no name the ladder governs | would need a `Sight` on constructors in `finish_method_call` |
-| `pub(super)` and `pub(in path)` | absent from the grammar | `axle_ast::Visibility` plus the parser, once a nested module hierarchy exists |
+| `pub(super)` and `pub(in path)` | absent from the grammar | `axle_ast::declaration::Visibility` plus the parser, once a nested module hierarchy exists |

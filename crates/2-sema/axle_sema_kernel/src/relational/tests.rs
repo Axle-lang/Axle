@@ -690,7 +690,7 @@ fn reference_relax(dbc: &Dbc, lo: u32, max_hops: u32) -> (Vec<(u32, i128)>, Budg
         let mut pending = Vec::new();
         for (edge, bound) in dbc.iter() {
             if let Some(&d_src) = dist.get(&edge.lo) {
-                let cand = crate::interval::sat_add(d_src, bound.limit);
+                let cand = axle_interval::sat_add(d_src, bound.limit);
                 if cand < dist.get(&edge.hi).copied().unwrap_or(POS_INF) {
                     pending.push((edge.hi, cand));
                 }
@@ -708,7 +708,7 @@ fn reference_relax(dbc: &Dbc, lo: u32, max_hops: u32) -> (Vec<(u32, i128)>, Budg
     }
     let improvable = dbc.iter().any(|(edge, bound)| {
         dist.get(&edge.lo).is_some_and(|&d_src| {
-            crate::interval::sat_add(d_src, bound.limit)
+            axle_interval::sat_add(d_src, bound.limit)
                 < dist.get(&edge.hi).copied().unwrap_or(POS_INF)
         })
     });

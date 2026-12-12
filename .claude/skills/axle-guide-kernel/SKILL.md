@@ -1,6 +1,6 @@
 ---
 name: axle-guide-kernel
-description: "How to consolidate the compiler around its kernels — the 'game engine' model where `axle_sema_kernel` and `axle_codegen_kernel` own every long, strategic or algorithmic mechanism (fixpoints, dominance, exactly-once release, guarded IR construction, annotation resolution, pass scheduling) and sema/codegen only drive them; a rich HIR whose fields carry decisions instead of recomputing them; and clean boundaries between axle_hir, sema, codegen, stdlib and runtime. Covers the doctrine, how to spot salad (duplicated, divergent or forgotten paths), the rule for what moves into a kernel, the proof contract, and the dated reports with ASCII call trees. Use for a consolidation or refactor pass, not for a feature."
+description: "How to consolidate the compiler around its kernels — the 'game engine' model where `axle_sema_kernel`, `axle_codegen_kernel` and `axle_codegen_llvm_kernel` own every long, strategic or algorithmic mechanism (fixpoints, dominance, exactly-once release, guarded IR construction, annotation resolution, pass scheduling) and sema/codegen only drive them; a rich HIR whose fields carry decisions instead of recomputing them; and clean boundaries between axle_hir, sema, codegen, stdlib and runtime. Covers the doctrine, how to spot salad (duplicated, divergent or forgotten paths), the rule for what moves into a kernel, the proof contract, and the dated reports with ASCII call trees. Use for a consolidation or refactor pass, not for a feature."
 ---
 
 # Axle — consolidating around the kernels
@@ -55,14 +55,17 @@ When it moves: the kernel API makes the wrong use **unrepresentable** (private f
 ## Boundaries between the trunks
 
 ```text
-  axle_hir        the rich model: types, stamps (enums/structs), verdicts, setters   (no algorithm)
+  axle_hir_core   the vocabulary: ids, types, stamps (enums/structs), verdicts      (no algorithm)
+  axle_hir        the rich model: nodes, program tables, setters                    (no algorithm)
       ▲   writes            reads
   axle_sema ────────────────────────────────▶ axle_codegen ──▶ LLVM
   (algorithms, facts)                          (transcription only)
       │  drives                                    │  drives
       ▼                                            ▼
-  axle_sema_kernel                          axle_codegen_kernel
+  axle_sema_kernel                          axle_codegen_llvm_kernel
   (engines, algebra)                        (guarded builder, ABI layout, attr plan)
+                                            axle_codegen_kernel
+                                            (caches, release walk, builtin router)
 
   axle_stdlib (.axle + native)  ◀── consumes the HIR/metadata contract; ──▶ axle_runtime (symbols via axle_common::abi)
 ```
@@ -84,7 +87,7 @@ Write long Markdown reports — **named for the problem, never generic, with the
 files. Each report contains, not in a separate file:
 
 1. The problem and its evidence (`file:line`), the conditions that produce it, its blast radius.
-2. A **viable target architecture** for the area (for `codegen/hir_codegen`: the folders, who owns what, the dispatch tree), drawn as **ASCII schemas with arrows and a legend**.
+2. A **viable target architecture** for the area (for `axle_codegen_lowering`: the folders, who owns what, the dispatch tree), drawn as **ASCII schemas with arrows and a legend**.
 3. A **complete call tree** for the algorithm: every function named semantically, every case handled, so that **nothing unforeseen has a place to happen** — a table of cases × outcomes with no `_` row.
 4. The migration lots in dependency order, each with its proof and the tests it adds.
 5. What was **declined**, and why.

@@ -140,7 +140,7 @@ pub(crate) struct FileInfo {
 /// workspace merge keeps it for sema, the flatten merge folds it
 /// in). Ranges are sorted by start. Shared by the CLI's delete-merge
 /// ([`merge`](crate::merge)) and the LSP's blank-in-place unit
-/// ([`unit`](crate::unit)).
+/// ([`unit`](crate::unit::unit)).
 pub(crate) fn suppressed_use_ranges(
     uses: &[UseSite],
     seen: &mut HashSet<String>,

@@ -21,9 +21,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::{env, fs, process};
 
 use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
-use axle_codegen::{labels, OptLevel};
 use axle_common::abi::alloc_report::{ALLOCS, FREES};
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
+use axle_codegen_lowering::labels;
 
 use super::alloc_stats::{build_source_and_run_at, field, is_tally_line, AllocCounter};
 use super::support::{call_needle, function_body, workspace_root};

@@ -93,7 +93,7 @@ The raw doc text (description plus `@tag` lines, joined with `\n`) is stored on 
 
 ### The version gate
 
-The blob's `schema_version` is the hard gate. Every change to a metadata shape bumps `CURRENT_SCHEMA_VERSION` (defined in `axle_hir::stdlib_metadata::types`), and `StdlibMetadata::decode_checked` rejects any blob whose version differs from the running compiler's. The rejection is a typed `SchemaMismatch`, which a loader reports as a corrupt-binary, reinstall error. It is not a bincode panic.
+The blob's `schema_version` is the hard gate. Every change to a metadata shape bumps `CURRENT_SCHEMA_VERSION` (defined in `axle_hir_exports::types`), and `StdlibMetadata::decode_checked` rejects any blob whose version differs from the running compiler's. The rejection is a typed `SchemaMismatch`, which a loader reports as a corrupt-binary, reinstall error. It is not a bincode panic.
 
 At request time, `doc_comments::render_doc_text(raw)` turns the stored text back into Markdown. It is the same renderer `DocComments` uses for live source, so stdlib and user docs render alike.
 

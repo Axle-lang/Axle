@@ -17,24 +17,9 @@ The links, anchors, cited paths and `file.rs:120` references are guarded by
 is content, not integrity. `.claude/roadmap/` is **outside** the roots of the
 gate: nothing verifies the citations of this ledger.
 
-**Closed since the last audit** (do not reopen without a new fact):
-
-- **Ternary operator**: taught in `docs/public/language/tour.md:441`.
-- **Two `ErrorCode`**: there is now only one `pub enum ErrorCode`
-  (`crates/2-sema/axle_sema/src/error/code.rs`); `W0101` appears neither in
-  `crates/`, nor in `docs/`, nor in `docs/internal/`.
-
 **Shipped with no page of its own.** Each one exists and is tested; no page of
 `docs/` teaches it.
 
-- **`p[i]` through a `ptr<T>`** has its own lowering, guarded `unsafe` by E0707,
-  and appears in the CHANGELOG. The FFI page only teaches the form `index × sizeof(T)`
-  bytes (`docs/public/interop/ffi.md:436`).
-  - **Where** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/array_repeat.rs`
-    (`index_access`, read); the write is given to `access_grp/lvalue.rs`,
-    **a path absent from the tree** (`> **To reconfirm:** ` its new location).
-  - **What blocks**: a page section on the `p[i]` sugar at `ptr<T>`.
-  - **Guard**: none; a `compile_pass` that uses it would hold the form.
 - **Static class vs free function**: `docs/public/language/conventions.md` answers
   the `Shared<T>` case (state behind the fields, operations as free functions).
   - **Where** `docs/public/language/conventions.md`.
@@ -47,25 +32,11 @@ gate: nothing verifies the citations of this ledger.
   - **What blocks**: `expr!` is not implemented; the subsection would wait for its implementation.
     > **To reconfirm:** the reference «§15.1» resolves in no page of `docs/internal/` nor of `docs/`.
   - **Guard**: none.
-- **Documented forms that do not parse, and a contradiction on the `Shared` tier**:
-  `docs/internal/memory/ownership/transitions.md:17-26` writes `let buf : own Buffer`
-  and `Nullable<own T>`; no branch of `parse_type` consumes `Token::Own`
-  (it is accepted only as a parameter prefix and as a field qualifier, §476).
-  The real surface of an owned local is `Buffer` (a local is owned), and an absence is `T | null`, never `Nullable<T>`.
-  `docs/internal/memory/memory.md:118` asserts that a `Shared<T>` slot is enough to choose
-  the shared tier, whereas `docs/public/memory/shared.md:164-173` and **E0034** say that
-  it is `share new T(…)` that counts (`let p : Shared<Cell> = new Cell()` is
-  refused).
-  - **Where**: `docs/internal/memory/ownership/transitions.md`, `docs/internal/memory/memory.md`.
-  - **What blocks**: rewriting the two pages; `axle_doccheck` checks links and
-    paths, not the semantics of the examples.
-  - **Guard**: none; a `compile_pass` on the correct form and a `compile_fail`
-    on `let x : own T` would fix the surface.
 
 ### §514 — The `E0504` message does not state the executable sequence
 
 `E0504` on an `own self` method called through a `Shared<T>`: the hint
-(`own_self_through_shared` in `crates/2-sema/axle_sema/src/error/msg/ownership.rs`) says to
+(`own_self_through_shared` in `crates/2-sema/axle_sema_core/src/error/msg/ownership.rs`) says to
 declare the method `self` / `mut self` or to call it on an owned object, but not the
 sequence that gets an owned object out of a handle
 (`let u = unshare c; if (u != null) { u.consume(); }`). The public page
@@ -74,7 +45,7 @@ sequence that gets an owned object out of a handle
 **Guard**: a `compile_fail` that fixes the text of `E0504`
 (`tests/samples/compile_fail/ownership/own_self_through_shared_handle.axle`).
 
-**Where**: `crates/2-sema/axle_sema/src/error/msg/ownership.rs`.
+**Where**: `crates/2-sema/axle_sema_core/src/error/msg/ownership.rs`.
 **Size**: S.
 
 ---
@@ -90,7 +61,7 @@ that of a vanished mechanism, and the sentence around it is then wrong beyond th
 
 | Name cited | Where | What exists |
 |---|---|---|
-| `synthesize_destructors` | `synth_dtor/field_cleanup.rs`, `pipeline/exports.rs` | `synth_dtor::run` |
+| `synthesize_destructors` | `synth_destructors/field_cleanup.rs`, `pipeline/exports.rs` | `synth_destructors::run` |
 | `Machine::write_to_file` | module doc of `axle_codegen/src/binary/object/machine.rs` | nothing of that name |
 | `init` (in a link) | `axle_runtime/src/simd_dispatch/mod.rs` | `__axle_simd_init` |
 
@@ -98,10 +69,10 @@ that of a vanished mechanism, and the sentence around it is then wrong beyond th
 
 | Path cited | Where | Location of the file |
 |---|---|---|
-| `hir_passes::string_acquire` | `synth_dtor/owned_string_fields.rs`, `axle_codegen/.../builtins/string_clone.rs` | `hir_passes/memory/string_acquire` |
+| `hir_passes::string_acquire` | `synth_destructors/owned_string_fields.rs`, `axle_codegen/.../builtins/string_clone.rs` | `hir_passes/memory/string_acquire` |
 | `hir_passes::payload_binder_move` | `hir_checks/ownership/flow/transfers.rs` | `hir_passes/memory/payload_binder_move.rs` |
-| `crate::hir_codegen::functions::bind_params` | `axle_codegen/.../read/function.rs` | the function is `bind_parameters`, in a private module |
-| `crate::hir_codegen::mem::array_size` as the reader of the ceiling | doc of `proven_count_ceiling`, `read/program.rs` | the reader would be `mem::new_array` |
+| `crate::functions::bind_params` | `axle_codegen/.../read/function.rs` | the function is `bind_parameters`, in a private module |
+| `crate::mem::array_size` as the reader of the ceiling | doc of `proven_count_ceiling`, `read/program.rs` | the reader would be `mem::new_array` |
 
 **Sentences whose meaning is in doubt**
 
@@ -114,14 +85,14 @@ that of a vanished mechanism, and the sentence around it is then wrong beyond th
 | the link step is « a subprocess » | doc of `emit_and_link`, `binary/object/compose.rs` | it runs in the process under Windows |
 | the guard is « the region that the increment opens » | doc of `emit_dec_is_last`, `alloc/refcount/dec.rs` | the function decrements |
 | `Withheld`: « three facts, not one » | `drop_insertion/ledger/release/vocab.rs` | the enumeration has six variants |
-| `r == 0` | doc of `int_signed_div`, `axle_codegen_kernel/src/builder/arith.rs` | the parameter is `rhs` |
+| `r == 0` | doc of `int_signed_div`, `axle_codegen_llvm_kernel/src/builder/operators/arith.rs` | the parameter is `rhs` |
 
 **Against the comment conventions**
 
 | Finding | Where |
 |---|---|
 | a figure that looks measured: a `Debug` dump « ten times longer » | `pretty/hir_dump/mod.rs` |
-| a history narration: « how one call site got it and the other did not » | doc of `global_string_ptr`, `axle_codegen_kernel/src/builder/memory.rs` |
+| a history narration: « how one call site got it and the other did not » | doc of `global_string_ptr`, `axle_codegen_llvm_kernel/src/builder/mem/memory.rs` |
 
 **Links that rustdoc never checks**: the build scripts
 (`axle_runtime/build/*.rs`, `axle_stdlib/build.rs`) link `collect_trait_throws`,

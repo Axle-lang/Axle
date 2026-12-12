@@ -51,8 +51,8 @@ codegen
 
 | Phase | Where the wording lives | Shape |
 |---|---|---|
-| sema | `SemanticError::*` factories in `crates/2-sema/axle_sema/src/error/msg/<topic>.rs`, minted by the `def_error!` macro in `crates/2-sema/axle_sema/src/error/diag.rs` | `def_error!(name(args) = E0xxx, "message", hint = "hint")`; the span is appended as the last parameter |
-| codegen | `axle_codegen::error::msg::*` constants and factories, next to the `CodegenError` enum | a `String` handed to `CodegenError::Internal` / `Unsupported` |
+| sema | `SemanticError::*` factories in `crates/2-sema/axle_sema_core/src/error/msg/<topic>.rs`, minted by the `def_error!` macro in `crates/2-sema/axle_sema_core/src/error/diag.rs` | `def_error!(name(args) = E0xxx, "message", hint = "hint")`; the span is appended as the last parameter |
+| codegen | `axle_codegen_lowering::error::msg::*` constants and factories, next to the `CodegenError` enum | a `String` handed to `CodegenError::Internal` / `Unsupported` |
 
 A factory that needs prose built at run time (a pretty-printed type, a list) stays
 hand-written in its `msg/*.rs` module; `SemanticError::type_mismatch(message, span)`
@@ -99,4 +99,4 @@ a form tools (the LSP) can act on without parsing prose:
 | Item | State | Where it would plug in |
 |---|---|---|
 | Structured `data` on other codes | Set for E0002 only. Every other factory carries the message and the span. | `with_data` on the factory of a code whose quick fix needs a typed field. |
-| The `hint:` line is joined into the LSP message text | Done in `semantic_to_diagnostic`, so a client that reads only `message` sees the hint inline. | A separate `Diagnostic` field for the hint, if a client needs it apart from the message. |
+| The `hint:` line is joined into the LSP message text | Done in `semantic_diagnostic`, so a client that reads only `message` sees the hint inline. | A separate `Diagnostic` field for the hint, if a client needs it apart from the message. |

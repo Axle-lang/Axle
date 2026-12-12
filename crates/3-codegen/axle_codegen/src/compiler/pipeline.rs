@@ -8,36 +8,23 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::OnceLock;
 
-use axle_common::SimdCapabilities;
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::program::HirProgram;
 
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::machine::{
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::machine::{
     self, Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
 };
-use axle_codegen_kernel::module::{Module, ModuleLinkError};
+use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
+use axle_codegen_lowering::error::{emit_err, llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lowering::labels;
+use axle_codegen_lowering::units::UnitPlan;
+use axle_codegen_lowering::ProgramLowering;
 
+use super::machine_level::MachineLevel;
 use super::{alloc_stats, Compiler};
-use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
-use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
-use crate::target::{Arch, TargetSpec};
-use crate::units::UnitPlan;
-use crate::{hir_codegen, labels, post_link};
-
-/// Whether a compile may tune for the machine it is running on.
-///
-/// `Refused` is the conservative answer: the target's portable baseline costs
-/// the instructions a tight loop would have used, where `Allowed` on a foreign
-/// target costs a `SIGILL` nothing reports.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum HostTuning {
-    /// The host CPU and features are used.
-    Allowed,
-    /// The target's portable baseline is used.
-    Refused,
-}
+use crate::error::msg;
+use crate::post_link::{self, internalize_post_link, link_visible_symbols, prune_dead_externals};
 
 impl Compiler {
     /// Lower HIR to a fresh module whose per-fn `target-cpu` /
@@ -45,7 +32,7 @@ impl Compiler {
     /// [`Compiler::effective_cpu_attrs`].
     pub(crate) fn compile_module<'ctx>(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         context: &'ctx Context,
         unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
@@ -54,21 +41,32 @@ impl Compiler {
         // read as a table index.
         #[cfg(debug_assertions)]
         hir.assert_well_formed();
-        let default_meta;
-        let meta = match &self.stdlib_meta {
-            Some(m) => m,
-            None => {
-                default_meta = StdlibMetadata::with_defaults();
-                &default_meta
-            }
-        };
-        hir_codegen::compile_hir_to_module_with_meta_and_opts(
+        self.refuse_plan_wider_than_target(hir)?;
+        ProgramLowering {
             hir,
-            context,
-            &self.module_name,
-            meta,
-            self.codegen_options(unit),
-        )
+            module_name: &self.module_name,
+            metadata: &self.stdlib_meta,
+            options: self.codegen_options(unit),
+        }
+        .lower(context)
+    }
+
+    /// Refuse a program sema planned for more SIMD than this build's target
+    /// executes.
+    ///
+    /// Sema shapes loops to the lanes it was told the target has, and the
+    /// functions are stamped with the instruction set this compiler resolved.
+    /// A pair that disagrees would emit an instruction the machine lacks and
+    /// fault at run time, so the disagreement is a diagnostic here.
+    fn refuse_plan_wider_than_target(&self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
+        let offered = self.simd_capabilities();
+        match offered.covers(hir.planned_simd) {
+            true => Ok(()),
+            false => Err(vec![emit_err(msg::planned_simd_exceeds_target(
+                hir.planned_simd,
+                offered,
+            ))]),
+        }
     }
 
     /// Lower HIR, pin triple and data layout, fold in the stdlib / runtime
@@ -77,7 +75,7 @@ impl Compiler {
     /// others fold in.
     pub(super) fn prepare_user_module<'ctx>(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         context: &'ctx Context,
         unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
@@ -184,11 +182,11 @@ impl Compiler {
         if !self.opt_level.runs_optimiser() {
             return Ok(None);
         }
-        let (cpu, features) = self.effective_cpu_attrs();
+        let attrs = self.effective_cpu_attrs();
         machine::build_machine(
             self.effective_target().triple(),
-            cpu.as_deref().unwrap_or(""),
-            features.as_deref().unwrap_or(""),
+            attrs.cpu.as_deref().unwrap_or(""),
+            attrs.features.as_deref().unwrap_or(""),
             self.opt_level.to_machine(),
             self.reloc_mode(),
         )
@@ -244,64 +242,6 @@ impl Compiler {
         post_link::normalize_module_attrs(module);
         Ok(())
     }
-
-    /// Whether this compile may tune for the machine it is running on.
-    ///
-    /// `Allowed` only when [`Compiler::with_native_tuning`] (`--target-cpu
-    /// native`) was asked **and** the effective target is the host. The host
-    /// CPU name and features (`+avx512f`, …) handed to a cross-compile target
-    /// make the backend emit instructions the *target* CPU may not implement:
-    /// a runtime `SIGILL` with no diagnostic in the build. Otherwise `Refused`,
-    /// and the target's portable baseline applies.
-    ///
-    /// The pass/emit machine and the per-fn attribute pair both read this
-    /// through [`Compiler::effective_cpu_attrs`], so it is asked once.
-    pub(super) fn host_tuning(&self) -> HostTuning {
-        if self.native_tuning.is_host() && self.effective_target() == TargetSpec::host() {
-            HostTuning::Allowed
-        } else {
-            HostTuning::Refused
-        }
-    }
-
-    /// The CPU/feature pair for an axis no explicit `--target-cpu` /
-    /// `--target-features` named: the host's under
-    /// [`Compiler::host_tuning`], otherwise the target's portable baseline at
-    /// **every** optimisation level, so an `-O2` artefact is no more host-bound
-    /// than an `-O0` one.
-    fn default_cpu_attrs(&self) -> (Option<String>, Option<String>) {
-        match self.host_tuning() {
-            HostTuning::Allowed => host_cpu_attrs(),
-            HostTuning::Refused => baseline_cpu_attrs(self.effective_target().arch),
-        }
-    }
-
-    /// The CPU + feature pair the emit paths use: an explicit `--target-cpu`
-    /// wins the CPU axis and an explicit `--target-features` the feature axis,
-    /// each falling back to [`Self::default_cpu_attrs`] where it names nothing.
-    pub(super) fn effective_cpu_attrs(&self) -> (Option<String>, Option<String>) {
-        let default = self.default_cpu_attrs();
-        if self.target_cpu.is_none() && self.target_features.is_none() {
-            return default;
-        }
-        (
-            self.target_cpu.clone().or(default.0),
-            self.target_features.clone().or(default.1),
-        )
-    }
-
-    /// The SIMD capabilities of the code this compiler emits, derived from the
-    /// pair `Self::effective_cpu_attrs` stamps on every function, so the lane
-    /// widths and FMA licence sema plans against are the target's — the build
-    /// machine's only when the build asked to be tuned for it.
-    pub fn simd_capabilities(&self) -> SimdCapabilities {
-        let (cpu, features) = self.effective_cpu_attrs();
-        SimdCapabilities::from_target(
-            self.effective_target().arch,
-            cpu.as_deref(),
-            features.as_deref(),
-        )
-    }
 }
 
 /// Map a kernel [`ModuleLinkError`] onto the linker diagnostic factories,
@@ -340,98 +280,50 @@ pub(super) fn verify_module(module: &Module<'_>) -> Result<(), Vec<CodegenError>
 thread_local! {
     /// Per-thread memo of [`Compiler::generic_target_machine`]'s machines; the
     /// reuse mechanism is the kernel's
-    /// [`MachineCache`](axle_codegen_kernel::machine::MachineCache). Per thread
+    /// [`MachineCache`](axle_codegen_llvm_kernel::machine::MachineCache). Per thread
     /// because `Machine` is `!Send + !Sync`.
     static GENERIC_MACHINE_CACHE: RefCell<MachineCache> =
         const { RefCell::new(MachineCache::new()) };
-}
-
-/// The host CPU + feature pair, cached for the process lifetime: the LLVM
-/// scrape is costly and long-running consumers (LSP, test harnesses) ask
-/// repeatedly.
-fn host_cpu_attrs() -> (Option<String>, Option<String>) {
-    static CACHE: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
-    CACHE
-        .get_or_init(|| {
-            let (cpu, feats) = machine::host_cpu();
-            (
-                if cpu.is_empty() { None } else { Some(cpu) },
-                if feats.is_empty() { None } else { Some(feats) },
-            )
-        })
-        .clone()
-}
-
-/// The target's portable baseline pair: the architecture's baseline CPU name
-/// (`x86-64-v2` / `generic`) and its one feature correction
-/// (`-fast-shld-rotate` on x86-64, nothing on AArch64). An empty half becomes
-/// `None`, so nothing is stamped for it.
-fn baseline_cpu_attrs(arch: Arch) -> (Option<String>, Option<String>) {
-    let (cpu, features) = machine::baseline_cpu(arch);
-    (
-        if cpu.is_empty() { None } else { Some(cpu) },
-        if features.is_empty() {
-            None
-        } else {
-            Some(features)
-        },
-    )
 }
 
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::machine::TargetMachineError;
-    use axle_codegen_kernel::module::{Module, ModuleLinkError};
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::machine::TargetMachineError;
+    use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 
-    use super::{
-        baseline_cpu_attrs, module_link_error, pass_manager_machine_error, verify_module, Compiler,
-        HostTuning,
-    };
-    use crate::compiler::NativeTuning;
-    use crate::config::OptLevel;
+    use axle_common::target::{Arch, Platform, Target};
+
+    use axle_hir::program::HirProgram;
+
+    use axle_codegen_lowering::OptLevel;
+
+    use super::{module_link_error, pass_manager_machine_error, verify_module, Compiler};
     use crate::error::msg;
-    use crate::target::{Arch, Platform, TargetSpec};
 
-    fn x86_compiler() -> Compiler {
-        Compiler::new("simd_caps_test").with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
-    }
-
-    /// The default build targets the portable baseline whatever machine
-    /// compiles it: 128-bit lanes, no AVX, no FMA.
+    /// A program sema shaped for AVX2 must not be lowered for a target that
+    /// stays at the baseline: the refusal is the diagnostic that replaces an
+    /// illegal instruction at run time.
     #[test]
-    fn test_simd_capabilities_default_build_is_the_portable_baseline() {
-        let caps = x86_compiler().simd_capabilities();
-        assert_eq!(caps.max_lane_bits(), 128);
-        assert!(!caps.has_avx2 && !caps.has_fma);
-    }
+    fn test_compile_module_refuses_a_program_planned_wider_than_the_target() {
+        let mut hir = HirProgram::default();
+        hir.set_planned_simd(axle_common::SimdCapabilities::from_feature_string("+avx2"));
+        let context = axle_codegen_llvm_kernel::ir::Context::new();
 
-    #[test]
-    fn test_simd_capabilities_explicit_cpu_and_features_follow_the_target() {
-        let v3 = x86_compiler().with_target_cpu_attrs(Some("x86-64-v3".to_string()), None);
-        assert!(v3.simd_capabilities().has_fma);
-        assert_eq!(v3.simd_capabilities().max_lane_bits(), 256);
-        let widened = x86_compiler().with_target_cpu_attrs(None, Some("+avx2".to_string()));
-        assert_eq!(widened.simd_capabilities().max_lane_bits(), 256);
-    }
+        let x86_linux = Compiler::new("planned_simd_refusal").with_target(Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        });
+        let refusal = x86_linux.compile_module(
+            &hir,
+            &context,
+            &axle_codegen_lowering::units::UnitPlan::whole_program(),
+        );
 
-    /// A cross-compile never inherits the host's features, even when the build
-    /// asked to be tuned for the host.
-    #[test]
-    fn test_simd_capabilities_native_tuning_on_a_foreign_target_stays_baseline() {
-        let foreign = if TargetSpec::host().arch == Arch::X86_64 {
-            Arch::Aarch64
-        } else {
-            Arch::X86_64
-        };
-        let compiler = Compiler::new("simd_caps_foreign")
-            .with_target(TargetSpec::new(Platform::Linux, foreign))
-            .with_native_tuning(NativeTuning::Host);
-        let caps = compiler.simd_capabilities();
-        assert_eq!(caps.max_lane_bits(), 128);
+        assert!(refusal.is_err());
     }
 
     /// A second call with the same `(triple, opt, reloc)` key returns the
@@ -439,7 +331,7 @@ mod tests {
     /// subtarget lookup.
     #[test]
     fn test_generic_target_machine_reuses_the_cached_allocation() {
-        let compiler = Compiler::new("generic_machine_cache_test").with_target(TargetSpec::host());
+        let compiler = Compiler::new("generic_machine_cache_test").with_target(Target::host());
         let first = compiler
             .generic_target_machine()
             .expect("the host triple must resolve to a generic target machine");
@@ -489,16 +381,6 @@ mod tests {
         );
     }
 
-    /// The architecture other than the host's, so a cross-target case is real on
-    /// whatever machine runs the suite.
-    fn foreign_arch() -> Arch {
-        if TargetSpec::host().arch == Arch::X86_64 {
-            Arch::Aarch64
-        } else {
-            Arch::X86_64
-        }
-    }
-
     /// A module holding one defined function that returns, so a pass has IR to
     /// leave alone or to change.
     fn module_with_a_returning_function(context: &Context) -> Module<'_> {
@@ -512,87 +394,12 @@ mod tests {
         module
     }
 
-    /// A native build on a foreign target is refused: the host CPU would emit
-    /// instructions the target may not implement.
-    #[test]
-    fn test_host_tuning_native_on_a_foreign_target_is_refused() {
-        let compiler = Compiler::new("host_tuning_foreign")
-            .with_target(TargetSpec::new(Platform::Linux, foreign_arch()))
-            .with_native_tuning(NativeTuning::Host);
-        assert_eq!(compiler.host_tuning(), HostTuning::Refused);
-    }
-
-    /// A native build on the host target is the one case that may use the host CPU.
-    #[test]
-    fn test_host_tuning_native_on_the_host_target_is_allowed() {
-        let compiler = Compiler::new("host_tuning_host")
-            .with_target(TargetSpec::host())
-            .with_native_tuning(NativeTuning::Host);
-        assert_eq!(compiler.host_tuning(), HostTuning::Allowed);
-    }
-
-    /// The default build is portable, so it never reads the host CPU even on the
-    /// host target.
-    #[test]
-    fn test_host_tuning_default_build_is_refused_on_the_host_target() {
-        let compiler = Compiler::new("host_tuning_default").with_target(TargetSpec::host());
-        assert_eq!(compiler.host_tuning(), HostTuning::Refused);
-    }
-
-    /// An explicit `--target-cpu` names the CPU axis only: the feature axis keeps
-    /// the target's baseline, as the documented fallback says.
-    #[test]
-    fn test_effective_cpu_attrs_explicit_cpu_keeps_the_baseline_features() {
-        let (_, baseline_features) = baseline_cpu_attrs(Arch::X86_64);
-        assert!(
-            baseline_features.is_some(),
-            "the x86-64 baseline carries a feature correction"
-        );
-        let compiler = Compiler::new("cpu_only")
-            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
-            .with_target_cpu_attrs(Some("x86-64-v3".to_string()), None);
-        let (cpu, features) = compiler.effective_cpu_attrs();
-        assert_eq!(cpu.as_deref(), Some("x86-64-v3"));
-        assert_eq!(features, baseline_features);
-    }
-
-    /// An explicit `--target-features` names the feature axis only: the CPU keeps
-    /// the target's baseline.
-    #[test]
-    fn test_effective_cpu_attrs_explicit_features_keep_the_baseline_cpu() {
-        let (baseline_cpu, _) = baseline_cpu_attrs(Arch::X86_64);
-        let compiler = Compiler::new("features_only")
-            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
-            .with_target_cpu_attrs(None, Some("+avx2".to_string()));
-        let (cpu, features) = compiler.effective_cpu_attrs();
-        assert_eq!(cpu, baseline_cpu);
-        assert_eq!(features.as_deref(), Some("+avx2"));
-    }
-
-    /// Both axes named: each explicit value is the one stamped.
-    #[test]
-    fn test_effective_cpu_attrs_explicit_cpu_and_features_are_both_stamped() {
-        let compiler = Compiler::new("both_axes")
-            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
-            .with_target_cpu_attrs(Some("x86-64-v4".to_string()), Some("+avx512f".to_string()));
-        let (cpu, features) = compiler.effective_cpu_attrs();
-        assert_eq!(cpu.as_deref(), Some("x86-64-v4"));
-        assert_eq!(features.as_deref(), Some("+avx512f"));
-    }
-
-    /// The AArch64 baseline names a CPU and stamps no feature correction.
-    #[test]
-    fn test_baseline_cpu_attrs_aarch64_stamps_no_feature_correction() {
-        let (_, features) = baseline_cpu_attrs(Arch::Aarch64);
-        assert_eq!(features, None);
-    }
-
     /// Below `-O2` no pass machine is built: the canonicalisation runs on the
     /// generic machine instead.
     #[test]
     fn test_pass_target_machine_below_o2_builds_no_machine() {
         let compiler = Compiler::new("below_o2")
-            .with_target(TargetSpec::host())
+            .with_target(Target::host())
             .with_opt_level(OptLevel::O1);
         let machine = compiler
             .pass_target_machine()
@@ -604,7 +411,7 @@ mod tests {
     #[test]
     fn test_pass_target_machine_at_o2_builds_the_configured_machine() {
         let compiler = Compiler::new("at_o2")
-            .with_target(TargetSpec::host())
+            .with_target(Target::host())
             .with_opt_level(OptLevel::O2);
         let machine = compiler
             .pass_target_machine()
@@ -617,7 +424,7 @@ mod tests {
     #[test]
     fn test_run_passes_at_o0_succeeds_and_leaves_the_ir_as_emitted() {
         let compiler = Compiler::new("o0_passes")
-            .with_target(TargetSpec::host())
+            .with_target(Target::host())
             .with_opt_level(OptLevel::O0);
         let context = Context::new();
         let module = module_with_a_returning_function(&context);

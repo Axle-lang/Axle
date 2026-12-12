@@ -5,7 +5,7 @@ SSA value, or a stack slot (an entry-block `alloca`) that can be read and writte
 in memory. `slot_class` decides this for each binding and stamps the answer on
 the HIR. Codegen reads the stamp and does not re-derive it.
 
-Module: `crates/2-sema/axle_sema/src/hir_passes/memory/slot_class/`. The row is
+Module: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/slot_class/`. The row is
 the last of the post-check schedule, `PassTier::Optimise`. It runs after
 `self_tail_call` and `auto_vectorize`, which can add reassignments, and after
 `ptr_offset`, which can add address-of expressions.
@@ -19,7 +19,7 @@ shared or heap). The tier is encoded in the
 binding's initializer.
 
 ```rust
-// crates/0-base/axle_hir/src/program/model/binding.rs
+// crates/0-base/axle_hir_core/src/verdict/abi/param_slot.rs
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SlotClass {
     /// Read-only, non-address-taken — keep on the register.
@@ -133,7 +133,7 @@ is a sema bug, and it surfaces as an internal codegen error.
 
 ## Guards
 
-- `crates/2-sema/axle_sema/src/hir_passes/memory/slot_class/mod.rs` holds the
+- `crates/2-sema/axle_sema_passes/src/hir_passes/memory/slot_class/mod.rs` holds the
   unit tests: read-only locals and parameters downgrade to `Direct`; assigned
   locals, assigned parameters, address-taken parameters and an address-taken
   indexed receiver stay `Alloca`.

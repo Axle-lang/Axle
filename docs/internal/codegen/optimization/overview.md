@@ -4,7 +4,7 @@
 
 **Why.** LLVM optimises only what it can prove. Sema knows far more about ownership and aliasing than the IR shows, and these annotations carry that knowledge across.
 
-**How.** `hir_codegen/optimization/` is the catalogue, folder by kind (`attrs/`, `metadata/`, `intrinsics/`). Each annotation reads a fact sema stamped on the HIR (CONV-001) and never derives its own.
+**How.** `axle_codegen_lowering/src/optimization/` is the catalogue, folder by kind (`attrs/`, `metadata/`, `intrinsics/`). Each annotation reads a fact sema stamped on the HIR (CONV-001) and never derives its own.
 
 ```text
 sema (HIR stamps)  ──▶  codegen (transcribes)  ──▶  IR annotation  ──▶  LLVM pass
@@ -37,15 +37,17 @@ optimization/
 │   ├── call_conv.rs         # fastcc where sema's call_convention is Fast, on internal bodies (decl + call site)
 │   ├── return_attrs.rs      # return-slot nonnull / noundef / noalias
 │   ├── pointee.rs           # the dereferenceable(n) / align(n) both positions read
-│   ├── runtime_attrs/       # per-symbol attr bundles: catalogue.rs (the table) + plan.rs (projection + doors) + mod.rs (entry) + hoist_tests.rs
+│   ├── runtime_attrs/       # per-symbol attr bundles: catalogue.rs (the table) + plan.rs (projection + doors) + mod.rs (entry) + plan_tests.rs + hoist_tests.rs
 │   ├── memory_effect.rs     # sema's MemoryEffect projected onto LLVM's typed memory(...) attribute
-│   ├── names.rs             # the free-form string attribute key alloc-family (allockind is the kernel's AllocFnKind)
+│   ├── names.rs             # the free-form string attribute key alloc-family (allockind is the LLVM kernel's AllocFnKind)
+│   ├── value_window.rs      # the range(iN lo, hi) a bounded integer parameter or result earns
 │   └── param_attrs/
 │       ├── annotated.rs     # noalias
 │       ├── nullness.rs      # nonnull / noundef
 │       ├── dereferenceable.rs # dereferenceable(N) / align on field-pointer loads
 │       ├── ref_attrs.rs     # readonly / writeonly / nocapture
-│       └── mod.rs           # param-attr application entry
+│       ├── walk.rs          # the one walk that files every slot's answers into the plan
+│       └── mod.rs           # wiring
 │   # (nounwind / cold / willreturn / mustprogress / memory(...) / nofree /
 │   #  nosync are attached in ../functions/declare.rs, not here)
 ├── metadata/
@@ -81,10 +83,10 @@ never spell the `@llvm.*` name inline — each forwards to a
 `LL_INTR_LIFETIME_{START,END}`, `LL_INTR_MEMCPY_INLINE_I64`), so
 `labels/` is the one module answering "what LLVM intrinsics does codegen
 declare". `memcpy_inline` stamps the pointee alignment on its two
-pointer call-args through the kernel helper
-`axle_codegen_kernel::annotate::apply_call_param_align` rather than a local literal.
+pointer call-args through the LLVM kernel helper
+`axle_codegen_llvm_kernel::annotate::apply_call_param_align` rather than a local literal.
 The integer-valued attributes (`allocsize`, `memory`, `dereferenceable`,
-`align`) are the kernel's to spell; `optimization::attrs::names` holds only the
+`align`) are the LLVM kernel's to spell; `optimization::attrs::names` holds only the
 free-form *string* key/value attribute `alloc-family`.
 
 ## Sema → codegen contract
@@ -134,7 +136,7 @@ small body into every caller. `-O0` runs no pass at all: a floor that runs a
 handful of passes is a floor nobody can reason about, and a truly pass-free `-O0`
 is the anchor a debug-info pass attaches to.
 
-The `-O3` tail (`OptLevel::pass_pipeline_tail`, carried as `PassPipeline::tail`)
+The `-O3` tail (`MachineLevel::pass_pipeline_tail`, carried as `PassPipeline::tail`)
 re-runs the loop vectoriser once the spec has finished. A loop whose unit stride
 only becomes provable after the spec's own vectoriser slot (a rectangle fill
 through a 64-bit index into a raw plane) leaves the spec scalar; the second run
@@ -154,7 +156,7 @@ baseline (`x86-64-v2` / `generic`) by default; the host CPU only under an
 explicit `--target-cpu native` (`Compiler::with_native_tuning`). An explicit
 `--target-cpu` / `--target-features` names its own axis and wins over the
 default. Every machine is built through the one kernel constructor
-`axle_codegen_kernel::target::build_machine` (reloc / code-model SSOT).
+`axle_codegen_llvm_kernel::machine::build_machine` (reloc / code-model SSOT).
 
 When stdlib bitcode was merged, `prepare_user_module` runs a
 **standalone `globaldce`** (`strip_dead_globals`, generic machine) after
@@ -180,9 +182,9 @@ inline header load, so no call to it is left for the fold to inline (see the
 Limits / Uncabled section).
 
 The hottest primitives don't need this: `RefcountInc`/`Dec` and `ArenaAlloc`
-are already lowered inline as IR by `hir_codegen/alloc/refcount/` and
+are already lowered inline as IR by `axle_codegen_lowering/src/alloc/refcount/` and
 `alloc/arena_inline.rs` / `alloc/arena_alloc.rs`. The container element
-acquisition `__string_clone` is lowered by `hir_codegen/builtins/string_clone.rs`
+acquisition `__string_clone` is lowered by `axle_codegen_lowering/src/builtins/string_clone.rs`
 too, and the stdlib collections inline through the merged `STDLIB_BITCODE`.
 Measurement picks the targets, not principle.
 
@@ -202,7 +204,7 @@ program comes in ahead of the equivalent Rust `.clone()`.
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
 module (`src/mem/shared/shared_obj.rs`,
 `src/ffi/marshal/{string_free,string_len,byte_at}.rs`)
-to **textual** LLVM IR (textual because the kernel's `parse_ir` rejects rustc's
+to **textual** LLVM IR (textual because the LLVM kernel's `parse_ir` rejects rustc's
 *bitcode* encoding even at a matching LLVM version), and generates the
 `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array (`src/lib.rs` `include!`s it)
 pairing each leaf's name with its blob — declaring a leaf is a one-line edit
@@ -213,9 +215,9 @@ allocation inside an inlined leaf is invisible to the allocator redirect, and
 so does `NativeLeaves::OutOfLine`, for a module that must not depend on the
 build host),
 `Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` registers
-the whole batch on `axle_codegen_kernel::module::NativeIrRegistry`, and
+the whole batch on `axle_codegen_llvm_kernel::module::NativeIrRegistry`, and
 `Compiler::import_native_ir` folds it into the user module in one
-`NativeIrRegistry::fold_into` call through the kernel's
+`NativeIrRegistry::fold_into` call through the LLVM kernel's
 `import_ir_as_available_externally`, which re-links every definition as
 **`available_externally`** with its `target-cpu` / `target-features`
 attributes stripped — so the `default<O…>` inliner pulls the body into the

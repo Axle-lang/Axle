@@ -11,9 +11,11 @@
 //! would get past codegen, `Err(())` with the diagnostics on stderr otherwise —
 //! the same contract as [`super::run_check_pipeline_unit`].
 
-use axle_codegen::CodegenError;
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
+
 use axle_sema::UnreachedBodies;
+
+use axle_codegen::CodegenError;
 
 use super::{errors, front, make_compiler, make_profiler, render, PipelineOptions};
 
@@ -42,7 +44,7 @@ pub fn lower_and_verify(
 /// [`super::run_check_pipeline_unit`] followed by [`lower_and_verify`].
 #[allow(clippy::result_unit_err)]
 pub fn run_deep_check_pipeline_unit(
-    files: &[axle_project::UnitFile],
+    files: &[axle_project::unit::UnitFile],
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
@@ -68,9 +70,12 @@ pub fn run_deep_check_pipeline_unit(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
 

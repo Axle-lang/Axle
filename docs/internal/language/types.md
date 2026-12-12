@@ -183,7 +183,7 @@ genuinely does not exist there rather than being shadowed.
 
 ### Numeric conversions (`as`)
 **Which conversions are implicit.** One table answers for every context
-(`HirType::conversion`, `crates/0-base/axle_hir/src/ty/conversion.rs`): a
+(`HirType::conversion`, `crates/0-base/axle_hir_core/src/ty/numeric/conversion.rs`): a
 conversion is *lossless* when every value of the source is a value of the target,
 and a lossless one needs no spelling — in a `let`, an argument, a `return`, a
 ternary or a `match` arm.
@@ -371,7 +371,7 @@ confined".
   and is a distinct type rather than a substitution for its target. Treat
   it as a documented convenience name, not a zero-cost synonym.
 - Codegen gives the alias a body of one field, the target's mapped type
-  (`hir_codegen/types/decl_types.rs`): a single-field struct wrapping the
+  (`axle_codegen_lowering/src/types/decl_types.rs`): a single-field struct wrapping the
   target's layout.
 
 ## Diagnostics at a glance
@@ -420,7 +420,7 @@ confined".
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Methods on `i8` and `i16` receivers | Not offered: a receiver admits methods only when a row in the primitive table names it, and neither width has a row. | The rows of `NUMERIC_METHODS` in `crates/0-base/axle_hir/src/tables/primitive_methods.rs`. |
+| Methods on `i8` and `i16` receivers | Not offered: a receiver admits methods only when a row in the primitive table names it, and neither width has a row. | The rows of `NUMERIC_METHODS` in `crates/0-base/axle_hir_core/src/tables/primitive_methods.rs`. |
 | `abs` on an unsigned width | Not offered by design: an unsigned value has no magnitude, so the call is `method not found` (E0015). | None: the absence is the answer. |
-| Lane counts the parser accepts for each vector element type | **Unverified**: the width gate (64, 128, 256 or 512 bits) is confirmed, the full set of accepted counts is on the [`simd/`](../simd/) pages. | `parse_simd_vec_name` in `crates/2-sema/axle_sema/src/hir_builder/types/names.rs`. |
+| Lane counts the parser accepts for each vector element type | **Unverified**: the width gate (64, 128, 256 or 512 bits) is confirmed, the full set of accepted counts is on the [`simd/`](../simd/) pages. | `parse_simd_vec_name` in `crates/2-sema/axle_sema_lowering/src/hir_builder/types/names.rs`. |
 

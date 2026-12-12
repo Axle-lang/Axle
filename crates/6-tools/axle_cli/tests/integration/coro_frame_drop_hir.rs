@@ -12,9 +12,10 @@
 //! The descriptor is read off the IR because that is the form the runtime
 //! walks.
 
-use axle_codegen::labels;
-use axle_codegen::OptLevel;
 use axle_common::abi::{symbol, ASYNC_DROP_ARRAY};
+
+use axle_codegen::OptLevel;
+use axle_codegen_lowering::labels;
 
 use super::support::{emit_hir, emit_ir_raw, workspace_root};
 

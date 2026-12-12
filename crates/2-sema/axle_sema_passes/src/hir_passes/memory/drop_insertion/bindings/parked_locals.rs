@@ -1,0 +1,736 @@
+//! The names a body hands to a second owner that outlives the call.
+//!
+//! A local declared from a fresh allocation, or a name bound to an `own`
+//! parameter, is the caller's to release when the body only returns it. When the
+//! body also parks it — stores it in a field or a global, passes it to a callee
+//! that keeps it, captures it, builds a value around it — a second owner holds
+//! the same block, and the caller that took the result as its sole owner
+//! releases what that owner releases too.
+//!
+//! Entry: a function body and the callee fact "keeps its argument". Exit: the
+//! locals and parameters named anywhere but as the plain operand of a `return`
+//! (seen through the casts that keep the object, a nullable widening among them),
+//! the base of an index, a field access or a `.length`, a base of a bulk array
+//! statement (the loop it replaced indexed it), a `let` that only renames
+//! them, the operand of a `drop` (which ends the block rather than handing it
+//! on, unless a rename gives the block a second name), an argument the
+//! callee provably does not keep, or an argument a constructor takes when its
+//! new object is stored back under the same name (`head = new Cell(t, head)`).
+//! A rename joins its two
+//! names to one verdict, so a buffer parked through a second name is parked.
+//!
+//! Which way it errs: every shape not listed counts as parking, which withholds
+//! the caller's release of the result — a leak, never a double free. A value read
+//! out of a name by index or field is not the name, so parking that value does
+//! not park the name.
+
+use std::collections::HashSet;
+
+use axle_hir_core::ids::{LocalId, ParamId};
+
+use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
+
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+
+/// Whether the callee keeps the argument at a position past the call.
+pub(in super::super) type RetainsArgument<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
+
+/// A binding a body reads by its bare name.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Name {
+    Local(LocalId),
+    Param(ParamId),
+}
+
+impl Name {
+    /// The binding `expr` is, when it is nothing else.
+    fn of(expr: &HirExpr) -> Option<Self> {
+        expr.reads_local()
+            .map(Self::Local)
+            .or_else(|| expr.reads_param().map(Self::Param))
+    }
+}
+
+/// The locals and parameters a body parks — see the module doc.
+pub(in super::super) struct ParkedLocals {
+    names: HashSet<Name>,
+}
+
+impl ParkedLocals {
+    /// The names `body` parks, asking `retains` about every argument that is a
+    /// bare name and `facts` what each constructor does with its arguments.
+    pub(in super::super) fn of(
+        body: &HirBlock,
+        facts: &OwnershipFacts,
+        retains: RetainsArgument<'_>,
+    ) -> Self {
+        let mut scan = Scan {
+            facts,
+            retains,
+            parked: HashSet::new(),
+            renames: Vec::new(),
+            dropped: Vec::new(),
+        };
+        // The body's own tail is returned like a `return` operand; a nested
+        // block's tail is an intermediate value and is read as a name.
+        for stmt in &body.stmts {
+            scan.visit_stmt(stmt);
+        }
+        if let Some(result) = body.result.as_deref() {
+            scan.visit_returned(result);
+        }
+        scan.settle_renames();
+        ParkedLocals { names: scan.parked }
+    }
+
+    /// Whether the body parks `local`.
+    pub(in super::super) fn contains(&self, local: LocalId) -> bool {
+        self.names.contains(&Name::Local(local))
+    }
+
+    /// Whether the body parks `param`.
+    pub(in super::super) fn contains_param(&self, param: ParamId) -> bool {
+        self.names.contains(&Name::Param(param))
+    }
+}
+
+/// A `let` that only gives a binding a second name.
+struct Rename {
+    alias: LocalId,
+    origin: Name,
+}
+
+struct Scan<'a> {
+    facts: &'a OwnershipFacts,
+    retains: RetainsArgument<'a>,
+    parked: HashSet<Name>,
+    renames: Vec<Rename>,
+    /// The names a `drop` releases directly.
+    dropped: Vec<Name>,
+}
+
+impl Scan<'_> {
+    /// An operand the function hands to its caller: a bare name, or a value
+    /// block whose tail is one, is returned rather than parked. The block's
+    /// statements still run through the scan.
+    ///
+    /// The name is read through the casts that keep its object: `return l`
+    /// into a `T | null` return is `l` wrapped in a nullable widening, and it
+    /// hands the caller the same block. Only the returned operand reads through
+    /// them; an argument or a rename keeps reading the bare name.
+    fn visit_returned(&mut self, value: &HirExpr) {
+        let returned_name = |operand: &HirExpr| Name::of(operand.peel_object_casts());
+        match &value.kind {
+            HirExprKind::Block(block)
+                if block.result.as_deref().and_then(returned_name).is_some() =>
+            {
+                for stmt in &block.stmts {
+                    self.visit_stmt(stmt);
+                }
+            }
+            _ if returned_name(value).is_some() => {}
+            _ => self.visit_expr(value),
+        }
+    }
+
+    /// `name = new C(.., name, ..)` with a constructor that takes the argument:
+    /// the object the old value goes into is stored back under the same name, so
+    /// the name stays the only holder of both. A constructor that does not take
+    /// it leaves the binding live beside the new object, and any other read of
+    /// the name inside the value parks it as usual. A value that is not a new
+    /// object is read whole.
+    fn visit_stored_into_itself(&mut self, target: LocalId, value: &HirExpr) {
+        let allocation = value.peel_transparent();
+        if allocation.allocation_args().is_none() {
+            self.visit_expr(value);
+            return;
+        }
+        for argument in self.facts.allocation_ctor_args(allocation) {
+            match argument.consumes_local(target) {
+                true => {}
+                false => self.visit_expr(argument.value),
+            }
+        }
+    }
+
+    /// A bulk array statement is the loop `dst[i] = src[i]` folded into one
+    /// node: its buffers are index receivers there, so a bare name in that
+    /// position reads elements and parks nothing. Any other shape in a base
+    /// position, and every value operand, is read as usual.
+    fn visit_bulk_array(&mut self, stmt: &HirStmt) {
+        let Some(operands) = stmt.kind.bulk_array_operands() else {
+            return walk_hir_stmt(self, stmt);
+        };
+        for base in operands.bases {
+            if Name::of(base).is_none() {
+                self.visit_expr(base);
+            }
+        }
+        for value in operands.values {
+            self.visit_expr(value);
+        }
+    }
+
+    /// A `drop` of a name ends the block it held and parks nothing: the place is
+    /// dead until a store refills it, and reading it first is refused upstream.
+    /// A dropped name that shares its block with another through a rename is the
+    /// exception, since the other name still reads the released block.
+    fn park_dropped_renames(&mut self) {
+        for name in &self.dropped {
+            let renamed = self
+                .renames
+                .iter()
+                .any(|rename| rename.origin == *name || Name::Local(rename.alias) == *name);
+            if renamed {
+                self.parked.insert(*name);
+            }
+        }
+    }
+
+    /// A rename joins its two names: they hold one block, so parking either parks
+    /// both. Repeated until nothing joins, so a chain of renames settles.
+    fn settle_renames(&mut self) {
+        self.park_dropped_renames();
+        loop {
+            let before = self.parked.len();
+            for rename in &self.renames {
+                let alias = Name::Local(rename.alias);
+                if self.parked.contains(&alias) {
+                    self.parked.insert(rename.origin);
+                } else if self.parked.contains(&rename.origin) {
+                    self.parked.insert(alias);
+                }
+            }
+            if self.parked.len() == before {
+                return;
+            }
+        }
+    }
+}
+
+impl HirVisit for Scan<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        match &stmt.kind {
+            HirStmtKind::Return(Some(value)) => self.visit_returned(value),
+            HirStmtKind::VariableDecl(decl) => match decl.init.as_ref().and_then(Name::of) {
+                Some(origin) => self.renames.push(Rename {
+                    alias: decl.local,
+                    origin,
+                }),
+                None => walk_hir_stmt(self, stmt),
+            },
+            HirStmtKind::Free(operand) if Name::of(operand).is_some() => {
+                self.dropped.extend(Name::of(operand));
+            }
+            HirStmtKind::ArrayFill(_) | HirStmtKind::ArrayCopy(_) | HirStmtKind::ArrayMove(_) => {
+                self.visit_bulk_array(stmt)
+            }
+            _ => walk_hir_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        match &expr.kind {
+            HirExprKind::Local(id) => {
+                self.parked.insert(Name::Local(*id));
+            }
+            HirExprKind::Param(id) => {
+                self.parked.insert(Name::Param(*id));
+            }
+            HirExprKind::Index(index) if Name::of(&index.receiver).is_some() => {
+                self.visit_expr(&index.idx);
+            }
+            HirExprKind::ArrayLen(len) if Name::of(&len.receiver).is_some() => {}
+            HirExprKind::Field(field) if Name::of(&field.receiver).is_some() => {}
+            HirExprKind::Assign(assign) => match assign.target {
+                HirLValue::Local(target) => self.visit_stored_into_itself(target, &assign.value),
+                HirLValue::Param(_)
+                | HirLValue::Field { .. }
+                | HirLValue::Index { .. }
+                | HirLValue::Deref(_)
+                | HirLValue::Error => walk_hir_expr(self, expr),
+            },
+            HirExprKind::Call(call) => {
+                if let HirCallTarget::Indirect(callee) = &call.target {
+                    self.visit_expr(callee);
+                }
+                for (position, argument) in call.args.iter().enumerate() {
+                    match Name::of(argument) {
+                        Some(name) => {
+                            if (self.retains)(&call.target, position) {
+                                self.parked.insert(name);
+                            }
+                        }
+                        None => self.visit_expr(argument),
+                    }
+                }
+            }
+            _ => walk_hir_expr(self, expr),
+        }
+    }
+
+    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+        match lvalue {
+            HirLValue::Index { receiver, idx, .. } if Name::of(receiver).is_some() => {
+                self.visit_expr(idx);
+            }
+            HirLValue::Field { receiver, .. } if Name::of(receiver).is_some() => {}
+            _ => walk_hir_lvalue(self, lvalue),
+        }
+    }
+
+    fn visit_capture_source(&mut self, source: &CaptureSource) {
+        if let CaptureSource::Local(id) = source {
+            self.parked.insert(Name::Local(*id));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds};
+
+    use axle_hir::expr::{CallEffect, HirAssignExpr, HirCallExpr, HirRangeBinary};
+    use axle_hir::program::HirProgram;
+    use axle_hir::stmt::{HirArrayCopyStmt, HirVariableDecl};
+
+    use super::*;
+
+    const BUFFER: LocalId = LocalId::new(0);
+    const ALIAS: LocalId = LocalId::new(1);
+    const SECOND_ALIAS: LocalId = LocalId::new(2);
+    const OWNED: ParamId = ParamId::new(0);
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn array_ty() -> HirType {
+        HirType::HeapOwned(Box::new(HirType::I8))
+    }
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), array_ty(), kind)
+    }
+
+    fn read(local: LocalId) -> HirExpr {
+        expr(HirExprKind::Local(local))
+    }
+
+    fn read_param(param: ParamId) -> HirExpr {
+        expr(HirExprKind::Param(param))
+    }
+
+    fn statement(kind: HirStmtKind) -> HirStmt {
+        HirStmt::new(kind, sp())
+    }
+
+    fn declare(local: LocalId, init: HirExpr) -> HirStmt {
+        statement(HirStmtKind::VariableDecl(HirVariableDecl {
+            local,
+            name: "l".into(),
+            ty: array_ty(),
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }))
+    }
+
+    fn returns(local: LocalId) -> HirStmt {
+        statement(HirStmtKind::Return(Some(read(local))))
+    }
+
+    /// `self.buf = <value>;` — the store that parks it.
+    fn store_value_in_field(value: HirExpr) -> HirStmt {
+        let receiver = expr(HirExprKind::SelfExpr);
+        let target = HirLValue::Field {
+            receiver: Box::new(receiver),
+            index: 0,
+            origin: TypeId::new(1),
+            bytes: Default::default(),
+        };
+        statement(HirStmtKind::Expression(expr(HirExprKind::Assign(
+            HirAssignExpr {
+                target,
+                value: Box::new(value),
+            },
+        ))))
+    }
+
+    fn store_in_field(local: LocalId) -> HirStmt {
+        store_value_in_field(read(local))
+    }
+
+    /// A call expression naming `target`, with `args`.
+    fn call(target: HirCallTarget, args: Vec<HirExpr>) -> HirExpr {
+        expr(HirExprKind::Call(HirCallExpr {
+            target,
+            args,
+            callee_span: sp(),
+            effect: CallEffect::default(),
+        }))
+    }
+
+    /// `callee(<local>);`
+    fn pass_to_callee(local: LocalId) -> HirStmt {
+        statement(HirStmtKind::Expression(call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            vec![read(local)],
+        )))
+    }
+
+    fn parked(stmts: Vec<HirStmt>, retains: bool) -> ParkedLocals {
+        let body = HirBlock::new(stmts, sp());
+        let facts = OwnershipFacts::build(&HirProgram::new());
+        ParkedLocals::of(&body, &facts, &|_, _| retains)
+    }
+
+    /// The local only returned is not parked: the shape the verdict exists for.
+    #[test]
+    fn test_parked_locals_a_local_only_returned_is_not_parked() {
+        let found = parked(vec![declare(BUFFER, read(ALIAS)), returns(BUFFER)], true);
+        assert!(!found.contains(BUFFER));
+    }
+
+    /// A store into a field names the local as the stored value.
+    #[test]
+    fn test_parked_locals_a_field_store_parks_the_local() {
+        let found = parked(vec![store_in_field(BUFFER), returns(BUFFER)], false);
+        assert!(found.contains(BUFFER));
+    }
+
+    /// An argument is parking only when the callee keeps it.
+    #[test]
+    fn test_parked_locals_an_argument_parks_only_when_the_callee_keeps_it() {
+        let kept = parked(vec![pass_to_callee(BUFFER), returns(BUFFER)], true);
+        let borrowed = parked(vec![pass_to_callee(BUFFER), returns(BUFFER)], false);
+        assert!(kept.contains(BUFFER));
+        assert!(!borrowed.contains(BUFFER));
+    }
+
+    /// Parking through a second name parks the first: one block, two names.
+    #[test]
+    fn test_parked_locals_a_rename_that_is_parked_parks_its_origin() {
+        let found = parked(
+            vec![
+                declare(ALIAS, read(BUFFER)),
+                store_in_field(ALIAS),
+                returns(BUFFER),
+            ],
+            false,
+        );
+        assert!(found.contains(BUFFER));
+    }
+
+    /// And the other way: a name bound after its origin was parked is parked.
+    #[test]
+    fn test_parked_locals_a_rename_of_a_parked_origin_is_parked() {
+        let found = parked(
+            vec![
+                store_in_field(BUFFER),
+                declare(ALIAS, read(BUFFER)),
+                returns(ALIAS),
+            ],
+            false,
+        );
+        assert!(found.contains(ALIAS));
+    }
+
+    /// A local read in the callee position of an indirect call is the argument of
+    /// the call that produces the function value: `keeper(b)(i)` keeps `b`.
+    #[test]
+    fn test_parked_locals_a_local_in_an_indirect_callee_is_parked() {
+        let producer = call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            vec![read(BUFFER)],
+        );
+        let outer = call(HirCallTarget::Indirect(Box::new(producer)), Vec::new());
+        let found = parked(
+            vec![statement(HirStmtKind::Expression(outer)), returns(BUFFER)],
+            true,
+        );
+        assert!(found.contains(BUFFER));
+    }
+
+    /// `drop <local>;`
+    fn drops(local: LocalId) -> HirStmt {
+        statement(HirStmtKind::Free(read(local)))
+    }
+
+    /// A `drop` ends the block the name held; it hands it to nobody.
+    #[test]
+    fn test_parked_locals_a_dropped_local_is_not_parked() {
+        let found = parked(
+            vec![
+                declare(BUFFER, expr(HirExprKind::Error)),
+                drops(BUFFER),
+                returns(BUFFER),
+            ],
+            false,
+        );
+        assert!(!found.contains(BUFFER));
+    }
+
+    /// A name that shares its block with a dropped one still reads released
+    /// storage, so the drop parks both.
+    #[test]
+    fn test_parked_locals_a_dropped_rename_parks_its_origin() {
+        let found = parked(
+            vec![declare(ALIAS, read(BUFFER)), drops(ALIAS), returns(BUFFER)],
+            false,
+        );
+        assert!(found.contains(ALIAS));
+        assert!(found.contains(BUFFER));
+    }
+
+    /// A parameter handed back and nothing else is not parked.
+    #[test]
+    fn test_parked_locals_a_param_only_returned_is_not_parked() {
+        let body = vec![statement(HirStmtKind::Return(Some(read_param(OWNED))))];
+        assert!(!parked(body, true).contains_param(OWNED));
+    }
+
+    /// A parameter stored in a field is parked, and so is the name it was
+    /// re-bound to.
+    #[test]
+    fn test_parked_locals_a_param_stored_in_a_field_is_parked_with_its_rename() {
+        let found = parked(
+            vec![
+                store_value_in_field(read_param(OWNED)),
+                declare(ALIAS, read_param(OWNED)),
+                returns(ALIAS),
+            ],
+            false,
+        );
+        assert!(found.contains_param(OWNED));
+        assert!(found.contains(ALIAS));
+    }
+
+    /// `<local>.field`: a value read out of the name, which is not the name.
+    fn field_of(local: LocalId) -> HirExpr {
+        expr(HirExprKind::Field(axle_hir::expr::HirFieldExpr {
+            receiver: Box::new(read(local)),
+            index: 0,
+            origin: TypeId::new(1),
+            load_attrs: Default::default(),
+            bytes: Default::default(),
+            receiver_storage: Default::default(),
+        }))
+    }
+
+    /// Storing a field's value parks that value, and the local it was read from
+    /// stays unparked.
+    #[test]
+    fn test_parked_locals_a_field_read_of_a_local_does_not_park_it() {
+        let found = parked(
+            vec![store_value_in_field(field_of(BUFFER)), returns(BUFFER)],
+            false,
+        );
+        assert!(!found.contains(BUFFER));
+    }
+
+    /// A block returned by its tail hands back the tail, so the tail is not parked.
+    #[test]
+    fn test_parked_locals_a_block_tail_returned_by_name_is_not_parked() {
+        let block = expr(HirExprKind::Block(Box::new(HirBlock::with_result(
+            Vec::new(),
+            read(BUFFER),
+            sp(),
+        ))));
+        let found = parked(vec![statement(HirStmtKind::Return(Some(block)))], true);
+        assert!(!found.contains(BUFFER));
+    }
+
+    /// A block in statement position is an intermediate value, so its tail is read
+    /// as a name and parks it.
+    #[test]
+    fn test_parked_locals_a_nested_block_tail_is_read_as_a_name() {
+        let block = expr(HirExprKind::Block(Box::new(HirBlock::with_result(
+            Vec::new(),
+            read(BUFFER),
+            sp(),
+        ))));
+        let found = parked(
+            vec![statement(HirStmtKind::Expression(block)), returns(BUFFER)],
+            false,
+        );
+        assert!(found.contains(BUFFER));
+    }
+
+    /// A chain of renames settles through every link: the parked end of the chain
+    /// parks each name before it, back to the origin.
+    #[test]
+    fn test_parked_locals_a_chain_of_renames_parks_the_origin_at_its_end() {
+        let found = parked(
+            vec![
+                declare(ALIAS, read(BUFFER)),
+                declare(SECOND_ALIAS, read(ALIAS)),
+                store_in_field(SECOND_ALIAS),
+                returns(BUFFER),
+            ],
+            false,
+        );
+        assert!(found.contains(SECOND_ALIAS));
+        assert!(found.contains(ALIAS));
+        assert!(found.contains(BUFFER));
+    }
+
+    /// A parameter passed to a callee that keeps nothing is not parked.
+    #[test]
+    fn test_parked_locals_a_param_passed_to_a_borrowing_callee_is_not_parked() {
+        let pass = statement(HirStmtKind::Expression(call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            vec![read_param(OWNED)],
+        )));
+        assert!(!parked(vec![pass], false).contains_param(OWNED));
+    }
+
+    /// A field read passed to a callee that keeps its argument parks the field's
+    /// value, not the local the field was read from.
+    #[test]
+    fn test_parked_locals_a_field_read_passed_to_a_keeping_callee_does_not_park_the_local() {
+        let pass = statement(HirStmtKind::Expression(call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            vec![field_of(BUFFER)],
+        )));
+        let found = parked(vec![pass, returns(BUFFER)], true);
+        assert!(!found.contains(BUFFER));
+    }
+
+    /// `dst[0..n] = src[0..n]`, the statement `array_idioms` leaves behind.
+    fn bulk_copy(dst: LocalId, src: LocalId) -> HirStmt {
+        statement(HirStmtKind::ArrayCopy(HirArrayCopyStmt {
+            dst: read(dst),
+            src: read(src),
+            elem_ty: HirType::I8,
+            range: HirRangeBinary {
+                lo: Box::new(expr(HirExprKind::Error)),
+                hi: Box::new(expr(HirExprKind::Error)),
+                inclusive: false,
+                signedness: Default::default(),
+            },
+            lower_mode: ArrayBulkMode::RuntimeIntrinsic,
+            bounds: BulkBounds::Proven,
+        }))
+    }
+
+    /// The copy loop's buffers are index receivers there: folded into a bulk
+    /// statement they still read elements and park nothing.
+    #[test]
+    fn test_parked_locals_a_bulk_copy_base_is_not_parked() {
+        let found = parked(vec![bulk_copy(BUFFER, ALIAS), returns(BUFFER)], false);
+        assert!(!found.contains(BUFFER));
+        assert!(!found.contains(ALIAS));
+    }
+
+    /// Control: the same buffer stored in a field after the copy is parked, so
+    /// the bulk statement is not what clears it.
+    #[test]
+    fn test_parked_locals_a_bulk_copy_destination_stored_afterwards_is_parked() {
+        let found = parked(
+            vec![
+                bulk_copy(BUFFER, ALIAS),
+                store_in_field(BUFFER),
+                returns(BUFFER),
+            ],
+            false,
+        );
+        assert!(found.contains(BUFFER));
+    }
+
+    /// The accumulation shapes the scan is asked about, read off real
+    /// front-end output.
+    const LISTS: &str = "class Cell {
+    pub v : i64;
+    pub next : Cell | null;
+    constructor(v : i64, own next : Cell | null) {
+        self.v = v;
+        self.next = next;
+    }
+}
+fn build(n : i64) : Cell | null {
+    var head : Cell | null = null;
+    for (i of 0..n) {
+        head = new Cell(i, own head);
+    }
+    return head;
+}
+fn handOff(n : i64) : Cell | null {
+    let head : Cell | null = new Cell(0, null);
+    let other : Cell | null = new Cell(n, own head);
+    return other;
+}
+class Tally {
+    pub v : i64;
+    pub next : Tally | null;
+    constructor(v : i64, next : Tally | null) {
+        self.v = v;
+        self.next = null;
+    }
+}
+fn rebuildIgnoring(n : i64) : Tally | null {
+    var head : Tally | null = null;
+    for (i of 0..n) {
+        head = new Tally(i, head);
+    }
+    return head;
+}
+fn widened(v : i64) : Cell | null {
+    let l : Cell = new Cell(v, null);
+    return l;
+}
+fn main() : i32 { return 0; }
+";
+
+    /// Whether `function` of `LISTS` parks its local `name`, every argument
+    /// read as kept.
+    fn parks(function: &str, name: &str) -> bool {
+        let program = crate::tests::analyze_code_uninlined(LISTS);
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .unwrap_or_else(|| panic!("the fixture declares `{function}`"));
+        let local = f
+            .locals
+            .iter()
+            .find(|l| l.name == name)
+            .unwrap_or_else(|| panic!("`{function}` declares `{name}`"))
+            .id;
+        let facts = OwnershipFacts::build(&program);
+        ParkedLocals::of(&f.body, &facts, &|_, _| true).contains(local)
+    }
+
+    /// `head = new Cell(i, head)` puts the old list in the new cell and the
+    /// cell back under `head`: nothing else holds either.
+    #[test]
+    fn test_parked_locals_a_name_rebuilt_around_itself_is_not_parked() {
+        assert!(!parks("build", "head"));
+    }
+
+    /// A constructor that ignores the argument leaves the old value live beside
+    /// the new object, so the name is parked.
+    #[test]
+    fn test_parked_locals_a_name_rebuilt_by_a_constructor_that_ignores_it_is_parked() {
+        assert!(parks("rebuildIgnoring", "head"));
+    }
+
+    /// Built into an object stored under another name, the list has a second
+    /// holder.
+    #[test]
+    fn test_parked_locals_a_name_built_into_another_name_is_parked() {
+        assert!(parks("handOff", "head"));
+    }
+
+    /// `return l` into a `Cell | null` return is `l` under a nullable widening:
+    /// the cast keeps the object, so the name is handed back, not parked.
+    #[test]
+    fn test_parked_locals_a_name_returned_through_a_nullable_widening_is_not_parked() {
+        assert!(!parks("widened", "l"));
+    }
+}

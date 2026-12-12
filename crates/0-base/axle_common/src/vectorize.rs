@@ -16,7 +16,7 @@
 /// User-visible vectorization hint attached to a loop.
 ///
 /// Each variant maps to a distinct `!llvm.loop` property emitted by
-/// `axle_codegen::hir_codegen::loops::metadata::attach_loop_metadata`.
+/// `axle_codegen_lowering::loops::metadata::attach_loop_metadata`.
 /// Stays an `enum` rather than a flag-bag struct because each
 /// annotation is mutually exclusive in the source syntax — a loop
 /// gets one of `@vectorize`, `@vectorize(disable)`,

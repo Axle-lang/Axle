@@ -4,9 +4,8 @@
 //! `HirExprKind`; codegen must not. A diagnostic factory is a sema and codegen
 //! duty and says nothing about the runtime. Each rule therefore carries the
 //! crates it is about, and carries them as a named scope rather than as a
-//! literal list repeated in the pass — a repeated list is what drifted in the
-//! shell suite, where two sibling gates audited eleven crates of twenty-five
-//! and reported OK for the rest.
+//! literal list repeated in the pass — a repeated list is what drifts: two
+//! sibling gates each audit their own subset and report OK for the rest.
 
 use crate::corpus::SourceFile;
 
@@ -21,34 +20,68 @@ impl Scope {
     }
 }
 
-/// Codegen alone — the side that transcribes.
+/// Codegen alone — the side that transcribes: the lowering that writes the
+/// IR, and the driver that optimises, emits and links what it wrote.
 pub const CODEGEN: Scope = Scope {
-    crates: &["axle_codegen"],
+    crates: &["axle_codegen_lowering", "axle_codegen"],
 };
 
-/// Codegen and its L0 kernel: the emission surface, wherever it is written.
+/// Codegen and its kernel: the emission surface, wherever it is written.
 pub const CODEGEN_AND_KERNEL: Scope = Scope {
-    crates: &["axle_codegen", "axle_codegen_kernel"],
+    crates: &[
+        "axle_codegen_lowering",
+        "axle_codegen",
+        "axle_codegen_llvm_kernel",
+    ],
+};
+
+/// Everywhere a linker could be reached: the back end, its kernel, and the
+/// crate that builds the link line and spawns the Unix driver.
+pub const LINKING: Scope = Scope {
+    crates: &[
+        "axle_codegen_lowering",
+        "axle_codegen",
+        "axle_codegen_llvm_kernel",
+        "axle_link",
+    ],
 };
 
 /// The two phases that produce user-facing diagnostics and HIR.
 pub const SEMA_AND_CODEGEN: Scope = Scope {
-    crates: &["axle_sema", "axle_codegen"],
+    crates: &[
+        "axle_sema",
+        "axle_sema_core",
+        "axle_sema_lowering",
+        "axle_sema_passes",
+        "axle_codegen_lowering",
+        "axle_codegen",
+    ],
 };
 
 /// Everywhere an FFI symbol name could be written by hand.
 pub const ABI_WRITERS: Scope = Scope {
     crates: &[
+        "axle_codegen_lowering",
         "axle_codegen",
-        "axle_codegen_kernel",
+        "axle_codegen_llvm_kernel",
         "axle_sema",
+        "axle_sema_core",
+        "axle_sema_lowering",
+        "axle_sema_passes",
         "axle_hir",
+        "axle_hir_core",
+        "axle_hir_exports",
     ],
 };
 
 /// Sema alone — the side that decides.
 pub const SEMA: Scope = Scope {
-    crates: &["axle_sema"],
+    crates: &[
+        "axle_sema",
+        "axle_sema_core",
+        "axle_sema_lowering",
+        "axle_sema_passes",
+    ],
 };
 
 /// Every crate that can read the program's name tables: the three compiler
@@ -58,19 +91,30 @@ pub const SEMA: Scope = Scope {
 pub const NAME_TABLE_READERS: Scope = Scope {
     crates: &[
         "axle_sema",
+        "axle_sema_core",
+        "axle_sema_lowering",
+        "axle_sema_passes",
+        "axle_sema_facts",
         "axle_hir",
-        "axle_hir_facts",
+        "axle_codegen_lowering",
         "axle_codegen",
         "axle_lsp",
         "axle_mcp",
     ],
 };
 
-/// The two crates that write a fact onto the HIR: the one that declares the
-/// field and its accessors, and the passes that conclude it. A fact is written
+/// The crates that write a fact onto the HIR: the one that declares the
+/// field and its accessors, and the sema crates that conclude it. A fact is written
 /// from sema and declared in `axle_hir`, so a rule about its writers has to see
 /// both — the declaring crate to allow the setter, the deciding crate to catch
 /// the bare assignment.
 pub const SEMA_AND_HIR: Scope = Scope {
-    crates: &["axle_sema", "axle_hir"],
+    crates: &[
+        "axle_sema",
+        "axle_sema_core",
+        "axle_sema_facts",
+        "axle_sema_lowering",
+        "axle_sema_passes",
+        "axle_hir",
+    ],
 };

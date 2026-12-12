@@ -6,10 +6,10 @@
 //! their bodies to [`lower_block`] and place the opening brace per the
 //! `brace_on_same_line` config.
 
-use axle_ast::{
-    Block, CatchClause, ExpressionKind, ForPattern, ResourceDecl, Statement, StatementKind,
-    VectorizeHint,
-};
+use axle_ast::expression::ExpressionKind;
+use axle_ast::pattern::ForPattern;
+use axle_ast::statement::{Block, CatchClause, ResourceDecl, Statement, StatementKind};
+use axle_ast::VectorizeHint;
 
 use crate::doc::Doc;
 use crate::lower::decls::types::{type_str, TypeList};
@@ -28,11 +28,8 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
             // statement position — the parser refuses a `;` after it, so
             // appending one hands back a source that does not parse. Every
             // other expression statement takes it.
-            //
-            // Both match forms, because the property is the trailing brace and
-            // not the keyword: `match type T { … }` is its own variant, and a
-            // guard naming only `Match` let it through to the `else` and wrote
-            // `};` into the stdlib's own containers.
+            // Both match forms: the property is the trailing brace, and
+            // `match type T { … }` is its own variant.
             if matches!(
                 e.kind,
                 ExpressionKind::Match { .. } | ExpressionKind::MatchType { .. }
@@ -173,7 +170,7 @@ impl Doc {
 /// An `if (cond) { … }` chain with its `else if` / `else` tails.
 fn if_stmt(
     cx: &mut LowerCtx,
-    condition: &axle_ast::Expression,
+    condition: &axle_ast::expression::Expression,
     then_block: &Block,
     else_block: &Option<Block>,
     else_if: &Option<Box<Statement>>,
@@ -211,7 +208,7 @@ fn if_stmt(
 /// re-lowered safely by the caller.
 fn compact_if(
     cx: &mut LowerCtx,
-    condition: &axle_ast::Expression,
+    condition: &axle_ast::expression::Expression,
     then_block: &Block,
 ) -> Option<Doc> {
     let limit = cx.cfg.single_line_if_max_width;
@@ -271,8 +268,8 @@ fn is_compactable_stmt(stmt: &Statement) -> bool {
 fn for_loop(
     cx: &mut LowerCtx,
     init: &Option<Box<Statement>>,
-    condition: &Option<axle_ast::Expression>,
-    update: &Option<axle_ast::Expression>,
+    condition: &Option<axle_ast::expression::Expression>,
+    update: &Option<axle_ast::expression::Expression>,
     body: &Block,
 ) -> Doc {
     let init_d = match init {
@@ -331,7 +328,7 @@ fn for_init(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
 }
 
 /// A `do { … } while (cond);` loop.
-fn do_while(cx: &mut LowerCtx, body: &Block, condition: &axle_ast::Expression) -> Doc {
+fn do_while(cx: &mut LowerCtx, body: &Block, condition: &axle_ast::expression::Expression) -> Doc {
     let body_doc = lower_block(cx, body);
     let head = attach(cx, Doc::text("do"), body_doc);
     Doc::concat(vec![

@@ -10,11 +10,13 @@
 use tower_lsp::lsp_types::{Location, Position, Url};
 
 use axle_diagnostics::{SourceMap, Span};
-use axle_hir::{
-    naming, walk_hir_expr, walk_hir_program, FunctionId, HirCallTarget, HirExpr, HirExprKind,
-    HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirVisit, LocalId, MethodId, ParamId,
-    TypeId,
-};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::verdict::HirFunctionKind;
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_program, HirVisit};
 
 use axle_lexer::Token;
 
@@ -108,7 +110,7 @@ struct CursorClassifier<'a> {
 impl HirVisit for CursorClassifier<'_> {
     fn visit_function(&mut self, f: &HirFunction) {
         let prev = self.current_fn.replace(f.id);
-        axle_hir::walk_hir_function(self, f);
+        axle_hir::visitor::walk_hir_function(self, f);
         self.current_fn = prev;
     }
 

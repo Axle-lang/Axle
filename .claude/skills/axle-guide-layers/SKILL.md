@@ -1,6 +1,6 @@
 ---
 name: axle-guide-layers
-description: "How to respect the Axle layering — the 27-crate workspace and its L0–L4 levels, the R-01…R-09 rules, the rule that dependencies descend while data returns upward through return values, the two L0 kernels and their purity boundary, what belongs in which crate, and where a shared mechanism or a new crate goes. Load before adding a crate, a dependency edge, a module that crosses phases, or when a `use` looks like it climbs."
+description: "How to respect the Axle layering — the 39-crate workspace and its L0–L4 levels, the R-01…R-09 rules, the rule that dependencies descend while data returns upward through return values, the four L0 crates and their purity boundary, what belongs in which crate, and where a shared mechanism or a new crate goes. Load before adding a crate, a dependency edge, a module that crosses phases, or when a `use` looks like it climbs."
 ---
 
 # Axle — the layers
@@ -12,24 +12,31 @@ shortcut. The mechanical verdict is `tools/watchdogs/check_layers.sh`.
 ## The map
 
 ```
-L4  axle_cli, axle_lsp, axle_bench, axle_stdlib_drift        drivers — never imported
-L3  axle_project, axle_fmt, axle_codegen, axle_runtime,
-    axle_reactor, axle_stdlib, axle_stdlib_macros, axle_tls
-L2  axle_lexer, axle_parser, axle_hir_facts, axle_sema
-L1  axle_common, axle_diagnostics, axle_ast, axle_hir
-L0  axle_sema_kernel, axle_codegen_kernel                    mechanism, no Axle domain types
+L4  axle_cli, axle_lsp, axle_bench, axle_stdlib_drift,
+    axle_toolchain                                             drivers — never imported
+L3  axle_codegen_kernel, axle_codegen_llvm_kernel,
+    axle_codegen_lowering, axle_codegen, axle_link,
+    axle_runtime, axle_reactor, axle_stdlib,
+    axle_stdlib_macros, axle_tls, axle_project, axle_fmt       back end, runtime, stdlib, tools
+L2  axle_lexer, axle_parser, axle_sema_facts,
+    axle_sema_ownership, axle_sema_decisions, axle_sema_core,
+    axle_sema_lowering, axle_sema_passes, axle_sema            front end and sema
+L1  axle_ast, axle_hir, axle_hir_exports                       the trees
+L0  axle_common, axle_diagnostics, axle_interval,
+    axle_hir_core, axle_sema_kernel                            vocabulary and pure mechanism
 ```
 
 - @docs/internal/overview/crate-layout.md — the authoritative table of the crates, their levels, and R-01…R-09.
 - @docs/internal/overview/pipeline.md — where each stage sits, and why the order is an invariant.
 - @docs/internal/overview/ports.md — what each level may reach for from outside, and how target gating is expressed.
 
-## The L0 kernels — the boundary with teeth
+## The kernels — the boundary with teeth
 
 The kernels hold a repeated mechanism **once**, under every Axle domain type:
 the pass scheduler and fixpoint engines on the sema side, the guarded IR builder
-on the codegen side. R-09 is the frontier — a kernel depends only on
-`axle_common` (plus `inkwell` for codegen) and names no Axle domain type. A
+on the codegen side. R-09 is the frontier — `axle_sema_kernel` depends only on
+`axle_common` and `axle_interval`, `axle_codegen_llvm_kernel` on `axle_common` and `inkwell`, and
+`axle_codegen_kernel` on nothing; none names an Axle domain type. A
 `use axle_hir::…` inside a kernel ends the reusability and the isolated tests in
 one line.
 
@@ -41,7 +48,7 @@ the projection from the HIR onto the domain.
 - @docs/internal/overview/kernels/pass-scheduler.md — schedule, `requires` / `forbids` edges, and the `PassTier` each pass declares.
 - @docs/internal/overview/kernels/ir-builder.md — the guarded builder that is the single door to IR construction, so a raw builder is rejected.
 - @docs/internal/overview/kernels/domains.md, @docs/internal/overview/kernels/dataflow.md — the abstract domains and the fixpoint engines a consumer projects onto.
-- @docs/internal/overview/kernels/ownership.md — the exactly-once release ledger, and why the opposite failure is unreportable.
+- @docs/internal/sema/ownership-engine.md — the exactly-once release ledger, and why the opposite failure is unreportable.
 
 ## Deciding where something goes
 

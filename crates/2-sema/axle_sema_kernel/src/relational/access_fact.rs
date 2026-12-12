@@ -49,8 +49,8 @@ pub fn checked_access_edges(index_minus_length: DiffKey) -> Vec<(DiffKey, MaxBou
 #[cfg(test)]
 mod tests {
     use axle_common::IntKind;
+    use axle_interval::POS_INF;
 
-    use crate::interval::POS_INF;
     use crate::relational::{
         forget_keys, query_diff, query_diff_bound, shifted_wrapping_edges, tighten_all, Dbc,
         DiffBound,

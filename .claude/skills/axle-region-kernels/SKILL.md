@@ -1,11 +1,11 @@
 ---
 name: axle-region-kernels
-description: "Home page of the kernel region (`axle_sema_kernel`, `axle_codegen_kernel`): what each engine owns — pass scheduler, fixpoint engines, CFG and dominance, interval and relational domains, the release ledger, the exit frames, the reach relation, the sharing ledger, the guarded IR builder — and the standing missions: total and panic-free for any input, verdicts that cannot be dropped, algorithmic cost, moving every repeated mechanism of sema or codegen into an engine, and property tests seen red. Load first when a fix belongs in an engine or a new engine is being designed."
+description: "Home page of the kernel region (`axle_interval`, `axle_sema_kernel`, `axle_codegen_kernel`, `axle_codegen_llvm_kernel`): what each engine owns — pass scheduler, fixpoint engines, CFG and dominance, interval and relational domains, the release ledger, the exit frames, the reach relation, the sharing ledger, the guarded IR builder — and the standing missions: total and panic-free for any input, verdicts that cannot be dropped, algorithmic cost, moving every repeated mechanism of sema or codegen into an engine, and property tests seen red. Load first when a fix belongs in an engine or a new engine is being designed."
 ---
 
-# Region: the two kernels
+# Region: the kernels
 
-**Owns** `crates/2-sema/axle_sema_kernel/` and `crates/3-codegen/axle_codegen_kernel/`.
+**Owns** `crates/0-base/axle_interval/`, `crates/2-sema/axle_sema_kernel/`, `crates/3-codegen/axle_codegen_kernel/` and `crates/3-codegen/axle_codegen_llvm_kernel/`.
 
 **Contract.** **Mechanism with no Axle type.** The kernel owns termination, the algebra and the guarded construction; the consumer owns soundness. Every operation is total: a question it cannot answer is refused with a value, and the structure is left unchanged.
 
@@ -26,7 +26,7 @@ by its exact path.
 
 ## What is true here
 
-- Ownership has four structures: `Backings` (identity), `ReleaseLedger` (at most one release, and what was acquired and never released), `ExitFrames` (which entries each way out runs), `Reach` (what a name may point into), plus `SharingLedger` (multiplicity).
+- Ownership lives in `axle_sema_ownership` (sema, not a kernel; see `docs/internal/sema/ownership-engine.md`). It has four structures: `Backings` (identity), `ReleaseLedger` (at most one release, and what was acquired and never released), `ExitFrames` (which entries each way out runs), `Reach` (what a name may point into), plus `SharingLedger` (multiplicity).
 - A verdict a caller could ignore is `#[must_use]` (`Claim`, `Displaced`, `Repointed`, `Closed`).
 - A fixpoint that ran out of budget returns no trusted state.
 - A kernel reads no policy constant: `check_l0_purity.sh` holds it.
@@ -61,7 +61,7 @@ and the guard that would keep it fixed.
 
 ## Verify
 
-- `cargo test -p axle_sema_kernel -p axle_codegen_kernel` (through `guard`)
+- `cargo test -p axle_interval -p axle_sema_kernel -p axle_codegen_kernel -p axle_codegen_llvm_kernel` (through `guard`)
 - `bash tools/watchdogs/check_l0_purity.sh`
 
 A change here is done when its test was seen red without it, the area page says what the

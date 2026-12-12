@@ -56,7 +56,7 @@ pub(in crate::lower) fn slice_doc(slice: &str) -> Doc {
 /// Emit one expression's source slice verbatim, trimmed — the last-resort
 /// fallback for a shape the AST cannot reconstruct when even its span is
 /// unusable.
-pub(in crate::lower) fn verbatim_expr(cx: &LowerCtx, e: &axle_ast::Expression) -> Doc {
+pub(in crate::lower) fn verbatim_expr(cx: &LowerCtx, e: &axle_ast::expression::Expression) -> Doc {
     let (start, end) = (e.span.start(), e.span.end());
     match cx.src.get(start as usize..end as usize) {
         Some(slice) => slice_doc(slice.trim()),

@@ -1,7 +1,7 @@
-# The L0 IR kernel — `cg.ir()`
+# The IR kernel — `cg.ir()`
 
 **What.** The HIR-agnostic IR-assembly carrier every lowerer emits through,
-`axle_codegen_kernel::ir::FnBuilder`, and the doors around it: the emission
+`axle_codegen_llvm_kernel::ir::FnBuilder`, and the doors around it: the emission
 guard, the two-phase φ, element addresses, entry-block slots, and the
 control-flow regions.
 
@@ -12,7 +12,7 @@ kernel refuses each shape at the door that would emit it, as a typed
 `IrError::Shape { invariant, detail }`, in every build profile.
 
 **How.** A lowerer acquires `cg.ir()` for a burst of plumbing (`let fb = cg.ir();`)
-and re-acquires it after any `&mut cg` step. The kernel never reads the HIR:
+and re-acquires it after any `&mut cg` step. The LLVM kernel never reads the HIR:
 deciding *what* to emit stays in `axle_codegen`.
 
 ```
@@ -25,7 +25,7 @@ lowerer ── cg.ir() ──▶ FnBuilder ─┬─ emit / emit_named / emit_at
                                   └─ regions::{CondBranch, CondGuard, …} ──▶ sealed merge
 ```
 
-`ProgramCodegen::ir()` (`hir_codegen/ctx/llvm_helpers.rs`) is the one way in.
+`ProgramCodegen::ir()` (`axle_codegen_lowering/src/ctx/llvm_helpers.rs`) is the one way in.
 
 ## Three carriers, and why they are three
 
@@ -79,7 +79,7 @@ site, because its back-edge incoming does not exist when the φ is created. A
 
 ## Regions
 
-`axle_codegen_kernel::regions` holds the shapes a back end would otherwise
+`axle_codegen_llvm_kernel::regions` holds the shapes a back end would otherwise
 assemble out of `append` and `cond_br`: open it, fill the arms, close it. Each is
 `#[must_use]`, so a region left open is a compile error rather than a block
 without a terminator.
@@ -91,12 +91,12 @@ without a terminator.
 | `GuardChain` | a chain of tests: a failure falls to the next test's block, only the last reaches `miss`, every hit shares one block, and one φ folds the answer | `expr/match_pattern.rs` (the or-pattern, whose later sub-patterns must not run after an earlier match) |
 | `NullGuard` | a one-armed region whose condition is "this pointer is non-null" | `alloc/{free,array_free}.rs`, `alloc/refcount/{inc,dec}.rs`, `mem/{field,reclaim_slot}.rs`, `ops/atomic.rs`, `concurrency/discard.rs`, `alloc/trait_drop.rs` |
 | `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot | `aggregates/array/{concat,fill}.rs`, `alloc/array_free.rs`, `concurrency/join_narrow.rs` |
-| `LoopSkeleton` | the header / body / optional update / exit blocks of a source loop, appended in source order with no edge wired | `loops/emit.rs` (`LoopBlocks`), `loops/range/blocks.rs` (`RangeBlocks`) |
+| `LoopSkeleton` | the header / body / optional update / exit blocks of a source loop, appended in source order with no edge wired | `loops/emit.rs` (`open_blocks`), `loops/range/blocks.rs` (`open_range_blocks`) |
 | `TagSwitch` | the n-way branch on a tag | `expr/trait_dispatch.rs` (the vtable dispatch), `stmt/drop_enum.rs` (the per-variant teardown), `alloc/trait_drop.rs`, `exceptions/exit_release.rs` |
 | `FastPath` | a hot arm with one named fallback every guard routes to | `builtins/string_clone.rs` — three preconditions, one shared slow call |
 | `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/thunk.rs` (the spawn thunk), `concurrency/join_resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer), `alloc/arena_ops.rs` (the arena-handoff operations), `concurrency/array_drop.rs`, `concurrency/handed_release.rs`, `concurrency/refused_launch.rs`; each opens under `emit_under_fresh_state` |
 
-Every one of them ends at the kernel's internal 2-way φ seal, which decides on
+Every one of them ends at the LLVM kernel's internal 2-way φ seal, which decides on
 **which arms reached the merge**. It covers all four live/dead shapes. Every
 2-way join in codegen rides one: the if-expression / ternary / null-coalesce
 diamonds, `&&` / `||` short-circuit, the arena fast/slow merge, `unshare`'s
@@ -115,7 +115,7 @@ lint is what keeps one from being written.
 
 ## Element addresses
 
-`element_addr(shape, ptr, idx, proof, label)` (`builder/gep.rs`) answers an
+`element_addr(shape, ptr, idx, proof, label)` (`builder/mem/gep.rs`) answers an
 `Addr`: the address *and* the element type it was computed through, so a load or
 a store at it cannot ask for a width the addressing did not use.
 
@@ -134,52 +134,53 @@ the same in-allocation obligation as `byte_gep`; `mem::ObjectHeaders` sits above
 
 ## Slots
 
-`slot_in_entry` (over `alloca_in_entry`) is the kernel's entry-block door for an
+`slot_in_entry` (over `alloca_in_entry`) is the LLVM kernel's entry-block door for an
 alloca. Codegen reaches it through the one canonical wrapper
 `ProgramCodegen::entry_slot` (`alloc/stack.rs`): every stack slot lands in the
 entry block, where `mem2reg` can promote it. Each slot answers an `Addr` carrying
 the type it was allocated at, so a later read cannot pick its own width. The
 wrapper also registers `llvm.lifetime.start` beside the alloca and the slot for
-the matching `.end`. A caller that genuinely needs the bare pointer says `.ptr()`,
+the matching `.end`, at the levels that run the IR pipeline: only stack
+colouring reads the markers, and it does not run at the `-O0` floor. A caller that genuinely needs the bare pointer says `.ptr()`,
 which leaves the reach for one visible at the site that wanted it.
 
 ## Aggregates and ops
 
 - `insert_field` takes a struct and answers one, so a run of inserts building a
   fat pointer or a tagged nullable chains without a downcast between each.
-- The arithmetic, bitwise, shift and cast wrappers are generic over the kernel's
+- The arithmetic, bitwise, shift and cast wrappers are generic over the LLVM kernel's
   `IntOperand` / `FloatOperand`, so one wrapper serves scalar and SIMD operands
   (`int_signed_div` / `int_unsigned_div`, and the rest of the family).
 - Where one machine instruction is selected by signedness, the door takes a
   `Signedness` rather than splitting in two: `int_widen`, `int_resize` and
   `int_to_float` each name the operation and take the fact.
-- The SIMD compares and element ops live in `builder/vector.rs`, because a
+- The SIMD compares and element ops live in `builder/operators/vector.rs`, because a
   lane-wise compare answers a mask where a scalar one answers a `Cond` a branch
   may test.
 
 ## Value downcasts
 
 `downcast::expect_int` / `expect_float` / `expect_ptr` / `expect_struct` /
-`expect_vector` (`axle_codegen_kernel::downcast`) replace LLVM's panicking
+`expect_vector` (`axle_codegen_llvm_kernel::downcast`) replace LLVM's panicking
 narrowing. The caller states its operand-kind invariant, and a mismatch surfaces
 as the named `Shape` error. `ProgramCodegen::lower_int` and `lower_ptr` fold the
 common "lower this expression, read it as int or ptr" pairing.
 
 The back end names no LLVM type: `inkwell` is absent from `axle_codegen`'s
 manifest, and the `inkwell-does-not-grow` gate keeps it so. Everything the
-back end needs comes out of the kernel's `ir::Context`: the module it opens, the
+back end needs comes out of the LLVM kernel's `ir::Context`: the module it opens, the
 builder it emits through, and the `types::Types` family its type mapper reads.
 
 ## See also
 
-- [`overview.md`](overview.md) — the three passes that drive the kernel
+- [`overview.md`](overview.md) — the three passes that drive the LLVM kernel
 - [`state-carriers.md`](state-carriers.md) — the `ModuleCg` builder sitting behind `cg.ir()`
 - [`dispatch.md`](dispatch.md) — the dispatchers whose lowerers call these doors
 - [`../types/type-mapping.md`](../types/type-mapping.md) — the `Repr` values the doors take
-- `crates/3-codegen/axle_codegen_kernel/README.md` — the kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
+- `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — the LLVM kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
 
 ## Uncabled / Unwired
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| Codegen reaches `slot_in_entry` through the one canonical wrapper `ProgramCodegen::entry_slot` | `entry_slot` calls `alloca_in_entry` and builds the `Addr` itself; arena, join, handover and thunk lowerers call `slot_in_entry` directly, so those slots carry no lifetime marker | miswired | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/stack.rs` (`entry_slot`), `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/arena_inline.rs`, `crates/3-codegen/axle_codegen_kernel/src/builder/memory.rs` (`slot_in_entry`) |
+| Codegen reaches `slot_in_entry` through the one canonical wrapper `ProgramCodegen::entry_slot` | `entry_slot` calls `alloca_in_entry` and builds the `Addr` itself; arena, join, handover and thunk lowerers call `slot_in_entry` directly, so those slots carry no lifetime marker | miswired | `crates/3-codegen/axle_codegen_lowering/src/alloc/stack.rs` (`entry_slot`), `crates/3-codegen/axle_codegen_lowering/src/alloc/arena_inline.rs`, `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mem/memory.rs` (`slot_in_entry`) |

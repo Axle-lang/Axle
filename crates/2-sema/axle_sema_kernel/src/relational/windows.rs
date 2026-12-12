@@ -24,7 +24,8 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use crate::interval::{Interval, NEG_INF, POS_INF};
+use axle_interval::{Interval, NEG_INF, POS_INF};
+
 use crate::relational::{DiffKey, KeyIntern, MaxBound, SENTINEL_KEY};
 
 /// The type windows of one function's terms.

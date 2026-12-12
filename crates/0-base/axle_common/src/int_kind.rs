@@ -17,7 +17,7 @@
 //! signedness, with the two's-complement algebra that follows. It names no Axle
 //! type, so it lives at the layer every one of those six can see, and the
 //! language's own enum maps onto it in exactly one place
-//! (`axle_hir::HirType::int_kind`).
+//! (`axle_hir_core::ty::HirType::int_kind`).
 //!
 //! # Entry / exit invariants
 //!

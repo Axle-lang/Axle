@@ -24,10 +24,10 @@
 use std::collections::BTreeMap;
 
 use axle_common::IntKind;
+use axle_interval::Interval;
 
 use super::*;
 use crate::dataflow::lattice::Lifted;
-use crate::interval::Interval;
 
 // ─────────────────────────────────────────────────────────────────────
 // Harness

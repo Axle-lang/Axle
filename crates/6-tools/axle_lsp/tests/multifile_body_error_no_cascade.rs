@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::{env, fs, process};
 
 use axle_lsp::analysis::{analyze_project, AnalysisReport};
-use axle_project::discover;
+use axle_project::model::discover;
 
 /// `lib.axle` defines the cross-file symbol; `main.axle` imports and uses it
 /// with a typo (`needle`) injected into the body.

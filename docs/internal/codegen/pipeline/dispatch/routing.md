@@ -22,7 +22,7 @@ Two entry points:
   for its value/side effects.
 - `lower(cg, stmt)` — the `match HirStmtKind` router itself.
 
-The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
+The module is re-exported to the rest of the crate as `dispatch_stmt`.
 
 | `HirStmtKind` | Lowerer module | Handler |
 |---|---|---|
@@ -134,7 +134,7 @@ Sibling files under `expr/`:
 - `stubs.rs` (unimplemented features)
 
 Arithmetic / bitwise / comparison / unary ops live one level up under
-`hir_codegen/ops/{arith,cmp,mod}.rs` because they're called from multiple expr families.
+`axle_codegen_lowering/src/ops/{arith,cmp,mod}.rs` because they're called from multiple expr families.
 
 `ops::bit` distinguishes the two right shifts by what they mean: `BitOp::Shr`
 (`>>`) takes its instruction from the sema-stamped signedness of the operands
@@ -163,8 +163,8 @@ After the arm, a call stamped `never_returns` seals the block with `unreachable`
 
 `calls::lower_call` routes `HirCallTarget::Builtin(id)` to
 `builtins::lower_builtin_call`, which builds a generic
-`axle_codegen_kernel::dispatch::BuiltinDispatcher` (the L0 kernel router) and registers
-one entry per builtin from the `axle_hir::builtins::BUILTINS` SSOT table —
+`axle_codegen_kernel::dispatch::BuiltinDispatcher` (the L0 router) and registers
+one entry per builtin from the `axle_hir_core::tables::builtins::BUILTINS` SSOT table —
 each entry pairing the table's `Arity` with a per-area lowering fn, resolved
 by name so a `BUILTINS` reorder never silently misroutes.
 
@@ -174,7 +174,7 @@ goes through the registry: `lower_builtin_call` checks the argument count
 against the registered arity (`check_arity`), and an unregistered id surfaces
 as a typed `internal_err`.
 
-`codegen_builtins` carries **24 rows**, one per wired builtin, and its `; N`
+`codegen_builtins` (`builtins/table.rs`) carries **24 rows**, one per wired builtin, and its `; N`
 length is compiler-checked — a new row that forgets to bump it reddens here.
 A row whose reserved name, or whose id's arity, is absent from the `BUILTINS`
 table is name/spec drift: dispatcher construction refuses it with a typed
@@ -188,7 +188,7 @@ sema reads for name / arity / return type.
 Four rows are the bare prelude vocabulary — `print`, `println`, `eprint`,
 `eprintln`. All four funnel into one variadic lowering, `print::lower_print`
 in `builtins/print/lower.rs`, which takes a `LineEnding` and a `PrintStream`. The four
-dispatcher entries in `builtins/mod.rs` are thin free fns that fix those two
+dispatcher entries in `builtins/print/entries.rs` are thin free fns that fix those two
 values, so the dispatcher's `fn(&mut C, &[A])` shape is satisfied without a
 runtime branch on the stream.
 
@@ -232,7 +232,7 @@ that pair into the LLVM symbol, the integer type the signature is built at, and
 the operand shape (only widths 32 and 64 resolve; `bitreverse`, `rotl` and `rotr` are registered at 64 only, `bswap` at both) — *one* decision, so the symbol cannot name one width while
 the signature is built at another.
 
-The symbol itself is a **stem plus a width**, joined by the kernel's
+The symbol itself is a **stem plus a width**, joined by the LLVM kernel's
 `module::int_intrinsic_symbol`: `labels` names `llvm.cttz` once (CONV-006) and
 LLVM's overload-mangling rule appends `.i32`. `BitIntrinsicRow::family_of` is
 then the single place a family constant is named at all — the row lookup reads
@@ -299,7 +299,7 @@ an operation on shared memory must not join.
 
 `x.sqrt()`, `n.abs()`, `s.toI32()` and the rest of the primitive-receiver
 surface resolve **entirely in sema**. The
-`axle_hir::primitive_methods` tables name a top-level stdlib free function and
+`axle_hir_core::tables::primitive_methods` tables name a top-level stdlib free function and
 a return type; sema mints a plain `HirCallTarget::Function(fid)` with the
 receiver as argument 0.
 

@@ -74,6 +74,7 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 | `BareIdent { prefix }` | none of the above | `bare_items`: keywords, snippet templates, user symbols, the stdlib prelude. |
 | `InString` | inside an open `"…"` on the line | `[]` (no completion). |
 | `InComment` | a `//` line comment before the cursor | `[]` (no completion). |
+| `DeclaringName` | whitespace after a keyword that introduces a name | `[]`: the declared name is the author's to choose. |
 
 `detect_context` checks in this order: string, then `@`, then line comment, then `use`, then `::`, then `.`, then `new`, then `:`; a partial name after `Namespace::` is `AfterScope` too. The order matters: a string suppresses an `@` inside it, and an `@` tag still completes inside a `///` doc comment.
 
@@ -84,11 +85,11 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 | Receiver type | Producer |
 |---|---|
 | `User(TypeId)` | Dispatch on `hir.types[id]`. `Class` and `Exception` return fields and instance methods, plus inherited members through `base` and each `trait`, walking at most `limits::MAX_INHERITANCE_DEPTH` (64) steps. Static methods are left out: they are reached through `::`. `Struct` returns its fields. `Trait` returns its methods and inherited trait methods. `Enum` returns nothing: variants are reached as `Enum::Variant`, not `e.Variant`. |
-| `String` | `axle_hir::primitive_methods::STRING_METHODS`, the same table sema dispatches against. |
+| `String` | `axle_hir_core::tables::primitive_methods::STRING_METHODS`, the same table sema dispatches against. |
 | `HeapOwned`, `HeapShared`, `Borrow`, `Nullable` | Unwrap and recurse on the inner type. |
 | Any receiver a `NUMERIC_METHODS` row names | The table's rows filtered by **exact** receiver equality, so `i32` never offers an `f64` row. |
 
-Built-in properties such as `arr.length` and `string.length` come from `axle_hir::builtin_properties`, the table sema resolves member access against.
+Built-in properties such as `arr.length` and `string.length` come from `axle_hir_core::tables::builtin_properties`, the table sema resolves member access against.
 
 When the current analysis does not resolve the receiver (typically while the file is mid-edit and does not parse), `member_items` falls back to `member_items_by_name`: it reads the identifier before the `.` from the rope and looks its declared type up by name in the last good analysis, scoped to the function enclosing the cursor first and refused when same-named declarations elsewhere disagree on the type. Comment suppression asks the lexer (`completion/lexical_state.rs`), so a line inside a multi-line `/* */` block is silent too. A receiver that is not a plain identifier (a call, an index) yields `[]` rather than a guess.
 
@@ -105,7 +106,7 @@ The fallback is the exception of an analysis that cannot be believed; on an exac
 
 `Exact` also requires that the report analysed the text the rope holds now: the lengths match **and** the content is equal (`rope_spells`, chunk by chunk, no copy), because an edit can keep the byte length and still move every extent.
 
-Within the enclosing function, a name resolves to the innermost declaration still in scope at the cursor (`axle_hir_facts::scope::ScopePoint::visible_locals`, held by `code_actions/local_scope.rs` as a set to test a local against): a `let` / `var` of a closed block is not admitted, and a for-of binding, a C-style `for` initialiser, a catch variable or a match-arm pattern is admitted only while the cursor sits inside the body, loop or arm that binds it. The receiver lookup by name (`ReceiverSite::declared_type_of`) and the typo fix of an undefined name read the same scope.
+Within the enclosing function, a name resolves to the innermost declaration still in scope at the cursor (`axle_sema_facts::scope::ScopePoint::visible_locals`, held by `code_actions/local_scope.rs` as a set to test a local against): a `let` / `var` of a closed block is not admitted, and a for-of binding, a C-style `for` initialiser, a catch variable or a match-arm pattern is admitted only while the cursor sits inside the body, loop or arm that binds it. The receiver lookup by name (`ReceiverSite::declared_type_of`) and the typo fix of an undefined name read the same scope.
 
 ## Import completion (InImport)
 
@@ -153,7 +154,7 @@ The discriminants are the single source of this order. A unit test asserts they 
 
 ## Synthetic symbol filtering
 
-Compiler-synthesised functions (`Class::__ctor`, `Class::__dtor`) never appear in completion lists. The handler filters them with `axle_hir::naming::is_synthetic_function`, which tests the terminal suffix.
+Compiler-synthesised functions (`Class::__ctor`, `Class::__dtor`) never appear in completion lists. The handler filters them with `axle_hir_core::naming::is_synthetic_function`, which tests the terminal suffix.
 
 Mangled class methods (names containing the LLVM separator) are hidden from bare identifier completion. They surface only through `.` completion on a typed receiver. Internal `__`-prefixed FFI symbols are hidden from member completion for the same reason.
 

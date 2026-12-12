@@ -1,6 +1,6 @@
 //! `type Alias = ExistingType;` declarations.
 
-use axle_ast::{DeclarationKind, TypeAliasDecl};
+use axle_ast::declaration::{DeclarationKind, TypeAliasDecl};
 
 use axle_lexer::Token;
 

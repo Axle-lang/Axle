@@ -20,13 +20,10 @@
 use syn::visit::{self, Visit};
 use syn::{Item, UseTree};
 
+use super::scope::CODEGEN;
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
-
-/// The crate this rule is about. The kernel names `AddressSpace` because it is
-/// the one deciding.
-const CRATE: &str = "axle_codegen";
 
 /// The inkwell type that names an address space.
 const NAME: &str = "AddressSpace";
@@ -40,7 +37,7 @@ impl Pass for AddressSpaceOutsideKernel {
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         for file in corpus.production() {
-            if file.crate_name() != Some(CRATE) {
+            if !CODEGEN.covers(file) {
                 continue;
             }
             let mut walk = Walk { out: Vec::new() };

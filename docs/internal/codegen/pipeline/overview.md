@@ -11,7 +11,7 @@ while bodies are emitted.
 **How.** Read the diagram below top to bottom; each pass is a Rust function, and
 the sections that follow describe each one.
 
-`ProgramCodegen::compile(hir)` (`hir_codegen/ctx/program_codegen.rs`)
+`ProgramCodegen::compile(hir)` (`axle_codegen_lowering/src/ctx/program_codegen.rs`)
 runs three passes on the immutable HIR. Errors **accumulate** across
 passes — a single bad type declaration does not hide later
 function-signature errors. The declaration passes (1 + 2) both run
@@ -126,7 +126,7 @@ whose tagged classes derive the same runtime tag
 - LLVM attributes derived from sema analyses (purity, may_throw, termination → `memory()`, `nounwind`, `mustprogress`, …)
 
 Pass 2 does not fill the class tables. Once both declaration passes are clean,
-`TypeIndices::compute(hir)` (`crates/0-base/axle_hir/src/query/indices.rs`)
+`TypeIndices::compute(hir)` (`crates/0-base/axle_hir/src/query/lookup/indices.rs`)
 builds `constructors`, `class_bases` and `class_by_name` for `new`,
 `super(...)` and `self` lowering, and only then does `mcg.freeze()` lock
 `mcg.functions`: no new user fn can be declared after the freeze.
@@ -155,10 +155,10 @@ A source `defer` is not a step of the chain: `hir_passes::drop_insertion` has
 already written its body into the HIR ahead of the exit, interleaved with the
 scope's releases.
 
-## The L0 IR kernel — `cg.ir()`
+## The IR kernel — `cg.ir()`
 
-Every lowerer emits through `axle_codegen_kernel::ir::FnBuilder`, acquired with
-`cg.ir()`. The kernel refuses the invalid-IR shapes that only `module.verify()`
+Every lowerer emits through `axle_codegen_llvm_kernel::ir::FnBuilder`, acquired with
+`cg.ir()`. The LLVM kernel refuses the invalid-IR shapes that only `module.verify()`
 would otherwise catch, as typed `IrError::Shape` errors in every build profile.
 Its doors, the φ type-state, the element-address proof and the regions are in
 [`ir-kernel.md`](ir-kernel.md).
@@ -183,11 +183,11 @@ path is explicit, never silent.
 ## See also
 
 - [`state-carriers.md`](state-carriers.md) — `ProgramCodegen` / `ModuleCg` / `EmitState`
-- [`ir-kernel.md`](ir-kernel.md) — the L0 IR kernel behind `cg.ir()`
+- [`ir-kernel.md`](ir-kernel.md) — the IR kernel behind `cg.ir()`
 - [`dispatch.md`](dispatch.md) — how dispatchers are organised
 - [`bitcode-fold.md`](bitcode-fold.md) — the fold in step 2
 - [`../types/type-mapping.md`](../types/type-mapping.md) — the `Repr` each type maps to in pass 1
-- `crates/3-codegen/axle_codegen_kernel/README.md` — the L0 kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
+- `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — the kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
 
 ## Limits / Uncabled
 

@@ -4,7 +4,7 @@
 
 **Why.** The two platforms have different entry points, system libraries and startup code, and the linker must match the runtime's expectations on each. A Windows user should not need a separate `lld-link.exe` installed.
 
-**How.** `linker/argv.rs` builds the complete argument list for both platforms, and each platform's path runs that list.
+**How.** `linker/argv.rs` builds the complete argument list for both platforms, and each platform's path runs that list. `linker/driver.rs` finds what the Unix path drives: the C driver, `ld.lld` and the alias a versioned-only distro needs.
 
 ```
  objects (one per unit) + four archives (lib-lookup.md)
@@ -12,8 +12,9 @@
       ▼
  linker::link_to_executable ── argv.rs: Vec<OsString>, the same order on both platforms
       │
-      ├── Windows ─► axle_codegen_kernel::lld::link  (in-process lld-link, no subprocess)
-      │                 └─ refused re-entry / fatal error ─► LldError ─► CodegenError
+      ├── Windows ─► CoffLinker, lent by axle_codegen ─► axle_codegen_llvm_kernel::machine::lld_link
+      │                 (in-process lld-link, no subprocess)
+      │                 └─ refused re-entry / fatal error ─► LldRefusal ─► LinkError
       │
       └── Unix ────► cc | gcc | clang  -fuse-ld=lld  ─► ld.lld  (subprocess, crt1.o from the driver)
       │
@@ -21,14 +22,17 @@
  executable  ─► deploy_link_dlls copies each [link] lib's <lib>.dll beside it, when one is found
 ```
 
-`crates/3-codegen/axle_codegen/src/binary/linker.rs` — turns the object files
-into an executable. The linker is selected by **target** (not host), so
+`crates/3-codegen/axle_link/src/linker.rs` — turns the object files
+into an executable. The crate names no back end: it depends on `axle_common`
+alone, so the linker that runs in the compiler's process is handed in by the
+caller as a `CoffLinker`. The one implementation is
+`crates/3-codegen/axle_codegen/src/binary/in_process_lld.rs`. The linker is selected by **target** (not host), so
 cross-compiling to Windows links a PE image even from a Linux runner.
 
 The two platforms reach LLD differently, and the asymmetry is the point.
 
 A **Windows** image is linked **in this process**, through
-`axle_codegen_kernel::lld::link` (`axle_codegen_kernel/src/lld.rs`): LLD is a library as well as an executable, and the
+`axle_codegen_llvm_kernel::machine::lld_link` (`axle_codegen_llvm_kernel/src/machine/lld.rs`): LLD is a library as well as an executable, and the
 argv this stage builds is already the complete `lld-link` command line, so a
 subprocess would add nothing. Linking it in is what lets a user compile with no
 `lld-link.exe` on their `PATH` — the linker ships inside the compiler and cannot
@@ -46,7 +50,7 @@ invariants be asserted by a test that reads a vector rather than a process.
 
 | | Windows | Unix |
 |---|---|---|
-| Linker reached | `axle_codegen_kernel::lld::link` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
+| Linker reached | `axle_codegen_llvm_kernel::machine::lld_link` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
 | Entry point | CRT's `mainCRTStartup` (no `/ENTRY`) | `_start` from `crt1.o` (`-e main` would skip CRT init) |
 | Dead-code drop | `/OPT:REF,ICF` | `-Wl,--gc-sections` (+ `-Wl,--icf=safe -Wl,-O2` on ELF; `-Wl,-dead_strip` on macOS) |
 | Debug info | `/DEBUG` (sidecar `.pdb`), gated on `AXLE_DEBUG_INFO` | `-Wl,--strip-debug` instead of `-Wl,--strip-all`, same gate |
@@ -117,7 +121,7 @@ Command anatomy, in order:
    a project ships beside itself is found first.
 
 The Windows image needs no `lld-link.exe` on any host: the link runs
-in-process through `axle_codegen_kernel::lld`, so no separate linker binary
+in-process through `axle_codegen_llvm_kernel::machine::lld_link`, so no separate linker binary
 is looked up on `PATH`. It still needs the ten libraries of item 6, which no
 installer of Axle carries: a link LLD refuses for want of one is reported as a
 missing toolchain, not as a linker failure ([`system-libs.md`](system-libs.md)).
@@ -149,7 +153,7 @@ segfault. Command anatomy, in order:
      `.symtab` for profilable names) when `AXLE_DEBUG_INFO` is set
    - `-Wl,--icf=safe -Wl,-O2`
 
-The strip choice is a `SymbolRetention` (`binary/linker/flags.rs`): `Strip` is the
+The strip choice is a `SymbolRetention` (`crates/3-codegen/axle_link/src/linker/flags.rs`): `Strip` is the
 release default, `Keep` is read from `AXLE_DEBUG_INFO` and selects
 `--strip-debug` on ELF so the profiler can resolve names.
 
@@ -168,13 +172,13 @@ selection ships, so musl users need a wrapper.
 
 ### Relocation / PIE policy
 
-`Reloc` is the kernel's two-variant type, not LLVM's four-variant `RelocMode`,
+`Reloc` is the LLVM kernel's two-variant type, not LLVM's four-variant `RelocMode`,
 and the narrowing is what this page rests on: the ELF branch asks only whether
 the build is static and treats every other answer as position-independent, so a
 third value would mean PIC flags over non-PIC code with nothing between LLVM and
 the linker to report it.
 
-`binary::linker::argv::unix` receives the effective `Reloc` (threaded
+`axle_link::linker::argv::unix` receives the effective `Reloc` (threaded
 from `Compiler::reloc_mode()` through `link_to_executable`, since a built
 `Machine` exposes no reloc getter) and emits `-no-pie` **only** in
 the ELF branch when it is `Reloc::Static`. The decision chain:
@@ -194,7 +198,7 @@ the ELF branch when it is `Reloc::Static`. The decision chain:
   which wins over the final-exe intent, so a hardened-distro user gets a
   PIE binary back (ASLR re-enabled) and no `-no-pie`.
 
-`axle_codegen_kernel::machine::pin_reloc_flags` (called from
+`axle_codegen_llvm_kernel::machine::pin_reloc_flags` (called from
 `prepare_user_module`) stamps the `PIC Level` / `PIE Level` module flags
 **only** under `Reloc::Pic`, so a static build carries neither —
 coherent with the absolute relocations and the `-no-pie` link.
@@ -231,7 +235,7 @@ interrupted from the thread that made it.
 
 `lld::lldMain` reports whether it can be called again, and one compiler process
 links more than once — a workspace with several binaries, and the MCP server,
-which compiles in a loop. When LLD says its state is spent, the kernel's door
+which compiles in a loop. When LLD says its state is spent, the LLVM kernel's door
 raises a process-wide flag and every later link is refused with a diagnostic
 naming the remedy (run the command again) rather than run on state LLD has
 disowned. The direction is deliberate: a refused build is recoverable, an image
@@ -253,18 +257,18 @@ Without it the compiler ends with LLD's exit code and prints nothing: the report
 was written to the stream the shim owns, and the process is gone before the
 caller reads it. With it the fatal error is `LldError::Unusable`, carrying
 LLD's text, and the process-wide flag is raised as for any spent state. The
-guard is `axle_codegen_kernel/tests/lld_fatal_error.rs`, a test binary of its
+guard is `axle_codegen_llvm_kernel/tests/lld_fatal_error.rs`, a test binary of its
 own because the link it runs spends the linker for its process.
 
 ## See also
 
 - [`object-emit.md`](object-emit.md) — produces the object file we link
 - [`lib-lookup.md`](lib-lookup.md) — Axle lib resolution
-- [`target-spec.md`](target-spec.md) — TargetSpec dictates which linker
+- [`target.md`](target.md) — the target dictates which linker
 
 ## Limits / Uncabled
 
 | item | state | where it would plug in |
 |---|---|---|
-| A timeout on the Unix link subprocess | not built; `cmd.output()` blocks until the driver exits | a `wait-timeout` dependency or a thread-and-pipe wait in `binary/linker/` around the driver spawn |
+| A timeout on the Unix link subprocess | not built; `cmd.output()` blocks until the driver exits | a `wait-timeout` dependency or a thread-and-pipe wait in `crates/3-codegen/axle_link/src/linker/` around the driver spawn |
 | A timeout on the in-process Windows link | not possible: an in-process call cannot be interrupted from its own thread | none without moving the link out of process |

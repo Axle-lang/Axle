@@ -44,7 +44,7 @@ builtins are `Elided` by contract) is untouched.
 | `HirIndexExpr` (a read `arr[i]`) | `check: BoundsCheckPolicy` | `Elided` (never `Checked`) |
 | `HirLValue::Index` (a write `arr[i] = …`) | `check: BoundsCheckPolicy` | `Elided` (never `Checked`) |
 
-Codegen's index lowering (`crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs`)
+Codegen's index lowering (`crates/3-codegen/axle_codegen_lowering/src/mem/index/gep.rs`)
 reads `check`:
 
 | `check` | Codegen emits |
@@ -55,7 +55,7 @@ reads `check`:
 The stamping round writes one more field, and only ever tightens it: a `for-of` over
 `lo..hi` whose two ends' intervals bound the count (`0..n` with `n : i32<0..6>`, a guard on
 `n`) carries `HirTripCount::AtMost(ceiling)` on its `HirLoopMeta::trip_count`
-(`counter::stamp_trip_ceiling`; the arithmetic is the kernel's `interval::trip_ceiling`). An
+(`counter::stamp_trip_ceiling`; the arithmetic is `axle_interval::trip_ceiling`). An
 unclassified loop gets the ceiling, a loop already carrying one keeps the smaller, a literal range
 keeps its exact count, and a loop that may run no time stamps nothing — `AtMost` cannot say zero.
 It is advisory like the stamp it shares: codegen reads it for the back-edge weight only, and
@@ -143,9 +143,9 @@ ISel at `-O1` (whose canonicalisation has no `assume` consumer).
 `hir_analyses::assume_utility` runs after `nonneg_params` (the last writer of `nonneg_values`)
 and narrows each inert argument's own range: its `CallSiteFacts::arg_ranges` entry goes
 `Proven` → `ProvenButInert`. Codegen's `announce_arg_range`
-(`crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`) announces only `Proven`.
+(`crates/3-codegen/axle_codegen_lowering/src/expr/args.rs`) announces only `Proven`.
 
-The inert state is a variant of `axle_hir::ProvenRange`, not a second table filtering the first.
+The inert state is a variant of `axle_hir_core::verdict::ProvenRange`, not a second table filtering the first.
 A reader holding the node then tells "nothing was proved" from "proved and deliberately not
 announced", and the verdict keeps one representation, positional on the call, with no
 `HirNodeId` key to collide.
@@ -188,7 +188,7 @@ appears in a comparison, an index or a divisor position, directly or forwarded t
 position that does.
 
 The forwarding half is a least fixpoint over `(function, parameter)` nodes —
-`axle_hir_facts::call::param_index::ParamIndex`, the flattening `ownership::param::store_away`
+`axle_sema_facts::call::param_index::ParamIndex`, the flattening `ownership::param::store_away`
 saturates over, driven by the kernel's `dataflow::propagate` — so each node settles once rather
 than the program being re-walked per round.
 
@@ -212,7 +212,7 @@ calls differing only in what the callee does with the parameter, the real
 `StringBuilder.appendI32` wrapper forwarding to a comparing callee, and a callee whose parameter
 only seeds a reassigned local.
 
-Guard: the unit tests in `crates/2-sema/axle_sema/src/hir_analyses/arithmetic/assume_utility/tests.rs`,
+Guard: the unit tests in `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/assume_utility/tests.rs`,
 one per `Unknown` path.
 
 ### Third output: `loop_guard_ranges` → `short_trip`
@@ -285,7 +285,7 @@ Split across the `range/` submodules:
 | `ctx.rs` | `RangeCtx` (the per-function read-only context and its interior-mutable recording channels) and `RangeMode::{Measure, Stamp, Window}`: only a `Stamp` round records verdicts or elides, and only a `Window` round (the mandatory window proof, [`../value-range.md`](../value-range.md#declared-windows--a-premise-and-its-proof)) withdraws a store check of a bounded slot |
 | `callees.rs` | `CalleeSummaries`: the published summaries plus the `(class, method)` → `FunctionId` table; `summary_of` / `return_range` resolve a `Call` target through `HirCallTarget::named_function` and refuse any target that does not name one body; `restricted_to` cuts the table to a body's named callees, so a derivation under it can read nothing else |
 | `env.rs` | the abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env`; a parameter a guard narrows lives in the same map under `param_slot(id)`, read back through `param_get` as its seed met with the narrowed interval |
-| `axle_hir_facts::int::ty_range` | the declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
+| `axle_sema_facts::int::ty_range` | the declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | the structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) |
 | `narrow.rs` | refines the env by a branch condition: `narrow_true` / `narrow_false` over `Local <cmp> expr` or `Param <cmp> expr` (a parameter the body does not write), `&&` (true edge) and `||` (false edge); a condition that writes is not read (`condition_is_write_free`) |
 | `remainder.rs` | `x - (x / d) * d` over one integer type with `x`, `d` pure leaves reads as `x % d`; `arith_binary` is the arithmetic transfer both evaluators call |
@@ -397,7 +397,7 @@ through every embedded write.** Axle assignments, `++` and compound ops are expr
 | `+ − × << unary‑` | the interval transfer, then **`fit_or_top`**: the math interval is a value bound only when it wholly fits the result type (no wrap possible), otherwise ⊤ |
 | `x % C` (literal `C`) | `rem_const` |
 | `x & maskLit` | `and_mask` |
-| `Cast` | `int_cast` of `axle_hir_facts::int::transfers`, shared with `eval_pure` (rule below); `eval` also stamps the `narrowing_fit` witness on `IntTruncation`, the verdict being the kernel's `value_verdict` over the target's window (`carry::narrowing_fit`); `T.from` / `T.clamp` carry the same witness, stamped at lowering from the same verdict (`CastKind::is_range_tested` names the kinds a fit can drop the test of) |
+| `Cast` | `int_cast` of `axle_sema_facts::int::transfers`, shared with `eval_pure` (rule below); `eval` also stamps the `narrowing_fit` witness on `IntTruncation`, the verdict being the kernel's `value_verdict` over the target's window (`carry::narrowing_fit`); `T.from` / `T.clamp` carry the same witness, stamped at lowering from the same verdict (`CastKind::is_range_tested` names the kinds a fit can drop the test of) |
 | `Index` | descends into receiver and index, then (in `RangeMode::Stamp`) `maybe_elide`: if the access's `HirLenSource` is `Const(N)` and the index interval `fits_index(N)`, it writes `Elided`. The read's value is ⊤, except for a cell of a [sealed table](#element-intervals-of-sealed-tables), whose join over its writers is kept when it fits the type the read is typed at |
 | `Call` | descends into the arguments, then reads the callee's [conditional return summary](#conditional-return-summaries). A call stamped as a signed `min` / `max` (`CallEffect::int_extremum`, written where the primitive method is resolved) returns one of its arguments: its value is `Interval::min_with` / `max_with` over theirs and no summary is read, so `x.min(7)` on an unbounded `x` is `(-∞, 7]` |
 | containers (`*Alloc`, `StructInit`, …) | descend to reach nested index sites; ⊤ as their own value |
@@ -432,7 +432,7 @@ than the type: met with the guard alone it gives `[2, +∞)`, which `env_set` ca
 the width and records as ⊤. The guard would narrow nothing, and the Collatz `n % 2` under
 `while (n > 1)` would stay signed.
 
-Guard: `crates/2-sema/axle_sema/src/tests/guard_narrowing.rs`.
+Guard: `crates/2-sema/axle_sema/tests/pipeline/guard_narrowing.rs`.
 
 ### `for-of` induction seeding
 
@@ -549,7 +549,7 @@ Guard: `optimize/modular_table_recurrence_proven.axle` and its control
 `crates/6-tools/axle_cli/tests/integration/modular_table_rem_ir.rs`.
 
 Guard: the recurrence tests in
-`crates/2-sema/axle_sema/src/hir_analyses/bounds/range/sealed_tables/tests.rs`.
+`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/range/sealed_tables/tests.rs`.
 
 ### Window and direction
 
@@ -564,7 +564,7 @@ as the existing `Elided` policy and `nonneg_values` entries.
 every failure costs an elision and none costs safety.
 
 Guard: the unit tests in
-`crates/2-sema/axle_sema/src/hir_analyses/bounds/range/sealed_tables/tests.rs`, one per unsealing
+`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/range/sealed_tables/tests.rs`, one per unsealing
 use.
 
 Guard: `optimize/array_element_range_covered.axle` with its two controls
@@ -652,7 +652,7 @@ against `remainder_method_unbounded_index_keeps_trap.axle`, through
 `crates/6-tools/axle_cli/tests/integration/return_summary_ir.rs`.
 
 Guard: the sema-level halves (same-named methods of two classes, recursion, the conditional
-mixer) in `crates/2-sema/axle_sema/src/tests/method_return_summary.rs`.
+mixer) in `crates/2-sema/axle_sema/tests/pipeline/method_return_summary.rs`.
 
 **The first summary.** `nonneg_params`' tour derives a summary even when it has no seed to apply
 and no summary to consume; otherwise a program whose only interprocedural fact is a return bound
@@ -810,5 +810,5 @@ trap removed), so the analysis is conservative by construction. Six guarantees c
 - [div-guard.md](div-guard.md) — signed div/mod guard elision using divisor predicates
 - [`../relational.md`](../relational.md) — the relational bounds engine that closes what range cannot
 - [`../lowering-stamps.md`](../lowering-stamps.md) — sibling per-node stamps
-- [`../../../overview/crate-layout.md`](../../../overview/crate-layout.md) — the L0 kernel
+- [`../../../overview/crate-layout.md`](../../../overview/crate-layout.md) — the kernel
 - [../value-range.md](../value-range.md) — parent index

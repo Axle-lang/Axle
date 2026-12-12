@@ -29,7 +29,7 @@ It works in two steps, and the steps are separate rows of the schedule:
 
 ## Where
 
-`crates/2-sema/axle_sema/src/hir_passes/memory/escape/`
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/`
 
 - `collector/` holds `collect_escaped_block` and `EscapeCollector`, a read-only
   `HirVisit` walk for the heap-to-stack pass. `walk.rs` is its traversal.
@@ -62,8 +62,8 @@ It works in two steps, and the steps are separate rows of the schedule:
   `FrameWalker` state and its peel rules, `assign.rs` where a store ties its value,
   `visit.rs` the exhaustive descent, `collect.rs` `collect_frame_escape` with the
   container-edge fixpoint on the kernel worklist
-  `axle_sema_kernel::dataflow::propagate`, and `classify.rs` the one-shot
-  predicates.
+  `axle_sema_kernel::dataflow::propagate`, and `route.rs` the `EscapeRoute`
+  each refusal files.
 
 The arena sub-pass rewrites only the expression **kind**, `HeapAlloc` to
 `ArenaAlloc`. The node keeps its `.ty = HeapOwned<T>`, and it is never retyped to
@@ -86,7 +86,7 @@ site, with `self` replaced by the container local. The stores then read
 `p.a = new Wrap(...)`, a store through a local receiver that this pass already
 handles.
 
-`ctor_inline` runs after `synth_dtor`, which stamps the destructor origin that
+`ctor_inline` runs after `synth_destructors`, which stamps the destructor origin that
 `ctor_inline` reads. It runs before `escape_promote`, because the spliced stores
 must be what the escape and arena passes see. It cannot sit in the post-check
 half, where `inline_trivial` lives, because a post-escape inline is invisible to
@@ -211,10 +211,23 @@ generics are not rewritten at all. The arena pass only visits rewritable bodies.
 
 `escape_analyse` writes the **fact**. `escape_promote` acts on it.
 
-| Row | Tier | Answers |
-|---|---|---|
-| `escape_analyse` | `Lower` | Does this allocation outlive its scope? It stamps `AllocEscape` on every `HeapAlloc` and every `Closure`, in **every** body, including the bodies the promotion declines. It also stamps each launch's argument handover (`hir_passes::escape::handover`), which says what a task keeps alive past its scope, and each `new T[k]` buffer's `FrameConfinement` (`hir_passes::escape::frame_confinement`), which says whether the frame alone reaches it. The release of an unconsumed task result is `thread_result_release`'s, in the analyses phase. |
-| `escape_promote` | `Lower` | Should a confined allocation live on the stack, or in the arena instead? It rewrites the kind. |
+**Row.** `escape_analyse`
+
+- **Tier.** `Lower`
+- **Answers.** Does this allocation outlive its scope? It stamps `AllocEscape`
+  on every `HeapAlloc` and every `Closure`, in **every** body, including the
+  bodies the promotion declines. It also stamps each launch's argument handover
+  (`hir_passes::escape::handover`), which says what a task keeps alive past its
+  scope, and each `new T[k]` buffer's `FrameConfinement`
+  (`hir_passes::escape::frame_confinement`), which says whether the frame alone
+  reaches it. The release of an unconsumed task result is
+  `thread_result_release`'s, in the analyses phase.
+
+**Row.** `escape_promote`
+
+- **Tier.** `Lower`
+- **Answers.** Should a confined allocation live on the stack, or in the arena
+  instead? It rewrites the kind.
 
 Read as one pass, the rewrite would itself be the fact. A surviving `HeapAlloc`
 would then mean "escaped" only when the promotion had run, and "unknown" when it
@@ -246,7 +259,7 @@ Pre-check, after `ctor_inline`. In the schedule, `ctor_inline` itself runs after
 ## Algorithm
 
 Whether a callee keeps an argument is answered by the shared
-`axle_hir_facts::ownership::retention::OwnershipFacts`, built once per program.
+`axle_sema_facts::ownership::retention::OwnershipFacts`, built once per program.
 It has two entry points that matter here:
 
 - `holders_of` answers for a call argument, joined over the bodies of a trait
@@ -347,11 +360,5 @@ The limits are listed in the Limits / Uncabled section at the end of this page.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Inter-procedural promotion | Not implemented: the analysis is function-local. A value passed to a callee is judged by the callee's retention facts, not by what the callee does with it | `OwnershipFacts` in `axle_hir_facts/src/ownership/retention.rs` |
+| Inter-procedural promotion | Not implemented: the analysis is function-local. A value passed to a callee is judged by the callee's retention facts, not by what the callee does with it | `OwnershipFacts` in `axle_sema_facts/src/ownership/retention.rs` |
 | Dynamic arrays (`NewArray`) | Not promoted by this pass. Only `HeapAlloc` is rewritten; a frame-confined constant-count buffer of plain scalars is placed by `alloc_routing` from the `FrameConfinement` stamp, and any other dynamic array stays on the heap | `StackPromoter` and the arena pass in `hir_passes/memory/escape/` |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `arena/frame_escape/` holds `classify.rs`, the one-shot predicates | No `classify.rs` exists in that folder; it holds `walker.rs`, `assign.rs`, `visit.rs`, `collect.rs` and `mod.rs` | stale | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/mod.rs`, `collect_frame_escape` |

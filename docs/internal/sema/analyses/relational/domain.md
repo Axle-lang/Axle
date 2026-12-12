@@ -158,7 +158,7 @@ conservatively (an unkeyable term is never related, so its accesses keep their
 guard), and iteration is **deterministic** (mint order), so the key space cannot
 vary run to run.
 
-`axle_sema` holds only the HIR→key *mapping* and *policy*; the graph algebra is
+`axle_sema_passes` holds only the HIR→key *mapping* and *policy*; the graph algebra is
 entirely kernel.
 
 ## The downward fixpoint drivers
@@ -174,7 +174,7 @@ proven" can never bootstrap — they are mutually inductive with no base case:
 ## The Axle→kernel mapping
 
 The kernel never learns what a key means. The Axle side turns HIR into keys in
-three places, all under `crates/2-sema/axle_sema/src/hir_analyses/bounds/`:
+three places, all under `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/`:
 
 | Module | Owns |
 |---|---|
@@ -232,5 +232,5 @@ See [dataflow.md](dataflow.md#what-invalidates-a-relation).
 | Item | State | Where it would plug in |
 |---|---|---|
 | Dense zone (DBM) over every pair of keys | Rejected: closing it is `O(V³)` per merge | Not planned; the sparse store and `close_over` cover the need |
-| A term whose key would exceed the capacity | Refused conservatively, so the access keeps its guard | `KeyIntern` in `crates/2-sema/axle_sema_kernel/src/relational/keys.rs` (`REL_MAX_KEYS`) |
+| A term whose key would exceed the capacity | Refused conservatively, so the access keeps its guard | `KeyIntern` in `crates/2-sema/axle_sema_kernel/src/relational/keys.rs`, capped at `axle_common::limits::REL_MAX_KEYS` |
 | Relations between machine-integer sums that can wrap | Only `shifted_wrapping_edges` (reads the no-wrap proof off the state) handles them; a wrapping sum without that proof is not stated | `crates/2-sema/axle_sema_kernel/src/relational/step.rs` |

@@ -1,0 +1,62 @@
+//! Per-function lifetime guard.
+//!
+//! `emit_body` constructs an `EmitFnCtx` wrapping the program-wide
+//! [`super::program_codegen::ProgramCodegen`]. Per-function state
+//! on the wrapped `cg.state` (locals, params, cleanup_stack,
+//! loop_stack, current_self) is reset implicitly by
+//! [`EmitFnCtx::drop`] when the guard goes out of scope at
+//! function-body exit, so no emit_body site resets it by hand and an early
+//! return cannot skip the reset.
+//!
+//! `Deref` / `DerefMut` to `ProgramCodegen` keep every existing
+//! helper signature (`fn foo(cg: &mut ProgramCodegen)` etc.)
+//! callable through the guard via `&mut *emit`.
+
+use std::ops::{Deref, DerefMut};
+
+use super::program_codegen::ProgramCodegen;
+
+pub(crate) struct EmitFnCtx<'cg, 'ctx, 'hir> {
+    pub(crate) cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
+}
+
+impl<'cg, 'ctx, 'hir> EmitFnCtx<'cg, 'ctx, 'hir> {
+    pub(crate) fn new(cg: &'cg mut ProgramCodegen<'ctx, 'hir>) -> Self {
+        // Pre-check: the previous body must have left every per-fn stack drained.
+        // Not unwinding here, so a panic from a leaked stack is the right failure
+        // mode — it surfaces the bug at the function boundary.
+        cg.assert_per_function_state_clean();
+        // Reset BEFORE the body runs so a previous function's
+        // leftover state can never leak into the new lowering.
+        cg.reset_per_function_state();
+        Self { cg }
+    }
+}
+
+impl<'cg, 'ctx, 'hir> Deref for EmitFnCtx<'cg, 'ctx, 'hir> {
+    type Target = ProgramCodegen<'ctx, 'hir>;
+    fn deref(&self) -> &Self::Target {
+        self.cg
+    }
+}
+
+impl<'cg, 'ctx, 'hir> DerefMut for EmitFnCtx<'cg, 'ctx, 'hir> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.cg
+    }
+}
+
+impl<'cg, 'ctx, 'hir> Drop for EmitFnCtx<'cg, 'ctx, 'hir> {
+    fn drop(&mut self) {
+        // **Drop must never panic.** Panicking while `emit_body` unwinds
+        // (panic-in-panic) aborts the process and masks the original error, so
+        // the per-function leak asserts live in `assert_per_function_state_clean`,
+        // called only on the success path and by the next `EmitFnCtx::new`.
+        //
+        // The reset itself is just an assignment to `EmitState::default()`,
+        // which can't panic (no allocator failure paths reachable from
+        // primitive defaults), so it stays in Drop and guarantees that
+        // a leaked state in fn N can never observably leak into fn N+1.
+        self.cg.reset_per_function_state();
+    }
+}

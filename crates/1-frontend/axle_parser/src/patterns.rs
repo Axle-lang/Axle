@@ -5,7 +5,9 @@
 //! - `parse_pattern()` — Parse a single pattern (binding, variant, literal, wildcard)
 //! - `parse_match_arms()` — Parse a match body (after `{` has been consumed)
 
-use axle_ast::{ExpressionKind, MatchArm, Pattern};
+use axle_ast::expression::ExpressionKind;
+use axle_ast::pattern::Pattern;
+use axle_ast::statement::MatchArm;
 
 use axle_lexer::Token;
 
@@ -162,7 +164,9 @@ impl Parser {
     /// The bound's own kind is not matched against the range's lower
     /// bound here: sema owns that, and rejects a mixed range with the
     /// diagnostic that names both types.
-    fn parse_range_pattern_bound(&mut self) -> Result<axle_ast::Expression, ParseError> {
+    fn parse_range_pattern_bound(
+        &mut self,
+    ) -> Result<axle_ast::expression::Expression, ParseError> {
         let start = self.current_span();
         match self.peek().clone() {
             Token::IntLiteral(v) => {

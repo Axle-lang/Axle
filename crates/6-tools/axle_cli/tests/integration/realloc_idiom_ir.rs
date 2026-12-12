@@ -1,7 +1,7 @@
 //! The stamped buffer grow reaches emission.
 //!
 //! `hir_passes::idioms::realloc_idiom` folds an allocation / copy / free into one
-//! stamped [`axle_hir::HirNewArray::supersedes`], **deleting** the copy and
+//! stamped [`axle_hir::expr::HirNewArray::supersedes`], **deleting** the copy and
 //! the free on the strength of the allocator carrying the contents across. The
 //! two halves fail invisibly through each other: a stamp codegen never reads
 //! looks exactly like a shape sema never recognised, and both leave a program
@@ -15,8 +15,9 @@
 //! Nothing in the IR count would have shown it; the run corpus did, and
 //! `realloc_growth.axle` is its permanent form.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir, workspace_root};
 
@@ -92,7 +93,7 @@ fn realloc_idiom_floors_the_preserved_count_before_clearing_the_tail() {
     assert!(
         ir.contains(&format!(
             "%{}",
-            axle_codegen::labels::LL_REALLOC_PRESERVED_FLOOR
+            axle_codegen_lowering::labels::LL_REALLOC_PRESERVED_FLOOR
         )),
         "the tail clear must start from a count floored at zero:\n{ir}"
     );

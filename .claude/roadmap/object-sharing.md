@@ -1,6 +1,8 @@
 # Object sharing — a class held by more than one owning place is counted
 
-> **Status**: design, not started. Closes §370, and the whole family of
+> **Status**: P0 and P1 are in the tree (the `sharing` engine in `axle_sema_ownership`, the
+> `object_sharing` analysis that stamps `ClassFacts.sharing`); only the MCP `axle_facts` dump reads the verdict, and
+> P2a onward is not started. Closes §370, and the whole family of
 > "two owners of one object" shapes the ledger has met under other names.
 > **Goal**: `self.b[0] = self.a[0]` copies the **reference**, never the object,
 > and is safe by construction: no double free, no use after free, no leak the
@@ -34,8 +36,8 @@ Why the kernel did not stop it:
 
 | Where | What it assumes | What falsifies it |
 |---|---|---|
-| `synth_dtor::owned_field_cleanup` (`ElementOwnership::owns_objects()`, `FieldCleanup::DropObject`) | "a field is filled only by `own` / `new` — a borrow is E0513 — so the parent's destructor is its sole releaser" | a **projection of another owning place** stored into a field or element. E0513 tracks borrows rooted at a parameter and exempts `self`, so `self.a[0]` is not a borrow |
-| `ReleaseLedger` | one release **per backing** | a slot's pointer is a runtime value; per-slot walks file nothing (kernels/ownership.md, "Why the two releasing arms need evidence") |
+| `synth_destructors::owned_field_cleanup` (`ElementOwnership::owns_objects()`, `FieldCleanup::DropObject`) | "a field is filled only by `own` / `new` — a borrow is E0513 — so the parent's destructor is its sole releaser" | a **projection of another owning place** stored into a field or element. E0513 tracks borrows rooted at a parameter and exempts `self`, so `self.a[0]` is not a borrow |
+| `ReleaseLedger` | one release **per backing** | a slot's pointer is a runtime value; per-slot walks file nothing (`docs/internal/sema/ownership-engine.md`, "Why the two releasing arms need evidence") |
 | local `T[]` | `elem_ownership` withholds the walk when a second name can reach a slot | works — this is why `dst[0] = src[0]` on **locals** leaks instead of corrupting; the field path has no such gate |
 
 Everything that follows is one idea applied at that gap.
@@ -94,7 +96,7 @@ that class (a leak, never a corruption), reported, not silent.
 
 ## 4. Layer 0 — the kernel owns the lattice
 
-`axle_sema_kernel::ownership::sharing` (new, language-agnostic, R-09):
+`axle_sema_ownership::sharing` (new, language-agnostic, R-09):
 
 ```rust
 pub struct SharingLedger<P, F> { /* places P, families F */ }
@@ -128,7 +130,7 @@ The kernel only holds the lattice and the families.
 
 ## 5. Layer 1 — the HIR carries the facts
 
-* `ClassFacts.sharing: Sharing` — `Sole` (default) | `Counted`. A fact about
+* `ClassFacts.sharing: ClassSharing` — `Sole` (default) | `Counted`. A fact about
   *this* class, so it belongs on the definition (class_facts.rs, "Why fields").
 * `HirProgram.sharing_witnesses: Vec<SharingWitness>` — `{ class, function, node,
   kind }` (`kind`: `ProjectionStore`, `ElementStore`, `UnprovenCallResult`,
@@ -147,7 +149,7 @@ The kernel only holds the lattice and the families.
    field store, files the stores into a `SharingLedger`, stamps
    `ClassFacts.sharing`, `sharing_witnesses` and the journal. **Reads, rewrites
    nothing.** Lands first and alone (phase P1).
-2. `hir_passes::memory::object_sharing_promote` (transform, tier `Lower`: the
+2. `hir_analyses::memory::object_sharing_promote` (transform, tier `Lower`: the
    program is unsound without it, so it is not optional): for each counted
    family, rewrites `HeapOwned(User(C))` to `HeapShared(User(C))` in every type
    position (locals, parameters, fields, returns, array elements, casts) and
@@ -155,8 +157,8 @@ The kernel only holds the lattice and the families.
    (`HirType::map_leaves` + `HirTypeIdRewrite`'s shape, no `_ =>`), so a new type
    position breaks the build.
 
-Order: after `instantiation` and `bound-dispatch` (a devirtualised `copy()` call is
-what proves `toArray` hands objects over), **before** `synth-destructors`
+Order: after `instantiation` and `bound_dispatch` (a devirtualised `copy()` call is
+what proves `toArray` hands objects over), **before** `synth_destructors`
 (field cleanup is chosen from field types, so it must see the promoted ones) and
 before `escape_analyse` (a counted allocation must not be stack-promoted). The
 schedule row gets `requires` edges to both, and `whole_order.rs` pins them.
@@ -190,7 +192,7 @@ All three are deterministic (sorted, no map iteration, no addresses).
 | **P1** | analysis only; `ClassFacts.sharing`, witnesses, journal, MCP fields. **No behaviour change** | `axle_mcp` tests on the 15-line repro (`counted`, witness at the store) and on a unique-transfer program (`sole`); a **census** over `tests/samples`, gesso, zaffre, netaudit: how many classes would be counted — the data that calibrates the provers before anything is rewritten |
 | **P2a** | promotion of non-`dyn` families behind `AnalyzeOptions::object_sharing` (default off) | `compile_pass/memory/object_sharing_*.axle`, all `ALLOC_BALANCED`: the repro, a double buffer, a base/derived chain, an upcast; `MARKED_FLOOR` raised; `integration` green with the option on **and** off; for a program with no aliasing the emitted IR is byte-identical (the zero-cost proof, via `bench_ir_floor`) |
 | **P2b** | shared form of the `dyn Trait` release | a `dyn Widget[]` double buffer sample (the `DataGrid` shape) balanced; `na.exe --snap 3000` exit 0 |
-| **P3** | default on; the `owns_objects` comment in `synth_dtor` and the E0513 text now describe a proven fact; §370 leaves the ledger; `na.exe --snap 3000` exits 0 | the full definition of done; netaudit `--snap` run recorded in the commit |
+| **P3** | default on; the `owns_objects` comment in `synth_destructors` and the E0513 text now describe a proven fact; §370 leaves the ledger; `na.exe --snap 3000` exits 0 | the full definition of done; netaudit `--snap` run recorded in the commit |
 | **P4** | sole-demotion after inlining, and the borrowed-view proof (second spec) | per-benchmark IR floors only ratchet down |
 
 ## 9. What this does not do, stated
@@ -220,12 +222,12 @@ Read from the tree, not assumed.
    walkers ask it), so a "no" becomes `Counted` instead of a silent leak and the
    two copies cannot drift.
 2. **Who may be promoted is already a fact.** `ClassOrigin::layout_is_mutable_here()`
-   (`axle_hir/src/verdict/class.rs`) is false for every stdlib class, whose layout
+   (`axle_hir_core/src/verdict/class/definition.rs`) is false for every stdlib class, whose layout
    is frozen into the embedded bitcode. The gate is that call, not a new list.
    Exceptions and structs carry no `ClassFacts` (`class_facts()` is `None`).
-3. **The ordering has a consequence.** `synth-destructors` (stage 2) precedes the
+3. **The ordering has a consequence.** `synth_destructors` (stage 2) precedes the
    pre-check transforms, and the blocking checks run after them; they diagnose
-   the program *as transformed*. Promotion sits before `synth-destructors`, so
+   the program *as transformed*. Promotion sits before `synth_destructors`, so
    the checks see `Shared<C>` for a counted class: a diagnostic that prints a type
    will print `Shared<Row>` for a type the author wrote `Row*`. P2 must resolve
    this before default-on (candidate: `pretty_type` renders a promoted type with
@@ -248,7 +250,7 @@ Read from the tree, not assumed.
 6. **Serialised shapes.** `ClassFacts` is part of `HirTypeDef::Class`. If the
    stdlib blob embeds it, a new field bumps `CURRENT_SCHEMA_VERSION`, adds a
    `METADATA_VERSIONS.md` entry, and re-pins the version and the `size_of`
-   snapshot in `axle_stdlib/tests/ffi_symbols.rs`. To be confirmed in P1 before
+   snapshot in `crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs`. To be confirmed in P1 before
    the field is added; if it is embedded, the verdict lives in a side table on
    `HirProgram` instead (a stdlib class is never counted, so the blob has nothing
    to carry).
@@ -273,7 +275,7 @@ Read from the tree, not assumed.
 ## 11. Docs to move in the same commits (CONV-035)
 
 `docs/public/memory/shared.md` (user page, and `docs/public/SUMMARY.md` if a page is added),
-`kernels/ownership.md` (the third arity: counted), `memory/ownership/*`,
+`docs/internal/sema/ownership-engine.md` (the third arity: counted), `memory/ownership/*`,
 `memory/tiers/shared-refcount.md` (the "automatic promotion … not implemented"
 row becomes a section), `sema/transforms/drop-insertion.md` (Field reclaim),
 `sema/checks/borrow-escape.md` (the `self` exemption and its proof),

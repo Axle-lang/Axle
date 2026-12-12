@@ -1,4 +1,4 @@
-//! Rust-style `use` declarations.
+//! Path-based `use` declarations.
 //!
 //! # Shapes covered by the grammar
 //!

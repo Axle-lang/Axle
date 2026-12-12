@@ -14,7 +14,7 @@
 //! metadata the shipped binary embeds — the `is_empty` guards assert the
 //! blob really carries data before the roundtrip claim is made.
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 
 /// Decode → encode → decode → encode and assert the two encodings match.
 /// Bincode is deterministic on the same value graph, so a mismatch means

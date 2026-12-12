@@ -128,7 +128,7 @@ That header is real memory. The **strong** count is incremented every
 time a new owner takes a reference and decremented every time one drops
 out of scope — atomically when the class can reach another thread; when it hits zero the runtime runs
 the destructor (if the class declared one) and drops the payload. The
-**weak** count follows the `std::sync::Arc` / `Weak` model: the strong
+**weak** count works like this: the strong
 references collectively hold one implicit weak, so the backing block
 itself is freed only once the weak count reaches zero — which, with no
 `Weak<T>` alive, happens at the same moment as the last strong drop.

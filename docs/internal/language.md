@@ -21,7 +21,6 @@ This page is the index. Each area below is its own page under
 |---|---|
 | Extension | `.axle` |
 | Paradigm | Imperative + OOP (classes, traits, single inheritance) + optional low-level |
-| Inspirations | TypeScript (syntax), Kotlin (OOP, exceptions, generics) |
 | Memory | Stack/RAII by default, arena, refcount (`Shared<T>`), manual `malloc`/`drop` |
 | Concurrency | `spawn` → `Future<T>` (stackful task) + `async fn` → `Future<T>` (coroutine state machine); one handle type, one consuming verb `await` — plus the `Thread` class, an OS thread consumed by `.join()` |
 | Typing | Strict static, types explicit on signatures and fields |

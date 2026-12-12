@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 use axle_internal_lint::corpus::Corpus;
+use axle_internal_lint::passes::hir_module_direction::{HirModuleDirection, Layer};
 use axle_internal_lint::passes::runtime_module_cycle::{ListedPair, RuntimeModuleCycle};
 use axle_internal_lint::passes::Pass;
 use axle_internal_lint::report::{Report, Rule};
@@ -85,7 +86,7 @@ name = \"{}\"
 
 /// A path under `axle_codegen`, where the CONV-001 / CONV-002 rules apply.
 fn cg(name: &str) -> String {
-    format!("crates/3-codegen/axle_codegen/src/hir_codegen/{name}")
+    format!("crates/3-codegen/axle_codegen_lowering/src/{name}")
 }
 
 /// The findings of one rule over a tree, as `(file, line)` pairs.
@@ -216,6 +217,31 @@ pub fn later(v: Option<u32>) -> u32 {
         "only the production call below the test module: {f:?}"
     );
     assert_eq!(f[0].1, 12, "and it is the one on the production line");
+}
+
+/// A module that opens with `#![cfg(test)]` is test code whatever its name:
+/// the `mod` line gating it sits in another file, where no rule reads it. The
+/// same body without the attribute is the control, and it is rejected.
+#[test]
+fn test_no_unwrap_file_gated_as_a_whole_is_test_code() {
+    const BODY: &str = r#"
+pub fn first(values: &[u32]) -> u32 {
+    values.first().copied().unwrap()
+}
+"#;
+    let gated = format!("#![cfg(test)]\n{BODY}");
+    let t = tree(&[("lib.rs", "mod fixtures;\n"), ("fixtures.rs", &gated)]);
+    assert!(
+        findings(&t, Rule::NoUnwrap).is_empty(),
+        "a file gated as a whole is not production"
+    );
+
+    let t = tree(&[("lib.rs", "mod fixtures;\n"), ("fixtures.rs", BODY)]);
+    assert_eq!(
+        findings(&t, Rule::NoUnwrap).len(),
+        1,
+        "the same file without the gate is production"
+    );
 }
 
 #[test]
@@ -479,7 +505,7 @@ fn test_kind_match_outside_a_dispatcher_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 pub fn width(expr: &HirExpr) -> u32 {
     match &expr.kind {
@@ -501,7 +527,7 @@ fn test_kind_match_split_across_lines_is_still_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 pub fn width(expr: &HirExpr) -> u32 {
     match
@@ -521,7 +547,7 @@ fn test_kind_matches_macro_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 pub fn is_unit(expr: &HirExpr) -> bool {
     matches!(&expr.kind, HirExprKind::Unit)
@@ -534,9 +560,9 @@ pub fn is_unit(expr: &HirExpr) -> bool {
 #[test]
 fn test_kind_match_in_the_declared_dispatcher_is_accepted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs",
+        "crates/3-codegen/axle_codegen_lowering/src/expr/dispatcher.rs",
         r#"
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 pub fn lower(expr: &HirExpr) -> u32 {
     match &expr.kind {
@@ -557,7 +583,8 @@ fn test_kind_match_on_a_stamped_classification_is_accepted() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirFunction, HirFunctionKind};
+use axle_hir::program::HirFunction;
+use axle_hir::HirFunctionKind;
 
 pub fn is_free(f: &HirFunction) -> bool {
     matches!(f.kind, HirFunctionKind::Free)
@@ -577,7 +604,7 @@ fn test_kind_match_in_sema_is_accepted() {
     let t = tree(&[(
         "lower.rs",
         r#"
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 pub fn stamp(expr: &HirExpr) -> u32 {
     match &expr.kind {
@@ -650,7 +677,7 @@ fn test_hir_walker_fact_signature_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 pub fn is_constant(
     expr: &HirExpr,
@@ -664,14 +691,14 @@ pub fn is_constant(
 }
 
 /// The qualified spelling is the same signature. The text pattern had to name
-/// it as an alternative, and until it did, writing `&axle_hir::HirExpr` was
+/// it as an alternative, and until it did, writing `&axle_hir::expr::HirExpr` was
 /// enough to leave the gate looking for nothing.
 #[test]
 fn test_hir_walker_qualified_and_lifetimed_signature_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-pub fn depth<'h>(f: &'h axle_hir::HirFunction) -> usize {
+pub fn depth<'h>(f: &'h axle_hir::program::HirFunction) -> usize {
     let _ = f;
     0
 }
@@ -685,7 +712,8 @@ fn test_hir_walker_lowering_and_allowlisted_predicate_are_accepted() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirExpr, HirFunction};
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirFunction;
 
 /// A lowering emits IR; it does not answer a question.
 pub fn lower(expr: &HirExpr) -> Result<u32, String> {
@@ -703,14 +731,15 @@ pub fn emits_a_body(f: &HirFunction) -> bool {
 }
 
 /// The reading surface is the door this rule and the confinement rows share: a
-/// fact-shaped signature inside `hir_codegen/read/` is the reader being
+/// fact-shaped signature inside `axle_codegen_lowering/src/read/` is the reader being
 /// declared, and indicting it would forbid the folder that hosts every reader.
 #[test]
 fn test_hir_walker_fact_signature_in_reading_surface_is_accepted() {
     let t = tree_at(&[(
         &cg("read/function.rs"),
         r#"
-use axle_hir::{HirFunction, TypeId};
+use axle_hir::program::HirFunction;
+use axle_hir::TypeId;
 
 pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
     f.async_frame
@@ -730,7 +759,8 @@ fn test_hir_walker_fact_signature_outside_reading_surface_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirFunction, TypeId};
+use axle_hir::program::HirFunction;
+use axle_hir::TypeId;
 
 pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
     f.async_frame
@@ -760,7 +790,8 @@ pub fn of_operand(expr: &HirExpr) -> bool {
         (
             &cg("alloc/transitions.rs"),
             r#"
-use axle_hir::{facts::of_operand, HirExpr};
+use axle_hir::facts::of_operand;
+use axle_hir::expr::HirExpr;
 
 pub fn keeps_null_guard(inner: &HirExpr) -> Result<bool, String> {
     Ok(of_operand(inner))
@@ -793,7 +824,7 @@ impl HirExpr {
         (
             &cg("mem/field.rs"),
             r#"
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 pub fn tag(receiver: &HirExpr) -> Result<bool, String> {
     Ok(receiver.reinterprets_bytes())
@@ -839,7 +870,7 @@ impl HirLValue {
         (
             &cg("optimization/metadata/tbaa/tree.rs"),
             r#"
-use axle_hir::HirLValue;
+use axle_hir::expr::HirLValue;
 
 pub fn tag(target: &HirLValue) -> Result<bool, String> {
     Ok(target.alias())
@@ -878,7 +909,8 @@ impl HirLValue {
         (
             &cg("optimization/metadata/tbaa/tree.rs"),
             r#"
-use axle_hir::{AccessBytes, HirLValue};
+use axle_hir::AccessBytes;
+use axle_hir::expr::HirLValue;
 
 pub fn tag(target: &HirLValue) -> AccessBytes {
     target.access_bytes()
@@ -1005,12 +1037,12 @@ pub fn keeps_null_guard(stamped: bool) -> Result<bool, String> {
 /// An argument is a call, not an escape. `is_some_and(leaves_via_jump)` hands
 /// the helper to a combinator that invokes it in the same expression; reading
 /// that as the derivation leaving the graph refuses idiomatic Rust over a
-/// derivation that never left — `arm_leaves_join` in `query/control_flow.rs` is
+/// derivation that never left — `arm_leaves_join` in `query/flow/control_flow.rs` is
 /// exactly this shape.
 #[test]
 fn test_hir_fact_passed_to_a_combinator_is_accepted() {
     let t = tree_at(&[(
-        "crates/0-base/axle_hir/src/query/control_flow.rs",
+        "crates/0-base/axle_hir/src/query/flow/control_flow.rs",
         r#"
 pub struct HirExpr;
 pub struct HirStmt {
@@ -1096,7 +1128,8 @@ pub fn terminates(block: &HirBlock) -> bool {
         (
             &cg("stmt/terminates.rs"),
             r#"
-use axle_hir::{facts::terminates, HirBlock};
+use axle_hir::facts::terminates;
+use axle_hir::stmt::HirBlock;
 
 pub fn arm_done(block: &HirBlock) -> Result<bool, String> {
     Ok(terminates(block))
@@ -1180,8 +1213,8 @@ pub fn resolved(index: u32) -> TypeId {
 
 #[test]
 fn test_static_call_with_a_prepended_self_is_rejected() {
-    let t = tree(&[(
-        "hir_builder/expr/calls.rs",
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema_lowering/src/hir_builder/expr/calls.rs",
         r#"
 pub fn dispatch(ctx: &mut Ctx, args: &mut Vec<Expr>, is_static: bool) {
     if is_static {
@@ -1207,8 +1240,8 @@ impl Ctx {
 
 #[test]
 fn test_an_ordinary_insert_at_zero_is_accepted() {
-    let t = tree(&[(
-        "hir_builder/expr/calls.rs",
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema_lowering/src/hir_builder/expr/calls.rs",
         r#"
 pub fn prepend(args: &mut Vec<u32>, first: u32) {
     args.insert(0, first);
@@ -1259,7 +1292,7 @@ fn load(name: &str) -> String {
 #[test]
 fn test_label_named_by_a_const_is_accepted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/builder/arith.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/builder/operators/arith.rs",
         r#"
 const MULHI_LO: &str = "mulhi.l128";
 
@@ -1280,7 +1313,7 @@ fn load(name: &str) -> String {
 #[test]
 fn test_a_message_about_an_intrinsic_is_accepted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/builder/prefetch.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mem/prefetch.rs",
         r#"
 pub fn check(rw: u32) -> Result<(), String> {
     if rw > 1 {
@@ -1361,7 +1394,8 @@ fn test_handwritten_default_is_rejected_and_a_real_value_is_not() {
     let t = tree(&[(
         "build.rs",
         r#"
-use axle_hir::{FpMode, HirFunction, HirType};
+use axle_hir::{FpMode, HirType};
+use axle_hir::program::HirFunction;
 
 pub fn restates_a_default() -> HirFunction {
     HirFunction {
@@ -1638,10 +1672,10 @@ fn test_a_lowerer_that_opens_a_region_is_accepted() {
     let t = tree_at(&[(
         &cg("aggregates/array/fill.rs"),
         r#"
-use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
-use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
-use axle_codegen_kernel::types;
-use axle_codegen_kernel::widths::IntWrapFlags;
+use axle_codegen_llvm_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
+use axle_codegen_llvm_kernel::ir::{LlvmTypeIdentity, SsaIdentity};
+use axle_codegen_llvm_kernel::types;
+use axle_codegen_llvm_kernel::widths::IntWrapFlags;
 
 pub fn fill(cg: &mut Cg) -> Result<(), E> {
     let region = CondBranch::open(
@@ -1682,7 +1716,7 @@ pub fn chain(cg: &mut Cg) -> Result<(), E> {
 #[test]
 fn test_the_kernel_may_emit_its_own_cond_br() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/cond_branch/two_way.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/regions/cond_branch/two_way.rs",
         r#"
 pub fn open(fb: &FnBuilder) -> Result<(), E> {
     fb.cond_br(cond, then_bb, els_bb)?;
@@ -1888,7 +1922,7 @@ pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {
 #[test]
 fn test_the_user_function_door_keeps_its_own_declaration() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/functions/declare.rs",
+        "crates/3-codegen/axle_codegen_lowering/src/functions/declare.rs",
         r#"
 pub fn declare(cg: &mut Cg) -> FunctionValue {
     cg.mcg.module.add_function(llvm_name, fn_ty, linkage)
@@ -1903,7 +1937,7 @@ pub fn declare(cg: &mut Cg) -> FunctionValue {
 #[test]
 fn test_a_codegen_folder_naming_inkwell_is_rejected() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
+        "crates/3-codegen/axle_codegen_lowering/src/closures/adapter.rs",
         r#"
 use inkwell::values::{IntValue, PointerValue};
 
@@ -1921,7 +1955,7 @@ pub fn f(v: inkwell::values::BasicValueEnum) -> IntValue {
 #[test]
 fn test_a_comment_naming_inkwell_is_not_counted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
+        "crates/3-codegen/axle_codegen_lowering/src/closures/adapter.rs",
         r#"
 //! inkwell inkwell inkwell — prose about inkwell, and more inkwell.
 
@@ -1939,7 +1973,7 @@ pub fn f() -> u32 {
 #[test]
 fn test_a_new_codegen_folder_may_not_name_inkwell_either() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/brand_new/thing.rs",
+        "crates/3-codegen/axle_codegen_lowering/src/brand_new/thing.rs",
         r#"
 use inkwell::values::IntValue;
 
@@ -1953,7 +1987,7 @@ pub fn f() -> IntValue {
 
 // ── raw-builder-in-codegen ───────────────────────────────────────────
 
-const CODEGEN_SRC: &str = "crates/3-codegen/axle_codegen/src/hir_codegen/emit.rs";
+const CODEGEN_SRC: &str = "crates/3-codegen/axle_codegen_lowering/src/emit.rs";
 
 #[test]
 fn test_an_inline_builder_call_is_a_finding() {
@@ -2586,7 +2620,7 @@ fn test_unsupported_ratchet_does_not_count_the_definition() {
         codegen_with_unsupported(UNSUPPORTED_BASELINE),
     )];
     sources.push((
-        "crates/3-codegen/axle_codegen/src/error/mod.rs".to_string(),
+        "crates/3-codegen/axle_codegen_lowering/src/error/mod.rs".to_string(),
         "pub fn unsupported(m: &str) -> CodegenError {\n    CodegenError::Unsupported { message: m.to_string() }\n}\npub enum CodegenError { Unsupported { message: String } }\n".to_string(),
     ));
     let refs: Vec<(&str, &str)> = sources
@@ -2629,7 +2663,7 @@ fn test_object_emit_outside_the_door_is_rejected() {
 #[test]
 fn test_object_emit_at_the_door_is_accepted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/emit.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/machine/emit.rs",
         "pub fn verify_and_write(machine: &Machine, module: &Module, path: &Path) {\n    module.verify().unwrap();\n    let _ = machine.write_to_file(module, FileType::Object, path);\n}\n",
     )]);
     assert!(findings(&t, Rule::ObjectEmitOutsideDoor).is_empty());
@@ -2651,7 +2685,7 @@ fn test_object_emit_in_a_comment_is_not_a_call() {
 #[test]
 fn test_visibility_resolved_outside_the_resolver_is_rejected() {
     let t = tree_at(&[(
-        "crates/2-sema/axle_sema/src/hir_checks/member_access.rs",
+        "crates/2-sema/axle_sema_passes/src/hir_checks/member_access.rs",
         r#"
 pub fn reachable(v: Visibility) -> bool {
     match v {
@@ -2674,7 +2708,7 @@ pub fn reachable(v: Visibility) -> bool {
 #[test]
 fn test_visibility_projection_onto_a_coarser_ladder_is_accepted() {
     let t = tree_at(&[(
-        "crates/2-sema/axle_sema/src/hir_builder/type_def/mod.rs",
+        "crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/mod.rs",
         r#"
 pub fn to_hir(v: Visibility) -> HirVisibility {
     match v {
@@ -2692,7 +2726,7 @@ pub fn to_hir(v: Visibility) -> HirVisibility {
 #[test]
 fn test_visibility_a_partial_reading_is_accepted() {
     let t = tree_at(&[(
-        "crates/2-sema/axle_sema/src/hir_checks/partial.rs",
+        "crates/2-sema/axle_sema_passes/src/hir_checks/partial.rs",
         r#"
 pub fn is_file_scoped(v: Visibility) -> bool {
     match v {
@@ -2710,7 +2744,7 @@ pub fn is_file_scoped(v: Visibility) -> bool {
 #[test]
 fn test_visibility_the_resolver_is_accepted() {
     let t = tree_at(&[(
-        "crates/2-sema/axle_sema/src/hir_builder/visibility/mod.rs",
+        "crates/2-sema/axle_sema_lowering/src/hir_builder/visibility/mod.rs",
         r#"
 pub fn is_visible_here(v: Visibility) -> bool {
     match v {
@@ -2730,7 +2764,7 @@ pub fn is_visible_here(v: Visibility) -> bool {
 #[test]
 fn test_lld_reached_outside_the_door_is_rejected() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/binary/linker.rs",
+        "crates/3-codegen/axle_link/src/linker.rs",
         "extern \"C\" {\n    fn axle_lld_link_elf(argc: i32) -> i32;\n}\npub fn link() -> i32 {\n    unsafe { axle_lld_link_elf(0) }\n}\n",
     )]);
     let f = findings(&t, Rule::LldReachedOutsideDoor);
@@ -2742,7 +2776,7 @@ fn test_lld_reached_outside_the_door_is_rejected() {
 #[test]
 fn test_lld_at_the_door_is_accepted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/lld.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/machine/lld.rs",
         "extern \"C\" {\n    fn axle_lld_link_elf(argc: i32) -> i32;\n    fn axle_lld_link_coff(argc: i32) -> i32;\n}\n",
     )]);
     assert!(findings(&t, Rule::LldReachedOutsideDoor).is_empty());
@@ -3009,7 +3043,7 @@ fn test_a_hir_node_s_own_id_read_off_a_parameter_is_accepted() {
 }
 
 const FUNC_MODEL: &str = "crates/0-base/axle_hir/src/program/model/function.rs";
-const A_SEMA_PASS: &str = "crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs";
+const A_SEMA_PASS: &str = "crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs";
 
 /// A node struct with one fact behind a setter, for the write fixtures below.
 const STAMPED_FUNCTION: &str = "pub struct HirFunction {\n    pub may_throw: bool,\n}\n\nimpl HirFunction {\n    pub fn set_may_throw(&mut self, v: bool) {\n        self.may_throw = v;\n    }\n}\n";
@@ -3217,8 +3251,8 @@ impl HirLValue {
 
 // ── every decision axis is answered ────────────────────────────────────────
 
-const SUBJECT_DEF: &str = "crates/0-base/axle_hir/src/decision/subject.rs";
-const A_PASS: &str = "crates/2-sema/axle_sema/src/hir_passes/tail.rs";
+const SUBJECT_DEF: &str = "crates/2-sema/axle_sema_decisions/src/entry/subject.rs";
+const A_PASS: &str = "crates/2-sema/axle_sema_passes/src/hir_passes/tail.rs";
 
 /// A variant nobody files. A reader asking about it gets empty, which is
 /// exactly what a *satisfied* query looks like — so the answer reads as
@@ -3277,7 +3311,7 @@ fn test_a_missing_subject_definition_is_reported() {
 
 // ── every refusal a pass can file is filed by some pass ────────────────────
 
-const BLOCKER_DEF: &str = "crates/0-base/axle_hir/src/decision/blocker.rs";
+const BLOCKER_DEF: &str = "crates/2-sema/axle_sema_decisions/src/blocker/kind.rs";
 
 /// A `Blocker` variant nobody produces. A reader told this premise was missing
 /// can never be told it by any pass: the answer is empty forever, which reads
@@ -4166,9 +4200,9 @@ fn test_a_module_named_build_rs_under_src_is_not_a_build_script() {
 
 // ── a codegen SSOT table entry no call site reads ──────────────────────────
 
-const SSOT_MSG: &str = "crates/3-codegen/axle_codegen/src/error/msg/invariants.rs";
-const SSOT_LABELS: &str = "crates/3-codegen/axle_codegen/src/labels/allocation.rs";
-const SSOT_CONSUMER: &str = "crates/3-codegen/axle_codegen/src/hir_codegen/lower.rs";
+const SSOT_MSG: &str = "crates/3-codegen/axle_codegen_lowering/src/error/msg/invariants.rs";
+const SSOT_LABELS: &str = "crates/3-codegen/axle_codegen_lowering/src/labels/allocation.rs";
+const SSOT_CONSUMER: &str = "crates/3-codegen/axle_codegen_lowering/src/lower.rs";
 
 /// A message read by nothing outside the table — its only mention is the
 /// self-test beside it, and a self-test is not a call site. The sibling the
@@ -4465,11 +4499,220 @@ fn test_runtime_module_cycle_a_missing_crate_root_is_reported() {
     assert!(f[0].2.contains("not read"), "{f:?}");
 }
 
+/// A name the crate root re-exports is the module it comes from: `crate::Thing`
+/// reads `b` as surely as `crate::b::Thing` does, so the pair is still mutual.
+#[test]
+fn test_runtime_module_cycle_a_root_reexport_is_an_edge() {
+    let t = tree_at(&[
+        (
+            &runtime_file("lib.rs"),
+            "mod a;\nmod b;\npub use b::Thing;\n",
+        ),
+        (
+            &runtime_file("a.rs"),
+            "use crate::Thing;\npub fn from_a() -> Thing {\n    Thing\n}\n",
+        ),
+        (&runtime_file("b.rs"), B_NAMES_A_BACK),
+    ]);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "the pair through the re-export: {f:?}");
+    assert!(f[0].2.contains("`a` and `b`"), "{f:?}");
+}
+
+/// A root glob brings up names the graph cannot attribute to a module, so the
+/// rule says it read less than the crate instead of answering clean.
+#[test]
+fn test_runtime_module_cycle_a_root_glob_is_reported() {
+    let t = tree_at(&[
+        (&runtime_file("lib.rs"), "mod a;\nmod b;\npub use b::*;\n"),
+        (&runtime_file("a.rs"), "pub fn from_a() {}\n"),
+        (&runtime_file("b.rs"), "pub struct Thing;\n"),
+    ]);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "the glob must be reported: {f:?}");
+    assert!(f[0].2.contains("`b::*`"), "{f:?}");
+}
+
+// ── the HIR's modules read downward ────────────────────────────────────────
+
+const HIR_SRC: &str = "crates/0-base/axle_hir/src";
+
+/// The fixture path of an `axle_hir` source file.
+fn hir_file(name: &str) -> String {
+    format!("{HIR_SRC}/{name}")
+}
+
+/// Two layers: `low` under `high`.
+const TWO_LAYERS: &[Layer] = &[
+    Layer {
+        holds: "the vocabulary",
+        modules: &["low"],
+    },
+    Layer {
+        holds: "the tree",
+        modules: &["high"],
+    },
+];
+
+/// One layer holding both modules.
+const ONE_LAYER: &[Layer] = &[Layer {
+    holds: "the tree",
+    modules: &["low", "high"],
+}];
+
+/// What the direction rule says about an `axle_hir` tree, judged against the
+/// fixture's own layers: `(file, line, found)` per finding.
+fn direction_findings(t: &TempDir, layers: &'static [Layer]) -> Vec<(String, usize, String)> {
+    let corpus = Corpus::collect(t.path());
+    assert!(
+        corpus.unparsed.is_empty(),
+        "the fixture must parse: {:?}",
+        corpus.unparsed
+    );
+    let mut report = Report::default();
+    HirModuleDirection::judging(layers).run(&corpus, &mut report);
+    report
+        .of(Rule::HirModuleDirection)
+        .into_iter()
+        .map(|f| {
+            (
+                f.file.to_string_lossy().replace('\\', "/"),
+                f.line,
+                f.found.clone(),
+            )
+        })
+        .collect()
+}
+
+/// An `axle_hir` of two modules, `low` and `high`, with the given bodies.
+fn low_and_high(low: &str, high: &str) -> TempDir {
+    tree_at(&[
+        (&hir_file("lib.rs"), "mod high;\nmod low;\n"),
+        (&hir_file("low.rs"), low),
+        (&hir_file("high.rs"), high),
+    ])
+}
+
+const LOW_ALONE: &str = "pub struct Word;\n";
+const LOW_READS_HIGH: &str =
+    "use crate::high::Node;\npub struct Word;\npub fn of(node: &Node) -> Word {\n    Word\n}\n";
+const HIGH_ALONE: &str = "pub struct Node;\n";
+const HIGH_READS_LOW: &str = "use crate::low::Word;\npub struct Node {\n    pub word: Word,\n}\n";
+
+/// The read the rule exists to refuse: the lower module names the upper one,
+/// reported at the `use` that does it.
+#[test]
+fn test_hir_module_direction_a_climb_is_rejected() {
+    let t = low_and_high(LOW_READS_HIGH, HIGH_ALONE);
+    let f = direction_findings(&t, TWO_LAYERS);
+    assert_eq!(f.len(), 1, "the climb must be reported once: {f:?}");
+    assert_eq!(f[0].0, hir_file("low.rs"));
+    assert_eq!(f[0].1, 1, "at the `use` that names `high`: {f:?}");
+    assert!(f[0].2.contains("`low` reads `high`"), "{f:?}");
+}
+
+/// Reading down is the layering itself.
+#[test]
+fn test_hir_module_direction_a_downward_read_is_accepted() {
+    let t = low_and_high(LOW_ALONE, HIGH_READS_LOW);
+    assert!(direction_findings(&t, TWO_LAYERS).is_empty());
+}
+
+/// Modules of one layer are one subject and may name each other.
+#[test]
+fn test_hir_module_direction_two_modules_of_one_layer_may_name_each_other() {
+    let t = low_and_high(LOW_READS_HIGH, HIGH_READS_LOW);
+    assert!(direction_findings(&t, ONE_LAYER).is_empty());
+}
+
+/// The crate root's re-exports are the spelling most of the crate uses:
+/// `crate::Node` climbs to `high` exactly as `crate::high::Node` does.
+#[test]
+fn test_hir_module_direction_a_climb_through_a_root_reexport_is_rejected() {
+    let t = tree_at(&[
+        (
+            &hir_file("lib.rs"),
+            "mod high;\nmod low;\npub use high::{Node as Tree, Other};\n",
+        ),
+        (
+            &hir_file("low.rs"),
+            "pub struct Word;\npub fn of(node: &crate::Tree) -> Word {\n    Word\n}\n",
+        ),
+        (
+            &hir_file("high.rs"),
+            "pub struct Node;\npub struct Other;\n",
+        ),
+    ]);
+    let f = direction_findings(&t, TWO_LAYERS);
+    assert_eq!(f.len(), 1, "the climb through the rename: {f:?}");
+    assert_eq!(f[0].1, 2, "at the path that names it: {f:?}");
+    assert!(f[0].2.contains("`low` reads `high`"), "{f:?}");
+}
+
+/// A test may build the tree to exercise the vocabulary: the climb written
+/// under `#[cfg(test)]` is the test's.
+#[test]
+fn test_hir_module_direction_a_climb_in_test_code_is_not_a_climb() {
+    let t = low_and_high(
+        "pub struct Word;\n#[cfg(test)]\nmod tests {\n    use crate::high::Node;\n}\n",
+        HIGH_ALONE,
+    );
+    assert!(direction_findings(&t, TWO_LAYERS).is_empty());
+}
+
+/// A module the table does not name could read anything; its missing row is
+/// the finding.
+#[test]
+fn test_hir_module_direction_a_module_without_a_layer_is_reported() {
+    let t = tree_at(&[
+        (&hir_file("lib.rs"), "mod high;\nmod low;\nmod stray;\n"),
+        (&hir_file("low.rs"), LOW_ALONE),
+        (&hir_file("high.rs"), HIGH_READS_LOW),
+        (&hir_file("stray.rs"), "pub fn lost() {}\n"),
+    ]);
+    let f = direction_findings(&t, TWO_LAYERS);
+    assert_eq!(f.len(), 1, "the unranked module must be reported: {f:?}");
+    assert!(f[0].2.contains("`stray` has no layer"), "{f:?}");
+}
+
+/// A layer row for a module that left the crate judges nothing.
+#[test]
+fn test_hir_module_direction_a_layer_naming_no_module_is_reported() {
+    let t = tree_at(&[
+        (&hir_file("lib.rs"), "mod low;\nmod other;\n"),
+        (&hir_file("low.rs"), LOW_ALONE),
+        (&hir_file("other.rs"), "pub fn here() {}\n"),
+    ]);
+    const LAYERS: &[Layer] = &[
+        Layer {
+            holds: "the vocabulary",
+            modules: &["low", "other"],
+        },
+        Layer {
+            holds: "the tree",
+            modules: &["high"],
+        },
+    ];
+    let f = direction_findings(&t, LAYERS);
+    assert_eq!(f.len(), 1, "the row without a module: {f:?}");
+    assert!(f[0].2.contains("declares no such module"), "{f:?}");
+}
+
+/// Without the crate root there is no module tree to rank: the rule says so
+/// rather than answering clean.
+#[test]
+fn test_hir_module_direction_a_missing_crate_root_is_reported() {
+    let t = tree_at(&[(&hir_file("low.rs"), LOW_ALONE)]);
+    let f = direction_findings(&t, TWO_LAYERS);
+    assert_eq!(f.len(), 1, "the unread crate must be reported: {f:?}");
+    assert!(f[0].2.contains("not read"), "{f:?}");
+}
+
 // ── the runtime-attribute table's claims about bodies ─────────────────────
 
 /// The attribute table, with one row written by the fixture.
 const TABLE: &str =
-    "crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs";
+    "crates/3-codegen/axle_codegen_lowering/src/optimization/attrs/runtime_attrs/catalogue.rs";
 
 /// The ABI constants a row draws its symbol from.
 const SYMBOLS: &str = "crates/0-base/axle_common/src/abi/symbol.rs";
@@ -4637,7 +4880,7 @@ pub fn cell(cg: &mut Cg, raw: u64) -> Result<u32, E> {
 #[test]
 fn test_int_to_ptr_sites_a_new_kernel_build_call_is_rejected() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/builder/brand_new.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/builder/brand_new.rs",
         r#"
 impl FnBuilder<'_> {
     pub fn rebuild(&self, raw: Int) -> Result<Pointer, IrError> {
@@ -4655,7 +4898,7 @@ impl FnBuilder<'_> {
 fn test_int_to_ptr_sites_the_doors_are_accepted() {
     let t = tree_at(&[
         (
-            "crates/3-codegen/axle_codegen_kernel/src/builder/abi64.rs",
+            "crates/3-codegen/axle_codegen_llvm_kernel/src/builder/operators/abi64.rs",
             r#"
 impl FnBuilder<'_> {
     fn decode(&self, raw: Int) -> Result<Pointer, IrError> {
@@ -4727,9 +4970,9 @@ mod tests {
 
 // ── the handle-slot list sweeps every classified variant ───────────────────
 
-const SLOT_CLASSIFIER_PATH: &str = "crates/0-base/axle_hir/src/ty/classify/storage.rs";
+const SLOT_CLASSIFIER_PATH: &str = "crates/0-base/axle_hir_core/src/ty/classify/storage.rs";
 const SLOT_LIST_PATH: &str =
-    "crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/contract_tests.rs";
+    "crates/3-codegen/axle_codegen_lowering/src/concurrency/contract_tests.rs";
 
 /// A classifier naming five variants across its arms, or-patterns included.
 const SLOT_CLASSIFIER: &str = r#"
@@ -4919,7 +5162,7 @@ fn test_handle_slot_list_declared_twice_is_refused() {
         (SLOT_CLASSIFIER_PATH, SLOT_CLASSIFIER),
         (SLOT_LIST_PATH, SLOT_LIST_COMPLETE),
         (
-            "crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/other_tests.rs",
+            "crates/3-codegen/axle_codegen_lowering/src/concurrency/other_tests.rs",
             SLOT_LIST_FORGOTTEN,
         ),
     ]);
@@ -4935,12 +5178,12 @@ fn test_handle_slot_list_reads_the_real_classifier_and_list() {
     let t = tree_at(&[
         (
             SLOT_CLASSIFIER_PATH,
-            include_str!("../../../0-base/axle_hir/src/ty/classify/storage.rs"),
+            include_str!("../../../0-base/axle_hir_core/src/ty/classify/storage.rs"),
         ),
         (
             SLOT_LIST_PATH,
             include_str!(
-                "../../../3-codegen/axle_codegen/src/hir_codegen/concurrency/contract_tests.rs"
+                "../../../3-codegen/axle_codegen_lowering/src/concurrency/contract_tests.rs"
             ),
         ),
     ]);

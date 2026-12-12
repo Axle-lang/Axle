@@ -1,6 +1,6 @@
 # `synchronized` block lowering
 
-**What.** `runtime/synchronized.rs` lowers `synchronized (mutex) { stmts }` into a lock, the body, and an unlock on every exit.
+**What.** `stmt/synchronized.rs` lowers `synchronized (mutex) { stmts }` into a lock, the body, and an unlock on every exit.
 
 **Why.** The lock must be held for exactly the block, including on exception and early exit. The monitor is keyed on an address, so two blocks on one object exclude each other.
 
@@ -10,7 +10,7 @@
  sema  hir_analyses/memory/monitor_exclusion.rs
    │  stamps HirSynchronizedStmt::exclusion  (Observable | Vacuous)
    ▼
- codegen  hir_codegen/runtime/synchronized.rs  lower_synchronized
+ codegen  axle_codegen_lowering/src/stmt/synchronized.rs  lower_synchronized
    │
    ├── Vacuous  ──► lower the body alone (no call, no cleanup frame)
    │
@@ -40,7 +40,7 @@ Sema enforces that the operand has one: `synchronized` takes a reference —
 
 That predicate answers the parameter-ABI question and is not on its own the
 question here, so two further shapes are refused beside it, under the same
-diagnostic (`crates/2-sema/axle_sema/src/hir_builder/stmt/synchronized.rs`):
+diagnostic (`crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/synchronized.rs`):
 
 * **a value type** — a `struct` or an `enum`. `is_escapable_ref` answers `true`
   for every `User(_)`, but a value type's value *is* the aggregate, not an

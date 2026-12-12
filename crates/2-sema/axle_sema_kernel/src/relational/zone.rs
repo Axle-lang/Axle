@@ -33,10 +33,10 @@
 use std::borrow::Borrow;
 
 use axle_common::IntKind;
+use axle_interval::{sat_add, sat_sub};
 
 use crate::dataflow::lattice::{Lattice, Lifted};
 use crate::dataflow::meet_all;
-use crate::interval::{sat_add, sat_sub};
 use crate::relational::{
     relax_from, row_bound, CoincidentKeys, Dbc, DiffKey, Graph, MaxBound, SENTINEL_KEY,
 };
@@ -268,7 +268,7 @@ pub fn scale_bound(
 /// transitively for `hi ∈ his`, `lo ∈ los`: a targeted closure of one rectangle.
 ///
 /// # Why stored is not the same as provable
-/// The merge is *syntactic* ([`crate::MapLattice::join`] compares stored keys). A
+/// The merge is *syntactic* ([`crate::dataflow::lattice::MapLattice::join`] compares stored keys). A
 /// relation held directly on one path and transitively on another (via κ0, a
 /// counter chain, a bridging term) has two spellings, so the join drops it though
 /// both paths prove it. Pinning it as a one-hop edge on each incoming state
@@ -321,7 +321,7 @@ fn pin_pairs_on(dbc: &mut Dbc, graph: &mut Graph, his: &[u32], los: &[u32], max_
 /// Meet a set of lifted states after pinning each one's `his × los` rectangle —
 /// [`pin_pairs`] on every reached input, then the lattice meet.
 ///
-/// The order matters: [`crate::MapLattice::join`] compares **stored** keys, so
+/// The order matters: [`crate::dataflow::lattice::MapLattice::join`] compares **stored** keys, so
 /// pinning first gives both paths the same one-hop spelling and the meet keeps
 /// what both prove; pinning after would pin a rectangle the merge already emptied.
 ///
@@ -389,8 +389,9 @@ pub fn widen_pinned(
 
 #[cfg(test)]
 mod tests {
+    use axle_interval::POS_INF;
+
     use super::*;
-    use crate::interval::POS_INF;
     use crate::relational::query_diff;
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
@@ -997,7 +998,7 @@ mod tests {
     fn test_shifted_edges_keeps_a_bottom_edge_absorbing_through_a_shift() {
         // `hi − lo ≤ −∞` is unsatisfiable, and a finite shift must not make it
         // satisfiable: the shifted edge has to stay at ⊥.
-        use crate::interval::NEG_INF;
+        use axle_interval::NEG_INF;
         let mut d = Dbc::new();
         edge(&mut d, 0, 1, NEG_INF);
         assert_eq!(

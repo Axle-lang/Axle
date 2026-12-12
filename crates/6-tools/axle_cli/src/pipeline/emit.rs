@@ -5,10 +5,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use axle_codegen::FinalArtifact;
-use axle_hir::decision::Decision;
 use axle_hir::pretty;
+
 use axle_sema::UnreachedBodies;
+use axle_sema_decisions::Decision;
+
+use axle_codegen::FinalArtifact;
 
 use super::checks;
 use super::decisions;
@@ -72,7 +74,7 @@ pub enum EmitKind {
     /// and the `extern "C"` records their signatures name.
     Header,
     /// The decision journal — what sema concluded and refused, at every
-    /// instrumented site. Produced by the analysis itself (`axle_hir::decision`
+    /// instrumented site. Produced by the analysis itself (`axle_sema_decisions`
     /// records only while a recorder is live), so this arm is the one whose
     /// output is built *during* [`compile_emit_unit`], not from the `HirProgram`
     /// the other arms read.
@@ -202,7 +204,7 @@ pub fn compile_emit_with_opts(
     emit: EmitKind,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    let one = [axle_project::UnitFile {
+    let one = [axle_project::unit::UnitFile {
         path: PathBuf::from(path),
         original: source.to_string(),
         sema_source: source.to_string(),
@@ -215,7 +217,7 @@ pub fn compile_emit_with_opts(
 /// `--emit=ast` prints the tree the analysis was handed.
 #[allow(clippy::result_unit_err)]
 pub fn compile_emit_unit(
-    files: &[axle_project::UnitFile],
+    files: &[axle_project::unit::UnitFile],
     output: &str,
     emit: EmitKind,
     opts: PipelineOptions,
@@ -229,7 +231,7 @@ pub fn compile_emit_unit(
     // recorder spans `analyse_unit`, not the emission that reads the log. Only
     // this arm opens one; for the others `record` writes nothing.
     let recorder = match emit.reads_the_journal() {
-        true => axle_hir::decision::recorder(),
+        true => axle_sema_decisions::recorder(),
         false => None,
     };
     let analysed = front::analyse_unit(
@@ -275,11 +277,11 @@ pub fn compile_emit_unit(
 /// workspace path build the same bundle; only how `hir` is produced differs.
 pub(super) struct EmitRequest<'a> {
     /// The analysed HIR every arm lowers or dumps.
-    pub hir: &'a axle_hir::HirProgram,
+    pub hir: &'a axle_hir::program::HirProgram,
     /// Frames a codegen diagnostic (rare; internal errors) against its file.
     pub sources: &'a errors::SourceIndex<'a>,
     /// The parsed tree `--emit=ast` prints.
-    pub program: &'a axle_ast::Program,
+    pub program: &'a axle_ast::program::Program,
     /// Names the LLVM module and the compiler's diagnostic frame.
     pub path: &'a str,
     /// Where the chosen artefact is written.

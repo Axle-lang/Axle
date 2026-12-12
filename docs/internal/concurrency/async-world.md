@@ -126,7 +126,7 @@ fn fetch(__frame: *mut __AsyncFrame$fetch) : i64 {
 
 Key invariants:
 - `__state` lives at word 0 of the heap frame
-  (`axle_hir::naming::ASYNC_STATE_FIELD_INDEX == 0`).
+  (`axle_hir_core::naming::ASYNC_STATE_FIELD_INDEX == 0`).
 - Params and frame-resident locals follow at fields 1..N; one `__pend_k`
   per await site is appended as the segmenter discovers them.
 - The state constants are `axle_common::abi::ASYNC_STATE_START == 0` and

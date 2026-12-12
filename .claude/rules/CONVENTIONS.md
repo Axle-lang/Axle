@@ -33,7 +33,7 @@ transcribes.** Every other rule follows from it or protects it.
 The pipeline is HIR-first: `AST → HIR (axle_sema) → LLVM IR
 (axle_codegen) → binary`. A **shape decision** (does this need a memset? is this
 loop unrollable? is this local non-negative?) materialises as a **field stamped
-on the HIR** by an `axle_sema::hir_analyses::*` pass. Codegen only **reads** it.
+on the HIR** by an `axle_sema_passes::hir_analyses::*` pass. Codegen only **reads** it.
 
 ### CONV-001 — Codegen derives no fact from HIR shape
 
@@ -45,7 +45,7 @@ sema analysis and read off the field.
 honouring the verified semantics (IR corruption, no diagnostic) — the costliest
 drift in a compiler.
 
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs` reads
+**✅**: `crates/3-codegen/axle_codegen_lowering/src/mem/index/gep.rs` reads
 `i.idx_signedness` (stamped by `hir_analyses::index_signedness`).
 
 **❌**: `fn loop_has_memset_shape(&HirBlock) -> bool` in codegen — idiom
@@ -54,7 +54,7 @@ recognition lives in `hir_analyses` / `hir_passes::array_idioms`.
 **Enforcement**: `axle_internal_lint` rules `hir-walker-in-codegen`,
 `hir-visit-in-codegen` and `hir-read-outside-reading-surface` ask where a
 fact-deriving helper is *declared* (the HIR is reachable only from
-`hir_codegen/read/`); `hir-fact-call-in-codegen` asks it at the **call**, its
+`axle_codegen_lowering/src/read/`); `hir-fact-call-in-codegen` asks it at the **call**, its
 names derived from `axle_hir`'s own signatures rather than carried as a list. A
 gate that cannot decide refuses rather than passing in silence.
 
@@ -67,7 +67,7 @@ shape decision that belongs in sema.
 **Why**: a `match &x.kind` buried in a lowerer is an emission decision taken by
 codegen — exactly what the contract forbids.
 
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs`
+**✅**: `crates/3-codegen/axle_codegen_lowering/src/expr/dispatcher.rs`
 `match &expr.kind { … }` — a declared dispatcher: emits no IR, routes each
 variant to a focused lowerer.
 
@@ -106,7 +106,7 @@ variant named, no `_`.
 **Why**: a codegen cache that re-stores HIR data reopens the drift channel; the
 fact is read off `HirLocal` via `cg.current_local(id)`.
 
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/read/local.rs`
+**✅**: `crates/3-codegen/axle_codegen_lowering/src/read/local.rs`
 reads `owns_ffi_string` directly off the `HirLocal` through `cg.current_local(id)`.
 
 **❌**: `struct EmitState { nonneg_locals: HashSet<u32>, … }`.
@@ -129,14 +129,14 @@ literal / `const` duplicating an SSOT is a drift channel.
 **Why**: a runtime rename must propagate mechanically to codegen; a hard-coded
 literal breaks that — the linker fails, or worse, links the wrong symbol.
 
-**✅**: `crates/3-codegen/axle_codegen/src/abi_resolver.rs` — `AbiResolver` backed
+**✅**: `crates/3-codegen/axle_codegen_lowering/src/abi_resolver.rs` — `AbiResolver` backed
 by `axle_common::abi`.
 
 **❌**: `module.add_function("__axle_arena_allocate", …)`.
 
 **Enforcement**: `axle_internal_lint`, rule `inline-symbol-literal`.
 
-### CONV-006 — LLVM labels → `axle_codegen::labels`
+### CONV-006 — LLVM labels → `axle_codegen_lowering::labels`
 
 **Rule**: every label / global / intrinsic name handed to inkwell goes through a
 `const LL_*` or an `ll_*(…)` factory in `labels/`; no inline
@@ -145,7 +145,7 @@ by `axle_common::abi`.
 **Why**: a convention scattered across `format!` calls contradicts itself at the
 first refactor; the central table keeps it consistent.
 
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/receiver.rs`
+**✅**: `crates/3-codegen/axle_codegen_lowering/src/mem/index/receiver.rs`
 `labels::LL_HEAP_PTR_LOAD`.
 
 **❌**: `builder.build_load(ty, p, &format!("field.gep.{}", idx))`.
@@ -178,15 +178,15 @@ re-declaring a name `axle_common::limits` already holds; the subject list is
 ### CONV-008 — Diagnostic messages are centralised
 
 **Rule**: every user-facing message lives in a typed factory —
-`axle_codegen::error::msg::*` on the codegen side, `SemanticError::*` on the sema
+`axle_codegen_lowering::error::msg::*` on the codegen side, `SemanticError::*` on the sema
 side; no multi-line `format!(…)` at the diagnostic site.
 
 **Why**: an inline duplicated message forces chasing every copy on the slightest
 wording change.
 
-**✅**: `crates/3-codegen/axle_codegen/src/error/msg/*.rs` (factories); call
+**✅**: `crates/3-codegen/axle_codegen_lowering/src/error/msg/*.rs` (factories); call
 sites: `Err(unsupported(msg::super_base_no_ctor(base_id)))`
-(`crates/3-codegen/axle_codegen/src/hir_codegen/expr/super_call.rs`).
+(`crates/3-codegen/axle_codegen_lowering/src/expr/super_call.rs`).
 
 **❌**: `Err(CodegenError::Unsupported { feature: format!("…") })` at the site.
 
@@ -324,7 +324,7 @@ struct `XxxPlan` / `XxxSpec` / `XxxLayout`.
 **Why**: the named group documents the cohesion and removes inversion.
 
 **✅**: `SpawnArgsPlan` (`concurrency/spawn.rs`), `SpawnArgsLayout`,
-`TryCatchLayout`, `TargetSpec`.
+`TryCatchLayout`, `LinkRequest`.
 
 **❌**: threading 5 spawn-layout fields positionally through `spawn_expr` →
 `build_thunk` → `emit`.
@@ -499,15 +499,15 @@ folder name:
 
 | Area | A folder names… | Its files… | Folders |
 |---|---|---|---|
-| `axle_codegen/hir_codegen/` | the construct being lowered | **lower** it | `ops/`, `mem/`, `aggregates/`, `concurrency/`, `loops/`, `exceptions/` |
-| `axle_sema/hir_passes/` | what the passes **rewrite** | rewrite the HIR in place | `numeric/` (an arithmetic or comparison shape), `nullability/` (a `Nullable<T>` narrowed to `T`), `redundancy/` (work that need not be redone), `memory/`, `loops/`, `dispatch/` |
-| `axle_sema/hir_analyses/` | the **fact** the passes stamp | **stamp** it on the HIR | `effects/` (what a call does), `bounds/`, `length/`, `layout/`, `abi/` |
+| `axle_codegen_lowering/src/` | the construct being lowered | **lower** it | `ops/`, `mem/`, `aggregates/`, `concurrency/`, `loops/`, `exceptions/` |
+| `axle_sema_passes/src/hir_passes/` | what the passes **rewrite** | rewrite the HIR in place | `numeric/` (an arithmetic or comparison shape), `nullability/` (a `Nullable<T>` narrowed to `T`), `redundancy/` (work that need not be redone), `memory/`, `loops/`, `dispatch/` |
+| `axle_sema_passes/src/hir_analyses/` | the **fact** the passes stamp | **stamp** it on the HIR | `effects/` (what a call does), `bounds/`, `length/`, `layout/`, `abi/` |
 | `axle_hir/` | the part of the program model it **carries** | define and carry it | `expr/`, `program/`, `pretty/` |
 
 A new pass picks the folder by asking *what does it rewrite* (`hir_passes/`) or
 *which fact does it stamp* (`hir_analyses/`), not what its Rust type is called.
 A module no folder can hold stays beside `mod.rs` (`hir_analyses/schedule.rs`,
-`hir_passes/pipeline.rs`), and in `hir_analyses/` a module with no schedule row
+`hir_passes/config.rs`), and in `hir_analyses/` a module with no schedule row
 is a mechanism the rows share (`shared/`), not a pass.
 
 **Why**: you look for "where is index lowering" → `mem/index/`, "which pass
@@ -516,14 +516,14 @@ narrows a nullable" → `nullability/`, "who stamps `may_throw`" → `effects/`;
 new file by reading, instead of deciding the placement again.
 
 **Module layout**: `foo/mod.rs` is the rule. The sibling form `foo.rs` + `foo/`
-exists once (`binary/linker.rs`); a second needs a page that records why.
+exists once (`crates/3-codegen/axle_link/src/linker.rs`); a second needs a page that records why.
 Every module a folder holds is re-exported by its parent, so a folder is
 organisation and not a path (`hir_analyses::may_throw` reaches
 `effects/may_throw.rs`).
 
 **✅**: `hir_passes/numeric/` (rewrites an arithmetic shape);
 `hir_analyses/effects/` (stamps what a call does);
-`hir_codegen/{ops,mem,loops,exceptions}/` (lower a construct).
+`axle_codegen_lowering/src/{ops,mem,loops,exceptions}/` (lower a construct).
 
 **❌**: a `structs/` folder grouping all the Rust `struct`s of codegen; a
 `hir_analyses/visitors/` folder grouping passes by the trait they implement.
@@ -541,8 +541,8 @@ carries no heavy logic.
 **Why**: separates the wiring plan from the content and keeps a folder's entry
 point readable.
 
-**✅**: `hir_codegen/optimization/intrinsics/mod.rs` and its sibling
-`hir_codegen/optimization/metadata/mod.rs` — declarations and re-exports only.
+**✅**: `axle_codegen_lowering/src/optimization/intrinsics/mod.rs` and its sibling
+`axle_codegen_lowering/src/optimization/metadata/mod.rs` — declarations and re-exports only.
 
 **❌**: a 300-line `mod.rs` mixing module declarations and lowering.
 
@@ -575,7 +575,7 @@ error uninterpretable.
 **Why**: `.unwrap()` is an undocumented panic; every other helper returns its
 errors as data.
 
-**✅**: `hir_codegen/expr/rtti.rs` `result.unwrap_or_else(|| cg.const_bool(false))`.
+**✅**: `axle_codegen_lowering/src/expr/rtti.rs` `result.unwrap_or_else(|| cg.const_bool(false))`.
 
 **❌**: `let g = self.hir.globals.get(id).unwrap();`.
 
@@ -640,7 +640,7 @@ source bytes, `Span::RuntimeSynth { function }` for a synthesised node);
 **Rule**: `TypeId(0)` is the "unresolved" sentinel: ids are minted in
 registration order by `HirProgram::push_type`
 (`crates/0-base/axle_hir/src/program/mod.rs`), so index 0 belongs to the first
-type sema pre-registers (`hir_builder::passes::preregister_ids`). No production
+type sema pre-registers (`hir_builder::pre_passes::preregister_ids`). No production
 sema/codegen code constructs `TypeId::new(0)`.
 
 **Why**: a fabricated `TypeId(0)` aliases whichever type owns slot 0; feeding it
@@ -678,7 +678,7 @@ pass and frozen (`freeze`) before the reading pass. Two mechanisms hold the two
 halves: the **name → id maps** (`IdTable`, `ModuleCg`) refuse any post-freeze
 write with an `assert!` that fires in release too; the **id-indexed vectors**
 (`HirProgram::{functions, types, globals}`) are *append-only*, never frozen:
-`push_*` mints the id from the table length, so an append (`synth_dtor`,
+`push_*` mints the id from the table length, so an append (`synth_destructors`,
 `async_lowering`) moves no id already handed out. What it forbids is the write
 bypassing the door: a direct `.push` on the `pub` field.
 
@@ -892,7 +892,7 @@ mostly correct code.
 **Why**: a test that covers only success lets diagnostic regressions through; in
 a test a panic IS the assertion.
 
-**✅**: `crates/2-sema/axle_sema/src/tests/error_cases.rs` covers the E0xxx.
+**✅**: `crates/2-sema/axle_sema/tests/pipeline/error_cases.rs` covers the E0xxx.
 
 **❌**: a test module with no `is_err()` case.
 
@@ -932,7 +932,7 @@ code is a bug in one of them), **update with the behaviour** in the same commit
 (the page is timeless, CONV-031), and **update the public tree too** for a change
 visible from the language (syntax, stdlib surface, CLI flags, a diagnostic a user
 reads), `docs/` and the CHANGELOG carrying it. The three are developed in
-[`docs/internal/overview/doc-integrity.md`](../../docs/internal/overview/doc-integrity.md);
+[`docs/internal/overview/doc-integrity.md`](/docs/internal/overview/doc-integrity.md);
 the ledger runs the other way: fixing what it lists **deletes** the entry.
 
 **Why**: a doc that lies is worse than an absent one — an absent page sends the
@@ -969,7 +969,7 @@ every `cargo test --workspace` and in CI, checks the roots and closed sets
 ### CONV-037 — A pass declares its tier; "optional" is a claim two guards hold
 
 **Rule**: every row of a sema pass table declares a
-[`PassTier`](../../crates/2-sema/axle_sema_kernel/src/pass/order.rs) — `Verify`,
+[`PassTier`](/crates/2-sema/axle_sema_kernel/src/pass/order.rs) — `Verify`,
 `Lower` or `Optimise`. `Optimise` means the pass can be left out with **no change
 to any diagnostic or to observable behaviour**; `Lower` is the answer whenever
 something mandatory reads what the pass produced; a `Verify` row is built from
@@ -995,11 +995,11 @@ non-vacuity assertion. Both doors accepting a "run without X"
 
 ### The CHANGELOG is part of a release
 A version bump in the root `Cargo.toml` (driving the `v$VERSION` tag and the
-release pipeline) lands with a matching [`CHANGELOG.md`](../../CHANGELOG.md)
-entry **and the version badge in [`README.md`](../../README.md)** in the same
+release pipeline) lands with a matching [`CHANGELOG.md`](/CHANGELOG.md)
+entry **and the version badge in [`README.md`](/README.md)** in the same
 change — nothing derives that badge from the manifest. The entry is written for
 people who *use* the language; the per-heading contract is in
-[`CLAUDE.md`](../../CLAUDE.md) §"The ledger and the CHANGELOG".
+[`CLAUDE.md`](/CLAUDE.md) §"The ledger and the CHANGELOG".
 
 **Enforcement**: `reviewer`.
 
@@ -1018,7 +1018,7 @@ one spelling of a shape and rustfmt produces another. Soft rule ⇒ `reviewer`.
 carries**, kept beside the rule so the two cannot drift. A rule is *hard
 (compile)* when the Rust compiler is the gate (exhaustiveness, a trait bound) and
 *hard* when a mechanism names it. The gates not tied to a single CONV are
-[`docs/internal/overview/watchdogs.md`](../../docs/internal/overview/watchdogs.md), one row
+[`docs/internal/overview/watchdogs.md`](/docs/internal/overview/watchdogs.md), one row
 each with the harness proving a gate still looks for something.
 
 ---
@@ -1056,23 +1056,28 @@ Derive `Debug` on data types so they print in diagnostics and tests. Do not
 derive `Copy` on a large struct (e.g. an inline `[u8; N]` buffer): an implicit
 stack copy at every move is a silent cost.
 
-### G-6 — Imports in groups: `std`, third-party, vocabulary, machinery, local
+### G-6 — Imports in groups: `std`, third-party, vocabulary, sema, back end, local
 A file's `use` block reads as groups separated by a blank line:
 
 1. `std` / `core` / `alloc`;
 2. the **third-party** crates — `inkwell`, `syn`, `tempfile`, …;
-3. the **vocabulary** crates — what the file is *about*: `axle_common`,
-   `axle_hir`, `axle_ast`, `axle_diagnostics`;
-4. the **machinery** crate the file assembles through, where there is one —
-   `axle_codegen_kernel` in the back end, `axle_sema_kernel` in sema;
-5. `self` / `super` / `crate`.
+3. the **vocabulary** crates — what the file is *about*, in two groups, the
+   lower layer first: L0 `axle_common`, `axle_diagnostics`, `axle_interval`,
+   `axle_hir_core`; then L1 `axle_ast`, `axle_hir`, `axle_hir_exports`. A core
+   crate is read before the tree built on it, and a blank line between the two
+   keeps rustfmt from sorting `axle_hir` back above `axle_hir_core`;
+4. the **sema** crates — every `axle_sema*`: the kernel, the facts, the decision
+   journal, the lowering, the passes;
+5. the **back-end** crates — every `axle_codegen*` and `axle_link`;
+6. `self` / `super` / `crate`.
 
-Groups 3 and 4 are one group in a file with no kernel edge. Two lines earn their
-blank line: `inkwell` is the dependency a back end is weaned off, so a file under
-`axle_codegen` naming it does not compile; and the vocabulary a file reasons *in*
-is not the machinery it emits *through*. rustfmt sorts inside each group, and
-sorted flat the question a reader has, *is this name ours or a dependency's*,
-loses its answer.
+A phase crate never sorts into the vocabulary group: the vocabulary a file
+reasons *in* is not the phase it works *through*, and `axle_codegen_lowering`
+between `axle_common` and `axle_hir` hides which is which. `inkwell` earns its
+own line for the same reason: it is the dependency a back end is weaned off, so
+a file under `axle_codegen` naming it does not compile. rustfmt sorts inside
+each group, and sorted flat the question a reader has, *is this name ours or a
+dependency's*, loses its answer.
 
 One `use` per module, one module per `use`: `use k::machine;` beside
 `use k::machine::{Machine};` is the same line twice where

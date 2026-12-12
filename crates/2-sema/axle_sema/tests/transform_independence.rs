@@ -37,7 +37,7 @@ mod support;
 
 use std::fs;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 
 use axle_sema::{analyze_recovering, AnalyzeOptions, Transform};
 use axle_sema_kernel::pass::PassTier;

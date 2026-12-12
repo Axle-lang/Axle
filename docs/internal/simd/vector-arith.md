@@ -39,7 +39,7 @@ signedness picks `sdiv`/`srem` vs `udiv`/`urem` on integer div / rem.
 
 ### Shape rule
 
-Implemented in `axle_sema::hir_builder::expr::binary::arith::check`:
+Implemented in `axle_sema_lowering::hir_builder::expr::binary::arith::check`:
 
 | Operands | Verdict |
 |---|---|
@@ -92,7 +92,7 @@ integer vector division. Fixture:
 
 ### Shape rule
 
-Implemented once, in `axle_sema::hir_builder::expr::binary::bit_vector::check_operands`,
+Implemented once, in `axle_sema_lowering::hir_builder::expr::binary::bit_vector::check_operands`,
 and called by both the stand-alone operator (`binary::bit::check`) and the
 compound `v &= w` / `v >>= n` (`assignment::compound`), so the two spellings
 admit the same programs. `~` is admitted in `coerce::unary` on an integer-lane
@@ -194,4 +194,4 @@ v >>= 1;                           // compound, same rule and same lshr
 
 | item | state | where it would plug in |
 |---|---|---|
-| Unary `-v` on a `Vec` | not wired: sema's negation check takes only a numeric operand (`is_numeric`, which a `Vec` fails), and `ops::lower_neg` has no vector branch | a `Vec` arm in the unary check under `hir_builder/expr/coerce/unary.rs`, and a vector branch in `lower_neg` (`hir_codegen/ops/mod.rs`), carrying the float fast-math stamp `arith_vector` uses |
+| Unary `-v` on a `Vec` | not wired: sema's negation check takes only a numeric operand (`is_numeric`, which a `Vec` fails), and `ops::unary::lower_neg` has no vector branch | a `Vec` arm in the unary check under `hir_builder/expr/coerce/unary.rs`, and a vector branch in `lower_neg` (`axle_codegen_lowering/src/ops/unary.rs`), carrying the float fast-math stamp `arith_vector` uses |

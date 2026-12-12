@@ -13,8 +13,9 @@ use std::{env, fs};
 
 use colored::*;
 
-use axle_codegen::binary::system_libs::{HostPaths, Sysroot};
-use axle_codegen::{Arch, TargetSpec};
+use axle_common::target::{Arch, Target};
+
+use axle_link::system_libs::{HostPaths, Sysroot};
 
 /// The downloader's file name, without the platform's executable suffix.
 const DOWNLOADER_STEM: &str = "axle-toolchain";
@@ -26,7 +27,7 @@ const PREVIOUS_SUFFIX: &str = ".previous";
 
 /// Fetch a sysroot for `target` and install it as the managed one.
 pub(super) fn install(
-    target: &TargetSpec,
+    target: &Target,
     host: &HostPaths,
     accept_license: bool,
 ) -> Result<(), String> {
@@ -179,6 +180,8 @@ fn clear(dir: &Path) -> Result<(), String> {
 mod tests {
     use std::process;
 
+    use axle_common::target::Platform;
+
     use super::*;
 
     fn scratch(tag: &str) -> PathBuf {
@@ -237,7 +240,10 @@ mod tests {
 
     #[test]
     fn test_install_for_a_target_that_is_not_windows_is_refused() {
-        let linux = TargetSpec::new(axle_codegen::Platform::Linux, Arch::X86_64);
+        let linux = Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        };
 
         let refusal = install(&linux, &HostPaths::default(), false).expect_err("nothing to fetch");
 

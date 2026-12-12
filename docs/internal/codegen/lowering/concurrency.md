@@ -6,7 +6,7 @@
 
 **How.** A launch builds an argument block and a thunk, then calls one runtime door. A consumption verb calls one runtime entry. Both sides agree on the value encoding through one projection.
 
-`hir_codegen/concurrency/` — lowering of the two concurrency backings:
+`axle_codegen_lowering/src/concurrency/` — lowering of the two concurrency backings:
 `spawn fn(args)` → `Future<T>` (stackful task) and `CoroCreate` →
 a coroutine state machine, both under the one handle type `Future<T>`, plus
 their consumption verb. Two more launches share the first one's lowering and
@@ -88,7 +88,7 @@ value from then on, so the block would only stay pinned for the task's life.
 A task outlives the statement that launched it, and may outlive the frame. An
 argument the frame releases at its scope exit would be released under the
 task, so every argument carries an `ArgHandover`, stamped on the `Spawn` node
-by the escape pass (`crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/fate.rs`) and read by two
+by the escape pass (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/fate.rs`) and read by two
 consumers: `drop_insertion`, which withholds the frame's release of what the
 task takes (`moved_out`), and codegen (`concurrency/handover.rs`), which
 raises and releases. One stamp, so the frame and the worker cannot disagree
@@ -184,7 +184,7 @@ that function's values from inside this one.
 - The task door is handed the release beside the thunk:
   `HirSpawn::unclaimed_release`, the `AsyncDropKind::of_value` of the task's
   result type, stamped by
-  `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_result_release.rs`.
+  `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`.
 - It is kept only when the target is proven to hand its caller ownership of
   the value; a target returning a field of its argument leaves the value to
   its holder.
@@ -274,14 +274,14 @@ discarded-coroutine-result release reaches:
   own, and the arena cursor `RuntimeCall` syncs around a call belongs to the
   frame that holds the launch. The exception poll is the one call through the
   door: its row writes nothing, so the door syncs no arena around it.
-- **A runtime value is read through `hir_codegen::runtime::returned`.** Every call whose
+- **A runtime value is read through `axle_codegen_lowering::runtime::returned`.** Every call whose
   value the lowering reads (`axle_refcount_decrement`, the join and coroutine
   entries, `axle_spawn_args_alloc`) narrows it there, so a void or wrong-kind
   return is refused with a message naming the `axle_common::abi` symbol rather
   than a per-site text.
 
 **Whether there is a release at all comes from sema**
-(`crates/2-sema/axle_sema/src/hir_analyses/memory/thread_result_release.rs`): the kind `AsyncDropKind::of_value`
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`): the kind `AsyncDropKind::of_value`
 reads off the entry's result type, kept only when the entry is proven to hand
 its caller ownership of that value. Stamped `None` instead:
 

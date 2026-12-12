@@ -30,7 +30,7 @@ from the type-name dispatcher before the op-name lookup.
 The HIR call is built on the **operand** shape, the destination riding on the
 op — `Convert { to: VectorElem }`, `Saturate { to: VectorElem }`,
 `Reinterpret { to: VectorShape }`. The result type is then a function of
-`(shape, op)` (`return_ty::vector_builtin_return_type`), and codegen reads the
+`(shape, op)` (`VectorOp::result_type`), and codegen reads the
 source signedness off `shape` without re-reading an argument's type.
 
 Each conversion rests on one width relation and refuses the others
@@ -56,7 +56,7 @@ Each lane to `T`'s lane type, lane count kept.
 - A **narrower** lane keeps the low bits (`300` → `44` in an `i8`).
 - An **equal** width reads the same bits under the other signedness.
 
-Codegen (`hir_codegen/vector_builtins/convert.rs::lower_convert`): `sext` /
+Codegen (`axle_codegen_lowering/src/vector_builtins/convert.rs::lower_convert`): `sext` /
 `zext` / `trunc`, or nothing at an equal width.
 
 ## `Saturate` — `T.saturate(v)`

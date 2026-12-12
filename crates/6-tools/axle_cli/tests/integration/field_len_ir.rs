@@ -1,6 +1,6 @@
 //! IR-text guard for the class-field element count
-//! (`axle_sema::hir_analyses::field_len`) and the constant-length coverage it
-//! unlocks in `axle_sema::hir_analyses::bounds_dom`.
+//! (`axle_sema_passes::hir_analyses::field_len`) and the constant-length coverage it
+//! unlocks in `axle_sema_passes::hir_analyses::bounds_dom`.
 //!
 //! The samples below are the same class with the same three same-capacity
 //! buffers and the same three stores through one index. They differ in where
@@ -45,8 +45,9 @@
 //! this by itself on samples this small, and would elide the control's guards
 //! too.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 

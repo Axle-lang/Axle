@@ -7,7 +7,7 @@
 
 use std::fmt::Write;
 
-use crate::{HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirWhileStmt};
+use crate::stmt::{HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirWhileStmt};
 
 use crate::pretty::hir_dump::expr::expr_to_str;
 use crate::pretty::hir_dump::stmt::{write_indent, StatementWriter};
@@ -90,11 +90,13 @@ fn for_pattern_to_str(p: &HirForPattern) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-        LocalId,
-    };
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+
+    use crate::expr::{HirExpr, HirExprKind};
+    use crate::program::HirProgram;
+    use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
     use crate::pretty::hir_dump::DumpDetail;

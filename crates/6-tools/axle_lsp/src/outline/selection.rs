@@ -10,7 +10,8 @@ use std::cmp::Reverse;
 
 use tower_lsp::lsp_types::{Position, Range, SelectionRange};
 
-use axle_hir::{walk_hir_expr, walk_hir_program, HirExpr, HirVisit};
+use axle_hir::expr::HirExpr;
+use axle_hir::visitor::{walk_hir_expr, walk_hir_program, HirVisit};
 
 use crate::session::conversions::{position_to_offset, to_tower_range};
 use crate::session::document::Document;

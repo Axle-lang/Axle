@@ -213,7 +213,7 @@ fn main() : i32 {
 A normal `arr[i]` read/write on a dynamic array carries a runtime bounds
 guard. When a hot loop already proves `0 ≤ i < arr.length` itself — a
 sort inner loop, a hand-verified scan — the two intrinsics skip that
-guard, the Axle counterpart of Rust's `slice::get_unchecked`:
+guard:
 
 ```axle
 fn dot(a : f64[], b : f64[], n : i64) : f64 {

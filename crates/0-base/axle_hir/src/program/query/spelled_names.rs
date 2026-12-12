@@ -4,7 +4,8 @@
 //! synthesised constructors, destructors and desugaring temporaries nobody
 //! typed. Entry: a built program. Exit: only names that can appear in source.
 
-use crate::naming;
+use axle_hir_core::naming;
+
 use crate::program::{HirFunction, HirProgram};
 
 impl HirFunction {

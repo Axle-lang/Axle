@@ -36,7 +36,7 @@ mod unzeroed_array_tests;
 
 use std::mem;
 
-use axle_ast::{Expression, ExpressionKind};
+use axle_ast::expression::{Expression, ExpressionKind};
 
 use axle_lexer::Token;
 

@@ -53,7 +53,7 @@ source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 # Scoped to `drop_insertion`, which owns the ledger this door guards.
-TARGET_DIR="${ROOT}/crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion"
+TARGET_DIR="${ROOT}/crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion"
 
 DOOR="drop_insertion/ledger/release.rs"  # the one door
 ORIGIN_ALSO="drop_insertion/bindings/own_params.rs"

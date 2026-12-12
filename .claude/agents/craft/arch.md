@@ -30,12 +30,12 @@ they are not repeated here. Four points decide most calls:
 | Where | What it answers |
 |---|---|
 | `docs/internal/overview/pipeline.md` | where a stage can attach |
-| `docs/internal/overview/crate-layout.md` and `docs/internal/overview/kernels.md` | the layer law (R-01…R-09) and the L0 kernels |
+| `docs/internal/overview/crate-layout.md` and `docs/internal/overview/kernels.md` | the layer law (R-01…R-09) and the kernels |
 | `docs/internal/sema/analyses/lowering-stamps.md` | the fact-carrier patterns already in use |
 | `docs/internal/sema/pipeline/overview.md` | why the pass order is what it is |
-| `crates/0-base/axle_hir/src/verdict/` | the total-enum carriers: `abi`, `arith`, `class`, `ctor`, `div`, `escape`, `range` |
-| `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs` | the declared pass order and its `requires` edges |
-| `crates/3-codegen/axle_codegen/src/hir_codegen/read/` | what codegen is allowed to read |
+| `crates/0-base/axle_hir_core/src/verdict/` | the total-enum carriers, in folders: `abi`, `access`, `arithmetic`, `class`, `control`, `effects`, `function`, `memory` |
+| `crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs` | the declared pass order and its `requires` edges |
+| `crates/3-codegen/axle_codegen_lowering/src/read/` | what codegen is allowed to read |
 | the ledger, `.claude/roadmap/README.md` | what is already known to be open |
 
 ## What you produce
@@ -48,7 +48,7 @@ designed.
 |---|---|---|---|---|---|
 
 **Then the placement decision.** For each fact: does it travel **on the node**
-(a `axle_hir::verdict` total enum) or **in a side table keyed by `HirNodeId`**? The
+(a `axle_hir_core::verdict` total enum) or **in a side table keyed by `HirNodeId`**? The
 enum is almost always right — a keyed entry does not survive a copy, because
 `inline_trivial` and generic instantiation both renumber what they splice. State
 the choice and why.

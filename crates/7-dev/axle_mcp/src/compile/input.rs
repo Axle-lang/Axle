@@ -14,12 +14,16 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use axle_ast::Program;
 use axle_common::target::TargetFacts;
 use axle_diagnostics::{SourceMap, Span};
 
+use axle_ast::program::Program;
+
 use axle_lexer::tokenize_with_source;
-use axle_project::{load_workspace, version_req, workspace_units, Manifest};
+use axle_project::manifest::Manifest;
+use axle_project::unit::workspace_units;
+use axle_project::version_req;
+use axle_project::workspace::load_workspace;
 use axle_sema::{AnalyzeOptions, CrateInput};
 
 use super::{fail, first_seen, CompileFail, Phase, Unit};

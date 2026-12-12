@@ -1,7 +1,6 @@
+# Fixture: the neutral core, clean, so this tree is judged on its subject alone.
 [package]
 name = "axle_codegen_kernel"
 version = "0.0.0"
-edition = "2021"
 
 [dependencies]
-axle_common = { path = "../../0-base/axle_common" }

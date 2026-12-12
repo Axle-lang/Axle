@@ -12,8 +12,11 @@
 
 mod support;
 
+use axle_hir_core::verdict::AllocationShape;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{AllocationShape, HirExpr, HirExprKind, HirProgram};
 
 use axle_sema::{analyze_recovering, AnalyzeOptions, ErrorCode};
 

@@ -13,8 +13,9 @@
 //! and one emitted for an object another owner still releases are each a
 //! different failure — the second being the double free.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{call_needle, emit_ir_raw, workspace_root};
 

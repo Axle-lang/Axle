@@ -62,7 +62,7 @@ inside its scope. The path, read from the code:
    `Future<T>` local that is `CancelFutureHandle`, with no filter on the handle
    kind.
 3. `stamp_throwing_calls` (`walk/walker_ops.rs`) stamps each raising site that
-   `axle_hir_facts::cfg::unwind` names, with `active_unwind_decs`. Its statements
+   `axle_sema_facts::cfg::unwind` names, with `active_unwind_decs`. Its statements
    come from `release_batch(raise.released)`, the same batch the normal exit
    emits. So the cancel is in the replayed list of every such site whose frame
    holds the handle.
@@ -74,7 +74,7 @@ inside its scope. The path, read from the code:
 
 Codegen replays the stamped statements on the unwind edge (see
 [`unwind.md`](unwind.md)); `CancelFutureHandle` is one of the statement kinds its
-statement lowering covers (`hir_codegen/stmt/cleanup.rs`). A handle that no
+statement lowering covers (`axle_codegen_lowering/src/stmt/cleanup.rs`). A handle that no
 path reads is therefore cancelled at each raising site inside its scope as well as
 at the normal exit. A handle that some path reads is absent from the set, as above, and is not
 cancelled on either edge.

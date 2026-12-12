@@ -6,17 +6,17 @@
 
 **How.** Lowerers import `LL_*` constants or call an `ll_*` factory. A literal in argument position is a lint finding.
 
-`crates/3-codegen/axle_codegen/src/labels/` carries the LLVM label strings
+`crates/3-codegen/axle_codegen_lowering/src/labels/` carries the LLVM label strings
 codegen uses. Its `mod.rs` only declares the family files and re-exports them
 flat, so every name is spelled `labels::LL_*` whichever file holds it. The
-kernel (`axle_codegen_kernel`) cannot reach this module, so it names its own
+kernel (`axle_codegen_llvm_kernel`) cannot reach this module, so it names its own
 labels with file-local `const`s; the `inline-symbol-literal` rule accepts that
 form and rejects a literal spelled inline at the call.
 
 ## The family files
 
 A file is named for the construct whose lowering emits its names, mirroring the
-folders of `hir_codegen/`.
+folders of `axle_codegen_lowering/src/`.
 
 | File | What it names |
 |---|---|
@@ -40,7 +40,7 @@ folders of `hir_codegen/`.
 | `strings.rs` | string concatenation and the inlined string clone |
 
 Two more files exist for tests only: `testing.rs` (names shared by the
-`#[cfg(test)]` harnesses that build IR through the kernel) and `tests.rs` (the
+`#[cfg(test)]` harnesses that build IR through the LLVM kernel) and `tests.rs` (the
 exact spelling of the factories and the cross-family uniqueness guards).
 
 ## Adding a label
@@ -88,12 +88,12 @@ them:
   `LL_FOR_*`, `LL_DO_*`, `LL_LOOP_*`, `LL_LOGIC_*` (short-circuit).
 - **Match / trait dispatch** — `LL_MATCH_*` (`LL_MATCH_MERGE` /
   `_SLOT` / `_EQ` / `_VAL` / `_BIND` / `_NONEXHAUSTIVE_ABORT`, plus the
-  guard-combinator blocks `LL_MATCH_AND` / `LL_MATCH_OR` /
+  guard-combinator blocks `LL_MATCH_AND` / `LL_MATCH_OR_{HIT,MISS,JOIN,PHI}` /
   `LL_MATCH_IS_NULL` / `LL_MATCH_COERCE` for arm-guard AND/OR chains,
   null tests, and value coercion), `LL_TRAIT_*` (the
   RTTI `switch` on the receiver's `__type_id`: `LL_TRAIT_TAG_LOAD`,
   `LL_TRAIT_DISPATCH_{SLOT,MERGE,DEFAULT,VAL}`, the per-implementor
-  case base `LL_TRAIT_CASE` — the kernel's `TagSwitch` appends each arm's
+  case base `LL_TRAIT_CASE` — the LLVM kernel's `TagSwitch` appends each arm's
   index, so the blocks read `trait.case.0`, `trait.case.1`, … — and
   `LL_TRAIT_DISPATCH_ABORT` for the vtable-drift trap on the default arm).
 - **Counted loops** — a `CountedLoop` takes its names as a `CountedLoopLabels`
@@ -103,7 +103,7 @@ them:
   free, concatenation and join-resume walks.
 - **Concurrency results** — `LL_SPAWN_RET_ABI64` / `LL_AWAIT_ABI64` name the
   value crossing into and back out of the runtime's uniform `i64` slot. One
-  name per direction rather than one per encoding: the kernel's
+  name per direction rather than one per encoding: the LLVM kernel's
   `widen_to_abi64` names its own intermediate steps.
 - **Join header** — `LL_JOIN_LEN_GEP` and `LL_JOIN_LEN_LOAD` name the header
   GEP and the length load it feeds. Two instructions, two names: sharing one
@@ -177,8 +177,8 @@ lowering site:
   `BITREVERSE` / `BSWAP` / `FSHL` / `FSHR` hold the name **without** a width
   (`llvm.cttz`). The width belongs to the call site, and LLVM's mangling
   joins the two in one kernel function,
-  `axle_codegen_kernel::module::int_intrinsic_symbol(stem, bits)` (defined in
-  `crates/3-codegen/axle_codegen_kernel/src/intrinsics.rs`) →
+  `axle_codegen_llvm_kernel::module::int_intrinsic_symbol(stem, bits)` (defined in
+  `crates/3-codegen/axle_codegen_llvm_kernel/src/module/intrinsics.rs`) →
   `llvm.cttz.i32`, so a symbol cannot be built at one width while its
   signature is built at another. `labels::tests` pins that no stem carries a
   width suffix and that the near-twins (`cttz`/`ctlz`, `fshl`/`fshr`) stay
@@ -189,7 +189,7 @@ lowering site:
   `llvm.vector.reduce.or.v4i1`, used by the vector div guard to fold the
   per-lane mask to one `i1`). The lane tag belongs to the call site, and the
   `.v<lanes><lane>` mangling lives once, in
-  `axle_codegen_kernel::module::vector_intrinsic_symbol(stem, lanes, lane)`,
+  `axle_codegen_llvm_kernel::module::vector_intrinsic_symbol(stem, lanes, lane)`,
   which each factory delegates to — the vector twin of the integer rule above.
 - **Fixed-type and dual-type factories** — `ll_float_unary_intrinsic(stem, width)`
   names a unary float math intrinsic, `llvm.<stem>.f<width>`, with `stem` one of
@@ -216,7 +216,7 @@ homes rather than inline, on the same anti-drift principle:
   `axle_panic_msg`:
   - The division divisor-guard messages (scalar + vector, zero-divisor
     and `INT_MIN / -1` overflow) live in
-    `hir_codegen::ops::guard_msg` — the scalar (`arith.rs`) and
+    `axle_codegen_lowering::ops::guard_msg` — the scalar (`arith.rs`) and
     lane-wise (`vector_div_guard.rs`) guards phrase the identical
     failure through the one module.
   - The array-alloc guard messages (`ARRAY_ALLOC_SIZE_OVERFLOW_MSG`,
@@ -241,6 +241,6 @@ homes rather than inline, on the same anti-drift principle:
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Labels named by file-local `const`s inside `axle_codegen_kernel` sit outside `labels/` | Accepted by the lint, not centralised | A kernel-side label table that `labels/` re-exports, in `axle_codegen_kernel/src/` |
+| Labels named by file-local `const`s inside `axle_codegen_llvm_kernel` sit outside `labels/` | Accepted by the lint, not centralised | A kernel-side label table that `labels/` re-exports, in `axle_codegen_llvm_kernel/src/` |
 | The index type of the `ll_*` factories is `u32` for some and `usize` for others | Not unified | One index newtype shared by `ll_field_gep`, `ll_match_arm` and `ll_try_handler` in `labels/` |
-| Runtime-abort strings have two homes: the division messages in `hir_codegen::ops::guard_msg`, the array messages in `axle_common::abi` | Two SSOTs for one kind of string | A move of `guard_msg`'s strings into `axle_common::abi`, next to the array messages |
+| Runtime-abort strings have two homes: the division messages in `axle_codegen_lowering::ops::guard_msg`, the array messages in `axle_common::abi` | Two SSOTs for one kind of string | A move of `guard_msg`'s strings into `axle_common::abi`, next to the array messages |

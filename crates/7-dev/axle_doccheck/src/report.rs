@@ -26,6 +26,9 @@ use crate::mesh::Mesh;
 pub enum Rule {
     /// A markdown link whose target file or directory does not exist.
     DeadLink,
+    /// A link that climbs out of its page's tree with `..` where the path from
+    /// the repository root says the same thing and survives a page move.
+    ClimbingLink,
     /// A `page.md#anchor` link whose heading does not exist on that page.
     DeadAnchor,
     /// A `§"Title"` reference naming a section the page it points at does not
@@ -50,6 +53,7 @@ impl Rule {
     pub fn key(self) -> &'static str {
         match self {
             Rule::DeadLink => "dead-link",
+            Rule::ClimbingLink => "climbing-link",
             Rule::DeadAnchor => "dead-anchor",
             Rule::DeadSection => "dead-section",
             Rule::DeadLineRef => "dead-line-ref",
@@ -62,8 +66,9 @@ impl Rule {
 
     /// Every rule, so `--list-rules` and the exception validator enumerate
     /// rather than carry a hand-kept copy.
-    pub const ALL: [Rule; 8] = [
+    pub const ALL: [Rule; 9] = [
         Rule::DeadLink,
+        Rule::ClimbingLink,
         Rule::DeadAnchor,
         Rule::DeadSection,
         Rule::DeadLineRef,

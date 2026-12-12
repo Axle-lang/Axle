@@ -17,8 +17,12 @@
 
 use std::collections::HashMap;
 
+use axle_hir_core::ids::HirNodeId;
+
+use crate::expr::HirExpr;
+use crate::program::NodeIdAllocator;
+use crate::stmt::{HirBlock, HirStmt};
 use crate::visitor::{walk_hir_expr_mut, HirVisitMut};
-use crate::{HirBlock, HirExpr, HirNodeId, HirStmt, NodeIdAllocator};
 
 /// `original id → fresh id` for every node a refresh re-stamped — the bridge
 /// back to the `HirNodeId`-keyed tables (`nonneg_values`, `discharged_faults`,
@@ -116,12 +120,12 @@ pub fn refresh_block_ids(block: &mut HirBlock, ids: &mut NodeIdAllocator) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
-    use crate::expr::{HirArithBinary, HirExprKind, ScalarSignedness};
-    use crate::ops::ArithOp;
+    use crate::expr::{HirArithBinary, HirExprKind};
     use crate::stmt::{HirBlock, HirStmtKind};
-    use crate::ty::HirType;
     use crate::visitor::{walk_hir_expr, HirVisit};
 
     fn literal(id: u32) -> HirExpr {

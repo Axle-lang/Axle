@@ -112,6 +112,9 @@ pub enum Rule {
     RuntimeAttrClaim,
     /// Two `axle_runtime` modules that name each other, outside the listed pairs.
     RuntimeModuleCycle,
+    /// A top-level module of `axle_hir_core` or of `axle_hir` reading one in a
+    /// layer above its own.
+    HirModuleDirection,
     /// A function's `name` compared as an identity, off the program's function
     /// table. The HIR name is a display name — a stdlib method's stub and a user
     /// function can spell the same one — so a comparison against it decides
@@ -171,6 +174,7 @@ impl Rule {
             Rule::DeadSsotEntry => "dead-ssot-entry",
             Rule::RuntimeAttrClaim => "runtime-attr-claim",
             Rule::RuntimeModuleCycle => "runtime-module-cycle",
+            Rule::HirModuleDirection => "hir-module-direction",
             Rule::FunctionNameAsIdentity => "function-name-as-identity",
             Rule::HandleSlotListArity => "handle-slot-list-arity",
         }
@@ -229,6 +233,7 @@ impl Rule {
             Rule::DeadSsotEntry => "CONV-005 / CONV-006 / CONV-008",
             Rule::RuntimeAttrClaim => "a row is a claim about a body; the body has the last word",
             Rule::RuntimeModuleCycle => "the runtime's modules import one way",
+            Rule::HirModuleDirection => "the HIR's modules read downward",
             Rule::FunctionNameAsIdentity => "a display name is not an identity",
             Rule::HandleSlotListArity => "every classified variant is swept",
         }
@@ -283,6 +288,7 @@ impl Rule {
         Rule::FunctionNameAsIdentity,
         Rule::RuntimeAttrClaim,
         Rule::RuntimeModuleCycle,
+        Rule::HirModuleDirection,
         Rule::HandleSlotListArity,
     ];
 }

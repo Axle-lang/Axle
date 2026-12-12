@@ -4,7 +4,7 @@
 //! A consumer receives the stdlib bodiless, so this build is the only place a
 //! body can be read: an Axle-bodied wrapper around a parking native declares
 //! nothing, and only its body says it parks. The derivation is the one
-//! `async_check` runs on a user program (`axle_hir_facts::call::suspending`),
+//! `async_check` runs on a user program (`axle_sema_facts::call::suspending`),
 //! under the same trait policy — **expanded** through the dispatch rows — so a
 //! stdlib body exports `Parks` exactly where a user body would be refused.
 //!
@@ -23,10 +23,14 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use axle_common::abi::symbol_dispatch;
-use axle_hir::{FunctionId, HirFunction, HirProgram, Wait};
-use axle_hir_facts::call::from_hir::TraitPolicy;
-use axle_hir_facts::call::suspending::{self, FrameSuspension, SuspendingFrames};
-use axle_hir_facts::call::trait_rows::TraitRows;
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::Wait;
+
+use axle_hir::program::{HirFunction, HirProgram};
+
+use axle_sema_facts::call::from_hir::TraitPolicy;
+use axle_sema_facts::call::suspending::{self, FrameSuspension, SuspendingFrames};
+use axle_sema_facts::call::trait_rows::TraitRows;
 
 use super::metadata::is_own_function;
 use super::method_links::{refuse_linked_own_methods, LinkedMethod};

@@ -24,10 +24,11 @@
     └──────────────┴──────────────┴──► one link (linker.md)
 ```
 
-`crates/3-codegen/axle_codegen/src/units.rs` (the plan),
+`crates/3-codegen/axle_codegen_lowering/src/units.rs` (the plan),
 `crates/3-codegen/axle_codegen/src/compiler/parallel.rs` (the workers),
-`crates/3-codegen/axle_codegen/src/compiler/emit.rs` (the entry point that
-chooses between them).
+`crates/3-codegen/axle_codegen/src/compiler/unit_planning.rs` (the count and
+the choice between the two plans) and `.../compiler/emit.rs` (the entry point
+that acts on it).
 
 A binary build may lower the program into **K LLVM modules** instead of one,
 build them concurrently, and link the K object files together. Only the binary
@@ -40,7 +41,7 @@ LLVM's `Context` owns every type and value derived from it and is not `Send`, so
 a `Module` built on one thread cannot be used on another. Each worker therefore
 creates its own context and lowers **its own module from the shared HIR**.
 Splitting an already-built module instead would need `llvm::SplitModule`, which
-the kernel opens no door onto.
+the LLVM kernel opens no door onto.
 
 The consequence is the useful one: lowering per unit parallelises the HIR→IR
 build and the LLVM pass pipeline, not only the backend.
@@ -94,7 +95,7 @@ that is internal to its module — in a whole-program build every one the
 `internal_linkage_default` knob makes internal, in a split build only the
 replicated bodies. An owned body is called across object files through a
 declaration and keeps the C convention on both sides
-(`hir_codegen/optimization/attrs/call_conv.rs` is the one predicate both the
+(`axle_codegen_lowering/src/optimization/attrs/call_conv.rs` is the one predicate both the
 definition and the call site read).
 
 **`Always` bodies are replicated, not partitioned.** A callee has to be a
@@ -124,7 +125,7 @@ answered **before** the partition, from one of two sources:
 | Source | When | Cost |
 |---|---|---|
 | Sema's stamp (`HirFunction::reach`, see [`reach`](../../sema/transforms/reach.md)) | a function of the program is stamped unreached (`units::reach_is_stamped`) | none: `EmittedSet::whole_program` already is the reached set, and the units are planned from the HIR (`Compiler::units_from_stamped_reach`) |
-| The probe | nothing is stamped: sema was not asked to prune, or had nothing to drop | one whole-program module, built serially, whose surviving names are read (`emit::defined_symbols`, into `units::EmittedSet`) |
+| The probe | nothing is stamped: sema was not asked to prune, or had nothing to drop | one whole-program module, built serially, whose surviving names are read (`unit_planning::defined_symbols`, into `units::EmittedSet`) |
 
 The stamp is the coarser of the two: it follows calls, while the probe reads
 what `globaldce` left after inlining. A body every caller inlined is reached for
@@ -159,7 +160,7 @@ pool hand out overlapping memory; two hash keys mean a key inserted in one
 module is unfindable from the other. Both are valid IR with no diagnostic.
 
 So the linkage follows the unit's
-[`GlobalScope`](../../../../crates/3-codegen/axle_codegen_kernel/src/globals.rs):
+[`GlobalScope`](/crates/3-codegen/axle_codegen_llvm_kernel/src/module/globals.rs):
 `Module` (`internal`) when one module is the whole binary, and one
 `BinaryOwner` (`external`, with the initializer) plus N `BinaryImport`
 (`external`, declaration only) when it is not. Unit 0 is the owner, and it
@@ -180,7 +181,7 @@ codegen's own statement that the global has identity by contents and not by
 address, which is what lets lld fold equal-content literals in a single-module
 build already. Axle never compares strings by address — `string == string`
 routes to the stdlib `__stringEquals` content compare
-(`hir_codegen/ops/cmp.rs`), and a codegen unit test asserts it must not lower to
+(`axle_codegen_lowering/src/ops/cmp.rs`), and a codegen unit test asserts it must not lower to
 a pointer `icmp`. So a per-unit copy costs bytes the linker can fold and
 observes nothing.
 

@@ -169,7 +169,7 @@ fn with_ext(base: &Path) -> PathBuf {
 mod tests {
     use std::{env, fs, process};
 
-    use axle_common::target::{Arch, Platform, TargetFacts, TargetPredicate};
+    use axle_common::target::{Arch, Platform, Target, TargetFacts, TargetPredicate};
 
     use super::*;
     use crate::ports::{Port, PortTable};
@@ -208,7 +208,12 @@ mod tests {
             .find(|p| p.name == active)
             .and_then(|p| p.when.os.as_ref())
             .and_then(|set| set.first().copied())
-            .map(|os| TargetFacts::new(os, Arch::X86_64))
+            .map(|os| {
+                TargetFacts::from(Target {
+                    os,
+                    arch: Arch::X86_64,
+                })
+            })
             .expect("the named port pins an os");
         ActivePorts::select(table, &facts).expect("one active port")
     }

@@ -35,7 +35,7 @@ Source: `crates/4-runtime/axle_runtime/axle/`.
 ## The Rust side
 
 `axle_runtime` produces `libaxle_runtime.a`, statically linked into every user
-binary by `axle_codegen::binary`. Sources live under
+binary by `axle_link`. Sources live under
 `crates/4-runtime/axle_runtime/src/`, organised by taxonomy into `mem/`,
 `concurrency/`, `ffi/`, `exception/`, `simd_dispatch/`, `profile/` and `host/` —
 the files under `mem/`, `concurrency/` and `ffi/` mapped to flat module names by
@@ -147,13 +147,13 @@ root; the compiler hands each to codegen.
 
 ```text
                       ┌─ staticlib (libaxle_runtime.a) ─▶ linked into every user
-axle_runtime ─────────┤                                   binary by axle_codegen::binary (lld)
+axle_runtime ─────────┤                                   binary by axle_link (lld)             
                       └─ rlib ─▶ axle_sema, axle_codegen, axle_cli, axle_stdlib
                                  (shared type definitions only)
 ```
 
 The `rlib` half exists for shared definitions — `AxleException`, `marshal::*`,
-the class-name constants `axle_hir::stdlib_metadata` consumes.
+the class-name constants `axle_hir_exports` consumes.
 
 What R-08 forbids is *string-literaling runtime symbol names on the compiler
 side*: every such name flows through `axle_common::abi::*`.
@@ -182,7 +182,7 @@ not have to say so.
 
 The property is a ratchet, not a measurement: nothing about the binary moves
 until the *last* edge goes, so a re-introduced `std::fs::read` restores the
-whole floor while every size check stays green. [the edge counter under `tools/perf/`](../../../tools/perf/std_edges.sh)
+whole floor while every size check stays green. [the edge counter under `tools/perf/`](/tools/perf/std_edges.sh)
 counts what an archive still names; the gate is what stops the count from
 climbing back. `axle_stdlib` is the archive the linker actually loads first,
 and its own list is not yet empty: some of its natives still name a `std`

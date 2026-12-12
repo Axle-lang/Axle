@@ -7,7 +7,8 @@
 //! non-numeric field surfaces as an `as`-cast error downstream.
 
 use axle_ast::declaration::ClassDecl;
-use axle_ast::{AxleType, BinaryOp, Expression};
+use axle_ast::expression::{BinaryOp, Expression};
+use axle_ast::types::AxleType;
 
 use super::build::{field_names, has_method, implement_trait};
 use crate::error::ParseError;
@@ -66,7 +67,7 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{ClassMember, DeclarationKind};
+    use axle_ast::declaration::{ClassMember, DeclarationKind};
 
     use axle_lexer::tokenize;
 

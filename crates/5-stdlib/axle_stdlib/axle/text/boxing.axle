@@ -11,8 +11,8 @@
  * below; what has no method row is the parse-with-explicit-base form,
  * since the base is a second subject.
  *
- * `f32` and `char` are admitted by the primitive-receiver gate
- * (`hir_builder::…::calls::method`), so their value operations are
+ * `f32` and `char` are admitted by the primitive-receiver gate,
+ * so their value operations are
  * methods too — `x.sqrt()`, `c.toI32()`. The `Float` and `Char` facades
  * keep only what has no receiver to hang on: the producers `parse` /
  * `fromI32` / `min` / `max`, and the `f32` special constants.
@@ -141,7 +141,7 @@ fn __formatOctal(value : i64, groups : i32) : string {
 // ─── i32 / i64 — radix rendering (primitive-method surface) ───
 //
 // `v.toHex()` / `v.toBin()` / `v.toOct()` resolve through
-// `axle_hir::primitive_methods`, whose entries name a top-level free
+// the primitive method table, whose entries name a top-level free
 // function exactly like the formatting helpers above — a class member
 // cannot be one. `i64` has no octal wrapper: the boxing facade this
 // migration ports never had one either, so none is added here.

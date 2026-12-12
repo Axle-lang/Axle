@@ -156,8 +156,8 @@ expect_gate pass check_release_filed_through_one_door.sh \
     "the door, the two justified sites, and a test module"
 
 # check_pass_is_scheduled — the gate's whole value is that a *new* hand-placed
-# pass is rejected while the ten that predate the tables are not. Both fixtures
-# are needed to pin that: the bad one adds a twelfth pass beside a listed
+# pass is rejected while the ones that predate the tables are not. Both fixtures
+# are needed to pin that: the bad one adds a pass in each spelling beside a listed
 # exception (so a gate that merely counted, or that allowlisted by file, would
 # pass it), and the good one includes a *table* file naming an unlisted pass —
 # because a table naming passes is the thing this gate wants more of, and a gate
@@ -254,6 +254,15 @@ expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_bare_key"     "an u
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_path_dep"     "the same edge spelled as a path under a renamed key is rejected"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_dotted_workspace_key"     "the dotted \`axle_sema.workspace = true\` form is rejected — the spelling every dependency here uses"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_unlisted_crate_climbs"     "a crate the rule table does not name is still checked, and its upward edge rejected"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_passes_reach_lowering"     "a pass crate naming the lowering is rejected, though both sit in one layer"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_shared_vocabulary_reads_ast"     "the shared sema vocabulary naming the AST is rejected, though the edge descends"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_core_reaches_llvm"     "the neutral core naming the LLVM kernel is rejected, though both sit in one layer"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_interval_reaches_kernel"     "the interval algebra naming the sema kernel is rejected, though both sit in one layer"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_vocabulary_reaches_kernel"     "the vocabulary of the HIR naming the sema kernel is rejected, though the edge descends"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_model_reaches_exports"     "the model of a program naming a library's export blob is rejected"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_vocabulary_reaches_journal"     "the vocabulary of the HIR naming the decision journal is rejected"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_link_reaches_back_end"     "the link naming the LLVM kernel is rejected, though the edge descends"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_lowering_reaches_driver"     "the lowering naming its driver is rejected, though both sit in one layer"
 expect_gate pass check_layers.sh     "${FIXTURES}/layers/good"     "dev- and build-dependencies on a higher layer are accepted"
 
 # check_layer_declaration — R-07. `bad_stale` is the fixture that matters: the
@@ -329,6 +338,8 @@ expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purit
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_policy_word"            "a kernel reading the word intrinsic table is rejected — only axle_common::word is mechanism"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_policy_transitive"      "a mechanism module of axle_common importing limits is rejected — the kernel inherits the edge"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_kernel_missing"         "a listed kernel the gate cannot find is a failure, not a skip"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_core_names_hir"         "the neutral core naming a HIR type is rejected (R-09)"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_interval_names_hir"     "the interval algebra naming a HIR type is rejected (R-09)"
 expect_gate pass check_l0_purity.sh                        "${FIXTURES}/l0_purity/good"                      "a comment naming the consumer crate is prose, not a dependency"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric"       "a TBAA node label factory taking a numeric id is rejected"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric_split" "the same factory is rejected with its signature split across lines"

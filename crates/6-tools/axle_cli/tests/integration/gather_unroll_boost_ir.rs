@@ -11,9 +11,10 @@
 //! branches of `main` carry, with its value: any other loop in the module —
 //! linked stdlib bodies included — holds metadata of its own.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::loop_hints::UNROLL_COUNT;
 use axle_common::limits::RANDOM_ACCESS_UNROLL_FACTOR;
+
+use axle_codegen::OptLevel;
 
 use super::support::{loop_properties_in, raw_ir_at};
 

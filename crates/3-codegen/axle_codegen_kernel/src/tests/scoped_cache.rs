@@ -9,8 +9,7 @@
 
 use std::collections::HashMap;
 
-use crate::dense_map::DenseMap;
-use crate::scoped_cache::{BlockScoped, CacheScope, FnScoped, ScopedCache, ScopedCacheSet};
+use crate::caches::{BlockScoped, CacheScope, DenseMap, FnScoped, ScopedCache, ScopedCacheSet};
 
 /// A back-end's per-function cache group, in miniature: two block-scoped
 /// caches of different container types and one function-scoped cache.

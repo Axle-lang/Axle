@@ -39,7 +39,7 @@
 
 use std::collections::HashMap;
 
-use axle_ast::link_symbol;
+use axle_ast::declaration::link_symbol;
 
 use super::AxlePass;
 use crate::axle_corpus::AxleCorpus;

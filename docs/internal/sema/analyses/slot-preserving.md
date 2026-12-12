@@ -96,9 +96,8 @@ It is **computed by its consumer at the moment of use**, not stamped on the
 program. The pass that asks runs the analysis and reads the answer itself, so
 the answer cannot go stale between a stamp and its read.
 
-> **Unverified:** the position of this analysis in the pass schedule relative to
-> the `upsert_idiom` row of `hir_passes/transforms_schedule/mod.rs` was not
-> confirmed.
+It has no schedule row of its own: `upsert_idiom::run`, a pre-check row, computes
+it when it starts.
 
 ## Safe direction
 
@@ -120,7 +119,7 @@ arm re-reads the key for its insert, after the update value ran, so
 `put(k, k = other)` would insert under the rebound key where the source inserted
 under the one the probe saw; rebinding the receiver lands the write on whatever
 the name means then. `assigns_local` in
-`crates/2-sema/axle_sema/src/hir_passes/idioms/upsert_idiom/recognise.rs` reads
+`crates/2-sema/axle_sema_passes/src/hir_passes/idioms/upsert_idiom/recognise.rs` reads
 write targets out of the `HirLValue` of an `Assign` / `Compound` / `IncDec`, the
 half a `Local`-leaf walk cannot see. Writing any *other* local in the update
 value stays admitted.
@@ -146,7 +145,7 @@ value stays admitted.
 |---|---|---|
 | Declared `slot_read` / `slot_write` that is not proven | fusion refused, one probe instead of none | `upsert_idiom/slot_preserving.rs` classification |
 | Scalar bookkeeping field write in `slot_write` | refused: no geometry/bookkeeping split | `stmt_is_preserving` / `expr_is_preserving` field-store arm |
-| Schedule position relative to `upsert_idiom` | unverified | `hir_passes/transforms_schedule/mod.rs` |
+| Schedule position relative to `upsert_idiom` | inside the row | `hir_passes/idioms/upsert_idiom/mod.rs` |
 
 ## Guards
 

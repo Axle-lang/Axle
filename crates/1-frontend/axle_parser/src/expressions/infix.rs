@@ -1,7 +1,8 @@
 //! Infix operator parsers: binary, assignment, compound assignment,
 //! ternary, cast (`as`), type-check (`is` / `!is`).
 
-use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
+use axle_ast::expression::{Expression, ExpressionKind, UnaryOp};
+use axle_ast::Span;
 
 use axle_lexer::Token;
 

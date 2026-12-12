@@ -7,7 +7,7 @@
 //! that the kernel already wrote.
 //!
 //! It had happened three ways at once. `LLVMSetNUW` was patched onto a loop
-//! induction beside `builder/flags.rs`, whose module doc says in as many words
+//! induction beside `builder/operators/flags.rs`, whose module doc says in as many words
 //! that the rest of the back end never writes it again — and the kernel's copy
 //! also handles the constant-folded case the hand-rolled one did not.
 //! `LLVMReplaceMDNodeOperandWith` was re-derived beside
@@ -23,13 +23,10 @@
 use syn::visit::{self, Visit};
 use syn::{Item, UseTree};
 
+use super::scope::CODEGEN;
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
-
-/// The crate this rule is about. The kernel names these because it is the one
-/// holding the audited `unsafe`.
-const CRATE: &str = "axle_codegen";
 
 /// The handle traits and the C API reached through them.
 const RAW: [&str; 3] = ["AsValueRef", "AsTypeRef", "llvm_sys"];
@@ -43,7 +40,7 @@ impl Pass for RawLlvmHandleInCodegen {
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         for file in corpus.production() {
-            if file.crate_name() != Some(CRATE) {
+            if !CODEGEN.covers(file) {
                 continue;
             }
             let mut walk = Walk { out: Vec::new() };

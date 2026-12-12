@@ -5,7 +5,7 @@
 ## Resources that must be released
 
 `Closeable` is a **reserved trait name**, and `close` the reserved name of its
-release — the way `AutoCloseable` is in Java. A class that implements it owns
+release. A class that implements it owns
 something the compiler insists is released:
 
 ```axle
@@ -102,7 +102,7 @@ looked-up value, typically. Anything else is left exactly as written.
 | Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
 |---|---|---|---|
 | a `Closeable` local some path ends without closing or handing on | the resource leaks on that path | E0511 (`closeable_not_closed`) | `compile_fail/ownership/resource_local_not_released.axle`, `compile_fail/ownership/resource_released_on_one_branch_only.axle` |
-| `@upsert("…")` with a word the language does not have | the fusion was asked for and cannot be read | E0001 (`malformed_upsert_role`) | none; the five words are `UpsertRole::from_word` in `crates/0-base/axle_hir/src/program/model/upsert.rs` |
+| `@upsert("…")` with a word the language does not have | the fusion was asked for and cannot be read | E0001 (`malformed_upsert_role`) | none; the five words are `UpsertRole::from_word` in `crates/0-base/axle_hir_core/src/verdict/class/upsert.rs` |
 
 `std::collections::HashMap` declares all five roles (`crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle`), which is what makes the `getOrDefault` / `put` idiom fuse in user code.
 
@@ -110,8 +110,8 @@ looked-up value, typically. Anything else is left exactly as written.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A `close()` after a call that may throw | Accepted: a throw is not a path the E0511 check follows; `try (…)` closes on it. | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check/flow.rs`, reading the unwind edges `drop_insertion` stamps. |
-| A `Closeable` stored in a struct field or a global | Not tracked: only `let` / `const` locals and `own` parameters are; a store into a field hands the duty to the object, whose own `close()` must release it. | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`, extended to field and global places. |
+| A `close()` after a call that may throw | Accepted: a throw is not a path the E0511 check follows; `try (…)` closes on it. | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/closeable_check/flow.rs`, reading the unwind edges `drop_insertion` stamps. |
+| A `Closeable` stored in a struct field or a global | Not tracked: only `let` / `const` locals and `own` parameters are; a store into a field hands the duty to the object, whose own `close()` must release it. | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/closeable_check.rs`, extended to field and global places. |
 | A `Shared<T>` of a `Closeable` class | Not tracked: the count is balanced by the compiler. | None. |
-| A discarded fallible resource (`open() catch e { … };` as a statement) | Not reported: the only holder is the internal catch temporary, which the check skips. | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`, reading the catch temporary's obligation from `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/catch_expr.rs`. |
-| An `@upsert` container whose `slot_read` or `slot_write` is not proven | Left alone without a diagnostic: it keeps its two probes, and the trace records the refusal. | A diagnostic in `crates/2-sema/axle_sema/src/hir_passes/idioms/upsert_idiom/roles.rs`, if a user needs to see the refusal. |
+| A discarded fallible resource (`open() catch e { … };` as a statement) | Not reported: the only holder is the internal catch temporary, which the check skips. | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/closeable_check.rs`, reading the catch temporary's obligation from `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/catch_expr.rs`. |
+| An `@upsert` container whose `slot_read` or `slot_write` is not proven | Left alone without a diagnostic: it keeps its two probes, and the trace records the refusal. | A diagnostic in `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/upsert_idiom/roles.rs`, if a user needs to see the refusal. |

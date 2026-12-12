@@ -44,7 +44,7 @@ projection, and keep only what they trust:
 | Reader | Reads | Keeps its own |
 |---|---|---|
 | `allocation_shape` | origin, bare | nothing |
-| `is_fresh_owned_alloc_with` (`axle_hir_facts`) | origin, past casts | the sole-use temp and callee oracle the caller passes |
+| `is_fresh_owned_alloc_with` (`axle_sema_facts`) | origin, past casts | the sole-use temp and callee oracle the caller passes |
 | element analyses, disqualifier, reclaim proof | `HirExpr::slot_fill()`, past casts, blocks and address wrappers | clean temporaries, `own` parameters, callee verdicts |
 
 A new expression kind breaks `storage_origin`; a new origin breaks every projection that

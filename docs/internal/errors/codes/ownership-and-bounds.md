@@ -39,14 +39,14 @@ parameter's storage is the parameter: `let d = c; d.n = 0;`, an object read out
 of a field (`let inner = h.cell; inner.bump();`), a cursor walked along the
 parameter's links, a `for` variable over its array and a `match` binder reading
 it each write through it, and each is refused. Which locals those are is
-`axle_hir_facts::place::storage_names::StorageNames`, recorded over the whole
+`axle_sema_facts::place::storage_names::StorageNames`, recorded over the whole
 body, so a rebinding in a loop is seen before the write that precedes it.
 The relation never forgets a rebinding, so `d = c.cell; d = new Cell(1);
 d.n = 0;` is refused too: bind the fresh object to a new local. A struct copy
 and a scalar read are not aliases. A call result is followed: `let d = c.cell();`
 is `c`'s object when `cell` returns `self`, a field of it or an element, through
 any chain of getters and free functions
-(`axle_hir_facts::place::result_sources::ResultSources`), and a callee the
+(`axle_sema_facts::place::result_sources::ResultSources`), and a callee the
 program cannot name is read as returning any argument that can hold storage. A
 getter that builds a new object or returns a scalar names nothing, so its result
 is writable. Held by
@@ -199,7 +199,7 @@ fn main() : void {
 }
 ```
 
-**Not a slot:** E0295. When the bound cannot be proven, the range check accepts
+**Reserved:** E0295. When the bound cannot be proven, the range check accepts
 silently, so no "unprovable index" diagnostic exists. The number is left free for
 an opt-in strict-mode bounds check.
 
@@ -404,7 +404,7 @@ and compute the floating-point values from the induction variable.
 
 For the **buffer**, `hir_passes/memory/drop_insertion/` deduplicates aliases through the kernel release record and emits a single cleanup per underlying backing.
 
-For the **elements**, no claim can be filed at all, because a slot's pointer is a runtime value. `drop_insertion` proves the buffer is the objects' only route before the per-slot release walk is emitted, and withholds the walk otherwise. `dst[0] = src[0]` therefore leaks both objects instead of freeing each twice. The gate is `ArrayElementCleanup::classify` (`axle_hir/src/stmt/element_cleanup.rs`), which cannot name a `DtorThenFree` or a `FreeString` without the evidence, so the unsafe emission is unreachable rather than merely unlikely.
+For the **elements**, no claim can be filed at all, because a slot's pointer is a runtime value. `drop_insertion` proves the buffer is the objects' only route before the per-slot release walk is emitted, and withholds the walk otherwise. `dst[0] = src[0]` therefore leaks both objects instead of freeing each twice. The gate is `ArrayElementCleanup::classify` (`axle_hir_core/src/verdict/memory/release/element_cleanup.rs`), which cannot name a `DtorThenFree` or a `FreeString` without the evidence, so the unsafe emission is unreachable rather than merely unlikely.
 
 The slot stays reserved for a dedicated diagnostic if an unresolvable alias origin ever needs to be surfaced as an error rather than absorbed.
 
@@ -414,7 +414,7 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 |---|---|---|
 | E0280 | retired; the slot is not reused | the counter-based check gave false positives on branches; E0501 is the flow-sensitive replacement |
 | E0282 | retired; no variant, listed in the `error/code.rs` header | a refcount operation on a non-`Shared<T>` operand is not reached by any lowering; a factory in `error/msg/ownership.rs` would plug in if one were |
-| E0295 | not a slot | a bound that cannot be proven is accepted silently; a strict-mode bounds check would be the plug-in point |
+| E0295 | reserved | a bound that cannot be proven is accepted silently; a strict-mode bounds check would be the plug-in point |
 | E0503 | reserved, no rule | the code carries no rule; the live set is E0501, E0502, E0504, E0505, E0506 |
 | E0507 | reserved, no rule | an unreachable-`free` rule that needs a reachability analysis the flow walk does not perform |
 | E0512 | variant in `error/code.rs`, no factory | a `new T[n]` over a refcount- or destructor-bearing element compiles safely: the cleanup pass emits the per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed |
@@ -435,6 +435,5 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| E0295 is "Not a slot" (bounds section and Limits table) | The `error/code.rs` header and the catalogue list E0295 as reserved, and the wire list has no entry for it | contradiction (`docs/internal/errors/catalogue.md`) | `crates/2-sema/axle_sema/src/error/code.rs` (module header) |
-| E0502 row: only a field read out of an object | A `match` binder handed on while the scrutinee still releases its payload is also E0502 | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/transfers.rs` (`charge_scrutinee_owned_binder`) |
-| E0506 row lists `use_after_drop` only | `conditional_drop` also mints E0506, for a `drop` covering some paths only | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/tracker.rs` (`report_partial_drops`) |
+| E0502 row: only a field read out of an object | A `match` binder handed on while the scrutinee still releases its payload is also E0502 | missing | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/flow/transfers.rs` (`charge_scrutinee_owned_binder`) |
+| E0506 row lists `use_after_drop` only | `conditional_drop` also mints E0506, for a `drop` covering some paths only | missing | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/flow/tracker.rs` (`report_partial_drops`) |

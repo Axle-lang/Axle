@@ -11,7 +11,7 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [st
 ## `hir_analyses/effects/may_throw.rs`
 
 Computes, for each `HirFunction`, **which** exception classes can leave it —
-a set, not a flag: `HirFunction::escapes`, an [`axle_hir::ErrorMask`] over the
+a set, not a flag: `HirFunction::escapes`, an [`axle_hir_core::verdict::ErrorMask`] over the
 program's dense ranks (`HirProgram::errors`, numbered by `error_numbering`
 before this pass). The engine is `axle_sema_kernel::dataflow::propagate_joined`
 over the sites that let an exception **out** of a body (`CallSites::tainting`,
@@ -41,7 +41,7 @@ verdict is recomputed in every compilation, as every body's is. A test pins
 the two doors to the mask on a real program.
 
 Which body a call site enters is not resolved here. It comes from
-`axle_hir_facts::call` — the one resolution six passes read — which
+`axle_sema_facts::call` — the one resolution six passes read — which
 classifies each site as a `CallEdge` and, crucially, **reports** a miss instead
 of judging one. This pass then applies its own policy to that classification,
 and the policy is stated at the arm rather than implied by the resolution: an
@@ -91,7 +91,7 @@ at all. The scanner therefore inserts every row's `FunctionId` as an ordinary
 call edge, and the fixpoint joins them. Tainting instead would mark every
 function containing a virtual call as throwing, and its callers with it. The
 rows are not filled at this pass's position in the schedule, so it derives its
-own copy through `axle_hir_facts::call::trait_rows::TraitRows::of` — one
+own copy through `axle_sema_facts::call::trait_rows::TraitRows::of` — one
 expansion of a trait's targets, the rows of the coercion boxes included (a
 struct, enum or primitive reaches a trait-typed slot through a box whose shim is
 not in the class table yet), so the two cannot disagree about which bodies are

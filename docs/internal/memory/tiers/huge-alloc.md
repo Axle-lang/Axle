@@ -96,7 +96,7 @@ stay on `malloc` / `calloc`.
 The deallocator is chosen statically: *sema decides, codegen transcribes*.
 
 The scope-exit `HirStmtKind::DropArray` carries a `free_size` that the free side reads:
-- `free_size: Some(byte_size)` for a huge-tier buffer (the `is_huge_tier_alloc` test in `axle_hir_facts::ownership::reclaim`)
+- `free_size: Some(byte_size)` for a huge-tier buffer (the `is_huge_tier_alloc` test in `axle_sema_facts::ownership::reclaim`)
 - `free_size: None` for libc tier
 
 Drop insertion writes the field: `hir_passes::memory::drop_insertion` copies

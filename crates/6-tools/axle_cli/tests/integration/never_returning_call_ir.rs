@@ -11,8 +11,9 @@
 //! successor of a `noreturn` call by itself and the guard would pass on a
 //! compiler that sealed nothing.
 
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
 
 use super::support::{call_needle, emit_ir_raw, function_body, workspace_root};
 

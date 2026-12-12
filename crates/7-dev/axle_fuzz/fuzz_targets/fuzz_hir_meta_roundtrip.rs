@@ -19,7 +19,7 @@
 
 use libfuzzer_sys::fuzz_target;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir_exports::StdlibMetadata;
 
 fuzz_target!(|data: &[u8]| {
     // Part 1: decode must not panic. `StdlibMetadata::decode` is the

@@ -76,7 +76,7 @@ inlines the hot leaves today.
 | Logging | `native/system/log.rs` | Now for formatting, after mutable global for the level cell | one native write door |
 | Atomic cells | `native/concurrent/atomics.rs` | Delete after the bound symbol is checked | codegen lowers the stdlib cells to hardware atomics |
 | Locks, latch, channels, waiting | the folder `native/concurrent` | After thread-locals | parking state lives in the runtime task table |
-| Net, subprocess, sys | the folders `native/net` and `native/sys` | Stays for now | struct and out-pointer FFI maturity; `posix_spawn` actions, Winsock setup |
+| Net, subprocess, sys | the folders `native/net` and `native/sys` | Stays in Rust | struct and out-pointer FFI maturity; `posix_spawn` actions, Winsock setup |
 | Math factory | `native/numeric/math.rs` | Stays until sema changes | sema asks for a `_new` symbol for every class it calls a static method of; dropping that demand for a static-only class deletes the file, with no Axle feature involved |
 
 ## Missing language features

@@ -2,8 +2,9 @@
 
 **What.** Every function parameter carries six flags that describe what LLVM may
 assume about the argument at the call boundary: `nonnull`, `noundef`, `noalias`,
-`readonly`, `writeonly` and `nocapture`. Codegen spells each true flag as the matching
-LLVM parameter attribute.
+`readonly`, `writeonly` and `nocapture`. It also carries the value window of an
+integer parameter, which codegen spells as an LLVM `range`. Codegen spells each true
+flag as the matching LLVM parameter attribute.
 
 **Why.** Each flag removes an assumption LLVM would otherwise have to keep: that a
 pointer may be null, that a value may be uninitialised, that two pointers may refer to
@@ -20,10 +21,11 @@ sema can prove it.
   `nocapture` from one read-only walk of the function body.
 
 Sema decides, codegen reads (CONV-001): codegen never re-derives a flag from
-`HirType`. The flags live on `HirParameter::abi_attrs`:
+`HirType`. The flags live on `HirParameter::abi_attrs`. The struct is defined in the vocabulary
+crate, next to the storage class of the same parameter:
 
 ```rust
-// axle_hir::program::model::binding
+// crates/0-base/axle_hir_core/src/verdict/abi/param_slot.rs
 pub struct ParamAbiAttrs {
     pub nonnull: bool,    // pointer is non-null at every call site
     pub noundef: bool,    // value is fully initialised
@@ -31,6 +33,7 @@ pub struct ParamAbiAttrs {
     pub readonly: bool,   // the body never writes through it, and it never escapes
     pub writeonly: bool,  // the body writes through it, never reads it, it never escapes, and it is not passed by address
     pub nocapture: bool,  // no copy of the pointer outlives the call
+    pub window: Option<SlotWindow>, // the window every caller was held to, stamped by window_claims
 }
 ```
 
@@ -110,12 +113,12 @@ argument list does not mention.
 
 Each flag reaches LLVM through a slot-level answer. The applier for each group
 (`nullness`, `annotated`, `ref_attrs` under
-`hir_codegen/optimization/attrs/param_attrs/`) takes the parameter's stamps and the
+`axle_codegen_lowering/src/optimization/attrs/param_attrs/`) takes the parameter's stamps and the
 slot's shape, and returns the attribute kinds that apply. The answer is data, so a
 test compares values:
 
 ```rust
-// hir_codegen/optimization/attrs/param_attrs/annotated.rs
+// axle_codegen_lowering/src/optimization/attrs/param_attrs/annotated.rs
 attrs(&param(true), SlotShape::Pointer)  // == [AttrKind::Noalias]
 attrs(&param(true), SlotShape::Other)    // == []: noalias needs a pointer slot
 ```
@@ -151,4 +154,4 @@ pattern ([`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-clas
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| The lone-pointer count for structural `noalias` is taken over `param_carries_pointer` only | The count also includes every `ByAddress` parameter, so a `mut` struct parameter beside an `own` pointer denies it `noalias` | missing | `crates/2-sema/axle_sema/src/hir_analyses/abi/param_abi_attrs.rs` (`run`) |
+| The lone-pointer count for structural `noalias` is taken over `param_carries_pointer` only | The count also includes every `ByAddress` parameter, so a `mut` struct parameter beside an `own` pointer denies it `noalias` | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/param_abi_attrs.rs` (`run`) |

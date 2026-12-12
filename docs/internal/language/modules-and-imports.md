@@ -258,7 +258,7 @@ either — they are part of the type's surface. See
 | `fn exit(code : i32)` at top level | a `[free_functions]` prelude name cannot be redeclared | E0003 (`prelude_name_reserved`) | none; the check is `reject_reserved_fn_name` |
 | `use std::{io::{a::b}}` | a brace group nested more than one level | parse error | none |
 | `use std.io::println;` | segments are separated by `::`, not `.` | parse error | none |
-| `use facade::name;` with no `pub use` in `facade` | the dependency does not export it | E0036 / E0028 | none; unit test `test_workspace_non_pub_item_is_rejected` in `crates/2-sema/axle_sema/src/tests/workspace.rs` |
+| `use facade::name;` with no `pub use` in `facade` | the dependency does not export it | E0036 / E0028 | none; unit test `test_workspace_non_pub_item_is_rejected` in `crates/2-sema/axle_sema/tests/pipeline/workspace.rs` |
 
 ## See also
 
@@ -276,4 +276,4 @@ either — they are part of the type's surface. See
 | Glob import (`use std::*;`) | Not in the grammar: a `use` names what it brings in, and `*` is a parse error. | `parse_use_item` in `crates/1-frontend/axle_parser/src/declarations/use_decl.rs`. |
 | Brace groups nested deeper than one level | Refused by the parser, which asks for the outer segments to be hoisted. | `parse_use_item` in the same file. |
 | Unused import of a name that exists nowhere | Silent: only a use reaches a check. | The `crate::`-rooted check that `register_refusals::stdlib_path_holds` does not yet make. |
-| Re-exporting a module namespace (`pub use crate::math;`) | Re-exports no member: the export table is keyed by bare name. | A namespace key in `CrateExports`, filled by `record_reexports` in `crates/2-sema/axle_sema/src/hir_builder/pipeline/exports.rs`. |
+| Re-exporting a module namespace (`pub use crate::math;`) | Re-exports no member: the export table is keyed by bare name. | A namespace key in `CrateExports`, filled by `record_reexports` in `crates/2-sema/axle_sema_lowering/src/lowering/exports.rs`. |

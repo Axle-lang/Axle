@@ -106,7 +106,7 @@ pub(crate) const ENV_NT_SYMBOL_PATH: &str = "_NT_SYMBOL_PATH";
 pub(crate) const ENV_LOCALAPPDATA: &str = "LOCALAPPDATA";
 /// Truthy value the `axle build` linker checks when deciding
 /// whether to emit a sidecar PDB — see
-/// `axle_codegen::binary::linker::argv`.
+/// `axle_link`'s `linker::argv`.
 pub(crate) const ENV_TRUTHY: &str = "1";
 
 // ── Symbol-server cache layout (Windows blondie) ──────────────────

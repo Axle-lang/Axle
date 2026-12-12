@@ -110,7 +110,7 @@ node recovery dropped returns empty.
 
 Every document is analysed with `AnalyzeOptions::for_lsp(stdlib())`
 (`session/analysis.rs`, `options_for`), the single source of truth for the preset.
-It is defined in `hir_builder/api.rs` as
+It is defined in `crates/2-sema/axle_sema/src/api.rs` as
 `with_stdlib(meta).with_trivial_inlining(TrivialInlining::Disabled).with_entry_point(EntryPoint::Optional)`.
 A document inside the stdlib crate this server was built from
 (`axle_stdlib::STDLIB_SOURCE_DIR`) is analysed with
@@ -127,8 +127,8 @@ The stdlib metadata is deserialised once (via
 analysis. A corrupt blob *or* a stale schema degrades to an empty table
 (logged, `stdlib_load_failed()` flag set, surfaced once to the client)
 instead of panicking the server. Disabling trivial inlining makes
-`hir_builder/pipeline/orchestrate.rs` choose `PipelineConfig::for_lsp()`
-(defined in `hir_passes/pipeline.rs`), which turns off every transform in
+`driver/orchestrate.rs` choose `PipelineConfig::for_lsp()`
+(defined in `hir_passes/config.rs`), which turns off every transform in
 `SPAN_REWRITING`, the ones that reshape the HIR. `EntryPoint::Optional` lets an in-progress
 buffer with no entry point still analyse. The LSP must see expressions as
 the user wrote them so hover, signature help, and goto-def land on real
@@ -171,8 +171,8 @@ in, under the limits section at the end of this page.
 
 ## Layer
 
-L4. Depends on L1–L3 (`axle_common`, `axle_diagnostics`, `axle_ast`,
-`axle_lexer`, `axle_parser`, `axle_hir`, `axle_sema`, `axle_project`,
+L4. Depends on L0–L3 (`axle_common`, `axle_diagnostics`, `axle_ast`,
+`axle_lexer`, `axle_parser`, `axle_hir_core`, `axle_hir`, `axle_sema_facts`, `axle_sema`, `axle_project`,
 `axle_fmt` for `textDocument/formatting`, `axle_stdlib`, and
 `axle_stdlib_drift`, which compares the embedded stdlib with its sources at
 startup).

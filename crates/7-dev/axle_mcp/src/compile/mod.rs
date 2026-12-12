@@ -21,8 +21,9 @@ use std::sync::OnceLock;
 pub use input::{compile_input, compile_input_profiled, compile_input_without};
 
 use axle_diagnostics::SourceMap;
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::HirProgram;
+
+use axle_hir::program::HirProgram;
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen::{Compiler, DefaultLinkage, OptLevel};
 use axle_lexer::tokenize_with_source;
@@ -296,7 +297,7 @@ pub fn codegen_fail(errors: &[axle_codegen::CodegenError], source: &str) -> Enve
 
 /// Run lex + parse only, returning the AST for the `axle_ast` view.
 /// Diagnostics are captured, not printed.
-pub fn parse_only(source: &str, path: &str) -> Result<axle_ast::Program, CompileFail> {
+pub fn parse_only(source: &str, path: &str) -> Result<axle_ast::program::Program, CompileFail> {
     let mut source_map = SourceMap::new();
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
     let tokens = tokenize_with_source(source, source_id)

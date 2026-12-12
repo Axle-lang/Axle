@@ -59,7 +59,7 @@ means it has no use case.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/completion` | Implemented (context-aware) | 9 contexts: AfterDot, AfterScope, InImport, AfterColon, AfterNew, BareIdent, AfterAt (a doc-comment tag, or a declaration annotation from the document's own vocabulary), InString, InComment. See [`completion.md`](completion.md). |
+| `textDocument/completion` | Implemented (context-aware) | 10 contexts: AfterDot, AfterScope, InImport, AfterColon, AfterNew, BareIdent, AfterAt (a doc-comment tag, or a declaration annotation from the document's own vocabulary), InString, InComment, DeclaringName. See [`completion.md`](completion.md). |
 | `completionItem/resolve` | Implemented | Advertised (`resolve_provider: true`). The initial list ships a compact `data` descriptor per item; the stdlib doc text is fetched lazily in `resolve` so a large prelude doesn't pay the doc-render cost up front. |
 | `textDocument/signatureHelp` | Implemented | Locates the enclosing call (receiver-offset aware for method calls) and renders its signature via the shared `render::param_labels`. `active_parameter` counts the top-level comma tokens (lexer tokens, so commas in strings, comments and nested calls are ignored; a type-argument list such as `g<A, B>(x)` is skipped whole, recognised as an identifier followed by a `<` that a balanced closer closes over type-shaped tokens only, the closer being followed by what can follow a type: `(`, `)`, `,`, `::`, `{` or `[`, so `a < b, c > d` stays two comparisons; the lexer's glued `>>` and `>>>` close two and three levels, and one reaching past the list's depth is a shift) between the call's own `(` and the cursor; hover and signature help share one `UserArgIndex` door that skips the method receiver at `args[0]`. |
 | `textDocument/codeAction` | Partial | Quick-fixes: `E0002` (undefined variable) "did you mean" via Levenshtein over in-scope symbols (a local counts only while the block that declares it is still open at the diagnostic, `code_actions/local_scope.rs`), stdlib auto-import (`use std::…` insertion), the drop-the-`mut` edit for the unused-`mut` lint, the `_`-prefix and remove-declaration edits for the unused-binding lint (`code_actions/unused.rs`), and generative actions offered from the cursor rather than from a diagnostic (`code_actions/generate.rs`): fill a call's missing arguments, generate a constructor for a class or struct with fields and no constructor, and stub a trait's missing methods. The offending name is read from the diagnostic's structured `SemanticErrorData` payload, falling back to parsing the message text. Other codes (`E0014` undefined type, `E0015` method not found, `E0016` field not found) have no fix. Reads `Document::name_analyses()` — the current analysis, then the last good one — so fixes stay live mid-edit. |
@@ -74,10 +74,10 @@ means it has no use case.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/semanticTokens/full` | Implemented | 21 token types + 10 modifiers (see [`semantic-tokens.md`](semantic-tokens.md)), from the HIR plus a lexical layer for keywords, primitive types, annotations and type names in type position. Per-identifier scoping via `HirCallExpr.callee_span` / `HirStructInit.name_span`. Token columns + lengths go through `SourceMap::span_to_lsp_range` (UTF-16 code units), so a multi-byte character before a token doesn't shift it. |
+| `textDocument/semanticTokens/full` | Implemented | 21 token types + 11 modifiers (see [`semantic-tokens.md`](semantic-tokens.md)), from the HIR plus a lexical layer for keywords, primitive types, annotations and type names in type position. Per-identifier scoping via `HirCallExpr.callee_span` / `HirStructInit.name_span`. Token columns + lengths go through `SourceMap::span_to_lsp_range` (UTF-16 code units), so a multi-byte character before a token doesn't shift it. |
 | `textDocument/semanticTokens/full/delta` | Planned | Always sends the full token vector. |
 | `textDocument/semanticTokens/range` | Implemented | `range: Some(true)`; `semantic_tokens::tokens_in_range` shares the full walk + UTF-16 encoding, filtering to the requested line window. |
-| `textDocument/inlayHint` | Implemented | Inferred type annotations on `let` and on lambda parameters, and parameter-name hints at call sites (the callee's parameter names labelled against each argument, receiver-offset aware for method calls; constructor / trait / builtin / vector / lambda / import targets are left alone since they carry ambiguous indices or no single resolvable callee). Gated client-side behind `axle.inlayHints.*`. Lambda return-type hints are planned. |
+| `textDocument/inlayHint` | Implemented | Inferred type annotations on `let` and on lambda parameters, and parameter-name hints at call sites (the callee's parameter names labelled against each argument, receiver-offset aware for method calls, a trait-method call labelled from the trait contract; constructor / builtin / vector / lambda / import targets are left alone since they carry ambiguous indices or no single resolvable callee). Gated client-side behind `axle.inlayHints.*`. Lambda return-type hints are planned. |
 | `inlayHint/resolve` | Not planned | Hints ship fully populated. |
 
 ## Hierarchy
@@ -151,9 +151,4 @@ Declaration names carry no span of their own, so they are recovered from a bound
 
 An editor ends a line at `\n`, `\r\n` or a lone `\r`. The rope's own line methods also break at U+000B, U+000C, U+0085, U+2028 and U+2029 (ropey's default `unicode_lines`), which would put every position after such a character one line off for the client. Every line number that crosses the wire therefore goes through `session/conversions.rs` (`LspLines`, `lsp_line_texts`, `position_to_offset`), which counts the protocol's terminators only; the rope's line methods are not used for a position.
 
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Parameter-name hints: trait targets are "left alone". | Trait-method call arguments are labelled from the trait contract. | wrong | `crates/6-tools/axle_lsp/src/inlay_hints.rs` (`collect_trait_method_param_hints`) |
 

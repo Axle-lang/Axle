@@ -37,6 +37,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::passes;
+
 /// One parsed Rust source file.
 pub struct SourceFile {
     /// Repository-relative, so a finding reads the same on every machine.
@@ -65,8 +67,6 @@ impl SourceFile {
         self.path.components().nth(2)?.as_os_str().to_str()
     }
 
-    /// `true` when this file is test code in its own right: an integration
-    /// test, or a module a `src/tests/` directory holds.
     /// Whether this is a build script, or a module one includes.
     ///
     /// Read by [`Corpus::production`] so the rules about what code *does* skip
@@ -81,6 +81,14 @@ impl SourceFile {
         matches!(segments.as_slice(), ["crates", _, _, "build.rs"]) || s.contains("/build_modules/")
     }
 
+    /// `true` when this file is test code in its own right: an integration
+    /// test, a module a `src/tests/` directory holds, a `*_tests.rs` beside the
+    /// code it tests, or a file that opens with `#![cfg(test)]`.
+    ///
+    /// The inner attribute is the one case read from the file and not from its
+    /// path: the `mod` line that gates a module sits in another file, so a
+    /// module only a test build compiles says so itself or is read as
+    /// production.
     pub fn is_test_file(&self) -> bool {
         let s = self.path.to_string_lossy().replace('\\', "/");
         s.contains("/tests/")
@@ -88,6 +96,7 @@ impl SourceFile {
             || s.rsplit('/')
                 .next()
                 .is_some_and(|f| f.ends_with("_tests.rs"))
+            || passes::is_test_gated(&self.ast.attrs)
     }
 }
 
@@ -143,7 +152,7 @@ impl SourceFile {
         self.ast
             .items
             .iter()
-            .filter(|i| crate::passes::item_is_test_gated(i))
+            .filter(|i| passes::item_is_test_gated(i))
             .map(|i| {
                 let span = i.span();
                 (span.start().line, span.end().line)

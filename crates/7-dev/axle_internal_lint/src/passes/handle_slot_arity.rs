@@ -38,14 +38,13 @@ const ENUM: &str = "HirType";
 
 /// The crate, file and function holding the classifying `match`. The file is
 /// where a refusal points: the place the function is expected to be.
-const CLASSIFIER_CRATE: &str = "axle_hir";
-const CLASSIFIER_FILE: &str = "crates/0-base/axle_hir/src/ty/classify/storage.rs";
+const CLASSIFIER_CRATE: &str = "axle_hir_core";
+const CLASSIFIER_FILE: &str = "crates/0-base/axle_hir_core/src/ty/classify/storage.rs";
 const CLASSIFIER_FN: &str = "is_handle_portable";
 
 /// The crate, file and function holding the list of representatives.
-const LIST_CRATE: &str = "axle_codegen";
-const LIST_FILE: &str =
-    "crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/contract_tests.rs";
+const LIST_CRATE: &str = "axle_codegen_lowering";
+const LIST_FILE: &str = "crates/3-codegen/axle_codegen_lowering/src/concurrency/contract_tests.rs";
 const LIST_FN: &str = "every_hir_type_variant";
 
 /// What looking a subject up in the corpus answered.

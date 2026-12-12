@@ -11,7 +11,7 @@ bound must therefore name exactly the scope the exception is received at.
 
 **How to read it.** `hir_passes::memory::drop_insertion` decides the bound while it
 walks the body. The walker enters each `try` body as a handler of its exit frames
-(`Walker::exits`, the kernel `ExitFrames` in `axle_sema_kernel::ownership::exits`).
+(`Walker::exits`, the kernel `ExitFrames` in `axle_sema_ownership::exits`).
 A raising site and a `throw` statement both ask the frames for the floor: the
 innermost `try` that **receives** what they raise. Codegen replays the list sema
 stamped on the site; it does not compute the floor.

@@ -39,19 +39,22 @@ use std::fmt::{self, Display, Formatter};
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
-use axle_ast::declaration::{HasGenericParams, StructDecl, VariableDecl};
-use axle_ast::expression::Expression;
-use axle_ast::{AxleType, ExternLink, Mutability, OwnershipKind};
 use axle_common::abi::stdlib_symbol;
 use axle_common::lang::next_enum_discriminant;
-use axle_common::target::TargetFacts;
-use axle_hir::naming;
-use axle_hir::stdlib_metadata::{
+use axle_common::target::{Target, TargetFacts};
+use axle_hir_core::naming;
+
+use axle_ast::declaration::{
+    ExternLink, HasGenericParams, Mutability, OwnershipKind, StructDecl, VariableDecl,
+};
+use axle_ast::expression::Expression;
+use axle_ast::types::AxleType;
+use axle_hir_exports::{
     ConstDefault, HirConstExport, HirFunctionExport, HirTraitExport, HirTypeExport, HirTypeRef,
     StdlibMetadata,
 };
 
-use axle_codegen::{OptLevel, TargetSpec};
+use axle_codegen::OptLevel;
 use axle_sema::{declared_bindings, AnalyzeOptions, DeclaredBinding, DeclaredBindings};
 
 /// Per-module map: HIR-visible function name → declared `throws`
@@ -71,7 +74,7 @@ type ModuleThrows = HashMap<String, Vec<String>>;
 /// the relational discharges read — and `pub(file)` answers "no" to that while
 /// still refusing a user crate. One field cannot carry both answers, so the
 /// blob takes its own from the source.
-type ModuleRungs = HashMap<String, axle_ast::Visibility>;
+type ModuleRungs = HashMap<String, axle_ast::declaration::Visibility>;
 
 /// Per-module declared-symbol filter — captured lexically from the
 /// source AST so [`build_stdlib_metadata`] can drop everything that
@@ -228,7 +231,7 @@ struct ModuleSource {
 
 fn run_pipeline() -> Result<(), BuildError> {
     let modules = enumerate_stdlib_modules()?;
-    let target = TargetFacts::of_cargo_build_env().map_err(|e| e.to_string())?;
+    let target = TargetFacts::from(Target::of_cargo_build_env().map_err(|e| e.to_string())?);
     let mut issues: Vec<String> = Vec::new();
 
     // The fallibility analysis is crate-wide: a shim that raises through a
@@ -238,7 +241,12 @@ fn run_pipeline() -> Result<(), BuildError> {
     let (fallibility, fallibility_issues) = native_raise::load_fallibility(&native_dir);
     issues.extend(fallibility_issues);
 
-    let mut compiled: Vec<(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)> = Vec::new();
+    let mut compiled: Vec<(
+        String,
+        axle_hir::program::HirProgram,
+        ModuleThrows,
+        ModuleRungs,
+    )> = Vec::new();
 
     // Each module is sema'd in isolation, so a sibling's classes must be
     // discoverable first — otherwise a pure Axle body that throws a class
@@ -335,7 +343,12 @@ fn run_pipeline() -> Result<(), BuildError> {
 /// Both land in `$OUT_DIR` and are surfaced via `cargo:rustc-env` so consumers
 /// know where to `include_bytes!` them from.
 fn emit_stdlib_artifacts(
-    compiled: &[(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)],
+    compiled: &[(
+        String,
+        axle_hir::program::HirProgram,
+        ModuleThrows,
+        ModuleRungs,
+    )],
     own_by_module: &HashMap<String, ModuleOwnNames>,
     docs_by_module: &HashMap<String, doc_index::ModuleDocs>,
     target: &TargetFacts,
@@ -377,7 +390,7 @@ fn emit_stdlib_artifacts(
         let mut mangled = hir.clone();
         rewrite_stdlib_names(&mut mangled, module_path);
         let bytes = Compiler::new(module_path)
-            .with_target(TargetSpec::new(target.os, target.arch))
+            .with_target(target.target)
             .compile_hir_to_bitcode(&mangled)
             .map_err(|errs| {
                 let preview: Vec<String> =
@@ -393,7 +406,7 @@ fn emit_stdlib_artifacts(
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|(_, v)| v.as_slice()).collect();
     let merged = Compiler::new("axle_stdlib")
-        .with_target(TargetSpec::new(target.os, target.arch))
+        .with_target(target.target)
         .with_opt_level(OptLevel::O3)
         .merge_bitcodes(&refs)
         .map_err(|errs| BuildError(format!("merge_bitcodes failed: {:?}", errs)))?;
@@ -436,11 +449,11 @@ fn emit_stdlib_artifacts(
 ///   parameter). Mangled via `stdlib_symbol::mangle_method`.
 /// - bare name — a top-level free function or factory. Mangled
 ///   via `stdlib_symbol::mangle`.
-fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
+fn rewrite_stdlib_names(hir: &mut axle_hir::program::HirProgram, module_path: &str) {
     // An abstract instance (`Optional<T0>` named inside `OptionalCell<T>`) is never
     // emitted or linked, and its argument is a type parameter, not an FFI
     // dimension: its functions keep their names.
-    let abstract_classes: HashSet<axle_hir::TypeId> = hir
+    let abstract_classes: HashSet<axle_hir_core::ids::TypeId> = hir
         .types
         .iter()
         .map(|(id, _)| *id)
@@ -650,7 +663,7 @@ fn parse_axle_file(
     module_path: &str,
     discovered_meta: &StdlibMetadata,
     target: &TargetFacts,
-) -> Result<(axle_hir::HirProgram, ModuleThrows, ModuleRungs), String> {
+) -> Result<(axle_hir::program::HirProgram, ModuleThrows, ModuleRungs), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text).map_err(|errs| format!("lex errors: {:?}", errs))?;
     let program = axle_parser::parse(tokens).map_err(|errs| format!("parse errors: {:?}", errs))?;
@@ -684,8 +697,9 @@ fn parse_axle_file(
 /// name is the only form that crosses the blob. A trait whose contract loses
 /// its `throws` is worse than a function that does — every implementer is then
 /// checked against a contract that appears to permit nothing.
-fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
-    use axle_ast::{AxleType, ClassMember, DeclarationKind};
+fn collect_throws_names(program: &axle_ast::program::Program) -> ModuleThrows {
+    use axle_ast::declaration::{ClassMember, DeclarationKind};
+    use axle_ast::types::AxleType;
 
     fn throw_names(throws: &[AxleType]) -> Vec<String> {
         throws
@@ -743,8 +757,8 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
 /// Every `"Class.method"` in this module, with the rung its declaration
 /// carries. Only the members of a class body: a free function's reach is
 /// decided by the module's import surface, not by the member ladder.
-fn collect_member_rungs(program: &axle_ast::Program) -> ModuleRungs {
-    use axle_ast::ClassMember;
+fn collect_member_rungs(program: &axle_ast::program::Program) -> ModuleRungs {
+    use axle_ast::declaration::ClassMember;
 
     let mut map = ModuleRungs::new();
     for decl in &program.declarations {
@@ -781,10 +795,12 @@ fn prediscover_stdlib_classes(
     base: Option<&StdlibMetadata>,
     target: &TargetFacts,
 ) -> (StdlibMetadata, HashMap<String, ModuleOwnNames>) {
-    use axle_ast::{ClassMember, DeclarationKind};
-    use axle_hir::stdlib_metadata::{
+    use axle_hir_core::naming::Visibility;
+
+    use axle_ast::declaration::{ClassMember, DeclarationKind};
+    use axle_hir_exports::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
-        HirTypeExport, HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule, Visibility,
+        HirTypeExport, HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule,
     };
 
     let mut meta = match base {
@@ -900,7 +916,7 @@ fn prediscover_stdlib_classes(
                 // the drift a constant exists to prevent.
                 DeclarationKind::Variable(v)
                     if v.mutability == Mutability::Immutable
-                        && matches!(decl.visibility, axle_ast::Visibility::Public) =>
+                        && matches!(decl.visibility, axle_ast::declaration::Visibility::Public) =>
                 {
                     if let Some(export) = const_export(&m.module_path, v) {
                         own.consts.push(export.clone());
@@ -1125,16 +1141,16 @@ fn prediscover_stdlib_classes(
 /// two halves disagreed about a rung would refuse a call in one build and
 /// admit it in the next.
 pub(crate) fn exported_rung(
-    declared: Option<axle_ast::Visibility>,
-) -> axle_hir::stdlib_metadata::Visibility {
-    use axle_hir::stdlib_metadata::Visibility;
+    declared: Option<axle_ast::declaration::Visibility>,
+) -> axle_hir_core::naming::Visibility {
+    use axle_hir_core::naming::Visibility;
     match declared {
-        None | Some(axle_ast::Visibility::Public) => Visibility::Public,
-        Some(axle_ast::Visibility::Derived) => Visibility::Derived,
+        None | Some(axle_ast::declaration::Visibility::Public) => Visibility::Public,
+        Some(axle_ast::declaration::Visibility::Derived) => Visibility::Derived,
         Some(
-            axle_ast::Visibility::Private
-            | axle_ast::Visibility::File
-            | axle_ast::Visibility::Crate,
+            axle_ast::declaration::Visibility::Private
+            | axle_ast::declaration::Visibility::File
+            | axle_ast::declaration::Visibility::Crate,
         ) => Visibility::Private,
     }
 }
@@ -1151,12 +1167,12 @@ pub(crate) fn exported_rung(
 /// declaration's own `@link` and `@wait` (`axle_sema::declared_bindings`); the
 /// lowered export in `build_modules::metadata` adds what a body reaches.
 fn function_export(
-    f: &axle_ast::FunctionDecl,
+    f: &axle_ast::declaration::FunctionDecl,
     name: String,
     binding: &DeclaredBinding,
     receiver: Option<&str>,
 ) -> HirFunctionExport {
-    use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
+    use axle_hir_exports::{HirFunctionExport, HirTypeRef};
     let mut params: Vec<HirTypeRef> = Vec::new();
     let mut param_names: Vec<String> = Vec::new();
     // A leading `self` / `mut self` receiver (the parser's `self`-named,
@@ -1246,9 +1262,9 @@ fn function_export(
 /// `build_modules::metadata` attaches them from the real HIR afterwards.
 /// Supertraits are listed as written; the transitive flattening the final
 /// export carries is likewise that later pass's job.
-fn trait_export(t: &axle_ast::TraitDecl) -> HirTraitExport {
-    use axle_hir::stdlib_metadata::{HirTraitExport, HirTraitMethodExport};
-    let named = |ty: &axle_ast::AxleType| match ty {
+fn trait_export(t: &axle_ast::declaration::TraitDecl) -> HirTraitExport {
+    use axle_hir_exports::{HirTraitExport, HirTraitMethodExport};
+    let named = |ty: &axle_ast::types::AxleType| match ty {
         AxleType::Named { name, .. } => Some(name.clone()),
         _ => None,
     };
@@ -1314,7 +1330,7 @@ fn trait_export(t: &axle_ast::TraitDecl) -> HirTraitExport {
 /// fields name a type parameter no consumer can resolve, and the consumer
 /// would synthesise a layout of `Error`-typed slots without saying so.
 fn struct_export(module_path: &str, s: &StructDecl) -> HirTypeExport {
-    use axle_hir::stdlib_metadata::{HirStructFieldExport, HirTypeExport, HirTypeExportKind};
+    use axle_hir_exports::{HirStructFieldExport, HirTypeExport, HirTypeExportKind};
     assert!(
         s.generic_params.is_empty(),
         "axle_stdlib build: struct `{}` in `{}` is generic; a stdlib struct \
@@ -1358,7 +1374,7 @@ fn struct_export(module_path: &str, s: &StructDecl) -> HirTypeExport {
 /// `pub`; a module-private `const` computed from another is ordinary and none
 /// of the boundary's business, and this is reached for `pub` ones alone.
 fn const_export(module_path: &str, v: &VariableDecl) -> Option<HirConstExport> {
-    use axle_hir::stdlib_metadata::HirConstExport;
+    use axle_hir_exports::HirConstExport;
     let ty = v.var_type.as_ref()?;
     let init = v.initializer.as_ref()?;
     let value = const_default(init).unwrap_or_else(|| {
@@ -1385,7 +1401,7 @@ fn const_export(module_path: &str, v: &VariableDecl) -> Option<HirConstExport> {
 /// rather than as the unary expression it parses to.
 fn const_default(expr: &Expression) -> Option<ConstDefault> {
     use axle_ast::expression::{ExpressionKind, UnaryOp};
-    use axle_hir::stdlib_metadata::ConstDefault;
+    use axle_hir_exports::ConstDefault;
 
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => Some(ConstDefault::Int(*v)),
@@ -1446,9 +1462,9 @@ fn eval_enum_discriminant(expr: &Expression) -> Option<i128> {
 /// every other shape collapses to `User(name)` (or a best-effort
 /// recursive wrapper for `Nullable` / `Array`). Used by the lexical
 /// class discovery pass — full type resolution happens later via sema.
-fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> HirTypeRef {
-    use axle_ast::AxleType;
-    use axle_hir::stdlib_metadata::HirTypeRef;
+fn ast_type_to_shallow_ref(t: &axle_ast::types::AxleType) -> HirTypeRef {
+    use axle_ast::types::AxleType;
+    use axle_hir_exports::HirTypeRef;
 
     match t {
         AxleType::Void => HirTypeRef::Void,

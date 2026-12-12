@@ -14,7 +14,7 @@ sync, and a reorganisation of the docs tree is one edit per affected skill, not 
 ## The discovery constraint — why the grouping is a name prefix
 
 A skill is discovered **only** at `.claude/skills/<name>/SKILL.md`, one level deep. A
-nested directory (`.claude/skills/memory/tiers/SKILL.md`) is never loaded, and a skill
+nested directory (`.claude/skills/<group>/<name>/SKILL.md`) is never loaded, and a skill
 file at any other depth is invisible. Grouping therefore lives in the **name**, not in the
 folder tree. A skill added mid-session is picked up on the next turn — no restart.
 
@@ -39,7 +39,7 @@ names the docs router, the hunt map and the perf map that go with it. When the j
 
 | Skill | Routes into |
 |---|---|
-| `axle-docs-overview` | `overview/`, `north-star.md`, the doc index — pipeline, crate layout, L0 kernels, doc integrity, watchdogs, ports, profiler, introspection, commits |
+| `axle-docs-overview` | `overview/`, `north-star.md`, the doc index — pipeline, crate layout, kernels, doc integrity, watchdogs, ports, profiler, introspection, commits |
 | `axle-docs-language` | `language.md` + `language/` — the user-facing surface as specified |
 | `axle-docs-public` | `docs/public/` — the user-facing documentation tree, its sections and pages, conventions, what is generated, when a new page is justified |
 | `axle-docs-memory` | `memory/` — tiers, ownership, allocators, destructors |
@@ -97,7 +97,7 @@ names the zones whose rows in the ledger's index tables belong to the region.
 |---|---|---|---|
 | `axle-region-frontend` | lexer, parser, AST | `axle-hunt-frontend` | compile time only |
 | `axle-region-hir` | the HIR, shared vocabulary, shared facts | `axle-hunt-hir` | `axle-perf-sema` |
-| `axle-region-kernels` | the two kernels and their engines | `axle-hunt-kernels` | compile time only |
+| `axle-region-kernels` | the kernels and their engines | `axle-hunt-kernels` | compile time only |
 | `axle-region-sema-lowering` | AST to HIR, checks, diagnostics | `axle-hunt-sema-lowering` | `axle-perf-sema` |
 | `axle-region-sema-analyses` | the facts stamped for codegen | `axle-hunt-sema-analyses` | `axle-perf-sema` |
 | `axle-region-sema-passes` | the rewrites, memory management included | `axle-hunt-sema-passes` | `axle-perf-sema` |
@@ -116,8 +116,8 @@ audit-report names.
 | Skill | Region |
 |---|---|
 | `axle-hunt-frontend` | `axle_lexer`, `axle_parser` |
-| `axle-hunt-hir` | `axle_hir`, `axle_ast`, `axle_common`, `axle_diagnostics`, `axle_hir_facts` |
-| `axle-hunt-kernels` | `axle_sema_kernel`, `axle_codegen_kernel` |
+| `axle-hunt-hir` | `axle_hir_core`, `axle_hir`, `axle_ast`, `axle_common`, `axle_diagnostics`, `axle_sema_facts` |
+| `axle-hunt-kernels` | `axle_interval`, `axle_sema_kernel`, `axle_codegen_kernel`, `axle_codegen_llvm_kernel` |
 | `axle-hunt-sema-lowering` | `hir_builder`, `hir_checks`, `error/`, `assignability/` |
 | `axle-hunt-sema-analyses` | `hir_analyses/` |
 | `axle-hunt-sema-passes` | `hir_passes/` |

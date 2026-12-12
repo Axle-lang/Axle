@@ -28,7 +28,7 @@
 //!
 //! ## Provenance
 //!
-//! A [`Stamped`](crate::Stamped) field also carries which pass concluded it
+//! A [`Stamped`](axle_hir_core::stamp::Stamped) field also carries which pass concluded it
 //! and under which rule, rendered as `[Pass: Reason]` by
 //! `Stamped::provenance()`. A bare field has no such record — the value is all
 //! there is — and the absence of a provenance tag is therefore itself
@@ -37,9 +37,10 @@
 
 use std::fmt::Write;
 
-use crate::decision::fields::for_each;
+use crate::expr::HirExpr;
+use crate::integrity::decision_fields::for_each;
+use crate::stmt::{HirBlock, HirStmt};
 use crate::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use crate::{HirBlock, HirExpr, HirStmt};
 
 /// One rendered decision: the field's short name and its value, with the
 /// provenance appended when the field carries one.

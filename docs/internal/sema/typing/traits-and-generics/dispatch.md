@@ -170,7 +170,7 @@ nowhere else, taken by exactly one literal, once per execution: a move under a
 loop its allocation is outside of, or a read after the move, refuses it). An element that fails the test
 leaves the whole array unreleased — a leak, never a double free. A **boxed** value element (`HeapAlloc<box>`) reached
 through the trait-typed array slot is a borrow-view neither `drop_insertion`
-nor `synth_dtor` claims, so it is **conservatively leaked** (memory-safe),
+nor `synth_destructors` claims, so it is **conservatively leaked** (memory-safe),
 exactly as an escaping boxed value through any trait-typed binding is.
 Single-free of boxed elements awaits the same owned-trait representation.
 

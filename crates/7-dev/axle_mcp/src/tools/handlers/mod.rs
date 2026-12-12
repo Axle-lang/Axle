@@ -21,7 +21,6 @@ use std::{fs, process};
 use serde_json::{json, Value};
 
 use axle_common::Profiler;
-use axle_hir::decision;
 
 use axle_codegen::{FinalArtifact, OptLevel};
 
@@ -285,7 +284,7 @@ fn recorder_busy() -> Envelope {
 /// The compile runs with the decision journal live, so the answer is what this
 /// very compilation concluded rather than a re-derivation of it.
 pub fn why(args: &Value) -> Envelope {
-    let Some(recorder) = decision::recorder() else {
+    let Some(recorder) = axle_sema_decisions::recorder() else {
         return recorder_busy();
     };
     let unit = compile_input(args);
@@ -300,7 +299,7 @@ pub fn why(args: &Value) -> Envelope {
 
 /// `axle_trace` — which passes ran, in order, and what each concluded.
 pub fn trace(args: &Value) -> Envelope {
-    let Some(recorder) = decision::recorder() else {
+    let Some(recorder) = axle_sema_decisions::recorder() else {
         return recorder_busy();
     };
     let prof = Profiler::new(None);

@@ -23,7 +23,7 @@ So every question codegen would otherwise have to ask has an answer on the node:
   desugared, so a throw edge is a node and not an inference.
 - **Stdlib desugared** — `print`, `abs`, `hash_key`, the bit-count and
   string-byte intrinsics become `HirExprKind` variants, all driven by the one
-  spec table in `tables::builtins`.
+  spec table in `axle_hir_core::tables::builtins`.
 
 The consequence codegen feels: dispatch is one exhaustive match per IR concept,
 and adding a variant breaks compilation until every lowerer handles it (CONV-003).
@@ -31,10 +31,12 @@ and adding a variant breaks compilation until every lowerer handles it (CONV-003
 ## What is here
 
 **The model** — the representation itself. `program/` holds `HirProgram` and the
-declarations it owns; `expr/`, `stmt/`, `ty/`, `pattern.rs` and `ops.rs` the node
-families; `ids.rs` every newtype id (CONV-016); `naming.rs` the internal name
-conventions, so codegen never invents a symbol; `stdlib_metadata/` the codec for
-the serialised export blob that crosses from build time to user-compile time.
+declarations it owns; `expr/`, `stmt/` and `pattern.rs` the node families.
+The blob a precompiled library exports is one crate up, in `axle_hir_exports`.
+
+What a node is made of is one crate down, in `axle_hir_core`: the newtype ids
+(CONV-016), `HirType`, the operators, and the internal name conventions that
+keep codegen from inventing a symbol. This crate re-exports none of it.
 
 `suspension.rs` is the one classification the node kinds carry themselves —
 `HirExpr::suspension_point` answers whether the expression gives the evaluating
@@ -47,20 +49,21 @@ are total is what makes a newly added parking form a compile error here instead
 of a chain that silently starts nowhere.
 
 **The proven facts** — and this is the part that distinguishes the HIR from a
-tidier AST:
+tidier AST. Their vocabulary is defined in `axle_hir_core`; this crate is where
+they ride on a node:
 
-| module | what it carries |
+| `axle_hir_core` module | what it carries |
 |---|---|
 | `verdict/` | one total enum per decision a sema pass makes, riding on the node it is about, so a consumer holding the node holds the answer |
 | `stamp/` | `Stamped<T>` — the same fact plus *which pass proved it, under which rule*. A wrong `Elided` is an unguarded out-of-bounds write, and finding it means answering that question without re-deriving the analysis by hand |
 | `decision/` | the journal of what a pass **refused**. An unapplied optimisation otherwise leaves a default behind, and a default is indistinguishable from a pass that never looked |
-| `analysis.rs` | the result shapes the analyses park on the program: `PurityInfo`, `TerminationInfo`, `MemoryEffect` |
+| `verdict/effects/` | with the write summary, the result shapes the analyses park on the program: `PurityInfo`, `TerminationInfo`, `MemoryEffect` |
 
-**The machinery**, re-exported at the crate root: `visitor/` (`HirVisit` /
+**The machinery**: `visitor/` (`HirVisit` /
 `HirVisitMut` and their exhaustive walks — both traits name their node kind, not
 their mutability, since the `&mut` is already in the signature), `build/` for
-construction and id refresh, `query/` for read-only derivations, `tables/` for
-the static lookup tables.
+construction and id refresh, `query/` for read-only derivations. The static
+lookup tables are `axle_hir_core::tables`.
 
 **Questions about a subtree are asked of the node, once.** A pass that needs to
 know what a body writes, reads or touches calls the method, never a private
@@ -71,16 +74,17 @@ visitor of its own:
 | which locals / params a subtree reassigns or takes the address of | `HirBlock::binding_writes`, `HirStmt::binding_writes`, `HirExpr::binding_writes`; asked of one binding with `BindingWrites::contains` |
 | which locals / params an expression reads, captures included | `HirExpr::binding_reads`, `HirExpr::local_reads` |
 | which locals a block assigns directly | `HirBlock::local_writes` |
+| whether any node of a subtree answers a question the caller states, stopping at the first yes and skipping a subtree that cannot hold it | `HirBlock::any_expr`, `HirBlock::any_node`, `HirExpr::any_expr`, each taking a closure that answers `Probe::{Found, Skip, Descend}` (`query/flow/search.rs`); the fixed questions are `HirExpr::contains_call`, `block_contains_arena_alloc` |
 | which field slots a block stores into or addresses | `HirBlock::field_slot_writes` |
 | what a block can do to a value read from memory | `HirBlock::memory_effects`, with `HirExpr::reads_an_element` |
 | the bare local or parameter an expression names | `RootBinding::named_by` |
 | whether an expression, or a literal, is the all-zero bit pattern | `HirExpr::is_all_zero_bits`, `LiteralRef::is_all_zero_bits` |
-| the user type an expression names (struct literal, allocation, scoped path, cast or type-check target, constructor call) | `HirExpr::named_type_id`, with `HirType::peel_class_id_through_future` (`query/named_type.rs`) |
-| a function's declaration-plus-body byte range, and the user function around an offset | `HirFunction::extent`, `HirProgram::user_function_at` (`query/function_extent.rs`); a method's class-wide span is replaced by its body block, so two methods of one class do not tie |
+| the user type an expression names (struct literal, allocation, scoped path, cast or type-check target, constructor call) | `HirExpr::named_type_id` (`query/places/named_type.rs`), over `HirType::peel_class_id_through_future` (`axle_hir_core`, `ty/wrappers/peel.rs`) |
+| a function's declaration-plus-body byte range, and the user function around an offset | `HirFunction::extent`, `HirProgram::user_function_at` (`query/lookup/function_extent.rs`); a method's class-wide span is replaced by its body block, so two methods of one class do not tie |
 
 **The guards a program keeps are asked of the program.** Every program-wide inventory
 of the guards over the bodies codegen emits rides one walk, `HirProgram::walk_emitted_bodies`
-(`query/emitted_bodies.rs`), which hands each node to a `BodyInventory` with a
+(`query/inventory/emitted_bodies.rs`), which hands each node to a `BodyInventory` with a
 `BodyPosition` (the function and the loops around the node) and skips template
 bodies. The block-level queries above (`binding_writes`, `field_slot_writes`,
 `memory_effects`) answer for one block and do not ride it. Each guard kind answers
@@ -93,6 +97,58 @@ from the stamp that decides it:
 | a `realloc` standing for a growth copy that still checks both buffers | `HirNewArray::guards_its_growth_copy` |
 | a word-access builtin that still checks its buffer | `HirCallTarget::is_checked_word_access` |
 | the access groups a loop checks once before it runs | `HirLoop::bounds_prechecks` |
+
+## The modules read downward
+
+Every top-level module has a layer, and a module reads its own layer and the
+ones under it. The compiler does not hold this inside one crate, so
+`axle_internal_lint`'s `hir-module-direction` does. Everything under the tree
+is `axle_hir_core`, which has a table of its own, and there cargo holds the
+direction: the vocabulary cannot name a node.
+
+```
+┌───────────────────────────────────────────────────────────────────┐
+│ build · query · pretty · integrity · suspension                   │  reads or rebuilds a finished program
+├───────────────────────────────────────────────────────────────────┤
+│ visitor                                                           │  the walk over the tree and the program
+├───────────────────────────────────────────────────────────────────┤
+│ program                                                           │  the program model
+├───────────────────────────────────────────────────────────────────┤
+│ expr · stmt · pattern                                             │  the tree
+└─────────────────────────────────┬─────────────────────────────────┘
+                                  ▼
+┌───────────────────────────────────────────────────────────────────┐
+│ axle_hir_core                                                     │
+├───────────────────────────────────────────────────────────────────┤
+│ verdict · vector · tables · decision                              │  what a node carries
+├───────────────────────────────────────────────────────────────────┤
+│ ty · cast_between                                                 │  the type language
+├───────────────────────────────────────────────────────────────────┤
+│ stamp                                                             │  the pass and rule behind a fact
+├───────────────────────────────────────────────────────────────────┤
+│ ids · ops · naming                                                │  identities, operators, shared names
+└───────────────────────────────────────────────────────────────────┘
+```
+
+Three consequences decide where a new item goes:
+
+- **A stored enum that two layers name is vocabulary.** It lives in
+  `axle_hir_core`, under the lowest of them, whichever node carries it: in
+  `verdict/` when the tree and
+  the program model both hold it, in `ty/` when the type language answers in
+  it (`ScalarSignedness`, `ProvenAlign`), in `naming/` when it says who may
+  name a declaration (`Visibility`).
+- **A question is a method of the type that owns the answer, written in that
+  type's layer.** What an expression says about its own storage is asked of
+  `HirExpr` from `expr/`, not from `ty/`; what the type table says is asked of
+  the program from `program/`.
+
+- **A method that walks goes above the walk.** `visitor` sits over the tree
+  and the program, so a question answered by a traversal is written in
+  `query/` when it is asked of a node, and in `integrity/` when it reads the
+  whole program (the fingerprint, the invariants, the node-id census).
+
+The rule lists no exception: a climb fails the lint.
 
 ## Invariants
 
@@ -113,6 +169,6 @@ two spellings it shares with the parser are anchored in `axle_common`.
 
 ## See also
 
-- [`docs/internal/sema/analyses/lowering-stamps.md`](../../../docs/internal/sema/analyses/lowering-stamps.md) — what is already stamped, before you add a field
-- [`docs/internal/codegen/README.md`](../../../docs/internal/codegen/README.md) — the consuming side
-- [`docs/internal/memory/runtime/allocator-routing.md`](../../../docs/internal/memory/runtime/allocator-routing.md) — how a slot class becomes an allocator call
+- [`docs/internal/sema/analyses/lowering-stamps.md`](/docs/internal/sema/analyses/lowering-stamps.md) — what is already stamped, before you add a field
+- [`docs/internal/codegen/README.md`](/docs/internal/codegen/README.md) — the consuming side
+- [`docs/internal/memory/runtime/allocator-routing.md`](/docs/internal/memory/runtime/allocator-routing.md) — how a slot class becomes an allocator call

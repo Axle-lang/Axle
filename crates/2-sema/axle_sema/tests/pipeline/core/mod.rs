@@ -1,0 +1,22 @@
+//! Core sema tests — happy paths and localized error paths.
+//!
+//! Split thematically so each file focuses on one concern:
+//!
+//! | Module | Covers |
+//! |---|---|
+//! | [`types`] | type inference, checking, coercion, pointers |
+//! | [`operators`] | binary, arithmetic, logical, string-concat and complex-expression operators |
+//! | [`scope`] | scope, shadowing, mutability, globals, variable resolution |
+//! | [`control_flow`] | function calls, returns, control flow, variadics, arrays |
+//! | [`declarations`] | top-level and nested declarations, nested functions |
+//! | [`error_cases`] | additional error coverage and error message quality |
+//! | [`imports`] | import directive resolution and alias semantics |
+
+mod control_flow;
+mod declarations;
+mod error_cases;
+mod imports;
+mod operators;
+mod scope;
+mod simd;
+mod types;

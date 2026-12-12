@@ -6,7 +6,7 @@
 //! half that guards that promise; the shape tests are the half that guards the
 //! verbs themselves.
 
-use axle_ast::{Expression, ExpressionKind};
+use axle_ast::expression::{Expression, ExpressionKind};
 
 use axle_lexer::tokenize;
 

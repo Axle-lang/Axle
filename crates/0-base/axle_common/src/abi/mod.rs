@@ -194,7 +194,7 @@ pub const ASYNC_STATE_DONE: i64 = -1;
 //
 // Who decides a kind:
 // - sema, for the shapes a body releases: `STRING`, `SHARED`, `OWNED`
-//   (`axle_hir::AsyncDropKind`) and `ARRAY` (`axle_hir::AsyncFrameArrayDrop`);
+//   (`axle_hir_core::verdict::AsyncDropKind`) and `ARRAY` (`axle_hir_core::verdict::AsyncFrameArrayDrop`);
 // - codegen, for `JOIN_STATE`, the collector slot of the join frame it lays out;
 // - the runtime only reads the discriminant.
 //

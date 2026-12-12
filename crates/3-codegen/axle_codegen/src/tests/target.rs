@@ -1,15 +1,19 @@
 //! Target-dependent output — triple, data layout, CPU attributes, probe-stack and relocation policy.
 
+use axle_common::target::{Arch, Platform, Target};
+
 use super::*;
 
 /// `with_target` stamps the chosen triple onto the emitted IR rather than the
 /// host's.
 #[test]
 fn with_target_sets_llvm_triple_on_emitted_ir() {
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     let sp = Span::dummy();
     let main = HirFunction {
@@ -33,9 +37,12 @@ fn with_target_sets_llvm_triple_on_emitted_ir() {
     let mut hir = HirProgram::new();
     hir.push_function(main);
 
-    let target = TargetSpec::new(Platform::Linux, Arch::Aarch64);
+    let target = Target {
+        os: Platform::Linux,
+        arch: Arch::Aarch64,
+    };
     let ir = Compiler::new("cross")
-        .with_target(target.clone())
+        .with_target(target)
         .compile_hir_to_ir_str(&hir)
         .expect("IR emission must succeed for cross target");
     assert!(
@@ -62,10 +69,12 @@ fn with_target_sets_llvm_triple_on_emitted_ir() {
 /// triple is proof the layout came from the wrong machine.
 #[test]
 fn with_target_sets_matching_data_layout_not_the_host_one() {
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     let sp = Span::dummy();
     let main = HirFunction {
@@ -90,7 +99,10 @@ fn with_target_sets_matching_data_layout_not_the_host_one() {
     hir.push_function(main);
 
     let ir = Compiler::new("cross_layout")
-        .with_target(TargetSpec::new(Platform::Linux, Arch::Aarch64))
+        .with_target(Target {
+            os: Platform::Linux,
+            arch: Arch::Aarch64,
+        })
         .compile_hir_to_ir_str(&hir)
         .expect("IR emission must succeed for cross target");
     let layout = ir
@@ -127,13 +139,16 @@ fn target_attrs_default_to_the_baseline_cpu_at_every_level() {
     );
     assert_eq!(
         baseline_features,
-        axle_codegen_kernel::machine::X86_64_BASELINE_FEATURES,
+        axle_codegen_llvm_kernel::machine::X86_64_BASELINE_FEATURES,
         "the baseline's one tuning correction must reach the machine constructor"
     );
 
     for level in [OptLevel::O0, OptLevel::O1, OptLevel::O2, OptLevel::O3] {
         let ir = Compiler::new("baseline_cpu")
-            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_target(Target {
+                os: Platform::Linux,
+                arch: Arch::X86_64,
+            })
             .with_opt_level(level)
             .compile_hir_to_ir_str(&hir)
             .expect("IR must emit");
@@ -159,7 +174,10 @@ fn target_attrs_explicit_cpu_override_still_wins() {
     hir.push_function(trivial_int_return_fn("main", 0, false));
 
     let ir = Compiler::new("explicit_cpu")
-        .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+        .with_target(Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        })
         .with_opt_level(OptLevel::O3)
         .with_target_cpu_attrs(Some("znver3".to_string()), None)
         .compile_hir_to_ir_str(&hir)
@@ -183,7 +201,7 @@ fn target_attrs_native_request_tunes_for_the_host() {
         return;
     }
     let ir = Compiler::new("native_cpu")
-        .with_target(TargetSpec::host())
+        .with_target(Target::host())
         .with_opt_level(OptLevel::O3)
         .with_native_tuning(NativeTuning::Host)
         .compile_hir_to_ir_str(&hir)
@@ -208,7 +226,7 @@ fn test_probe_stack_is_stamped_on_unix_targets_only() {
     ] {
         for level in [OptLevel::O0, OptLevel::O2] {
             let ir = Compiler::new("probe_unix")
-                .with_target(TargetSpec::new(platform, arch))
+                .with_target(Target { os: platform, arch })
                 .with_opt_level(level)
                 .compile_hir_to_ir_str(&hir)
                 .expect("IR must emit for a unix target");
@@ -219,7 +237,10 @@ fn test_probe_stack_is_stamped_on_unix_targets_only() {
         }
     }
     let ir = Compiler::new("probe_windows")
-        .with_target(TargetSpec::new(Platform::Windows, Arch::X86_64))
+        .with_target(Target {
+            os: Platform::Windows,
+            arch: Arch::X86_64,
+        })
         .compile_hir_to_ir_str(&hir)
         .expect("IR must emit for a Windows target");
     assert!(
@@ -233,10 +254,10 @@ fn test_probe_stack_is_stamped_on_unix_targets_only() {
 /// no declaration-time stamp, this is the one place its bodies get it.
 #[test]
 fn test_probe_stack_is_stamped_on_emitted_bitcode_for_unix_targets_only() {
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::module;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::module;
 
-    fn ir_of(target: TargetSpec) -> String {
+    fn ir_of(target: Target) -> String {
         let mut hir = HirProgram::new();
         hir.push_function(trivial_int_return_fn("main", 0, false));
         let bytes = Compiler::new("probe_bc")
@@ -250,12 +271,18 @@ fn test_probe_stack_is_stamped_on_emitted_bitcode_for_unix_targets_only() {
         readback.ir_text()
     }
 
-    let unix = ir_of(TargetSpec::new(Platform::Linux, Arch::X86_64));
+    let unix = ir_of(Target {
+        os: Platform::Linux,
+        arch: Arch::X86_64,
+    });
     assert!(
         unix.contains("\"probe-stack\"=\"inline-asm\""),
         "a unix bitcode artefact must probe its frames; got:\n{unix}"
     );
-    let windows = ir_of(TargetSpec::new(Platform::Windows, Arch::X86_64));
+    let windows = ir_of(Target {
+        os: Platform::Windows,
+        arch: Arch::X86_64,
+    });
     assert!(
         !windows.contains("\"probe-stack\""),
         "a Windows bitcode artefact relies on __chkstk; got:\n{windows}"

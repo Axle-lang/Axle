@@ -1,18 +1,18 @@
 # IR construction kernel — guarded LLVM building
 
-`axle_codegen_kernel` — the HIR-agnostic mechanism `axle_codegen` builds its lowerers on.
+`axle_codegen_llvm_kernel` — the HIR-agnostic mechanism `axle_codegen` builds its lowerers on.
 
 The crate is `#![deny(unsafe_code)]` — `deny` rather than `forbid` so exactly
 the audited modules below can carry an `#[allow(unsafe_code)]`, each for an
 operation no safe path reaches:
 
-- `builder/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe`
-- `builder/flags.rs` — no constructor builds an `add` or `sub` carrying exactly the `nsw` / `nuw` a caller proved; `int_arith_flags` patches the bits on the instruction it just built, after checking its opcode
+- `builder/mem/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe`
+- `builder/operators/flags.rs` — no constructor builds an `add` or `sub` carrying exactly the `nsw` / `nuw` a caller proved; `int_arith_flags` patches the bits on the instruction it just built, after checking its opcode
 - `attributes/value_range.rs` — no inkwell constructor builds a constant-range attribute, so `range(iN lo, hi)` is created through `llvm-sys` from a `ValueRange`, whose one constructor refuses the empty, full and reversed sets LLVM rejects; `apply_fn_plan` screens the slot's width before attaching it
 - `metadata/distinct.rs` — a self-referential node needs an operand rewritten in place
 - `metadata/rewrite.rs` — a named metadata can be neither erased nor trimmed through LLVM's C API, so the strings a foreign toolchain left in `llvm.ident` are rewritten in place (`Module::overwrite_named_metadata_strings`, with `Module::rename_producer` as the producer-name door codegen calls after the fold)
 - `ir_module.rs` — deleting a function is `unsafe` because a remaining operand would dangle
-- `builder/symbol.rs` — clearing a function's personality function, which has no inkwell door (the item carries the grant)
+- `builder/values/symbol.rs` — clearing a function's personality function, which has no inkwell door (the item carries the grant)
 - `link_needed.rs` — the C surface of `link_shim.cpp`, for lazy bitcode loading and `Linker::LinkOnlyNeeded`, which have no C API
 - `lld.rs` — LLD's entry point is C++, so the call goes through a shim and reaching it is `unsafe`
 
@@ -41,18 +41,53 @@ its module the way `mem::take` does, because the module is the only thing in the
 line that answers *where does this come from* — and `expect_int(v)` answered
 nothing, reading as a helper of whatever file called it.
 
-So the surface groups by job: `ir`, `regions`, `unwinding`, `bounds`, `calls`, `downcast`,
+So the surface groups by job: `ir`, `regions`, `bounds`, `calls`, `downcast`,
 `types`, `compare`, `widths`, `atomics`, `fp`, `word`, `prefetch`, `heap`, `annotate`,
-`module`, `machine`, `caches`, `dispatch`. A free function or a const takes its namespace —
+`module`, `machine`. The mechanisms that name no LLVM value at all — the caches,
+the release walk, the builtin router — are a crate of their own:
+[`codegen-core.md`](codegen-core.md). A free function or a const takes its namespace —
 `downcast::expect_int(v)`, `types::int_type_of(ctx, kind)`,
 `machine::DEFAULT_RELOC`. A type keeps the bare name, because a type carries its
 own domain: `Addr`, `FnBuilder`, `IntCmp`.
 
-The grouping is by job and not by source file because the two split for
-different reasons. A file is one responsibility under a 450-line cap, which
-makes `builder/` two dozen of them — a distinction no caller has a use for. A
-caller asks *how do I name a type*, not *which file holds the type family*, so
-`types` is one namespace over several modules and `ir` one over several more.
+The grouping is by job: a caller asks *how do I name a type*, not *which file
+holds the type family*, so `types` is one namespace over several modules and
+`ir` one over several more.
+
+## The tree follows the surface
+
+Six namespaces are folders, and the folder's `mod.rs` is the namespace and
+nothing else:
+
+```
+src/
+├── lib.rs        wiring: the namespaces
+├── ir/           who owns LLVM: the context, the cache identities
+├── builder/      FnBuilder, and every door that needs its private state
+│   ├── values/     what a program computes
+│   ├── types/      the machine representation a value has
+│   ├── blocks/     blocks, and the terminators that leave them
+│   ├── operators/  computing on values
+│   ├── mem/        reading, writing, addressing
+│   ├── guards/     the guard, and the proof it mints
+│   └── calls/      a call, and the signature it implies
+├── regions/      control flow as regions
+├── heap/         allocation as one unit
+├── annotate/     attributes and metadata
+├── module/       the translation unit
+│   └── fold/       folding foreign code into it
+├── machine/      from a module to a file
+└── tests/        the same tree, mirrored
+```
+
+`builder/` is the one folder that is not a namespace. Its files add methods to
+`FnBuilder` and read its private fields, which Rust grants only to the
+descendants of the module that defines the type. Ten namespaces are fed from
+it (`bounds`, `calls`, `downcast`, `types`, `compare`, `widths`, `atomics`,
+`fp`, `word`, `prefetch`) and published from `lib.rs`.
+
+`machine/` and `module/fold/` are the part only a driver reads: no lowerer
+runs a pass, writes an object or folds bitcode.
 
 The name `downcast` rather than `read` is deliberate: `axle_codegen` has a
 `read` module of its own, and a namespace that shadows a back-end module a
@@ -74,8 +109,8 @@ dependency's surface, and cannot wrap one to get back in. The crossing exists
 in exactly the places this crate writes it, and `axle_codegen` names `inkwell`
 in neither its production code nor its manifest.
 
-[`Context`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/context.rs
-[`FnBuilder`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/mod.rs
+[`Context`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/ir/context.rs
+[`FnBuilder`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/builder/fn_builder.rs
 
 ## `module` — `Module`, and the symbols it holds
 
@@ -95,9 +130,9 @@ which is the reason the list is the emitted set and not a convenient subset.
 nothing names, because LLVM's precondition *is* that guard, and a caller holding
 `delete` would carry the obligation to re-prove it at every site.
 
-[`Module<'ctx>`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/ir_module.rs
-[`Function`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/symbol.rs
-[`Global`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/symbol.rs
+[`Module<'ctx>`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/module/ir_module.rs
+[`Function`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/builder/values/symbol.rs
+[`Global`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/builder/values/symbol.rs
 
 ## `builder` — `FnBuilder<'ctx, 'a>`
 
@@ -147,7 +182,7 @@ takes it from there rather than restating it:
   already knew the type it landed on, since it needed it to compute the offset.
   Carrying that answer forward in the value is what lets the access check
   instead of trust.
-- The `ObjectHeaders` trait in `axle_codegen` (`hir_codegen/mem/object_header.rs`) names `array_len_field` / `array_cap_field` / `string_len_field`, and
+- The `ObjectHeaders` trait in `axle_codegen` (`axle_codegen_lowering/src/mem/object_header.rs`) names `array_len_field` / `array_cap_field` / `string_len_field`, and
   `shared_strong_field` with its two siblings — the header slots that sit
   *behind* a user-visible payload pointer. Offset and width come out of the
   same `axle_common::limits` block, so a hand-written offset beside a separately
@@ -206,7 +241,7 @@ It has no position, so demanding a builder for one is what sends a caller
 looking for the context again; `FnBuilder`'s constant doors are one line over
 the representation's.
 
-[`Types`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/type_family.rs
+[`Types`]: /crates/3-codegen/axle_codegen_llvm_kernel/src/builder/types/type_family.rs
 
 What pays is narrower: a width that is an **ABI contract stated twice**. The
 refcount counters, the exception class id, and the array and string headers are
@@ -377,7 +412,7 @@ declares it at `byte_swap_type`'s signature.
 
 `Diamond::seal` joins a 2-way split with a φ, handling the three live shapes —
 both arms live, one, neither. It is **not a door**: it is `pub(crate)`
-(`crates/3-codegen/axle_codegen_kernel/src/diamond.rs`), and every caller reaches
+(`crates/3-codegen/axle_codegen_llvm_kernel/src/regions/diamond.rs`), and every caller reaches
 it through a region — `CondBranchElse::seal`, `CondGuard::seal` /
 `CondGuard::seal_cond`, and `NullGuard`'s pair, each documented under its own
 `cond_branch` section below. `FastPath::otherwise` hands back a
@@ -471,14 +506,6 @@ Datalayout-driven size / alignment oracle a back-end queries for concrete `align
 `dereferenceable(N)` operands. It also answers the target's byte order
 (`byte_order`), which a word access reads to decide whether its bytes swap.
 
-## `dense_map` — `DenseMap`
-
-Monotone-`u32`-keyed id → slot store the back-end's per-function binding state
-rides instead of a `HashMap` (direct indexing for ids minted in order).
-
-A key past `DENSE_KEY_CEILING` goes to a side `HashMap`, so a sparse id costs one
-entry instead of a vector grown to its value.
-
 ## `globals` — module-global definition
 
 Module-global definition (`get_or_define_tls_global`), the linkage / storage-class
@@ -507,7 +534,7 @@ That rule is LLVM's, not a back end's, which is why it lives here. A site that
 formats the suffix itself can put a different width in the name than in the
 signature it declares the intrinsic with, and LLVM reports that only at
 `module.verify()` — far from the site that asked. The stems stay the back end's
-(`axle_codegen::labels`, CONV-006); the join is the kernel's. An intrinsic
+(`axle_codegen_lowering::labels`, CONV-006); the join is the kernel's. An intrinsic
 overloaded on two types (`llvm.fptosi.sat.i32.f64`) or on a vector
 (`llvm.vector.reduce.fadd.v8f32`) mangles differently and keeps its own factory.
 
@@ -540,7 +567,8 @@ named rather than positional, because three of them are `String` and the
 inversion the tuple invited is exactly what would serve one caller's machine to
 another.
 
-[`Reloc`] names the two relocation models that mean something to a link, out of
+[`Reloc`] (defined in `axle_common::target::relocation`, re-exported by the kernel's
+`machine`) names the two relocation models that mean something to a link, out of
 LLVM's four. The omitted pair is the reason the type exists: a link line asks
 only *is this static* and treats every other answer as position-independent, so
 `Default` or `DynamicNoPic` would put PIC flags on a link over code that is not,
@@ -566,13 +594,13 @@ What a module records about its target lives here for the same reason:
 
 [`Reloc`]: ../../codegen/binary/object-emit.md
 
-## `builder::signature` — a function's shape, and the ABI row's
+## `builder::calls::signature` — a function's shape, and the ABI row's
 
 `nth_param` and `array_type_of` refuse what LLVM's `u32` cannot carry rather
 than narrowing it; `abi_fn_type` turns the kernel's `AbiParam` / `AbiReturn` into the `FunctionType` a runtime extern is declared with; codegen translates each `abi::runtime_fn` row (`ParamTy` / `ReturnTy`, which name no LLVM type) first. It lives here because a caller assembling the parameter list
 itself would import inkwell's type enums to do it.
 
-## `builder::fp_flags` — the fast-math bundle
+## `builder::operators::fp_flags` — the fast-math bundle
 
 `FastMath` is LLVM's bitset, `Instruction::stamp_fast_math` (and `Value::stamp_fast_math`,
 which is silent on a constant) puts it on an instruction that
@@ -581,7 +609,7 @@ policy and stays in `axle_codegen`. Every refusal here resolves to fewer flags:
 a missing flag costs a fold, while a flag the program has not earned lets LLVM
 assume away a NaN and change what the program computes.
 
-## `builder::ops` — `SyncScope`
+## `builder::mem::atomics` — `SyncScope`
 
 A fence's scope is a two-variant type, not the `bool` LLVM's C API takes: the
 two differ by whether other threads observe the ordering at all, which is the
@@ -590,7 +618,7 @@ because a fence is void-typed and naming a void instruction is invalid IR. It
 also refuses `Relaxed`, the one ordering of the five that orders nothing, which
 LLVM rejects only at `verify()`.
 
-## `builder::atomics` — ordered access to a cell
+## `builder::mem::atomics` — ordered access to a cell
 
 `Ordering` names the five orderings the back end emits (`Relaxed`, `Release`,
 `Acquire`, `AcquireRelease`, `SequentiallyConsistent`); `Unordered` and
@@ -657,7 +685,7 @@ attachment on a declaration, `call_site` the attachment on a call. Closed rather
 than a string means an LLVM spelling can never be a stray literal, which is the
 failure that reads as an attribute silently doing nothing.
 
-## `builder::abi64` — uniform i64 ABI boundary
+## `builder::operators::abi64` — uniform i64 ABI boundary
 
 One value decides both directions of a uniform `i64` ABI boundary. A runtime that
 hands every result through one `i64` slot (a task handle, a resumed coroutine
@@ -689,25 +717,6 @@ as each predecessor wants them, they would read in emission order, which dumps
 as a different loop. The door refuses an open on a terminated block, or on no
 function, before the first append, so a refused open leaves the function as it
 found it. `update: None` appends no block.
-
-## `unwind` — releasing an abrupt exit's debts down to a floor
-
-A back end keeps stacks of what an abrupt exit owes — a lock, a buffer, a
-`finally` body — and each exit leaves only the entries registered after its
-target scope. `Floor` is the depth snapshot; `Pending` holds the entries above
-it and releases them newest first. The walk is split from the stack because
-releasing needs the caller's whole context mutably and that context owns the
-stack: entries are lifted out first, `Pending::above` copying them and
-`Pending::detach_above` removing them, then released against the context.
-
-A detached set is the re-entrancy bound: while it runs, an exit emitted from
-inside an entry sees only what lies below the floor, so a `finally` that itself
-returns cannot release itself again. `reattach` puts the set back, on the error
-arm too. `Termination` is the policy as data: `Ignore` releases every entry,
-`StopWhen` ends the walk once the context reports the block ended, checked
-before each entry, because an entry that ended the block supersedes the rest.
-A floor at or past the length is an empty `Pending`; the first error ends the
-walk and is returned.
 
 ## `compare` — the relation, and how the operands are read
 
@@ -938,28 +947,6 @@ storage, so an id outliving its value can collide with an unrelated one. That is
 the one misuse this module cannot prevent, and the reason every cache built on it
 is scope-bound (below).
 
-## `scoped_cache` — scope-tagged memoisation
-
-Scope-tagged value caches, invalidated without a hand-kept list. A back-end
-memoises SSA values it has materialised, and each cache is valid only within a
-scope: an entry made in one block is a wrong answer in a block that one does not
-dominate, and an entry describing memory is a wrong answer after a call that may
-have written through an alias.
-
-Hand-written, that is one `.clear()` per cache at every invalidation point,
-enumerated from memory — and a cache left out of one enumeration is neither a
-compile error nor a failing test, it is a stale value reused across a block
-boundary.
-
-A cache wrapped in `BlockScoped` / `FnScoped` states its scope where the field
-is declared, and `ScopedCacheSet` is asked instead of a list being recited. One
-list survives — the `add` calls that build the set — and it is the one that can
-be *counted*: `live_entries` and `registered` turn "is every cache wired in"
-into a number, so the test asserts an equality rather than walking a third
-enumeration of field names. `axle_codegen`'s `BlockCaches` is the consumer, and
-a cache that is not a map, such as an `Option`, is counted like the others, so no
-enumeration of maps can leave it out.
-
 ## Error mapping
 
 `IrError` maps back to `CodegenError` through one `From` on the codegen side
@@ -970,13 +957,14 @@ the IR it is told to.
 
 ## See also
 
-- [`../kernels.md`](../kernels.md) — the L0 kernels overview
+- [`../kernels.md`](../kernels.md) — the kernels overview
+- [`codegen-core.md`](codegen-core.md) — the back end's neutral core
 - [`../crate-layout.md`](../crate-layout.md) — R-09 (L0 purity)
-- `crates/3-codegen/axle_codegen_kernel/src/` — implementation
+- `crates/3-codegen/axle_codegen_llvm_kernel/src/` — implementation
 
 ## Limits / Uncabled
 
-Every door this page describes was matched to a definition or to a kernel test. The kernel source under `crates/3-codegen/axle_codegen_kernel/src/` is where each name lives.
+Every door this page describes was matched to a definition or to a kernel test. The kernel source under `crates/3-codegen/axle_codegen_llvm_kernel/src/` is where each name lives.
 
 | Item | State | Where it would plug in |
 |---|---|---|
@@ -987,4 +975,4 @@ Every door this page describes was matched to a definition or to a kernel test. 
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `Cond::assume` has "two callers" that legitimately hold one | Its doc lists four grounds: a `bool` HIR expression through `lower_cond`, a runtime ABI answering `i1`, an LLVM intrinsic answering `i1` (mask reduce), a tagged nullable's present flag | missing | `crates/3-codegen/axle_codegen_kernel/src/builder/cond.rs`, `Cond::assume` |
+| `Cond::assume` has "two callers" that legitimately hold one | Its doc lists four grounds: a `bool` HIR expression through `lower_cond`, a runtime ABI answering `i1`, an LLVM intrinsic answering `i1` (mask reduce), a tagged nullable's present flag | missing | `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/blocks/cond.rs`, `Cond::assume` |

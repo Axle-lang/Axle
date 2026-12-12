@@ -4,7 +4,7 @@
 //! `[port.<name>]` shape and a second spelling of it would let two of
 //! them agree with each other and not with the manifest.
 
-use axle_common::target::{Arch, Platform, TargetFacts};
+use axle_common::target::{Arch, Platform, Target, TargetFacts};
 
 use crate::manifest::{Manifest, OneOrMany, PortSection, WhenSection};
 
@@ -31,5 +31,8 @@ pub fn table(entries: Vec<(&str, PortSection)>) -> Manifest {
 
 /// The facts of a plain Linux build.
 pub fn linux() -> TargetFacts {
-    TargetFacts::new(Platform::Linux, Arch::X86_64)
+    TargetFacts::from(Target {
+        os: Platform::Linux,
+        arch: Arch::X86_64,
+    })
 }

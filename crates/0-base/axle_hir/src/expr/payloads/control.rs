@@ -1,11 +1,11 @@
 //! Control-flow payloads: conditionals, `match`, `match type`, null coalescing and shared unwrap.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use crate::expr::{HirExpr, HirExprKind};
-use crate::ids::LocalId;
 use crate::pattern::HirPattern;
-use crate::ty::HirType;
 
 /// `lhs ?? rhs` payload. Lowered by codegen with single evaluation
 /// of `lhs` (the result feeds both the null check and the
@@ -95,8 +95,8 @@ pub enum HirMatchTypePattern {
 
 /// One arm of a `match` expression. The `pattern` field uses
 /// [`crate::pattern::HirPattern`] — the AST pattern is already
-/// lowered to HIR by `axle_sema::hir_builder::expr::match_expr`
-/// so codegen never touches `axle_ast::Pattern`.
+/// lowered to HIR by `axle_sema_lowering::hir_builder::expr::match_expr`
+/// so codegen never touches `axle_ast::pattern::Pattern`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirMatchArm {
     pub pattern: HirPattern,
@@ -120,5 +120,5 @@ pub struct HirTryUnwrap {
     pub inner: Box<HirExpr>,
     /// Whether the decrement keeps its null guard.
     #[serde(default)]
-    pub nullability: crate::PointerNullability,
+    pub nullability: axle_hir_core::verdict::PointerNullability,
 }

@@ -64,7 +64,7 @@ impl AxleLanguageServer {
         let outcome = tokio::task::spawn_blocking(move || {
             trapped(|| match path {
                 Some(path) => {
-                    let model = axle_project::discover(&path);
+                    let model = axle_project::model::discover(&path);
                     analyze_project(&model, &path, &text)
                 }
                 None => analyze_once(&text, &buffer_name),

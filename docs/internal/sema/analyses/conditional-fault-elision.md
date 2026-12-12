@@ -208,7 +208,7 @@ run corpus of the anti-OOB integration tests, not as a silent pass.
 
 ## 5. Pass order — why this is local after inline, not interprocedural
 
-`clean_program.rs` runs `run_post_check` (`inline_trivial`) before `run_analyses`,
+`pipeline/program_run.rs` runs `run_post_check` (`inline_trivial`) before `run_analyses`,
 where the relational pass lives. The relational pass therefore already sees
 inlined bodies. But `inline_trivial` substitutes only *trivial* literal-argument
 functions, so a branchy `get` or `set` stays an opaque `Method` call.
@@ -324,7 +324,7 @@ Paths are relative to `bounds/`.
 | `relational/fault/fault_lower/splice.rs` | the stateless graft and the binding-recognition helpers |
 | `relational/fault/fault_lower/guard.rs` | the call-site discharge proof: `len_guard` composes a callee-local `i < n` with the entry fact, and the `discharged_faults` bridge |
 | `relational/fault/fault_lower/write.rs` | the write channel: `bounded_writes` recognition, and the statement-context `recv.set(i, v)` retarget to a raw unchecked store |
-| `relational/fault/fault_lower/test_support.rs` | the probes the tests read the recognisers through. The suites live in `axle_sema/src/tests/relational_write_shape.rs` |
+| `relational/fault/fault_lower/test_support.rs` | the probes the tests read the recognisers through. The suite is `relational/write_shape_tests.rs` |
 | `relational/fault/interproc_fault/entry.rs` | the entry-fact driver (`entry_facts`): the sealed-callee gate, the per-function entry `Dbc` over canonical interface keys, and the fail-closed drops for `mutated_or_addressed_params` and shrinking containers |
 | `relational/fault/interproc_fault/call_site.rs` | what one call site proves about its actuals: the dataflow harvest, the syntactic `v.size()` shape, and the integer-literal pin |
 | `relational/fault/interproc_fault/receiver.rs` | the length-read metadata: the shared `LengthAccessor`, kept off the entry-fact carrier so the tier can express more than one relation |
@@ -333,7 +333,7 @@ Paths are relative to `bounds/`.
 | `accessor_coalesce/` | `shape.rs` (the accessor table and the `??`-opening), `rewrite.rs` (the walk), and `mod.rs` (the soundness statement). It opens a `recv.get(i) ?? d` that the discharge could not prove into the callee's own guard, without the nullable box |
 
 The `{ i1, T }` box layout is `tagged_nullable_type`
-(`crates/3-codegen/axle_codegen/src/hir_codegen/types/table.rs`): a non-pointer
+(`crates/3-codegen/axle_codegen_lowering/src/types/table.rs`): a non-pointer
 payload has no spare null sentinel, so a presence flag precedes it.
 
 > **Unverified:** the dijkstra cost table in section 2 was not confirmed against
@@ -357,7 +357,7 @@ when `width(TP) ≥ width(TS)` for the length accessor's return type `TS`. Then
 `i < B ≤ max(TS) ≤ max(TP)` proves `i as TP` lossless. A *nested* index cast is
 rejected outright.
 
-**Unchanged codegen reader:** `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs`,
+**Unchanged codegen reader:** `crates/3-codegen/axle_codegen_lowering/src/mem/index/gep.rs`,
 which reads `BoundsCheckPolicy::Elided`.
 
 ## Guards
@@ -379,7 +379,7 @@ The four `fault_*` samples live under `tests/samples/compile_pass/relational/`.
 The rest live under `tests/samples/compile_pass/optimize/`. The IR assertions are
 in `crates/6-tools/axle_cli/tests/integration/interproc_fault_ir.rs`. The
 recogniser's own shape coverage is in
-`crates/2-sema/axle_sema/src/tests/relational_write_shape.rs`. It covers three
+`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/write_shape_tests.rs`. It covers three
 accessor shapes on one class, the real stdlib `ArrayList.set`, and five tails that
 must be **refused**.
 

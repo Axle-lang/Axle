@@ -7,7 +7,8 @@
 //! Entry: the parts of a head, borrowed from the declaration. Exit: the head
 //! as one line of text; a head is never wrapped, as a type never is.
 
-use axle_ast::{AxleType, ExternAbi, GenericParam};
+use axle_ast::declaration::{ExternAbi, GenericParam};
+use axle_ast::types::AxleType;
 
 use crate::doc::Doc;
 use crate::lower::decls::types::{extern_marker, generic_params, type_str};

@@ -1,7 +1,7 @@
 //! Stdlib FFI symbol mangling — single source of truth for the
 //! `__axle_stdlib_*` names produced by
 //! `crates/5-stdlib/axle_stdlib/native/*.rs` and consumed by
-//! `axle_codegen::hir_codegen`.
+//! `axle_codegen_lowering`.
 //!
 //! Mangling rule: `__axle_stdlib_{module_flat}_{symbol_flat}` where
 //! `module_flat` is the `"std/…"` path with `/` → `_` and lowercased,
@@ -75,7 +75,7 @@ pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
 /// - `string` flows through the `AxleString` marshalling type.
 ///
 /// The single decider is
-/// `axle_sema::hir_builder::stdlib_class::instantiate::args::mono_dimension_in`
+/// `axle_sema_lowering::hir_builder::stdlib_class::instantiate::args::mono_dimension_in`
 /// — this list is the set of legal results, not the collapse rule.
 pub const MONO_DIMS: &[&str] = &["i32", "i64", "u32", "u64", "f64", "string"];
 
@@ -89,7 +89,7 @@ pub fn is_mono_dim(dim: &str) -> bool {
 /// `__axle_stdlib_{stem}_{Class}_{T1}_{T2}…_{method}` where each
 /// `Ti` is one of [`MONO_DIMS`]. Caller is responsible for having
 /// already collapsed the user-visible type to its mono dimension
-/// (see `axle_hir::ty::dimension::mono_dimension`).
+/// (see `axle_hir_core::ty::repr::dimension::mono_dimension`).
 ///
 /// Example:
 ///   `mangle_generic_method("std/collections", "ArrayList",

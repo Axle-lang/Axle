@@ -18,16 +18,14 @@
 //! The rule is `add_function` itself, because that is the step none of the
 //! four can be written without.
 //!
-//! [`SynthFn`]: axle_codegen_kernel::regions::SynthFn
+//! [`SynthFn`]: axle_codegen_llvm_kernel::regions::SynthFn
 
 use syn::visit::{self, Visit};
 
+use super::scope::CODEGEN;
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
-
-/// The crate this rule is about.
-const CRATE: &str = "axle_codegen";
 
 /// The call that brings a function into the module.
 const ADD: &str = "add_function";
@@ -38,10 +36,10 @@ const WHITELIST: &[&str] = &[
     // The user-function door: it declares what the HIR holds, keyed by
     // `FunctionId`, and chooses the linkage from whether the function is
     // exported — a decision `SynthFn` deliberately does not offer.
-    "crates/3-codegen/axle_codegen/src/hir_codegen/functions/declare.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/functions/declare.rs",
     // Runtime and stdlib externs: declarations with no body, whose linkage is
     // external by definition because the symbol is resolved at link time.
-    "crates/3-codegen/axle_codegen/src/hir_codegen/ctx/runtime_decl.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/ctx/runtime_decl.rs",
 ];
 
 pub struct SynthFnOutsideRegion;
@@ -53,7 +51,7 @@ impl Pass for SynthFnOutsideRegion {
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         for file in corpus.production() {
-            if file.crate_name() != Some(CRATE) {
+            if !CODEGEN.covers(file) {
                 continue;
             }
             let rel = file.path.to_string_lossy().replace('\\', "/");

@@ -38,7 +38,7 @@ use crate::report::{Finding, Report, Rule};
 
 /// The table whose rows carry the claims.
 const TABLE: &str =
-    "crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs";
+    "crates/3-codegen/axle_codegen_lowering/src/optimization/attrs/runtime_attrs/catalogue.rs";
 
 /// A catalogued row claiming a column its body denies.
 pub struct RuntimeAttrClaim;

@@ -5,18 +5,19 @@
 //! they carry live in [`super::payloads`]. Entry: a lowering or a drop pass
 //! builds a variant. Exit: every reader matches it without a wildcard.
 
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ArrayElementCleanup;
+
 use super::{
-    ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock,
-    HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirIfStmt, HirStmt, HirSuperCall,
-    HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirVariableDecl, HirWhileStmt,
-    NestedItemRef,
+    HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirDoWhileStmt, HirForLoopStmt,
+    HirForOfStmt, HirIfStmt, HirStmt, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
+    HirTryCatchStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
-use crate::ids::{FunctionId, LocalId, TypeId};
-use crate::ty::HirType;
 
 /// Every statement shape the AST can produce. Mirror of
-/// `axle_ast::StatementKind` with fields re-typed for HIR.
+/// `axle_ast::statement::StatementKind` with fields re-typed for HIR.
 ///
 /// NOTE: Nested `Declaration` statements (functions/classes/… inside
 /// a block) are represented via the `NestedItem` carrier; the full
@@ -89,7 +90,7 @@ pub enum HirStmtKind {
 
     /// Compiler-inserted reclaim of a single owned array slot **before**
     /// a mutator overwrites it. `place` is the `receiver[idx]` read of the
-    /// slot about to be stored into (a [`crate::HirExprKind::Index`]);
+    /// slot about to be stored into (a [`crate::expr::HirExprKind::Index`]);
     /// codegen loads the current value, skips a null slot, and applies
     /// `cleanup` to release the displaced element. Reuses the same
     /// [`ArrayElementCleanup`] dispositions the `FreeArray` per-slot walk
@@ -123,11 +124,11 @@ pub enum HirStmtKind {
     /// (an `i64` box address — `HirType::User(id)` with
     /// `id ∈ stdlib_handle_classes`) at its owning scope-exit. `handle`
     /// reads the owning local; `teardown` is the class's native `__release`
-    /// FFI [`crate::ids::FunctionId`] — *not* its `close`, which releases the
+    /// FFI [`axle_hir_core::ids::FunctionId`] — *not* its `close`, which releases the
     /// resource and which the `Closeable` contract lets a program call twice —
     /// resolved once by
-    /// `axle_sema::hir_passes::drop_insertion` off
-    /// [`crate::HirProgram::stdlib_handle_teardowns`] and copied here so
+    /// `axle_sema_passes::hir_passes::drop_insertion` off
+    /// [`crate::program::HirProgram::stdlib_handle_teardowns`] and copied here so
     /// codegen needs no second lookup. Codegen lowers it to a single
     /// `__release(handle)` call: the throwing FFI's exception slot and its
     /// (never-taken) post-call poll ride the ordinary call path, yet the
@@ -294,20 +295,20 @@ pub enum HirStmtKind {
     Block(HirBlock),
 
     /// `for i of lo..hi { dst[i] = byte_const; }` — recognised by
-    /// sema's `transforms::array_idioms` pass and codegen-lowered to
+    /// sema's `hir_passes::idioms::array_idioms` pass and codegen-lowered to
     /// a single `@llvm.memset` call. The `value` is HIR-known to be
     /// byte-replicable for `elem_ty`.
     ArrayFill(HirArrayFillStmt),
 
     /// `for i of lo..hi { dst[i] = src[i]; }` — recognised by sema's
-    /// `transforms::array_idioms` pass and codegen-lowered to a
+    /// `hir_passes::idioms::array_idioms` pass and codegen-lowered to a
     /// single `@llvm.memcpy` call. `dst` and `src` are pointer-like
     /// receivers of the same `elem_ty`.
     ArrayCopy(HirArrayCopyStmt),
 
     /// `for i of lo..hi { a[i + dst_offset] = a[i + src_offset]; }` —
     /// a same-array affine index shift recognised by sema's
-    /// `transforms::array_idioms` pass and codegen-lowered to a
+    /// `hir_passes::idioms::array_idioms` pass and codegen-lowered to a
     /// single `@llvm.memmove` call. See [`HirArrayMoveStmt`] for the
     /// direction invariant that makes this rewrite sound.
     ArrayMove(HirArrayMoveStmt),
@@ -316,7 +317,7 @@ pub enum HirStmtKind {
     /// HirProgram index so the statement list stays shallow.
     ///
     /// **Closure-capture is unsupported**: a nested `fn` lowered to
-    /// a top-level [`crate::HirFunction`] cannot reach the enclosing
+    /// a top-level [`crate::program::HirFunction`] cannot reach the enclosing
     /// function's locals. Sema emits E0002 (`undefined_variable`)
     /// when the body refers to an outer binding. A nested type is refused
     /// at lowering with E0705, and the [`NestedItemRef::Type`] variant is a

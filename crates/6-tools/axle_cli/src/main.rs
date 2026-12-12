@@ -14,7 +14,9 @@ use clap::Parser;
 use colored::*;
 
 use axle_cli::pipeline::{CheckDepth, EmitKind, PipelineOptions};
-use axle_codegen::{NativeLeaves, OptLevel, TargetSpec};
+use axle_common::target::{self, Target};
+
+use axle_codegen::{NativeLeaves, OptLevel};
 
 use cli_args::{Cli, Commands};
 use commands::{
@@ -73,23 +75,23 @@ fn reads_stdlib_contracts(command: &Commands) -> bool {
     }
 }
 
-/// The `--target` triple as a spec, or `None` for the host.
+/// The target a `--target` triple names, or `None` for the host.
 ///
 /// Every command that takes the flag comes through here, so `build` and
 /// `check` cannot disagree about which triples exist. The refusal lists
 /// them from the axes rather than from a sentence, because a seventh
 /// triple must not be addable and leavable out of the message.
-fn target_spec_or_exit(triple: Option<&str>) -> Option<axle_codegen::TargetSpec> {
+fn target_or_exit(triple: Option<&str>) -> Option<Target> {
     let triple = triple?;
-    match TargetSpec::from_triple_str(triple) {
-        Some(spec) => Some(spec),
+    match Target::from_triple(triple) {
+        Some(target) => Some(target),
         None => {
             eprintln!(
                 "{}",
                 format!(
                     "error: unknown target triple `{}` — supported: {}",
                     triple,
-                    axle_common::target::all_triples().join(", ")
+                    target::all_triples().join(", ")
                 )
                 .red()
             );
@@ -178,7 +180,7 @@ fn main() {
                 format!(" -O{}", intent.cli_level()).bright_green()
             };
 
-            let target_spec = target_spec_or_exit(target.as_deref());
+            let target_spec = target_or_exit(target.as_deref());
 
             // A directory (or no input at all) means "build the project
             // described by its axle.toml"; a file means single-file build.
@@ -293,7 +295,7 @@ fn main() {
             // toolchain for that target — only its sources, which is what makes
             // it the way to find out whether the other backend still compiles.
             let opts = PipelineOptions {
-                target: target_spec_or_exit(target.as_deref()),
+                target: target_or_exit(target.as_deref()),
                 features,
                 ..PipelineOptions::default()
             };
@@ -316,7 +318,7 @@ fn main() {
         }) => {
             let dir = input.unwrap_or_else(|| PathBuf::from("."));
             let opts = PipelineOptions {
-                target: target_spec_or_exit(target.as_deref()),
+                target: target_or_exit(target.as_deref()),
                 features,
                 ..PipelineOptions::default()
             };
@@ -342,7 +344,7 @@ fn main() {
         }
         Some(Commands::Toolchain { command }) => {
             let target_of =
-                |triple: Option<&str>| target_spec_or_exit(triple).unwrap_or_else(TargetSpec::host);
+                |triple: Option<&str>| target_or_exit(triple).unwrap_or_else(Target::host);
             if let Err(e) = toolchain_command(command, target_of) {
                 eprintln!("{}", format!("error: {}", e).red());
                 process::exit(1);

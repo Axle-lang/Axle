@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A body that only reads a parameter its trait declares `mut` honours the
+// contract: it writes nothing the caller allowed it to write. The `impl` block
+// and the class clause answer alike, because both ask the same question of
+// the program (`parameter_honours_contract`).
+class Bag {
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+trait Tap {
+    fn read(self, mut bag : Bag) : i32;
+}
+
+impl Tap for i32 {
+    fn read(self, bag : Bag) : i32 {
+        return bag.n + self;
+    }
+}
+
+class Pump : Tap {
+    constructor() {}
+    fn read(self, bag : Bag) : i32 {
+        return bag.n;
+    }
+}
+
+fn main() : i32 {
+    let bag : Bag = new Bag(40);
+    let pump : Pump = new Pump();
+    if (pump.read(bag) != 40) { return 1; }
+    return 0;
+}

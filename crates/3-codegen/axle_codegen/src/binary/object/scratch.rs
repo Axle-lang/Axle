@@ -10,8 +10,10 @@ use std::{env, fs, process, thread};
 
 use axle_common::abi::libraries;
 
-use crate::error::{emit_err, msg, CodegenError};
-use crate::target::TargetSpec;
+use axle_codegen_lowering::error::{emit_err, CodegenError};
+
+use crate::error::msg;
+use axle_common::target::Target;
 
 /// Leaf name every emitted object shares; a split build appends its unit index
 /// before the extension.
@@ -23,10 +25,10 @@ const BUILD_DIR_PREFIX: &str = "build_";
 
 /// Where the `index`-th object of a build lands inside its scratch dir.
 ///
-/// Index 0 keeps the name a one-object build has always used, so a build that
-/// emits a single object produces the same linker command line it did before
-/// codegen units existed.
-pub(crate) fn object_path(scratch: &Path, target: &TargetSpec, index: usize) -> PathBuf {
+/// Index 0 takes the plain name a one-object build uses, so a build that emits
+/// a single object has the same linker command line as a build that never
+/// splits.
+pub(crate) fn object_path(scratch: &Path, target: &Target, index: usize) -> PathBuf {
     let ext = if target.is_windows() {
         OBJ_EXT_WINDOWS
     } else {
@@ -113,7 +115,7 @@ fn create_temp_dir() -> Result<PathBuf, CodegenError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::{Arch, Platform};
+    use axle_common::target::{Arch, Platform};
 
     #[test]
     fn test_create_temp_dir_makes_a_directory() {
@@ -143,8 +145,14 @@ mod tests {
     /// other's object and the link would silently drop half the program.
     #[test]
     fn test_object_path_names_unit_zero_as_before_and_the_rest_apart() {
-        let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
-        let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
+        let windows = Target {
+            os: Platform::Windows,
+            arch: Arch::X86_64,
+        };
+        let linux = Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        };
         let dir = Path::new("scratch");
         assert!(object_path(dir, &windows, 0).ends_with("module.obj"));
         assert!(object_path(dir, &linux, 0).ends_with("module.o"));

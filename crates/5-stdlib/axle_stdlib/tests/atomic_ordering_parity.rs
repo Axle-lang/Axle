@@ -3,7 +3,7 @@
 //!
 //! Two hand-kept tables state one fact: `native/concurrent/atomics.rs` passes a
 //! `core::sync::atomic::Ordering` per method, and
-//! `axle_hir::AtomicLowering::for_symbol` names the ordering codegen emits in
+//! `axle_hir_core::tables::atomics::AtomicLowering::for_symbol` names the ordering codegen emits in
 //! place of the call. A method inlined at one ordering and called at another
 //! gives the same program two memory models depending on the optimiser, so the
 //! native source is read here and every exported method is held to the stamp.
@@ -11,7 +11,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use axle_hir::{AtomicLowering, AtomicOrdering};
+use axle_hir_core::tables::atomics::{AtomicLowering, AtomicOrdering};
 
 const EXPORT_PREFIX: &str = "fn __axle_stdlib_concurrent_Atomic";
 const ORDERING_PATH: &str = "AtomicOrdering::";

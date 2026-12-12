@@ -9,7 +9,8 @@
 //! the result stays accurate even when the HIR's own offsets are stale.
 
 use axle_diagnostics::SourceId;
-use axle_hir::{HirFunction, HirProgram, HirTypeDef, TypeId};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir_core::ids::TypeId;
 use axle_lexer::{innermost_open_before, tokenize_recovering, BracketFamily};
 
 use crate::completion::ReceiverSite;
@@ -213,7 +214,7 @@ fn rope_prefix(rope: &ropey::Rope, end: u32) -> Option<String> {
 
 /// Resolve a callee by name for the lexical fallback. A constructor
 /// (`new Type(`) resolves to the type's `Type::__ctor`; a bare name
-/// resolves to a top-level [`axle_hir::HirFunctionKind::Free`] function —
+/// resolves to a top-level [`axle_hir_core::verdict::HirFunctionKind::Free`] function —
 /// never a method body that merely shares the name, so the rendered
 /// signature can't misattribute a `self`-taking method to a free call.
 fn resolve_callee_by_name<'a>(
@@ -222,12 +223,12 @@ fn resolve_callee_by_name<'a>(
     is_ctor: bool,
 ) -> Option<&'a HirFunction> {
     if is_ctor {
-        let ctor_name = format!("{}{}", name, axle_hir::naming::CTOR_SUFFIX);
+        let ctor_name = format!("{}{}", name, axle_hir_core::naming::CTOR_SUFFIX);
         hir.functions.iter().find(|f| f.name == ctor_name)
     } else {
-        hir.functions
-            .iter()
-            .find(|f| f.name == name && matches!(f.kind, axle_hir::HirFunctionKind::Free))
+        hir.functions.iter().find(|f| {
+            f.name == name && matches!(f.kind, axle_hir_core::verdict::HirFunctionKind::Free)
+        })
     }
 }
 
@@ -249,7 +250,7 @@ fn resolve_method_callee<'a>(
 }
 
 /// Resolve a `Namespace::name(` scoped / static call to its `HirFunction`.
-/// The user [`axle_hir::HirTypeDef::Class`] whose declared name equals
+/// The user [`axle_hir::program::HirTypeDef::Class`] whose declared name equals
 /// `namespace` is found, and among its methods the `static fn` whose bare
 /// name is `name` (skipping a synthetic function) is returned. `None` when
 /// the namespace isn't a user class or it exposes no such static — a
@@ -281,7 +282,7 @@ fn resolve_scoped_callee<'a>(
             let Some(f) = hir.functions.get(fid.0 as usize) else {
                 continue;
             };
-            if !f.kind.is_static_method() || axle_hir::naming::is_synthetic_function(&f.name) {
+            if !f.kind.is_static_method() || axle_hir_core::naming::is_synthetic_function(&f.name) {
                 continue;
             }
             if f.member_name() == name {

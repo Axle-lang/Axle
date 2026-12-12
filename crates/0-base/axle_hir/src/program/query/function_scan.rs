@@ -10,7 +10,7 @@ use crate::program::{HirFunction, HirProgram};
 impl HirProgram {
     /// Iterate the functions whose body this build holds: not a native, which
     /// has none, and not a function no run can reach, which lost its own when
-    /// it was stamped ([`crate::Reach::Unreached`]). A check that walked the emptied
+    /// it was stamped ([`axle_hir_core::verdict::Reach::Unreached`]). A check that walked the emptied
     /// body would refuse it for what it no longer says.
     pub fn iter_user_functions(&self) -> impl Iterator<Item = &HirFunction> {
         self.functions.iter().filter(|f| f.holds_a_body())

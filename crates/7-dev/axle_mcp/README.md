@@ -76,7 +76,7 @@ unreleased in the function that made it — correctly, because its caller owns
 it. The list is *where the compiler declined to prove ownership*, which is the
 list worth reading.
 
-The opposite failure is not reported because it cannot occur: the kernel's
+The opposite failure is not reported because it cannot occur: `axle_sema_kernel`'s
 `ReleaseLedger` files one release per backing and refuses a second, so this
 view can show a missing release and never a duplicated one.
 

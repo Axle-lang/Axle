@@ -9,12 +9,12 @@ Both checks reject at sema, with the span of the offending expression, a program
 
 ## `range_check.rs` — E0517 / E0518 for-of / for-in iterable
 
-The check is `crates/2-sema/axle_sema/src/hir_checks/types/range_check.rs`.
+The check is `crates/2-sema/axle_sema_passes/src/hir_checks/types/range_check.rs`.
 `check_for_of_iterable` enforces two facts about a `for x of <expr>` /
 `for x in <expr>` iterable, both with the iterable's own span:
 
 - **E0517** — the iterable is none of a `Range<T>`, an array, or an iteration-protocol class.
-  - A `Range`: `a..b` / `a..=b` lowers to a struct value through `axle_codegen::hir_codegen::expr::range_value::range_binary`, so it passes.
+  - A `Range`: `a..b` / `a..=b` lowers to a struct value through `axle_codegen_lowering::expr::range_value::range_binary`, so it passes.
   - An array: `hir_builder::stmt::loops::for_of_array` desugars `for (v of arr)` into `for ($for_index of 0..arr.length) { let v = arr[$for_index]; … }`, so the checker sees a `Range`.
   - A protocol class: it is written as a `while` (below), so the checker never sees a `for-of`.
   - A range held in a binding, a field or a call result: `hir_builder::stmt::loops::for_of_range_value` writes it as the counted loop over its bounds, so the checker sees a header `Range`.
@@ -39,7 +39,7 @@ with the iterable's span instead of a spanless `CodegenError::Unsupported`.
 
 **The end of a written range is read once.** The pre-check transform `hir_passes::loops::for_of_range_end` decides it, on the row after `param_passing` and ahead of every check. When `end_is_fixed_during` cannot prove the body leaves the end unchanged, it moves `hi` into an immutable `$for_range_end` local declared ahead of the loop, in a `Block` with the loop, and the range reads that local. A shape that stays in place is the shape the bounds proofs and trip-count analyses read.
 
-The rule is a pass over finished bodies, not a step of the HIR builder, because one of its facts belongs to the whole function: which bindings it hands the address of (`axle_hir_facts::place::addr_taken`, the aliasing floor LICM and CSE read). An `&n` taken before the loop, or further on inside an enclosing loop, lets a store through a pointer or a call rewrite `n` with no write to its name. `param_passing` runs first because the `&place` arguments it lends are part of that set.
+The rule is a pass over finished bodies, not a step of the HIR builder, because one of its facts belongs to the whole function: which bindings it hands the address of (`axle_sema_facts::place::addr_taken`, the aliasing floor LICM and CSE read). An `&n` taken before the loop, or further on inside an enclosing loop, lets a store through a pointer or a call rewrite `n` with no write to its name. `param_passing` runs first because the `&place` arguments it lends are part of that set.
 
 The contract of `end_is_fixed_during`: every end first requires that the body writes none of the names it reads (`HirExpr::binding_reads` against `HirBlock::binding_writes`). Past that:
 
@@ -70,7 +70,7 @@ The array walk needs none of this: its end is never bound, and its element read 
 ## How does `for … of` iterate a class?
 
 A `for-of` over a class is lowered by two files under
-`crates/2-sema/axle_sema/src/hir_builder/stmt/loops/`:
+`crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/loops/`:
 
 - `for_of_protocol.rs` decides which protocol the type speaks;
 - `for_of_iteration.rs` writes the loop;
@@ -250,11 +250,11 @@ iteration is a new one, so a `VariableDecl` (and each `for … of` element
 binding) clears its slot. A first declaration clears nothing, so the rule
 cannot mask a genuine second `await` on a handle declared outside the body.
 
-Samples: [`tests/samples/compile_pass/concurrency/loop_body_declares_fresh_future.axle`](../../../../tests/samples/compile_pass/concurrency/loop_body_declares_fresh_future.axle)
+Samples: [`tests/samples/compile_pass/concurrency/loop_body_declares_fresh_future.axle`](/tests/samples/compile_pass/concurrency/loop_body_declares_fresh_future.axle)
 is the shape the rule admits, and
-[`tests/samples/compile_fail/concurrency/loop_awaits_handle_declared_outside.axle`](../../../../tests/samples/compile_fail/concurrency/loop_awaits_handle_declared_outside.axle)
+[`tests/samples/compile_fail/concurrency/loop_awaits_handle_declared_outside.axle`](/tests/samples/compile_fail/concurrency/loop_awaits_handle_declared_outside.axle)
 is the one it still refuses.
-[`tests/samples/compile_pass/concurrency/await_once_per_handle_in_loops.axle`](../../../../tests/samples/compile_pass/concurrency/await_once_per_handle_in_loops.axle)
+[`tests/samples/compile_pass/concurrency/await_once_per_handle_in_loops.axle`](/tests/samples/compile_pass/concurrency/await_once_per_handle_in_loops.axle)
 holds the `break` and the `for … of` element. The copy, the draining call,
 the element and the join are refused by
 `tests/samples/compile_fail/concurrency/double_await_through_a_copy.axle`,

@@ -10,9 +10,11 @@
 use std::collections::HashSet;
 
 use axle_common::{Mutability, OwnershipKind};
-use axle_hir::{
-    walk_hir_function, walk_hir_stmt, HirFunction, HirStmt, HirStmtKind, HirVisit, LocalId, ParamId,
-};
+use axle_hir_core::ids::{LocalId, ParamId};
+
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 
 use super::legend::Mod;
 

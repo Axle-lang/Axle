@@ -1,7 +1,7 @@
 //! Workspace builds — many crates, one artefact.
 //!
 //! Pipeline role: the multi-crate counterpart of the single-source path in
-//! [`super`]. Entry: one [`axle_project::CrateUnit`] per member plus the
+//! [`super`]. Entry: one [`axle_project::unit::CrateUnit`] per member plus the
 //! root crate's id. Exit: the same artefact `--emit` names, produced from
 //! one `HirProgram` the crates were lowered into together.
 //!
@@ -38,8 +38,8 @@ use super::{emit, errors, make_profiler, render, stdlib_metadata, EmitKind, Pipe
 /// fails — diagnostics are printed to stderr first.
 #[allow(clippy::result_unit_err)]
 pub fn compile_workspace_emit(
-    units: &[axle_project::CrateUnit],
-    root: axle_hir::CrateId,
+    units: &[axle_project::unit::CrateUnit],
+    root: axle_hir_core::ids::CrateId,
     output: &str,
     emit: EmitKind,
     opts: &PipelineOptions,
@@ -54,7 +54,7 @@ pub fn compile_workspace_emit(
     // so the bracket spans `analyze` rather than the emission that reads the log
     // — the same shape the single-source path takes.
     let recorder = match emit.reads_the_journal() {
-        true => axle_hir::decision::recorder(),
+        true => axle_sema_decisions::recorder(),
         false => None,
     };
     let analysed = analyze(
@@ -103,8 +103,8 @@ pub fn compile_workspace_emit(
 /// are printed to stderr first.
 #[allow(clippy::result_unit_err)]
 pub fn check_workspace(
-    units: &[axle_project::CrateUnit],
-    root: axle_hir::CrateId,
+    units: &[axle_project::unit::CrateUnit],
+    root: axle_hir_core::ids::CrateId,
     opts: &PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
@@ -132,8 +132,8 @@ pub fn check_workspace(
 /// printed to stderr first.
 #[allow(clippy::result_unit_err)]
 pub fn deep_check_workspace(
-    units: &[axle_project::CrateUnit],
-    root: axle_hir::CrateId,
+    units: &[axle_project::unit::CrateUnit],
+    root: axle_hir_core::ids::CrateId,
     opts: &PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
@@ -188,8 +188,8 @@ fn release_parsed_tree(input: &mut axle_sema::CrateInput) {
 /// an id no other file shares — a fresh map per crate would hand every
 /// crate `SourceId(0)` and make two crates' spans indistinguishable.
 fn front(
-    units: &[axle_project::CrateUnit],
-    root: axle_hir::CrateId,
+    units: &[axle_project::unit::CrateUnit],
+    root: axle_hir_core::ids::CrateId,
     prof: &axle_common::Profiler,
 ) -> Result<Front, ()> {
     let mut source_map = SourceMap::new();
@@ -231,14 +231,14 @@ fn analyze(
     opts: &PipelineOptions,
     prof: &axle_common::Profiler,
     unreached: UnreachedBodies,
-) -> Result<axle_hir::HirProgram, ()> {
+) -> Result<axle_hir::program::HirProgram, ()> {
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
         .with_optional_passes(OptionalPasses::from_transforms_enabled(
             opts.opt_level.enables_hir_transforms(),
         ))
         .with_unreached_bodies(unreached);
-    analyze_opts.simd_capabilities = Some(opts.simd_capabilities());
+    analyze_opts.simd_capabilities = opts.simd_capabilities();
     // Every crate's `@target` declarations are selected by the build's
     // target, the same one that selected each crate's port.
     analyze_opts.target = Some(opts.target_facts());

@@ -6,7 +6,7 @@
 
 **How.** Sema decides each classification and stamps it on `HirParameter.abi_attrs`. This folder reads those stamps and transcribes them to LLVM. The one exception is the pointee size and alignment, which codegen reads from the pointee's class layout and only when the non-null stamp holds.
 
-`hir_codegen/optimization/attrs/param_attrs/` — the parameter-position half of a function's [`FnAttrPlan`](../../overview/kernels/ir-builder.md).
+`axle_codegen_lowering/src/optimization/attrs/param_attrs/` — the parameter-position half of a function's [`FnAttrPlan`](../../overview/kernels/ir-builder.md).
 
 The folder splits into sub-modules by the evidence each reads:
 
@@ -23,22 +23,22 @@ equality. `contribute` is the one place that asks LLVM what shape a slot is
 (`SlotShape::Pointer` gates every pointer-only attribute) and files each
 answer into the plan, so a parameter's whole attribute set is a single entry
 rather than the residue of four independent passes. `functions::declare`
-then attaches the plan once, through the kernel's `apply_fn_plan`, which
+then attaches the plan once, through the LLVM kernel's `apply_fn_plan`, which
 screens it whole before the first attribute lands.
 
 ```text
 sema (HirParameter.abi_attrs)              codegen                                  LLVM
-------------------------------             ------------------------------------     ----------------------------
-nonnull, noundef, noalias         -->      nullness / annotated  (pointer slot)  --> nonnull, noundef, noalias
-readonly, writeonly, nocapture    -->      ref_attrs             (pointer slot)  --> readonly, writeonly, captures(none)
-nonnull (gate) + class layout     -->      dereferenceable::promised_layout   -->  dereferenceable(N), align(A)
-window (window_claims)            -->      value_window::entry_range (int slot)  --> range(iN lo, hi)
-                                                   |
-                                                   v
+──────────────────────────────             ────────────────────────────────────     ────────────────────────────
+nonnull, noundef, noalias         ──►      nullness / annotated  (pointer slot)  ──► nonnull, noundef, noalias
+readonly, writeonly, nocapture    ──►      ref_attrs             (pointer slot)  ──► readonly, writeonly, captures(none)
+nonnull (gate) + class layout     ──►      dereferenceable::promised_layout   ──►  dereferenceable(N), align(A)
+window (window_claims)            ──►      value_window::entry_range (int slot)  ──► range(iN lo, hi)
+                                                   │
+                                                   ▼
                                    contribute() files one ParamAttrPlan per slot
-                                                   |
-                                                   v
-                                   functions::declare -> apply_fn_plan (screened whole)
+                                                   │
+                                                   ▼
+                                   functions::declare ─► apply_fn_plan (screened whole)
 ```
 
 Every derivation reads `HirParameter.abi_attrs` and never inspects `HirType`,
@@ -71,7 +71,7 @@ with one exception: `dereferenceable.rs` reads the pointee's class layout to
 | `range(iN lo, hi)` | integer slot whose width matches the stamped window, in a private definition | sema `hir_analyses::abi::window_claims` (via `ParamAbiAttrs.window`) |
 
 `dereferenceable_or_null` is not emitted on a parameter. Its only emitter is
-the allocator call site (`axle_codegen_kernel` call-site attributes), where a
+the allocator call site (`axle_codegen_llvm_kernel` call-site attributes), where a
 refusing `malloc` may return null. A nullable parameter earns no
 `dereferenceable` at all, because `promised_layout` is gated on `nonnull`.
 
@@ -98,7 +98,7 @@ The gate itself is sema's non-null stamp, projected; `dereferenceable.rs` only
 ## The `nonnull` classification (sema-owned)
 
 The predicate is `PointerNullability::admits_nonnull_attr(ty)` in
-`axle_hir` (`verdict/abi.rs`) — the single source of truth that sema's
+`axle_hir_core` (`verdict/abi/nullability.rs`) — the single source of truth that sema's
 `hir_analyses::abi::param_abi_attrs` reads to stamp `abi_attrs.nonnull`, and
 `hir_analyses::abi::return_pointer_claim` reads against `HirFunction::return_nullability`
 to stamp `HirFunction::return_pointer_claim`, which the return plan reads. It builds on
@@ -217,7 +217,7 @@ properties of the build and of the emitted slot. `WindowClaim::of` withholds the
 claim unless the definition has internal linkage (a relocatable blob, or an owned
 body of a split build, is called through a declaration this unit does not
 control) and is neither the entry, an export nor a native; `entry_range` states
-it only on an LLVM integer slot of the window's width. The kernel door
+it only on an LLVM integer slot of the window's width. The LLVM kernel door
 (`ValueRange::of`) refuses what LLVM rejects: a reversed window, one reaching
 outside its integer, and the whole type (the full set). A window ending at the
 top of its type wraps, so `i64<..=MAX>` prints `range(i64 0, -9223372036854775808)`
@@ -230,7 +230,7 @@ callee is not necessarily visible).
 
 ## Return-position attributes (`nonnull` / `noundef` / `noalias` / `dereferenceable` / `range`)
 
-`hir_codegen/optimization/attrs/return_attrs.rs` stamps the result slot, the
+`axle_codegen_lowering/src/optimization/attrs/return_attrs.rs` stamps the result slot, the
 mirror of the parameter attributes above. It reads sema facts and never
 inspects HIR shape:
 
@@ -239,14 +239,14 @@ inspects HIR shape:
 | `nonnull` | `HirFunction::return_pointer_claim == NonNull`: sema concluded `return_nullability.admits_nonnull_attr(effective_return_type)` **and** `!may_throw()` — a non-null pointer wrapper (a `shared<T>` only when every returned value is proven) | `hir_analyses::abi::return_pointer_claim` over `PointerNullability::admits_nonnull_attr` + `hir_passes::nullability::local_nullability` + `hir_analyses::effects::may_throw` |
 | `noundef` | same claim | as above |
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object. Exempt from the `may_throw` gate | `returns_fresh_alloc` read by `return_attrs::plan` (its sema writer is the freshness proof shared with `drop_insertion`) |
-| `dereferenceable(N)` | the `nonnull` predicate holds **and** `pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the kernel layout oracle |
+| `dereferenceable(N)` | the `nonnull` predicate holds **and** `pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the LLVM kernel layout oracle |
 | `align(A)` | the same `nonnull` + layout proof: the pointee's ABI alignment, capped by the parameter door's claim ceiling | `pointee::layout_of` → `ProvenAlignment::from_abi_alignment` |
 | `range(iN lo, hi)` | `HirFunction::result_window`: a bounded integer result whose every return was held to the window, in a private definition that cannot raise (see the section above) | `hir_analyses::abi::window_claims` → `value_window::result_range` |
 
 `returns_fresh_alloc` has one write door, `HirFunction::set_returns_fresh_alloc`
-(`axle_hir/src/program/model/function_methods.rs`). Three sites conclude it:
+(`axle_hir/src/program/model/functions/function_methods.rs`). Three sites conclude it:
 
-- `hir_passes::memory::drop_insertion` (`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/program_facts.rs`), from the return paths.
+- `hir_passes::memory::drop_insertion` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/program/program_facts.rs`), from the return paths.
   This is the freshness proof it shares with the drop logic.
 - `hir_passes::concurrency::async_lowering`, when it replaces the declared
   return.
@@ -269,7 +269,7 @@ Native (`@link(symbol = …)`) declarations are excluded by the call site
 return-nullness / freshness is the FFI author's contract.
 
 `align` is stamped on the return slot from the same pointee layout as
-`dereferenceable`, through the kernel's `apply_return_align`.
+`dereferenceable`, through the LLVM kernel's `apply_return_align`.
 
 ### Why the pointer wrappers never return null
 

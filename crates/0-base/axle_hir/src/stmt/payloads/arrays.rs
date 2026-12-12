@@ -1,10 +1,12 @@
 //! Bulk array statement payloads: fill, copy and move, each with the bounds verdict sema stamps.
 
-use crate::expr::{HirExpr, HirLenSource, HirRangeBinary};
-use crate::ty::HirType;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds};
+
+use crate::expr::{HirExpr, HirRangeBinary};
 
 /// `for i of lo..hi { dst[i] = fill; }` payload — a memset idiom. The
-/// pass that synthesises this stmt (`axle_sema::hir_passes::array_idioms`)
+/// pass that synthesises this stmt (`axle_sema_passes::hir_passes::idioms::array_idioms`)
 /// guarantees:
 ///   * `dst.ty` is pointer-like and `elem_ty == dst.ty.peel_indexable()`.
 ///   * the memset byte is settled in `fill_byte` — either a
@@ -25,7 +27,7 @@ pub struct HirArrayFillStmt {
     pub value: HirExpr,
     /// The memset byte source, settled by the synthesiser. Codegen
     /// reads this field directly instead of re-running
-    /// `axle_hir::array_fill::extract_fill_byte` at lowering time.
+    /// `axle_hir::query::array_fill::extract_fill_byte` at lowering time.
     pub fill_byte: FillByte,
 }
 
@@ -66,7 +68,7 @@ pub struct HirArrayCopyStmt {
     /// Lowering shape sema picked for the copy. `Inline { bytes }`
     /// when sema proved a static byte count below
     /// `axle_common::limits::MEMCPY_INLINE_MAX_BYTES` so codegen
-    /// routes through `@llvm.memcpy.inline` ; `RuntimeIntrinsic`
+    /// routes through `@llvm.memcpy.inline`; `RuntimeIntrinsic`
     /// otherwise (dynamic count, large count, or non-primitive
     /// element whose storage size sema can't fold).
     pub lower_mode: ArrayBulkMode,
@@ -75,43 +77,9 @@ pub struct HirArrayCopyStmt {
     pub bounds: BulkBounds,
 }
 
-/// What stands for the per-element guards a bulk copy replaced.
-///
-/// The loop it replaces checked each index and stopped the program at the
-/// first one past either buffer. A copy checked once before it stops the
-/// program on the same input — before copying anything rather than after the
-/// in-range prefix, a difference no program can observe once it has stopped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum BulkBounds {
-    /// The range is proven inside both buffers; nothing is checked.
-    Proven,
-    /// The range is checked against both lengths, read where these sources
-    /// say — the ones the guards it replaces read.
-    Checked {
-        /// Where the destination's element count lives.
-        dst_len: HirLenSource,
-        /// Where the source's element count lives.
-        src_len: HirLenSource,
-    },
-}
-
-/// Lowering shape for a bulk memory operation (`ArrayCopy`).
-///
-/// `Inline { bytes }` routes through `@llvm.memcpy.inline` (LLVM
-/// guarantees expansion to a fixed load+store sequence) ;
-/// `RuntimeIntrinsic` falls back to `@llvm.memcpy` where LLVM's
-/// own heuristics pick the form.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ArrayBulkMode {
-    /// Static byte count `bytes ∈ 1..=MEMCPY_INLINE_MAX_BYTES`.
-    Inline { bytes: u32 },
-    /// Dynamic count, zero count, or count above the inline cap.
-    RuntimeIntrinsic,
-}
-
 /// `for i of lo..hi { a[i + dst_offset] = a[i + src_offset]; }` — a
 /// same-array affine index shift recognised by sema's
-/// `hir_passes::array_idioms` pass and codegen-lowered to a single
+/// `hir_passes::idioms::array_idioms` pass and codegen-lowered to a single
 /// `@llvm.memmove` call.
 ///
 /// `dst` and `src` are guaranteed by the synthesiser to denote the

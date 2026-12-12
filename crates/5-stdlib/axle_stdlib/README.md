@@ -39,14 +39,14 @@ stdlib coherence**.
   ignored. A native raises through `AxleException::raise` into the runtime slot `axle_runtime::exception` owns
   (`exception/slot.rs`); a foreign declaration is not a tagged function, so its call site probes `axle_has_exception`.
   A tagged Axle caller moves the failure from the slot into the failure record it owns and propagates it as a tag in
-  the return value. See [`docs/internal/codegen/lowering/exceptions.md`](../../../docs/internal/codegen/lowering/exceptions.md).
+  the return value. See [`docs/internal/codegen/lowering/exceptions.md`](/docs/internal/codegen/lowering/exceptions.md).
 - **Surface convention** — one question, *who is the subject?*: an operation about one value is a method on it
   (`x.sqrt()`, `n.abs()`); one with state between two calls is a class (`Random`, `Async`, `ProcessBuilder`,
   `Process`, `Console`); one that is neither is a free function of a module (`math::pi()`, `json::parse(s)`).
   `Float` / `Char` are class-form only for their producers (`Float::parse`, `Char::fromI32`); the receiver gate
   admits `f32` and `char`, so their value operations (`x.sqrt()`, `c.toI32()`) are methods. A
   fieldless namespace class is not written: there is no `Math`, `System`, `I32`, `I64`, `F64` or `Bool`. See
-  [`docs/internal/stdlib/surface-convention.md`](../../../docs/internal/stdlib/surface-convention.md).
+  [`docs/internal/stdlib/surface-convention.md`](/docs/internal/stdlib/surface-convention.md).
 - **Naming**: `handle` (not `inner`/`placeholder`); `max` (not `maximum`); `removeAt(index)` on lists, `remove(arg)` on
   sets/maps; `from(s)` for string factories (`of` is reserved); typed-suffix overloads (`absF32`) and type-prefixed
   bounds (`i32Min` / `i64Max` / `f64NotANumber`), since the FFI has no overload resolution.
@@ -117,8 +117,8 @@ Constants in `axle_common::lang::exception_name` so Rust and HIR never drift: `I
 
 `build.rs` emits into `OUT_DIR`:
 
-- `stdlib.bc` — merged LLVM bitcode of every non-native function body. `axle_cli::pipeline` `include_bytes!`s this and
-  links it into the user binary.
+- `stdlib.bc` — merged LLVM bitcode of every non-native function body. `axle_stdlib` `include_bytes!`s this into `STDLIB_BITCODE`, and
+  `axle_cli::pipeline` links it into the user binary.
 - `stdlib_meta.bin` — bincode-serialised `StdlibMetadata` (modules, prelude, exception classes, internal-role table).
   Sema reads it once per process.
 
@@ -160,4 +160,4 @@ build if a `.axle` file declares an `extern "C" fn` without a matching Rust shim
 
 Part of the Axle Runtime Library: `AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`. A program the Axle compiler builds
 may be released under any license; see
-[`LICENSE-RUNTIME-EXCEPTION`](../../../LICENSE-RUNTIME-EXCEPTION).
+[`LICENSE-RUNTIME-EXCEPTION`](/LICENSE-RUNTIME-EXCEPTION).

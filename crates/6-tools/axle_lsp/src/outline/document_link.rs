@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 
 use tower_lsp::lsp_types::{DocumentLink, Position, Range, Url};
 
-use axle_project::{canon, module_dir_for, ProjectModel};
+use axle_project::graph::canon;
+use axle_project::model::ProjectModel;
+use axle_project::module_dir_for;
 
 use crate::session::conversions;
 use crate::session::document::Document;
@@ -24,7 +26,7 @@ pub fn links(doc: &Document) -> Vec<DocumentLink> {
     let Some(path) = doc.path.as_ref() else {
         return Vec::new();
     };
-    let model = axle_project::discover(path);
+    let model = axle_project::model::discover(path);
     let dir = path
         .parent()
         .unwrap_or_else(|| Path::new("."))
@@ -103,7 +105,7 @@ fn module_target(
 /// The `.axle` file of the module named by `segments`, relative to the
 /// importing file `from`, using the project rules the compiler uses.
 pub(crate) fn module_file_of(from: &Path, segments: &[String]) -> Option<PathBuf> {
-    let model = axle_project::discover(from);
+    let model = axle_project::model::discover(from);
     let dir = from.parent().unwrap_or_else(|| Path::new("."));
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
     let base = module_dir_for(dir, &model.root, &refs)?;

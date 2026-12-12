@@ -4,7 +4,7 @@
 //! header or the file scope. Exit: one `Doc`, terminated according to
 //! [`DeclEnd`].
 
-use axle_ast::{DestructureDecl, Mutability, VariableDecl};
+use axle_ast::declaration::{DestructureDecl, Mutability, VariableDecl};
 
 use crate::doc::Doc;
 use crate::lower::exprs::lower_expr;

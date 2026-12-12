@@ -11,7 +11,9 @@
 //!
 //! Every case reads the emitted module as well as the answer.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
+use axle_codegen_lowering::labels;
 
 use super::alloc_stats::tally_at;
 use super::arena_matrix_support::{

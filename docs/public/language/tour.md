@@ -10,8 +10,7 @@ A single-pass tour of the surface syntax — the language proper. The
 [stdlib reference](../stdlib/reference/README.md) covers the library
 types; here we stay on the syntax you write yourself.
 
-If you have written Java, TypeScript, or Rust, most of this will feel
-familiar. Axle's own flavour is in three places, flagged as you reach
+Most of this will feel familiar. Axle's own flavour is in three places, flagged as you reach
 them:
 
 - **Error sets** live in the return type: `: i32 ! IOException`.
@@ -719,7 +718,7 @@ Two guard rails on the numeric operators:
   known at run time aborts the program (exit code 1, with a message). Float
   `/` and `%` follow **IEEE-754** instead: `1.0 / 0.0` is `+Inf`,
   `-1.0 / 0.0` is `-Inf`, and `0.0 / 0.0` and `x % 0.0` are `NaN`, with no
-  abort and no compile error. Under `@float(fast)` that no longer holds: the
+  abort and no compile error. Under `@float(fast)` that does not hold: the
   function promises LLVM that no operand or result is `NaN` or infinite, so a
   division that produces one has an undefined result. Keep `@float(fast)` off
   code that divides by a value that may be zero.
@@ -1346,7 +1345,7 @@ Everything else is refused, each with its own code:
 
 ## Exceptions
 
-Axle's error handling is **checked, but without Java's ceremony**. A
+Axle's error handling is **checked, without the ceremony**. A
 function that can fail declares what it fails with **in its return
 type** — the failure is part of the signature, as visible as the success
 type — and the compiler proves at every call site that each possible
@@ -1518,8 +1517,7 @@ function is refused with `E0511`. A hand-written `close()` that only one branch
 reaches does not count; the two forms above close at every exit.
 
 A `catch` / `finally` tail may follow, as on a bare `try`. The resources
-close **before** the `catch` runs and before the `finally`, which is the
-order Java gives the same spelling:
+close **before** the `catch` runs and before the `finally`:
 
 ```axle
 try (f : BufferedReader = open(p)) {

@@ -1,12 +1,12 @@
 # Type mapping — `HirType` → `Repr`
 
-**What.** The table that turns each Axle type (`HirType`) into the LLVM representation the kernel emits (`Repr`).
+**What.** The table that turns each Axle type (`HirType`) into the LLVM representation the LLVM kernel emits (`Repr`).
 
 **Why.** Every lowerer needs the same answer for a type. Sizes, layouts and ABI shapes are decided in one mapper, so two lowerers cannot disagree about a width.
 
 **How.** `HirTypeMapper::map` matches each variant once. The sections below cover the representations that need more than one line: strings and enums in full, and the RTTI slot and struct layout on their own pages.
 
-`types/table.rs::HirTypeMapper` — the only place that turns `HirType` into the kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
+`types/table.rs::HirTypeMapper` — the only place that turns `HirType` into the LLVM kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
 
 ## Mapping
 
@@ -19,7 +19,7 @@
 | `String` | opaque `PointerRepr` (ptr to a length-prefixed UTF-8 payload — see [String representation](#string-representation)) |
 | `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`callable_fn_type` special-case) |
 | `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is a stdlib **handle** class (the `i64`-handle exception, `HirTypeMapper::wraps_handle_class`) |
-| `Nullable<T>` | a **tagged `{ i1 present, T value }` struct** when `axle_hir::nullable::is_tagged` holds for `T` — every value primitive, every inline aggregate the type alone names (a tuple, a static `T[N]`, a function value, a SIMD vector), and every value type (`struct` / `enum`) other than a stdlib handle class. A handle class's `T \| null` is the `i64` of the handle, as above. Otherwise an opaque `PointerRepr` in which `null` is the sentinel. The rule is answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks/types/nullable_repr.rs`) — the tagged form has no teardown |
+| `Nullable<T>` | a **tagged `{ i1 present, T value }` struct** when `axle_hir_core::ty::nullable::is_tagged` holds for `T` — every value primitive, every inline aggregate the type alone names (a tuple, a static `T[N]`, a function value, a SIMD vector), and every value type (`struct` / `enum`) other than a stdlib handle class. A handle class's `T \| null` is the `i64` of the handle, as above. Otherwise an opaque `PointerRepr` in which `null` is the sentinel. The rule is answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks/types/nullable_repr.rs`) — the tagged form has no teardown |
 | `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerRepr` |
 | `Array { elem, size: Static(N) }` | `[N x T]` |
 | `Array { elem, size: Dynamic }` | opaque `PointerRepr` (ptr to header + data) |
@@ -27,7 +27,7 @@
 | `User(TypeId)` | registered `StructRepr` (Pass 1) — class / struct / enum (see [Enum representation](#enum-representation)); a bare stdlib **handle** class maps to `i64`; a trait maps to an opaque pointer everywhere, and a class or exception to one in parameter position |
 | `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructRepr` |
 | `Future<T>` | `IntRepr(i64)` — the shared handle ID; `axle_await` consumes it whichever backing the entry holds |
-| `Function(sig)` | a bare `ptr` when the signature's ABI is thin (`sig.abi.is_thin()`); otherwise a **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::types::fat_pointer_type` via `closure_fat_type`) — a closure carrier |
+| `Function(sig)` | a bare `ptr` when the signature's ABI is thin (`sig.abi.is_thin()`); otherwise a **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_llvm_kernel::types::fat_pointer_type` via `closure_fat_type`) — a closure carrier |
 | `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
 | `TypeParam(_)` | placeholder `i8` (template body) |
@@ -72,9 +72,9 @@ always free.
 Two readers implement the load-bearing `load i64 + and !STRING_STATIC_LEN_TAG`
 sequence: the runtime leaf `AxleString::len` / `axle_string_byte_len`
 (`axle_runtime::marshal::string_len`, folded `available_externally`
-so it inlines at `-O ≥ 2`, see `hir_codegen::optimization::attrs`) for
+so it inlines at `-O ≥ 2`, see `axle_codegen_lowering::optimization::attrs`) for
 general FFI-facing code, and the codegen builtin
-`hir_codegen::builtins::strings::lower_string_byte_len` (behind `byteLength`;
+`axle_codegen_lowering::builtins::strings::lower_string_byte_len` (behind `byteLength`;
 `__string_byte_len`
 in Axle source) for the handful of `std/text` pure-byte hot paths —
 `hashStringSeeded` (`std/text/hashing`) and the `HashMap<string, V>`
@@ -83,7 +83,7 @@ compare side `__stringEquals` / `__stringEqualsIgnoreCase` /
 otherwise cross the FFI boundary on every `HashMap` probe. The builtin
 skips `axle_string_byte_len`'s null guard, which is sound only because
 every one of those call sites is typed as a non-nullable `string`
-operand (`cmp_strings` in `hir_codegen::ops::cmp::strings` proves it for
+operand (`cmp_strings` in `axle_codegen_lowering::ops::cmp::strings` proves it for
 `==`); both readers must mask with the exact same constant, since routing
 a key's length through the builtin on the hash path and the runtime leaf
 on the equality path (or vice-versa) reintroduces the redundant read this
@@ -95,7 +95,7 @@ fat-pointer string is not viable). Two production sites:
 
 - **Literals** — codegen emits an 8-byte-aligned `{ i64 len, [N+1 x i8] }`
   global, with the static tag set in the length word, and hands out a constant
-  pointer to the byte field (`hir_codegen::expr::leaves::string_literal`). The
+  pointer to the byte field (`axle_codegen_lowering::expr::leaves::string_literal`). The
   header-less `intern_cstring` path (printf format strings, panic messages) is a
   distinct Rust type, `CStringPtr`: it does not widen into a `Value`, so it can
   be handed only to a C call (through `CStringPtr::as_c_arg`) and never reaches a
@@ -137,9 +137,9 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
   goes through) and `field_types` (the load type per field), both built from the
   declared field types so the two sides agree.
 
-Both shapes are the kernel's **tag-first aggregate**: field 0 is the
+Both shapes are the LLVM kernel's **tag-first aggregate**: field 0 is the
 discriminant, and whatever follows is the payload the discriminant chooses
-between. `axle_codegen_kernel::builder::tagged::tag_first_constant` owns that layout for the
+between. `axle_codegen_llvm_kernel::types::tag_first_constant` owns that layout for the
 constant case. It refuses a struct with no field 0, a field 0 that is not an
 integer, and a tag whose width differs from field 0's, so a producer cannot
 assemble a shape the readers do not expect.
@@ -219,5 +219,5 @@ handle class is `i64` and a trait is a pointer, whatever is registered for them.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A `T \| null` over a resource-owning value type is refused by E0001, because the drop path has no release gated on the present flag | Refused, not represented | A present-flag-gated release form in `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion`, then the refusal in `crates/2-sema/axle_sema/src/hir_checks/types/nullable_repr.rs` lifted |
+| A `T \| null` over a resource-owning value type is refused by E0001, because the drop path has no release gated on the present flag | Refused, not represented | A present-flag-gated release form in `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion`, then the refusal in `crates/2-sema/axle_sema_passes/src/hir_checks/types/nullable_repr.rs` lifted |
 | The `STRING_HEADER_SIZE` doc in `axle_common/src/limits.rs` still describes the header's block as a libc allocation | Stale comment outside this page | The doc of `STRING_HEADER_SIZE` in `crates/0-base/axle_common/src/limits.rs` |

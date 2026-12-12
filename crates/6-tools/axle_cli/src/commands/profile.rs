@@ -29,7 +29,7 @@ use axle_bench::{Ended, Sampler};
 use axle_cli::profile_dump::{self, FunctionTable, Measure, Profile};
 use axle_cli::profile_map::{self, MappedFn};
 use axle_cli::project;
-use axle_project::Manifest;
+use axle_project::manifest::Manifest;
 
 use super::create_private_dir;
 use super::profile_units::{fmt_bytes, fmt_kb, fmt_ms, fmt_ns};

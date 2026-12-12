@@ -13,7 +13,7 @@
 
 use std::mem;
 
-use axle_ast::{ClassMember, ConstructorDecl, EnumVariant, Mutability, StructField};
+use axle_ast::declaration::{ClassMember, ConstructorDecl, EnumVariant, Mutability, StructField};
 
 use super::annotations::annotation_lines;
 use super::function::{function_decl_doc, params_doc, throws_doc};
@@ -192,7 +192,7 @@ pub(super) fn variant_doc(cx: &mut LowerCtx, v: &EnumVariant) -> Doc {
 /// A struct member — a field or a method — addressed for the sequencer.
 pub(super) enum StructItem<'a> {
     Field(&'a StructField),
-    Method(&'a axle_ast::FunctionDecl),
+    Method(&'a axle_ast::declaration::FunctionDecl),
 }
 
 /// Lower one struct member.
@@ -214,7 +214,7 @@ pub(super) fn struct_item_doc(cx: &mut LowerCtx, it: &StructItem) -> Doc {
 /// `@vectorize(disable)` — leaving source that still compiles and no longer
 /// says what it meant. Neither can live in `fn_modifiers` instead: the
 /// top-level path emits both already, and a function would carry them twice.
-pub(super) fn method_doc(cx: &mut LowerCtx, fd: &axle_ast::FunctionDecl) -> Doc {
+pub(super) fn method_doc(cx: &mut LowerCtx, fd: &axle_ast::declaration::FunctionDecl) -> Doc {
     let mut parts = annotation_lines(cx, fd.annotations.iter());
     if let Some(marker) = fd.visibility.marker() {
         parts.push(Doc::text(format!("{marker} ")));
@@ -230,7 +230,7 @@ pub(super) fn method_doc(cx: &mut LowerCtx, fd: &axle_ast::FunctionDecl) -> Doc 
 /// wrote and drops every method in it.
 pub(super) enum EnumItem<'a> {
     Variant(&'a EnumVariant),
-    Method(&'a axle_ast::FunctionDecl),
+    Method(&'a axle_ast::declaration::FunctionDecl),
 }
 
 /// Lower one enum body item.
