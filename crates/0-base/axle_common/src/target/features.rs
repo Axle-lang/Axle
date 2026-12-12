@@ -195,22 +195,29 @@ impl SimdCapabilities {
                         self.has_fma = false;
                     }
                 }
-                // LLVM's implication chain: AVX-512F requires AVX2, so
-                // enabling the first enables the second and disabling the
-                // second disables the first.
+                // LLVM's implication chain: AVX-512F requires AVX2 and each
+                // wider level requires the baseline, so enabling one enables
+                // what it is built on and disabling one disables what needs it.
                 "avx2" => {
                     self.has_avx2 = enabled;
-                    if !enabled {
-                        self.has_avx512f = false;
+                    match enabled {
+                        true => self.has_sse2_or_neon = true,
+                        false => self.has_avx512f = false,
                     }
                 }
                 "avx512f" => {
                     self.has_avx512f = enabled;
                     if enabled {
                         self.has_avx2 = true;
+                        self.has_sse2_or_neon = true;
                     }
                 }
-                "fma" => self.has_fma = enabled,
+                "fma" => {
+                    self.has_fma = enabled;
+                    if enabled {
+                        self.has_sse2_or_neon = true;
+                    }
+                }
                 _ => {}
             }
         }
@@ -485,5 +492,15 @@ mod tests {
         let c = SimdCapabilities::from_feature_string("+avx2,+avx512f,+fma,-sse2");
         assert_eq!(c, SimdCapabilities::default());
         assert_eq!(c.max_f32_lanes(), 1);
+    }
+
+    /// The order of the tokens decides: a level enabled after the baseline was
+    /// switched off brings the baseline back, as LLVM's implication chain does.
+    #[test]
+    fn test_from_feature_string_enabling_a_wider_level_enables_the_baseline() {
+        for features in ["-sse2,+avx2", "-sse2,+avx512f", "-sse2,+fma"] {
+            let c = SimdCapabilities::from_feature_string(features);
+            assert!(c.has_sse2_or_neon, "{features}");
+        }
     }
 }

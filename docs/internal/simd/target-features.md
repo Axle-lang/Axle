@@ -64,8 +64,16 @@ string, without asking LLVM:
 1. **Starting set.** AArch64 always has NEON and FMA, whatever the CPU name. An
    x86-64 CPU name is looked up in the two tables of `axle_common`, below.
 2. **Feature tokens.** The feature string is then applied on top, token by
-   token, later tokens winning as in LLVM. `+avx512f` also enables AVX2, and
-   `-avx2` also disables AVX-512F, the implication chain LLVM follows.
+   token, later tokens winning as in LLVM. Enabling a level enables what it
+   is built on, and disabling one disables what needs it, the implication
+   chain LLVM follows:
+
+   | Token | Also sets |
+   |---|---|
+   | `+avx2`, `+avx512f`, `+fma` | the 128-bit baseline on |
+   | `+avx512f` | AVX2 on |
+   | `-avx2` | AVX-512F off |
+   | `-sse`, `-sse2`, `-neon` | AVX2, AVX-512F and FMA off |
 
 An unknown CPU name answers the architecture's baseline by design: it
 under-vectorises and never licenses an instruction the target may lack.
