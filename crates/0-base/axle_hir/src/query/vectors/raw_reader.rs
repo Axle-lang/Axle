@@ -169,12 +169,12 @@ impl HirExpr {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ops::CastKind;
 
     use super::*;
     use crate::expr::HirCastExpr;
     use crate::program::HirParameter;
-    use axle_hir_core::ids::{HirNodeId, LocalId};
-    use axle_hir_core::ops::CastKind;
 
     const READER: u32 = 7;
     const OPAQUE: u32 = 9;

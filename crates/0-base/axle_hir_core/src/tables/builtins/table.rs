@@ -8,6 +8,7 @@ use axle_common::word::WordWidth;
 use axle_common::word_access::{self, WordOp};
 
 use crate::ty::HirType;
+use crate::vector::BUFFER_ARGUMENT;
 
 /// Argument-count contract for a builtin. Mirrored onto the codegen
 /// kernel's own `Arity` at the L3 registration point (the kernel keeps a
@@ -325,6 +326,10 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         bare_prelude: false,
     },
 ];
+
+/// The argument position of a word intrinsic's buffer: the rows below take the
+/// buffer first, the position every buffer-addressing vector op takes too.
+pub const WORD_BUFFER_ARGUMENT: usize = BUFFER_ARGUMENT;
 
 /// The unsigned integer a word of `width` reads as, and a store of one takes.
 pub const fn word_value_type(width: WordWidth) -> HirType {

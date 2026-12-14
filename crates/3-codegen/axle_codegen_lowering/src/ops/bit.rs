@@ -142,8 +142,14 @@ fn reconcile_bitop_widths<'ctx>(
 
 /// Brings the shift count `r` to the bit width of `l` so LLVM's `shl` / `ashr` /
 /// `lshr` see same-typed operands: `zext` when narrower (a count is never
-/// negative), `trunc` when wider, since a count above the LHS width is poison in
-/// the LLVM langref anyway.
+/// negative), `trunc` when wider.
+///
+/// Truncating is sound because sema has already confined every non-literal count
+/// to `[0, width)` with a mask (`hir_builder::expr::binary::shift_count::confine`),
+/// so the dropped high bits are zero; a literal count outside the width is
+/// refused there with E0001. A count this function saw above the width would be
+/// `poison`, which is why the confinement is stamped before codegen and not
+/// decided here.
 fn match_shift_width<'ctx>(
     fb: FnBuilder<'ctx, '_>,
     operands: BitOperands<'ctx>,

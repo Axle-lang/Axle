@@ -60,7 +60,7 @@ impl HirExpr {
                 true => F32_EXACT_INTEGER_LIMIT,
                 false => F64_EXACT_INTEGER_LIMIT,
             };
-            return (value.abs() <= limit).then_some(*value as f64);
+            return (-limit..=limit).contains(value).then_some(*value as f64);
         }
         None
     }
@@ -232,6 +232,18 @@ mod tests {
                 folds,
                 "{value} as {to:?}"
             );
+        }
+    }
+
+    #[test]
+    fn test_literal_converted_to_float_refuses_the_extreme_integers() {
+        for value in [i128::MIN, i128::MAX] {
+            for to in [HirType::F32, HirType::F64] {
+                assert!(
+                    int(value).literal_converted_to_float(&to).is_none(),
+                    "{value} as {to:?}"
+                );
+            }
         }
     }
 

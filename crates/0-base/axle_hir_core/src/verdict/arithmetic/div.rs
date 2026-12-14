@@ -30,8 +30,12 @@ use crate::stamp::Stamped;
 ///
 /// # Persistence and storage
 ///
-/// Not persisted: the proof is rebuilt every compilation, and the default keeps
-/// every guard. A `HirArithBinary` carries it boxed and absent by default, since
+/// Not persisted by the payload that carries it: `HirArithBinary::div` is
+/// `#[serde(skip)]`, so a metadata blob holds no plan, the proof is rebuilt every
+/// compilation, and the default keeps every guard. The value itself does
+/// serialise standalone — [`Self::guard`] survives a round trip, the two operand
+/// ranges do not — so a payload that stopped skipping the field would carry the
+/// guard. A `HirArithBinary` carries it boxed and absent by default, since
 /// only `Div` and `Mod` ever use it while the payload sits on every `+ - *`;
 /// `None` and "every guard kept, nothing proved" are the same statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

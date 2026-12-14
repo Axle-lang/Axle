@@ -9,5 +9,5 @@ mod result;
 mod shape;
 mod spelling;
 
-pub use op::VectorOp;
+pub use op::{VectorOp, BUFFER_ARGUMENT};
 pub use shape::{VectorElem, VectorShape};

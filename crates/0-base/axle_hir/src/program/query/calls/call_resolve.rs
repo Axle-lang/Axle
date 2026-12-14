@@ -240,11 +240,15 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, MethodId, ParamId};
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
     use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::program::{HirFunction, HirParameter, HirTraitMethod};
     use crate::stmt::HirBlock;
+
+    /// The lane count of the vector the store and load fixtures operate on.
+    const STORE_LANES: u32 = 8;
 
     fn param(index: u32, name: &str, ownership: OwnershipKind) -> HirParameter {
         HirParameter {
@@ -612,6 +616,34 @@ mod tests {
             ids(&f.program.lent_arguments(&invocation)),
             vec![HirNodeId::new(40)]
         );
+    }
+
+    /// A vector `store` names no body, yet it writes the buffer it is handed: the
+    /// buffer argument is lent, the index and the value are not. A `load` of the
+    /// same buffer lends nothing.
+    #[test]
+    fn test_lent_arguments_of_a_vector_store_lend_the_buffer_and_a_load_lends_none() {
+        let f = fixture();
+        let shape = VectorShape::new(VectorElem::F32, STORE_LANES);
+        let store = call_expr(
+            HirCallTarget::VectorBuiltin {
+                shape,
+                op: VectorOp::Store,
+            },
+            vec![arg(50), arg(51), arg(52)],
+        );
+        let load = call_expr(
+            HirCallTarget::VectorBuiltin {
+                shape,
+                op: VectorOp::Load,
+            },
+            vec![arg(60), arg(61)],
+        );
+        assert_eq!(
+            ids(&f.program.lent_arguments(&store)),
+            vec![HirNodeId::new(50)]
+        );
+        assert!(f.program.lent_arguments(&load).is_empty());
     }
 
     /// A body lists its receiver as its first parameter and the call leads with the

@@ -154,15 +154,18 @@ fn arith_int_node<'ctx, 'hir>(
 /// Whether two nodes with the same operator and SSA operands emit the same
 /// instruction.
 ///
-/// The cache key holds no signedness, overflow meaning or guard plan, so it can
-/// only stand for an instruction that has none: a wrapping `+` `-` `*` is
-/// two's-complement whatever the signedness. A `/` `%` picks `sdiv` or `udiv`
-/// per node; a checked, saturating or reporting operation emits an instruction
-/// (or a guard) its wrapping twin lacks, and a reuse across them answers the
-/// wrong value or a missing trap.
+/// The cache key is `(op, lhs, rhs)`: no signedness, overflow meaning or guard
+/// plan, so only an instruction with no guard and no per-node opcode choice may
+/// share it. A wrapping `+` `-` `*` is two's-complement whatever the
+/// signedness. A `/` `%` picks `sdiv` or `udiv` per node; a checked, saturating
+/// or reporting operation emits an instruction (or a guard) its wrapping twin
+/// lacks, and a reuse across them answers the wrong value or a missing trap.
 ///
-/// An exact operation the engine proved in range is as repeatable as a wrapping
-/// one: it cannot trap, and the same SSA operands cannot leave the window at a
+/// An exact operation the engine proved in range may carry `nsw` / `nuw` while
+/// a wrapping twin carries none, and the two still share an entry: the flags
+/// are a claim about the operand values, and one SSA value pair is one pair of
+/// runtime values in a block, so what held at the first node holds at the
+/// second. It cannot trap, and the same operands cannot leave the window at a
 /// second node when they did not at the first. A checked one stays per site, so
 /// each keeps its own guard.
 fn is_determined_by_operands(b: &HirArithBinary) -> bool {
