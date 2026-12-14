@@ -121,7 +121,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "exception_chain", o1: Level { traps: 0, instructions: 66 }, o2: Level { traps: 0, instructions: 63 } },
     Budget { bench: "fan_out_scaling", o1: Level { traps: 1, instructions: 284 }, o2: Level { traps: 1, instructions: 296 } },
     Budget { bench: "fbm_noise", o1: Level { traps: 0, instructions: 163 }, o2: Level { traps: 0, instructions: 152 } },
-    Budget { bench: "gap_dda", o1: Level { traps: 19, instructions: 1209 }, o2: Level { traps: 13, instructions: 1227 } },
+    Budget { bench: "gap_dda", o1: Level { traps: 19, instructions: 1145 }, o2: Level { traps: 11, instructions: 1163 } },
     Budget { bench: "gather_sweep", o1: Level { traps: 1, instructions: 78 }, o2: Level { traps: 0, instructions: 97 } },
     Budget { bench: "ggx_brdf", o1: Level { traps: 0, instructions: 362 }, o2: Level { traps: 0, instructions: 358 } },
     Budget { bench: "graph_bfs_hashset", o1: Level { traps: 5, instructions: 615 }, o2: Level { traps: 5, instructions: 581 } },

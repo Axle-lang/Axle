@@ -494,12 +494,36 @@ cold and hot patterns. The `BranchProfile` enum catalogues seven sites:
 | Profile | Emitted by | Sema input | Description |
 |---|---|---|---|
 | `ExceptionUnwind` | codegen | none | throw path after `axle_has_exception` poll |
-| `RuntimeErrorGuard` | codegen | none | divide-by-zero / OOM / bounds-check / arena trim guards, and the refcount underflow abort |
+| `RuntimeErrorGuard` | codegen | none | divide-by-zero / OOM / bounds-check / arena trim guards, and the refcount underflow abort: `(1, 2^30)`, see below |
 | `LastStrongRelease` | codegen | none | the refcount release arm (dtor + free): `(1 / 1)`, no direction claimed. A uniquely owned object releases every time |
 | `LoopContinuation(HirTripCount)` | codegen | `HirLoopMeta::trip_count` | back-edge weight *computed* from the sema trip-count bound, not tabulated. `n` visits give `(n, 1)`; unknown gives 1024; saturates at 1024 |
 | `NullCheck` | codegen | none | `??` / `?.` null-check branches (true = cold); weight swapped via `attach_flipped` |
 | `UserColdArm` | codegen | `HirProgram::cold_if_arms` | user `if` / `else` arm sema proved always-cold (by exit via throw or cold call, or by position as a fault guard) |
 | `ArenaChunkExhausted` | codegen | none | bump pointer overran the chunk, calls the slow path; weight swapped via `attach_flipped` |
+
+**An abort edge is weighed apart from an edge that rejoins.** LLVM's block
+frequencies conserve flow, so an edge that leaves the program takes its
+probability away from every block after it, once per execution of the guard.
+
+```
+ loop body ──► guard ──► abort edge        never rejoins: the flow it takes is gone
+                 │
+                 └─────► next iteration ─► … ─► code after the loop
+```
+
+| Abort weight against a loop weighed `1024:1` | Effect |
+|---|---|
+| `1:1000` | the loop leaves through its abort more often than not; the code after it is weighed as cold |
+| larger than the back-edge weight compounded over three levels of nesting | the abort stays negligible however deep the guard sits |
+
+A call after the loop in the first case is a cold call site: the inliner holds
+it to the cold threshold, and a small `inlinehint` callee stays out of line.
+Which calls fall under it then depends on how many guarded loops precede them,
+which a split into codegen units changes.
+
+The arms that rejoin (`UserColdArm`, `ArenaChunkExhausted`) lose nothing
+downstream and keep `1:1000`. The guard is
+`axle_cli/tests/guarded_loop_call_site_opt.rs`, which reads the optimised IR.
 
 ## `!unpredictable` — a branch no predictor can learn
 

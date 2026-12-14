@@ -29,9 +29,22 @@ const UNKNOWN_LOOP_BACKEDGE_WEIGHT: u32 = 1024;
 /// Against a weight of 1, the post-call exception poll's taken edge.
 const EXCEPTION_UNWIND_WEIGHT: u32 = 2000;
 
-/// Against a weight of 1, an edge that is rare in well-typed code: runtime
-/// guards, an always-cold user arm, an exhausted arena chunk.
+/// Against a weight of 1, an edge that is rare in well-typed code and rejoins
+/// the flow afterwards: an always-cold user arm, an exhausted arena chunk.
 const RARE_EDGE_WEIGHT: u32 = 1000;
+
+/// Against a weight of 1, an edge that leaves the program: the abort of a
+/// runtime guard.
+///
+/// LLVM's block frequencies conserve flow, so an edge that never rejoins takes
+/// its probability away from everything after it, once per execution of the
+/// guard. A loop guarded on every iteration therefore leaves through its abort
+/// with probability `1 - (1 - 1/w)^trip`, and the code after it is weighed
+/// as cold: a call there is held to the cold-call-site inline threshold.
+/// The weight must dwarf the product of the back-edge weights of the loops
+/// around the guard, [`UNKNOWN_LOOP_BACKEDGE_WEIGHT`] per level, for the three
+/// levels it is sized for.
+const ABORT_EDGE_WEIGHT: u32 = 1 << 30;
 
 /// A non-null narrowed branch's hot weight, against 1.
 const NULL_CHECK_HOT_WEIGHT: u32 = 256;
@@ -43,7 +56,8 @@ const NULL_CHECK_HOT_WEIGHT: u32 = 256;
 pub enum BranchProfile {
     /// Post-call `axle_has_exception` poll: the throw path is extremely cold.
     ExceptionUnwind,
-    /// Runtime guards: `INT_MIN / -1`, division by zero, `new_array` count.
+    /// Runtime guards: `INT_MIN / -1`, division by zero, `new_array` count,
+    /// bounds. Their abort leaves the program, hence [`ABORT_EDGE_WEIGHT`].
     RuntimeErrorGuard,
     /// A loop back-edge, weighted by `HirLoopMeta::trip_count`: `(bound / 1)`
     /// for a bounded loop, `UNKNOWN_LOOP_BACKEDGE_WEIGHT` otherwise. See
@@ -72,9 +86,10 @@ impl BranchProfile {
     pub const fn weights(self) -> (u32, u32) {
         match self {
             BranchProfile::ExceptionUnwind => (1, EXCEPTION_UNWIND_WEIGHT),
-            BranchProfile::RuntimeErrorGuard
-            | BranchProfile::UserColdArm
-            | BranchProfile::ArenaChunkExhausted => (1, RARE_EDGE_WEIGHT),
+            BranchProfile::RuntimeErrorGuard => (1, ABORT_EDGE_WEIGHT),
+            BranchProfile::UserColdArm | BranchProfile::ArenaChunkExhausted => {
+                (1, RARE_EDGE_WEIGHT)
+            }
             BranchProfile::LoopContinuation(trip) => (loop_backedge_weight(trip), 1),
             BranchProfile::NullCheck => (NULL_CHECK_HOT_WEIGHT, 1),
             BranchProfile::LastStrongRelease => (1, 1),
@@ -202,6 +217,31 @@ mod tests {
             BranchProfile::LoopContinuation(at_most(UNKNOWN_LOOP_BACKEDGE_WEIGHT - 1)).weights(),
             (UNKNOWN_LOOP_BACKEDGE_WEIGHT - 1, 1),
             "a bound just under the default is still carried exactly"
+        );
+    }
+
+    /// An abort edge never rejoins, so the flow it takes away must stay
+    /// negligible however deep the loops it sits in are nested: a guard in a
+    /// three-deep nest of unclassified loops runs `UNKNOWN_LOOP_BACKEDGE_WEIGHT`
+    /// cubed times per entry.
+    #[test]
+    fn test_runtime_guard_abort_outweighs_a_three_deep_loop_nest() {
+        let (taken, not_taken) = BranchProfile::RuntimeErrorGuard.weights();
+        let nest = u64::from(UNKNOWN_LOOP_BACKEDGE_WEIGHT).pow(3);
+        assert!(
+            u64::from(not_taken) >= nest * u64::from(taken),
+            "a guard's abort must stay rarer than a three-deep loop nest runs it"
+        );
+    }
+
+    /// An edge that rejoins the flow loses nothing downstream, so its rarity
+    /// stays the moderate one.
+    #[test]
+    fn test_rejoining_cold_edges_keep_the_moderate_weight() {
+        assert_eq!(BranchProfile::UserColdArm.weights(), (1, RARE_EDGE_WEIGHT));
+        assert_eq!(
+            BranchProfile::ArenaChunkExhausted.weights(),
+            (1, RARE_EDGE_WEIGHT)
         );
     }
 
