@@ -13,37 +13,20 @@ under **Breaking**.
 
 ## [Unreleased]
 
-## [0.25.0] - 2026-12-14 — A new license, a JetBrains plugin and a round of security fixes
-
 ### Added
 
-- The language server tells the words that say who owns a value or may write it (`own`, `mut`, `var`, `drop`) with a new `ownership` semantic token modifier, and colours the segments of a `use` path (modules, then constants, types and functions by their spelling). The VS Code themes get a softer keyword colour, pink ownership words, a distinct struct colour and the type colour for primitive types.
-- Hovering a name or a module in a `use` line describes it: the project module and its file, the stdlib module and what it exports, or the imported declaration with its doc. The hover of a builtin call such as `println` shows its declared signature, and go-to-definition lands on the declared name instead of its first keyword.
-- A JetBrains plugin (`editors/jetbrains/`, shipped as `axle-lang-jetbrains.zip`) for every IDE of the IntelliJ platform from 2024.3: colouring, the language server's diagnostics, completion, navigation, rename, formatting, inlay hints and code lenses, run configurations for the `axle` subcommands, a new-project action and the toolchain actions.
 - **A program built for a baseline x86-64 processor runs its vector code at the level of the machine it starts on.** A function that works on vectors is compiled a second time for AVX2 and FMA (`x86-64-v3`), and a third time for AVX-512 (`x86-64-v4`) when it holds a 512-bit vector; the program reads the processor once at start and each call enters the widest copy the machine runs. Every copy answers the same bits. A build that already targets AVX2 and FMA carries no copy, and the `AXLE_SIMD_LEVEL` environment variable caps the level, to test the other copies on one machine.
 - **Automatic vectorisation covers more loops**: a `while` that steps a counter by one, temporaries inside the body, a store under an `if`/`else`, and reductions into a scalar local. A vector built from a literal list of reads of one buffer is loaded as one gather.
 - `convert`, `laneMin` and `laneMax` accept float lanes.
 
 ### Breaking
 
-- **`shellQuoteWindows` throws `IllegalArgumentException`** on a `%`, a CR or LF, or a backslash directly before a quote, instead of returning a line `cmd.exe` would read as something else; a trailing run of backslashes is doubled. A caller wraps the call in `try`/`catch`, or passes the arguments through `ProcessBuilder`.
-- **`std::ffi::runtime` is split by theme.** The grab-bag module becomes five: `std::ffi::panic` (`panicMsg`), `std::ffi::path` (`pathKind`, `pathMtimeMs`, `pathMkdir`, `pathMkdirs`, `pathRemoveRecursive`, `getCwd`, `setCwd`, `getExePath`, the `PATH_*` and `CWD_MOVED` constants), `std::ffi::file` (`fileOpen`, the `OPEN_*` codes), `std::ffi::env` (`envGet`, `envIsSet`, `envSet`, `envUnset`, the `ENV_*` constants) and `std::ffi::args` (`argCount`, `argAtInto`, the `ARG_*` constants). Names and signatures are unchanged: move each `use std::ffi::runtime::name;` to the module that now holds `name`. The libc bindings keep their paths, and `use std::ffi::libc::libc_malloc;` names the group without the `mem` segment.
 - **A store into a buffer parameter needs `mut`.** A vector `store` / `storeCompressed` and a word store such as `setU32BE` write the buffer they are handed, as `buf[i] = x` does: a parameter they write is declared `mut`, or the function is refused with **E0283**. Migration: add `mut` to the parameter and to the argument at each call.
 - **`--target-cpu` takes a processor, not a feature.** A CPU feature (`avx512`, `+avx2`), an empty value, or a value holding spaces or commas is refused with a diagnostic. Migration: pass features to `--target-features`.
 
 ### Changed
 
 - A wide struct that a function only reads is handed over behind a pointer to a copy made for the call, instead of field by field, which removes the per-field work of every such call. Nothing changes in what a program computes; a narrow struct, a `mut` or `own` parameter and a function used as a value keep their convention.
-- The HTTP client forwards only `Accept*` and `User-Agent` headers when a redirect leaves the origin (it removed just `Authorization`, `Cookie` and `Proxy-Authorization`), does not replay a body to another origin on a 307 or 308 (the redirect response is returned), and refuses a redirect from `https` to `http`.
-- In a `use` path every module segment of a project import is its own link: it opens that module, or shows the folder holding the modules below it, instead of always opening the last file.
-- **Axle is licensed under the GNU Affero General Public License, version 3
-  (`AGPL-3.0-only`).** The `LICENSE` file, the crate manifests (`license`), the
-  VS Code extension manifest and the Windows installer say so. The runtime and the
-  standard library — what the compiler links into every program — carry the Axle
-  Runtime Library Exception (`LICENSE-RUNTIME-EXCEPTION`), so the Axle code you write
-  and the binaries made from it can be released under any license, proprietary
-  ones included. Releases up to and including 0.24.0 were published under the MIT
-  License and stay available under it.
 - **A vector reduction answers the same bits on every target.** `sum`, `min` and
   `max` over a vector are built as an inline halving tree in lane order instead
   of a runtime reduction seeded with `0.0`: a sum of `-0.0` stays `-0.0`, and a
@@ -60,6 +43,35 @@ under **Breaking**.
 - A record read at a stride (`s[3 * i + m]`) now guards the whole record range its vector load covers, not only the member the source names: a buffer one element short is refused or calls the source loop.
 - A struct parameter passed by address (`mut` or read-only) is no longer attributed `memory(none)`, so the optimiser cannot drop the store that fills the caller's storage or the private copy.
 - A value computed in a loop from a variable the loop's own test changes (`while (i++ < n) { let k = i * 2; … }`) is computed on every pass again. It was moved ahead of the loop and kept its first value.
+
+## [0.25.0] - 2026-12-14 — A new license, a JetBrains plugin and a round of security fixes
+
+### Added
+
+- The language server tells the words that say who owns a value or may write it (`own`, `mut`, `var`, `drop`) with a new `ownership` semantic token modifier, and colours the segments of a `use` path (modules, then constants, types and functions by their spelling). The VS Code themes get a softer keyword colour, pink ownership words, a distinct struct colour and the type colour for primitive types.
+- Hovering a name or a module in a `use` line describes it: the project module and its file, the stdlib module and what it exports, or the imported declaration with its doc. The hover of a builtin call such as `println` shows its declared signature, and go-to-definition lands on the declared name instead of its first keyword.
+- A JetBrains plugin (`editors/jetbrains/`, shipped as `axle-lang-jetbrains.zip`) for every IDE of the IntelliJ platform from 2024.3: colouring, the language server's diagnostics, completion, navigation, rename, formatting, inlay hints and code lenses, run configurations for the `axle` subcommands, a new-project action and the toolchain actions.
+
+### Breaking
+
+- **`shellQuoteWindows` throws `IllegalArgumentException`** on a `%`, a CR or LF, or a backslash directly before a quote, instead of returning a line `cmd.exe` would read as something else; a trailing run of backslashes is doubled. A caller wraps the call in `try`/`catch`, or passes the arguments through `ProcessBuilder`.
+- **`std::ffi::runtime` is split by theme.** The grab-bag module becomes five: `std::ffi::panic` (`panicMsg`), `std::ffi::path` (`pathKind`, `pathMtimeMs`, `pathMkdir`, `pathMkdirs`, `pathRemoveRecursive`, `getCwd`, `setCwd`, `getExePath`, the `PATH_*` and `CWD_MOVED` constants), `std::ffi::file` (`fileOpen`, the `OPEN_*` codes), `std::ffi::env` (`envGet`, `envIsSet`, `envSet`, `envUnset`, the `ENV_*` constants) and `std::ffi::args` (`argCount`, `argAtInto`, the `ARG_*` constants). Names and signatures are unchanged: move each `use std::ffi::runtime::name;` to the module that now holds `name`. The libc bindings keep their paths, and `use std::ffi::libc::libc_malloc;` names the group without the `mem` segment.
+
+### Changed
+
+- The HTTP client forwards only `Accept*` and `User-Agent` headers when a redirect leaves the origin (it removed just `Authorization`, `Cookie` and `Proxy-Authorization`), does not replay a body to another origin on a 307 or 308 (the redirect response is returned), and refuses a redirect from `https` to `http`.
+- In a `use` path every module segment of a project import is its own link: it opens that module, or shows the folder holding the modules below it, instead of always opening the last file.
+- **Axle is licensed under the GNU Affero General Public License, version 3
+  (`AGPL-3.0-only`).** The `LICENSE` file, the crate manifests (`license`), the
+  VS Code extension manifest and the Windows installer say so. The runtime and the
+  standard library — what the compiler links into every program — carry the Axle
+  Runtime Library Exception (`LICENSE-RUNTIME-EXCEPTION`), so the Axle code you write
+  and the binaries made from it can be released under any license, proprietary
+  ones included. Releases up to and including 0.24.0 were published under the MIT
+  License and stay available under it.
+
+### Fixed
+
 - A target feature string that disables an SSE level above the baseline (`-sse4.2`, `-sse3`) no longer switches off 128-bit vectors: `@vectorize(width: 4)` was refused and automatic vectorisation fell back to scalar code on such a target. Only `-sse`, `-sse2` or `-neon` removes the baseline.
 - A class that lists only a sub-trait (`class C : Relay<i32>` over `trait Relay<T> : Source<T>`) is now held to the supertrait's contract with `T` bound to `i32`: a `pull()` that returns another type is refused (E0029) instead of compiling into a call that reads the wrong type.
 - An `impl Trait for T` block now accepts a body that only reads a parameter its trait declares `mut` (a handle), as a class clause already did; a `mut` struct parameter, which is passed by address, is refused by both.
