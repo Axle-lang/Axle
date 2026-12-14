@@ -406,6 +406,7 @@ a name.
 | `CHANGELOG.md` | `## [0.25.0] - 2026-12-14 — A new license, a JetBrains plugin and a round of security fixes` | the release author |
 | The tag message, first line | `v0.25.0 — A new license, a JetBrains plugin and a round of security fixes` | the release author |
 | The GitHub release title | `Axle v0.25.0 — A new license, a JetBrains plugin and a round of security fixes` | `.github/workflows/release.yml`, from the heading |
+| The GitHub release text | the tag message after its first line, then the file list | `.github/workflows/release.yml`, from the tag |
 
 The tag itself stays a bare `vX.Y.Z`, annotated: a tool parses it. The tag
 message is plain language for a reader (what is new, breaking changes with their

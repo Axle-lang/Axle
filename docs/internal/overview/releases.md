@@ -50,6 +50,7 @@ derived from it.
 | `CHANGELOG.md` | `## [0.25.0] - 2026-12-14 — A new license, a JetBrains plugin and a round of security fixes` | the release author |
 | The tag message, first line | `v0.25.0 — A new license, a JetBrains plugin and a round of security fixes` | the release author |
 | The GitHub release title | `Axle v0.25.0 — A new license, a JetBrains plugin and a round of security fixes` | `.github/workflows/release.yml`, from the heading |
+| The GitHub release text | the tag message after its first line, then the file list | `.github/workflows/release.yml`, from the tag |
 
 ## A message a person can read
 
@@ -90,5 +91,6 @@ has no name, next to its other checks: the version in `Cargo.toml`, the section
 being non-empty, the README badge and the commit being on the default branch. It
 runs before the tag exists, so a refused release leaves nothing to delete.
 
-The tag message itself is not checked: it is prose, and the release text on
-GitHub comes from the changelog section.
+The tag message itself is not checked: it is prose. It is what the release page
+shows, so it is written for readers. A tag with no message body, such as the one
+a manual run creates, falls back to the changelog section of the version.

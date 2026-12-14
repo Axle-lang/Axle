@@ -126,7 +126,7 @@ commit that is on the default branch. Then:
 | `publish-apt`       | hands the signed `.deb` to the apt host                   | `APT_HOST`, `APT_DEPLOY_KEY`, `APT_HOST_FINGERPRINT`     |
 | `deploy-web`        | rebuilds and deploys both sites once the bucket is updated | the Cloudflare pair above                               |
 
-`.deb` signing reads `GPG_PRIVATE_KEY` and `GPG_KEY_ID`. A step whose secrets are
+`.deb` signing reads `GPG_PRIVATE_KEY_B64` and `GPG_KEY_ID`. A step whose secrets are
 unset is skipped with a warning, not failed. The last three steps run only when
 the tag is the newest `vX.Y.Z`, so re-running an old tag files its GitHub release
 and leaves what users download untouched.
