@@ -716,7 +716,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            48660  (345 files)
+  hir_analyses/                            49516  (354 files)
     mod.rs                                   150
     schedule.rs                              411
     schedule_bounds.rs                       132
@@ -758,7 +758,7 @@ src/
         plan.rs                              153
         tests.rs                             270  [test]
         tours.rs                             139
-    bounds/                                22198  (144 files)
+    bounds/                                22204  (144 files)
       bounds_dom.rs                          406
       mod.rs                                  22
       narrowing_roundtrip.rs                  63
@@ -777,9 +777,9 @@ src/
         spine.rs                             133
         scan/                                  0  (1 files)
           tests.rs                           177  [test]
-      range/                                4235  (28 files)
+      range/                                4241  (28 files)
         callees.rs                           229
-        carry.rs                             308
+        carry.rs                             314
         collect.rs                           195
         counter.rs                           162
         ctx.rs                               279
@@ -935,27 +935,38 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   53
-    effects/                                3191  (25 files)
+    effects/                                4039  (34 files)
       arena_usage.rs                          49
       body_stamps.rs                          76
       call_effects.rs                        378
       call_effects_tables.rs                  72
       callee_writes.rs                        81
-      cold_fn.rs                             230
+      cold_fn.rs                             260
       error_numbering.rs                      36
       failure_record.rs                       81
       hash_key_usage.rs                       97
       may_throw.rs                           339
       mod.rs                                  24
-      nofree.rs                              252
-      purity.rs                              406
+      nofree.rs                              283
+      purity.rs                              390
       tail_call.rs                           146
       tail_expr.rs                            75
       call_effects/                           75  (1 files)
         caches.rs                             75
+      cold_fn/                               239  (3 files)
+        journal.rs                           151
+        journal_tests.rs                     248  [test]
+        verdict.rs                            88
       failure_record/                          0  (1 files)
         tests.rs                             166  [test]
-      purity/                                 54  (1 files)
+      nofree/                                182  (3 files)
+        journal.rs                           111
+        journal_tests.rs                     236  [test]
+        verdict.rs                            71
+      purity/                                436  (4 files)
+        finding.rs                           184
+        journal.rs                           198
+        journal_tests.rs                     327  [test]
         patterns.rs                           54
       termination/                           720  (7 files)
         call_edges.rs                         64
@@ -1099,10 +1110,10 @@ src/
         run.rs                                44
         seed.rs                              365
         stamp.rs                             275
-    shared/                                 2951  (18 files)
+    shared/                                 2953  (18 files)
       call_graph.rs                           74
       callee_lists.rs                         84
-      div_facts.rs                           177
+      div_facts.rs                           179
       enumerated_calls.rs                    266
       enumerated_calls_tests.rs              103  [test]
       inline_expansion.rs                    144
@@ -1355,7 +1366,7 @@ src/
       gather_prefetch/                       697  (3 files)
         mod.rs                               336
         recognise.rs                         361
-        tests.rs                            1028  [test]
+        tests.rs                            1029  [test]
       licm/                                 1039  (5 files)
         first_iteration.rs                    86
         invariance.rs                        414
@@ -1728,11 +1739,11 @@ src/
       mod.rs                                 213
       post_check.rs                          279
       pre_check.rs                           338
-  pass/                                      306  (4 files)
+  pass/                                      304  (4 files)
     facts.rs                                 140
     mod.rs                                    39
     report.rs                                 34
-    watch.rs                                  93
+    watch.rs                                  91
   pipeline/                                  814  (4 files)
     checks_schedule.rs                       390
     mod.rs                                    16
@@ -1894,15 +1905,15 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      44
   recorder.rs                                 48
-  blocker/                                   789  (3 files)
-    kind.rs                                  456
+  blocker/                                   886  (3 files)
+    kind.rs                                  505
     mod.rs                                     6
-    repair.rs                                327
-  entry/                                     226  (4 files)
+    repair.rs                                375
+  entry/                                     255  (4 files)
     decision.rs                               37
     mod.rs                                    10
-    outcome.rs                                30
-    subject.rs                               149
+    outcome.rs                                40
+    subject.rs                               168
 ```
 
 ## Limits / Uncabled

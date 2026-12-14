@@ -39,7 +39,7 @@
 //! `no_free` / `no_sync` are claimed only for a body with **no observed side
 //! effect at all**: every freeing operation (`Free`, the drop-insertion
 //! `Drop*` / `Free*`) and every synchronising one (`Synchronized`, an atomic
-//! `Refcount{Inc,Dec}`) sets `observed_side_effect`, so the gate keeps `nofree`
+//! `Refcount{Inc,Dec}`) taints the body, so the gate keeps `nofree`
 //! off a field-freeing destructor (a use-after-free the optimiser would be free
 //! to introduce) and `nosync` off a thread-shared atomic refcount (a racy
 //! reorder). A side-effecting body simply loses the two flags — the memory-safe
@@ -47,6 +47,11 @@
 //!
 //! The broader call-graph `nofree` is a separate stamp raised by
 //! [`super::nofree`]; this pass owns only the body-local classification.
+//!
+//! Every function the pass classifies files one decision-journal line: the
+//! rule its effect was proven under, or the first premise the body lacked
+//! (`finding`, `journal`). A native declaration files whether or not the
+//! libm whitelist vouches for it.
 //!
 //! ## Native whitelist
 //!
@@ -82,8 +87,17 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind};
 
+use axle_sema_decisions::recording;
+
 use crate::hir_analyses::purity_compose::{self, Stripped};
 
+use finding::{Classification, Taint};
+use journal::NativeClaim;
+
+mod finding;
+mod journal;
+#[cfg(test)]
+mod journal_tests;
 mod patterns;
 
 /// Classify every function body and stamp [`HirProgram::purity`].
@@ -105,12 +119,14 @@ mod patterns;
 pub(crate) fn run(program: &mut HirProgram) {
     // A native FFI declaration has no analysable body; only the per-symbol
     // whitelist can vouch for its effects.
-    let mut table: HashMap<FunctionId, PurityInfo> = program
-        .functions
-        .iter()
-        .filter(|f| f.is_native)
-        .filter_map(|f| native_purity(f).map(|info| (f.id, info)))
-        .collect();
+    let mut table: HashMap<FunctionId, PurityInfo> = HashMap::new();
+    for native in program.functions.iter().filter(|f| f.is_native) {
+        let claim = NativeClaim::of(native);
+        claim.file();
+        if let Some(info) = claim.info {
+            table.insert(native.id, info);
+        }
+    }
     // A body's summary reads its direct callees' (`purity_compose`), so the
     // table is iterated to its fixed point. It starts from "nothing is known"
     // and each round can only improve an entry, so it stops; the bound is the
@@ -132,6 +148,12 @@ pub(crate) fn run(program: &mut HirProgram) {
 
         if !changed {
             break;
+        }
+    }
+    // Read against the settled table, so the line filed is the summary stamped.
+    if recording() {
+        for f in program.iter_user_functions() {
+            Classification::of(f, &table).file(f.id);
         }
     }
     program.purity.extend(table);
@@ -189,63 +211,22 @@ fn native_purity(f: &HirFunction) -> Option<PurityInfo> {
 }
 
 fn classify_function(f: &HirFunction, callees: &HashMap<FunctionId, PurityInfo>) -> PurityInfo {
-    let mut walker = PurityWalker::new(callees);
-    walker.visit_block(&f.body);
-    let memory_effect = if walker.observed_side_effect {
-        MemoryEffect::Unknown
-    } else if walker.observed_memory_read {
-        if walker.observed_non_argmem_read {
-            // Reads memory, but at least one access is rooted outside
-            // the parameter set (a local pointer, a string literal) —
-            // the coarse `memory(read)`.
-            MemoryEffect::ReadOnly
-        } else {
-            // Every memory access is reached through the function's own
-            // pointer parameters (`self` included) — the sharper
-            // `memory(argmem: read)`.
-            MemoryEffect::ArgMemRead
-        }
-    } else {
-        MemoryEffect::None
-    };
-
-    // A struct taken as the address of the caller's storage — a `mut`
-    // parameter or a read-only one — is read through that address wherever the
-    // body uses the parameter, and a bare use of it is a leaf the walk takes
-    // for a register read. Claiming no memory effect would let the optimiser
-    // drop the store that fills the storage or the copy.
-    let reads_through_a_parameter_pointer = f.params.iter().any(|p| p.passing.is_through_pointer());
-
-    let memory_effect = match memory_effect {
-        MemoryEffect::None if reads_through_a_parameter_pointer => MemoryEffect::ArgMemRead,
-        other => other,
-    };
-    PurityInfo {
-        memory_effect,
-
-        // `no_free` / `no_sync` are claimed only for a body with no observed side
-        // effect: a freeing body carries a `Drop*` / `Free*` statement and a
-        // thread-shared one an atomic refcount. Claiming either wrongly is a
-        // use-after-free / racy reorder, so the safe direction loses the attribute.
-        no_free: !walker.observed_side_effect && !walker.has_free,
-        no_sync: !walker.observed_side_effect && !walker.has_sync,
-    }
+    Classification::of(f, callees).info()
 }
 
 struct PurityWalker<'a> {
     /// The summaries known so far, which a direct call composes.
     callees: &'a HashMap<FunctionId, PurityInfo>,
-    /// `true` once any expression / statement beyond a read-only shape
-    /// is observed (a write, call, allocation, throw, loop, …).
-    observed_side_effect: bool,
+    /// The first expression / statement beyond a read-only shape observed (a
+    /// write, call, allocation, throw, loop, …).
+    taint: Option<Taint>,
     /// `true` once a read-only memory access (field / index / deref) is
-    /// observed. Only meaningful while `observed_side_effect` is false.
+    /// observed. Only meaningful while `taint` is `None`.
     observed_memory_read: bool,
     /// `true` once a read-only access is rooted outside the parameter
     /// set (a local pointer, a global, a string literal). Distinguishes
     /// `memory(argmem: read)` (all reads param-rooted) from the coarser
-    /// `memory(read)`. Only meaningful while `observed_side_effect` is
-    /// false.
+    /// `memory(read)`. Only meaningful while `taint` is `None`.
     observed_non_argmem_read: bool,
     has_free: bool,
     has_sync: bool,
@@ -255,12 +236,17 @@ impl<'a> PurityWalker<'a> {
     fn new(callees: &'a HashMap<FunctionId, PurityInfo>) -> Self {
         Self {
             callees,
-            observed_side_effect: false,
+            taint: None,
             observed_memory_read: false,
             observed_non_argmem_read: false,
             has_free: false,
             has_sync: false,
         }
+    }
+
+    /// Keeps the first premise the body lacked: the one a reader repairs first.
+    fn record_taint(&mut self, cause: Taint) {
+        self.taint.get_or_insert(cause);
     }
 
     fn visit_block(&mut self, block: &HirBlock) {
@@ -288,11 +274,11 @@ impl<'a> PurityWalker<'a> {
             }
             HirStmtKind::Free(_) => {
                 self.has_free = true;
-                self.observed_side_effect = true;
+                self.record_taint(Taint::Release);
             }
             HirStmtKind::Synchronized(s) => {
                 self.has_sync = true;
-                self.observed_side_effect = true;
+                self.record_taint(Taint::Synchronize);
                 self.visit_block(&s.body);
             }
             HirStmtKind::If(branch) => self.visit_if(branch),
@@ -305,11 +291,11 @@ impl<'a> PurityWalker<'a> {
             | HirStmtKind::ForLoop(_)
             | HirStmtKind::ForOf(_)
             | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::TryCatch(_)
-            | HirStmtKind::Defer(_)
-            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::Continue => self.record_taint(Taint::Loop),
+            HirStmtKind::Throw(_) | HirStmtKind::TryCatch(_) | HirStmtKind::Defer(_) => {
+                self.record_taint(Taint::Unwind);
+            }
+            HirStmtKind::FreeArray { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
@@ -320,16 +306,14 @@ impl<'a> PurityWalker<'a> {
             | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
-            | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::SuperCall(_)
-            | HirStmtKind::Block(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::Error => {
-                self.observed_side_effect = true;
+            | HirStmtKind::DropClosureEnv { .. } => self.record_taint(Taint::Release),
+            HirStmtKind::ArrayFill(_) | HirStmtKind::ArrayCopy(_) | HirStmtKind::ArrayMove(_) => {
+                self.record_taint(Taint::WritesElements);
             }
+            HirStmtKind::SuperCall(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => self.record_taint(Taint::OpaqueStatement),
         }
     }
 
@@ -381,7 +365,7 @@ impl<'a> PurityWalker<'a> {
         } else if let Some(stripped) = purity_compose::strip_known_calls(expr, self.callees) {
             self.compose(stripped);
         } else {
-            self.observed_side_effect = true;
+            self.record_taint(Taint::expression(expr));
         }
     }
 
@@ -489,7 +473,7 @@ mod tests {
         let empty = HashMap::new();
         let mut walker = PurityWalker::new(&empty);
         walker.visit_block(&pure_arith_block());
-        assert!(!walker.observed_side_effect);
+        assert!(walker.taint.is_none());
         assert!(!walker.has_free);
         assert!(!walker.has_sync);
     }
@@ -754,7 +738,7 @@ mod tests {
         let empty = HashMap::new();
         let mut walker = PurityWalker::new(&empty);
         walker.visit_block(&body);
-        assert!(walker.observed_side_effect);
+        assert!(walker.taint.is_some());
         assert!(walker.has_free);
     }
 

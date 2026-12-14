@@ -321,6 +321,54 @@ impl Blocker {
             Blocker::CountNotBoundedAbove => {
                 "give the count a finite upper bound: a literal, a mask, or a guard `n <= limit`"
             }
+            Blocker::BodyHoldsLoop => {
+                "take the loop out of the function, or accept that a loop may never end and so stays unclassified"
+            }
+            Blocker::BodyMayUnwind => {
+                "move the `throw`, `try` or `defer` into a caller, or accept the unclassified body"
+            }
+            Blocker::BodyReleasesStorage => {
+                "move the release out of the function, or accept that a body that frees keeps the conservative effect"
+            }
+            Blocker::BodySynchronizes => {
+                "move the `synchronized` region into a caller, or accept the conservative effect"
+            }
+            Blocker::BodyHoldsOpaqueStatement => {
+                "flatten the nested block, or move the `unsafe` region, nested item or `super(...)` call out of the body"
+            }
+            Blocker::BodyWritesMemory => {
+                "move the write into a caller, or accept that a writing body keeps the conservative effect"
+            }
+            Blocker::CalleeHasNoSummary => {
+                "call a function by name whose own body is classified and writes nothing; a method, trait, builtin or indirect call has no summary"
+            }
+            Blocker::ExpressionNotEffectFree => {
+                "reduce the expression to arithmetic, a read through a place, or a call the pass can summarise"
+            }
+            Blocker::PatternReadsMemory => {
+                "match on integer, bool, char or `null` patterns, or move the string or struct match out of the function"
+            }
+            Blocker::NativeNotWhitelisted => {
+                "nothing — a foreign body is claimed only for a libm symbol; the runtime symbols are claimed by the backend's own catalogue"
+            }
+            Blocker::BodyResetsArena => {
+                "keep the arena out of the function, so no reset runs at its exit"
+            }
+            Blocker::BodyRunsOpaqueCode => {
+                "move the `spawn`, `await` or coroutine creation into a caller"
+            }
+            Blocker::CalleeTargetUnresolved => {
+                "call the function by name, so the call graph can follow it, instead of a trait slot, function value or import"
+            }
+            Blocker::CalleeMayFree => {
+                "make the callee the detail names free nothing, or call it from a function that does not need `nofree`"
+            }
+            Blocker::SomePathLeavesNormally => {
+                "make every path of the function throw, or declare it `@heat(cold)`"
+            }
+            Blocker::BothArmsLeaveColdly => {
+                "nothing — a weight steers one arm, and both of these are the unlikely one"
+            }
         }
     }
 }
@@ -470,6 +518,44 @@ mod tests {
             .map(Blocker::what_would_unblock)
             .collect();
         assert_eq!(answers.len(), blockers.len());
+    }
+
+    /// The effect, free and cold refusals each say what to change, and no two say
+    /// the same thing.
+    #[test]
+    fn test_what_would_unblock_effect_free_and_cold_blockers_are_distinct() {
+        let blockers = [
+            Blocker::BodyHoldsLoop,
+            Blocker::BodyMayUnwind,
+            Blocker::BodyReleasesStorage,
+            Blocker::BodySynchronizes,
+            Blocker::BodyHoldsOpaqueStatement,
+            Blocker::BodyWritesMemory,
+            Blocker::CalleeHasNoSummary,
+            Blocker::ExpressionNotEffectFree,
+            Blocker::PatternReadsMemory,
+            Blocker::NativeNotWhitelisted,
+            Blocker::BodyResetsArena,
+            Blocker::BodyRunsOpaqueCode,
+            Blocker::CalleeTargetUnresolved,
+            Blocker::CalleeMayFree,
+            Blocker::SomePathLeavesNormally,
+            Blocker::BothArmsLeaveColdly,
+        ];
+        let answers: HashSet<&str> = blockers
+            .into_iter()
+            .map(Blocker::what_would_unblock)
+            .collect();
+        assert_eq!(answers.len(), blockers.len());
+    }
+
+    /// A refusal that is a choice opens its answer with `nothing`.
+    #[test]
+    fn test_what_would_unblock_effect_and_cold_dead_ends_open_with_nothing() {
+        for blocker in [Blocker::NativeNotWhitelisted, Blocker::BothArmsLeaveColdly] {
+            let answer = blocker.what_would_unblock();
+            assert!(answer.starts_with("nothing"), "{blocker:?}: {answer}");
+        }
     }
 
     /// Refusals with different missing premises get different answers, so the

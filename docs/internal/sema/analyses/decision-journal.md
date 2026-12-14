@@ -131,6 +131,11 @@ fold's rule, or the one premise the site lacks; [`arithmetic-folds.md`](../trans
 or the furthest premise of the grow; [`allocation.md`](lowering-stamps/allocation.md)),
 `array_count_check_downgrade` (two lines per counted allocation, one for the sign
 guard and one for the size ceiling; [`allocation.md`](lowering-stamps/allocation.md)),
+`purity` (a memory effect proven, or the first premise a body lacked),
+`nofree` (a function proven free-free, or its own free, or the callee the taint came
+through; [`purity.md`](effects/purity.md#the-journal-what-a-function-was-proven-or-lacked)),
+`cold_fn` (a function or an `if` arm made cold, the throwing function that nearly was,
+and an `if` with two cold arms; [`cold-fn.md`](effects/cold-fn.md)),
 the refcount decisions (`param_rc_convention`, `refcount_balance`, below), and
 the observer's own `pass/watch`.
 
@@ -138,7 +143,10 @@ the observer's own `pass/watch`.
 > `bounds/range/place.rs`, `bounds/bounds_dom/sig.rs`, `loops/loop_bounds_hoist/verdict.rs`,
 > `relational/dataflow/width_stamp.rs`, `loops/simd_multiversion/journal.rs`,
 > `crates/2-sema/axle_sema_passes/src/hir_passes/numeric/mersenne_modulo/journal.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom/miss.rs` and
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/array_count_check_downgrade/journal.rs` were confirmed. The other names were
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/array_count_check_downgrade/journal.rs`,
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/journal.rs`,
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal.rs` and
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/cold_fn/journal.rs` were confirmed. The other names were
 > not checked one by one.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
@@ -168,6 +176,12 @@ The first localises and is total; the second repairs and is deep. Reporting only
 the second leaves most of the schedule silent; reporting only the first says a
 pass did nothing without ever saying why.
 
+The observer files `Outcome::PassChangedProgram` for a pass that changed the
+program, never `Applied(Reason::Conservative)`: a fingerprint proves a change,
+not a rule, and `Conservative` means nothing was proven. `Outcome::applied()` is
+true for it, so a consumer that counts concluded passes needs no second case;
+`--emit=decisions` renders it as `changed-program` with no parenthesised token.
+
 Consumers separate the tiers on `Subject::PassEffect`. The subject is a closed
 enumeration rather than a string at each producer, because a misspelled axis
 files a verdict no query returns and no reader misses — an empty answer is a
@@ -175,12 +189,6 @@ legitimate answer everywhere else in this tool. `Decision::pass` stays a string,
 since the schedule table is the single source of those names and a parallel enum
 would be a second one to drift against; what holds it is a test asserting every
 recorded name is a row the schedule actually ran.
-
-The observer files `Outcome::PassChangedProgram` for a pass that changed the
-program, never `Applied(Reason::Conservative)`: a fingerprint proves a change,
-not a rule, and `Conservative` means nothing was proven. `Outcome::applied()` is
-true for it, so a consumer that counts concluded passes needs no second case;
-`--emit=decisions` renders it as `changed-program` with no parenthesised token.
 
 **Where to hook.** At the point a pass *considered a site and concluded* —
 recording where it never had a site at all reports the absence of an opportunity
@@ -367,6 +375,7 @@ to compare them, and two runs on two threads must not interleave their records.
 | a row no toggle reaches reports too | `axle_mcp` `test_trace_row_without_toggle_is_observed` |
 | an uninstrumented pass still reports | `axle_mcp` `test_trace_covers_every_pass_not_only_the_instrumented_ones` |
 | a refcount refusal names its channel, shape or cause | `param_rc_convention::tests::test_journal_*`, `refcount_balance::tests::test_journal_*`, `thread_locality::tests::test_thread_locality_refusal_names_*` |
-| journalling moves no stamp | `…::test_stamp_is_unchanged_by_recording` in `param_rc_convention` and `refcount_balance`, `thread_locality::tests::test_thread_locality_stamp_is_unchanged_by_recording` |
+| journalling moves no stamp | `…::test_stamp_is_unchanged_by_recording` in `param_rc_convention` and `refcount_balance`, `thread_locality::tests::test_thread_locality_stamp_is_unchanged_by_recording`, `test_journal_stamps_are_unchanged_by_recording` in `purity`, `nofree` and `cold_fn` |
+| an effect, free or cold refusal names its premise, and a non-candidate files nothing | the `test_journal_*` tests in `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/journal_tests.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal_tests.rs` and `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/cold_fn/journal_tests.rs` |
 | a refusal is reachable from `fn:` | `axle_mcp` `test_why_fn_reports_the_bounds_refusal_taken_inside_that_function` |
 | a pass that abandons a whole loop still files | `axle_mcp` `test_why_not_names_the_loop_the_hoist_abandoned` |

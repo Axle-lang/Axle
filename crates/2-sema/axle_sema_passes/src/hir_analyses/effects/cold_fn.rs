@@ -32,16 +32,25 @@
 //! computed with no transitive input, a single pass with no fixpoint); the
 //! per-`if` hint then reads the finished cold set, so a branch that
 //! unconditionally calls `fail(...)` is recognised as cold.
+//!
+//! Every function declared or proven cold, every warm one that throws on some
+//! path, and every `if` with a cold arm files one decision-journal line
+//! (`verdict`, `journal`); a function that never throws and an `if` with no cold
+//! arm are no candidates and file nothing.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, HirNodeId};
 #[cfg(test)]
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ColdArm, Heat};
+use axle_hir_core::verdict::ColdArm;
+#[cfg(test)]
+use axle_hir_core::verdict::Heat;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram};
+#[cfg(test)]
+use axle_hir::program::HirFunction;
+use axle_hir::program::HirProgram;
 #[cfg(test)]
 use axle_hir::stmt::HirThrowStmt;
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
@@ -49,27 +58,39 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
 use crate::hir_analyses::relational::leading_fault_guard;
 
+use verdict::{ArmVerdict, ColdWhy, Coldness};
+
+mod journal;
+#[cfg(test)]
+mod journal_tests;
+mod verdict;
+
 /// Populate `program.cold_functions` (functions that always throw) and
 /// `program.cold_if_arms` (per-`if` cold-arm branch hints).
 pub(crate) fn run(program: &mut HirProgram) {
     // Function coldness is purely syntactic — an empty cold set means the
     // exit classifier ignores the transitive cold-call rule, so this pass
     // needs no fixpoint.
-    let cold: HashSet<FunctionId> = program
-        .iter_user_functions()
-        .filter(|f| f.heat == Heat::Cold || always_throws(f))
-        .map(|f| f.id)
-        .collect();
+    let mut cold: HashSet<FunctionId> = HashSet::new();
+    for f in program.iter_user_functions() {
+        let coldness = Coldness::of(f);
+        coldness.file(f);
+        if coldness.is_cold() {
+            cold.insert(f.id);
+        }
+    }
 
     // The per-`if` hints read the *finished* cold set, so a branch whose
     // guaranteed exit is a call to `fail(...)` counts as cold.
     let arms = {
         let mut collector = ColdArmCollector {
             cold: &cold,
+            function: None,
             fault_guard: None,
             arms: HashMap::new(),
         };
         for f in program.iter_user_functions() {
+            collector.function = Some(f.id);
             collector.fault_guard = leading_fault_guard(f);
             collector.visit_function(f);
         }
@@ -90,12 +111,6 @@ enum Exit {
     /// Every path exits, but at least one does so without throwing
     /// (a `return`, or a divergent infinite loop).
     Other,
-}
-
-fn always_throws(f: &HirFunction) -> bool {
-    // Empty cold set: no transitive cold-call recognition, so this stays
-    // the syntactic-`throw` definition (`HashSet::new()` does not allocate).
-    block_cold_exit(&f.body, &HashSet::new()) == Some(Exit::Throw)
 }
 
 /// The exit behaviour of `block`: `Some(Exit::Throw)` when every path
@@ -172,8 +187,8 @@ fn is_cold_call(e: &HirExpr, cold: &HashSet<FunctionId>) -> bool {
 
 /// Classify which arm of `i` is provably always-cold, given the finished
 /// cold-function set and the enclosing function's fault-guard condition (if
-/// it has one). `Neither` when both arms or no arm is cold — a weight would
-/// not help either way.
+/// it has one). Both arms cold, or none, stamps no weight — it would not help
+/// either way — and the verdict says which of the two it was.
 ///
 /// A fault guard's then-arm is cold **whatever the fault is**. `relational`
 /// already recognises the shape for its elision, on both channels; reading
@@ -185,9 +200,12 @@ fn classify_if(
     i: &HirIfStmt,
     cold: &HashSet<FunctionId>,
     fault_guard: Option<HirNodeId>,
-) -> ColdArm {
+) -> ArmVerdict {
     if fault_guard == Some(i.condition.id) {
-        return ColdArm::Then;
+        return ArmVerdict::Cold {
+            arm: ColdArm::Then,
+            why: ColdWhy::FaultGuard,
+        };
     }
     let then_cold = block_cold_exit(&i.then_block, cold) == Some(Exit::Throw);
     let else_cold = match (i.else_block(), i.else_if()) {
@@ -196,9 +214,16 @@ fn classify_if(
         (None, None) => false,
     };
     match (then_cold, else_cold) {
-        (true, false) => ColdArm::Then,
-        (false, true) => ColdArm::Else,
-        (true, true) | (false, false) => ColdArm::Neither,
+        (true, false) => ArmVerdict::Cold {
+            arm: ColdArm::Then,
+            why: ColdWhy::LeavesByThrow,
+        },
+        (false, true) => ArmVerdict::Cold {
+            arm: ColdArm::Else,
+            why: ColdWhy::LeavesByThrow,
+        },
+        (true, true) => ArmVerdict::BothCold,
+        (false, false) => ArmVerdict::NotACandidate,
     }
 }
 
@@ -207,6 +232,9 @@ fn classify_if(
 /// the condition node id, mirroring `loop_shape`.
 struct ColdArmCollector<'a> {
     cold: &'a HashSet<FunctionId>,
+    /// The function currently being walked, which every line the walk files
+    /// names. Set per function by [`run`].
+    function: Option<FunctionId>,
     /// The condition node of the function currently being walked, when its
     /// body opens with a fault-guard clause. Reset per function by [`run`].
     fault_guard: Option<HirNodeId>,
@@ -216,7 +244,9 @@ struct ColdArmCollector<'a> {
 impl HirVisit for ColdArmCollector<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::If(i) = &stmt.kind {
-            let arm = classify_if(i, self.cold, self.fault_guard);
+            let verdict = classify_if(i, self.cold, self.fault_guard);
+            verdict.file(self.function, i.condition.id);
+            let arm = verdict.cold_arm();
             if arm != ColdArm::Neither {
                 // Key by the condition node so codegen can recover the hint
                 // at the `if` lowering site without a new HIR field.
@@ -458,7 +488,7 @@ mod tests {
         else {
             unreachable!("if_stmt builds an If");
         };
-        assert_eq!(classify_if(i, &no_cold(), None), ColdArm::Else);
+        assert_eq!(classify_if(i, &no_cold(), None).cold_arm(), ColdArm::Else);
     }
 
     #[test]
@@ -471,7 +501,7 @@ mod tests {
         let HirStmtKind::If(i) = &if_stmt(block_with_tail_call(fid), None).kind else {
             unreachable!("if_stmt builds an If");
         };
-        assert_eq!(classify_if(i, &cold, None), ColdArm::Then);
+        assert_eq!(classify_if(i, &cold, None).cold_arm(), ColdArm::Then);
     }
 
     #[test]
@@ -481,7 +511,7 @@ mod tests {
         else {
             unreachable!("if_stmt builds an If");
         };
-        assert_eq!(classify_if(i, &no_cold(), None), ColdArm::Neither);
+        assert_eq!(classify_if(i, &no_cold(), None), ArmVerdict::BothCold);
     }
 
     #[test]
@@ -489,7 +519,7 @@ mod tests {
         let HirStmtKind::If(i) = &if_stmt(block(vec![ret()]), Some(block(vec![ret()]))).kind else {
             unreachable!("if_stmt builds an If");
         };
-        assert_eq!(classify_if(i, &no_cold(), None), ColdArm::Neither);
+        assert_eq!(classify_if(i, &no_cold(), None), ArmVerdict::NotACandidate);
     }
 
     // ── the fault-guard rule ────────────────────────────────────────────
@@ -609,7 +639,7 @@ mod tests {
         let HirStmtKind::If(i) = &chained.kind else {
             unreachable!("else_if_stmt builds an If");
         };
-        assert_eq!(classify_if(i, &no_cold(), None), ColdArm::Else);
+        assert_eq!(classify_if(i, &no_cold(), None).cold_arm(), ColdArm::Else);
     }
 
     /// A function that throws only on one path returns normally on the other, so

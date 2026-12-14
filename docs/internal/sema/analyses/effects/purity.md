@@ -189,6 +189,58 @@ The `argmem`-scoped forms are the sharper claim — LLVM may assume the
 function touches no global / captured / heap-rooted state — so sema
 only emits them when every access is provably parameter-rooted.
 
+## The journal: what a function was proven, or lacked
+
+`purity` and `nofree` file to [the decision journal](../decision-journal.md), so a
+function left at `Unknown` or without `nofree` says which premise it lacked. The
+verdict is one value that the stamp and the line both read, so they cannot
+disagree.
+
+**`purity`** (`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/finding.rs`
+and `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/journal.rs`) files one
+`MemoryEffect` line per user body, at the end of the fixed point, and one per native
+declaration.
+
+| Verdict | Filed as |
+|---|---|
+| `memory(none)`, `memory(argmem: read)`, `memory(read)` | applied: `BodyTouchesNoMemory`, `BodyReadsOnlyThroughParameters`, `BodyReadsOtherMemory`; the detail also says whether `nofree` and `nosync` were claimed or withheld |
+| a whitelisted libm native | applied: `NativeLibmHasNoMemoryEffect` |
+| a loop, `break` or `continue` | declined: `BodyHoldsLoop` |
+| a `throw`, `try` or `defer` | declined: `BodyMayUnwind` |
+| a free, a destructor or a teardown statement | declined: `BodyReleasesStorage` |
+| a `synchronized` region | declined: `BodySynchronizes` |
+| a nested block, nested item or `super(...)` call | declined: `BodyHoldsOpaqueStatement` |
+| an assignment, an increment or an array fill, copy or move | declined: `BodyWritesMemory` |
+| a call with no summary to compose | declined: `CalleeHasNoSummary`; the detail names `fn#N` for a direct call |
+| any other expression outside the whitelist | declined: `ExpressionNotEffectFree`, filed under the expression's node |
+| a string, constant, struct or variant pattern | declined: `PatternReadsMemory` |
+| a native outside the libm whitelist | declined: `NativeNotWhitelisted` |
+
+The first premise a body lacks is the one filed, in walk order. A function no run
+can reach holds no body and files nothing.
+
+**`nofree`** (`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/verdict.rs`
+and `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal.rs`) files one
+`NoFree` line per user function, from the seeds of the taint and the nodes it reached.
+
+| Verdict | Filed as |
+|---|---|
+| nothing the function runs frees | applied: `NoPathFrees` |
+| an arena reset at every exit | declined: `BodyResetsArena` |
+| a teardown statement or a refcount release | declined: `BodyReleasesStorage` |
+| a `spawn`, `await` or coroutine creation | declined: `BodyRunsOpaqueCode` |
+| a call site that resolves to no callee | declined: `CalleeTargetUnresolved` |
+| a callee the taint came through | declined: `CalleeMayFree`, naming the direct callee `fn#N` |
+| the call graph refused an edge | one program-wide line, declined: `CallGraphNotBuilt` |
+
+A native declaration is never a `NoFree` candidate: its `purity` line carries its
+verdict, and a caller of one that is not proven free-free is filed as reaching it.
+
+Guards: the `test_journal_*` tests in
+`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/journal_tests.rs` and
+`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal_tests.rs`, among them
+`test_journal_stamps_are_unchanged_by_recording` in each.
+
 ## See also
 
 - [`may-throw.md`](may-throw.md): the exception side of the same walk.

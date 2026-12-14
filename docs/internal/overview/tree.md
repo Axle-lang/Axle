@@ -411,10 +411,10 @@ src/
     mod.rs                                     8
     operators.rs                             341
     update.rs                                 28
-  stamp/                                     474  (3 files)
+  stamp/                                     521  (3 files)
     mod.rs                                   107
     pass.rs                                   87
-    reason.rs                                280
+    reason.rs                                327
   tables/                                   1598  (10 files)
     atomics.rs                               144
     builtin_properties.rs                    120
@@ -474,7 +474,7 @@ src/
     result.rs                                 64
     shape.rs                                 319
     spelling.rs                               77
-  verdict/                                  4813  (74 files)
+  verdict/                                  4846  (74 files)
     mod.rs                                   107
     abi/                                     388  (7 files)
       mod.rs                                  15
@@ -494,9 +494,9 @@ src/
       len_source.rs                           50
       mod.rs                                  20
       precheck_window.rs                      14
-    arithmetic/                              546  (6 files)
+    arithmetic/                              579  (6 files)
       arith.rs                               212
-      div.rs                                 128
+      div.rs                                 161
       int_extremum.rs                         42
       mod.rs                                  14
       range.rs                               100

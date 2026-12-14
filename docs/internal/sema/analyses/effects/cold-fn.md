@@ -45,6 +45,33 @@ miscompile rides on are held instead — `tail_call_post_fault` recomputes the t
 sites, and `axle_sema/tests/stamp_freshness.rs` holds `ctor_inits_all` and
 `no_free` to the final bodies.
 
+## The journal: what is cold, and what nearly was
+
+`cold_fn` files to [the decision journal](../decision-journal.md)
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/cold_fn/verdict.rs` and
+`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/cold_fn/journal.rs`). The classifier
+returns one value per function (`Coldness`) and per `if` (`ArmVerdict`), the stamp and the line
+both read it, and a site that was never a candidate files nothing.
+
+| Subject | Verdict | Filed as |
+|---|---|---|
+| `ColdFunction` | declared `@heat(cold)` | applied: `SourceAnnotationDecides` |
+| `ColdFunction` | every path throws | applied: `EveryPathThrows` |
+| `ColdFunction` | throws on some path, returns or falls through on another | declined: `SomePathLeavesNormally`; the detail says which |
+| `ColdFunction` | never throws | nothing: not a candidate |
+| `ColdBranchArm` | the leading fault guard | applied: `LeadingFaultGuardArm` |
+| `ColdBranchArm` | one arm throws, or calls a cold function, on every path | applied: `ArmAlwaysLeavesByThrow`, naming the arm |
+| `ColdBranchArm` | both arms throw | declined: `BothArmsLeaveColdly` |
+| `ColdBranchArm` | no arm is cold | nothing: not a candidate |
+
+An `if` is filed under its condition node, the key of `HirProgram::cold_if_arms`.
+A branch that throws on some paths only is not recognised as a near miss: only a
+function is.
+
+Guards: the `test_journal_*` tests in
+`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/cold_fn/journal_tests.rs`, among them
+`test_journal_stamps_are_unchanged_by_recording`.
+
 ## See also
 
 - [`may-throw.md`](may-throw.md): the throw sites a cold function is made of.

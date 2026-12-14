@@ -277,4 +277,51 @@ pub enum Reason {
     ///
     /// Appended, not placed by family: the metadata blob tags reasons by index.
     CountBoundedAbove,
+
+    /// The body reads no memory and writes none: every statement and expression
+    /// is arithmetic over values, or a call to a function already proven so.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    BodyTouchesNoMemory,
+
+    /// The body reads memory and writes none, every read reached through the
+    /// function's own pointer parameters.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    BodyReadsOnlyThroughParameters,
+
+    /// The body reads memory and writes none, but at least one read is rooted
+    /// outside the parameters (a local pointer, a global, a callee's reads).
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    BodyReadsOtherMemory,
+
+    /// A libm symbol whose only effect is one the language cannot observe: a pure
+    /// operation, or a write to `errno`.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    NativeLibmHasNoMemoryEffect,
+
+    /// No statement or expression of the body frees, and every function it can
+    /// reach is itself proven to free nothing.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    NoPathFrees,
+
+    /// Every path of the body leaves by `throw`, so it never returns normally.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    EveryPathThrows,
+
+    /// The arm leaves by `throw`, or by an unconditional call to a function that
+    /// always throws, on every path.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    ArmAlwaysLeavesByThrow,
+
+    /// The `if` is the function's leading fault guard, whose then-arm is the
+    /// fault path whatever it returns.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    LeadingFaultGuardArm,
 }

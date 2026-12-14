@@ -37,8 +37,11 @@
 //! One body walk per function collects the local-free seed and the concrete
 //! user-callee edges; the taint then propagates up the caller graph, as in
 //! [`super::may_throw`]. A function absent from the may-free set is `nofree`.
+//!
+//! Every user function files one decision-journal line: the rule it was proven
+//! free-free under, or the first premise it lacked (`verdict`, `journal`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::FunctionId;
 
@@ -47,10 +50,18 @@ use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, StmtSideEffect};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
+use axle_sema_decisions::recording;
 use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_sema_kernel::dataflow;
 
 use crate::hir_analyses::purity;
+
+use verdict::{FreeCause, FreeSpread};
+
+mod journal;
+#[cfg(test)]
+mod journal_tests;
+mod verdict;
 
 /// Raise `no_free` on every user function whose transitive callee set
 /// never frees. Run once, after [`purity`] (whose native whitelist this
@@ -58,14 +69,19 @@ use crate::hir_analyses::purity;
 pub(crate) fn run(program: &mut HirProgram) {
     // One shared build. Slots stay opaque: this pass does not hold the
     // dispatch rows, and a vtable call it cannot expand must taint.
-    let Ok(sites) = from_hir::build(program, EdgeSemantics::EverySite, TraitPolicy::Opaque) else {
-        // No trustworthy edge, so nothing is proven free-free. Every function
-        // keeps whatever `nofree` it already had: the direction that loses
-        // hoisting, never soundness.
-        return;
+    let sites = match from_hir::build(program, EdgeSemantics::EverySite, TraitPolicy::Opaque) {
+        Ok(sites) => sites,
+        Err(refusal) => {
+            // No trustworthy edge, so nothing is proven free-free. Every function
+            // keeps whatever `nofree` it already had: the direction that loses
+            // hoisting, never soundness.
+            journal::file_call_graph_refusal(&refusal);
+            return;
+        }
     };
 
     let mut seeds: Vec<u32> = Vec::new();
+    let mut causes: HashMap<u32, FreeCause> = HashMap::new();
     for (node, f) in program.functions.iter().enumerate() {
         // A native body is foreign. One proven `no_free` by its stamped purity is
         // safe; every other may free, so it seeds the taint the edges carry to its
@@ -79,7 +95,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 
         // An arena-using body resets the arena at exit — a free.
         let mut scan = LocalFree {
-            saw_free: f.uses_arena,
+            cause: f.uses_arena.then_some(FreeCause::ResetsArena),
         };
         walk_hir_block(&mut scan, &f.body);
 
@@ -92,8 +108,12 @@ pub(crate) fn run(program: &mut HirProgram) {
         // an unclassified one, and losing a `nofree` and granting one are not
         // equally wrong.
         let unresolved = sites.unresolved.get(node).is_none_or(|e| !e.is_empty());
-        if scan.saw_free || unresolved {
+        let cause = scan
+            .cause
+            .or(unresolved.then_some(FreeCause::UnresolvedCall));
+        if let Some(cause) = cause {
             seeds.push(node as u32);
+            causes.insert(node as u32, cause);
         }
     }
 
@@ -114,6 +134,13 @@ pub(crate) fn run(program: &mut HirProgram) {
         .iter()
         .filter_map(|&n| sites.graph.nodes().get(n as usize).copied())
         .collect();
+    if recording() {
+        let spread = FreeSpread {
+            causes,
+            may_free: may_free_nodes,
+        };
+        spread.file(program, &sites);
+    }
 
     // A user function the taint never reached frees nothing, directly or
     // transitively — raise `nofree`. `or_default` preserves any
@@ -134,11 +161,17 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// The frees a body performs itself, independent of who it calls.
 ///
 /// Seeded with `uses_arena` (an arena-using body resets the arena at exit) and
-/// set by any freeing statement or expression. What its callees do is the
-/// graph's business, not this walk's.
+/// set by any freeing statement or expression, keeping the first. What its
+/// callees do is the graph's business, not this walk's.
 #[derive(Default)]
 struct LocalFree {
-    saw_free: bool,
+    cause: Option<FreeCause>,
+}
+
+impl LocalFree {
+    fn frees(&mut self, cause: FreeCause) {
+        self.cause.get_or_insert(cause);
+    }
 }
 
 impl HirVisit for LocalFree {
@@ -149,7 +182,7 @@ impl HirVisit for LocalFree {
         // is an edge of the graph — and the descent below still scans their
         // expressions and blocks.
         match stmt.kind.side_effect() {
-            StmtSideEffect::Releases => self.saw_free = true,
+            StmtSideEffect::Releases => self.frees(FreeCause::ReleasesStorage),
             StmtSideEffect::RunsBaseConstructor
             | StmtSideEffect::Synchronizes
             | StmtSideEffect::WritesElements { .. }
@@ -169,15 +202,13 @@ impl HirVisit for LocalFree {
             HirExprKind::RefcountDec { .. }
             | HirExprKind::ShareOwned(_)
             | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::Spawn(_)
+            | HirExprKind::WeakDec(_) => self.frees(FreeCause::ReleasesStorage),
+            HirExprKind::Spawn(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_) => {
-                self.saw_free = true;
-            }
+            | HirExprKind::JoinCreate(_) => self.frees(FreeCause::RunsOpaqueCode),
 
             // A call frees nothing *here*: what its callee does travels along
             // the graph edge instead, so this walk stays body-local.

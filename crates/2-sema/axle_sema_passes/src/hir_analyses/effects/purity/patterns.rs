@@ -7,7 +7,7 @@
 use axle_hir::expr::HirMatch;
 use axle_hir::pattern::HirPattern;
 
-use super::PurityWalker;
+use super::{PurityWalker, Taint};
 
 impl PurityWalker<'_> {
     /// Every arm of a `match`: scrutinee, then each pattern, guard and body.
@@ -48,7 +48,7 @@ impl PurityWalker<'_> {
             | HirPattern::ConstEq { .. }
             | HirPattern::Struct { .. }
             | HirPattern::EnumVariant { .. }
-            | HirPattern::Unsupported(_) => self.observed_side_effect = true,
+            | HirPattern::Unsupported(_) => self.record_taint(Taint::Pattern),
         }
     }
 }

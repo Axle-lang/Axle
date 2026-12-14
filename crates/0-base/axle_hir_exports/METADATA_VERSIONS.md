@@ -1546,3 +1546,19 @@ identically. `Reason` rides `Stamped<T>` on nodes a carried stdlib body holds.
 **What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
 is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
 see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 92 — `Reason` gains the verdicts of the effect and coldness analyses
+
+**What changed:** `Reason` gains `BodyTouchesNoMemory`, `BodyReadsOnlyThroughParameters`,
+`BodyReadsOtherMemory`, `NativeLibmHasNoMemoryEffect`, `NoPathFrees`, `EveryPathThrows`,
+`ArmAlwaysLeavesByThrow` and `LeadingFaultGuardArm`, appended after the last variant 91
+carried. They are the rules the journal hooks of `purity`, `nofree` and `cold_fn` file when a
+function or an `if` arm is accepted.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 91 reader produced decodes
+identically. `Reason` rides `Stamped<T>` on nodes a carried stdlib body holds.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.

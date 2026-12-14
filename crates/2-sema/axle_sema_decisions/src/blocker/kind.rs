@@ -452,6 +452,55 @@ pub enum Blocker {
     /// The count's interval has no finite upper end that fits an unsigned size,
     /// so no ceiling discharges the size-overflow trap.
     CountNotBoundedAbove,
+
+    // ── the effects family: what a body does to memory ────────────────────
+    /// The body holds a loop, or a `break` / `continue` that only a loop can
+    /// hold, and a loop may never end.
+    BodyHoldsLoop,
+    /// The body holds a `throw`, a `try` or a `defer`, so it may leave by an
+    /// unwind.
+    BodyMayUnwind,
+    /// The body holds a statement or expression that releases storage: a free, a
+    /// destructor, a teardown or a refcount release.
+    BodyReleasesStorage,
+    /// The body holds a `synchronized` region.
+    BodySynchronizes,
+    /// The body holds a nested block, a nested item or a base-constructor call
+    /// the walk cannot tell from one that owns scope state.
+    BodyHoldsOpaqueStatement,
+    /// The body assigns, increments, or fills or copies array elements.
+    BodyWritesMemory,
+    /// A call in the body names no callee with a usable summary: it is not a
+    /// direct call, the callee is not classified yet, or the callee writes.
+    CalleeHasNoSummary,
+    /// An expression of the body is neither an arithmetic leaf, a read through a
+    /// place, nor a call to a summarised function.
+    ExpressionNotEffectFree,
+    /// A `match` pattern compares a string or a constant, or projects out of the
+    /// scrutinee, which reads memory.
+    PatternReadsMemory,
+    /// The declaration is foreign, so it has no body to classify, and its symbol
+    /// is not one whose effect is known.
+    NativeNotWhitelisted,
+
+    // ── the free family ───────────────────────────────────────────────────
+    /// The function resets an arena at every exit, which releases the arena's
+    /// blocks.
+    BodyResetsArena,
+    /// The body spawns, awaits or creates a coroutine, running code the walk
+    /// cannot see into.
+    BodyRunsOpaqueCode,
+    /// A call site of the body resolves to no callee: a trait slot, a function
+    /// value or an import.
+    CalleeTargetUnresolved,
+    /// A function the body calls may free, directly or through its own callees.
+    CalleeMayFree,
+
+    // ── the cold family ───────────────────────────────────────────────────
+    /// The function throws on one path and returns or falls through on another.
+    SomePathLeavesNormally,
+    /// Both arms of the `if` leave by `throw`, so a weight favours neither side.
+    BothArmsLeaveColdly,
 }
 
 #[cfg(test)]
