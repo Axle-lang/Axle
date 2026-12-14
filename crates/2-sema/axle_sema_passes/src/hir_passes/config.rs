@@ -241,6 +241,12 @@ impl PipelineConfig {
     /// The editor preset: every transform in [`SPAN_REWRITING`] off, so `Call`
     /// shapes and source spans survive for hover and signature help.
     ///
+    /// The list holds three mandatory transforms (`ctor_inline`,
+    /// `factory_inline`, `self_tail_call`) and is dropped through the raw
+    /// [`TransformsToggle::disable`] on purpose: the mandatory tier protects the
+    /// program an editor never emits, while each of the three replaces the node
+    /// a hover resolves on.
+    ///
     /// `lets` becomes [`LetPropagation::ConstOnly`]: a `let` substituted for its
     /// literal is an identifier the span index no longer holds, while a declared
     /// `const` keeps folding because the user asked for it by name.

@@ -33,9 +33,12 @@ impl LoopMove {
     /// `<parent>$loop0` beside the one an earlier round made.
     pub(super) fn first_free_ordinal(program: &HirProgram, parent: &str) -> usize {
         let taken: HashSet<&str> = program.functions.iter().map(|f| f.name.as_str()).collect();
-        (0..)
-            .find(|ordinal| !taken.contains(naming::outlined_loop(parent, *ordinal).as_str()))
-            .unwrap_or(program.functions.len())
+        // Ends: the table holds finitely many names, so some ordinal is free.
+        let mut ordinal = 0;
+        while taken.contains(naming::outlined_loop(parent, ordinal).as_str()) {
+            ordinal += 1;
+        }
+        ordinal
     }
 
     /// Move the loop out of the function at `index` into

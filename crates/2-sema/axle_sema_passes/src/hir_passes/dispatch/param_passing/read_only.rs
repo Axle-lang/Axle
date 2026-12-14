@@ -48,12 +48,16 @@ mod tests;
 /// The schedule label a journal line is filed under.
 const PASS_LABEL: &str = "param_passing";
 
-/// The number of scalar leaves from which a struct is passed behind a pointer: more
-/// than the integer argument registers of the common targets, so the by-value form
-/// would spill the tail of the aggregate to the stack anyway.
+/// The number of scalar leaves from which a struct is passed behind a pointer: a
+/// struct of this many scalars takes every integer argument register of the
+/// common SysV targets (Win64 has fewer), so the by-value form would leave none
+/// for the other arguments and spill the rest to the stack.
 const LEND_MIN_SCALARS: usize = 6;
 
-/// How many levels of nested struct are counted before the rest is taken as wide.
+/// How many levels of nested struct are counted before the rest is left
+/// uncounted. An uncounted struct contributes nothing, which keeps the by-value
+/// convention: the pass refuses toward it, and lending a struct it could not
+/// size would trade register arguments for a store it may not repay.
 const NESTING_DEPTH_CAP: usize = 8;
 
 /// Stamp [`ParamPassing::ByReadOnlyAddress`] on every parameter the gates admit.
@@ -259,7 +263,7 @@ impl<'a> Judge<'a> {
             return 1;
         };
         let Some(inner) = depth.checked_sub(1) else {
-            return LEND_MIN_SCALARS;
+            return 0;
         };
         fields
             .iter()

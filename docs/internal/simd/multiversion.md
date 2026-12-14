@@ -135,7 +135,7 @@ it replaced. An exact `fma` is exempt because, at the build's level, it is a
 call into a CPU-selected kernel.
 
 A function that is little more than loops the vectoriser rewrites on float
-lanes at the copy's level gains at v3 as well (`GainingLoops::make_up_most_of`,
+lanes at the copy's level gains at v3 as well (`GainingLoops::float_loops_make_up_most_of`,
 over `auto_vectorize::accepted_loops`, the rewrite itself run on scratch
 copies); such a loop gives no v4 copy, since the body holds no 512-bit vector
 before the rewrite.
@@ -159,7 +159,7 @@ should be entered once instead.
 
 | The function | What the selection does |
 |---|---|
-| little more than loops that call an entry (`HotLoops::make_up_most_of`) | becomes an entry itself, to a fixed point: its caller's loop may then call it |
+| little more than loops that call an entry or hold wide work (`HotLoops::wide_or_entering_loops_make_up_most_of`; the float-lane loops are `GainingLoops`' count, which has its own admission) | becomes an entry itself, to a fixed point: its caller's loop may then call it |
 | holds more than those loops | the loop moves into `<name>$loop<k>` ([Hot loops moved out](#hot-loops-moved-out)), which is little more than the loop, and becomes an entry |
 | cannot be copied, or has no narrow signature | unchanged: its loop keeps paying per iteration |
 
@@ -170,9 +170,11 @@ receiver first, as the switch forwards it.
 LLVM's cost model prices the callee copy at each of its uses and keeps the
 call, so the pass asks the fold itself (`HirFunction::demand_inlining`, the
 state `@inline(always)` gives) of every copy a loop of another copy calls. The
-demand is withheld from a body on a direct-call cycle, where `alwaysinline` is an
-LLVM error, and from one whose expanded size is past
-`limits::INLINE_HINT_STMT_THRESHOLD`.
+demand is withheld from a body on a call cycle, where `alwaysinline` is an
+LLVM error. The pass also compares the copy's `expanded_size` with
+`limits::INLINE_HINT_STMT_THRESHOLD`, but that size is stamped by the inline
+analysis, which runs after this transform, so the field still reads zero and the
+comparison withholds nothing: a copy off a cycle is demanded whatever its size.
 
 ## Hot loops moved out
 

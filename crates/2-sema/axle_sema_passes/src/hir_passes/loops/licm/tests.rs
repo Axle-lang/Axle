@@ -11,7 +11,7 @@ use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
 use axle_hir_core::verdict::{
     AccessBytes, ArithOverflow, BoundsCheckPolicy, HirLenSource, IndexSignedness, LoadAbiAttrs,
-    MemoryEffect, OverflowSafety, PurityInfo,
+    MemoryEffect, OverflowSafety, PlainOverflow, PurityInfo,
 };
 
 use axle_hir::expr::{
@@ -27,7 +27,8 @@ use axle_sema_facts::place::addr_taken::AddressTaken;
 
 use crate::hir_passes::LocalMinter;
 
-use super::invariance::HoistFacts;
+use super::first_iteration::{FirstIterationPrefix, LoopEntry};
+use super::invariance::{hoistable_init_under, HoistFacts};
 use super::rewrite::Licm;
 
 fn local(id: u32) -> HirExpr {
@@ -171,6 +172,16 @@ fn run_block_with_facts(
     run_block_with_facts_and_addr(stmts, purity, may_throw, Default::default())
 }
 
+/// [`run_block_with_facts`] with callees stamped as able to abort.
+fn run_block_with_trapping_callees(
+    stmts: Vec<HirStmt>,
+    purity: &HashMap<FunctionId, PurityInfo>,
+    may_trap: &HashSet<FunctionId>,
+) -> Vec<HirStmt> {
+    let may_throw = HashSet::new();
+    run_block_with_every_fact(stmts, purity, &may_throw, may_trap, Default::default())
+}
+
 /// [`run_block_with_facts`] with a caller-supplied whole-function
 /// address-taken set — the aliasing-floor tests need a binding marked
 /// address-taken in an enclosing scope the scanned block never shows.
@@ -180,9 +191,24 @@ fn run_block_with_facts_and_addr(
     may_throw: &HashSet<FunctionId>,
     addr_taken: AddressTaken,
 ) -> Vec<HirStmt> {
+    run_block_with_every_fact(stmts, purity, may_throw, &HashSet::new(), addr_taken)
+}
+
+/// The rewrite under every fact the pass reads.
+fn run_block_with_every_fact(
+    stmts: Vec<HirStmt>,
+    purity: &HashMap<FunctionId, PurityInfo>,
+    may_throw: &HashSet<FunctionId>,
+    may_trap: &HashSet<FunctionId>,
+    addr_taken: AddressTaken,
+) -> Vec<HirStmt> {
     let mut ids = NodeIdAllocator::new(1000);
     let mut licm = Licm {
-        facts: HoistFacts { purity, may_throw },
+        facts: HoistFacts {
+            purity,
+            may_throw,
+            may_trap,
+        },
         minter: LocalMinter::from_seed(1000),
         ids: &mut ids,
         addr_taken,
@@ -293,13 +319,31 @@ fn test_invariant_chain_stops_at_a_reassigned_link() {
 /// hoisting the exact product would raise an overflow abort for a program
 /// that never evaluated it. The check stays with the loop.
 #[test]
-#[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
 fn test_unproven_exact_product_stays_in_a_loop_that_may_run_zero_times() {
-    let out = run_block(vec![while_loop(vec![let_stmt(
-        5,
-        exact_mul(local(0), local(1)),
-    )])]);
-    assert_eq!(out.len(), 1, "the product stays, got {out:#?}");
+    let prefix = FirstIterationPrefix::at_entry(LoopEntry::MaybeSkipped);
+    assert!(
+        !exact_product_may_leave(&prefix),
+        "the product stays in a loop that may be skipped"
+    );
+}
+
+/// Whether an unproven exact product may leave a loop whose body is at `prefix`,
+/// under the policy where the plain operator traps — asked of the policy
+/// directly because the language's own wraps.
+fn exact_product_may_leave(prefix: &FirstIterationPrefix) -> bool {
+    hoistable_init_under(
+        &exact_mul(local(0), local(1)),
+        prefix.overflow_traps(),
+        PlainOverflow::Traps,
+    )
+}
+
+/// The `LoopEntry` of the `for-of` statement `for_of`.
+fn entry_of(for_of: &HirStmt) -> LoopEntry {
+    let HirStmtKind::ForOf(fo) = &for_of.kind else {
+        panic!("expected for-of");
+    };
+    LoopEntry::of_for_of(fo)
 }
 
 /// The same product in a `do-while`, whose body runs before any test: the
@@ -317,13 +361,17 @@ fn test_unproven_exact_product_is_hoisted_before_a_do_while() {
 /// An effect ahead of the product in the body would run after the hoisted
 /// trap instead of before it: the product stays.
 #[test]
-#[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
 fn test_unproven_exact_product_stays_behind_an_effect_in_a_do_while() {
-    let out = run_block(vec![do_while_loop(vec![
-        expr_stmt(call_fn(9, Vec::new())),
-        let_stmt(5, exact_mul(local(0), local(1))),
-    ])]);
-    assert_eq!(out.len(), 1, "the call runs first, got {out:#?}");
+    let mut prefix = FirstIterationPrefix::at_entry(LoopEntry::AlwaysRuns);
+    assert!(
+        exact_product_may_leave(&prefix),
+        "a do-while runs its first statement first"
+    );
+    prefix.passed_over(&expr_stmt(call_fn(9, Vec::new())));
+    assert!(
+        !exact_product_may_leave(&prefix),
+        "the call runs before the product"
+    );
 }
 
 /// A statement left behind that has no effect of its own does not stand in
@@ -355,25 +403,22 @@ fn test_unproven_exact_product_is_hoisted_before_a_for_of_over_a_non_empty_range
 }
 
 #[test]
-#[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
 fn test_unproven_exact_product_stays_in_a_for_of_with_a_runtime_bound() {
-    let out = run_block(vec![for_of_loop(
-        HirForPattern::Identifier(LocalId::new(7)),
-        vec![let_stmt(5, exact_mul(local(0), local(1)))],
-    )]);
-    assert_eq!(out.len(), 1, "the range may be empty, got {out:#?}");
+    let runtime_bound = for_of_loop(HirForPattern::Identifier(LocalId::new(7)), Vec::new());
+    let prefix = FirstIterationPrefix::at_entry(entry_of(&runtime_bound));
+    assert!(!exact_product_may_leave(&prefix), "the range may be empty");
 }
 
 #[test]
-#[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
 fn test_unproven_exact_product_stays_in_a_for_of_over_an_empty_literal_range() {
-    let out = run_block(vec![for_of_range(
+    let empty = for_of_range(
         int_lit(5),
         int_lit(5),
         HirForPattern::Identifier(LocalId::new(7)),
-        vec![let_stmt(5, exact_mul(local(0), local(1)))],
-    )]);
-    assert_eq!(out.len(), 1, "the loop never runs, got {out:#?}");
+        Vec::new(),
+    );
+    let prefix = FirstIterationPrefix::at_entry(entry_of(&empty));
+    assert!(!exact_product_may_leave(&prefix), "the loop never runs");
 }
 
 // ── invariant loads ─────────────────────────────────────────────
@@ -908,6 +953,92 @@ fn test_pure_call_with_variant_arg_not_hoisted() {
         &may_throw,
     );
     assert_eq!(out.len(), 1, "nothing hoisted: arg 0 is reassigned");
+}
+
+/// The callee every trapping-call test names.
+const QUOTIENT_FN: u32 = 9;
+
+/// `purity` stamping [`QUOTIENT_FN`] pure, and a `may_trap` set holding it: a
+/// pure function whose body divides by a parameter.
+fn quotient_facts() -> (HashMap<FunctionId, PurityInfo>, HashSet<FunctionId>) {
+    let (purity, _) = pure_facts(QUOTIENT_FN);
+    (purity, HashSet::from([FunctionId::new(QUOTIENT_FN)]))
+}
+
+/// `while (..) { let x = quotient(a, b); }` — the loop may run zero times, so
+/// lifting the call would raise a division abort for a program that never
+/// evaluated it.
+#[test]
+fn test_pure_call_that_may_trap_stays_in_a_loop_that_may_run_zero_times() {
+    let (purity, may_trap) = quotient_facts();
+    let out = run_block_with_trapping_callees(
+        vec![while_loop(vec![let_stmt(
+            5,
+            call_fn(QUOTIENT_FN, vec![local(0), local(1)]),
+        )])],
+        &purity,
+        &may_trap,
+    );
+    assert_eq!(out.len(), 1, "the call stays, got {out:#?}");
+}
+
+/// `do { if (..) break; let x = quotient(a, b); } while (..)` — the break may
+/// leave before the call ever runs, so the abort must not precede it.
+#[test]
+fn test_pure_call_that_may_trap_stays_behind_a_leading_break() {
+    let (purity, may_trap) = quotient_facts();
+    let break_in_if = HirStmt::new(
+        HirStmtKind::If(axle_hir::stmt::HirIfStmt {
+            condition: local(98),
+            then_block: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Break, Span::new(0, 1))],
+                Span::new(0, 1),
+            ),
+            else_arm: None,
+        }),
+        Span::new(0, 1),
+    );
+    let out = run_block_with_trapping_callees(
+        vec![do_while_loop(vec![
+            break_in_if,
+            let_stmt(5, call_fn(QUOTIENT_FN, vec![local(0), local(1)])),
+        ])],
+        &purity,
+        &may_trap,
+    );
+    assert_eq!(out.len(), 1, "the call stays, got {out:#?}");
+}
+
+/// The same call as the first statement of a `do-while`: it runs first on the
+/// first iteration, so the abort fires at the same point of the run, once.
+#[test]
+fn test_pure_call_that_may_trap_hoists_from_the_start_of_a_do_while() {
+    let (purity, may_trap) = quotient_facts();
+    let out = run_block_with_trapping_callees(
+        vec![do_while_loop(vec![let_stmt(
+            5,
+            call_fn(QUOTIENT_FN, vec![local(0), local(1)]),
+        )])],
+        &purity,
+        &may_trap,
+    );
+    assert_eq!(out.len(), 2, "hoisted call + do-while, got {out:#?}");
+    assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+}
+
+/// A pure callee that cannot abort hoists out of a loop that may run zero times.
+#[test]
+fn test_pure_call_that_cannot_trap_hoists_from_a_loop_that_may_run_zero_times() {
+    let (purity, _) = quotient_facts();
+    let out = run_block_with_trapping_callees(
+        vec![while_loop(vec![let_stmt(
+            5,
+            call_fn(QUOTIENT_FN, vec![local(0), local(1)]),
+        )])],
+        &purity,
+        &HashSet::new(),
+    );
+    assert_eq!(out.len(), 2, "hoisted call + while, got {out:#?}");
 }
 
 // ── hoisting a buried invariant sub-expression ───────────────────

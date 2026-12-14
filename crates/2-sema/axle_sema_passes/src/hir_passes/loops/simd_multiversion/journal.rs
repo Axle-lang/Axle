@@ -166,6 +166,28 @@ impl CopyVerdict {
     }
 }
 
+/// One verdict of a selection, held until the selection is known to be the one
+/// installed.
+#[derive(Debug, Clone)]
+pub(super) struct JournalLine {
+    /// The function the verdict is filed under.
+    pub(super) function: FunctionId,
+    /// The level the verdict is about.
+    pub(super) level: CopyLevel,
+    /// What the selection concluded.
+    pub(super) verdict: CopyVerdict,
+    /// What the verdict rests on.
+    pub(super) evidence: String,
+}
+
+impl JournalLine {
+    /// File the line in the decision journal.
+    pub(super) fn file(&self) {
+        self.verdict
+            .file(self.function, self.level, self.evidence.clone());
+    }
+}
+
 /// The functions one level's selection copied, entries and inner copies apart.
 struct TierMembers {
     entries: HashSet<FunctionId>,
@@ -185,8 +207,8 @@ impl TierMembers {
     }
 }
 
-/// The journal of one selection: what it concluded for each function, filed
-/// once per level.
+/// The journal of one selection: what it concluded for each function, one line
+/// per level.
 ///
 /// Every line is filed under the rule that earned the copy at that level, so a
 /// level never borrows the other's reason: a v4 inner copy is reached by a
@@ -212,9 +234,10 @@ impl<H: Fn(usize) -> bool> SelectionJournal<'_, '_, H> {
     /// A function with no wide work and no gaining loop is no candidate and
     /// files nothing, so a question about a vector function is answered and a
     /// scalar program's journal stays free of it.
-    pub(super) fn file(&self, gaining: &mut GainingLoops) {
+    pub(super) fn lines(&self, gaining: &mut GainingLoops) -> Vec<JournalLine> {
         let v3 = TierMembers::of(&self.selection.v3);
         let v4 = TierMembers::of(&self.selection.v4);
+        let mut lines = Vec::new();
 
         for (index, (f, scan)) in self.program.functions.iter().zip(self.scans).enumerate() {
             let evidence = scan.evidence(self.program, f);
@@ -222,14 +245,25 @@ impl<H: Fn(usize) -> bool> SelectionJournal<'_, '_, H> {
             if let Some(verdict) = self.v4_verdict(index, f, scan, &v4) {
                 let cited = evidence.clone();
                 let evidence = self.evidence_of(verdict, &v4, CalleeWidth::Avx512, f, cited);
-                verdict.file(f.id, CopyLevel::V4, evidence);
+                lines.push(JournalLine {
+                    function: f.id,
+                    level: CopyLevel::V4,
+                    verdict,
+                    evidence,
+                });
             }
             if let Some(verdict) = self.v3_verdict(index, f, scan, &v3, gaining) {
                 let width = CalleeWidth::AboveBaseline;
                 let evidence = self.evidence_of(verdict, &v3, width, f, evidence);
-                verdict.file(f.id, CopyLevel::V3, evidence);
+                lines.push(JournalLine {
+                    function: f.id,
+                    level: CopyLevel::V3,
+                    verdict,
+                    evidence,
+                });
             }
         }
+        lines
     }
 
     /// The verdict at `x86-64-v4`: none for a function holding no 512-bit
@@ -275,14 +309,14 @@ impl<H: Fn(usize) -> bool> SelectionJournal<'_, '_, H> {
             members.inner.contains(&f.id),
         ) {
             (true, _) => {
-                let gains_itself = scan.gains_v3(f) || gaining.make_up_most_of(f);
+                let gains_itself = scan.gains_v3(f) || gaining.float_loops_make_up_most_of(f);
                 Some(CopyVerdict::Copied(match gains_itself {
                     true => scan.rule_of_entry(f),
                     false => CopyRule::CallsACopyInALoop,
                 }))
             }
             (false, true) => Some(CopyVerdict::Copied(CopyRule::ReachedByACopy)),
-            (false, false) => match scan.gains || gaining.make_up_most_of(f) {
+            (false, false) => match scan.gains || gaining.float_loops_make_up_most_of(f) {
                 true => Some(CopyVerdict::Refused(scan.refusal_of(
                     self.program,
                     f,

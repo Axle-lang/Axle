@@ -49,7 +49,7 @@ impl GainingLoops {
     /// Whether `f` is little more than the loops the vectoriser rewrites on float
     /// lanes in it: copied whole, it then costs about what its loops alone would.
     /// A larger function gains through its loops only once they have moved out.
-    pub(super) fn make_up_most_of(&mut self, f: &HirFunction) -> bool {
+    pub(super) fn float_loops_make_up_most_of(&mut self, f: &HirFunction) -> bool {
         // An upper bound first, from the shape alone: if the function holds enough
         // besides all of its loops, it holds enough besides the gaining ones, and
         // the vectoriser need not be asked.

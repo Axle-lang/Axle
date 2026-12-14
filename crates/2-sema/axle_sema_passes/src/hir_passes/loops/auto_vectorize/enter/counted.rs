@@ -83,6 +83,11 @@ impl CountedWhile {
 
     /// Whether `stmt` is the one step of `counter` by one: `counter = counter +
     /// 1`, `counter += 1`, `counter++` or `++counter`.
+    #[allow(
+        clippy::wildcard_enum_match_arm,
+        reason = "a shape test: only the three step spellings qualify, and every other \
+                  expression kind, present or added, is by definition not a step"
+    )]
     fn is_unit_step(stmt: &HirStmt, counter: LocalId) -> bool {
         let HirStmtKind::Expression(expr) = &stmt.kind else {
             return false;

@@ -6,7 +6,9 @@
 //! `simd_multiversion`'s loop outlining (a hot loop, so it alone takes the
 //! `x86-64-v3` copy). Both read the one scan and bind through the one table,
 //! so they cannot disagree on what a run touches or on how a capture is
-//! passed.
+//! passed. The admission differs by when each runs: loop outlining comes after
+//! `param_passing` and refuses a by-address parameter, `branch_outline` comes
+//! before it, so no parameter is by address yet for its admission to read.
 
 pub(in crate::hir_passes) mod capture;
 pub(in crate::hir_passes) mod refusal;

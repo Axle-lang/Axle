@@ -13,7 +13,7 @@ use super::*;
 /// Phase B (inlining) + Phase C/F — runs **after** the blocking checks.
 ///
 /// # Errors
-/// [`OrderError`] when the authored table violates its own `requires`
+/// A [`KernelError`] schedule variant when the authored table violates its own `requires`
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
 pub(super) fn post_check_schedule(

@@ -23,7 +23,8 @@
 //! (`is_hoistable_call`: `MemoryEffect::None` in the `purity` snapshot, absent
 //! from `may_throw`), under that same veto — the call writes nothing, but the
 //! body's writes could still matter to whatever depended on it running in
-//! place.
+//! place. A callee whose body may abort (`trap`) is carried like an overflow
+//! trap: only where it would have run first anyway.
 //!
 //! An exact `+ - *` no analysis proved to fit is a trap, so it is hoistable only
 //! where the trap would have fired anyway: in the leading statements of a body
@@ -75,5 +76,6 @@ mod pass;
 mod rewrite;
 #[cfg(test)]
 mod tests;
+mod trap;
 
 pub(in crate::hir_passes) use pass::run;

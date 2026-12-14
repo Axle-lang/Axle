@@ -15,17 +15,23 @@ use crate::hir_passes::loops::simd_multiversion::gaining::GainingLoops;
 /// Move every qualifying hot loop of the program into a function of its own.
 /// `entered` are the functions a switch enters, which a loop calling one makes
 /// hot; it is empty on the first round, before any is chosen.
+///
+/// `already_outlined` are the functions an earlier round made out of a loop,
+/// each little more than that loop: asking one for its own loops would nest a
+/// call inside the call just made. The ids of the functions this round makes
+/// join the set.
 pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
     program: &mut HirProgram,
     gaining: &mut GainingLoops,
     entered: &HashSet<FunctionId>,
+    already_outlined: &mut HashSet<FunctionId>,
     ids: &mut NodeIdAllocator,
 ) {
     let existing = program.functions.len();
 
     for index in 0..existing {
         let (moves, id, first_ordinal) = match program.functions.get(index) {
-            Some(f) if LoopMove::may_leave(f) => (
+            Some(f) if LoopMove::may_leave(f) && !already_outlined.contains(&f.id) => (
                 LoopMove::all_of(program, f, gaining, entered),
                 f.id,
                 LoopMove::first_free_ordinal(program, &f.name),
@@ -33,7 +39,7 @@ pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
             _ => continue,
         };
 
-        let moved = moves
+        let made: Vec<FunctionId> = moves
             .into_iter()
             .enumerate()
             .filter_map(|(offset, planned)| {
@@ -43,7 +49,9 @@ pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
                 journal::file_applied(program, index, anchor, because, moved_into);
                 moved_into
             })
-            .count();
+            .collect();
+        let moved = made.len();
+        already_outlined.extend(made);
         // The caller's loops moved out: what it gained was answered for a body
         // it does not have.
         if moved > 0 {

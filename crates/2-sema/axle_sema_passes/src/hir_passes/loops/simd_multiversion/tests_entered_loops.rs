@@ -2,7 +2,7 @@
 //! itself, or its loop moves out of a larger function, and the copy it calls
 //! is demanded inline.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::{InlineHint, InlineRequest};
@@ -10,6 +10,8 @@ use axle_hir_core::verdict::{InlineHint, InlineRequest};
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
+
+use axle_sema_decisions::{recorder, Subject};
 
 use axle_sema_kernel::pass::Changed;
 
@@ -293,15 +295,68 @@ fn main() : i32 {
 }
 ";
     let mut program = analysed(src);
-    let hint_before = function(&program, "row")
-        .expect("row is lowered")
-        .inline_hint;
+    let before = function(&program, "row").expect("row is lowered");
+    let hint_before = before.inline_hint;
+    let request_before = before.inline_request;
     assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
     let row_copy = function(&program, &copy_name("row")).expect("row is copied");
     assert_eq!(
         row_copy.inline_hint, hint_before,
         "a copy on a call cycle keeps the hint its original had"
     );
+    assert_eq!(
+        row_copy.inline_request, request_before,
+        "a copy on a call cycle is never demanded inline"
+    );
+}
+
+/// A second outlining round replaces the selection the first made: only the
+/// installed one files, so no function carries two lines at one level.
+#[test]
+fn test_simd_multiversion_second_round_files_one_line_per_function_and_level() {
+    let src = format!(
+        "
+fn row(src : f32[], at : i32) : f32 {{{ROW_BODY}}}
+
+fn main() : i32 {{
+    let src : f32[] = new f32[32];
+    var dst : f32[] = new f32[4];
+    var counts : i32[] = new i32[8];
+    for (i of 0..8) {{
+        counts[i] = i % 3;
+    }}
+    var total : i32 = 0;
+    for (i of 0..8) {{
+        total = total + counts[i];
+    }}
+    for (r of 0..4) {{
+        dst[r] = row(src, r);
+    }}
+    if (dst[0] == 0.0) {{ return total; }}
+    if (total < 0) {{ return 2; }}
+    return 1;
+}}
+"
+    );
+    let mut program = analyze_code_without_transforms(&src, &[Transform::AutoVectorize])
+        .expect("the fixture compiles");
+    let recording = recorder().expect("a fresh thread is not recording");
+    assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
+    let log = recording.take();
+
+    let mut per_level: HashMap<(FunctionId, bool), usize> = HashMap::new();
+    for line in log.iter().filter(|d| d.subject == Subject::CpuLevelCopy) {
+        let function = line.function.expect("a copy line names its function");
+        let is_v4 = line.detail.starts_with("x86-64-v4 copy:");
+        *per_level.entry((function, is_v4)).or_default() += 1;
+    }
+    assert!(!per_level.is_empty(), "the pass filed nothing: {log:?}");
+    for ((function, is_v4), count) in &per_level {
+        assert_eq!(
+            *count, 1,
+            "function {function:?} (v4: {is_v4}) filed {count} lines"
+        );
+    }
 }
 
 /// A function that gave a loop up in the first round and gives another in the
@@ -353,4 +408,8 @@ fn main() : i32 {{
     for moved in ["main$loop0", "main$loop1"] {
         assert!(names.contains(&moved), "{moved} is missing: {names:?}");
     }
+    assert!(
+        names.iter().all(|name| name.matches("$loop").count() <= 1),
+        "a moved loop was asked for its own loops: {names:?}"
+    );
 }

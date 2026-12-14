@@ -187,6 +187,57 @@ impl Fixture {
     }
 }
 
+/// The wide struct inside `levels` single-field wrappers; the outermost's id.
+fn wrapped_wide(fixture: &mut Fixture, levels: usize) -> TypeId {
+    let mut ty = fixture.wide;
+    for level in 0..levels {
+        let mut def = struct_of(&format!("Wrap{level}"), 1);
+        if let HirTypeDef::Struct { fields, .. } = &mut def {
+            for field in fields.iter_mut() {
+                field.ty = HirType::User(ty);
+            }
+        }
+        ty = fixture.program.add_type(def);
+    }
+    ty
+}
+
+/// Wrappers a struct is counted through, below the cap.
+const SHALLOW_WRAPPERS: usize = 1;
+
+/// A struct nested past the counting cap is left uncounted, and an uncounted
+/// struct keeps the by-value convention.
+#[test]
+fn test_run_nesting_past_the_cap_keeps_the_by_value_convention() {
+    let mut fixture = Fixture::new();
+    let outer = wrapped_wide(&mut fixture, NESTING_DEPTH_CAP + 2);
+    let id = fixture.add(Fixture::function(
+        outer,
+        OwnershipKind::Borrowed,
+        vec![ret(field_read(outer))],
+    ));
+    assert_eq!(
+        fixture.passing_of(id, &HashSet::new()),
+        [ParamPassing::ByValue]
+    );
+}
+
+/// The control: the same wide struct, nested within the cap, is counted and lent.
+#[test]
+fn test_run_nesting_within_the_cap_is_counted_and_lent() {
+    let mut fixture = Fixture::new();
+    let outer = wrapped_wide(&mut fixture, SHALLOW_WRAPPERS);
+    let id = fixture.add(Fixture::function(
+        outer,
+        OwnershipKind::Borrowed,
+        vec![ret(field_read(outer))],
+    ));
+    assert_eq!(
+        fixture.passing_of(id, &HashSet::new()),
+        [ParamPassing::ByReadOnlyAddress]
+    );
+}
+
 #[test]
 fn test_run_struct_read_through_fields_is_lent() {
     let passing = Fixture::lone(|ty| vec![ret(field_read(ty))]);

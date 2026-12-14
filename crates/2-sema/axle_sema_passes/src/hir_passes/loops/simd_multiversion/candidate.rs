@@ -44,7 +44,7 @@ use axle_sema_kernel::dataflow::conjunctive::Requirements;
 use super::body_scan::{BodyScan, CalleeWidth};
 use super::copyable::Candidate;
 use super::gaining::GainingLoops;
-use super::journal::SelectionJournal;
+use super::journal::{JournalLine, SelectionJournal};
 use super::outline::HotLoops;
 
 /// The functions to copy for one level, split by how their copy is entered.
@@ -66,9 +66,23 @@ pub(super) struct Selection {
     pub(super) v3: TierSelection,
     /// The `x86-64-v4` copies.
     pub(super) v4: TierSelection,
+    /// The journal lines this selection earns, filed by
+    /// [`Selection::file_journal`] when it is the installed one. Empty unless a
+    /// recording is open.
+    journal: Vec<JournalLine>,
 }
 
 impl TierSelection {
+    /// Whether nothing is copied at this level.
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty() && self.inner.is_empty()
+    }
+
+    /// Whether `function` is copied at this level, as an entry or an inner copy.
+    pub(super) fn copies(&self, function: FunctionId) -> bool {
+        self.entries.contains(&function) || self.inner.contains(&function)
+    }
+
     /// `entries` and the held callees of `width` they reach, ids ascending.
     fn reaching(
         entries: Vec<FunctionId>,
@@ -133,7 +147,7 @@ impl Selection {
             .zip(&scans)
             .enumerate()
             .filter(|(index, (f, scan))| {
-                enterable(index, f) && (scan.gains_v3(f) || gaining.make_up_most_of(f))
+                enterable(index, f) && (scan.gains_v3(f) || gaining.float_loops_make_up_most_of(f))
             })
             .map(|(_, (f, _))| f.id)
             .collect();
@@ -146,10 +160,17 @@ impl Selection {
             .map(|(_, (f, _))| f.id)
             .collect();
         let v3_entries = Self::with_loop_callers(program, &scans, &enterable, v3_entries);
-        let v4_entries = Self::with_loop_callers(program, &scans, &enterable, v4_entries);
-        let selection = Self {
-            v3: TierSelection::reaching(v3_entries, &scans, &holds, CalleeWidth::AboveBaseline),
-            v4: TierSelection::reaching(v4_entries, &scans, &holds, CalleeWidth::Avx512),
+        let mut v4_entries = Self::with_loop_callers(program, &scans, &enterable, v4_entries);
+        // `install_copies` walks the v3 entries to open the switches, so a v4
+        // entry no v3 entry names would be a copy nothing reaches.
+        v4_entries.retain(|id| v3_entries.contains(id));
+        let v3 = TierSelection::reaching(v3_entries, &scans, &holds, CalleeWidth::AboveBaseline);
+        let mut v4 = TierSelection::reaching(v4_entries, &scans, &holds, CalleeWidth::Avx512);
+        v4.inner.retain(|id| v3.copies(*id));
+        let mut selection = Self {
+            v3,
+            v4,
+            journal: Vec::new(),
         };
 
         if recording() {
@@ -159,9 +180,19 @@ impl Selection {
                 scans: &scans,
                 holds: &holds,
             };
-            journal.file(gaining);
+            selection.journal = journal.lines(gaining);
         }
         selection
+    }
+
+    /// File the journal of this selection, once it is the one installed. A
+    /// selection made and then replaced files nothing: two lines under one
+    /// function would answer a question with the verdict of a selection that
+    /// never ran.
+    pub(super) fn file_journal(&self) {
+        for line in &self.journal {
+            line.file();
+        }
     }
 
     /// `entries` and every function that is little more than loops calling one
@@ -188,7 +219,7 @@ impl Selection {
                             .looped_callees
                             .iter()
                             .any(|callee| chosen.contains(callee))
-                        && HotLoops::make_up_most_of(program, f, &chosen)
+                        && HotLoops::wide_or_entering_loops_make_up_most_of(program, f, &chosen)
                 })
                 .map(|(_, (f, _))| f.id)
                 .collect();
@@ -202,9 +233,10 @@ impl Selection {
         entries
     }
 
-    /// Whether nothing is copied. Every v4 copy has a v3 sibling, so the v3
-    /// half answers for both.
+    /// Whether nothing is copied at either level. `of` keeps every v4 copy
+    /// within the v3 set, so the v3 half would answer for both; both are asked
+    /// so the answer does not rest on that.
     pub(super) fn is_empty(&self) -> bool {
-        self.v3.entries.is_empty() && self.v3.inner.is_empty()
+        self.v3.is_empty() && self.v4.is_empty()
     }
 }

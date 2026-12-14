@@ -151,22 +151,7 @@ pub(crate) fn run_pre_check(
     prof: Option<&Profiler>,
     errors: &mut Vec<SemanticError>,
 ) {
-    match pre_check_schedule() {
-        Ok(mut table) => {
-            let mut inputs = config.inputs();
-            table.run_observed(
-                program,
-                Drive {
-                    sink: &mut inputs,
-                    ctx: &config.transforms,
-                    prof,
-                    observer: watch::observer(),
-                },
-            );
-            errors.append(&mut inputs.faults);
-        }
-        Err(e) => report_schedule_error(errors, &e),
-    }
+    run_schedule(pre_check_schedule(), program, config, prof, errors);
 }
 
 /// Run the post-check transform half in canonical order, gated by the
@@ -178,7 +163,19 @@ pub(crate) fn run_post_check(
     prof: Option<&Profiler>,
     errors: &mut Vec<SemanticError>,
 ) {
-    match post_check_schedule() {
+    run_schedule(post_check_schedule(), program, config, prof, errors);
+}
+
+/// Run one authored `schedule` over `program`, or report why it could not be
+/// built. The faults the rows reported move into `errors` once the table has run.
+fn run_schedule(
+    schedule: Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError>,
+    program: &mut HirProgram,
+    config: &PipelineConfig,
+    prof: Option<&Profiler>,
+    errors: &mut Vec<SemanticError>,
+) {
+    match schedule {
         Ok(mut table) => {
             let mut inputs = config.inputs();
             table.run_observed(

@@ -77,6 +77,11 @@ pub(super) fn rewrite_block(block: &mut HirBlock) {
 }
 
 /// The rewrite, as a visitor whose only hook is the block itself.
+///
+/// A block yields at most one finding: the recognisers read one release and one
+/// allocation per flat statement list, so a second grow in the same list is left
+/// as written, and a refusal is filed under the block's first array allocation,
+/// the one node every verdict about the block shares.
 struct Folder;
 
 impl HirVisitMut for Folder {

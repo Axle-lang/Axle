@@ -50,7 +50,7 @@ fn stamp_crate_symbols(program: &mut HirProgram, inputs: &mut XformInputs) -> Ch
 /// Phase A + Phase B (allocation) — runs **before** the blocking checks.
 ///
 /// # Errors
-/// [`OrderError`] when the authored table violates its own `requires`
+/// A [`KernelError`] schedule variant when the authored table violates its own `requires`
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
 pub(super) fn pre_check_schedule(

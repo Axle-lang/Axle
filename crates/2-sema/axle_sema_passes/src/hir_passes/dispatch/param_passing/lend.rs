@@ -117,12 +117,6 @@ struct Lender<'a> {
     ids: NodeIdAllocator,
 }
 
-impl Lender<'_> {
-    fn lend(&mut self, place: HirExpr) -> HirExpr {
-        AddressLender { ids: &mut self.ids }.lend(place)
-    }
-}
-
 /// Takes the address of a place, minting the node that holds it.
 pub(crate) struct AddressLender<'a> {
     pub(crate) ids: &'a mut NodeIdAllocator,
@@ -160,7 +154,7 @@ impl HirVisitMut for Lender<'_> {
             if passing == ParamPassing::ByAddress {
                 let spent = HirExpr::new(arg.id, arg.span, arg.ty.clone(), HirExprKind::Error);
                 let place = mem::replace(arg, spent);
-                *arg = self.lend(place);
+                *arg = AddressLender { ids: &mut self.ids }.lend(place);
             }
         }
     }

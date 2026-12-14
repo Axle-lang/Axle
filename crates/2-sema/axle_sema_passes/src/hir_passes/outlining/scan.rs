@@ -303,9 +303,8 @@ impl<'p> Scan<'p> {
             // so a write through it would land in the copy.
             Some(ExprWrite::Place(lvalue)) => {
                 let rebinds = match lvalue {
-                    HirLValue::Local(_) => Rebinds::Yes,
-                    HirLValue::Param(_)
-                    | HirLValue::Field { .. }
+                    HirLValue::Local(_) | HirLValue::Param(_) => Rebinds::Yes,
+                    HirLValue::Field { .. }
                     | HirLValue::Index { .. }
                     | HirLValue::Deref(_)
                     | HirLValue::Error => Rebinds::No,
@@ -423,13 +422,13 @@ impl<'p> Scan<'p> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{FillByte, HirArrayFillStmt, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 
-    use super::Scan;
+    use super::{RunRefusal, Scan};
     use crate::tests::analyze_code;
 
     /// The node id the hand-built statement's expressions carry.
@@ -531,6 +530,58 @@ fn main() : i32 {
         let scan = Scan::of(&program, f, std::slice::from_ref(decl));
         assert!(scan.declared.contains(&buffer(f).0));
         assert!(scan.written_locals.is_empty());
+    }
+
+    /// A store through an element of a `T[]` parameter lands in the caller's
+    /// buffer, so the run may leave; a whole store into the parameter itself
+    /// (`buf = other`) would land in the copy, so it refuses.
+    #[test]
+    fn test_scan_whole_store_into_an_array_parameter_refuses_and_element_store_does_not() {
+        let src = "
+fn zero(mut buf : i32[]) : i32 {
+    buf[0] = 0;
+    return 0;
+}
+
+fn main() : i32 {
+    var data : i32[] = new i32[4];
+    return zero(mut data);
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let zero = program
+            .functions
+            .iter()
+            .find(|f| f.name == "zero")
+            .expect("the fixture defines it");
+        let parameter = zero.params.first().expect("`zero` takes the buffer");
+        let element_store = zero.body.stmts.first().expect("`zero` stores first");
+
+        let through = Scan::of(&program, zero, std::slice::from_ref(element_store));
+        assert!(through.written_params.contains(&parameter.id));
+        assert!(through.refusal.is_none());
+
+        let read = HirExpr::new(
+            SYNTHETIC,
+            Span::dummy(),
+            parameter.ty.clone(),
+            HirExprKind::Param(parameter.id),
+        );
+        let whole_store = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                SYNTHETIC,
+                Span::dummy(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Param(parameter.id),
+                    value: Box::new(read),
+                }),
+            )),
+            Span::dummy(),
+        );
+        let whole = Scan::of(&program, zero, std::slice::from_ref(&whole_store));
+        assert!(whole.written_params.is_empty());
+        assert_eq!(whole.refusal, Some(RunRefusal::WritesAParameter));
     }
 
     /// A callee stores through its `mut` parameter, so the binding handed to

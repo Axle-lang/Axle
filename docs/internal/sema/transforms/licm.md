@@ -1,10 +1,12 @@
 # `licm` — loop-invariant code motion
 
 **Loop-invariant code motion** moves a computation out of a loop when its value
-cannot change between iterations. `licm` does this for the top-level `let`
-bindings of a loop body. It moves each one into the **pre-header**, the block
-that runs once just before the loop. The value is then computed once instead of
-on every iteration.
+cannot change between iterations.
+
+`licm` does this for the top-level `let` bindings of a loop body. It moves each one
+into the **pre-header**, the block that runs once just before the loop.
+
+The value is then computed once instead of on every iteration.
 
 Module: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm/` (`mod.rs` wiring,
 `pass.rs` entry and call-fact snapshot, `rewrite.rs` the per-loop rewrite,
@@ -41,11 +43,14 @@ A top-level `let x = e` in a loop body is hoistable iff:
   hoist would move it.
 - `x` is **never reassigned** in the body.
 - `e` is one of three surfaces:
-  - **non-trapping pure arithmetic** (`is_hoistable_init`). It must have an
-    operator at its root, read no memory, and contain no integer `Div` / `Mod` whose
-    divisor could trap and no exact `+ - *` left unproven (see the first soundness
-    point for the one case where that last trap is carried out:
-    `is_hoistable_trapping_init`).
+  - **non-trapping pure arithmetic** (`is_hoistable_init`). It must:
+    1. have an operator at its root;
+    2. read no memory;
+    3. contain no integer `Div` / `Mod` whose divisor could trap;
+    4. contain no exact `+ - *` left unproven.
+
+    The one case where that last trap is carried out is in the first soundness
+    point: `is_hoistable_trapping_init`.
   - **a read of a field, or a cast over one** (`is_hoistable_load`, e.g.
     `obj.scale`). This is allowed only when the loop body writes no memory at all
     (`body_writes_memory`). `arr[k]` and `*p` never qualify: a bounds check or a
@@ -54,7 +59,9 @@ A top-level `let x = e` in a loop body is hoistable iff:
   - **a call to a function proven pure and non-throwing** (`is_hoistable_call`).
     The callee must be stamped `MemoryEffect::None` in a snapshot of
     `HirProgram::purity` and be absent from the `may_throw` snapshot. The same
-    `body_writes_memory` veto applies as to a load.
+    `body_writes_memory` veto applies as to a load. A callee whose body may abort
+    (see the soundness point on calls that may trap) leaves only where an
+    arithmetic trap would.
 - Every operand `e` reads is **external** (`operands_all_external`). None is
   reassigned, address-taken, declared inside the body, or the loop's induction
   variable.
@@ -90,12 +97,13 @@ of what is left. The driver visits bottom-up (`walk_stmt_rewrite`), so a nested
 loop hoists into its own pre-header first, and a chain of invariants settles over
 the nesting.
 
-`run` takes its own snapshot of `HirProgram::purity` and of the functions whose
-mask lets something out (`HirFunction::may_throw()`), by calling the canonical
+`run` takes its own snapshot of `HirProgram::purity` and of the functions whose mask
+lets something out (`HirFunction::may_throw()`). It calls the canonical
 `hir_analyses::purity` and `may_throw` passes directly.
+
 It does this before `run_analyses`, the official phase-3 stamp, runs. `run_analyses`
-recomputes both on the final HIR, and codegen reads those. The snapshot never
-reaches codegen.
+recomputes both on the final HIR, and codegen reads those. The snapshot never reaches
+codegen.
 
 All four loop kinds are covered:
 
@@ -125,18 +133,23 @@ Guard: `tests/samples/compile_pass/optimize/licm_condition_write_keeps_the_let.a
 
 - **An overflow trap moves only where it ran first.** Where `ArithOverflow::PLAIN_OPERATOR`
   makes the plain operator trap, an exact `+ - *` that no analysis proved to fit
-  aborts on overflow, so it is not hoistable from a loop
-  that may run zero times, nor from behind an effect. It is hoisted when two facts
-  hold (`first_iteration.rs`). The loop is entered at least once
-  (`LoopEntry::AlwaysRuns`: a `do-while`, or a `for-of` over a range of two
-  literals that holds a value, by `const_trip_count`). Every statement left behind
-  ahead of it in the body is an effect-free `let` (`FirstIterationPrefix`: a
-  hoisted statement keeps its order, anything else that is not
-  `HirExpr::can_be_discarded` ends the window). The trap then fires at the same
-  point of the run as before, once. A wrapping, saturating, reporting or proven
-  operation has no trap and hoists anywhere. A `while` and a C-style `for` are
-  `MaybeSkipped`, and a `Div` / `Mod` or a negation that can trap stays refused in
-  every loop. A buried sub-expression is never carried with its trap.
+  aborts on overflow. So it is not hoistable from a loop that may run zero times, nor
+  from behind an effect.
+
+  It is hoisted when two facts hold (`first_iteration.rs`):
+
+  1. The loop is entered at least once (`LoopEntry::AlwaysRuns`: a `do-while`, or a
+     `for-of` over a range of two literals that holds a value, by `const_trip_count`).
+  2. Every statement left behind ahead of it in the body is an effect-free `let`
+     (`FirstIterationPrefix`). A hoisted statement keeps its order. Anything else that
+     is not `HirExpr::can_be_discarded` ends the window.
+
+  The trap then fires at the same point of the run as before, once.
+
+  A wrapping, saturating, reporting or proven operation has no trap, and hoists
+  anywhere. A `while` and a C-style `for` are `MaybeSkipped`. A `Div` / `Mod` or a
+  negation that can trap stays refused in every loop. A buried sub-expression is never
+  carried with its trap.
 - **No trapping div or mod.** Hoisting a trapping operation ahead of a guard, or
   into a loop that may run zero times, would move the trap. Only two integer
   divisors trap: `0`, and `-1` paired with `INT_MIN`. A literal integer divisor
@@ -146,23 +159,45 @@ Guard: `tests/samples/compile_pass/optimize/licm_condition_write_keeps_the_let.a
   hoistable whatever its divisor: a float literal (zero included), an integer
   literal converted to the float type (`f / 0`), or a run-time value. The test is
   the operation's unified type, not the divisor's spelling.
+- **A pure call that may abort is a trap like any other.** A callee proven pure
+  and non-throwing can still divide by a parameter, so `fn quotient(a, b) { return
+  a / b; }` lifted out of a loop that may run zero times, or from behind a
+  leading `break`, would raise an abort the program never reached. No per-function
+  trap fact is stamped, so `trap::functions_that_may_trap` derives one from the
+  callee bodies with the questions the arithmetic hoist already asks: a
+  `Div` / `Mod` that `division_cannot_trap` does not clear, an exact `+ - *` or an
+  integer negation under the plain-operator policy, or a call to a callee it
+  cannot name, closed under "calls a function in the set". Such a callee leaves
+  the loop only under `OverflowTraps::Carried`, the first-iteration rule above; a
+  native callee has no body to scan and is taken at its declared purity.
 - **Loads and pure calls need the whole body silent.** A field read, or a call
   proven pure, may leave the loop only when the body writes no memory at all.
-  `body_writes_memory` is the veto. It refuses a store to a place, an opaque call,
-  an `&x`, or an allocation, and also the writes no expression shows: a bulk
-  `ArrayFill` / `ArrayCopy` / `ArrayMove`, every compiler-inserted release, a
-  `super(..)` call, a `synchronized` block, and the nodes that hand control to
-  code the walk cannot see (`await`, `spawn`, coroutine and join creation, an
-  async block). A reference-count increment is quiet; a decrement is not.
-  A false *writes* costs a missed hoist and a false *no write* reads a stale
-  value, so every case that cannot be proven quiet answers *writes*. Both
-  classifiers name every `HirStmtKind` and `HirExprKind` variant, so a variant
-  added to the HIR is classified before anything compiles; `cse` asks the same
-  classifier (`crates/2-sema/axle_sema_passes/src/hir_passes/write_effects.rs`). A call already proven pure is not
-  counted as a write when the body is scanned, or no body containing that call
-  could ever hoist it. The call itself still waits on the veto. Axle has no alias analysis, and
-  `record_binding_write` deliberately ignores stores through a binding, so
-  nothing weaker is sound.
+  `body_writes_memory` is the veto. It refuses:
+
+  - a store to a place;
+  - an opaque call;
+  - an `&x`;
+  - an allocation;
+  - the writes no expression shows: a bulk `ArrayFill` / `ArrayCopy` / `ArrayMove`,
+    every compiler-inserted release, a `super(..)` call, a `synchronized` block;
+  - the nodes that hand control to code the walk cannot see (`await`, `spawn`,
+    coroutine and join creation, an async block).
+
+  A reference-count increment is quiet. A decrement is not.
+
+  A false *writes* costs a missed hoist. A false *no write* reads a stale value. So
+  every case that cannot be proven quiet answers *writes*.
+
+  Both classifiers name every `HirStmtKind` and `HirExprKind` variant, so a variant
+  added to the HIR is classified before anything compiles. `cse` asks the same
+  classifier (`crates/2-sema/axle_sema_passes/src/hir_passes/write_effects.rs`).
+
+  A call already proven pure is not counted as a write when the body is scanned.
+  Otherwise no body containing that call could ever hoist it. The call itself still
+  waits on the veto.
+
+  Axle has no alias analysis, and `record_binding_write` deliberately ignores stores
+  through a binding, so nothing weaker is sound.
 - **Escaped addresses are variant.** When the loop writes memory, every
   address-taken binding in the function is folded into the variant set. A store
   through an escaped pointer may have changed it with no reassignment the
@@ -182,15 +217,18 @@ Guard: `tests/samples/compile_pass/optimize/licm_condition_write_keeps_the_let.a
 
 ## Pipeline placement
 
-The row runs in `run_post_check` **after `peephole_cleanup`**, so it hoists the
-canonicalised shape, and **after `div_guard`**, which it `requires`: a division is
-liftable ahead of a loop that may run zero times only when
-`HirArithBinary::division_cannot_trap` holds, and that reads the stamp. The stamp
-is a literal divisor or a bounded slot with a window floor `>= 1`; a divisor that is
-`>= 1` only under the loop's own test is a flow fact, stamped later, and stays put.
-It runs **before `cse` and `dce`**: a hoisted invariant is
-itself a `cse` candidate, and a hoisted value that ends up dead is removed by
-`dce`. `strength_reduce` runs later still, after `auto_vectorize`.
+The row runs in `run_post_check`:
+
+1. **After `peephole_cleanup`**, so it hoists the canonicalised shape.
+2. **After `div_guard`**, which it `requires`. A division is liftable ahead of a loop
+   that may run zero times only when `HirArithBinary::division_cannot_trap` holds, and
+   that reads the stamp. The stamp is a literal divisor or a bounded slot with a window
+   floor `>= 1`. A divisor that is `>= 1` only under the loop's own test is a flow
+   fact, stamped later, and stays put.
+3. **Before `cse` and `dce`.** A hoisted invariant is itself a `cse` candidate. A hoisted
+   value that ends up dead is removed by `dce`.
+
+`strength_reduce` runs later still, after `auto_vectorize`.
 
 The pass is disabled on the LSP path. Moving a `let` out of the loop would lose
 its source position in the span index.

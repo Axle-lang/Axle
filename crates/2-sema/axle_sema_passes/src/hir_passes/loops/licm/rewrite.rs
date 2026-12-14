@@ -357,9 +357,12 @@ impl HoistRules<'_> {
     ///
     /// `e` is a pure-arithmetic tree ([`invariance::is_hoistable_init`]),
     /// always; or — when [`LoadHoisting::Allowed`] — a read of memory
-    /// ([`invariance::is_hoistable_load`]: `obj.scale`, `arr[k]`, `*p`, and
-    /// arithmetic over them) or a call to a function proven pure and
-    /// non-throwing ([`invariance::is_hoistable_call`]). The load gate is the
+    /// ([`invariance::is_hoistable_load`]: a field read such as `obj.scale`, a
+    /// cast, and arithmetic over them — never an `Index` or a `Deref`, which can
+    /// abort when speculated) or a call to a function proven pure and
+    /// non-throwing ([`invariance::is_hoistable_call`]; a callee that may abort
+    /// leaves only where `overflow` says the abort would have fired first). The
+    /// load gate is the
     /// whole of the anti-aliasing proof for both surfaces and doubles as the
     /// veto for a pure call: the call itself touches no memory, but the
     /// *caller*'s body might still write something the call's result would need
@@ -384,7 +387,7 @@ impl HoistRules<'_> {
 
         let computable = arithmetic
             || (loads_allowed && invariance::is_hoistable_load(init))
-            || (loads_allowed && invariance::is_hoistable_call(init, self.facts));
+            || (loads_allowed && invariance::is_hoistable_call(init, self.facts, overflow));
         vd.ty.is_by_value_scalar()
             && !deps.mutated_locals.contains(&vd.local)
             && computable
