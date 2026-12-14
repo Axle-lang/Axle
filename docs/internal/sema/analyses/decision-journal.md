@@ -66,11 +66,13 @@ the pass's source, which is the trip the journal exists to save.
 A refusal that is a choice or a dead end (`ObligationNeverPosed`,
 `ProvenButNothingWouldUseIt`, `NothingToDo`, `LoadReadsTheRawSlot`, and the
 others whose line opens with `nothing —`) has no premise to supply, and says so
-in that line. `Blocker::points_at_a_premise()`
-(`crates/2-sema/axle_sema_decisions/src/blocker/classify.rs`) reads that
-opening, so the classification has one source: the repair text. A listing puts
-the refusals that point at a premise first, which is what `Outcome::names_missing_premise`
-asks.
+in that line. `Blocker::repair_class()`
+(`crates/2-sema/axle_sema_decisions/src/blocker/classify.rs`) decides it with an
+exhaustive `match` over the enum, so a new variant cannot compile unclassified;
+the repair text is prose, and a test over `Blocker::ALL` fails when a line's
+opening and its class disagree. A listing puts the refusals that point at a
+premise first, which is what `Outcome::names_missing_premise` asks through
+`Blocker::points_at_a_premise()`.
 
 **A verdict names its node.** A per-site verdict filed with `node: None` cannot
 be reached by `axle_why fn:<name>`, which is the query a reader actually types.
@@ -122,45 +124,38 @@ with no source text (the stdlib, a synthesised node) prints its HIR form
 
 ## Two tiers, and why neither subsumes the other
 
-Instrumenting a pass costs a hook at each decision point, so it will always
-cover the passes someone bothered to instrument. The sites that carry hooks are
-picked by what a silent refusal costs, not by where the code was easy:
-`escape_promote` (stack or heap, the central question of a language with no GC),
-`range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
-`loop_bounds_hoist` (the bounds chain, from premise to verdict), `thread_locality`
-(atomic refcounts), `zero_init` (a surviving memset), `loop_unroll`,
-`short_trip`, `trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
-`inline_decision`, `relational/dataflow/width_stamp`, `param_abi_attrs`,
-`field_len`, `factory_inline`, `upsert_idiom`, `gather_prefetch`,
-`self_tail_call`, `simd_multiversion` (a copy made or refused, a hot loop moved or kept, and the premise;
-[`multiversion.md`](../../simd/multiversion.md)), `accessor_coalesce` (the `??` it opens and the premise that
-refused each other one), `mersenne_modulo` (every integer `%` it considers: the
-fold's rule, or the one premise the site lacks; [`arithmetic-folds.md`](../transforms/arithmetic-folds.md#mersenne_modulo)),
-`realloc_idiom` (every block that allocates an array and releases one: the fold,
-or the furthest premise of the grow; [`allocation.md`](lowering-stamps/allocation.md)),
-`array_count_check_downgrade` (two lines per counted allocation, one for the sign
-guard and one for the size ceiling; [`allocation.md`](lowering-stamps/allocation.md)),
-`purity` (a memory effect proven, or the first premise a body lacked),
-`nofree` (a function proven free-free, or its own free, or the callee the taint came
-through; [`purity.md`](effects/purity.md#the-journal-what-a-function-was-proven-or-lacked)),
-`cold_fn` (a function or an `if` arm made cold, the throwing function that nearly was,
-and an `if` with two cold arms; [`cold-fn.md`](effects/cold-fn.md)),
-`tail_call` and `tail_call_post_fault` (a returned call marked or kept, the
-argument that is not a by-value scalar; one verdict under each of the two rows
-that run it), `loop_invariant_divisor` (a division's divisor proven loop-invariant,
-or the first premise it lacked), `unpredictable_branch` (a data-decided diamond
-hinted, or the premise a diamond lacked), `param_ref_attrs` (each of `readonly`,
-`writeonly` and `nocapture` asked of a pointer parameter), `load_abi_attrs` (a
-pointer load or binding that earned `!nonnull`, or why it did not),
-`call_convention` (a body-holding function moved to `fastcc`, or the edge keeping
-it on C) and `loop_arena_scope` (a loop whose arena storage is confined to one
-iteration, or the route the first arena value left by;
-[`loops-and-calls.md`](lowering-stamps/loops-and-calls.md),
-[`abi.md`](lowering-stamps/abi.md),
-[`layout-and-dispatch.md`](lowering-stamps/layout-and-dispatch.md#call_convention),
-[`tail-call-inline.md`](tail-call-inline.md#tail_call)),
-the refcount decisions (`param_rc_convention`, `refcount_balance`, below), and
-the observer's own `pass/watch`.
+Instrumenting a pass costs a hook at each decision point, so it covers only the
+passes someone bothered to instrument. The sites that carry hooks are picked by
+what a silent refusal costs, not by where the code was easy.
+
+| Pass | What it files |
+|---|---|
+| `escape_promote` | stack or heap, the central question of a language with no GC |
+| `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source` | the bounds decisions |
+| `loop_bounds_hoist` | the bounds chain, from premise to verdict |
+| `thread_locality` | atomic refcounts |
+| `zero_init` | a surviving memset |
+| `loop_unroll`, `short_trip`, `trip_count`, `auto_vectorize` | loop shape and vectorisation |
+| `div_guard`, `alloc_routing`, `assume_utility`, `inline_decision` | division guards, allocation tiers, inlining |
+| `relational/dataflow/width_stamp`, `param_abi_attrs`, `field_len` | width, ABI and length stamps |
+| `factory_inline`, `upsert_idiom`, `gather_prefetch`, `self_tail_call` | the transforms |
+| `simd_multiversion` | a copy made or refused, a hot loop moved or kept, and the premise ([`multiversion.md`](../../simd/multiversion.md)) |
+| `accessor_coalesce` | the `??` it opens and the premise that refused each other one |
+| `mersenne_modulo` | every integer `%` it considers: the fold's rule, or the one premise the site lacks ([`arithmetic-folds.md`](../transforms/arithmetic-folds.md#mersenne_modulo)) |
+| `realloc_idiom` | every block that allocates an array and releases one: the fold, or the furthest premise of the grow ([`allocation.md`](lowering-stamps/allocation.md)) |
+| `array_count_check_downgrade` | two lines per counted allocation, one for the sign guard and one for the size ceiling ([`allocation.md`](lowering-stamps/allocation.md)) |
+| `purity` | a memory effect proven, or the first premise a body lacked |
+| `nofree` | a function proven free-free, or its own free, or the callee the taint came through ([`purity.md`](effects/purity.md#the-journal-what-a-function-was-proven-or-lacked)) |
+| `cold_fn` | a function or an `if` arm made cold, the throwing function that nearly was, and an `if` with two cold arms ([`cold-fn.md`](effects/cold-fn.md)) |
+| `tail_call`, `tail_call_post_fault` | a returned call marked or kept, the argument that is not a by-value scalar; one verdict under each of the two rows that run it |
+| `loop_invariant_divisor` | a division's divisor proven loop-invariant, or the first premise it lacked |
+| `unpredictable_branch` | a data-decided diamond hinted, or the premise a diamond lacked |
+| `param_ref_attrs` | each of `readonly`, `writeonly` and `nocapture` asked of a pointer parameter |
+| `load_abi_attrs` | a pointer load or binding that earned `!nonnull`, or why it did not |
+| `call_convention` | a body-holding function moved to `fastcc`, or the edge keeping it on C |
+| `loop_arena_scope` | a loop whose arena storage is confined to one iteration, or the route the first arena value left by ([`loops-and-calls.md`](lowering-stamps/loops-and-calls.md), [`abi.md`](lowering-stamps/abi.md), [`layout-and-dispatch.md`](lowering-stamps/layout-and-dispatch.md#call_convention), [`tail-call-inline.md`](tail-call-inline.md#tail_call)) |
+| the refcount decisions | `param_rc_convention`, `refcount_balance`, below |
+| the observer's own `pass/watch` | the observer's own hook |
 
 The hooks sit beside each pass, in its `journal.rs`, `verdict.rs` or `miss.rs`
 (or in the decision site itself) under `crates/2-sema/axle_sema_passes/src/hir_analyses/`
@@ -339,18 +334,26 @@ the same reason the expression enumeration is exhaustive over `HirExprKind`.
 The alternative is an annotated dump silent about a stamp and an observer blind
 to the pass that writes it.
 
-**A few fields are excluded, and the exclusions are the point.** `analyses_run`
-is the per-analysis has-run bitmask, flipped from the schedule's `on_ran` hook —
-inside the window the hash brackets. Counting it reports every analysis in the
-pipeline as having changed something whatever it concluded: the same tool broken
-in the other direction, and harder to notice because it flatters every pass. The
-rest are not decisions: `string_index` mirrors `strings`; `node_ids` is the id
-allocator's watermark; `reserved_types` is empty outside the two passes that
-bracket filling it in; `errors` is derived and held in a map whose iteration
-order is not stable; and `link_libs` is published after the window this hash
-brackets. `HirFunction::escapes` is the same exclusion one level down — derived
-from the body and the classes, and ranked by a numbering that belongs to one
-compilation.
+**A few fields are excluded, and the exclusions are the point.**
+
+`analyses_run` is the per-analysis has-run bitmask, flipped from the schedule's
+`on_ran` hook, inside the window the hash brackets. Counting it reports every
+analysis in the pipeline as having changed something, whatever it concluded. That
+is the same tool broken in the other direction, and harder to notice because it
+flatters every pass.
+
+The rest are not decisions:
+
+| Field | Why it is excluded |
+|---|---|
+| `string_index` | mirrors `strings` |
+| `node_ids` | the id allocator's watermark |
+| `reserved_types` | empty outside the two passes that bracket filling it in |
+| `errors` | derived, and held in a map whose iteration order is not stable |
+| `link_libs` | published after the window this hash brackets |
+
+`HirFunction::escapes` is the same exclusion one level down. It is derived from the
+body and the classes, and ranked by a numbering that belongs to one compilation.
 
 It **under-reports** by design elsewhere: a rewrite that leaves every stamp and
 every shape identical reads as "changed nothing". That is the safe direction for
@@ -402,7 +405,7 @@ to compare them, and two runs on two threads must not interleave their records.
 | a hinted branch is a diamond at the shared verdict | `test_select_verdict_names_the_first_premise_a_diamond_lacks` in `crates/0-base/axle_hir/src/stmt/select_diamond.rs` |
 | every `Blocker` has a repair | the exhaustive `match` of `what_would_unblock` in `crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`: a variant without an answer does not compile |
 | a filed `Blocker` is not listed as unfiled | `test_accounted_for_blocker_is_a_variant_no_site_files` in `crates/7-dev/axle_internal_lint/src/passes/blocker_has_a_producer.rs` |
-| a dead-end refusal ranks after one that names a premise | `test_points_at_a_premise_*` in `crates/2-sema/axle_sema_decisions/src/blocker/classify.rs` |
+| a dead-end refusal ranks after one that names a premise | `test_repair_class_agrees_with_how_the_repair_line_opens` and `test_points_at_a_premise_*` in `crates/2-sema/axle_sema_decisions/src/blocker/classify.rs` |
 | `Subject::ALL` and `Transform::ALL` list every variant | `test_all_equals_the_enums_own_declaration_chain` in `crates/2-sema/axle_sema_decisions/src/entry/subject.rs` and `crates/2-sema/axle_sema_core/src/transform.rs`, each over an exhaustive `match` |
 | a refusal is reachable from `fn:` | `axle_mcp` `test_why_fn_reports_the_bounds_refusal_taken_inside_that_function` |
 | a pass that abandons a whole loop still files | `axle_mcp` `test_why_not_names_the_loop_the_hoist_abandoned` |

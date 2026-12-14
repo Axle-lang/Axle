@@ -639,7 +639,7 @@ mod tests {
     /// journal's repair line tells them apart.
     #[test]
     fn test_what_would_unblock_distinct_premises_get_distinct_answers() {
-        let answers: HashSet<&str> = [
+        let blockers = [
             Blocker::NoUpperRelation,
             Blocker::IndexNotProvenNonNegative,
             Blocker::DivisorNotProvenPositive,
@@ -650,10 +650,11 @@ mod tests {
             Blocker::CalleeIsExported,
             Blocker::DeclaredCold,
             Blocker::DeclaredNeverInline,
-        ]
-        .into_iter()
-        .map(Blocker::what_would_unblock)
-        .collect();
-        assert_eq!(answers.len(), 10);
+        ];
+        let answers: HashSet<&str> = blockers
+            .into_iter()
+            .map(Blocker::what_would_unblock)
+            .collect();
+        assert_eq!(answers.len(), blockers.len());
     }
 }

@@ -2,9 +2,9 @@
 //!
 //! # Pipeline role
 //!
-//! The question [`super::random_access`] asks of every indexed read in a loop
-//! body — is this access scattered? — is a question about the *index*, and it
-//! has exactly three answers. An index that does not move reads one slot; an
+//! The question the loop-unroll analysis (`random_access`) asks of every indexed
+//! read in a loop body — is this access scattered? — is a question about the
+//! *index*, and it has exactly three answers. An index that does not move reads one slot; an
 //! index affine in the induction variable walks the table in order, which the
 //! hardware prefetches and the vectoriser can widen; anything else lands
 //! somewhere the previous iteration does not predict, and that is the access
@@ -23,7 +23,7 @@
 //! bias is stated rather than derived:
 //!
 //! - Towards [`IndexClass::Invariant`] for anything unrecognised, which loses a
-//!   boost (the direction [`super::random_access`] documents as benign).
+//!   boost (the direction the loop-unroll analysis documents as benign).
 //! - A load's value is [`IndexClass::Scattered`] as soon as its own address
 //!   moves, because a loaded value carries no arithmetic relation to the
 //!   induction variable even when the address is affine — that is precisely the
@@ -201,15 +201,13 @@ impl IndexClass {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAssignExpr, HirLValue};
+    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirBitBinary, HirIndexExpr, HirLValue};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
-
-    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirIndexExpr};
 
     use super::*;
 

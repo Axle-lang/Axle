@@ -32,9 +32,9 @@
 //! The lone-pointer count is computable in this pass because it has the whole
 //! function in hand. It is taken over [`param_carries_pointer`], not
 //! [`param_lowers_to_pointer`]: an aggregate passed **by value** (a tuple, a
-//! `{ ptr code, ptr env }` function value) is not itself an LLVM pointer yet
-//! carries one into memory the callee reaches, so it is a sibling the rule must
-//! see.
+//! `{ ptr code, ptr env }` function value, a struct or enum with a pointer in
+//! one of its fields) is not itself an LLVM pointer yet carries one into memory
+//! the callee reaches, so it is a sibling the rule must see.
 //!
 //! A native binding stamps its claims only when it speaks for its symbol alone
 //! — no other native links it and the runtime catalogue (`abi::runtime_fn`,
@@ -55,7 +55,7 @@ use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::{nullable, HirType};
 use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing, PointerNullability};
 
-use axle_hir::program::HirProgram;
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 
@@ -200,16 +200,59 @@ pub(crate) struct AbiTypeIds {
     /// `User` ids a `T | null` carries as `{ present, value }` — see
     /// [`axle_hir_core::ty::nullable::is_tagged`].
     pub(crate) tagged_nullable: HashSet<u32>,
+    /// `User` ids of value types (a struct, an enum, an alias) with a pointer
+    /// inside, which a by-value parameter hands to the callee as a sibling of
+    /// its other pointers. See [`param_carries_pointer`].
+    pub(crate) value_carrying_pointer: HashSet<TypeId>,
 }
 
 impl AbiTypeIds {
     /// Resolve every set from `program`.
     pub(crate) fn of(program: &HirProgram) -> Self {
         let handle = program.stdlib_handle_classes.clone();
-        Self {
+        let mut ids = Self {
             class_ptr: pointer_class_ids(program, &handle),
             handle,
             tagged_nullable: program.tagged_nullable_user_ids(),
+            value_carrying_pointer: HashSet::new(),
+        };
+        ids.settle_value_types_carrying_pointer(program);
+        ids
+    }
+
+    /// Fill [`Self::value_carrying_pointer`] to a fixpoint: a value type nested
+    /// inside another carries its pointer outward, so one round is not enough.
+    ///
+    /// Each round only adds ids, and the set is bounded by the type table, so
+    /// the loop ends.
+    fn settle_value_types_carrying_pointer(&mut self, program: &HirProgram) {
+        loop {
+            let mut grew = false;
+            for (id, def) in &program.types {
+                if self.value_carrying_pointer.contains(id) {
+                    continue;
+                }
+                let carries = match def {
+                    HirTypeDef::Struct { fields, .. } => {
+                        fields.iter().any(|f| param_carries_pointer(&f.ty, self))
+                    }
+                    HirTypeDef::Enum { variants, .. } => variants
+                        .iter()
+                        .flat_map(|v| &v.fields)
+                        .any(|ty| param_carries_pointer(ty, self)),
+                    HirTypeDef::Alias { target, .. } => param_carries_pointer(target, self),
+                    HirTypeDef::Class { .. }
+                    | HirTypeDef::Exception { .. }
+                    | HirTypeDef::Trait { .. } => false,
+                };
+                if carries {
+                    self.value_carrying_pointer.insert(*id);
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
         }
     }
 }
@@ -327,8 +370,12 @@ pub(crate) fn param_carries_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         | HirType::Borrow(_)
         | HirType::Nullable(_)
         | HirType::ArenaRef(..)
-        | HirType::User(_)
         | HirType::TraitObject { .. } => param_lowers_to_pointer(ty, ids),
+        // A reference type is a pointer; a value type passed by value is a
+        // sibling when one of its fields reaches memory.
+        HirType::User(id) => {
+            param_lowers_to_pointer(ty, ids) || ids.value_carrying_pointer.contains(id)
+        }
         // Scalars, SIMD lanes (scalar-only by construction) and the `i64`
         // concurrency handles hold no address LLVM can alias through.
         HirType::Vec { .. }
@@ -472,6 +519,7 @@ mod tests {
             class_ptr: class_set(classes),
             handle: class_set(handles),
             tagged_nullable: HashSet::new(),
+            value_carrying_pointer: HashSet::new(),
         }
     }
 
@@ -1094,5 +1142,67 @@ mod tests {
             &HirType::Range(Box::new(HirType::I32)),
             &ids
         ));
+    }
+
+    /// A struct with a pointer field, passed by value, hands the callee a second
+    /// address into memory: the lone `own` pointer beside it is not alone.
+    #[test]
+    fn test_stamp_value_struct_with_pointer_field_sibling_withholds_noalias() {
+        let mut program = HirProgram::default();
+        let holder = program.push_type(HirTypeDef::reserved(
+            axle_hir::program::DeclaredKind::Struct,
+            "Holder",
+            axle_diagnostics::Span::dummy(),
+        ));
+        if let HirTypeDef::Struct { fields, .. } = program.type_def_mut(holder) {
+            fields.push(axle_hir::program::HirField {
+                name: "data".to_string(),
+                ty: HirType::HeapOwned(Box::new(HirType::I32)),
+                span: axle_diagnostics::Span::dummy(),
+                visibility: Default::default(),
+            });
+        }
+        let mut by_value = value_param(1);
+        by_value.ty = HirType::User(holder);
+        program.functions.push(axle_hir::program::HirFunction {
+            params: vec![own_ptr_param(0), by_value],
+            ..Default::default()
+        });
+        run(&mut program);
+        assert!(AbiTypeIds::of(&program)
+            .value_carrying_pointer
+            .contains(&holder));
+        assert!(
+            !program.functions[0].params[0].abi_attrs.noalias,
+            "the struct's pointer field is a sibling the own pointer can alias"
+        );
+    }
+
+    /// The mirror: a struct of scalars holds no address, so the lone `own`
+    /// pointer keeps its `noalias`.
+    #[test]
+    fn test_stamp_value_struct_of_scalars_sibling_keeps_noalias() {
+        let mut program = HirProgram::default();
+        let plain = program.push_type(HirTypeDef::reserved(
+            axle_hir::program::DeclaredKind::Struct,
+            "Plain",
+            axle_diagnostics::Span::dummy(),
+        ));
+        if let HirTypeDef::Struct { fields, .. } = program.type_def_mut(plain) {
+            fields.push(axle_hir::program::HirField {
+                name: "count".to_string(),
+                ty: HirType::I32,
+                span: axle_diagnostics::Span::dummy(),
+                visibility: Default::default(),
+            });
+        }
+        let mut by_value = value_param(1);
+        by_value.ty = HirType::User(plain);
+        program.functions.push(axle_hir::program::HirFunction {
+            params: vec![own_ptr_param(0), by_value],
+            ..Default::default()
+        });
+        run(&mut program);
+        assert!(program.functions[0].params[0].abi_attrs.noalias);
     }
 }

@@ -72,7 +72,9 @@ the caller always initialises one. A scalar such as `i32` gets `noundef` but not
   1. it is the function's only pointer parameter, so no sibling can alias it.
      "Pointer parameter" is taken over `param_carries_pointer`, which counts an
      aggregate passed by value that carries a pointer into memory the callee reaches
-     (a tuple, a function value), not only a parameter that lowers to an LLVM pointer;
+     (a tuple, a function value, a struct or enum with a pointer in one of its
+     fields, nested ones included), not only a parameter that lowers to an LLVM
+     pointer;
   2. it is a provable unique owner of what it reaches (`param_is_unique_owner`).
 
 Neither condition suffices alone. Axle does not reject mutable aliasing: a caller can

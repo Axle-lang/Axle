@@ -68,10 +68,7 @@ the last index checked is `s · (end − 1) + member`. A load under a select arm
 reached only when the same `(buffer, shape)` is read unconditionally, the members
 of a record included.
 
-`OwedAccess::elements_read` answers how far a restated guard must reach from the
-index it names: `stride - member` for a member inside its record, the whole record
-for a member outside it (below the record, at its end, or at an extreme offset), so
-the arithmetic never leaves the record width and cannot overflow.
+`OwedAccess::elements_read` answers how far a restated guard must reach from the index it names: `stride - member` for a member inside its record, the whole record for a member outside it (below the record, at its end, or at an extreme offset). The arithmetic never leaves the record width and cannot overflow.
 
 ## Bounded walks
 
@@ -123,12 +120,11 @@ would not. A `Binary` flagged `TrapRisk::May` is refused anywhere.
 
 ## Float contract
 
-A float reduction is refused unless `Target::reassociation` is `Allowed`; a bitwise
-reduction over floats always. A float conversion is admitted only where the baseline target
-has a packed instruction (`Lane::has_packed_conversion_to`): a float into an integer
-saturates, which none does. A float negation flips
-the sign bit of every lane, so it is lane-for-lane the scalar one.
-Element-wise float operations are lane-for-lane identical to the scalar ones.
+A float reduction is refused unless `Target::reassociation` is `Allowed`. A bitwise reduction over floats is always refused.
+
+A float conversion is admitted only where the baseline target has a packed instruction (`Lane::has_packed_conversion_to`). A float into an integer saturates, which none does.
+
+A float negation flips the sign bit of every lane, so it is lane-for-lane the scalar one. Element-wise float operations are lane-for-lane identical to the scalar ones.
 
 ## Consumers
 

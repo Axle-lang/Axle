@@ -114,9 +114,11 @@ a multiply. `magic_div.rs` does exactly this.
 
 **Sema decides** (`hir_analyses::arithmetic::loop_invariant_divisor`): it stamps
 the magic-multiply half of the node's `DivGuard` on each signed `i64` `/` `%`
-inside a loop whose divisor reads a parameter (immutable) or a local that is
-neither address-taken nor assigned in any enclosing loop (its body, test and
-`update` clause included). A division whose
+inside a loop whose divisor reads a parameter or a local that is neither
+address-taken nor written in any enclosing loop (its body, test and `update`
+clause included; a `let` in the body counts as a write, and so does a store to a
+parameter). A C-`for` `init` and a `for-of` iterable run once, ahead of the first
+iteration, so a division there is not weighed. A division whose
 result is truncated to a narrower int (the `arr.get((v % len) as i32)` index
 idiom) is *not* stamped — that case belongs to the `range` non-negativity path,
 whose `assume(idx ≥ 0)` guard-elision the magic branch would break. This is

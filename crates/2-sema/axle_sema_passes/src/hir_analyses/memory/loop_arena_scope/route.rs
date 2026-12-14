@@ -35,6 +35,14 @@ pub(super) enum EscapeRoute {
 }
 
 impl EscapeRoute {
+    /// This route when `holds`, otherwise no escape at all.
+    pub(super) fn when(self, holds: bool) -> Option<Self> {
+        match holds {
+            true => Some(self),
+            false => None,
+        }
+    }
+
     /// The route in the words a journal line carries.
     pub(super) fn words(self) -> &'static str {
         match self {

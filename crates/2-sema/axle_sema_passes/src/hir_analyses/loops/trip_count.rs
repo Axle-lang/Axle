@@ -9,7 +9,7 @@
 //!
 //! # What is proven, and what is not
 //!
-//! Three shapes are proven, one per kind of induction:
+//! Four shapes are proven, one per kind of induction:
 //!
 //! - **Additive range** — `for x of lo..hi` with two integer-literal bounds,
 //!   whose iteration count is the span itself. That count is exact, so the

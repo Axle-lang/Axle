@@ -152,7 +152,7 @@ impl StepForm<'_> {
     /// Whether this write moves `local` by a literal.
     fn is_literal_step_of(&self, local: LocalId) -> bool {
         match self {
-            StepForm::Assigned(value) => Self::is_local_moved_by_literal(local, value),
+            StepForm::Assigned(_) => self.is_assigned_local_moved_by_literal(local),
             StepForm::Compound(compound) => {
                 let additive =
                     matches!(compound.op, CompoundOp::Arith(ArithOp::Add | ArithOp::Sub));
@@ -162,8 +162,12 @@ impl StepForm<'_> {
         }
     }
 
-    /// `value` is `local + literal`, `literal + local` or `local - literal`.
-    fn is_local_moved_by_literal(local: LocalId, value: &HirExpr) -> bool {
+    /// The assigned value is `local + literal`, `literal + local` or
+    /// `local - literal`; any other form is not an assignment.
+    fn is_assigned_local_moved_by_literal(&self, local: LocalId) -> bool {
+        let StepForm::Assigned(value) = self else {
+            return false;
+        };
         let HirExprKind::ArithBinary(binary) = &value.kind else {
             return false;
         };

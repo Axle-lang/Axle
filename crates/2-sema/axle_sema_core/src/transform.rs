@@ -19,42 +19,126 @@ use axle_sema_kernel::pass::PassTier;
 /// [`Transform::from_label`], at the boundary where a caller's text arrives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Transform {
+    /// Folds constant expressions. Optional: it carries no fact past itself, so
+    /// the authored shape stays when it is absent.
     ConstFold,
+    /// Local algebraic rewrites. Optional, for the reason `ConstFold` is.
     Peephole,
+    /// Stamps `AllocEscape` on every allocation and closure — the fact
+    /// `drop_insertion` reads to decide who owes a scope-exit release.
+    ///
+    /// Mandatory: once the stamp is absent the verdict is not recoverable from
+    /// the shape, since a surviving `HeapAlloc` is what an escaping and a merely
+    /// unpromoted allocation both look like. Reading the absence as "escaped"
+    /// leaks every confined one, as "confined" double-frees the ones that escape
+    /// through a `spawn`, an arena or a field store.
     EscapeAnalyse,
+    /// Rewrites the confined allocations off the heap.
+    ///
+    /// Mandatory by position, not by a fact of its own (`EscapeAnalyse` carries
+    /// that): it must precede `drop_insertion`, and every position there also
+    /// precedes a verifier, so an optional pass would make a diagnostic depend on
+    /// the optimisation level.
     EscapePromote,
+    /// Inlines trivial functions. Optional: the call stays as authored.
     InlineTrivial,
+    /// Inlines a constructor into its allocation site.
+    ///
+    /// Mandatory: it feeds `EscapePromote` the intra-function pattern it
+    /// promotes, in the same pre-verifier stretch, so the same position argument
+    /// holds for it.
     CtorInline,
     /// Splices a factory's returned allocation into its `let` binding.
+    ///
+    /// Mandatory for the reason `CtorInline` is: it feeds `EscapePromote` the
+    /// intra-function shape that pass promotes, and rewrites what the verifiers
+    /// after it read.
     FactoryInline,
+    /// Dead-code elimination. Optional.
     Dce,
+    /// Replaces an operation with a cheaper one. Optional: the authored shape
+    /// stays.
     StrengthReduce,
+    /// Common-subexpression elimination. Optional.
     Cse,
+    /// Loop-invariant code motion. Optional.
     Licm,
+    /// Rewrites direct self-recursion into a loop.
+    ///
+    /// Mandatory, not a refinement: a program written against O(1) frames
+    /// exhausts the stack without it —
+    /// `tests/samples/compile_pass/optimize/tre_borrow_param_deep.axle` is the
+    /// one that does. Elimination is part of what the language promises about a
+    /// tail call, so a level that dropped it would change which programs can
+    /// run at all, which is a behaviour change and not a lost optimisation.
     SelfTailCall,
+    /// Downgrades the `Alloca` slot default to `Direct`, never upgrades.
+    ///
+    /// Optional: it only refines a conservative default, so "did not run" and
+    /// "found nothing" are the same state.
     SlotClass,
+    /// Flips `uninit_ok` / `data_init` toward uninitialised, never back.
+    ///
+    /// Optional, for the reason `SlotClass` is.
     UnzeroedAlloc,
+    /// Rewrites a counted loop into vector form. Optional: the scalar loop
+    /// stays.
     AutoVectorize,
+    /// The monotonic-break rewrite. Optional: it carries no fact past itself.
     MonotonicBreak,
+    /// The safe field narrowing. Optional: it carries no fact past itself.
     SafeFieldNarrow,
+    /// Mints a `Prefetch` leaf that reads nothing. Optional, for the reason
+    /// `SlotClass` is.
     GatherPrefetch,
     /// Moves a small function's heavy branch into a function of its own.
+    /// Optional.
     BranchOutline,
     /// Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP.
+    ///
+    /// Optional: it rewrites an address shape and carries no fact past itself.
+    /// What it leaves is an `AddrOf(Index)` codegen lowers to a GEP, where the
+    /// authored `ptrtoint`/`inttoptr` round trip lowers correctly to the same
+    /// address through the integer, so removing it loses provenance, not
+    /// correctness, and nothing downstream reads what it produced.
     PtrOffset,
     /// Stamps how each parameter crosses the call boundary and lends the caller's
     /// place to a by-address one.
+    ///
+    /// Mandatory: it stamps `HirParameter::passing`, the fact codegen declares
+    /// each signature and binds each parameter from, and rewrites every argument
+    /// bound to a by-address parameter into `&place`. Without it a `mut` struct
+    /// parameter is read as a value by the body and passed as one by the caller:
+    /// the write lands in a copy, and the checks after it (conformance, `E0281`)
+    /// read a signature it never stamped. It also sits before every verifier,
+    /// which refuses an optional row.
     ParamPassing,
     /// Stamps the signed `Div` / `Mod` whose divisor is a positive literal or a
     /// bounded slot with a floor of one, before the motion rows that read it.
+    ///
+    /// Optional: it only refines the `Checked` default of a division's guard
+    /// plan. Its readers are the motion rows (`Licm`, `Cse`, `AutoVectorize`),
+    /// every one optional, and `check_order`'s second tier rule refuses a
+    /// mandatory row that requires it.
     DivGuard,
     /// Gives a vector function an `x86-64-v3` copy, entered when the host runs
     /// that level.
+    ///
+    /// Optional: the copy computes what the original computes (an exact `fma`
+    /// rounds once at either level, a reduction keeps its tree, and the copy is
+    /// denied the `a * b + c` contraction its FMA unit would otherwise take), so
+    /// without it the original runs alone and answers the same.
     SimdMultiversion,
     /// Reads a literal vector list over one fixed-size buffer as one gather.
+    ///
+    /// Optional: the gather left as written evaluates the same reads, each
+    /// behind the same guard.
     GatherLiteral,
     /// Reads a literal vector list of raw reads as one gather over their
     /// addresses.
+    ///
+    /// Optional: the gather left as written evaluates the same reads through
+    /// the same addresses.
     GatherAddresses,
 }
 
@@ -100,75 +184,19 @@ impl Transform {
     /// [`PassTier::Lower`] does not mean "an optimisation too valuable to skip".
     /// It means the pass is not optional at all: something mandatory downstream
     /// reads what it produced, so leaving it out removes a fact rather than a
-    /// refinement. Each one below names what reads it.
+    /// refinement. The doc of each variant names what reads it.
     ///
     /// An exhaustive match, so a new transform cannot be added without being
     /// classified — and the unsafe direction (claiming `Optimise` wrongly) is a
     /// `-O0` that miscompiles, which is why the two guards are not optional.
     pub fn tier(self) -> PassTier {
         match self {
-            // Rewrites direct self-recursion into a loop. Not a refinement: a
-            // program written against O(1) frames exhausts the stack without it
-            // — `tests/samples/compile_pass/optimize/tre_borrow_param_deep.axle`
-            // is the one that does. Elimination is part of what the language
-            // promises about a tail call, so a level that dropped it would
-            // change which programs can run at all, which is a behaviour change
-            // and not a lost optimisation.
-            Transform::SelfTailCall => PassTier::Lower,
-            // Stamps `HirParameter::passing`, the fact codegen declares each
-            // signature and binds each parameter from, and rewrites every
-            // argument bound to a by-address parameter into `&place`. Without
-            // it a `mut` struct parameter is read as a value by the body and
-            // passed as one by the caller: the write lands in a copy, and the
-            // checks after it (conformance, `E0281`) read a signature it never
-            // stamped. It also sits before every verifier, which refuses an
-            // optional row.
-            Transform::ParamPassing => PassTier::Lower,
-            // Stamps `AllocEscape` on every allocation and closure — the fact
-            // `drop_insertion` reads to decide who owes a scope-exit release.
-            //
-            // Once the stamp is absent the verdict is not recoverable from the
-            // shape: a surviving `HeapAlloc` is what an escaping and a merely
-            // unpromoted allocation both look like. Reading the absence as
-            // "escaped" leaks every confined one, as "confined" double-frees the
-            // ones that escape through a `spawn`, an arena or a field store.
-            Transform::EscapeAnalyse => PassTier::Lower,
-            // Rewrites the confined ones off the heap. It carries no fact of its
-            // own (`escape_analyse` does), so what makes it mandatory is its
-            // position: it must precede `drop_insertion`, and every position
-            // there also precedes a verifier — an optional pass would make a
-            // diagnostic depend on the optimisation level.
-            Transform::EscapePromote => PassTier::Lower,
-            // Feeds `escape_promote` the intra-function pattern it promotes, and
-            // sits in the same pre-verifier stretch, so the same position
-            // argument holds for it.
-            Transform::CtorInline => PassTier::Lower,
-            // Same verdict as `CtorInline`, and for the same reason: it feeds
-            // `escape_promote` the intra-function shape that pass promotes, and
-            // rewrites what the verifiers after it read.
-            Transform::FactoryInline => PassTier::Lower,
-            // Three stampers that only ever *refine* a conservative default, so
-            // "the pass did not run" and "the pass found nothing" are the same
-            // state and neither is a question left open: `slot_class` downgrades
-            // the `Alloca` default to `Direct` and never upgrades,
-            // `unzeroed_alloc` flips `uninit_ok` / `data_init` toward uninitialised and never back, and
-            // `gather_prefetch` mints a `Prefetch` leaf that reads nothing.
-            Transform::SlotClass | Transform::UnzeroedAlloc | Transform::GatherPrefetch => {
-                PassTier::Optimise
-            }
-            // A stamper that only ever *refines* the `Checked` default of a
-            // division's guard plan, so "did not run" and "found nothing" are the
-            // same state. Its readers are the motion rows (`licm`, `cse`,
-            // `auto_vectorize`), every one optional, and `check_order`'s second
-            // tier rule refuses a mandatory row that requires it.
-            Transform::DivGuard => PassTier::Optimise,
-            // Rewriters that carry no fact past themselves: each replaces a
-            // shape with a cheaper one every mandatory pass downstream handles
-            // either way, so their absence leaves the authored shape rather
-            // than an unanswered question. That is the whole difference from
-            // the `Lower` arms above — not how much the pass is worth — and
-            // `check_order`'s second tier rule is what keeps it true, by
-            // refusing any mandatory row that `requires` one of these.
+            Transform::SelfTailCall
+            | Transform::ParamPassing
+            | Transform::EscapeAnalyse
+            | Transform::EscapePromote
+            | Transform::CtorInline
+            | Transform::FactoryInline => PassTier::Lower,
             Transform::ConstFold
             | Transform::Peephole
             | Transform::InlineTrivial
@@ -176,26 +204,16 @@ impl Transform {
             | Transform::StrengthReduce
             | Transform::Cse
             | Transform::Licm
+            | Transform::SlotClass
+            | Transform::UnzeroedAlloc
             | Transform::AutoVectorize
             | Transform::MonotonicBreak
             | Transform::SafeFieldNarrow
+            | Transform::GatherPrefetch
             | Transform::BranchOutline
-            // A rewriter of an address shape, carrying no fact past itself:
-            // what it leaves is an `AddrOf(Index)` codegen lowers to a GEP,
-            // where the authored `ptrtoint`/`inttoptr` round trip lowers
-            // correctly to the same address through the integer. Removing it
-            // loses provenance, not correctness, and nothing downstream reads
-            // what it produced — so it is not mandatory.
             | Transform::PtrOffset
-            // Adds a copy of a body compiled for a wider level and a switch into
-            // it: the copy computes what the original computes (an exact `fma`
-            // rounds once at either level, a reduction keeps its tree, and the
-            // copy is denied the `a * b + c` contraction its FMA unit would
-            // otherwise take), so without it the original runs alone and
-            // answers the same.
+            | Transform::DivGuard
             | Transform::SimdMultiversion
-            // The gather left as written evaluates the same reads, each
-            // behind the same guard or through the same address.
             | Transform::GatherLiteral
             | Transform::GatherAddresses => PassTier::Optimise,
         }
@@ -280,6 +298,8 @@ impl fmt::Display for MandatoryTransform {
 
 #[cfg(test)]
 mod tests {
+    use axle_sema_kernel::pass::PassTier;
+
     use super::Transform;
 
     /// The transform declared right after this one, `None` for the last.
@@ -344,5 +364,51 @@ mod tests {
         for transform in Transform::ALL {
             assert_eq!(Transform::from_label(transform.label()), Some(transform));
         }
+    }
+
+    /// The transforms the program is not correct without; every other one may be
+    /// left out.
+    const MANDATORY: [Transform; 6] = [
+        Transform::SelfTailCall,
+        Transform::ParamPassing,
+        Transform::EscapeAnalyse,
+        Transform::EscapePromote,
+        Transform::CtorInline,
+        Transform::FactoryInline,
+    ];
+
+    #[test]
+    fn test_tier_pins_every_transform() {
+        for transform in Transform::ALL {
+            let expected = match MANDATORY.contains(&transform) {
+                true => PassTier::Lower,
+                false => PassTier::Optimise,
+            };
+            assert_eq!(transform.tier(), expected, "{transform:?}");
+        }
+    }
+
+    #[test]
+    fn test_is_mandatory_follows_the_tier() {
+        for transform in Transform::ALL {
+            assert_eq!(
+                transform.is_mandatory(),
+                MANDATORY.contains(&transform),
+                "{transform:?}"
+            );
+        }
+    }
+
+    /// The `_cleanup` rows are the same transform run again and share its toggle.
+    #[test]
+    fn test_from_label_cleanup_rows_resolve_to_their_transform() {
+        assert_eq!(
+            Transform::from_label("const_fold_cleanup"),
+            Some(Transform::ConstFold)
+        );
+        assert_eq!(
+            Transform::from_label("peephole_cleanup"),
+            Some(Transform::Peephole)
+        );
     }
 }

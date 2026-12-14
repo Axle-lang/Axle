@@ -97,6 +97,8 @@ pub(crate) fn run(program: &mut HirProgram) {
         collector.arms
     };
 
+    // Written whole: this pass is the table's only writer and re-derives every
+    // entry each run, so a hint for an `if` a rewrite removed must not survive.
     program.set_cold_if_arms(arms);
     program.cold_functions.extend(cold);
 }

@@ -94,8 +94,8 @@ impl Loop {
                 return Err(Refusal::TooLarge);
             }
 
-            let Some(node) = usize::try_from(id.0).ok().and_then(|at| self.nodes.get(at)) else {
-                return Ok(false);
+            let Some(node) = self.node(id) else {
+                return Err(Refusal::MalformedDescription);
             };
 
             match &node.expr {
@@ -292,5 +292,52 @@ impl Loop {
             }
         }
         fused
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vectorize::description::{Counter, Residual, Start, Trip};
+    use crate::vectorize::lane::{Lane, LaneClass};
+
+    /// A 32-bit signed lane.
+    const LANE: Lane = Lane {
+        bits: 32,
+        class: LaneClass::Signed,
+    };
+
+    /// An id past the arena's end.
+    const MISSING_NODE: ExprId = ExprId(7);
+
+    fn loop_of(nodes: Vec<Node>) -> Loop {
+        Loop {
+            trip: Trip::Runtime,
+            start: Start::Literal(0),
+            counter: Counter::Signed { bits: 32 },
+            bounds: Bounds::Stable,
+            residual: Residual::ScalarOnly,
+            nodes,
+            stmts: Vec::new(),
+            distinct: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn test_is_uniform_an_id_naming_nothing_is_malformed_not_varying() {
+        let loop_ = loop_of(Vec::new());
+        assert_eq!(
+            loop_.is_uniform(MISSING_NODE),
+            Err(Refusal::MalformedDescription)
+        );
+    }
+
+    #[test]
+    fn test_is_uniform_an_invariant_node_is_uniform() {
+        let loop_ = loop_of(vec![Node {
+            expr: Expr::Invariant,
+            lane: LANE,
+        }]);
+        assert_eq!(loop_.is_uniform(ExprId(0)), Ok(true));
     }
 }

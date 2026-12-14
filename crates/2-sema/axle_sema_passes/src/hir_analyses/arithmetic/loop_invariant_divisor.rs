@@ -17,8 +17,8 @@
 //!
 //!   * **inside a loop** — otherwise there is nothing to hoist the magic above,
 //!     and the magic prep (which itself divides) is dearer than one `idiv`;
-//!   * **divisor loop-invariant** — a parameter (immutable, no [`HirLValue::Param`]
-//!     exists) or a local that is neither assigned nor address-taken inside any
+//!   * **divisor loop-invariant** — a parameter or a local that is neither
+//!     written (a store to a parameter counts) nor address-taken inside any
 //!     enclosing loop, so LICM can actually lift the prep out.
 //!
 //! An unstamped node keeps the hardware `idiv`; the default (empty set / un-run
@@ -40,7 +40,7 @@ use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, CastKind};
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -71,7 +71,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             stamped: &mut stamped,
             addr_locals: &addr.locals,
             addr_params: &addr.params,
-            loop_assigned: Vec::new(),
+            loop_modified: Vec::new(),
             suppressed: HashSet::new(),
         };
         walk_hir_block(&mut ctx, &f.body);
@@ -106,52 +106,61 @@ impl HirVisit for AddrCollector {
     }
 }
 
-/// Every [`LocalId`] a loop modifies per iteration — the set a divisor local
-/// must avoid to be invariant. Collected recursively over `block` (nested
-/// loops included): a local reassigned (`=` / `+=` / `++`) **or freshly
-/// declared** (`let` — a new value each iteration) counts.
+/// What a loop changes per iteration — the bindings a divisor read must avoid
+/// to be invariant.
 ///
-/// The caller unions in the loop-level writes `block` cannot see: a loop's test,
-/// a C-`for`'s `update` clause and a `for-of`'s pattern binding.
-fn assigned_locals(block: &HirBlock) -> HashSet<LocalId> {
-    let mut c = AssignCollector {
-        locals: HashSet::new(),
-    };
-    walk_hir_block(&mut c, block);
-    c.locals
-}
-
-/// The `LocalId`s written by the reassignments inside a single expression —
-/// used for a C-`for`'s `update` clause, which lives outside the loop body.
-fn assigned_in_expr(expr: &HirExpr) -> HashSet<LocalId> {
-    let mut c = AssignCollector {
-        locals: HashSet::new(),
-    };
-    c.visit_expr(expr);
-    c.locals
-}
-
-struct AssignCollector {
+/// The write set is the one every invariance consumer reads
+/// ([`HirBlock::binding_writes`], parameters included), nested loops with it. A
+/// `let` is added on top: a fresh declaration is a new value each iteration
+/// though no assignment names it. The caller adds the loop-level writes the body
+/// cannot see: a loop's test, a C-`for`'s `update` clause and a `for-of`'s
+/// pattern binding.
+#[derive(Default)]
+struct LoopModified {
     locals: HashSet<LocalId>,
+    params: HashSet<ParamId>,
 }
 
-impl HirVisit for AssignCollector {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        let target = match &expr.kind {
-            HirExprKind::Assign(a) => Some(&a.target),
-            HirExprKind::Compound(c) => Some(&c.target),
-            HirExprKind::IncDec(d) => Some(&d.target),
-            _ => None,
+impl LoopModified {
+    /// The bindings `body` writes or declares.
+    fn of_body(body: &HirBlock) -> Self {
+        let writes = body.binding_writes();
+        let mut modified = LoopModified {
+            locals: writes.locals,
+            params: writes.params,
         };
-        if let Some(HirLValue::Local(id)) = target {
-            self.locals.insert(*id);
-        }
-        walk_hir_expr(self, expr);
+        let mut declared = DeclaredLocals {
+            locals: &mut modified.locals,
+        };
+        walk_hir_block(&mut declared, body);
+        modified
     }
 
+    /// Adds the bindings `expr` writes: a loop test or an `update` clause.
+    fn absorb_expr(&mut self, expr: &HirExpr) {
+        let writes = expr.binding_writes();
+        self.locals.extend(writes.locals);
+        self.params.extend(writes.params);
+    }
+
+    /// Adds the locals a `for-of` pattern rebinds every iteration.
+    fn absorb_pattern(&mut self, pattern: &HirForPattern) {
+        match pattern {
+            HirForPattern::Identifier(id) => {
+                self.locals.insert(*id);
+            }
+            HirForPattern::Destructure(ids) => self.locals.extend(ids.iter().copied()),
+        }
+    }
+}
+
+/// Collects every local a `let` declares anywhere in the walked subtree.
+struct DeclaredLocals<'a> {
+    locals: &'a mut HashSet<LocalId>,
+}
+
+impl HirVisit for DeclaredLocals<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // A `let` inside the loop binds a *fresh* value each iteration, so its
-        // local is loop-modified — a divisor read from it is never invariant.
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             self.locals.insert(d.local);
         }
@@ -166,9 +175,9 @@ struct Ctx<'a> {
     stamped: &'a mut HashSet<HirNodeId>,
     addr_locals: &'a HashSet<LocalId>,
     addr_params: &'a HashSet<ParamId>,
-    /// Assigned-locals set of each enclosing loop (innermost last). Empty ⇒
+    /// What each enclosing loop changes per iteration (innermost last). Empty ⇒
     /// not inside a loop, so nothing is stamped.
-    loop_assigned: Vec<HashSet<LocalId>>,
+    loop_modified: Vec<LoopModified>,
     /// Division nodes whose result is truncated to a narrower integer (the
     /// array-index idiom) — never stamped, so the range/nonneg guard-elision
     /// path owns them. Populated when a truncating `Cast` is visited, before
@@ -177,52 +186,48 @@ struct Ctx<'a> {
 }
 
 impl HirVisit for Ctx<'_> {
+    /// On entering a loop, snapshot everything it changes per iteration. Missing
+    /// one leaves a loop-*variant* divisor looking invariant and stamped.
+    ///
+    /// A C-`for`'s `init` and a `for-of`'s iterable run once, ahead of the first
+    /// iteration, so they are walked outside the loop's frame: a division there
+    /// has nothing to hoist above.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // On entering a loop, snapshot every local it modifies per iteration — the
-        // body's writes (nested loops included) UNION the loop-level writes the body
-        // cannot see: a loop's test (`while ((d = next()) != 0)`), a C-`for`'s
-        // `update` clause and a `for-of`'s pattern binding.
-        // Missing one leaves a loop-*variant* divisor looking invariant and stamped.
-        let modified = match &stmt.kind {
+        match &stmt.kind {
             HirStmtKind::While(w) => {
-                let mut m = assigned_locals(&w.body);
-                m.extend(assigned_in_expr(&w.condition));
-                Some(m)
+                let mut modified = LoopModified::of_body(&w.body);
+                modified.absorb_expr(&w.condition);
+                self.walk_in_loop(modified, stmt);
             }
             HirStmtKind::DoWhile(dw) => {
-                let mut m = assigned_locals(&dw.body);
-                m.extend(assigned_in_expr(&dw.condition));
-                Some(m)
+                let mut modified = LoopModified::of_body(&dw.body);
+                modified.absorb_expr(&dw.condition);
+                self.walk_in_loop(modified, stmt);
             }
             HirStmtKind::ForLoop(fl) => {
-                let mut m = assigned_locals(&fl.body);
-                if let Some(condition) = &fl.condition {
-                    m.extend(assigned_in_expr(condition));
+                let mut modified = LoopModified::of_body(&fl.body);
+                for clause in [&fl.condition, &fl.update].into_iter().flatten() {
+                    modified.absorb_expr(clause);
                 }
-                if let Some(update) = &fl.update {
-                    m.extend(assigned_in_expr(update));
+                if let Some(init) = &fl.init {
+                    self.visit_stmt(init);
                 }
-                Some(m)
+                self.loop_modified.push(modified);
+                for clause in [&fl.condition, &fl.update].into_iter().flatten() {
+                    self.visit_expr(clause);
+                }
+                self.visit_block(&fl.body);
+                self.loop_modified.pop();
             }
             HirStmtKind::ForOf(fo) => {
-                let mut m = assigned_locals(&fo.body);
-                match &fo.pattern {
-                    HirForPattern::Identifier(id) => {
-                        m.insert(*id);
-                    }
-                    HirForPattern::Destructure(ids) => m.extend(ids.iter().copied()),
-                }
-                Some(m)
+                let mut modified = LoopModified::of_body(&fo.body);
+                modified.absorb_pattern(&fo.pattern);
+                self.visit_expr(&fo.iterable);
+                self.loop_modified.push(modified);
+                self.visit_block(&fo.body);
+                self.loop_modified.pop();
             }
-            _ => None,
-        };
-        match modified {
-            Some(m) => {
-                self.loop_assigned.push(m);
-                walk_hir_stmt(self, stmt);
-                self.loop_assigned.pop();
-            }
-            None => walk_hir_stmt(self, stmt),
+            _ => walk_hir_stmt(self, stmt),
         }
     }
 
@@ -252,12 +257,19 @@ impl HirVisit for Ctx<'_> {
 }
 
 impl Ctx<'_> {
+    /// Walk `stmt` with `modified` as the innermost enclosing loop.
+    fn walk_in_loop(&mut self, modified: LoopModified, stmt: &HirStmt) {
+        self.loop_modified.push(modified);
+        walk_hir_stmt(self, stmt);
+        self.loop_modified.pop();
+    }
+
     /// A signed `i64` division or remainder inside a loop: the only shape the
     /// magic multiplier is ever weighed for.
     fn weighs_the_magic_multiply(&self, expr: &HirExpr, arith: &HirArithBinary) -> bool {
         matches!(arith.op, ArithOp::Div | ArithOp::Mod)
             && matches!(expr.ty, HirType::I64)
-            && !self.loop_assigned.is_empty()
+            && !self.loop_modified.is_empty()
     }
 
     /// Reach the verdict for the division at `node`, stamp it when it is
@@ -286,17 +298,22 @@ impl Ctx<'_> {
     }
 
     /// Why the divisor may differ between iterations, or `None` when it reads a
-    /// parameter (immutable) or a local that is neither address-taken nor
-    /// assigned in any enclosing loop.
+    /// parameter or a local that is neither address-taken nor written in any
+    /// enclosing loop.
     fn variance_of(&self, divisor: &HirExpr) -> Option<Variance> {
         match &divisor.kind {
-            HirExprKind::Param(pid) => self
-                .addr_params
-                .contains(pid)
-                .then_some(Variance::AddressTaken),
+            HirExprKind::Param(pid) => {
+                let address_taken = self.addr_params.contains(pid);
+                let assigned = self.loop_modified.iter().any(|m| m.params.contains(pid));
+                match (address_taken, assigned) {
+                    (true, _) => Some(Variance::AddressTaken),
+                    (false, true) => Some(Variance::AssignedInLoop),
+                    (false, false) => None,
+                }
+            }
             HirExprKind::Local(lid) => {
                 let address_taken = self.addr_locals.contains(lid);
-                let assigned = self.loop_assigned.iter().any(|s| s.contains(lid));
+                let assigned = self.loop_modified.iter().any(|m| m.locals.contains(lid));
                 match (address_taken, assigned) {
                     (true, _) => Some(Variance::AddressTaken),
                     (false, true) => Some(Variance::AssignedInLoop),
@@ -317,9 +334,11 @@ mod tests {
     use axle_hir_core::ty::ScalarSignedness;
     use axle_hir_core::verdict::DivGuard;
 
-    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirCastExpr};
+    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirCastExpr, HirLValue};
     use axle_hir::program::HirFunction;
-    use axle_hir::stmt::{HirForOfStmt, HirLoopMeta, HirVariableDecl, HirWhileStmt};
+    use axle_hir::stmt::{
+        HirForLoopStmt, HirForOfStmt, HirLoopMeta, HirVariableDecl, HirWhileStmt,
+    };
     use axle_hir::visitor;
 
     use super::*;
@@ -683,5 +702,76 @@ mod tests {
         let mut p = program_with(body);
         run(&mut p);
         assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// A store to a parameter inside the loop changes it between iterations, so
+    /// a magic sequence computed once would divide by a stale value.
+    #[test]
+    fn test_loop_invariant_divisor_param_the_loop_assigns_is_not_stamped() {
+        let write = node(
+            3,
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Param(ParamId::new(0)),
+                value: Box::new(node(4, HirType::I64, HirExprKind::IntLiteral(7))),
+            }),
+        );
+        let body = vec![expr_stmt(write), expr_stmt(div(10, param_divisor()))];
+        let mut p = program_with(vec![while_body(body)]);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// The iterable of a `for-of` runs once before the first iteration, so a
+    /// division in it has no loop to hoist its magic above.
+    #[test]
+    fn test_loop_invariant_divisor_for_of_iterable_runs_once_and_is_not_stamped() {
+        let loop_stmt = stmt(HirStmtKind::ForOf(HirForOfStmt {
+            pattern: HirForPattern::Identifier(LocalId::new(5)),
+            iterable: div(10, param_divisor()),
+            body: HirBlock::new(Vec::new(), Span::dummy()),
+            bounds_prechecks: Vec::new(),
+            has_outer_continue: false,
+            meta: HirLoopMeta::default(),
+        }));
+        let mut p = program_with(vec![loop_stmt]);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// A C-`for`'s `init` runs once, so a division in it is not weighed.
+    #[test]
+    fn test_loop_invariant_divisor_for_init_runs_once_and_is_not_stamped() {
+        let loop_stmt = stmt(HirStmtKind::ForLoop(HirForLoopStmt {
+            init: Some(Box::new(expr_stmt(div(10, param_divisor())))),
+            condition: None,
+            update: None,
+            body: HirBlock::new(Vec::new(), Span::dummy()),
+            bounds_prechecks: Vec::new(),
+            meta: HirLoopMeta::default(),
+        }));
+        let mut p = program_with(vec![loop_stmt]);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// The loop's own test runs every iteration, so a division there is still
+    /// weighed: the walk outside the frame is the `init` alone.
+    #[test]
+    fn test_loop_invariant_divisor_for_condition_division_is_stamped() {
+        let loop_stmt = stmt(HirStmtKind::ForLoop(HirForLoopStmt {
+            init: None,
+            condition: Some(div(10, param_divisor())),
+            update: None,
+            body: HirBlock::new(Vec::new(), Span::dummy()),
+            bounds_prechecks: Vec::new(),
+            meta: HirLoopMeta::default(),
+        }));
+        let mut p = program_with(vec![loop_stmt]);
+        run(&mut p);
+        assert_eq!(
+            guard_of(&p, HirNodeId::new(10)),
+            DivGuard::MagicMultiplyInvariant
+        );
     }
 }

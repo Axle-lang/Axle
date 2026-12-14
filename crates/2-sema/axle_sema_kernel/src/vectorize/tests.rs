@@ -1613,3 +1613,30 @@ fn test_elements_read_extreme_offsets_answer_the_whole_record_without_overflow()
     assert_eq!(owed_member(i64::MIN).elements_read(), RECORD_STRIDE);
     assert_eq!(owed_member(i64::MAX).elements_read(), RECORD_STRIDE);
 }
+
+#[test]
+fn test_elements_read_zero_stride_answers_the_one_element() {
+    let access = OwedAccess {
+        buffer: BufferId(SOURCE),
+        stride: 0,
+        offset: 0,
+    };
+    assert_eq!(access.elements_read(), 1);
+}
+
+#[test]
+fn test_chunk_a_plan_with_a_huge_lane_and_accumulator_product_does_not_saturate() {
+    let plan = Plan {
+        lanes: u32::MAX,
+        tail: Tail::Scalar,
+        accumulators: 2,
+        cleanup: Cleanup::Needed,
+        fused: Vec::new(),
+        guards: Guards {
+            start: 0,
+            accesses: Vec::new(),
+        },
+        exact: Vec::new(),
+    };
+    assert_eq!(plan.chunk(), u64::from(u32::MAX) * 2);
+}

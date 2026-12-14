@@ -183,8 +183,9 @@ fn proven_fit(kind: IntKind, op: ArithKind, operands: (Interval, Interval)) -> A
         ArithKind::Sub => lhs.sub(rhs),
         ArithKind::Mul | ArithKind::Neg => return ArithFit::Proven,
     };
+    let proves_nonneg = |interval: Interval| interval_proves_nonneg(interval, SRC_RANGE);
     let both_ways =
-        kind.is_signed() && lhs.proves_nonneg() && rhs.proves_nonneg() && result.proves_nonneg();
+        kind.is_signed() && proves_nonneg(lhs) && proves_nonneg(rhs) && proves_nonneg(result);
     match both_ways {
         true => ArithFit::ProvenBothWays,
         false => ArithFit::Proven,
@@ -200,7 +201,7 @@ fn proven_fit(kind: IntKind, op: ArithKind, operands: (Interval, Interval)) -> A
 /// door's own guard rather than a path a program reaches.
 fn operand_claim(proven: Option<Interval>) -> Stamped<ProvenRange> {
     match proven {
-        Some(interval) if interval.proves_nonneg() => Stamped::new(
+        Some(interval) if interval_proves_nonneg(interval, SRC_RANGE) => Stamped::new(
             ProvenRange::Proven(interval),
             PassId::Range,
             Reason::ProvenNonNegativeCount,

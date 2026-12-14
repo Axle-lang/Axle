@@ -83,6 +83,137 @@ impl<'a> Checker<'a> {
     }
 }
 
+impl<'a> Checker<'a> {
+    /// The route `expr` itself hands an arena value out of the iteration, if it
+    /// does.
+    ///
+    /// One arm per variant with no wildcard: a variant added to the HIR breaks
+    /// this match instead of passing unreviewed. Leaves and reads carry no arena
+    /// ref, and a guarded arm answers `None` when its child is not an arena value,
+    /// so the walk then descends into the children.
+    fn escape_route(&self, expr: &HirExpr) -> Option<EscapeRoute> {
+        match &expr.kind {
+            HirExprKind::Prefetch(_) => None,
+            HirExprKind::Call(call) => {
+                EscapeRoute::KeptByCall.when(self.call_keeps_an_arena_arg(call, &expr.ty))
+            }
+            HirExprKind::Spawn(spawn) => {
+                EscapeRoute::Launched.when(self.launch_takes_an_arena_value(spawn))
+            }
+            // The arguments move into a coroutine frame the `Future` owns,
+            // which outlives the iteration.
+            HirExprKind::CoroCreate(create) => EscapeRoute::CoroutineArgument
+                .when(create.args.iter().any(|a| self.is_arena_value(a))),
+            // Its body runs on a coroutine frame after the iteration may have
+            // rewound, and what it reads is no argument this walk can see.
+            HirExprKind::AsyncBlock(_) => {
+                EscapeRoute::ReadByAsyncBlock.when(!self.origins.is_empty())
+            }
+            HirExprKind::Assign(a) => {
+                // Writing an arena ref through an lvalue. Safe iff the lvalue
+                // resolves to a body-local; any other shape (field / index / deref /
+                // param / outer local) might smuggle the ref past the reset — reject.
+                let safe_target = match &a.target {
+                    HirLValue::Local(id) => {
+                        self.body_locals.contains(id) && !self.outer_locals.contains(id)
+                    }
+                    HirLValue::Param(_)
+                    | HirLValue::Field { .. }
+                    | HirLValue::Index { .. }
+                    | HirLValue::Deref(_)
+                    | HirLValue::Error => false,
+                };
+                EscapeRoute::StoredOutsideIteration
+                    .when(self.is_arena_value(&a.value) && !safe_target)
+            }
+            // An arena ref embedded in an aggregate (or behind `&` / a `Cast`) escapes
+            // an `Assign`-value gate, since the containing value's type is not
+            // `ArenaRef`. It could be stored or returned and dangle past the reset.
+            HirExprKind::StructInit(s) => EscapeRoute::HeldByAggregate
+                .when(s.fields.iter().any(|fi| self.is_arena_value(&fi.value))),
+            HirExprKind::ArrayInit(elems) | HirExprKind::TupleInit(elems) => {
+                EscapeRoute::HeldByAggregate.when(elems.iter().any(|e| self.is_arena_value(e)))
+            }
+            HirExprKind::HeapArrayInit { elements, .. } => {
+                EscapeRoute::HeldByAggregate.when(elements.iter().any(|e| self.is_arena_value(e)))
+            }
+            // A spread/concat copies each segment's value into a heap buffer
+            // that outlives the arena scope — an arena-typed segment escapes,
+            // exactly as a `HeapArrayInit` element does.
+            HirExprKind::ArrayConcat { segments, .. } => {
+                EscapeRoute::HeldByAggregate.when(segments.iter().any(|seg| match seg {
+                    HirArraySegment::One(e) | HirArraySegment::Spread(e) => self.is_arena_value(e),
+                }))
+            }
+            HirExprKind::EnumCtor { payload, .. } => {
+                EscapeRoute::HeldByAggregate.when(payload.iter().any(|e| self.is_arena_value(e)))
+            }
+            HirExprKind::ArrayRepeat { value, .. } => {
+                EscapeRoute::HeldByAggregate.when(self.is_arena_value(value))
+            }
+            HirExprKind::AddrOf(inner) => {
+                EscapeRoute::AddressTaken.when(self.is_arena_value(inner))
+            }
+            HirExprKind::Cast(c) => EscapeRoute::Cast.when(self.is_arena_value(&c.expr)),
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::NewArray(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Error => None,
+        }
+    }
+}
+
 impl<'a> HirVisit for Checker<'a> {
     /// A `return` or a `throw` leaves through the function's exit chain, whose
     /// rewind goes back to the mark the frame inherited — below this loop's
@@ -111,171 +242,9 @@ impl<'a> HirVisit for Checker<'a> {
         if self.first_alloc.is_none() && self.origins.storage().holds(expr) {
             self.first_alloc = Some(expr.id);
         }
-        match &expr.kind {
-            HirExprKind::Prefetch(_) => {}
-            HirExprKind::Call(call) if self.call_keeps_an_arena_arg(call, &expr.ty) => {
-                self.escapes_through(EscapeRoute::KeptByCall, expr);
-                return;
-            }
-            HirExprKind::Spawn(spawn) if self.launch_takes_an_arena_value(spawn) => {
-                self.escapes_through(EscapeRoute::Launched, expr);
-                return;
-            }
-            // The arguments move into a coroutine frame the `Future` owns,
-            // which outlives the iteration.
-            HirExprKind::CoroCreate(create)
-                if create.args.iter().any(|a| self.is_arena_value(a)) =>
-            {
-                self.escapes_through(EscapeRoute::CoroutineArgument, expr);
-                return;
-            }
-            // Its body runs on a coroutine frame after the iteration may have
-            // rewound, and what it reads is no argument this walk can see.
-            HirExprKind::AsyncBlock(_) if !self.origins.is_empty() => {
-                self.escapes_through(EscapeRoute::ReadByAsyncBlock, expr);
-                return;
-            }
-            HirExprKind::Assign(a) if self.is_arena_value(&a.value) => {
-                // Writing an arena ref through an lvalue. Safe iff the lvalue
-                // resolves to a body-local; any other shape (field / index / deref /
-                // param / outer local) might smuggle the ref past the reset — reject.
-                let safe_target = match &a.target {
-                    HirLValue::Local(id) => {
-                        self.body_locals.contains(id) && !self.outer_locals.contains(id)
-                    }
-                    HirLValue::Param(_)
-                    | HirLValue::Field { .. }
-                    | HirLValue::Index { .. }
-                    | HirLValue::Deref(_)
-                    | HirLValue::Error => false,
-                };
-                if !safe_target {
-                    self.escapes_through(EscapeRoute::StoredOutsideIteration, expr);
-                    return;
-                }
-            }
-            // An arena ref embedded in an aggregate (or behind `&` / a `Cast`) escapes
-            // the `Assign`-value gate above, since the containing value's type is not
-            // `ArenaRef`. It could be stored or returned and dangle past the reset.
-            HirExprKind::StructInit(s)
-                if s.fields.iter().any(|fi| self.is_arena_value(&fi.value)) =>
-            {
-                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
-                return;
-            }
-            HirExprKind::ArrayInit(elems) | HirExprKind::TupleInit(elems)
-                if elems.iter().any(|e| self.is_arena_value(e)) =>
-            {
-                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
-                return;
-            }
-            HirExprKind::HeapArrayInit { elements, .. }
-                if elements.iter().any(|e| self.is_arena_value(e)) =>
-            {
-                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
-                return;
-            }
-            // A spread/concat copies each segment's value into a heap buffer
-            // that outlives the arena scope — an arena-typed segment escapes,
-            // exactly as a `HeapArrayInit` element does.
-            HirExprKind::ArrayConcat { segments, .. }
-                if segments.iter().any(|seg| match seg {
-                    HirArraySegment::One(e) | HirArraySegment::Spread(e) => self.is_arena_value(e),
-                }) =>
-            {
-                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
-                return;
-            }
-            HirExprKind::EnumCtor { payload, .. }
-                if payload.iter().any(|e| self.is_arena_value(e)) =>
-            {
-                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
-                return;
-            }
-            HirExprKind::ArrayRepeat { value, .. } if self.is_arena_value(value) => {
-                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
-                return;
-            }
-            HirExprKind::AddrOf(inner) if self.is_arena_value(inner) => {
-                self.escapes_through(EscapeRoute::AddressTaken, expr);
-                return;
-            }
-            HirExprKind::Cast(c) if self.is_arena_value(&c.expr) => {
-                self.escapes_through(EscapeRoute::Cast, expr);
-                return;
-            }
-            // No arena-ref smuggling here: leaves and reads carry none, and the
-            // guarded arms fall through only when their child is not arena-typed.
-            // A new variant breaks this match rather than passing unreviewed.
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::SelfExpr
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Unary(_)
-            | HirExprKind::Call(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::NewArray(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::Deref(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Error => {}
+        if let Some(route) = self.escape_route(expr) {
+            self.escapes_through(route, expr);
+            return;
         }
         walk_hir_expr(self, expr);
     }

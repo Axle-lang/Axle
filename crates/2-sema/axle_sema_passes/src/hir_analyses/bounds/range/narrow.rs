@@ -34,7 +34,11 @@ pub(super) fn narrow_true(ctx: &RangeCtx, env: &mut Env, cond: &HirExpr) {
             narrow_true(ctx, env, &l.lhs);
             narrow_true(ctx, env, &l.rhs);
         }
-        HirExprKind::CmpBinary(c) => narrow_by_comparison(ctx, env, c, c.op),
+        // Over integers only, as the false edge is: a float interval is not a
+        // value the environment holds, and `!=` on a `NaN` is true.
+        HirExprKind::CmpBinary(c) if c.unified_ty.is_integer() => {
+            narrow_by_comparison(ctx, env, c, c.op)
+        }
         _ => {}
     }
 }
@@ -300,6 +304,20 @@ mod tests {
             compare(CmpOp::Greater, HirType::I32, local(0), lit(9)),
         );
         narrow_false(&ctx, &mut env, &cond);
+        assert_eq!(value(&env, &ctx), Interval::range(-16, 16));
+    }
+
+    #[test]
+    fn test_narrow_true_of_a_float_comparison_narrows_nothing() {
+        // A float local carries no integer interval a bound could meet, and a
+        // `!=` over a `NaN` is true, so the taken edge states nothing either.
+        let ctx = ctx();
+        let mut env = remainder_env(&ctx);
+        narrow_true(
+            &ctx,
+            &mut env,
+            &compare(CmpOp::Less, HirType::F64, local(0), lit(0)),
+        );
         assert_eq!(value(&env, &ctx), Interval::range(-16, 16));
     }
 

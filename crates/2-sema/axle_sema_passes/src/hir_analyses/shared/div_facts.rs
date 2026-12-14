@@ -365,6 +365,20 @@ mod tests {
         );
     }
 
+    /// A fusion that changes the plan is credited to the half that completed
+    /// it: the plan then states both proofs, and the journal names the pass that
+    /// made it so.
+    #[test]
+    fn test_refine_a_completing_half_takes_the_credit_for_the_fused_plan() {
+        let mut p = program_of(vec![division_planned(10, DivGuard::ProvenPositiveDivisor)]);
+        refine(&mut p, &node_set(&[10]), GuardHalf::LoopInvariant);
+        assert_eq!(only_guard(&p), DivGuard::MagicMultiplyProvenPositive);
+        assert_eq!(
+            only_provenance(&p),
+            (PassId::LoopInvariantDivisor, Reason::DivisorLoopInvariant)
+        );
+    }
+
     /// The door folds the half into the plan the node already holds, through the
     /// shared fuse rule, rather than overwriting it.
     #[test]
