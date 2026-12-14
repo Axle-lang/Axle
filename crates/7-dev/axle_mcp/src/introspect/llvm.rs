@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use axle_codegen::OptLevel;
 
-use crate::compile::{codegen_fail, make_compiler, Unit};
+use crate::compile::{codegen_fail, Unit};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::{clamp, Budget};
@@ -20,7 +20,7 @@ use crate::introspect::{clamp, Budget};
 /// Emit the IR, then route to the requested view. Codegen failure yields
 /// a `DOMAIN` verdict with the codegen diagnostics.
 pub fn render(unit: &Unit, mode: &str, opt: OptLevel, budget: &Budget) -> Envelope {
-    let ir = match make_compiler("mcp", opt).compile_hir_to_ir_str(&unit.hir) {
+    let ir = match unit.compiler("mcp", opt).compile_hir_to_ir_str(&unit.hir) {
         Ok(ir) => ir,
         Err(errors) => return codegen_fail(&errors, &unit.source),
     };

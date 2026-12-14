@@ -57,6 +57,14 @@ cannot masquerade as "that pass changes nothing". A **mandatory** name is
 rejected too: a `PassTier::Lower` pass has no "without" build to compare against,
 because the program is not correct without it.
 
+**The target is an axis too.** A configuration may carry `target_cpu` and
+`target_features`, with the meaning the `axle build` flags have. Sema plans lane
+widths and the licence to fuse `a * b + c` against the target's capabilities and
+codegen emits for the same target, so a cell on `x86-64-v3` (which has FMA) and
+one on the baseline are different programs, not two prints of one. Every compile
+tool accepts the same two keys. A source is `inline`, `file` or `project`, so a
+whole library can be a column of the grid.
+
 **`stage` is not a formatting choice.** An `llvm` cell counts what was emitted;
 a `hir` cell counts what sema decided. The two answer different questions and
 the difference between them is often the answer:

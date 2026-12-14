@@ -13,12 +13,14 @@
 
 pub mod diag;
 mod input;
+mod target;
 
 use std::mem;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
 pub use input::{compile_input, compile_input_profiled, compile_input_without};
+pub use target::Target;
 
 use axle_diagnostics::SourceMap;
 
@@ -47,9 +49,16 @@ pub struct Unit {
     /// The manifest `[link] paths` of every crate, searched for `link_libs`,
     /// each resolved against the directory of the crate that wrote it.
     pub lib_paths: Vec<String>,
+    /// The target sema planned for; every emit of this unit uses the same one.
+    pub target: Target,
 }
 
 impl Unit {
+    /// A codegen compiler for the target this unit was analysed for.
+    pub fn compiler(&self, name: &str, opt: OptLevel) -> Compiler {
+        self.target.compiler(name, opt)
+    }
+
     /// `compiler` with the unit's libraries and search paths on its link line —
     /// the one step every emit that links a binary takes before it links.
     pub fn link_into(&self, compiler: Compiler) -> Compiler {
@@ -223,6 +232,17 @@ pub fn compile_once_profiled(
     without: &[axle_sema::Transform],
     profiler: Option<&axle_common::Profiler>,
 ) -> Result<Unit, CompileFail> {
+    compile_once_for(source, path, without, profiler, &Target::default())
+}
+
+/// [`compile_once_profiled`] planned for `target`.
+pub fn compile_once_for(
+    source: &str,
+    path: &str,
+    without: &[axle_sema::Transform],
+    profiler: Option<&axle_common::Profiler>,
+    target: &Target,
+) -> Result<Unit, CompileFail> {
     let meta = match stdlib_metadata() {
         Some(m) => m,
         None => {
@@ -250,6 +270,7 @@ pub fn compile_once_profiled(
     let mut opts = AnalyzeOptions::with_stdlib(meta);
     opts.disabled_transforms = without;
     opts.profiler = profiler;
+    opts.simd_capabilities = target.simd_capabilities();
     match axle_sema::analyze_with_opts(&program, opts) {
         Ok(hir) => {
             // The libraries the link line owes are a fact of the selected AST,
@@ -260,6 +281,7 @@ pub fn compile_once_profiled(
                 source: source.to_string(),
                 link_libs,
                 lib_paths: Vec::new(),
+                target: target.clone(),
             })
         }
         Err(errors) => Err(fail(Phase::Sema(errors), source)),
@@ -270,8 +292,12 @@ pub fn compile_once_profiled(
 /// same inlinable runtime leaves the `axle` CLI links for a build with no
 /// target flags, so IR and binaries this server produces match the CLI's.
 pub fn make_compiler(name: &str, opt: OptLevel) -> Compiler {
-    Compiler::new(name)
-        .with_opt_level(opt)
+    Target::default().compiler(name, opt)
+}
+
+/// `compiler` carrying the embedded stdlib and runtime, as the CLI links them.
+fn with_runtime(compiler: Compiler) -> Compiler {
+    compiler
         .with_internal_linkage_default(DefaultLinkage::Internal)
         .with_extra_bitcode(axle_stdlib::STDLIB_BITCODE)
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)

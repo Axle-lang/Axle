@@ -14,13 +14,16 @@ use serde_json::json;
 
 use axle_codegen::OptLevel;
 
-use crate::compile::{codegen_fail, make_compiler, Unit};
+use crate::compile::{codegen_fail, Unit};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 
 /// Emit the IR, re-parse it in a fresh context, and run `module.verify()`.
 pub fn render(unit: &Unit, opt: OptLevel) -> Envelope {
-    let ir = match make_compiler("mcp_verify", opt).compile_hir_to_ir_str(&unit.hir) {
+    let ir = match unit
+        .compiler("mcp_verify", opt)
+        .compile_hir_to_ir_str(&unit.hir)
+    {
         Ok(ir) => ir,
         Err(errors) => return codegen_fail(&errors, &unit.source),
     };

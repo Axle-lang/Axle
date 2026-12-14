@@ -358,7 +358,7 @@ pub fn build(args: &Value) -> Envelope {
                 .with_error(ErrorInfo::toolchain("E_SANDBOX_IO", io))
         }
     };
-    let compiler = make_compiler("mcp_build", opt_level(args));
+    let compiler = unit.compiler("mcp_build", opt_level(args));
     let result = match emit {
         // Only the linked-executable emit carries the final-exe intent
         // (ELF/Linux → non-PIE); object / bitcode stay relocatable (PIC).

@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 
 use axle_codegen::{FinalArtifact, OptLevel};
 
-use crate::compile::{codegen_fail, make_compiler, Unit};
+use crate::compile::{codegen_fail, Unit};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::sandbox;
@@ -120,7 +120,7 @@ pub fn run(unit: &Unit, opt: OptLevel, args: &Value) -> Envelope {
     ));
 
     if let Err(errors) = unit
-        .link_into(make_compiler("mcp_run", opt))
+        .link_into(unit.compiler("mcp_run", opt))
         .with_final_exe(FinalArtifact::Executable)
         .compile_hir_to_binary(&unit.hir, &exe, None)
     {
