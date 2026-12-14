@@ -466,7 +466,7 @@ fn test_plan_refuses_an_operation_that_may_trap() {
 }
 
 #[test]
-fn test_plan_refuses_float_negation_and_bitwise_float_operations() {
+fn test_plan_admits_float_negation() {
     let mut body = Body::new();
     let a = body.load(SOURCE, 0, F32);
     let negated = body.node(
@@ -477,16 +477,146 @@ fn test_plan_refuses_float_negation_and_bitwise_float_operations() {
         F32,
     );
     body.store(DESTINATION, negated);
-    assert_eq!(
-        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
-        Refusal::FloatNegation
-    );
+    plan_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+}
 
+#[test]
+fn test_plan_refuses_bitwise_float_operations() {
     let mut body = Body::new();
     let a = body.load(SOURCE, 0, F32);
     let b = body.load(OTHER_SOURCE, 0, F32);
     let masked = body.binary(BinaryOp::And, a, b, F32);
     body.store(DESTINATION, masked);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::BitwiseOnFloat
+    );
+
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, F32);
+    let complemented = body.node(
+        Expr::Unary {
+            op: UnaryOp::Complement,
+            operand: a,
+        },
+        F32,
+    );
+    body.store(DESTINATION, complemented);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::BitwiseOnFloat
+    );
+}
+
+#[test]
+fn test_plan_admits_a_shift_by_a_count_every_lane_shares() {
+    for op in [
+        BinaryOp::ShiftLeft,
+        BinaryOp::ShiftRight,
+        BinaryOp::ShiftRightLogical,
+    ] {
+        let mut body = Body::new();
+        let a = body.load(SOURCE, 0, I32);
+        let count = body.node(Expr::Invariant, I32);
+        let shifted = body.binary(op, a, count, I32);
+        body.store(DESTINATION, shifted);
+        plan_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    }
+}
+
+#[test]
+fn test_plan_admits_a_count_computed_from_invariants() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let base = body.node(Expr::Invariant, I32);
+    let mask = body.node(Expr::Invariant, I32);
+    let count = body.binary(BinaryOp::And, base, mask, I32);
+    let shifted = body.binary(BinaryOp::ShiftRight, a, count, I32);
+    body.store(DESTINATION, shifted);
+    plan_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+}
+
+#[test]
+fn test_plan_refuses_a_shift_whose_count_differs_per_lane() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let counts = body.load(OTHER_SOURCE, 0, I32);
+    let shifted = body.binary(BinaryOp::ShiftLeft, a, counts, I32);
+    body.store(DESTINATION, shifted);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::ShiftCountVaries
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_count_derived_from_a_load_through_an_operator() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let counts = body.load(OTHER_SOURCE, 0, I32);
+    let negated = body.node(
+        Expr::Unary {
+            op: UnaryOp::Negate,
+            operand: counts,
+        },
+        I32,
+    );
+    let mask = body.node(Expr::Invariant, I32);
+    let count = body.binary(BinaryOp::And, negated, mask, I32);
+    let shifted = body.binary(BinaryOp::ShiftRight, a, count, I32);
+    body.store(DESTINATION, shifted);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::ShiftCountVaries
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_count_that_is_a_select_of_invariants() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let left = body.node(Expr::Invariant, I32);
+    let right = body.node(Expr::Invariant, I32);
+    let condition = body.compare(CompareOp::Lt, left, right, I32);
+    let count = body.select(condition, left, right, I32);
+    let shifted = body.binary(BinaryOp::ShiftLeft, a, count, I32);
+    body.store(DESTINATION, shifted);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::ShiftCountVaries
+    );
+}
+
+#[test]
+fn test_plan_admits_a_count_converted_from_an_invariant() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let narrow = body.node(Expr::Invariant, I8);
+    let count = body.node(Expr::Convert { operand: narrow }, I32);
+    let shifted = body.binary(BinaryOp::ShiftRightLogical, a, count, I32);
+    body.store(DESTINATION, shifted);
+    plan_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+}
+
+#[test]
+fn test_plan_admits_a_shift_chain_over_one_load() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let one = body.node(Expr::Invariant, I32);
+    let right = body.binary(BinaryOp::ShiftRight, a, one, I32);
+    let left = body.binary(BinaryOp::ShiftLeft, a, one, I32);
+    let combined = body.binary(BinaryOp::Xor, right, left, I32);
+    body.store(DESTINATION, combined);
+    plan_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+}
+
+#[test]
+fn test_plan_refuses_a_shift_over_float_lanes() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, F32);
+    let count = body.node(Expr::Invariant, F32);
+    let shifted = body.binary(BinaryOp::ShiftLeft, a, count, F32);
+    body.store(DESTINATION, shifted);
     assert_eq!(
         refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
         Refusal::BitwiseOnFloat

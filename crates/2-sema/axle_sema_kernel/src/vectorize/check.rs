@@ -76,6 +76,28 @@ impl Loop {
         }
     }
 
+    /// `true` when the node holds the same value in every lane: built from
+    /// loop-invariant values alone. A shift by a count that differs per lane
+    /// has no cheap vector form on every target.
+    fn is_uniform(&self, id: ExprId) -> bool {
+        let Some(node) = usize::try_from(id.0).ok().and_then(|at| self.nodes.get(at)) else {
+            return false;
+        };
+
+        match &node.expr {
+            Expr::Invariant => true,
+            Expr::Unary { operand, .. } | Expr::Convert { operand } => self.is_uniform(*operand),
+            Expr::Binary { lhs, rhs, .. } => self.is_uniform(*lhs) && self.is_uniform(*rhs),
+            Expr::Load(_)
+            | Expr::Induction
+            | Expr::Accumulator(_)
+            | Expr::Temp(_)
+            | Expr::Compare { .. }
+            | Expr::Select { .. }
+            | Expr::Opaque(_) => false,
+        }
+    }
+
     fn check_node(&self, index: usize, node: &Node) -> Result<(), Refusal> {
         match &node.expr {
             Expr::Opaque(why) => return Err(Refusal::Unsupported(*why)),
@@ -93,12 +115,12 @@ impl Loop {
                 }
 
                 match (op, node.lane.is_float()) {
-                    (UnaryOp::Negate, true) => return Err(Refusal::FloatNegation),
                     (UnaryOp::Complement, true) => return Err(Refusal::BitwiseOnFloat),
-                    (UnaryOp::Negate | UnaryOp::Complement, false) => {}
+                    (UnaryOp::Negate, _) | (UnaryOp::Complement, false) => {}
                 }
             }
             Expr::Binary { op, lhs, rhs, trap } => {
+                let count = *rhs;
                 let lhs = self.earlier(index, *lhs)?;
                 let rhs = self.earlier(index, *rhs)?;
 
@@ -110,9 +132,12 @@ impl Loop {
                     return Err(Refusal::MayTrap);
                 }
 
-                let bitwise = matches!(op, BinaryOp::And | BinaryOp::Or | BinaryOp::Xor);
-                if bitwise && node.lane.is_float() {
+                if op.is_bitwise() && node.lane.is_float() {
                     return Err(Refusal::BitwiseOnFloat);
+                }
+
+                if op.is_shift() && !self.is_uniform(count) {
+                    return Err(Refusal::ShiftCountVaries);
                 }
             }
             Expr::Compare { lhs, rhs, .. } => {

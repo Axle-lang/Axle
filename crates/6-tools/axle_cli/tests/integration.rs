@@ -583,6 +583,9 @@ mod autovec_bounds_precheck_ir;
 
 #[path = "integration/autovec_interleaved_ir.rs"]
 mod autovec_interleaved_ir;
+
+#[path = "integration/autovec_lane_operators_ir.rs"]
+mod autovec_lane_operators_ir;
 #[path = "integration/vector_reduce_label_ir.rs"]
 mod vector_reduce_label_ir;
 

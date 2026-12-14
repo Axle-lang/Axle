@@ -123,13 +123,7 @@ impl Vectorizer<'_> {
         let vec_ty = shape.vec();
 
         match op {
-            LaneUnary::Negate => {
-                // Exact under wraparound for integers; the engine refuses
-                // a float, whose `0 - x` differs at `x = +0.0`.
-                let zero = self.int_lit(0, &shape.elem.to_hir_type(), span);
-                let zeros = self.splat(&zero, shape);
-                self.arith(ArithOp::Sub, zeros, operand, &vec_ty, span)
-            }
+            LaneUnary::Negate => self.negate(operand, &vec_ty, span),
             LaneUnary::Complement => self.bit_not(operand, &vec_ty, span),
         }
     }
@@ -151,6 +145,9 @@ impl Vectorizer<'_> {
             BinaryOp::And => self.bit(BitOp::And, lhs, rhs, vec_ty, span),
             BinaryOp::Or => self.bit(BitOp::Or, lhs, rhs, vec_ty, span),
             BinaryOp::Xor => self.bit(BitOp::Xor, lhs, rhs, vec_ty, span),
+            BinaryOp::ShiftLeft => self.bit(BitOp::Shl, lhs, rhs, vec_ty, span),
+            BinaryOp::ShiftRight => self.bit(BitOp::Shr, lhs, rhs, vec_ty, span),
+            BinaryOp::ShiftRightLogical => self.bit(BitOp::Ushr, lhs, rhs, vec_ty, span),
         }
     }
 

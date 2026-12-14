@@ -8,6 +8,7 @@
 
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp, UnaryOp};
+use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{
     HirArithBinary, HirBitBinary, HirCastExpr, HirConditional, HirExpr, HirExprKind, HirIndexExpr,
@@ -218,6 +219,20 @@ impl Describer<'_> {
         self.push(Expr::Binary { op, lhs, rhs, trap }, lane)
     }
 
+    /// The count of a shift. A literal is typed by its own context (`i32` beside
+    /// a `u32` lane) and sema has already held it inside the lane's width, so it
+    /// is read in the shifted lane: every lane of a vector shift has one type.
+    fn shift_count(&mut self, count: &HirExpr, shifted: &HirType) -> ExprId {
+        match &count.kind {
+            HirExprKind::IntLiteral(_) => {
+                let mut adopted = count.clone();
+                adopted.ty = shifted.clone();
+                self.invariant(&adopted)
+            }
+            _ => self.expr(count),
+        }
+    }
+
     fn bitwise(&mut self, e: &HirExpr, binary: &HirBitBinary) -> ExprId {
         let Some(lane) = lane::of_type(&e.ty) else {
             return self.opaque(Unsupported::ElementType);
@@ -227,11 +242,16 @@ impl Describer<'_> {
             BitOp::And => BinaryOp::And,
             BitOp::Or => BinaryOp::Or,
             BitOp::Xor => BinaryOp::Xor,
-            BitOp::Shl | BitOp::Shr | BitOp::Ushr => return self.opaque(Unsupported::Operator),
+            BitOp::Shl => BinaryOp::ShiftLeft,
+            BitOp::Shr => BinaryOp::ShiftRight,
+            BitOp::Ushr => BinaryOp::ShiftRightLogical,
         };
 
         let lhs = self.expr(&binary.lhs);
-        let rhs = self.expr(&binary.rhs);
+        let rhs = match op.is_shift() {
+            true => self.shift_count(&binary.rhs, &e.ty),
+            false => self.expr(&binary.rhs),
+        };
         self.push(
             Expr::Binary {
                 op,

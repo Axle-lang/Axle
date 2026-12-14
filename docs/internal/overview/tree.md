@@ -962,10 +962,10 @@ src/
       row.rs                                  53
       tests.rs                               320  [test]
       walk.rs                                107
-  vectorize/                                1961  (13 files)
+  vectorize/                                2015  (13 files)
     access.rs                                122
-    check.rs                                 248
-    description.rs                           403
+    check.rs                                 273
+    description.rs                           432
     exact.rs                                  71
     floor.rs                                  33
     interleave.rs                             78
@@ -975,7 +975,7 @@ src/
     plan.rs                                  382
     refusal.rs                                88
     statements.rs                            277
-    tests.rs                                1317  [test]
+    tests.rs                                1447  [test]
 ```
 
 `axle_codegen_kernel`:

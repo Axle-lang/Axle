@@ -1270,7 +1270,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              74123  (429 files)
+  hir_passes/                              74156  (429 files)
     config.rs                                283
     mod.rs                                    63
     temp_local.rs                            140
@@ -1354,33 +1354,33 @@ src/
         shape.rs                             172
         slot_preserving.rs                   327
         tests.rs                            1195  [test]
-    loops/                                 11696  (64 files)
+    loops/                                 11729  (64 files)
       for_of_range_end.rs                    288
       for_of_range_end_tests.rs              588
       mod.rs                                  11
-      auto_vectorize/                       4859  (29 files)
+      auto_vectorize/                       4892  (29 files)
         bounds.rs                            169
         lane.rs                               46
         mod.rs                                84
-        node.rs                              230
+        node.rs                              245
         pass.rs                               78
         probe.rs                             106
-        refusal.rs                           221
+        refusal.rs                           222
         site.rs                               71
-        tests.rs                            1205  [test]
+        tests.rs                            1255  [test]
         vectorizer.rs                        104
         walk.rs                               77
-        enter/                              2062  (9 files)
+        enter/                              2082  (9 files)
           branch.rs                          187
           counted.rs                         287
           describer.rs                       138
-          expr.rs                            309
+          expr.rs                            329
           fold.rs                            126
           index.rs                           169
           matched.rs                         228
           mod.rs                             287
           stmt.rs                            331
-        leave/                              1611  (9 files)
+        leave/                              1608  (9 files)
           chunk.rs                           233
           covered.rs                          76
           loops.rs                           149
@@ -1389,7 +1389,7 @@ src/
           reduction.rs                       307
           span.rs                            255
           tail.rs                            157
-          value.rs                           185
+          value.rs                           182
       gather_prefetch/                       697  (3 files)
         mod.rs                               336
         recognise.rs                         361

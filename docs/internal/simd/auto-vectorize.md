@@ -90,7 +90,8 @@ An expression is built from:
 | `match k { 0 => a, 1 => b, _ => c }` over an integer key: literal arms, a closing `_`, no guard, no binding, at most 16 arms, every arm a pure expression of this table | nested `Select`s over `Eq` masks, the first arm outermost |
 | a literal, a `const` global, a local or parameter the body never writes | `Splat` |
 | `+ - *`; `/` by a literal other than `0` and `-1`, or any float `/` | `ArithBinary` on the vector type |
-| `& \| ^`, `~x`, integer `-x` | `BitBinary`, bit-not, `0 - x` |
+| `& \| ^`, `~x`, `-x` | `BitBinary`, bit-not, a lane-wise negation (the sign bit flipped on a float lane, so `-0.0` and `+0.0` stay distinct; wrapping on an integer one) |
+| `x << n`, `x >> n`, `x >>> n`, `n` the same in every lane (a literal, or built from values the loop never writes) | `BitBinary` on the vector type, the count a `Splat`; `>>` is arithmetic on a signed lane and logical on an unsigned one, `>>>` logical on both |
 | `c ? a : b` with `c` a comparison (`< <= > >= == !=`) | `Select` (`<=`, `>=` as `lt\|eq`, `gt\|eq`; `!=` as `eq` with the arms swapped) |
 | `x as T` between integer types | `Convert` |
 | a float `a * b + c` when the target has an FMA unit and the function is not under `FpMode::Strict` | one `Fma` |
@@ -444,7 +445,8 @@ towards dropping a guard.
 | The induction used as a value | `InductionUsedAsValue` | A lane's value of `i` differs from the scalar loop's |
 | A read of an accumulator, or of a local the body writes | `AccumulatorRead`, `Unsupported::Expression` | It changes every iteration, so it cannot be splatted |
 | An integer division by anything but a safe literal; a `%` | `MayTrap`, `Unsupported::Operator` | A lane the scalar loop would skip could trap, changing which stores happened first |
-| Float negation; a bitwise operator over floats; a conversion with a float end | `FloatNegation`, `BitwiseOnFloat`, `FloatConversion` | `0.0 - x` differs from `-x` at `+0.0`; the others have no lane form |
+| A bitwise operator over floats; a conversion with a float end | `BitwiseOnFloat`, `FloatConversion` | They have no lane form |
+| A shift whose count is read from a buffer, the induction or a temporary | `ShiftCountVaries` | A per-lane count has no single-instruction form before AVX2. A count the front end confined (`k & 31`) is built from invariants and passes |
 | Operands in different lanes; a comparison used as a value or as wide as neither arm | `MixedLanes`, `MaskUsedAsValue`, `MaskWidthMismatch` | The vector types would not agree |
 | A select arm that loads a place nothing else in the iteration reads | `ArmLoadsSpeculatively` | See *Speculated lanes* |
 | A float reduction without `@float(fast)`; a bitwise float reduction | `FloatReassociation`, `BitwiseReductionOnFloat` | Splitting a float sum reorders it |
@@ -515,7 +517,6 @@ emitted shape.
 | A record cursor kept in a local (`source = source + 3`, then `source`, `source + 1`, `source + 2`) | not built: a second induction the description cannot state, and the buffers of the jpeg encoder are fields, which the alias map does not prove distinct | a secondary induction in the engine's `Loop` and a constant difference between the members' origins in `Access::shape`; a parameter-level `noalias` fact on the `distinct` pairs |
 | A store at a stride (an interleaved write) | not built; refused as `NonUnitStride` | a `StoreInterleaved` op and the matching dependence rows |
 | The overflow claim on the lane index of a read ahead of the induction over a runtime range (`a[i + 1]`), and on the product that forms a record's index | not made: the restated guard carries no ceiling on the counter's type, and the language lowers a product with no flags | an `index_limit` on the restated guard (which the relational discharge of the guard must then accept), and a flagged product in `ops/arith.rs` |
-| Float negation | not built; the HIR carries no vector unary op | a vector unary negation in the HIR, then the `Unary` arm in `leave/chunk.rs` |
-| Shifts (`<<`, `>>`) | not built; the count's width semantics differ per lane | a `Shift` operator in the engine's vocabulary with the count confined to the lane width |
+| A shift by a count that differs per lane, and a compound shift (`d[i] <<= k`) | not built; refused as `ShiftCountVaries` / `Unsupported::Operator` | lift the uniform-count rule of the engine's `check_node` once a target-level cost is known, and give `enter/stmt.rs::update` the three shift arms |
 | A constant-offset load against a buffer the alias map cannot trace (a parameter) | refused when it may alias a store (`LoopCarriedDependence`) | a parameter-level `noalias` fact on the entry door's `distinct` pairs |
 | Conversions with a float end | not built; `VectorOp::Convert` is integer-only | a float convert op in `VectorOp`, then the `Convert` arm in `leave/chunk.rs` |
