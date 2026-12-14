@@ -13,7 +13,7 @@ under **Breaking**.
 
 ## [Unreleased]
 
-## [0.25.0] - 2026-12-14
+## [0.25.0] - 2026-12-14 — A new license, a JetBrains plugin and a round of security fixes
 
 ### Added
 
@@ -96,7 +96,7 @@ under **Breaking**.
   `readInto` with no room to write into raises `IOException` instead of answering
   `0` (end of stream).
 
-## [0.24.0] - 2026-11-29
+## [0.24.0] - 2026-11-29 — Bounded integers, range values, `var`, `==` as content equality and no implicit lossy conversion
 
 ### Added
 
@@ -308,7 +308,7 @@ under **Breaking**.
 
   Migration: add the word the compiler names in front of the argument.
 
-## [0.23.0] - 2026-11-22
+## [0.23.0] - 2026-11-22 — `share` and `unshare` need a right to the value, `Closeable` closed on every path, and a long round of release fixes
 
 ### Breaking
 
@@ -901,7 +901,7 @@ under **Breaking**.
   - the array a field held before it was replaced, when some function reads that field through a
     local bound to an accessor (`let raw = buf.raw();`) and cannot itself rewrite it.
 
-## [0.22.0] - 2026-11-16
+## [0.22.0] - 2026-11-16 — `copy` and `own` on structs, `mut` required for any write through a parameter, and `f32` math in single precision
 
 ### Added
 
@@ -1208,7 +1208,7 @@ under **Breaking**.
   announced in 0.20.0 was not applied when the call went through a trait-typed value; it is
   now `E0283` there too.
 
-## [0.21.0] - 2026-11-11
+## [0.21.0] - 2026-11-11 — IEEE-754 floats, stricter struct parameters and `drop`, and Windows builds without Visual Studio
 
 ### Breaking
 
@@ -1426,7 +1426,7 @@ under **Breaking**.
   `if` / `else` returning on both sides, `while (true)` and a `try` / `finally` that
   exits were rejected as "no value"; only a bare `return` or `throw` was accepted.
 
-## [0.20.0] - 2026-11-09
+## [0.20.0] - 2026-11-09 — `drop`, `share` and `new T[n]` replace `free` and `malloc`, a richer `axle fmt` and `[profile]` in `axle.toml`
 
 ### Breaking
 
@@ -1726,7 +1726,7 @@ under **Breaking**.
   had been broken by width or by the author — the output was not a fixed
   point.
 
-## [0.19.0] - 2026-11-04
+## [0.19.0] - 2026-11-04 — `i64` collection sizes, strict text parsers and total byte conversions
 
 ### Added
 
@@ -1934,7 +1934,7 @@ under **Breaking**.
   native calls instead of being refused past `i32::MAX`; a read of a wider
   window is served a transfer's worth and the caller reads on.
 
-## [0.18.3] - 2026-10-29
+## [0.18.3] - 2026-10-29 — Trait impl blocks that serve any number of methods
 
 ### Added
 
@@ -2002,7 +2002,7 @@ under **Breaking**.
   objects now frees the operands it was handed, whether or not the element class has a
   destructor (`return parse(table, n)` frees `table`).
 
-## [0.18.2] - 2026-10-25
+## [0.18.2] - 2026-10-25 — Release fixes for returned arrays, trait values and branch-filled locals
 
 ### Changed
 
@@ -2097,7 +2097,7 @@ under **Breaking**.
   reference listed a method's signature with an empty description; about three
   hundred methods across the collections and text classes now carry theirs.
 
-## [0.18.1] - 2026-10-21
+## [0.18.1] - 2026-10-21 — Cheaper buffer growth and frees, and leaks closed in exceptions and threads
 
 ### Changed
 
@@ -2228,7 +2228,7 @@ under **Breaking**.
   other speculative shapes (a `(…)`-lambda, a turbofish, a generic path, an
   annotation argument).
 
-## [0.18.0] - 2026-10-18
+## [0.18.0] - 2026-10-18 — `--emit=decisions`, constructor overloading, methods on `f32`, `char` and unsigned integers, and an `x86-64-v2` default
 
 ### Added
 
@@ -2595,7 +2595,7 @@ under **Breaking**.
   the name no longer resolved to. The refusal is now taken as a whole, and
   nothing is reserved for a declaration that cannot have its name.
 
-## [0.17.0] - 2026-10-12
+## [0.17.0] - 2026-10-12 — `let` is immutable, try-with-resources and float-to-integer `as`
 
 ### Breaking
 
@@ -2817,7 +2817,7 @@ under **Breaking**.
   façade does publish, and `Flags::RESIZABLE` through a re-exported class was
   unresolved. A re-export now fills the same export entry a declaration does.
 
-## [0.16.0] - 2026-10-09
+## [0.16.0] - 2026-10-09 — One `Future<T>` handle with `await`, real platform `Thread`s and stricter task-safety checks
 
 ### Breaking
 
@@ -3498,7 +3498,7 @@ under **Breaking**.
   already inside the kernel with more bytes than the peer's buffer can take,
   where it still waits for the peer to drain or for the deadline.
 
-## [0.15.0] - 2026-10-07
+## [0.15.0] - 2026-10-07 — `@inline` replaces `inline`, `@target` on C blocks and non-raising `ArrayList` accessors
 
 ### Breaking
 
@@ -3640,7 +3640,7 @@ under **Breaking**.
   `undefined symbol: getpid`. Both are now compiled for the platform the
   compiler itself is built for.
 
-## [0.14.1] - 2026-09-29
+## [0.14.1] - 2026-09-29 — Field handoff refused, atomic `compareAndSet` and `swap`, and link-line fixes
 
 ### Breaking
 
@@ -3775,7 +3775,7 @@ under **Breaking**.
     — the transition copies an object's fields behind a refcount header, and a
     primitive has none. Now **E0039**, at the call span.
 
-## [0.14.0] - 2026-09-28
+## [0.14.0] - 2026-09-28 — Strict annotations (`@float`, `@link`, `@layout`), shareable arrays, integer SIMD kernels and `axle bench` across compilers
 
 ### Breaking
 
@@ -4139,7 +4139,7 @@ under **Breaking**.
   binds `strlen` twice (over a `string` and over a `ptr`); importing both gave
   the second a renamed symbol the linker could not resolve.
 
-## [0.13.3] - 2026-09-22
+## [0.13.3] - 2026-09-22 — Bitwise SIMD operators, vectorised element-wise stores and a long round of fixes
 
 ### Added
 
@@ -4534,7 +4534,7 @@ under **Breaking**.
   caller passed in; each buffer a later assignment replaced, and the one the
   parameter held at the return, leaked. All of them are now released.
 
-## [0.13.2] - 2026-09-13
+## [0.13.2] - 2026-09-13 — Minor fixes
 
 ### Changed
 
@@ -4596,7 +4596,7 @@ under **Breaking**.
   excluded. Both are now recorded, so an index a program has visibly bounded
   compiles — and its runtime guard is elided rather than emitted.
 
-## [0.13.1] - 2026-09-07
+## [0.13.1] - 2026-09-07 — `narrowChecked`, narrowing casts proven wrong refused, and double-free fixes
 
 ### Added
 
@@ -4741,7 +4741,7 @@ under **Breaking**.
   and `@derive(Eq)` for an `equals` method. `x == null` on a `T | null` over
   such a value is unaffected — it is a present-flag test.
 
-## [0.13.0] - 2026-09-06
+## [0.13.0] - 2026-09-06 — `axle profile`, an HTTPS client written in Axle, binaries ten times smaller and a reworked `std::net`
 
 ### Added
 
@@ -5454,7 +5454,7 @@ under **Breaking**.
   behaves as before. A program that used `BoundedChannel(0)` as a synchronisation
   barrier should use a `CountDownLatch`, which is the primitive for that.
 
-## [0.12.1] - 2026-09-02
+## [0.12.1] - 2026-09-02 — Minor fixes
 
 ### Fixed
 
@@ -5623,7 +5623,7 @@ under **Breaking**.
   width against the field's declared type. Programs that hit either error
   compile; programs that already compiled are unaffected.
 
-## [0.12.0] - 2026-08-31
+## [0.12.0] - 2026-08-31 — Method visibility, class field initialisers and `static` fields
 
 ### Breaking
 
@@ -5877,7 +5877,7 @@ under **Breaking**.
   behaviour. The refusal now aborts and names the OS error, the same contract
   the allocator-failure and handle-exhaustion paths beside it already took.
 
-## [0.11.0] - 2026-08-30
+## [0.11.0] - 2026-08-30 — Ports and `@target` for per-platform code, and fields private by default
 
 ### Added
 
@@ -6059,7 +6059,7 @@ under **Breaking**.
   annotation above a method means anything, and the answer for a struct was
   silently no.
 
-## [0.10.1] - 2026-08-28
+## [0.10.1] - 2026-08-28 — `match` on text, `string.byteLength` and trait implementations held to their `!` contract
 
 ### Added
 
@@ -6200,7 +6200,7 @@ under **Breaking**.
   compile into a comparison that ran and meant nothing. Write `'a'..='z'`
   or `0..=9`.
 
-## [0.10.0] - 2026-08-26
+## [0.10.0] - 2026-08-26 — Bare `println`, number methods replacing the static utility classes, and `pub use`
 
 **One backing, one release.** The compiler has always written your `free` for
 you; this is the release where it stopped being able to write two.
@@ -6688,7 +6688,7 @@ Two of them are visible in what the language accepts, so read **Breaking** first
   allocator and must be released through the matching one; the compiler's own
   scope-exit teardown already did, and an explicit `free(arr)` did not.
 
-## [0.9.0] - 2026-08-23
+## [0.9.0] - 2026-08-23 — `extern "C"`, C function pointers and headers, named arguments, tuple destructuring and struct defaults
 
 **Axle can talk to C in both directions, and a program says each thing once.**
 
@@ -7151,7 +7151,7 @@ the path that skipped its release was the ordinary one.
   flag, and no teardown emits that shape yet — so the answer is a diagnostic,
   not a leak.
 
-## [0.8.9] - 2026-08-21
+## [0.8.9] - 2026-08-21 — Arena-resident classes with `drop` and factory-call promotion
 
 The arena stops refusing objects that have something to do when they die.
 
@@ -7205,7 +7205,7 @@ destructor gets the cheap tier and its `drop()` still runs.
   of creation. The teardown of the object the declaration itself allocated is
   withheld rather than run over another object's storage, so that one leaks.
 
-## [0.8.8] - 2026-08-20
+## [0.8.8] - 2026-08-20 — Lookahead prefetch on gathers
 
 A loop that reads `table[index[i]]` — a *gather* — now issues a cache hint a
 fixed number of iterations ahead of the read it anticipates. This is the one
@@ -7247,7 +7247,7 @@ machine running the program*, not by the one that compiled it.
   hints at all, behaving exactly as before. The test itself is lifted out of the
   loop, so a loop that declines the hint pays a compare and nothing more.
 
-## [0.8.7] - 2026-08-20
+## [0.8.7] - 2026-08-20 — Unsigned integers and casts between any two integer types
 
 Axle gets unsigned integers — `u8`, `u16`, `u32`, `u64` — and refuses the one
 thing that makes them dangerous in C: mixing them with signed integers without
@@ -7347,7 +7347,7 @@ negative literal rather than a negation applied to `85` (which is what made
 - Out-of-range integer literals now name the type they overflow. The message
   said `<sized int>` for any type it had not been taught by name.
 
-## [0.8.6] - 2026-08-19
+## [0.8.6] - 2026-08-19 — `-O0` means no optimisation and `-O1` becomes the default
 
 `-O` becomes a ladder you can actually stand on: its lowest rung now runs none
 of the compiler's own rewrites, which is what makes "is one of your
@@ -7418,7 +7418,7 @@ have miscompiled is now simply left alone.
   container never declared, which method is not proven, which parameter owns its
   argument. Each answer says what would have to change.
 
-## [0.8.5] - 2026-08-18
+## [0.8.5] - 2026-08-18 — `--alloc-stats`, `@upsert`, `@checked` and owned children laid out inside their parent
 
 Memory, where the language actually spends it. A struct now sits in memory the
 way its alignments want rather than the way it was written; a class-typed field
@@ -7526,7 +7526,7 @@ say how many times a site actually ran.
   string-keyed map over half a million **105 → 89 ms (-15 %)**. The gain
   tracks allocation volume, so a program that allocates little sees little.
 
-## [0.8.4] - 2026-08-18
+## [0.8.4] - 2026-08-18 — MCP introspection tools: `axle_why`, `axle_matrix` and `axle_trace`
 
 Ask the compiler *why*. Every tool until now reported a state — this is the HIR,
 these are the facts, here is the IR — and left the question that actually costs
@@ -7561,7 +7561,7 @@ binary.
 - **An annotated HIR dump**, opt-in, adding one line per decision with the pass
   and rule behind it. `--emit=hir` is unchanged.
 
-## [0.8.3] - 2026-08-16
+## [0.8.3] - 2026-08-16 — Minor fixes
 
 Three memory bugs that produced a wrong answer rather than a crash: a lost
 write, a read of freed memory, and a free aimed inside its own allocation. All
@@ -7594,7 +7594,7 @@ program computed.
   original size. Only a hand-written `free()` was affected: the scope-exit
   release the compiler inserts has always been correct.
 
-## [0.8.2] - 2026-08-14
+## [0.8.2] - 2026-08-14 — Leaner `-O0` builds, word-at-a-time string hashing and key leak fixes
 
 Correctness fixes where the compiler told LLVM something that was not true —
 about what a pointer may alias, what a parameter may write, and what a value may
@@ -7663,7 +7663,7 @@ be — plus a round of work on what a `-O0` build costs.
   paying for a vector body, an epilogue and a horizontal reduction it cannot
   repay.
 
-## [0.8.1] - 2026-08-11
+## [0.8.1] - 2026-08-11 — Generic structs and faster `HashMap` and `HashSet`
 
 A release about who owns a `string` and who pays for a bounds check. A container
 now takes its **own** copy of a `string` element instead of the caller's buffer,
@@ -7801,7 +7801,7 @@ themselves and on the checks a debug build carries.
   — including positions added later — silently leaked. Every expression form is
   now classified, and a new one cannot opt out by omission.
 
-## [0.8.0] - 2026-08-09
+## [0.8.0] - 2026-08-09 — `Exception` becomes the only exception root, plus fixes for `Shared` and `spawn` lifetimes
 
 The release is dominated by one internal campaign — every semantic fact the back
 end consumes now travels from the front end as data instead of being worked out
@@ -7934,7 +7934,7 @@ that means going forward.
   leaving *this* field at zero hands back a live pointer that is not there — an
   `i32` at 0 is harmless, and a `Nullable<T>` at null is what the language says.
 
-## [0.7.1] - 2026-08-08
+## [0.7.1] - 2026-08-08 — Typed raw-pointer indexing and fixes to string-keyed tables
 
 ### Added
 - **`p[i]` indexes a typed raw pointer**, reading and writing the element at
@@ -7999,7 +7999,7 @@ that means going forward.
   A null buffer now reaches `realloc` unoffset, where the C standard defines it
   as `malloc`.
 
-## [0.7.0] - 2026-08-06
+## [0.7.0] - 2026-08-06 — Enforced field and method privacy, and bounds proofs between values
 
 ### Breaking
 - **Field and method privacy is now enforced.** Three things that previously
@@ -8107,7 +8107,7 @@ that means going forward.
   If you have code that re-binds an array variable, this release is the one that
   makes its bounds checks mean what they say.
 
-## [0.6.9] - 2026-07-23
+## [0.6.9] - 2026-07-23 — Fast division by a loop-invariant value
 
 ### Changed
 - **Dividing by a loop-invariant runtime value is now several times faster.**
@@ -8124,7 +8124,7 @@ that means going forward.
   is applied only at `-O1` and above, and array-index computations keep their
   existing (already-optimised) lowering.
 
-## [0.6.8] - 2026-07-23
+## [0.6.8] - 2026-07-23 — Cheaper `Shared` allocation, no RTTI header for monomorphic classes and an `-O2` refcount miscompile fixed
 
 ### Breaking
 - **`new shared T()` out-of-memory now aborts the process** instead of raising a
@@ -8193,7 +8193,7 @@ that means going forward.
   `-O2` / `-O3` reordering miscompile the instant a mutable global or reachable
   module state exists. Not reachable in current sources; fixed pre-emptively.
 
-## [0.6.7] - 2026-07-21
+## [0.6.7] - 2026-07-21 — Async I/O past the C10K cliff, `spawn` of async functions and an opt-in incremental build cache
 
 A performance-and-correctness release. The async I/O runtime is rebuilt around a
 real readiness reactor and made thread-per-core-ready, the arena fast-path drops
@@ -8261,7 +8261,7 @@ unsound SIMD shuffle that is now rejected (see **Breaking**).
 - Tooling: an opt-in incremental build cache, an MCP stdlib-freshness check, and
   LSP hover for `await all`.
 
-## [0.6.6] - 2026-07-19
+## [0.6.6] - 2026-07-19 — `await all` and array spread and concatenation
 
 An additive release: two language capabilities land on top of 0.6.5's hardened
 floor. Sources correct on 0.6.5 stay correct.
@@ -8278,7 +8278,7 @@ floor. Sources correct on 0.6.5 stay correct.
   non-array operand), **E0737** (a resource-owning element that must be wrapped
   in `Shared<…>`).
 
-## [0.6.5] - 2026-07-19
+## [0.6.5] - 2026-07-19 — Stricter constructors and class initialisation, plus parser, async and miscompile fixes
 
 A correctness-and-hardening release: a wide pass over the optimiser and the
 memory-management machinery. Sources correct on 0.6.4 stay correct; a cluster
@@ -8335,7 +8335,7 @@ constructs that were unsound-but-accepted are now rejected with a diagnostic
   an E0001 error-cascade), and a nullable-`Future<string>` cancel leak plus a
   div-guard / `fpext` edge closed.
 
-## [0.6.4] - 2026-07-17
+## [0.6.4] - 2026-07-17 — Fixes for a dropped divide-by-zero guard and a stack-promoted loop object
 
 A hardening and correctness release — not additive. It closes a cluster of
 miscompiles that all had the same shape: an optimisation firing on a fact that
@@ -8359,7 +8359,7 @@ several that silently miscompiled now don't.
 - The CLI refuses to run against a stale embedded stdlib, which could compile a
   grown `throws` list as if it were still empty and drop a checked exception.
 
-## [0.6.3] - 2026-07-16
+## [0.6.3] - 2026-07-16 — Loops folded into `memset` and `memcpy`, wider bounds-check coverage and a worker pool for blocking work
 
 Additive performance release; 0.6.2 sources compile and run identically, faster.
 
@@ -8377,7 +8377,7 @@ Additive performance release; 0.6.2 sources compile and run identically, faster.
 ### Fixed
 - `ArrayList<class>` elements no longer alias a single slot (silent corruption).
 
-## [0.6.2] - 2026-07-15
+## [0.6.2] - 2026-07-15 — `s.length` as a property, non-atomic `Shared` counts and loops on par with C++ and Rust
 
 ### Breaking
 - A string's length is now the property `s.length` (UTF-8 codepoint count), not
@@ -8397,7 +8397,7 @@ Additive performance release; 0.6.2 sources compile and run identically, faster.
   edge returns `undef`; at `-O2`+ the optimiser used that to delete the caller's
   `catch` and segfault. Now gated off `may_throw` (`-O0` was unaffected).
 
-## [0.6.1] - 2026-07-15
+## [0.6.1] - 2026-07-15 — A faster optimiser on standard-library-heavy programs, and inlined runtime free paths
 
 Additive and behaviour-preserving; the compiler is faster and more honest about
 what it guarantees.
@@ -8418,7 +8418,7 @@ what it guarantees.
   lacks is Rust-style lifetime syntax.
 - The async event loop is single-threaded cooperative (no work-stealing / M:N).
 
-## [0.6.0] - 2026-07-14
+## [0.6.0] - 2026-07-14 — Bounds-check elision from range analysis, vectorised reductions and LLVM 21
 
 A performance and toolchain release. Additive: 0.5.2 sources compile and run
 identically, just into faster, smaller binaries.
@@ -8441,7 +8441,7 @@ identically, just into faster, smaller binaries.
   `/OPT:REF,ICF` on Windows, and a non-PIE final link (`--pie` restores the
   position-independent build).
 
-## [0.5.2] - 2026-07-13
+## [0.5.2] - 2026-07-13 — `ArrayList.sort()` written in Axle, and `getUnchecked`
 
 Additive; 0.5.1 sources are unchanged.
 
@@ -8464,7 +8464,7 @@ Additive; 0.5.1 sources are unchanged.
 - Method overloading on a generic stdlib class (every overload but the first was
   being dropped).
 
-## [0.5.1] - 2026-07-13
+## [0.5.1] - 2026-07-13 — Minor fixes
 
 A pure performance release: 0.5.0 sources run unchanged, the compiler hands LLVM
 more of the facts it proved — path-aware struct-field and SIMD-lane TBAA,
@@ -8472,7 +8472,7 @@ return-position `noalias` on fresh allocations, sound
 `readonly`/`writeonly`/`nocapture` parameter attributes, cold-arm branch weights,
 and `fastcc` on internal functions. Added `--target-cpu` / `--target-features`.
 
-## [0.5.0] - 2026-07-12
+## [0.5.0] - 2026-07-12 — First-class functions, closures and their capture rules
 
 The function-value milestone. Additive.
 
@@ -8483,7 +8483,7 @@ The function-value milestone. Additive.
   balanced by escape analysis and drop insertion.
 - Diagnostics E0700–E0734 gating the capture / spawn / await rules.
 
-## [0.4.4] - 2026-07-10
+## [0.4.4] - 2026-07-10 — Value-range analysis and wider auto-vectorisation
 
 Performance; language unchanged, 0.4.3 sources carry fewer runtime checks.
 
@@ -8497,7 +8497,7 @@ Performance; language unchanged, 0.4.3 sources carry fewer runtime checks.
 - Wider auto-vectorisation: lane count chosen from the target's real
   capabilities, main-loop interleaving, multiply-add → FMA contraction.
 
-## [0.4.3] - 2026-07-09
+## [0.4.3] - 2026-07-09 — Stack-resident owned object graphs
 
 Performance; language unchanged, 0.4.2 sources allocate less.
 
@@ -8511,7 +8511,7 @@ Performance; language unchanged, 0.4.2 sources allocate less.
 - A latent double-free at teardown of a mixed-tier owned graph whose container's
   constructor was inlined at the `let` site.
 
-## [0.4.2] - 2026-07-09
+## [0.4.2] - 2026-07-09 — A real `-O0` pipeline and a nested-arena use-after-free fix
 
 Performance; the default `-O0` build stops sacrificing speed, and the arena
 matures into a real composable tier. Two opt-in floating-point annotations added.
@@ -8528,7 +8528,7 @@ matures into a real composable tier. Two opt-in floating-point annotations added
   now snapshots and rewinds to exactly the bump position it inherited, so one
   arena function can call another.
 
-## [0.4.1] - 2026-07-08
+## [0.4.1] - 2026-07-08 — Overwritten owned heap slots are freed
 
 Closes a whole class of memory leaks; language unchanged.
 
@@ -8541,7 +8541,7 @@ Closes a whole class of memory leaks; language unchanged.
   compiler declines the reclaim (a bounded, safe leak) rather than emit a wrong
   free, so double-free / use-after-free stays impossible by construction.
 
-## [0.4.0] - 2026-07-07
+## [0.4.0] - 2026-07-07 — `self` replaces `this`, explicit method receivers and the end of `extends` and `implements`
 
 A surface-language refonte plus a capability jump: structs and enums become full
 method carriers that can implement traits, and a heterogeneous `dyn Trait[]`
@@ -8560,7 +8560,7 @@ becomes expressible.
 - `exception` is now a first-class HIR variant rooted at `Throwable` (no longer
   desugared to a `class extends Exception`), with its own catch-matching circuit.
 
-## [0.3.2] - 2026-07-05
+## [0.3.2] - 2026-07-05 — Minor fixes
 
 Soundness consolidation; no surface break. A large batch of double-free /
 use-after-free fixes in ownership analysis (container-owned field aliases,
@@ -8568,7 +8568,7 @@ stack-dtor realias, per-iteration arena escape), destructors that chain
 derived-before-base, three const-eval miscompiles closed, and
 `axle run <target> -- args...` now forwards argv and inherits stdio.
 
-## [0.3.1] - 2026-07-04
+## [0.3.1] - 2026-07-04 — Minor fixes
 
 Consolidation; no surface break. Introduces the **L0 kernel layer**
 (`axle_sema_kernel`, `axle_codegen_kernel`) that all codegen IR plumbing now
@@ -8576,7 +8576,7 @@ routes through, plus a batch of memory-safety fixes (arena-promotion UAF through
 enum / array-repeat / cast, owned-string teardown on the await-unwind edge, the
 `Shared` tail-result co-ownership double-free, E0501 move-into-slot).
 
-## [0.3.0] - 2026-07-01
+## [0.3.0] - 2026-07-01 — Real traits and monomorphised generics
 
 A full type-system rework.
 
@@ -8593,7 +8593,7 @@ A full type-system rework.
   turbofish `f<T>()`.
 - Enum payloads can own a heap object, freed exactly once at scope exit.
 
-## [0.2.x] - 2026-05-16 → 2026-06-29
+## [0.2.x] - 2026-05-16 → 2026-06-29 — The standard library, concurrency, SIMD and workspaces
 
 The language grew from a working core into a batteries-included system. Rather
 than list 22 point releases, the landmarks:
@@ -8618,7 +8618,7 @@ than list 22 point releases, the landmarks:
 - HashDoS-resistant maps, `unsafe`-gated raw-pointer memory safety, O(1) strings,
   and a broad `-O0` / scalar-transform optimisation pass.
 
-## [0.1.x] - 2026-04-27 → 2026-05-10
+## [0.1.x] - 2026-04-27 → 2026-05-10 — The first compiler, language server and optimisation passes
 
 First packaged release and the initial capability build-out.
 
