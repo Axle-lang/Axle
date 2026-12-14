@@ -251,4 +251,10 @@ pub enum Reason {
     ///
     /// Appended, not placed by family: the metadata blob tags reasons by index.
     CopyCallsACopyInALoop,
+
+    /// A hot loop moved into a function of its own, which alone is entered by
+    /// a switch on the host's level.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    HotLoopLeftForACopy,
 }

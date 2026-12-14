@@ -122,7 +122,7 @@ picked by what a silent refusal costs, not by where the code was easy:
 `short_trip`, `trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
 `inline_decision`, `relational/dataflow/width_stamp`, `param_abi_attrs`,
 `field_len`, `factory_inline`, `upsert_idiom`, `gather_prefetch`,
-`self_tail_call`, `simd_multiversion` (a copy made or refused, and the premise;
+`self_tail_call`, `simd_multiversion` (a copy made or refused, a hot loop moved or kept, and the premise;
 [`multiversion.md`](../../simd/multiversion.md)), `accessor_coalesce` (the `??` it opens and the premise that
 refused each other one), the refcount decisions (`param_rc_convention`,
 `refcount_balance`, below), and the observer's own `pass/watch`.

@@ -117,7 +117,7 @@ fn admit(
         scan.visit_expr(result);
     }
 
-    if scan.refused || !scan.heavy {
+    if scan.is_refused() || !scan.heavy {
         return None;
     }
 

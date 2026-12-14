@@ -32,15 +32,15 @@ use crate::tests::{analyze_code, analyze_code_without_transforms};
 
 /// The capabilities of a default x86-64 build: the portable level, with a v3
 /// copy to switch to.
-fn portable_x86() -> SimdCapabilities {
+pub(super) fn portable_x86() -> SimdCapabilities {
     SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), None)
 }
 
-fn analysed(src: &str) -> HirProgram {
+pub(super) fn analysed(src: &str) -> HirProgram {
     analyze_code(src).expect("the fixture compiles")
 }
 
-fn function<'a>(program: &'a HirProgram, name: &str) -> Option<&'a HirFunction> {
+pub(super) fn function<'a>(program: &'a HirProgram, name: &str) -> Option<&'a HirFunction> {
     program.functions.iter().find(|f| f.name == name)
 }
 
@@ -50,11 +50,11 @@ const COPY_SUFFIX: &str = "$v3";
 /// The suffix the `x86-64-v4` copy's name carries (`naming::x86_v4_copy`).
 const V4_COPY_SUFFIX: &str = "$v4";
 
-fn copy_name(name: &str) -> String {
+pub(super) fn copy_name(name: &str) -> String {
     format!("{name}{COPY_SUFFIX}")
 }
 
-fn v4_copy_name(name: &str) -> String {
+pub(super) fn v4_copy_name(name: &str) -> String {
     format!("{name}{V4_COPY_SUFFIX}")
 }
 
@@ -105,7 +105,7 @@ fn callees(f: &HirFunction) -> Vec<FunctionId> {
 
 /// A 256-bit loop over buffers: the signature carries addresses and a scalar,
 /// the wide work is inside.
-const WIDE: &str = "
+pub(super) const WIDE: &str = "
 fn scale(src : f32[], mut dst : f32[], k : f32) : void {
     let factor : f32x8 = f32x8.splat(k);
     for (i of 0..2) {
@@ -1026,7 +1026,7 @@ fn test_simd_multiversion_carried_counter_init_names_its_own_parameter() {
 
 /// A throwing body (so only its loop can reach v3) whose `fma` loop reads the
 /// vector `SETUP` declares as `kk` from outside.
-const OUTER_VECTOR_TEMPLATE: &str = "
+pub(super) const OUTER_VECTOR_TEMPLATE: &str = "
 exception Bad {
     constructor(message : string) {
         super(message);
@@ -1130,7 +1130,7 @@ fn test_simd_multiversion_wide_vector_loaded_outside_keeps_its_loop() {
 
 /// A 512-bit loop over buffers: the signature carries addresses, the 512-bit
 /// work is inside.
-const AVX512_BODY: &str = "
+pub(super) const AVX512_BODY: &str = "
 fn mix(src : u32[], mut dst : u32[]) : void {
     for (i of 0..2) {
         let a : u32x16 = u32x16.load(src, i * 16);
@@ -1415,7 +1415,7 @@ fn reads_self(f: &HirFunction) -> bool {
 
 /// Runs the pass on `src` under a recorder and returns the program with every
 /// line the pass filed.
-fn journalled(src: &str) -> (HirProgram, Vec<Decision>) {
+pub(super) fn journalled(src: &str) -> (HirProgram, Vec<Decision>) {
     let mut program = analysed(src);
     let recording = recorder().expect("a fresh thread is not recording");
     let _ = run(&mut program, portable_x86());

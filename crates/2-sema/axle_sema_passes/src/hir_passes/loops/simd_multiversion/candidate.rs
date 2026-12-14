@@ -216,8 +216,18 @@ impl Selection {
         let v4_entries: HashSet<FunctionId> = self.v4.entries.iter().copied().collect();
 
         for (index, (f, scan)) in program.functions.iter().zip(scans).enumerate() {
-            if v4_entries.contains(&f.id) {
-                CopyVerdict::Copied(CopyRule::Avx512Vectors).file(f.id, CopyLevel::V4);
+            let evidence = scan.evidence(program, f);
+            let v4 = match (v4_entries.contains(&f.id), scan.gains_avx512) {
+                (true, _) => Some(CopyVerdict::Copied(CopyRule::Avx512Vectors)),
+                (false, true) => Some(CopyVerdict::Refused(scan.refusal_of(
+                    program,
+                    f,
+                    holds(index),
+                ))),
+                (false, false) => None,
+            };
+            if let Some(verdict) = v4 {
+                verdict.file(f.id, CopyLevel::V4, evidence.clone());
             }
 
             let verdict = match (v3_entries.contains(&f.id), v3_inner.contains(&f.id)) {
@@ -236,7 +246,40 @@ impl Selection {
                     CopyVerdict::Refused(scan.refusal_of(program, f, holds(index)))
                 }
             };
-            verdict.file(f.id, CopyLevel::V3);
+            let evidence = match verdict {
+                CopyVerdict::Copied(CopyRule::ReachedByACopy) => {
+                    self.caller_of_an_inner_copy(program, scans, f)
+                }
+                CopyVerdict::Copied(_) | CopyVerdict::Refused(_) => evidence,
+            };
+            verdict.file(f.id, CopyLevel::V3, evidence);
+        }
+    }
+
+    /// The copied function that hands `f` a wide vector, by name: what makes `f`
+    /// an inner copy.
+    fn caller_of_an_inner_copy(
+        &self,
+        program: &HirProgram,
+        scans: &[BodyScan<'_>],
+        f: &HirFunction,
+    ) -> String {
+        let copied: HashSet<FunctionId> = self
+            .v3
+            .entries
+            .iter()
+            .chain(&self.v3.inner)
+            .copied()
+            .collect();
+        let caller = program
+            .functions
+            .iter()
+            .zip(scans)
+            .find(|(g, scan)| copied.contains(&g.id) && scan.wide_callees.contains(&f.id))
+            .map(|(g, _)| g.name.as_str());
+        match caller {
+            Some(name) => format!("handed a wide vector by the copied `{name}`"),
+            None => "handed a wide vector by a copied function".to_string(),
         }
     }
 

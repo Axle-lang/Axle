@@ -1231,7 +1231,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              73098  (421 files)
+  hir_passes/                              73585  (424 files)
     config.rs                                283
     mod.rs                                    63
     temp_local.rs                            140
@@ -1312,7 +1312,7 @@ src/
         shape.rs                             172
         slot_preserving.rs                   327
         tests.rs                            1195  [test]
-    loops/                                 11301  (62 files)
+    loops/                                 11696  (64 files)
       for_of_range_end.rs                    288
       for_of_range_end_tests.rs              588
       mod.rs                                  11
@@ -1368,22 +1368,24 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-      simd_multiversion/                    2600  (14 files)
-        body_scan.rs                         280
-        candidate.rs                         248
+      simd_multiversion/                    2995  (16 files)
+        body_scan.rs                         310
+        candidate.rs                         291
         copy.rs                              204
         copyable.rs                          178
         gaining.rs                            52
-        journal.rs                           160
+        journal.rs                           161
         mod.rs                               285
         tests.rs                            2023  [test]
-        outline/                            1193  (6 files)
+        outline/                            1514  (8 files)
           apply.rs                           267
-          mod.rs                              65
-          pass.rs                            105
-          plan.rs                            372
+          journal.rs                         122
+          mod.rs                              69
+          pass.rs                            111
+          plan.rs                            409
           remat.rs                           103
-          select.rs                          281
+          select.rs                          312
+          stays.rs                           121
     memory/                                42771  (254 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           132
@@ -1698,10 +1700,11 @@ src/
         narrow.rs                            298
         three_way.rs                         132
         vector.rs                             84
-    outlining/                               603  (3 files)
+    outlining/                               695  (4 files)
       capture.rs                             185
-      mod.rs                                  12
-      scan.rs                                406
+      mod.rs                                  13
+      refusal.rs                              75
+      scan.rs                                422
     reach/                                   547  (5 files)
       mod.rs                                 125
       reached.rs                             211
@@ -1885,15 +1888,15 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      44
   recorder.rs                                 48
-  blocker/                                   662  (3 files)
-    kind.rs                                  383
+  blocker/                                   669  (3 files)
+    kind.rs                                  387
     mod.rs                                     6
-    repair.rs                                273
-  entry/                                     206  (4 files)
+    repair.rs                                276
+  entry/                                     211  (4 files)
     decision.rs                               37
     mod.rs                                    10
     outcome.rs                                30
-    subject.rs                               129
+    subject.rs                               134
 ```
 
 ## Limits / Uncabled

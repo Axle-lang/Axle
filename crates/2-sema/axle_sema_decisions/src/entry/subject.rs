@@ -69,6 +69,9 @@ pub enum Subject {
     /// Whether a function gets a copy compiled for a wider CPU level, entered
     /// by a switch on the host's level.
     CpuLevelCopy,
+    /// Whether a hot loop leaves its function for a function of its own, so
+    /// that it alone is entered by a switch on the host's level.
+    HotLoopMove,
 }
 
 impl Subject {
@@ -97,11 +100,12 @@ impl Subject {
             Subject::CalleeWrites => "callee writes",
             Subject::PassEffect => "pass effect",
             Subject::CpuLevelCopy => "cpu level copy",
+            Subject::HotLoopMove => "hot loop move",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 22] = [
+    pub const ALL: [Subject; 23] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -124,6 +128,7 @@ impl Subject {
         Subject::CalleeWrites,
         Subject::PassEffect,
         Subject::CpuLevelCopy,
+        Subject::HotLoopMove,
     ];
 }
 
@@ -146,7 +151,8 @@ mod tests {
     /// from it is a question nobody can discover.
     #[test]
     fn test_all_holds_every_variant() {
-        assert_eq!(Subject::ALL.len(), 22);
+        assert_eq!(Subject::ALL.len(), 23);
+        assert!(Subject::ALL.contains(&Subject::HotLoopMove));
         assert!(Subject::ALL.contains(&Subject::PassEffect));
     }
 }
