@@ -46,7 +46,7 @@ pub(crate) fn lower<'ctx, 'hir>(
     if let Some(Some(g)) = cg.mcg.string_globals.get(idx) {
         return Ok(byte_ptr_of(cg, *g)?.into());
     }
-    let s = read::program::interned_string(cg, id)
+    let s = read::program::interned_string(cg, string)
         .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?;
     // `CString::new` rejects an interior NUL, which would truncate the C view.
     let cstr =

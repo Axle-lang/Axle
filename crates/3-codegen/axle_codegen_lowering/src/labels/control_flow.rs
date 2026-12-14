@@ -90,10 +90,10 @@ pub const LL_LV_IDX: &str = "lv.idx";
 /// Temporary holding a prefetched array's base pointer.
 pub const LL_PREFETCH_TMP: &str = "prefetch.arr";
 /// The address of a prefetched element — the `getelementptr` itself, which is
-/// the operand handed to `llvm.prefetch`. Two gates read this spelling to tell
-/// that address apart from every other: `axle_cli`'s `gather_prefetch_opt`
-/// asserts it carries no `inbounds`, and the corpus-wide `inbounds` gate in
-/// `axle_codegen`'s `kernel_engine_adoption` exempts it on the strength of that.
+/// the operand handed to `llvm.prefetch`. The address is speculative and may
+/// lie past the table, so this one `getelementptr` is built without `inbounds`
+/// and is the only one the `inbounds` rule exempts; the spelling tells it
+/// apart from every other address.
 pub const LL_PREFETCH_IDX: &str = "prefetch.idx";
 /// Extent of the prefetched table in bytes — its stamped element count scaled
 /// by the element width, the left-hand side of the size test.

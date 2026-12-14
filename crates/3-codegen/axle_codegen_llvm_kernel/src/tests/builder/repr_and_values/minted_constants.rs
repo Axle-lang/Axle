@@ -124,7 +124,7 @@ fn test_vector_repr_const_lanes_keeps_lane_order() {
         .collect();
 
     let built = shape
-        .const_lanes(&lanes)
+        .try_const_lanes(&lanes)
         .expect("exactly one value per lane");
 
     for (lane, expected) in picks.iter().enumerate() {
@@ -139,7 +139,7 @@ fn test_vector_repr_const_lanes_keeps_lane_order() {
 }
 
 #[test]
-fn test_vector_repr_const_lanes_a_wrong_count_is_none() {
+fn test_vector_repr_const_lanes_a_wrong_count_is_refused() {
     let ctx = Context::new();
     let i32t = ctx.types().int(IntBits::B32);
     let shape = ctx.types().vector(i32t, LANES).expect("an i32 lane");
@@ -147,9 +147,9 @@ fn test_vector_repr_const_lanes_a_wrong_count_is_none() {
     let one_short = vec![lane; LANES as usize - 1];
     let one_over = vec![lane; LANES as usize + 1];
 
-    assert!(shape.const_lanes(&one_short).is_none());
-    assert!(shape.const_lanes(&one_over).is_none());
-    assert!(shape.const_lanes(&[]).is_none());
+    assert!(shape.try_const_lanes(&one_short).is_err());
+    assert!(shape.try_const_lanes(&one_over).is_err());
+    assert!(shape.try_const_lanes(&[]).is_err());
 }
 
 #[test]
@@ -162,4 +162,89 @@ fn test_vector_repr_const_zero_and_undef_have_the_shape_asked_for() {
     assert_eq!(shape.undef().repr(), shape);
     assert_eq!(shape.lanes(), LANES);
     assert_eq!(shape.element(), Repr::from(i32t));
+}
+
+/// Whether `attempt` is a structural refusal.
+fn is_shape_refusal<T>(attempt: &Result<T, IrError>) -> bool {
+    matches!(attempt, Err(IrError::Shape { .. }))
+}
+
+#[test]
+fn test_vector_repr_try_splat_refuses_a_lane_of_another_width() {
+    let ctx = Context::new();
+    let i32t = ctx.types().int(IntBits::B32);
+    let i64t = ctx.types().int(IntBits::B64);
+    let shape = ctx.types().vector(i64t, LANES).expect("an i64 lane");
+
+    let wrong_width = shape.try_splat(i32t.const_bits(SPLAT_VALUE, SignFill::Zeroed));
+    let right_width = shape.try_splat(i64t.const_bits(SPLAT_VALUE, SignFill::Zeroed));
+
+    assert!(is_shape_refusal(&wrong_width), "{wrong_width:?}");
+    assert_eq!(
+        right_width
+            .expect("an i64 constant fills an i64 lane")
+            .repr(),
+        shape
+    );
+}
+
+#[test]
+fn test_vector_repr_try_splat_refuses_a_lane_known_only_at_run_time() {
+    let ctx = Context::new();
+    let (_m, _builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let shape = ctx.types().vector(i64t, LANES).expect("an i64 lane");
+    let runtime = f
+        .param(0)
+        .expect("the fixture takes one i64")
+        .as_int()
+        .expect("an integer parameter");
+    assert!(!runtime.is_const());
+
+    assert!(is_shape_refusal(&shape.try_splat(runtime)));
+}
+
+#[test]
+fn test_vector_repr_try_const_lanes_refuses_a_wrong_count_and_a_wrong_width() {
+    let ctx = Context::new();
+    let i32t = ctx.types().int(IntBits::B32);
+    let i64t = ctx.types().int(IntBits::B64);
+    let shape = ctx.types().vector(i32t, LANES).expect("an i32 lane");
+    let fits = vec![i32t.const_zero(); LANES as usize];
+    let too_few = vec![i32t.const_zero(); LANES as usize - 1];
+    let mut one_wide = fits.clone();
+    one_wide[1] = i64t.const_zero();
+
+    assert!(shape.try_const_lanes(&fits).is_ok());
+    assert!(is_shape_refusal(&shape.try_const_lanes(&too_few)));
+    assert!(is_shape_refusal(&shape.try_const_lanes(&one_wide)));
+}
+
+#[test]
+fn test_struct_repr_try_const_fields_refuses_a_wrong_arity_type_and_opaque_struct() {
+    let ctx = Context::new();
+    let types = ctx.types();
+    let i32t = types.int(IntBits::B32);
+    let i64t = types.int(IntBits::B64);
+    let pair = types.struct_of(&[i32t.into(), i64t.into()], Packing::Padded);
+    let a = Value::from(i32t.const_bits(1, SignFill::Zeroed));
+    let b = Value::from(i64t.const_bits(2, SignFill::Zeroed));
+    let opaque = types.named_struct("Opaque");
+
+    assert!(pair.try_const_fields(&[a, b]).is_ok());
+    assert!(is_shape_refusal(&pair.try_const_fields(&[])));
+    assert!(is_shape_refusal(&pair.try_const_fields(&[a])));
+    assert!(is_shape_refusal(&pair.try_const_fields(&[b, a])));
+    assert!(is_shape_refusal(&opaque.try_const_fields(&[])));
+}
+
+#[test]
+fn test_struct_repr_try_const_fields_refuses_a_field_known_only_at_run_time() {
+    let ctx = Context::new();
+    let (_m, _builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let one = ctx.types().struct_of(&[i64t.into()], Packing::Padded);
+    let runtime = f.param(0).expect("the fixture takes one i64");
+
+    assert!(is_shape_refusal(&one.try_const_fields(&[runtime])));
 }

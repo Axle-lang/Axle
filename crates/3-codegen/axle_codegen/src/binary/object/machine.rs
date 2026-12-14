@@ -22,9 +22,6 @@ use super::plan::{MachineSource, ObjectEmit, TargetCpu};
 use crate::error::msg;
 use crate::timings;
 
-/// CPU name handed to LLVM for a reproducible, host-independent object.
-const GENERIC_CPU: &str = "generic";
-
 /// Lower `module` to an object file (`.o` / `.obj`) or a native assembly file
 /// (`.s`), through the machine `emit` names.
 ///
@@ -79,7 +76,7 @@ fn build_for_module(
     // to LLVM so tight loops light up AVX2 / SSE4 / etc. `Generic` keeps the
     // safe default for reproducible outputs (CI, stdlib bitcode, …).
     let (cpu_name, cpu_features) = match cpu {
-        TargetCpu::Generic => (GENERIC_CPU.to_string(), String::new()),
+        TargetCpu::Generic => (machine::GENERIC_CPU.to_string(), String::new()),
         TargetCpu::Native => machine::host_cpu(),
     };
     axle_common::timed(emit.prof, timings::MACHINE, timings::BACKEND_DEPTH, || {

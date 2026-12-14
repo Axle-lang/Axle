@@ -60,7 +60,7 @@ pub(crate) fn lower<'ctx, 'hir>(
         .mcg
         .type_mapper
         .closure_fat_type()
-        .const_fields(&[code.into(), null_env.into()]);
+        .try_const_fields(&[code.into(), null_env.into()])?;
     Ok(fat.into())
 }
 

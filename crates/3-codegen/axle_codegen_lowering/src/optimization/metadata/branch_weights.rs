@@ -41,10 +41,11 @@ const RARE_EDGE_WEIGHT: u32 = 1000;
 /// guard. A loop guarded on every iteration therefore leaves through its abort
 /// with probability `1 - (1 - 1/w)^trip`, and the code after it is weighed
 /// as cold: a call there is held to the cold-call-site inline threshold.
-/// The weight must dwarf the product of the back-edge weights of the loops
-/// around the guard, [`UNKNOWN_LOOP_BACKEDGE_WEIGHT`] per level, for the three
-/// levels it is sized for.
-const ABORT_EDGE_WEIGHT: u32 = 1 << 30;
+/// The weight must strictly exceed the product of the back-edge weights of the
+/// loops around the guard, [`UNKNOWN_LOOP_BACKEDGE_WEIGHT`] per level, for the
+/// three levels it is sized for: it is twice that product, the widest margin a
+/// `u32` weight leaves.
+const ABORT_EDGE_WEIGHT: u32 = 1 << 31;
 
 /// A non-null narrowed branch's hot weight, against 1.
 const NULL_CHECK_HOT_WEIGHT: u32 = 256;
@@ -166,7 +167,10 @@ mod tests {
 
     #[test]
     fn weights_are_directional() {
-        assert_eq!(BranchProfile::ExceptionUnwind.weights(), (1, 2000));
+        assert_eq!(
+            BranchProfile::ExceptionUnwind.weights(),
+            (1, EXCEPTION_UNWIND_WEIGHT)
+        );
         assert!(
             BranchProfile::LoopContinuation(HirTripCount::Unknown)
                 .weights()
@@ -229,7 +233,7 @@ mod tests {
         let (taken, not_taken) = BranchProfile::RuntimeErrorGuard.weights();
         let nest = u64::from(UNKNOWN_LOOP_BACKEDGE_WEIGHT).pow(3);
         assert!(
-            u64::from(not_taken) >= nest * u64::from(taken),
+            u64::from(not_taken) > nest * u64::from(taken),
             "a guard's abort must stay rarer than a three-deep loop nest runs it"
         );
     }

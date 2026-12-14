@@ -5,8 +5,6 @@
 //! already-typed index expression directly — codegen reads, it does
 //! not re-derive the lane. Result is the lane scalar.
 
-use axle_hir_core::vector::VectorShape;
-
 use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::downcast;
@@ -19,7 +17,6 @@ use crate::labels;
 /// `v.lane(k)` — extract lane `k` as `elem`.
 pub(super) fn lower_extract<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    _shape: VectorShape,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 2 {

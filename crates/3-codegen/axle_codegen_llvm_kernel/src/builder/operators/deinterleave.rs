@@ -16,13 +16,14 @@ use crate::builder::{FnBuilder, IrError, IrResult, Vector};
 const STRIDE_BELOW_TWO: &str = "deinterleave: a record of fewer than two elements has no members";
 const MEMBER_PAST_THE_RECORD: &str = "deinterleave: the member is not one of the record's";
 const PARTIAL_RECORD: &str = "deinterleave: the bundle is not a whole number of records";
+const NO_RECORDS: &str = "deinterleave: the bundle holds no record";
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// The bundle of element `member` of each `stride`-element record of
     /// `records`, in record order.
     ///
-    /// Refuses a stride below two, a member the record does not hold and a
-    /// bundle that is not a whole number of records, as values: each is a caller
+    /// Refuses a stride below two, a member the record does not hold, a bundle
+    /// of no lanes and a bundle that is not a whole number of records, as values: each is a caller
     /// that read the wrong width, and a shuffle built for it would pick lanes of
     /// the neighbouring record.
     pub fn deinterleave(
@@ -41,16 +42,18 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         }
 
         let lanes = records.repr().lanes();
-        if lanes == 0 || !lanes.is_multiple_of(stride) {
+        if lanes == 0 {
+            return Err(IrError::shape(NO_RECORDS));
+        }
+
+        if !lanes.is_multiple_of(stride) {
             return Err(IrError::shape(PARTIAL_RECORD));
         }
 
+        // `record * stride + member < lanes`, so the index cannot overflow.
         let picks = (0..lanes / stride)
             .map(|record| {
-                let lane = record
-                    .checked_mul(stride)
-                    .and_then(|first| first.checked_add(member))
-                    .ok_or_else(|| IrError::shape(PARTIAL_RECORD))?;
+                let lane = record * stride + member;
                 self.const_int(IntBits::B32, i128::from(lane))
                     .map(|index| index.llvm())
             })

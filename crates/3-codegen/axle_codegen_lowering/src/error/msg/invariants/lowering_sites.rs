@@ -215,3 +215,70 @@ pub const SPAWN_HANDED_ARRAY_ARG: &str = "spawn handed array";
 /// The site "static array parameter slot holds a pointer" in a downcast refusal.
 pub const STATIC_ARRAY_PARAM_SLOT_HOLDS_A_POINTER: &str =
     "static array parameter slot holds a pointer";
+
+/// The site "unwrapped enum tag is an integer discriminant" in a downcast refusal.
+pub const UNWRAPPED_ENUM_TAG_IS_AN_INTEGER_DISCRIMINANT: &str =
+    "unwrapped enum tag is an integer discriminant";
+
+/// The site "EnumToInt cast target is an integer type" in a downcast refusal.
+pub const ENUM_TO_INT_CAST_TARGET_IS_AN_INTEGER_TYPE: &str =
+    "EnumToInt cast target is an integer type";
+
+/// The site "a `Shared<T[]>` handle is a pointer" in a downcast refusal.
+pub const SHARED_ARRAY_HANDLE_IS_A_POINTER: &str = "a `Shared<T[]>` handle is a pointer";
+
+/// The site "IntTruncation cast source lowers to an integer" in a downcast refusal.
+pub const INT_TRUNCATION_CAST_SOURCE_LOWERS_TO_AN_INTEGER: &str =
+    "IntTruncation cast source lowers to an integer";
+
+/// The site "IntTruncation cast target is an integer type" in a downcast refusal.
+pub const INT_TRUNCATION_CAST_TARGET_IS_AN_INTEGER_TYPE: &str =
+    "IntTruncation cast target is an integer type";
+
+/// The site "width_match reconciles an integer value against the target int
+/// width" in a downcast refusal.
+pub const WIDTH_MATCH_RECONCILES_AN_INTEGER_VALUE: &str =
+    "width_match reconciles an integer value against the target int width";
+
+/// The site "int-width cast target is an integer type" in a downcast refusal.
+pub const INT_WIDTH_CAST_TARGET_IS_AN_INTEGER_TYPE: &str =
+    "int-width cast target is an integer type";
+
+/// The site "IntToFloat cast source lowers to an integer" in a downcast refusal.
+pub const INT_TO_FLOAT_CAST_SOURCE_LOWERS_TO_AN_INTEGER: &str =
+    "IntToFloat cast source lowers to an integer";
+
+/// The site "IntToFloat cast target is a float type" in a downcast refusal.
+pub const INT_TO_FLOAT_CAST_TARGET_IS_A_FLOAT_TYPE: &str = "IntToFloat cast target is a float type";
+
+/// The site "FloatToInt cast source lowers to a float" in a downcast refusal.
+pub const FLOAT_TO_INT_CAST_SOURCE_LOWERS_TO_A_FLOAT: &str =
+    "FloatToInt cast source lowers to a float";
+
+/// The site "FloatToInt cast target is an integer type" in a downcast refusal.
+pub const FLOAT_TO_INT_CAST_TARGET_IS_AN_INTEGER_TYPE: &str =
+    "FloatToInt cast target is an integer type";
+
+/// The site "FloatWidening cast source lowers to a float" in a downcast refusal.
+pub const FLOAT_WIDENING_CAST_SOURCE_LOWERS_TO_A_FLOAT: &str =
+    "FloatWidening cast source lowers to a float";
+
+/// The site "FloatWidening cast target is a float type" in a downcast refusal.
+pub const FLOAT_WIDENING_CAST_TARGET_IS_A_FLOAT_TYPE: &str =
+    "FloatWidening cast target is a float type";
+
+/// The site "FloatTruncation cast source lowers to a float" in a downcast refusal.
+pub const FLOAT_TRUNCATION_CAST_SOURCE_LOWERS_TO_A_FLOAT: &str =
+    "FloatTruncation cast source lowers to a float";
+
+/// The site "FloatTruncation cast target is a float type" in a downcast refusal.
+pub const FLOAT_TRUNCATION_CAST_TARGET_IS_A_FLOAT_TYPE: &str =
+    "FloatTruncation cast target is a float type";
+
+/// The site "signed vector div guard lane type is an integer" in a downcast refusal.
+pub const SIGNED_VECTOR_DIV_GUARD_LANE_IS_AN_INTEGER: &str =
+    "signed vector div guard lane type is an integer";
+
+/// The site "vector.reduce.or fold produces an i1 integer" in a downcast refusal.
+pub const VECTOR_REDUCE_OR_FOLD_PRODUCES_AN_I1: &str =
+    "vector.reduce.or fold produces an i1 integer";

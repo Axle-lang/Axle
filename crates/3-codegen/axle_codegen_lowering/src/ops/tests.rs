@@ -340,7 +340,6 @@ fn unary_logical_not_over_bool_index_verifies() {
 /// Build `fn f(a : i64, b : i64) : i64 { return a <op> b; }` over two
 /// opaque params (so the shift isn't constant-folded away) and return
 /// the emitted IR. Drives the shift-flavour tests.
-#[cfg(test)]
 fn shift_over_two_params_ir(op: axle_hir_core::ops::BitOp) -> String {
     let ctx = Context::new();
     let mk_param = |i: u32| {
@@ -437,7 +436,6 @@ fn unary_neg_compiles() {
 /// Build `fn f(a : i32, b : i32) : i32 { return a <op> b; }` over two
 /// opaque params (so the divisor isn't a folded constant) and return the
 /// emitted IR. Used by the division-guard tests.
-#[cfg(test)]
 fn binop_over_two_params_ir(op: ArithOp) -> String {
     binop_with_claim_ir(op, OverflowClaim::Wrapping)
 }
@@ -943,7 +941,21 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
 /// with `signedness` as the stamp, and return the emitted IR. Parameters on
 /// both sides keep the constant folder from collapsing the instruction.
 fn vector_bit_ir(elem: HirType, lanes: u32, op: BitOp, signedness: ScalarSignedness) -> String {
+    let hir = vector_bit_program(elem, lanes, op, signedness);
     let ctx = Context::new();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    m.ir_text()
+}
+
+/// The program `vector_bit_ir` compiles, left uncompiled so a test can ask for
+/// its refusal instead of its IR.
+fn vector_bit_program(
+    elem: HirType,
+    lanes: u32,
+    op: BitOp,
+    signedness: ScalarSignedness,
+) -> HirProgram {
     let vec_ty = HirType::Vec {
         elem: Box::new(elem),
         lanes,
@@ -979,9 +991,31 @@ fn vector_bit_ir(elem: HirType, lanes: u32, op: BitOp, signedness: ScalarSignedn
     }
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
-    m.verify().unwrap();
-    m.ir_text()
+    hir
+}
+
+/// Lanes of an `f32x4`, the float shape sema's bitwise rule refuses.
+const FLOAT_LANES: u32 = 4;
+
+/// A float-lane operand reaching the bitwise lowerer is the typed internal
+/// error, never an `and` over floats. Red if `integer_lanes` drops its
+/// float-element check: the program then compiles or fails in the verifier.
+#[test]
+fn test_vector_bitwise_float_lanes_are_refused_with_the_sema_leak_message() {
+    let hir = vector_bit_program(
+        HirType::F32,
+        FLOAT_LANES,
+        BitOp::And,
+        ScalarSignedness::Signed,
+    );
+    let ctx = Context::new();
+    let errors = compile_hir_to_module(&hir, &ctx, "t").expect_err("float lanes are refused");
+    assert!(
+        errors.iter().any(|e| e
+            .to_string()
+            .contains(msg::VECTOR_BIT_FLOAT_LANES_LEAKED_PAST_SEMA)),
+        "the refusal names the sema leak; got {errors:?}"
+    );
 }
 
 /// A signed-lane `>>` keeps each lane's sign, exactly as the scalar does.
@@ -1422,14 +1456,13 @@ fn test_div_unsigned_operands_emit_udiv_with_zero_guard_only() {
 /// written operation, never the unsigned instruction that carries it.
 #[test]
 fn test_div_signed_proven_nonneg_guard_message_names_no_signedness() {
-    let proven = |lo, hi| Stamped::conservative(ProvenRange::Proven(Interval::range(lo, hi)));
     let ir = div_ir(
         HirType::I32,
         ArithOp::Div,
         ScalarSignedness::Signed,
         Some(DivFacts {
-            lhs_range: proven(0, 100),
-            rhs_range: proven(0, 100),
+            lhs_range: proven_range(0, PROVEN_HI),
+            rhs_range: proven_range(0, PROVEN_HI),
             ..Default::default()
         }),
         HirExprKind::Param(ParamId::new(1)),

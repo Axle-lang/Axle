@@ -4,8 +4,6 @@
 //! `x`. Sema (E0716) guarantees `k` const in `[0, lanes)` and `x` of
 //! the lane scalar type. The original `v` is unchanged (SSA value).
 
-use axle_hir_core::vector::VectorShape;
-
 use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::downcast;
@@ -18,7 +16,6 @@ use crate::labels;
 /// `v.withLane(k, x)` — insert `x` into lane `k`, return the new vector.
 pub(super) fn lower_insert<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    _shape: VectorShape,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 3 {

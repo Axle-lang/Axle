@@ -130,7 +130,7 @@ the register allocator and the coalescer.
 pub enum TargetCpu { Generic, Native }   // default: Generic
 ```
 
-- `Generic` — `GENERIC_CPU` + empty feature string. Reproducible
+- `Generic` — `machine::GENERIC_CPU` (`generic`) + empty feature string. Reproducible
   outputs (CI, the stdlib bitcode build, a level below `-O2` that rebuilds a
   machine on the emit path).
 - `Native` — `machine::host_cpu()`'s name + features, so
@@ -166,7 +166,16 @@ LLVM's C API lists no processors and LLVM ends the process on an unknown one,
 so the names are held in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/processors.rs`: the ones `llc -mcpu=help`
 prints for the linked LLVM. A test emits an object for every row, so a name
 LLVM does not know cannot stay in a table; a name LLVM gains is added there.
-A triple outside the two architectures is checked for spelling only.
+A triple outside the two architectures is checked for spelling only. The host's own
+CPU name (`machine::host_cpu`) is admitted on the host's architecture even when the
+table lacks it, because the `native` path hands LLVM's own answer to `build_machine`
+and a table older than the linked LLVM must not refuse the machine the compiler runs on;
+any other unlisted name stays refused.
+
+Two names mean "no tuning", and both live in `machine::target`: `GENERIC_CPU` is the
+explicit `generic` model an object is emitted for, and `UNNAMED_CPU` (empty) is the
+baseline of the triple's architecture, the key of the machines that only run
+target-independent passes and so skip the processor table.
 
 `Compiler::check_target_cpu`
 runs at the head of `compile_module`, the door of every user-facing compile, so

@@ -5,7 +5,7 @@
 //! Read by `emit_body`'s entry-point prologue, by the literal lowerers and by the
 //! unwind edge.
 
-use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ids::{GlobalId, HirNodeId, StringId};
 use axle_hir_core::verdict::{BranchPredictability, ColdArm};
 
 use axle_hir::program::HirGlobal;
@@ -78,8 +78,11 @@ pub(crate) fn branch_predictability(
 /// The interned string behind a `StringId`, or `None` for an id the program does
 /// not carry (a hand-built-HIR or fuzz fixture can ship one). The `&'hir` borrow
 /// lets a caller needing `&mut cg` afterwards skip copying the payload.
-pub(crate) fn interned_string<'hir>(cg: &ProgramCodegen<'_, 'hir>, id: u32) -> Option<&'hir str> {
-    cg.hir.strings.get(id as usize).map(String::as_str)
+pub(crate) fn interned_string<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    id: StringId,
+) -> Option<&'hir str> {
+    cg.hir.strings.get(id.0 as usize).map(String::as_str)
 }
 
 /// The definition of a top-level global, or `None` for an out-of-range id.
@@ -89,9 +92,9 @@ pub(crate) fn interned_string<'hir>(cg: &ProgramCodegen<'_, 'hir>, id: u32) -> O
 /// module storage.
 pub(crate) fn global_const<'hir>(
     cg: &ProgramCodegen<'_, 'hir>,
-    id: u32,
+    id: GlobalId,
 ) -> Option<&'hir HirGlobal> {
-    cg.hir.globals.get(id as usize)
+    cg.hir.globals.get(id.0 as usize)
 }
 
 #[cfg(test)]

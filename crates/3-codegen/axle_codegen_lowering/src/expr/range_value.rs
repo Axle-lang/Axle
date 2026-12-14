@@ -111,7 +111,8 @@ pub(crate) fn range_binary<'ctx, 'hir>(
 }
 
 /// The folded `Range<T>` constant when all three fields are LLVM constants,
-/// `None` otherwise. It reuses the `struct_ty` of the runtime path, so the
+/// `None` otherwise, and `None` when the checked constant door refuses the
+/// fields, so the runtime path builds the value. It reuses the `struct_ty` of the runtime path, so the
 /// constant and runtime layouts cannot drift.
 fn try_const_range<'ctx>(
     struct_ty: StructRepr<'ctx>,
@@ -122,7 +123,9 @@ fn try_const_range<'ctx>(
     if !fields.inclusive.is_const() {
         return None;
     }
-    let folded = struct_ty.const_fields(&[start, end, fields.inclusive.into()]);
+    let folded = struct_ty
+        .try_const_fields(&[start, end, fields.inclusive.into()])
+        .ok()?;
     Some(folded.into())
 }
 

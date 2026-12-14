@@ -122,10 +122,10 @@ pub(super) fn lower_mul_high<'ctx, 'hir>(
         .ir()
         .int_mul(a_wide, b_wide, labels::LL_VEC_MUL_HIGH_WIDE)?;
     let shift_lane = int_lane(cg, bits * 2)?;
-    let by = wide.splat(
+    let by = wide.try_splat(
         cg.ir()
             .const_bits(shift_lane, u64::from(bits), SignFill::Zeroed),
-    );
+    )?;
     let high = cg
         .ir()
         .right_shift(product, by, Signedness::Unsigned, labels::LL_VEC_MUL_HIGH)?;
@@ -254,8 +254,8 @@ fn every_other_lane<'ctx>(
     let mask = cg
         .types()
         .vector(index, count)
-        .and_then(|ty| ty.const_lanes(&lanes))
-        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?
+        .try_const_lanes(&lanes)?;
     let unused = v.repr().poison();
     Ok(cg.ir().shuffle_vector(v, unused, mask, label)?)
 }

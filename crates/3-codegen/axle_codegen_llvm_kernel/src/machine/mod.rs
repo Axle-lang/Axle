@@ -31,7 +31,7 @@ pub use passes::{run_pipeline, MergeFunctions, PassPipeline};
 pub use processors::Processors;
 pub use target::{
     build_machine, build_machine_for_key, Machine, MachineKey, OptLevel, Reloc, TargetMachineError,
-    DEFAULT_RELOC,
+    DEFAULT_RELOC, GENERIC_CPU, UNNAMED_CPU,
 };
 pub use target_cpu::CpuNameFault;
 pub use units::{emit_units, UnitEmitError};

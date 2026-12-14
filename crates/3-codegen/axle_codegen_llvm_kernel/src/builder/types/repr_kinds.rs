@@ -10,12 +10,28 @@
 //! constant doors are one line over these.
 
 use inkwell::types::BasicTypeEnum;
+use inkwell::values::BasicValue;
 
 use crate::builder::sealed::Wraps;
 use crate::builder::{
     Array, ArrayRepr, Float, FloatBits, FloatRepr, Int, IntRepr, IrError, IrResult, Packing,
     Pointer, PointerRepr, Repr, SignFill, Struct, StructRepr, Value, Vector, VectorRepr,
 };
+
+/// A lane constant is of another type than the bundle's element.
+const CONST_LANE_TYPE: &str = "constant lane type differs from the element type";
+/// A lane constant that is not known at build time.
+const CONST_LANE_NOT_CONSTANT: &str = "constant lane is not a constant";
+/// A constant vector request holds another number of lanes than the bundle.
+const LANE_COUNT_DIFFERS: &str = "constant lane count differs from the bundle's";
+/// A constant struct request holds another number of fields than the struct.
+const FIELD_COUNT_DIFFERS: &str = "constant field count differs from the struct's";
+/// A constant struct field of another type than its slot.
+const CONST_FIELD_TYPE: &str = "constant field type differs from the declared field";
+/// A constant struct field that is not known at build time.
+const CONST_FIELD_NOT_CONSTANT: &str = "constant field is not a constant";
+/// A constant struct of a type declared and never defined.
+const CONST_STRUCT_OPAQUE: &str = "constant struct of an opaque type";
 
 /// A float representation whose width is neither `f32` nor `f64`.
 const UNSUPPORTED_FLOAT_WIDTH: &str = "the back end mints only f32 and f64";
@@ -105,23 +121,64 @@ impl<'ctx> VectorRepr<'ctx> {
     /// Built from the representation rather than from a value, because the lane
     /// count is the bundle's and a caller assembling the vector itself would be
     /// restating it beside the type that already carries it.
+    ///
+    /// Unchecked: a `lane` whose width is not this bundle's element builds a
+    /// malformed constant. [`Self::try_splat`] is the door that refuses it.
     #[must_use]
-    pub fn splat(self, lane: Int<'ctx>) -> Vector<'ctx> {
+    pub(crate) fn splat(self, lane: Int<'ctx>) -> Vector<'ctx> {
         let lanes = vec![lane.llvm(); self.lanes() as usize];
         Vector::wrap(inkwell::types::VectorType::const_vector(&lanes))
     }
 
+    /// [`Self::splat`], refusing a `lane` that is not a constant of this
+    /// bundle's element type, as a value.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] for a lane of another type, or one not known at build
+    /// time — `const_vector` asserts on both rather than answering.
+    pub fn try_splat(self, lane: Int<'ctx>) -> IrResult<Vector<'ctx>> {
+        self.require_const_lane(lane)?;
+        Ok(self.splat(lane))
+    }
+
     /// The constant vector whose lane `i` holds `lanes[i]` — a `shufflevector`
-    /// mask, or any other constant that varies by lane. `None` when `lanes`
-    /// does not hold exactly this bundle's lane count.
-    #[must_use]
-    pub fn const_lanes(self, lanes: &[Int<'ctx>]) -> Option<Vector<'ctx>> {
+    /// mask, or any other constant that varies by lane. Every malformed request
+    /// is refused as a value: a lane count other than this bundle's, a lane of
+    /// another type than its element, a lane not known at build time.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] naming the refused property.
+    pub fn try_const_lanes(self, lanes: &[Int<'ctx>]) -> IrResult<Vector<'ctx>> {
         if lanes.len() != self.lanes() as usize {
-            return None;
+            return Err(IrError::shape_detail(
+                LANE_COUNT_DIFFERS,
+                format!("{} against {}", lanes.len(), self.lanes()),
+            ));
+        }
+
+        for lane in lanes {
+            self.require_const_lane(*lane)?;
         }
 
         let raw: Vec<_> = lanes.iter().map(|lane| lane.llvm()).collect();
-        Some(Vector::wrap(inkwell::types::VectorType::const_vector(&raw)))
+        Ok(Vector::wrap(inkwell::types::VectorType::const_vector(&raw)))
+    }
+
+    /// Refuse a lane that is not a constant of this bundle's element type.
+    fn require_const_lane(self, lane: Int<'ctx>) -> IrResult<()> {
+        let lane_type: BasicTypeEnum<'ctx> = lane.llvm().get_type().into();
+        let element = self.llvm.get_element_type();
+        if lane_type != element {
+            return Err(IrError::shape_detail(
+                CONST_LANE_TYPE,
+                format!("{lane_type} into a lane of {element}"),
+            ));
+        }
+
+        match lane.is_const() {
+            true => Ok(()),
+            false => Err(IrError::shape(CONST_LANE_NOT_CONSTANT)),
+        }
     }
 
     /// The all-zero value of this lane bundle.
@@ -260,13 +317,54 @@ impl<'ctx> StructRepr<'ctx> {
     /// This aggregate built from constant `fields`, with no instruction
     /// emitted.
     ///
+    /// Unchecked: [`Self::try_const_fields`] is the door that refuses a field
+    /// count or type other than the struct's.
+    ///
     /// The fold of a run of inserts: where every field is already a constant,
     /// the whole aggregate is one, and a caller with no builder in reach can
     /// mint it.
     #[must_use]
-    pub fn const_fields(self, fields: &[Value<'ctx>]) -> Struct<'ctx> {
+    pub(crate) fn const_fields(self, fields: &[Value<'ctx>]) -> Struct<'ctx> {
         let fields: Vec<inkwell::values::BasicValueEnum<'ctx>> =
             fields.iter().map(|f| f.llvm()).collect();
         Struct::wrap(self.llvm.const_named_struct(&fields))
+    }
+
+    /// [`Self::const_fields`], refusing every malformed request as a value: a
+    /// struct with no body, a field count other than the struct's, a field of
+    /// another type than its slot, a field not known at build time.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] naming the refused property.
+    pub fn try_const_fields(self, fields: &[Value<'ctx>]) -> IrResult<Struct<'ctx>> {
+        if !self.is_sized() {
+            return Err(IrError::shape(CONST_STRUCT_OPAQUE));
+        }
+
+        if fields.len() != self.field_count() as usize {
+            return Err(IrError::shape_detail(
+                FIELD_COUNT_DIFFERS,
+                format!("{} against {}", fields.len(), self.field_count()),
+            ));
+        }
+
+        for (index, field) in (0..self.field_count()).zip(fields) {
+            let declared = self.llvm.get_field_type_at_index(index);
+            if declared != Some(field.llvm().get_type()) {
+                return Err(IrError::shape_detail(
+                    CONST_FIELD_TYPE,
+                    format!("field {index}"),
+                ));
+            }
+
+            if !field.llvm().is_const() {
+                return Err(IrError::shape_detail(
+                    CONST_FIELD_NOT_CONSTANT,
+                    format!("field {index}"),
+                ));
+            }
+        }
+
+        Ok(self.const_fields(fields))
     }
 }

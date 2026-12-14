@@ -37,6 +37,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`Self::int_z_extend`] / [`Self::int_s_extend`] instead wherever the
     /// widths are known to differ: those assert the direction, and an assertion
     /// that holds is worth more than a no-op that hides a wrong width.
+    ///
+    /// A `ty` narrower than `value` is refused as a value, as the extends
+    /// refuse it: the bit-cast fallback would otherwise truncate silently.
     pub fn int_widen(
         &self,
         value: Int<'ctx>,
@@ -44,6 +47,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         of: Signedness,
         name: &str,
     ) -> IrResult<Int<'ctx>> {
+        self.require_width_direction(value, ty.llvm(), WidthDirection::Widening)?;
         let widen = match of {
             Signedness::Signed => Builder::build_int_s_extend_or_bit_cast,
             Signedness::Unsigned => Builder::build_int_z_extend_or_bit_cast,

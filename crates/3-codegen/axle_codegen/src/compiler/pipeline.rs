@@ -186,7 +186,7 @@ impl Compiler {
             triple: self.effective_target().triple().to_string(),
             // Generic by design: this machine drives target-independent
             // passes, so it must not inherit the host's tuning.
-            cpu: UNNAMED_CPU.to_string(),
+            cpu: machine::UNNAMED_CPU.to_string(),
             features: NO_FEATURES.to_string(),
             opt: self.opt_level.to_machine(),
             reloc: self.reloc_mode(),
@@ -224,7 +224,7 @@ impl Compiler {
         let attrs = self.effective_cpu_attrs();
         machine::build_machine(
             self.effective_target().triple(),
-            attrs.cpu.as_deref().unwrap_or(UNNAMED_CPU),
+            attrs.cpu.as_deref().unwrap_or(machine::UNNAMED_CPU),
             attrs.features.as_deref().unwrap_or(NO_FEATURES),
             self.opt_level.to_machine(),
             self.reloc_mode(),
@@ -295,9 +295,6 @@ impl Compiler {
         Ok(())
     }
 }
-
-/// No processor named: LLVM takes the baseline of the triple's architecture.
-const UNNAMED_CPU: &str = "";
 
 /// The feature string that enables nothing beyond the CPU's own set.
 const NO_FEATURES: &str = "";

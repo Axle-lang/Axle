@@ -8,7 +8,6 @@
 //! error.
 
 use std::collections::{HashMap, HashSet};
-use std::vec::Vec;
 
 use axle_common::IntBits;
 use axle_hir_core::ids::TypeId;
@@ -292,14 +291,14 @@ impl<'ctx> HirTypeMapper<'ctx> {
     }
 
     /// A SIMD vector of `lanes` lanes of `elem`'s mapping. Only a numeric lane is
-    /// accepted: LLVM would build `<N x ptr>`, but Axle's arithmetic, compares and
+    /// accepted: LLVM would build `<N x ptr>` or `<N x i1>`, but Axle's arithmetic, compares and
     /// reductions are defined on numeric lanes alone. Signedness selects the
     /// operation (`umax`/`smax`), not the vector type.
     fn vector_type(&self, elem: &HirType, lanes: u32) -> Result<Repr<'ctx>, CodegenError> {
-        let lane = self.map(elem)?;
-        if lane.as_int().is_none() && lane.as_float().is_none() {
+        if !elem.is_numeric() {
             return Err(internal_err(msg::vec_non_scalar_elem(elem)));
         }
+        let lane = self.map(elem)?;
         self.types
             .vector(lane, lanes)
             .map(Repr::from)
@@ -465,6 +464,19 @@ mod tests {
         let m = HirTypeMapper::new(ctx.types());
         let bad = HirType::Vec {
             elem: Box::new(HirType::String),
+            lanes: 4,
+        };
+        assert!(m.map(&bad).is_err());
+    }
+
+    /// A truth value is a lane LLVM could hold as `i1`, but sema only ever
+    /// builds numeric lanes, so a bool-lane vector is an internal error.
+    #[test]
+    fn test_map_vec_of_bool_is_refused_as_a_non_numeric_lane() {
+        let ctx = Context::new();
+        let m = HirTypeMapper::new(ctx.types());
+        let bad = HirType::Vec {
+            elem: Box::new(HirType::Bool),
             lanes: 4,
         };
         assert!(m.map(&bad).is_err());

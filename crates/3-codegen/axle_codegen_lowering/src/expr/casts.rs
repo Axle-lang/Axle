@@ -83,8 +83,11 @@ pub(crate) fn lower<'ctx, 'hir>(
         CastKind::EnumToInt => {
             let tag = aggregates::unwrap_enum_tag(cg, v)?;
             cg.match_int_width(
-                downcast::expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
-                downcast::expect_int_type(target_ty, "EnumToInt cast target is an integer type")?,
+                downcast::expect_int(tag, msg::UNWRAPPED_ENUM_TAG_IS_AN_INTEGER_DISCRIMINANT)?,
+                downcast::expect_int_type(
+                    target_ty,
+                    msg::ENUM_TO_INT_CAST_TARGET_IS_AN_INTEGER_TYPE,
+                )?,
                 // For an enum operand the stamp is its **backing** type's rule
                 // (`enum E as u8` widens with `zext`, `enum E as i8` with `sext`);
                 // `User(id)`'s own default would sign-extend `E::B = 200`.
@@ -124,7 +127,7 @@ fn shared_array_payload<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     handle: Value<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let handle = downcast::expect_ptr(handle, "a `Shared<T[]>` handle is a pointer")?;
+    let handle = downcast::expect_ptr(handle, msg::SHARED_ARRAY_HANDLE_IS_A_POINTER)?;
     // SAFETY: a `Shared<T[]>` handle addresses its array's header, which sits
     // in front of the payload within one allocation.
     let payload = unsafe {
@@ -154,11 +157,11 @@ fn narrow<'ctx, 'hir>(
     }
     let iv = downcast::expect_int(
         conversion.value,
-        "IntTruncation cast source lowers to an integer",
+        msg::INT_TRUNCATION_CAST_SOURCE_LOWERS_TO_AN_INTEGER,
     )?;
     let target = downcast::expect_int_type(
         conversion.target,
-        "IntTruncation cast target is an integer type",
+        msg::INT_TRUNCATION_CAST_TARGET_IS_AN_INTEGER_TYPE,
     )?;
     if iv.bits() <= target.bits() {
         return width_match(cg, conversion);
@@ -183,11 +186,11 @@ fn width_match<'ctx, 'hir>(
     cg.match_int_width(
         downcast::expect_int(
             conversion.value,
-            "width_match reconciles an integer value against the target int width",
+            msg::WIDTH_MATCH_RECONCILES_AN_INTEGER_VALUE,
         )?,
         downcast::expect_int_type(
             conversion.target,
-            "int-width cast target is an integer type",
+            msg::INT_WIDTH_CAST_TARGET_IS_AN_INTEGER_TYPE,
         )?,
         conversion.signedness,
     )
@@ -203,10 +206,12 @@ fn int_to_float<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let iv = downcast::expect_int(
         conversion.value,
-        "IntToFloat cast source lowers to an integer",
+        msg::INT_TO_FLOAT_CAST_SOURCE_LOWERS_TO_AN_INTEGER,
     )?;
-    let float_ty =
-        downcast::expect_float_type(conversion.target, "IntToFloat cast target is a float type")?;
+    let float_ty = downcast::expect_float_type(
+        conversion.target,
+        msg::INT_TO_FLOAT_CAST_TARGET_IS_A_FLOAT_TYPE,
+    )?;
     // The signedness and its label travel together, so a branch cannot pick one
     // and forget the other.
     let (of, name) = match conversion.signedness {
@@ -227,10 +232,13 @@ pub(super) fn float_to_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     conversion: Conversion<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let fv = downcast::expect_float(conversion.value, "FloatToInt cast source lowers to a float")?;
+    let fv = downcast::expect_float(
+        conversion.value,
+        msg::FLOAT_TO_INT_CAST_SOURCE_LOWERS_TO_A_FLOAT,
+    )?;
     let int_ty = downcast::expect_int_type(
         conversion.target,
-        "FloatToInt cast target is an integer type",
+        msg::FLOAT_TO_INT_CAST_TARGET_IS_AN_INTEGER_TYPE,
     )?;
     let float_bits = fv.repr().bits()?.bits();
     // The *target* signedness names the intrinsic: `fptoui.sat` clamps a negative
@@ -258,8 +266,11 @@ fn fpext<'ctx, 'hir>(
     Ok(cg
         .ir()
         .float_ext(
-            downcast::expect_float(v, "FloatWidening cast source lowers to a float")?,
-            downcast::expect_float_type(target_ty, "FloatWidening cast target is a float type")?,
+            downcast::expect_float(v, msg::FLOAT_WIDENING_CAST_SOURCE_LOWERS_TO_A_FLOAT)?,
+            downcast::expect_float_type(
+                target_ty,
+                msg::FLOAT_WIDENING_CAST_TARGET_IS_A_FLOAT_TYPE,
+            )?,
             labels::LL_FPEXT,
         )?
         .into())
@@ -274,8 +285,11 @@ fn fptrunc<'ctx, 'hir>(
     Ok(cg
         .ir()
         .float_trunc(
-            downcast::expect_float(v, "FloatTruncation cast source lowers to a float")?,
-            downcast::expect_float_type(target_ty, "FloatTruncation cast target is a float type")?,
+            downcast::expect_float(v, msg::FLOAT_TRUNCATION_CAST_SOURCE_LOWERS_TO_A_FLOAT)?,
+            downcast::expect_float_type(
+                target_ty,
+                msg::FLOAT_TRUNCATION_CAST_TARGET_IS_A_FLOAT_TYPE,
+            )?,
             labels::LL_FPTRUNC,
         )?
         .into())

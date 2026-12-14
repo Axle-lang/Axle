@@ -70,8 +70,8 @@ pub enum BodyRole {
     /// a `declare` cannot be inlined, and an inliner runs at every level from
     /// `-O1` (the `always-inline` pass and the cost model). Replicating keeps a
     /// split build's generated code the same shape as a whole-program build's;
-    /// the copies are
-    /// small by construction and the inliner deletes the unused ones.
+    /// the copies are small by construction and the inliner deletes the unused
+    /// ones.
     Replicated,
 }
 

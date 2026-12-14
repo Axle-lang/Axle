@@ -93,6 +93,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
         instruction: Binary<'ctx, T::Llvm>,
     ) -> IrResult<T> {
+        self.require_same_type(lhs, rhs, OPERAND_TYPES_DIFFER)?;
         self.emit(|b| instruction(b, lhs.llvm(), rhs.llvm(), name))
     }
 

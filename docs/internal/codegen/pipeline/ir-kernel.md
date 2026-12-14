@@ -154,6 +154,13 @@ which leaves the reach for one visible at the site that wanted it.
 - Where one machine instruction is selected by signedness, the door takes a
   `Signedness` rather than splitting in two: `int_widen`, `int_resize` and
   `int_to_float` each name the operation and take the fact.
+  `int_widen` refuses a destination narrower than the value, as the three
+  extend/truncate doors do, and the two operands of an `int_*`/`float_*`
+  arithmetic door or a lane-wise compare must be one type, lane count included.
+- The constant doors `VectorRepr::try_splat` / `try_const_lanes` and
+  `StructRepr::try_const_fields` refuse a wrong lane or field type, a wrong
+  count or a non-constant operand as a value. The unchecked `splat` and
+  `const_fields` stay crate-private, for the kernel's own folds.
 - The SIMD compares and element ops live in `builder/operators/vector.rs`, because a
   lane-wise compare answers a mask where a scalar one answers a `Cond` a branch
   may test.

@@ -177,7 +177,7 @@ fn splat_in<'ctx>(
         .types()
         .int_of_width(shape.elem.bits())
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
-    Ok(ty.splat(cg.ir().const_exact(lane, value)?))
+    Ok(ty.try_splat(cg.ir().const_exact(lane, value)?)?)
 }
 
 /// `to.reinterpret(v)`: the same bits, typed as `to`.
