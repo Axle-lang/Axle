@@ -12,6 +12,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::RangeSignedness;
+use axle_interval::RangeInclusion;
 
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::HirBlock;
@@ -33,7 +34,7 @@ pub(super) struct LoopSite {
     pub(super) counter_ty: HirType,
     pub(super) lo: HirExpr,
     pub(super) hi: HirExpr,
-    pub(super) inclusive: bool,
+    pub(super) inclusion: RangeInclusion,
     pub(super) range_signedness: RangeSignedness,
     /// The original body, cloned verbatim for the scalar remainder.
     pub(super) body: HirBlock,
@@ -58,7 +59,7 @@ impl LoopSite {
         LaneSpan {
             lo: &self.lo,
             hi: &self.hi,
-            inclusive: self.inclusive,
+            inclusion: self.inclusion,
         }
     }
 }

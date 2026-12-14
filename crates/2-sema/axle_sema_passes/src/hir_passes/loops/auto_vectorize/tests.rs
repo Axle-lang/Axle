@@ -850,15 +850,25 @@ fn fresh_buffer(id: u32) -> HirStmt {
     }))
 }
 
+/// Whether the buffers of a deinterleaving loop are declared in the function,
+/// so that no two of them can be the same allocation.
+#[derive(Clone, Copy)]
+enum BufferApartness {
+    ProvenApart,
+    MayOverlap,
+}
+
 /// `plane_k[i] = image[3 * i + member_k]` for each member: the planes come out
-/// of one interleaved buffer. With `proven_apart` every buffer is declared in
-/// the function, so no two of them can be the same allocation.
-fn deinterleaving_loop(members: &[i128], proven_apart: bool) -> Vec<HirStmt> {
+/// of one interleaved buffer.
+fn deinterleaving_loop(members: &[i128], apartness: BufferApartness) -> Vec<HirStmt> {
     let planes = [DESTINATION, SECOND_PLANE, THIRD_PLANE];
     let mut statements = Vec::new();
-    if proven_apart {
-        statements.push(fresh_buffer(SOURCE));
-        statements.extend(planes.iter().map(|plane| fresh_buffer(*plane)));
+    match apartness {
+        BufferApartness::ProvenApart => {
+            statements.push(fresh_buffer(SOURCE));
+            statements.extend(planes.iter().map(|plane| fresh_buffer(*plane)));
+        }
+        BufferApartness::MayOverlap => {}
     }
     let stores = members
         .iter()
@@ -888,7 +898,10 @@ fn record_members_read(outcome: &Rewritten) -> BTreeSet<u32> {
 
 #[test]
 fn test_run_reads_a_whole_record_one_wide_load_per_member() {
-    let outcome = rewrite(deinterleaving_loop(&[0, 1, 2], true), FpMode::default());
+    let outcome = rewrite(
+        deinterleaving_loop(&[0, 1, 2], BufferApartness::ProvenApart),
+        FpMode::default(),
+    );
     assert!(vectorised(&outcome));
     assert_eq!(record_members_read(&outcome), BTreeSet::from([0, 1, 2]));
     assert!(
@@ -902,7 +915,10 @@ fn test_run_reads_a_whole_record_one_wide_load_per_member() {
 /// chunk could miss what an earlier lane stored.
 #[test]
 fn test_run_leaves_a_record_read_scalar_when_the_buffers_may_overlap() {
-    let outcome = rewrite(deinterleaving_loop(&[0, 1, 2], false), FpMode::default());
+    let outcome = rewrite(
+        deinterleaving_loop(&[0, 1, 2], BufferApartness::MayOverlap),
+        FpMode::default(),
+    );
     assert!(!vectorised(&outcome));
     let (blocker, detail) = declined(&outcome);
     assert_eq!(blocker, Blocker::LoopShapeNotVectorisable);
@@ -911,7 +927,10 @@ fn test_run_leaves_a_record_read_scalar_when_the_buffers_may_overlap() {
 
 #[test]
 fn test_run_leaves_a_record_read_scalar_when_a_member_is_never_read() {
-    let outcome = rewrite(deinterleaving_loop(&[0, 2], true), FpMode::default());
+    let outcome = rewrite(
+        deinterleaving_loop(&[0, 2], BufferApartness::ProvenApart),
+        FpMode::default(),
+    );
     assert!(!vectorised(&outcome));
     let (_, detail) = declined(&outcome);
     assert!(detail.contains("some elements of a record"), "{detail}");

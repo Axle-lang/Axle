@@ -32,6 +32,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp, IncDecOp};
 use axle_hir_core::ty::HirType;
+use axle_interval::RangeInclusion;
 
 use axle_common::Mutability;
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -55,7 +56,7 @@ pub(super) struct CountedWhile {
     /// The bound the counter is tested against.
     pub(super) hi: HirExpr,
     /// Whether the test is `<=`, so the bound is itself a value of the range.
-    pub(super) inclusive: bool,
+    pub(super) inclusion: RangeInclusion,
     /// The body without its step, which reads the counter as `counter`.
     pub(super) body: HirBlock,
     pub(super) span: Span,
@@ -131,7 +132,7 @@ struct CountedShape<'h> {
     looped: &'h HirWhileStmt,
     lo: &'h HirExpr,
     hi: &'h HirExpr,
-    inclusive: bool,
+    inclusion: RangeInclusion,
     /// The body without its closing step.
     rest: &'h [HirStmt],
     span: Span,
@@ -155,7 +156,7 @@ impl<'h> CountedShape<'h> {
             looped,
             lo,
             hi: bound.hi,
-            inclusive: bound.inclusive,
+            inclusion: bound.inclusion,
             rest,
             span: stmt.span,
         })
@@ -184,7 +185,7 @@ impl<'h> CountedShape<'h> {
             counter_ty: self.seed.ty.clone(),
             lo: self.lo.clone(),
             hi: self.hi.clone(),
-            inclusive: self.inclusive,
+            inclusion: self.inclusion,
             body: HirBlock::new(self.rest.to_vec(), self.looped.body.span),
             span: self.span,
         }
@@ -227,7 +228,7 @@ impl<'h> CountedShape<'h> {
 struct UpperBound<'h> {
     hi: &'h HirExpr,
     /// Whether the test is `<=`.
-    inclusive: bool,
+    inclusion: RangeInclusion,
 }
 
 impl<'h> UpperBound<'h> {
@@ -238,9 +239,9 @@ impl<'h> UpperBound<'h> {
             return None;
         };
 
-        let inclusive = match test.op {
-            CmpOp::Less => false,
-            CmpOp::LessEq => true,
+        let inclusion = match test.op {
+            CmpOp::Less => RangeInclusion::Exclusive,
+            CmpOp::LessEq => RangeInclusion::Inclusive,
             CmpOp::Eq | CmpOp::NotEq | CmpOp::Greater | CmpOp::GreaterEq => return None,
         };
 
@@ -248,7 +249,7 @@ impl<'h> UpperBound<'h> {
         let hi = &*test.rhs;
         let tests_the_counter =
             test.lhs.reads_local() == counter && hi.ty == seed.ty && hi.reads_local() != counter;
-        tests_the_counter.then_some(Self { hi, inclusive })
+        tests_the_counter.then_some(Self { hi, inclusion })
     }
 }
 

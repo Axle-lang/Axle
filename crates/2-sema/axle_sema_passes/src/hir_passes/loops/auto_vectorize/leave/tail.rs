@@ -73,7 +73,7 @@ impl Vectorizer<'_> {
             span,
             HirType::Range(Box::new(ty)),
             HirExprKind::RangeBinary(HirRangeBinary {
-                inclusive: emission.site.inclusive,
+                inclusive: emission.site.inclusion.is_inclusive(),
                 lo: Box::new(n_vec),
                 hi: Box::new(emission.site.hi.clone()),
                 signedness: emission.site.range_signedness,

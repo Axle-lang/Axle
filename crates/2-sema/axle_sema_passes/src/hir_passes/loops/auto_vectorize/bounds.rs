@@ -23,6 +23,7 @@
 
 use axle_common::span_width::SpanWidth;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, HirPrecheckWindow};
+use axle_interval::RangeInclusion;
 
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::{HirBoundsPrecheck, HirPrecheckLevel};
@@ -33,12 +34,12 @@ use axle_sema_kernel::vectorize::{GuardOwed, OwedAccess};
 use crate::hir_analyses::loop_bounds_hoist::{self, nonneg_literal};
 
 /// The span the vector main loop is about to cover: `[lo, hi)`, or
-/// `[lo, hi]` when `inclusive`.
+/// `[lo, hi]` when `inclusion` is inclusive.
 #[derive(Clone, Copy)]
 pub(super) struct LaneSpan<'e> {
     pub(super) lo: &'e HirExpr,
     pub(super) hi: &'e HirExpr,
-    pub(super) inclusive: bool,
+    pub(super) inclusion: RangeInclusion,
 }
 
 /// One scalar access of the loop, with the stamps its guard was decided from.
@@ -98,9 +99,9 @@ impl ScalarAccess<'_> {
             return false;
         };
 
-        let end = match span.inclusive {
-            true => last.checked_add(1),
-            false => Some(last),
+        let end = match span.inclusion {
+            RangeInclusion::Inclusive => last.checked_add(1),
+            RangeInclusion::Exclusive => Some(last),
         };
 
         let count = i128::from(count);
@@ -168,16 +169,14 @@ impl BufferSite {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::expr::HirExprKind;
-    use axle_hir::program::HirFunction;
     use std::collections::BTreeMap;
 
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ty::{ArraySize, HirType};
 
-    use axle_hir::expr::{HirAssignExpr, HirLValue};
-    use axle_hir::program::HirLocal;
+    use axle_hir::expr::{HirAssignExpr, HirExprKind, HirLValue};
+    use axle_hir::program::{HirFunction, HirLocal};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use axle_sema_facts::place::counts::BufferCounts;
@@ -267,7 +266,7 @@ mod tests {
         LaneSpan {
             lo,
             hi,
-            inclusive: false,
+            inclusion: RangeInclusion::Exclusive,
         }
     }
 
@@ -317,7 +316,7 @@ mod tests {
         let inclusive = LaneSpan {
             lo: &zero,
             hi: &eight,
-            inclusive: true,
+            inclusion: RangeInclusion::Inclusive,
         };
         assert_eq!(scalar.guard_owed(inclusive, &counts), GuardOwed::Precheck);
     }

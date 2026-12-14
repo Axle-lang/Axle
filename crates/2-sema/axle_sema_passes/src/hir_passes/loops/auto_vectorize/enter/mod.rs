@@ -40,6 +40,7 @@ use axle_hir::stmt::{HirBlock, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::RangeSignedness;
+use axle_interval::RangeInclusion;
 use axle_sema_kernel::vectorize::{
     Bounds, BufferId, Counter, DistinctPair, Loop, Residual, Start, Trip,
 };
@@ -62,7 +63,7 @@ struct Counted<'l> {
     counter_ty: &'l HirType,
     lo: &'l HirExpr,
     hi: &'l HirExpr,
-    inclusive: bool,
+    inclusion: RangeInclusion,
     signedness: RangeSignedness,
     body: &'l HirBlock,
     span: Span,
@@ -97,7 +98,7 @@ impl Vectorizer<'_> {
             counter_ty: &counted.counter_ty,
             lo: &counted.lo,
             hi: &counted.hi,
-            inclusive: counted.inclusive,
+            inclusion: counted.inclusion,
             signedness: RangeSignedness::default(),
             body: &counted.body,
             span: counted.span,
@@ -146,7 +147,7 @@ impl Vectorizer<'_> {
             counter_ty,
             lo: &range.lo,
             hi: &range.hi,
-            inclusive: range.inclusive,
+            inclusion: RangeInclusion::from(range.inclusive),
             signedness: range.signedness,
             body,
             span: stmt.span,
@@ -162,7 +163,7 @@ impl Vectorizer<'_> {
             counter_ty,
             lo,
             hi,
-            inclusive,
+            inclusion,
             signedness,
             body,
             span,
@@ -174,7 +175,7 @@ impl Vectorizer<'_> {
         let mut describer = Describer::new(
             induction,
             written,
-            LaneSpan { lo, hi, inclusive },
+            LaneSpan { lo, hi, inclusion },
             &self.counts,
             self.locals.as_slice(),
         );
@@ -182,7 +183,7 @@ impl Vectorizer<'_> {
         let distinct = self.distinct_buffers(&describer.buffers);
 
         let description = Loop {
-            trip: trip_of(lo, hi, RangeEnd::of(inclusive)),
+            trip: trip_of(lo, hi, inclusion),
             start: start_of(lo),
             counter: counter_of(counter_ty),
             bounds,
@@ -197,7 +198,7 @@ impl Vectorizer<'_> {
             counter_ty: counter_ty.clone(),
             lo: lo.clone(),
             hi: hi.clone(),
-            inclusive,
+            inclusion,
             range_signedness: signedness,
             body: body.clone(),
             span,
@@ -238,33 +239,9 @@ impl Vectorizer<'_> {
     }
 }
 
-/// Whether the last value of a range is one the loop visits.
-#[derive(Clone, Copy)]
-enum RangeEnd {
-    /// `lo..hi`: `hi` is not visited.
-    Exclusive,
-    /// `lo..=hi`: `hi` is visited.
-    Inclusive,
-}
-
-impl RangeEnd {
-    /// The end a range's `inclusive` flag names.
-    fn of(inclusive: bool) -> Self {
-        match inclusive {
-            true => RangeEnd::Inclusive,
-            false => RangeEnd::Exclusive,
-        }
-    }
-}
-
 /// The iteration count, when both bounds are literals.
-fn trip_of(lo: &HirExpr, hi: &HirExpr, end: RangeEnd) -> Trip {
-    let inclusive = match end {
-        RangeEnd::Inclusive => true,
-        RangeEnd::Exclusive => false,
-    };
-
-    match axle_hir::query::trip_count::const_trip_count(lo, hi, inclusive) {
+fn trip_of(lo: &HirExpr, hi: &HirExpr, inclusion: RangeInclusion) -> Trip {
+    match axle_hir::query::trip_count::const_trip_count(lo, hi, inclusion.is_inclusive()) {
         Some(count) => Trip::Constant(count),
         None => Trip::Runtime,
     }

@@ -13,6 +13,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ops::{ArithOp, CmpOp, LogicOp};
 use axle_hir_core::ty::HirType;
+use axle_interval::RangeInclusion;
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLogicBinary, HirRangeBinary};
@@ -79,10 +80,10 @@ impl LoopSite {
 
     /// The value above the last one exists in the counter's type.
     fn end_is_representable(&self) -> Premise {
-        match (self.inclusive, self.hi.as_int_literal(), self.counter_max()) {
-            (false, _, _) => Premise::Holds,
-            (true, Some(last), Some(max)) if last < max => Premise::Holds,
-            (true, _, _) => Premise::Tested,
+        match (self.inclusion, self.hi.as_int_literal(), self.counter_max()) {
+            (RangeInclusion::Exclusive, _, _) => Premise::Holds,
+            (RangeInclusion::Inclusive, Some(last), Some(max)) if last < max => Premise::Holds,
+            (RangeInclusion::Inclusive, _, _) => Premise::Tested,
         }
     }
 
@@ -181,7 +182,7 @@ impl Vectorizer<'_> {
             span,
             HirType::Range(Box::new(emission.site.counter_ty.clone())),
             HirExprKind::RangeBinary(HirRangeBinary {
-                inclusive: emission.site.inclusive,
+                inclusive: emission.site.inclusion.is_inclusive(),
                 lo: Box::new(emission.site.lo.clone()),
                 hi: Box::new(emission.site.hi.clone()),
                 signedness: emission.site.range_signedness,
@@ -209,12 +210,12 @@ impl Vectorizer<'_> {
         let ty = &emission.site.counter_ty;
         let hi = emission.site.hi.clone();
 
-        match emission.site.inclusive {
-            true => {
+        match emission.site.inclusion {
+            RangeInclusion::Inclusive => {
                 let one = self.int_lit(1, ty, span);
                 self.arith(ArithOp::Add, hi, one, ty, span)
             }
-            false => hi,
+            RangeInclusion::Exclusive => hi,
         }
     }
 
@@ -234,13 +235,14 @@ impl Vectorizer<'_> {
         width: i128,
         span: Span,
     ) -> HirExpr {
-        let LaneSpan { lo, hi, inclusive } = lanes;
+        let LaneSpan { lo, hi, inclusion } = lanes;
         let distance = self.arith(ArithOp::Sub, hi.clone(), lo.clone(), ty, span);
-        let count = if inclusive {
-            let one = self.int_lit(1, ty, span);
-            self.arith(ArithOp::Add, distance, one, ty, span)
-        } else {
-            distance
+        let count = match inclusion {
+            RangeInclusion::Inclusive => {
+                let one = self.int_lit(1, ty, span);
+                self.arith(ArithOp::Add, distance, one, ty, span)
+            }
+            RangeInclusion::Exclusive => distance,
         };
 
         let divisor = self.int_lit(width, ty, span);

@@ -38,7 +38,7 @@ const MAX_MATCH_ARMS: usize = 16;
 enum Test {
     /// The key equals this integer.
     Literal(i128),
-    /// The comparison the key is has this truth value.
+    /// The scrutinee, a comparison, has this truth value.
     Flag(bool),
     /// Any key: the arm that closes the chain.
     Always,
