@@ -123,6 +123,10 @@
 //! - [`simd_multiversion_ir`] — a default x86-64 build defines an `x86-64-v3`
 //!   copy of a 256-bit vector function with its `fma` inline, a v3 build defines
 //!   none, and the binary passes on both bodies.
+//! - [`simd_multiversion_cost_ir`] — what a copy costs the program around it: no
+//!   body that is no copy enters a copy from inside a loop, a copy never steps
+//!   down to a callee that has the same copy, and a copy called from a copy's loop
+//!   is demanded inline.
 //! - [`autovec_lane_operators_ir`] — the shifts, negations, remainders, conversions
 //!   and comparisons against a literal the vector rewrite builds are whole-vector
 //!   instructions in every lane type, and a conversion with no packed instruction
@@ -716,6 +720,8 @@ mod short_trip_vectorize_ir;
 #[path = "integration/fma_inline_on_fma_target_ir.rs"]
 mod fma_inline_on_fma_target_ir;
 
+#[path = "integration/simd_multiversion_cost_ir.rs"]
+mod simd_multiversion_cost_ir;
 #[path = "integration/simd_multiversion_ir.rs"]
 mod simd_multiversion_ir;
 
