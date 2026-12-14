@@ -22,6 +22,10 @@ use axle_codegen::{Compiler, NativeTuning, OptLevel};
 /// CPU name LLVM would have to know.
 const NATIVE_TARGET_CPU: &str = "native";
 
+/// Joins the CPU and the feature list in a [`Target::label`]: a feature name
+/// carries no sign requirement, so concatenation would fuse it into the CPU name.
+const CPU_FEATURES_SEPARATOR: &str = "/";
+
 /// A CPU and a feature string, each absent meaning the build default — the
 /// portable baseline an `axle build` with no target flag resolves to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -82,7 +86,7 @@ impl Target {
             (None, None) => String::new(),
             (Some(cpu), None) => cpu.clone(),
             (None, Some(features)) => features.clone(),
-            (Some(cpu), Some(features)) => format!("{cpu}{features}"),
+            (Some(cpu), Some(features)) => format!("{cpu}{CPU_FEATURES_SEPARATOR}{features}"),
         }
     }
 }
@@ -111,6 +115,16 @@ mod tests {
     #[test]
     fn test_target_of_args_refuses_a_non_string() {
         assert!(Target::of_args(&json!({"target_cpu": 3})).is_err());
+    }
+
+    /// An unsigned feature name must stay readable beside the CPU.
+    #[test]
+    fn test_target_label_separates_cpu_from_features() {
+        let target = Target {
+            cpu: Some("x86-64-v3".to_string()),
+            features: Some("avx2".to_string()),
+        };
+        assert_eq!(target.label(), "x86-64-v3/avx2");
     }
 
     /// The axis is real: a CPU with FMA and one without answer differently, or

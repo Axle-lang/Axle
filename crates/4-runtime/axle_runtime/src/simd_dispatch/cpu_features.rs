@@ -433,11 +433,33 @@ mod tests {
         assert_eq!(CpuLevel::V3.at_most(CpuLevel::V4.ordinal()), CpuLevel::V3);
     }
 
+    /// The probe never claims an instruction set the standard library's own
+    /// detection denies: a level or an FMA unit the host lacks would fault at the
+    /// first fused or AVX instruction.
+    #[cfg(target_arch = "x86_64")]
     #[test]
-    fn detect_returns_at_least_baseline() {
-        // Every host we run tests on is at least baseline.
-        let level = detect_host().level;
-        assert!(level >= CpuLevel::Baseline);
+    fn test_detect_host_claims_only_what_the_host_has() {
+        let host = detect_host();
+        if host.level >= CpuLevel::V3 {
+            assert!(std::is_x86_feature_detected!("avx2"));
+            assert!(std::is_x86_feature_detected!("fma"));
+        }
+        if host.level >= CpuLevel::V4 {
+            assert!(std::is_x86_feature_detected!("avx512f"));
+        }
+        if host.fma == FmaUnit::Fused {
+            assert!(std::is_x86_feature_detected!("avx"));
+            assert!(std::is_x86_feature_detected!("fma"));
+        }
+    }
+
+    /// A host with no probe reports exactly the portable floor, with no FMA unit.
+    #[cfg(not(target_arch = "x86_64"))]
+    #[test]
+    fn test_detect_host_reports_the_floor_off_x86_64() {
+        let host = detect_host();
+        assert_eq!(host.level, CpuLevel::Baseline);
+        assert_eq!(host.fma, FmaUnit::Absent);
     }
 
     #[test]

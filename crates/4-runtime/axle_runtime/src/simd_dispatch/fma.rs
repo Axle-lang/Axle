@@ -389,7 +389,17 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn test_fused_and_baseline_kernels_agree_to_the_bit_on_adversarial_operands() {
-        if crate::simd_dispatch::cpu_features::detect_host().fma != FmaUnit::Fused {
+        let host = crate::simd_dispatch::cpu_features::detect_host();
+        if host.fma != FmaUnit::Fused {
+            // The fused kernels cannot run here; what still holds is that a host
+            // the probe calls FMA-less is never one it ranks at `v3` or above,
+            // whose switch would then pick copies that need the unit.
+            assert!(
+                host.level < crate::simd_dispatch::cpu_features::CpuLevel::V3,
+                "a host with no FMA unit was ranked {:?}",
+                host.level
+            );
+            eprintln!("skipped: the host has no FMA unit, so the fused kernels are not run");
             return;
         }
         let wide = f64_operands();

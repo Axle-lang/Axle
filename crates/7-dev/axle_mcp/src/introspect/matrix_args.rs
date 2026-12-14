@@ -35,7 +35,7 @@ pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
     };
     let mut out = Vec::new();
     for c in list {
-        let opt_level = c.get("opt").and_then(Value::as_u64).unwrap_or(0) as u8;
+        let opt = opt_level(c)?;
         // The one string boundary. An unknown name would silently leave the
         // pipeline whole and the cell would report "no difference" — a wrong
         // answer shaped exactly like a real one — so it is rejected here.
@@ -65,10 +65,11 @@ pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
             label => format!("@{label}"),
         };
         let auto = if without.is_empty() {
-            format!("O{opt_level}{at}")
+            format!("{}{at}", opt_label(opt))
         } else {
             format!(
-                "O{opt_level}{at}-without-{}",
+                "{}{at}-without-{}",
+                opt_label(opt),
                 without
                     .iter()
                     .map(|t| t.label())
@@ -82,13 +83,55 @@ pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .unwrap_or(auto),
-            opt: OptLevel::from_u8(opt_level),
+            opt,
             target,
             without,
         });
     }
     Ok(out)
 }
+
+/// The highest `-O` number a matrix cell names. `OptLevel::from_u8` saturates a
+/// typo upward for the command line; a cell labelled `O4` that compiled as `O3`
+/// would be a wrong answer shaped like a real one, so the matrix refuses instead.
+const HIGHEST_MATRIX_OPT: u64 = 3;
+
+/// The `opt` of one configuration: absent (or null) is `-O0`, anything else must
+/// be an integer within `0..=HIGHEST_MATRIX_OPT`.
+fn opt_level(config: &Value) -> Result<OptLevel, String> {
+    let number = match config.get("opt") {
+        None | Some(Value::Null) => return Ok(OptLevel::O0),
+        Some(value) => value.as_u64().ok_or_else(|| {
+            format!("`opt` must be an integer from 0 to {HIGHEST_MATRIX_OPT}, got {value}")
+        })?,
+    };
+    match number {
+        0 => Ok(OptLevel::O0),
+        1 => Ok(OptLevel::O1),
+        2 => Ok(OptLevel::O2),
+        HIGHEST_MATRIX_OPT => Ok(OptLevel::O3),
+        _ => Err(format!(
+            "`opt` must be an integer from 0 to {HIGHEST_MATRIX_OPT}, got {number}"
+        )),
+    }
+}
+
+/// The label stem of a level, read off the parsed level so it cannot name a
+/// level other than the one compiled.
+fn opt_label(opt: OptLevel) -> &'static str {
+    match opt {
+        OptLevel::O0 => "O0",
+        OptLevel::O1 => "O1",
+        OptLevel::O2 => "O2",
+        OptLevel::O3 => "O3",
+        OptLevel::Os => "Os",
+        OptLevel::Oz => "Oz",
+    }
+}
+
+#[cfg(test)]
+#[path = "matrix_args_opt_tests.rs"]
+mod opt_tests;
 
 /// What a matrix source compiles from.
 #[derive(Debug)]

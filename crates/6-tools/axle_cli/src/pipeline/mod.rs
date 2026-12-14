@@ -412,8 +412,9 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
         Err(es) => return AnalysisOutcome::Parser(es),
     };
 
-    // No target flag: sema plans against the SIMD baseline a flag-less build
-    // resolves to (`PipelineOptions::simd_capabilities`).
+    // Plans without the `x86-64-v3` runtime copy a default build adds: the copy
+    // answers what the original answers, so no diagnostic differs, and a
+    // harness that only asserts on error codes skips minting it.
     let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
     match axle_sema::analyze_with_opts(&program, analyze_opts) {
         Ok(_) => AnalysisOutcome::Passed,
@@ -606,7 +607,7 @@ mod tests {
                 ..default_build
             },
             SimdCapabilities::baseline(),
-            "the default AnalyzeOptions::simd_capabilities must be exactly the default build"
+            "a flag-less build, less its runtime upgrade, must plan against the baseline capabilities"
         );
         let expected_upgrade = match Arch::host() {
             Arch::X86_64 => RuntimeUpgrade::X86V3,

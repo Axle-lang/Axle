@@ -98,6 +98,11 @@ so a `hir` row is identical across `-O0`…`-O3` by construction. The sema axis 
 `without`, and reading an unchanged `hir` row across opt levels as "no pass
 fired" is reading the wrong axis.
 
+**`opt` is an integer from 0 to 3, or absent for `-O0`.** Any other value is refused
+with a sentence: the command line saturates a typo upward, but a cell labelled
+`O4` that compiled as `O3` would be an answer shaped like a real one. The cell's
+label is read off the parsed level, never off the number the caller wrote.
+
 **An index is an index in either position.** The HIR-stage `checked_indices` /
 `elided_indices` / `waived_indices` triple counts the stamped `BoundsCheckPolicy`
 of every indexed access, in read **and** in write position — `a[i]`, `a[i] = v`, `a[i] += v`, `a[i]++`. The IR side
