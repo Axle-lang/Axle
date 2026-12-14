@@ -302,7 +302,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::Reach;
+    use axle_hir_core::verdict::{InlineHint, Reach};
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;
@@ -454,6 +454,7 @@ mod tests {
             ),
             span: Span::dummy(),
             reach,
+            inline_hint: InlineHint::Never,
             ..Default::default()
         }
     }

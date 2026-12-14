@@ -101,8 +101,8 @@ ahead of everything: there is no Axle-side body to fold.
 | Hint | Reads | Stamped as | Meaning |
 |---|---|---|---|
 | `Always` | the body's **own** statement count, at most `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`), or an authored `@inline(always)` | `InlineHint::Always` | fold it; codegen emits `alwaysinline` at `-O0` and for an authored `@inline(always)` |
-| `Hint` | the **expanded** size, at most `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates withdrew | `InlineHint::Hint` | `inlinehint`; LLVM's cost model decides |
-| `None` | anything larger | `InlineHint::None` | LLVM's cost model decides, with no hint |
+| `Hint` | the **expanded** size, at most `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates withdrew | `InlineHint::Hint` | `inlinehint`; LLVM's cost model decides. A split build defines it in every codegen unit so the model can see it |
+| `None` | anything larger | `InlineHint::None` | LLVM's cost model decides, with no hint. A split build still defines it in every codegen unit up to `CODEGEN_UNIT_REPLICATE_MAX_STMTS` |
 | `Never` | a structural fact, not a size (see below) | `InlineHint::Never` | `noinline` |
 
 The thresholds are in `axle_common::limits`. The two budgets rank one scale, and
@@ -240,7 +240,7 @@ difference.
 - [`effects.md`](effects.md) — may_throw + purity (consumed by inline_decision)
 - [`../transforms/structural.md`](../transforms/structural.md) — `inline_trivial` transform (different: body substitution, not attribute)
 - [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md) — attr emission
-- [`../../codegen/binary/codegen-units.md`](../../codegen/binary/codegen-units.md) — the one consumer of `expanded_size`, and why `Always` bodies are replicated into every unit rather than partitioned
+- [`../../codegen/binary/codegen-units.md`](../../codegen/binary/codegen-units.md) — the one consumer of `expanded_size`, and why `Always`, `Hint` and small unstamped bodies are replicated into every unit rather than partitioned
 
 ## Limits / Uncabled
 

@@ -72,7 +72,8 @@ pub(crate) fn declare<'ctx, 'hir>(
     // An `extern "C"` export and `main` must stay visible to the linker. A
     // replicated body is defined in every codegen unit, so `internal` keeps the
     // copies from being duplicate definitions of one symbol.
-    let replicated = cg.opts.unit.bodies.role(index) == BodyRole::Replicated;
+    let role = cg.opts.unit.bodies.role(index);
+    let replicated = role == BodyRole::Replicated;
     let linkage = if replicated
         || (cg.opts.internal_linkage_default
             && !read::function::is_native(f)
@@ -117,7 +118,7 @@ pub(crate) fn declare<'ctx, 'hir>(
     // so a test compares the positions as values.
     let plan = FnAttrPlan::default()
         .with_target(cg, f)
-        .with_inline_hint(cg, f)
+        .with_inline_hint(cg, f, role)
         .with_unwind()
         .with_purity(cg, f)
         .with_cold(cg, f)
@@ -155,7 +156,6 @@ fn native_declaration<'ctx>(
         fn_ty,
         linkage,
     } = binding;
-
     match cg.mcg.module.function(llvm_name) {
         Some(existing) if existing.repr() == fn_ty => existing,
         _ => cg.mcg.module.declare_function(llvm_name, fn_ty, linkage),
@@ -201,7 +201,8 @@ trait DeclaredAttrs {
     fn with_target(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self;
 
     /// The inlining attribute sema's stamp earns at the level being built, if any.
-    fn with_inline_hint(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self;
+    fn with_inline_hint(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction, role: BodyRole)
+        -> Self;
 
     /// Files LLVM's `nounwind`; without it every call site must assume the callee
     /// may unwind, blocking inlining, fold-across-call CSE and unwind-table
@@ -297,8 +298,13 @@ impl DeclaredAttrs for FnAttrPlan {
         self
     }
 
-    fn with_inline_hint(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self {
-        self.fn_attrs.extend(inline_hint::attr(cg, f));
+    fn with_inline_hint(
+        mut self,
+        cg: &ProgramCodegen<'_, '_>,
+        f: &HirFunction,
+        role: BodyRole,
+    ) -> Self {
+        self.fn_attrs.extend(inline_hint::attr(cg, f, role));
         self
     }
 
@@ -323,7 +329,6 @@ impl DeclaredAttrs for FnAttrPlan {
         // `InaccessibleMem` / `Unknown` file nothing, which keeps the full
         // read/write default.
         self.memory = memory_effect::memory_effect_spec(info.memory_effect);
-
         // LLVM reads `mustprogress` on a function that writes no memory as
         // `willreturn`, whatever its body calls, and deletes a call it then
         // judges dead along with the trap on its error path; a function that may
@@ -383,7 +388,6 @@ fn apply_native_readonly_query<'ctx, 'hir>(
     if !read::function::is_native(f) {
         return Ok(());
     }
-
     let llvm_name = f.linked_symbol();
     runtime_attrs::apply_if_readonly_query(cg.types(), llvm_name, llvm_fn)?;
     // The allocating side of the catalogue: a native stdlib string producer

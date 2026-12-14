@@ -56,7 +56,7 @@ and is not a pointer claim; its conditions, and the parameter half, are in
 
 | Attribute | When | Source |
 |---|---|---|
-| `alwaysinline` | `inline_hint == Always` **and** (`-O0`, or the body is declared `@inline(always)`) | `hir_analyses::dispatch::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body. `-O0` runs no pass, so the forced attribute there is inert. From `-O1` a size-derived `Always` is only an `inlinehint`, because the cost model runs and must keep its say |
+| `alwaysinline` | `inline_hint == Always` **and** (`-O0`, the body is declared `@inline(always)`, or a replicated body above the hint tier — see below) | `hir_analyses::dispatch::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body. Also `HirFunction::demand_inlining`, asked by `simd_multiversion` of a CPU-level copy that a loop of another copy calls, under the same refusals |
 | `inlinehint` | `inline_hint == Hint`, or a size-derived `Always` at `-O1` and up | `hir_analyses::dispatch::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates refused |
 | `noinline` | `inline_hint == Never` | `hir_analyses::dispatch::inline_decision` — a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` (`HirFunction::is_kept_out_of_line`) |
 | `cold` | a function declared `@heat(cold)`, or one whose every path leaves by `throw` (a syntactic test with no transitive closure); never the entry point | `hir_analyses::effects::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` in `with_cold` |
@@ -71,6 +71,22 @@ and is not a pointer claim; its conditions, and the parameter half, are in
 | `uwtable` | every **defined** function, on every target — stamped on the finished module, not by the plan | a policy fact of the back end (a walkable stack); no sema input |
 | `fastcc` | `read::function::call_convention(f)` is `CallConvention::Fast` (sema's `hir_analyses::abi::call_convention`) **and** the body has internal linkage (`with_call_conv`) | `optimization/attrs/call_conv.rs` (`decl_conv`, `is_fastcc_eligible`); every direct call site reads the same predicate |
 | `"target-cpu"`, `"target-features"` | the build options name them; absent at `-O0` (`with_target`) | `functions/declare.rs`, from `cg.opts` |
+
+### What a size-derived `Always` earns
+
+A size-derived `Always` is an estimate, so the attribute depends on where the
+body is built (`optimization/attrs/inline_hint.rs::earned`):
+
+| Build | Body | Attribute | Why |
+|---|---|---|---|
+| `-O0` | any `Always` | `alwaysinline` | no pass runs, so the forced attribute is inert |
+| `-O1` and up | an authored `@inline(always)` | `alwaysinline` | a demand, not an estimate |
+| `-O1` and up | size-derived, in one module | `inlinehint` | the cost model runs and keeps its say |
+| `-O1` and up | size-derived, replicated, expanded size within `INLINE_HINT_STMT_THRESHOLD` | `inlinehint` | the model already folds it; forcing would multiply it at every site |
+| `-O1` and up | size-derived, replicated, expanded size past that tier | `alwaysinline` | a unit's cost model would otherwise decide what a whole-program build folds |
+
+The replicated case is why a split build keeps the shape sema stamped
+([`codegen-units.md`](../binary/codegen-units.md)).
 
 `mustprogress` is withheld in the termination step of `functions/declare.rs`:
 it is set only when `termination.must_progress` holds **and** the function
