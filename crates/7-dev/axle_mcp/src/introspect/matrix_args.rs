@@ -11,11 +11,15 @@ use serde_json::Value;
 use axle_codegen::OptLevel;
 use axle_sema::Transform;
 
-/// One configuration: an optimisation level and the transforms to run without.
+use crate::compile::Target;
+
+/// One configuration: an optimisation level, a target and the transforms to run
+/// without.
 #[derive(Debug)]
 pub(super) struct Config {
     pub(super) label: String,
     pub(super) opt: OptLevel,
+    pub(super) target: Target,
     pub(super) without: Vec<Transform>,
 }
 
@@ -25,11 +29,12 @@ pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
         return Ok(vec![Config {
             label: "O0".to_string(),
             opt: OptLevel::O0,
+            target: Target::default(),
             without: Vec::new(),
         }]);
     };
     let mut out = Vec::new();
-    for (i, c) in list.iter().enumerate() {
+    for c in list {
         let opt_level = c.get("opt").and_then(Value::as_u64).unwrap_or(0) as u8;
         // The one string boundary. An unknown name would silently leave the
         // pipeline whole and the cell would report "no difference" — a wrong
@@ -54,11 +59,16 @@ pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
                 None => return Err(format!("unknown transform `{name}`")),
             }
         }
+        let target = Target::of_args(c)?;
+        let at = match target.label().as_str() {
+            "" => String::new(),
+            label => format!("@{label}"),
+        };
         let auto = if without.is_empty() {
-            format!("O{opt_level}")
+            format!("O{opt_level}{at}")
         } else {
             format!(
-                "O{opt_level}-without-{}",
+                "O{opt_level}{at}-without-{}",
                 without
                     .iter()
                     .map(|t| t.label())
@@ -73,15 +83,24 @@ pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
                 .map(str::to_string)
                 .unwrap_or(auto),
             opt: OptLevel::from_u8(opt_level),
+            target,
             without,
         });
-        let _ = i;
     }
     Ok(out)
 }
 
-/// The named sources, as `(label, text)`.
-pub(super) fn sources(args: &Value) -> Result<Vec<(String, String)>, String> {
+/// What a matrix source compiles from.
+#[derive(Debug)]
+pub(super) enum SourceText {
+    /// A snippet or a single file, read here.
+    Single(String),
+    /// A directory holding `axle.toml`, resolved at each cell.
+    Project(String),
+}
+
+/// The named sources, as `(label, what to compile)`.
+pub(super) fn sources(args: &Value) -> Result<Vec<(String, SourceText)>, String> {
     let Some(list) = args.get("sources").and_then(Value::as_array) else {
         return Err("`sources` must be a non-empty array".to_string());
     };
@@ -95,12 +114,18 @@ pub(super) fn sources(args: &Value) -> Result<Vec<(String, String)>, String> {
         let text = match (
             s.get("inline").and_then(Value::as_str),
             s.get("file").and_then(Value::as_str),
+            s.get("project").and_then(Value::as_str),
         ) {
-            (Some(t), _) => t.to_string(),
-            (None, Some(f)) => {
-                fs::read_to_string(f).map_err(|e| format!("cannot read `{f}`: {e}"))?
+            (Some(t), _, _) => SourceText::Single(t.to_string()),
+            (None, Some(f), _) => SourceText::Single(
+                fs::read_to_string(f).map_err(|e| format!("cannot read `{f}`: {e}"))?,
+            ),
+            (None, None, Some(dir)) => SourceText::Project(dir.to_string()),
+            _ => {
+                return Err(format!(
+                    "source `{label}` has none of `inline`, `file` or `project`"
+                ))
             }
-            _ => return Err(format!("source `{label}` has neither `inline` nor `file`")),
         };
         out.push((label, text));
     }
@@ -136,6 +161,21 @@ mod tests {
         let out = configs(&args).expect("`licm` is optional, so it must be accepted");
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].without, vec![Transform::Licm]);
+    }
+
+    #[test]
+    fn test_configs_carry_the_target_axis() {
+        let args = json!({"configs": [{"opt": 2, "target_cpu": "x86-64-v3"}, {"opt": 2}]});
+        let out = configs(&args).expect("a CPU name is a target");
+        assert_eq!(out[0].target.cpu.as_deref(), Some("x86-64-v3"));
+        assert_eq!(out[0].label, "O2@x86-64-v3");
+        assert_eq!(out[1].label, "O2");
+    }
+
+    #[test]
+    fn test_configs_reject_a_mistyped_target() {
+        let args = json!({"configs": [{"target_cpu": 3}]});
+        assert!(configs(&args).is_err());
     }
 
     /// A typo must not read as "no such effect".

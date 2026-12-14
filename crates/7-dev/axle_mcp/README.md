@@ -121,6 +121,20 @@ Every compile tool takes exactly one of:
 { "project": "path/to/dir" }   // directory holding axle.toml
 ```
 
+Each of them takes the target the way `axle build` does, and an absent key is
+the portable baseline:
+
+| Key | Meaning |
+|---|---|
+| `target_cpu` | an LLVM CPU name (`x86-64-v3`, `znver4`, …) or `native` |
+| `target_features` | LLVM's feature list, e.g. `+avx2,+fma` |
+
+Sema plans the lane widths and the fusing licence for that target and codegen
+emits for it, so a request never measures a program no build produces. A value
+that is not a string is refused rather than read as the baseline. `axle_matrix`
+takes the same two keys per configuration, which makes the target an axis of
+the comparison, and accepts a `project` source beside `inline` and `file`.
+
 ### Response envelope
 
 ```jsonc
