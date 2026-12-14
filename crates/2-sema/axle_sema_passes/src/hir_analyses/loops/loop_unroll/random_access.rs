@@ -6,8 +6,8 @@
 //! compute the index, then load, then store it back — and bumping the unroll
 //! factor puts several of those chains in flight at once.
 //!
-//! What counts as scattered is [`LoopInductions::class_of`]'s answer, and
-//! asking it of the whole index expression is what makes the detector see a
+//! What counts as scattered is the answer of [`LoopInductions::class_of`].
+//! Asking it of the whole index expression is what lets the detector see a
 //! *composed* index. `count1[seq[idx]]` scatters exactly as `count2[k]` does
 //! after `let k = seq[idx] * 4 + seq[idx + 1]`; only the second names its index.
 //! Reading the index's shape instead — a bare non-induction `Local` — answers

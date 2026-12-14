@@ -247,20 +247,20 @@ impl Cfg<'_> {
     /// analysis and `v < hi_at_entry` read as `v < hi_now` is then a fact the
     /// loop never held — the one direction that elides a real out-of-bounds read.
     /// A dropped edge keeps its check.
-    fn range_guard(&mut self, fs: &HirForOfStmt) -> Payload {
+    fn range_guard(&mut self, looped: &HirForOfStmt) -> Payload {
         if !self.mode.is_build() {
             return Payload::default();
         }
-        let HirForPattern::Identifier(v) = &fs.pattern else {
+        let HirForPattern::Identifier(v) = &looped.pattern else {
             return Payload::default();
         };
-        let HirExprKind::RangeBinary(range) = &fs.iterable.kind else {
+        let HirExprKind::RangeBinary(range) = &looped.iterable.kind else {
             return Payload::default();
         };
         let BindingWrites {
             locals: written_locals,
             params: written_params,
-        } = fs.body.binding_writes();
+        } = looped.body.binding_writes();
         if written_locals.contains(v) {
             return Payload::default();
         }

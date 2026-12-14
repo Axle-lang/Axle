@@ -856,9 +856,8 @@ fn test_plan_never_fuses_an_integer_multiply_add() {
         contraction: Contraction::Fuse,
         ..target(BASELINE_BITS)
     };
-    assert!(plan_of(&body.finish(Trip::Runtime), &fusing)
-        .fused
-        .is_empty());
+    let plan = plan_of(&body.finish(Trip::Runtime), &fusing);
+    assert!(plan.fused.is_empty());
 }
 
 // ── bounds and guards ─────────────────────────────────────────────────────
@@ -1231,8 +1230,9 @@ fn test_plan_a_guard_whose_lowest_index_is_exactly_zero_starts_there() {
     );
 }
 
-/// A load a member past the end of an `i8` counter's floor: `0 + -128` is the
-/// floor itself, where the sum cannot overflow, and `-129` is where it can.
+/// A load at a negative offset from an `i8` counter: `-128` is the counter's
+/// floor, where `0 + -128` cannot overflow, and `-129` is one below it, where
+/// the sum can.
 /// The exactness claim moves the addition under `nsw`, so the boundary is
 /// load-bearing in both directions.
 fn proven_shift_in_i8(offset: i128) -> Loop {

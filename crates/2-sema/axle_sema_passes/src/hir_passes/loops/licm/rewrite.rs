@@ -172,10 +172,9 @@ impl Licm<'_> {
         // Whether a load may leave the loop at all, decided once for the
         // whole body: if anything in it writes memory, no read of memory
         // is stable.
-        let loads = if header_writes_memory || invariance::body_writes_memory(body, self.facts) {
-            LoadHoisting::Refused
-        } else {
-            LoadHoisting::Allowed
+        let loads = match header_writes_memory || invariance::body_writes_memory(body, self.facts) {
+            true => LoadHoisting::Refused,
+            false => LoadHoisting::Allowed,
         };
 
         // The same memory write can reach an address-taken scalar through an
@@ -244,10 +243,9 @@ impl Licm<'_> {
                 .into_iter()
                 .flatten()
                 .any(|evaluated| invariance::expr_writes_memory(evaluated, self.facts));
-        let loads = if writes_memory {
-            LoadHoisting::Refused
-        } else {
-            LoadHoisting::Allowed
+        let loads = match writes_memory {
+            true => LoadHoisting::Refused,
+            false => LoadHoisting::Allowed,
         };
 
         // A memory write (body or `update`) may reach an address-taken scalar

@@ -154,18 +154,25 @@ fn test_branch_outline_tail_declares_its_receiver() {
 }
 
 /// What each function's template, arena and raise-set stamps say, in table order.
-fn body_stamps_of(program: &HirProgram) -> Vec<(String, bool, bool, bool, bool)> {
+#[derive(Debug, PartialEq)]
+struct BodyStamps {
+    name: String,
+    is_template_body: bool,
+    uses_arena: bool,
+    uses_arena_finalizers: bool,
+    may_throw: bool,
+}
+
+fn body_stamps_of(program: &HirProgram) -> Vec<BodyStamps> {
     program
         .functions
         .iter()
-        .map(|f| {
-            (
-                f.name.clone(),
-                f.is_template_body,
-                f.uses_arena,
-                f.uses_arena_finalizers,
-                f.may_throw(),
-            )
+        .map(|f| BodyStamps {
+            name: f.name.clone(),
+            is_template_body: f.is_template_body,
+            uses_arena: f.uses_arena,
+            uses_arena_finalizers: f.uses_arena_finalizers,
+            may_throw: f.may_throw(),
         })
         .collect()
 }

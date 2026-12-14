@@ -372,22 +372,24 @@ mod tests {
     /// Every `Div` / `Mod` node in the program, paired with the guard plan it
     /// carries — the node-side answer the table must agree with.
     fn div_guards(p: &HirProgram) -> Vec<(HirNodeId, axle_hir_core::verdict::DivGuard)> {
-        struct DivGuardCollector(Vec<(HirNodeId, axle_hir_core::verdict::DivGuard)>);
+        struct DivGuardCollector {
+            guards: Vec<(HirNodeId, axle_hir_core::verdict::DivGuard)>,
+        }
         impl HirVisit for DivGuardCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::ArithBinary(a) = &e.kind {
                     if matches!(a.op, ArithOp::Div | ArithOp::Mod) {
-                        self.0.push((e.id, *a.div_facts().guard));
+                        self.guards.push((e.id, *a.div_facts().guard));
                     }
                 }
                 walk_hir_expr(self, e);
             }
         }
-        let mut collector = DivGuardCollector(Vec::new());
+        let mut collector = DivGuardCollector { guards: Vec::new() };
         for f in &p.functions {
             collector.visit_block(&f.body);
         }
-        collector.0
+        collector.guards
     }
 
     #[test]
@@ -1079,24 +1081,26 @@ mod tests {
     /// The plan of every division over a vector type in the user's functions, in
     /// source order, after the whole schedule ran on `source`.
     fn vector_division_plans(source: &str) -> Vec<DivGuard> {
-        struct Collector(Vec<DivGuard>);
+        struct Collector {
+            plans: Vec<DivGuard>,
+        }
         impl HirVisit for Collector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::ArithBinary(a) = &e.kind {
                     let divides = matches!(a.op, ArithOp::Div | ArithOp::Mod);
                     if divides && VectorShape::from_vec_type(&e.ty).is_some() {
-                        self.0.push(*a.div_facts().guard);
+                        self.plans.push(*a.div_facts().guard);
                     }
                 }
                 walk_hir_expr(self, e);
             }
         }
         let program = crate::tests::analyze_code(source).expect("the fixture must analyse");
-        let mut collector = Collector(Vec::new());
+        let mut collector = Collector { plans: Vec::new() };
         for f in program.iter_user_functions() {
             collector.visit_block(&f.body);
         }
-        collector.0
+        collector.plans
     }
 
     /// The same shapes through the real front end: a literal `splat` divisor is

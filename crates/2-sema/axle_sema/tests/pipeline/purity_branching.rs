@@ -89,7 +89,7 @@ fn summary_of(program: &HirProgram, name: &str) -> PurityInfo {
 }
 
 /// An early `return` around reads through a parameter is `argmem: read`, and
-/// frees and synchronises nothing: the `if` used to taint the whole body.
+/// frees and synchronises nothing: the `if` around the read does not taint the body.
 #[test]
 fn test_purity_early_return_over_parameter_reads_is_arg_mem_read() {
     let tap = summary_of(&program(), "tap");

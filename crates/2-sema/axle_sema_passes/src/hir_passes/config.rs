@@ -162,8 +162,8 @@ impl TransformsToggle {
 /// body or allocation for the call; `self_tail_call` turns a body into a
 /// `while(true)` over shadow locals; `licm` lifts a `let` out of its loop;
 /// `gather_prefetch`, `branch_outline` and `simd_multiversion` mint nodes
-/// carrying a copied span; `ptr_offset`, `safe_field_narrow` and
-/// `gather_literal` and `gather_addresses` replace the node the user wrote.
+/// carrying a copied span; `ptr_offset`, `safe_field_narrow`, `gather_literal`
+/// and `gather_addresses` replace the node the user wrote.
 const SPAN_REWRITING: &[Transform] = &[
     Transform::InlineTrivial,
     Transform::CtorInline,

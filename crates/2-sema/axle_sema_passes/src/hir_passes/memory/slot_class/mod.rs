@@ -29,13 +29,13 @@ mod mutation_visitor;
 
 use std::collections::HashSet;
 
-use mutation_visitor::MutationVisitor;
-
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::verdict::SlotClass;
 
 use axle_hir::program::{HirFunction, HirLambda, HirProgram};
 use axle_hir::visitor::HirVisit;
+
+use mutation_visitor::MutationVisitor;
 
 /// Walk every function and lambda body, downgrade params and locals that are
 /// **not** mutated and **not** address-taken from the default
@@ -50,7 +50,6 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         annotate_function(f);
     }
-
     for l in &mut program.lambdas {
         annotate_lambda(l);
     }

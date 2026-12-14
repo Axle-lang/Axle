@@ -363,7 +363,6 @@ impl<'a> PurityWalker<'a> {
         // Both predicates are themselves recursive, so a single
         // top-level test settles the whole sub-tree: a pure-arith leaf
         // touches no memory; a read-only tree reads but never writes;
-
         // anything else taints the function as side-effecting.
         if expr.is_pure_arith_leaf() {
             return;
@@ -408,8 +407,6 @@ impl<'a> PurityWalker<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::HirMatch;
-    use axle_hir::expr::HirMatchArm;
     use axle_hir::pattern::HirPattern;
     use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, CmpOp, IncDecOp, UnaryOp};
@@ -418,7 +415,8 @@ mod tests {
 
     use axle_hir::expr::{
         HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirConditional,
-        HirExprKind, HirFieldExpr, HirIncDecExpr, HirIndexExpr, HirLValue, HirUnaryExpr,
+        HirExprKind, HirFieldExpr, HirIncDecExpr, HirIndexExpr, HirLValue, HirMatch, HirMatchArm,
+        HirUnaryExpr,
     };
     use axle_hir::program::{HirFunction, HirParameter};
     use axle_hir::stmt::{HirLoopMeta, HirStmt, HirStmtKind, HirWhileStmt};

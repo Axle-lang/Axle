@@ -85,12 +85,12 @@ use rewrite::Licm;
 
 /// Hoist loop-invariant scalar `let`s, pure non-throwing calls, and
 /// buried invariant sub-expressions out of every function's loops.
+///
+/// `purity` and `may_throw` are phase-3 stamps (`run_analyses`, which runs after
+/// this transform), but a call's verdict is needed now, so the pass takes its own
+/// snapshot from the same analyses. `run_analyses` recomputes both on the final
+/// HIR and supersedes this snapshot for every downstream reader.
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
-    // `purity` / `may_throw` are official phase-3 stamps (`run_analyses`, which
-    // runs after this transform); LICM needs a call's verdict now, so it takes
-    // its own snapshot via the same canonical analyses. `run_analyses`
-    // recomputes both on the final HIR, superseding this snapshot for every
-    // downstream reader.
     purity::run(program);
     may_throw::compute(program);
     let purity = program.purity.clone();

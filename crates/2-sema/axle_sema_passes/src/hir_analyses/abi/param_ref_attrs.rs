@@ -76,7 +76,6 @@ pub(crate) fn run(program: &mut HirProgram) {
         let self_id = f.receiver_param().map(|id| id.0);
 
         // The capture verdict is the source the refcount convention also reads;
-
         // the walk computes only `read` / `written`.
         let captured_set = captured_params(&f.body, self_id);
         let mut walk = ParamAccessWalk {

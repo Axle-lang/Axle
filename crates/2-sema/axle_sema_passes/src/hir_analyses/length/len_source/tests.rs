@@ -163,10 +163,10 @@ fn completed_param(len: HirLenSource, grant: Option<u64>, body: Vec<HirStmt>) ->
     };
     index.receiver.kind = HirExprKind::Param(ParamId::new(GRANTED_PARAM));
     pass.visit_expr(&mut expr);
-    match &expr.kind {
-        HirExprKind::Index(i) => i.len_source,
-        _ => HirLenSource::Unknown,
-    }
+    let HirExprKind::Index(index) = &expr.kind else {
+        panic!("the completed read is still an index");
+    };
+    index.len_source
 }
 
 /// `param = param;` — the body hands the parameter another buffer.

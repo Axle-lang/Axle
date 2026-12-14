@@ -61,11 +61,9 @@ fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsSc
         CmpOp::Greater => (rhs, lhs),
         CmpOp::LessEq | CmpOp::GreaterEq | CmpOp::Eq | CmpOp::NotEq => return,
     };
-
     let HirExprKind::ArrayLen(recv) = &len_recv.kind else {
         return;
     };
-
     if let (Some(i), Some(key)) = (place_key_of(idx), place_key_of(&recv.receiver)) {
         scope.bind_len_bound(i, key);
     }
@@ -136,7 +134,6 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
 /// either — the kernel peels the point when it sits on an endpoint.
 fn apply_cmp(key: PlaceKey, op: CmpOp, n: i128, scope: &mut BoundsScope) {
     let bound = Interval::constant(n);
-
     match op {
         CmpOp::Less => scope.narrow_place(key, |iv| iv.narrow_lt(bound)),
         CmpOp::LessEq => scope.narrow_place(key, |iv| iv.narrow_le(bound)),

@@ -30,8 +30,7 @@ pub enum Refusal {
     /// An index does not change with the induction.
     IndexDoesNotMove,
     /// An index advances by a distance no record spans — backwards, or further
-    /// than the widest record — or a store does not sit at the induction's own
-    /// element.
+    /// than the widest record.
     NonUnitStride,
     /// An index is a runtime distance from the induction, not a literal one.
     OffsetNotConstant,

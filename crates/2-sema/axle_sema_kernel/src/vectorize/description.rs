@@ -214,7 +214,8 @@ pub struct Node {
 /// What one node of the arena computes.
 #[derive(Clone, Debug)]
 pub enum Expr {
-    /// A load at a constant offset from the induction.
+    /// A load at a constant offset from the induction, or one member of a
+    /// record loaded whole and split across lanes.
     Load(Access),
     /// A value the loop never writes, broadcast to every lane.
     Invariant,
