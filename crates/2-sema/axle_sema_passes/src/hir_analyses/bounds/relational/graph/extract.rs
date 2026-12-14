@@ -12,8 +12,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::ParamId;
-use axle_hir_core::ops::ArithOp;
+use axle_hir_core::ops::{ArithOp, BitOp};
 use axle_hir_core::verdict::FieldSlot;
+use axle_interval::Interval;
 
 use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -139,12 +140,17 @@ pub(crate) fn is_self_or_alias(e: &HirExpr, aliases: &HashSet<u32>, recv: Option
 ///
 /// A literal index `a[7]` is `κ0 + 7`: its upper half is a fact about the
 /// length alone, which a caller can supply when the buffer is a parameter.
+/// An index masked by a literal (`a[x & 255]`) is `κ0 + 255` for the same
+/// reason: whatever `x` is, the result lies in `[0, 255]`.
 pub(crate) fn affine_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
     if let Some(t) = base_term(idx, recv) {
         return Some((t, 0));
     }
     if let Some(k) = int_lit(idx.peel_widening_int_casts()) {
         return Some((Term::Zero, k));
+    }
+    if let Some(ceiling) = mask_ceiling(idx) {
+        return Some((Term::Zero, ceiling));
     }
     let HirExprKind::ArithBinary(b) = &idx.peel_widening_int_casts().kind else {
         return None;
@@ -168,6 +174,23 @@ pub(crate) fn affine_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Term
         }
         // A product / quotient / remainder is not an affine `base + off`.
         ArithOp::Mul | ArithOp::Div | ArithOp::Mod => None,
+    }
+}
+
+/// The largest value `x & c` can take when one operand is a literal `c`,
+/// whatever the other operand is. The bound is the kernel's own mask transfer,
+/// so a negative literal, which gives no ceiling, is refused there and not here.
+fn mask_ceiling(idx: &HirExpr) -> Option<i128> {
+    let HirExprKind::BitBinary(b) = &idx.peel_widening_int_casts().kind else {
+        return None;
+    };
+    let mask = match b.op {
+        BitOp::And => int_lit(&b.rhs).or_else(|| int_lit(&b.lhs))?,
+        BitOp::Or | BitOp::Xor | BitOp::Shl | BitOp::Shr | BitOp::Ushr => return None,
+    };
+    match Interval::top().and_mask(mask) {
+        Interval::Range { lo, hi } if lo >= 0 => Some(hi),
+        Interval::Range { .. } | Interval::Empty => None,
     }
 }
 

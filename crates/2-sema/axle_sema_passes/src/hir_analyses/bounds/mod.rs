@@ -668,4 +668,64 @@ fn probeCondElse(a : i32[], i : i64, c : i32) : i32 {
             vec![BoundsCheckPolicy::Checked, BoundsCheckPolicy::Elided]
         );
     }
+
+    // ---- relational: an index masked by a literal against a prechecked length ---
+
+    /// A read of `table[<index>]` under a dominating `table.length < <floor>`
+    /// early return, the index being `<index>` over `src`'s elements.
+    fn masked_read(index: &str, floor: u32) -> String {
+        format!(
+            r#"
+fn probeMasked(src : i32[], table : f32[], i : i64) : f32 {{
+    if (table.length < {floor}) {{ return 0.0; }}
+    let p : i32 = src[0];
+    let x : i32 = src[i];
+    return table[{index}];
+}}
+"#
+        )
+    }
+
+    #[test]
+    fn test_relational_masked_index_under_a_length_floor_is_elided() {
+        // `x & 255` lies in `[0, 255]` whatever `x` is, and `table.length >= 256`
+        // holds on the path: both halves of the guard are discharged.
+        for index in ["x & 255", "(x >>> 8) & 255", "255 & x", "(p >>> 16) & 0xFF"] {
+            let p = lowered(&masked_read(index, 256));
+            assert_eq!(
+                provers_in(&p, "probeMasked"),
+                vec![PassId::Relational],
+                "{index}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_relational_masked_index_one_past_the_length_floor_keeps_its_guard() {
+        // `table.length >= 255` leaves slot 255 out of range: the mask's ceiling is
+        // 255 and an off-by-one in the proof would elide a trap that can fire.
+        let p = lowered(&masked_read("x & 255", 255));
+        assert_eq!(
+            checks_in(&p, "probeMasked"),
+            vec![
+                BoundsCheckPolicy::Checked,
+                BoundsCheckPolicy::Checked,
+                BoundsCheckPolicy::Checked
+            ]
+        );
+    }
+
+    #[test]
+    fn test_relational_masked_index_without_a_length_floor_keeps_its_guard() {
+        let p = lowered(
+            r#"
+fn probeUnguarded(src : i32[], table : f32[], i : i64) : f32 {
+    let x : i32 = src[i];
+    return table[x & 255];
+}
+"#,
+        );
+        assert!(!checks_in(&p, "probeUnguarded").is_empty());
+        assert_eq!(elided_count_in(&p, "probeUnguarded"), 0);
+    }
 }
