@@ -30,6 +30,10 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 324 | `f64x8.fma` becomes eight `fma` calls from libm at the baseline target | 🟡 | simd + runtime |
 | 1108 | A bounds precheck on a `While`/`DoWhile`/`ForOf` is never discharged relationally | 🟢 | sema bounds |
 | 1109 | The lane indices of `gather(buf, i0, …)` carry no bounds or signedness verdict, so every lane is checked | 🟢 | sema bounds |
+| 1110 | A `u8` value, or a lane of a vector masked as a whole, indexes a table whose length is prechecked, and the guard stays | 🟡 | sema bounds |
+| 1111 | A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it | 🟢 | sema bounds |
+| 1112 | An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it | 🟢 | sema bounds |
+| 1114 | A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element | 🟡 | sema bounds |
 | 325 | `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured | 🟢 | stdlib + sema |
 | 328 | A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | 🟢 | sema + codegen |
 | 330 | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | 🟡 | runtime + codegen |
@@ -3349,3 +3353,71 @@ The fix is a stamp, not a codegen shortcut: a per-lane verdict on the call (a se
 **Guard**: an IR test next to the gather tests of `axle_cli` asserting no comparison survives for literal in-range lanes, and one asserting an unproven lane keeps its check.
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/vector_builtins/gather.rs` (`lower_gather`); `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/`.
 **Size**: M
+
+### §1110 — A `u8` value, or a lane of a vector masked as a whole, indexes a table whose length is prechecked, and the guard stays 🟡
+
+Two index forms still keep their guard against a table whose length is established before the loop (`table.length >= 256`), where the scalar `x & 255` is now proved by `relational` (`mask_ceiling`): a **`u8`** (`src[i] as i64`, an index in `[0, 255]` by its type), and a **lane of a masked vector** (`(p & i32x8.splat(255))[3]`, the mask applied to the whole vector before the lane is read, so the index is not a bare `x & c`). The refusals name `range NoRecognisedLengthAccessor` (the table is a parameter, its length is not constant) and, for the lane form, `bounds_dom` ("access is not a bare `base[index]` this walk can key on").
+
+Consumer: `calx` `SrgbRows32.decodeRow` (9 guards, the `u8` form) and `SrgbRows32.decodeRgba` written as a vector mask followed by lane reads. The scalar-lane form `table[p[0] & 255]` is proved.
+
+**Repro** (`axle build -O 3 --emit checks`, one entry per line in `## kept`):
+
+```axle
+fn narrow(src : u8[], table : f32[], mut out : f32[], n : i64) : void {
+    if (n < 0 || n > src.length || n > out.length || table.length < 256) { return; }
+    for (i of 0..n) { out[i] = table[src[i] as i64]; }       // kept
+}
+fn laneMask(src : i32[], table : f32[], mut out : f32[], n : i64) : void {
+    // same precheck, then in a `while (i + 8 <= n)` loop:
+    let r = i32x8.load(src, i) & i32x8.splat(255);
+    out[i] = table[r[0]];                                    // kept: lane extraction of a masked vector
+}
+```
+
+**Missing fact.** The interval of a `u8` / `u16` value (`[0, 255]` / `[0, 65535]`) as a ceiling in `affine_index`; and the ceiling of a lane read of a vector whose mask is a splat of a non-negative literal. Each is `κ0 + ceiling`, discharged against `table.length >= ceiling + 1` as the scalar mask is.
+**Guard.** An IR test per form in `axle_cli` asserting no `axle_panic_oob` in the raw IR, and one asserting `table.length >= 255` keeps the guard (an off-by-one must not be proved).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/graph/extract.rs` (`affine_index`).
+**Size**: S
+**Depends on**: `§1109` (verdict on a lane).
+
+### §1111 — A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it 🟢
+
+An access `b.p[i]` (or `o[i]` over a parameter array) in `for (i of 0..n)`, with `if (n < 0 || n > b.p.length || n > b.z.length) { return; }` above, stays in `## kept`: the upper bound is established, the **lower is not** (`relational IndexNotProvenNonNegative … upper=true lower=false`, `range OperandIntervalTooWide`: the index is read as the full `i128` interval). A counter that starts at `0` and only increases is `>= 0` by construction. Measured scope: at `-O3` LLVM recovers it (the repro below has no `axle_panic_oob` and is vectorised); at `-O1`, the default of `axle build`, the raw guards remain (9 `panic` references in the repro). So it is a cost of the default level and of the inventory's honesty, not a vectoriser blocker at `-O3`. `calx` `SparseCg.solveFromCurrent` lists 4 such access guards in `## kept` (the `for` loops over `self.p`, `self.z`); binding the fields to locals and guarding with `n <= zl.length` first does **not** remove them from the inventory (tried).
+
+**Repro**:
+
+```axle
+class Box { pub p : f64[]; pub z : f64[]; constructor(n : i64) { self.p = new f64[n]; self.z = new f64[n]; } }
+fn field(mut b : Box, n : i64) : void {
+    if (n < 0 || n > b.p.length || n > b.z.length) { return; }
+    for (i of 0..n) { b.p[i] = b.z[i] + 1.0; }   // `--emit checks`: store b.p[i] kept, "index sign unknown"
+}
+```
+
+**Guard.** An IR test at `-O1`: `field` above has no `axle_panic_oob`; a variant with `for (i of -1..n)` keeps it.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/` (the sign source of a `ForOf` counter), `bounds/range/`.
+**Size**: S
+> **To reconfirm:** which of `range` or `relational` should own the sign of a `ForOf` counter, and whether the `-O3` result of `SparseCg` is as clean as the repro (the repro was read in IR; `SparseCg` only in the inventory).
+
+### §1112 — An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it 🟢
+
+With `n * n <= m.length` established before a double loop, `m[i * n + j]` loses its per-access guard but pays a **precheck for the inner loop at each `i`** (`## kept`: `[loop 1] … precheck for (j of 0..n)`). A relation `i < n && j < n` ⇒ `i * n + j < n * n` (a bound on a product of two bounded counters) would discharge it once, before the outer loop, or not at all. The linearised dense kernels of `calx` hold the family: `Svd.decompose` (17 access guards in loops), `Gauss32.invert` (5: `a[col * n + col]`, `a[r * n + col]`), `BlockSparseSpd.factor` (47), `MinDegree.orderGraph` (27), counted in `## kept` of the committed tree without the precheck lines. The same gap as `§805` (the product `(y * 129 + z) * 129 + x` is outside the affine form) from the other side: here the length is known, the index is the product.
+
+**Repro**: `product(m, n, s)` summing `m[i * n + j] * s` under `n * n > m.length → return`; `--emit checks` shows the inner-loop precheck, once per `i`. At `-O3` LLVM removes every trap (0 `panic` in the IR); at `-O1` 6 remain. The cost is therefore the default level's, and the `-O3` IR of the real kernels (`Svd`, `Gauss32`, `BlockSparseSpd`) has not been read.
+**Guard.** An IR test: the precheck is hoisted out of the outer loop (one comparison before it); `m[i * n + j]` with `n * n > m.length` allowed keeps its guard.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` (`loop_bounds_hoist`, the affine form of `relational`).
+**Size**: M
+**Depends on**: `§805`, `§807`.
+> **To reconfirm:** whether any of these kernels keeps a trap in its `-O3` IR (this is what would make the entry 🔴), and the share of the 86 dense-algebra guards `calx` reports (`doc/handbook/performance.md`) that is this form rather than the `§805` interprocedural one, by reading the `.checks` of `SymmetricEigen::decompose` and the QR/LU pivot-column reads.
+
+### §1114 — A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element 🟡
+
+`field_len` reads "every write to this field allocates N elements" for a class field, and that fact makes `cells[k & 255]` provable without a guard. It does not apply when the class is generic over the element: `new T[256]` in `GenTab<T>` leaves `self.cells` with no recognised length (`range NoRecognisedLengthAccessor`), and the guard survives to `-O3`. The same class written for a concrete element type (`new f32[256]`) is proved, in a direct access (`t.cells[x & 255]`) and through a method (`t.at(x)`), with or without a fill loop in the constructor. A library therefore cannot ship one `Lut<T>` and has to repeat the class per element type, which is the repetition a generic exists to avoid.
+
+Consumer: `calx`, a constant-size table for the sRGB kernels (`§1110`). It applies to tables whose size is a literal; the registry tables of `ludax`, sized at run time, are another problem. The workaround in the library is one non-generic class per element type.
+
+**Repro**: `GenTab<T>` with `constructor() { self.cells = new T[256]; }` and `at(self, k : i32) : T { return self.cells[k & 255]; }`, instantiated at `f32`: `--emit checks` keeps `read self.cells[k & 255]` and the `-O3` IR of a caller holds 4 `axle_panic_oob`; the same class with `f32` in place of `T` has none.
+**Guard.** An IR test: `GenTab<f32>.at` and a direct `t.cells[k & 255]` have no `axle_panic_oob` at `-O3`; a class that allocates `new T[n]` with a variable `n` keeps its guard.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` (`field_len`, the constant-count collection per field after monomorphisation).
+**Size**: S
+> **To reconfirm:** whether the constant count is lost before monomorphisation (the field is analysed once, at its generic type) or after (one count per instantiation that the whole-program rule refuses to merge).

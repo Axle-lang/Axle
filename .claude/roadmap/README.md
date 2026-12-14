@@ -664,6 +664,11 @@ The table below says where each id lives today. It is the only place to update w
 | `§1106` | Findings of the `main..dev` review that are not yet closed | [`refactor.md`](refactor.md) |
 | `§1108` | A bounds precheck on a `While`/`DoWhile`/`ForOf` is never discharged relationally | [`perf.md`](perf.md) |
 | `§1109` | The lane indices of `gather(buf, i0, …)` carry no bounds or signedness verdict, so every lane is checked | [`perf.md`](perf.md) |
+| `§1110` | A `u8` value, or a lane of a vector masked as a whole, indexes a table whose length is prechecked, and the guard stays | [`perf.md`](perf.md) |
+| `§1111` | A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it | [`perf.md`](perf.md) |
+| `§1112` | An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it | [`perf.md`](perf.md) |
+| `§1113` | `getUnchecked` has no switch that makes it checked again, and no expression form | [`features.md`](features.md) |
+| `§1114` | A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element | [`perf.md`](perf.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |
