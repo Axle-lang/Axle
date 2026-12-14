@@ -17,7 +17,8 @@ impl HirExpr {
     /// parameter passed by address, a bare read is a load through the caller's
     /// storage; the predicate is asked only of constructor operands that are
     /// scalar leaves, which such a parameter (a struct of several leaves) is
-    /// not.
+    /// not. A caller therefore opens with [`Self::is_vector_constructor`], as
+    /// the outliner's rematerialisation does, rather than asking a bare binding.
     ///
     /// Every kind is named, so a new expression kind must decide here whether it
     /// is recomputable rather than inherit `false`.
@@ -123,13 +124,13 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-
-    use super::*;
-    use crate::expr::{HirCallExpr, HirCastExpr, HirFieldExpr};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
+
+    use super::*;
+    use crate::expr::{HirCallExpr, HirCastExpr, HirFieldExpr};
 
     const LANES: u32 = 8;
 

@@ -70,6 +70,8 @@ impl ArithOverflow {
 ///
 /// Not persisted: a proof is made against one body's flow, and a serialised
 /// template is monomorphised into a numbering the proof was never made against.
+/// The type derives the serde traits only because [`Stamped`] asks for them;
+/// [`OverflowSafety::fit`] is `#[serde(skip)]`, so no blob ever holds a value.
 ///
 /// # Which way "conservative" runs
 ///

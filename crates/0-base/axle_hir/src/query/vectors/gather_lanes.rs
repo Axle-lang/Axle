@@ -155,15 +155,15 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-
-    use super::*;
-    use crate::expr::{HirArithBinary, HirCallExpr};
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::ArraySize;
     use axle_hir_core::vector::VectorElem;
     use axle_hir_core::verdict::{AccessBytes, IndexSignedness};
+
+    use super::*;
+    use crate::expr::{HirArithBinary, HirCallExpr};
 
     const LANES: u32 = 4;
     const BUFFER_ELEMENTS: u64 = 16;

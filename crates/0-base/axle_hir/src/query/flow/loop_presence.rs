@@ -34,11 +34,11 @@ impl HirVisit for LoopFinder {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use crate::expr::{HirExpr, HirExprKind};
     use crate::stmt::{HirBlock, HirStmt, HirStmtKind, HirWhileStmt};
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
 
     fn truth() -> HirExpr {
         HirExpr::new(

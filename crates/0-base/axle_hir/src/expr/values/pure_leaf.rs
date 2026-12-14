@@ -71,8 +71,11 @@ impl HirExpr {
     /// Anything outside it — a call, an assignment, an allocation — answers
     /// `false`, so a caller that drops one of two spellings never drops an
     /// effect. Types must agree: the same tree at another width is another
-    /// computation. The stamps of an index and the signedness witnesses are
-    /// per-site policy and are not compared.
+    /// computation. The overflow meaning of an arithmetic operator or a negation
+    /// is part of the value (`a + b` and `wrappingAdd(a, b)` differ at the
+    /// width's edge); the proof stamps of an index and of an operator are
+    /// per-site policy and are not compared. The signedness witnesses follow
+    /// from the operand types, which the recursion already requires equal.
     pub fn same_pure_value(&self, other: &HirExpr) -> bool {
         if self.ty != other.ty {
             return false;
@@ -87,13 +90,18 @@ impl HirExpr {
                 a.receiver.same_pure_value(&b.receiver) && a.idx.same_pure_value(&b.idx)
             }
             (HirExprKind::ArithBinary(a), HirExprKind::ArithBinary(b)) => {
-                a.op == b.op && a.lhs.same_pure_value(&b.lhs) && a.rhs.same_pure_value(&b.rhs)
+                a.op == b.op
+                    && a.exactness.meaning == b.exactness.meaning
+                    && a.lhs.same_pure_value(&b.lhs)
+                    && a.rhs.same_pure_value(&b.rhs)
             }
             (HirExprKind::BitBinary(a), HirExprKind::BitBinary(b)) => {
                 a.op == b.op && a.lhs.same_pure_value(&b.lhs) && a.rhs.same_pure_value(&b.rhs)
             }
             (HirExprKind::Unary(a), HirExprKind::Unary(b)) => {
-                a.op == b.op && a.operand.same_pure_value(&b.operand)
+                a.op == b.op
+                    && a.exactness.meaning == b.exactness.meaning
+                    && a.operand.same_pure_value(&b.operand)
             }
             (HirExprKind::Cast(a), HirExprKind::Cast(b)) => {
                 a.kind == b.kind && a.to == b.to && a.expr.same_pure_value(&b.expr)
@@ -109,6 +117,7 @@ mod tests {
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
     use super::*;
     use crate::expr::HirArithBinary;
@@ -138,6 +147,17 @@ mod tests {
         let a = sum(local(0), local(1));
         let b = sum(local(0), local(1));
         assert!(a.same_pure_value(&b));
+    }
+
+    #[test]
+    fn test_same_pure_value_wrapping_and_plain_sum_disagree() {
+        let plain = sum(local(0), local(1));
+        let mut wrapping = sum(local(0), local(1));
+        let HirExprKind::ArithBinary(payload) = &mut wrapping.kind else {
+            panic!("sum builds an ArithBinary");
+        };
+        payload.exactness = OverflowSafety::of(ArithOverflow::Wrapping);
+        assert!(!plain.same_pure_value(&wrapping));
     }
 
     #[test]

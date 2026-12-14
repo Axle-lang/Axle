@@ -36,11 +36,11 @@ impl HirVisit for FloatLanes {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::vector::{VectorElem, VectorShape};
 
     use crate::expr::{HirExpr, HirExprKind};
     use crate::stmt::{HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, LocalId};
-    use axle_hir_core::vector::{VectorElem, VectorShape};
 
     /// The number of lanes of the fixtures' vectors.
     const LANES: u32 = 4;
