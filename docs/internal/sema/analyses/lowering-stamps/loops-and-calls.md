@@ -221,6 +221,16 @@ body the stamped one refuses, so the loop holding such a buffer is a loop this
 pass stamps. See
 [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md#scratch-buffers--new-tn-in-the-arena).
 
+**The journal.** `IterationArena::read` returns the verdict with its evidence, an
+`IterationReading` (`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/loop_arena_scope/route.rs`):
+the first arena allocation and the first escape with its route. The stamp reads the
+verdict and the line is filed from the same reading, at the loop's function
+(`Subject::IterationRewind`): `ArenaStorageConfinedToIteration` anchored at the
+first allocation, or `ArenaValueOutlivesIteration` anchored at the expression the
+value left through, its detail naming the route. A loop that bumps nothing files
+nothing. `IterationArena::of`, which the escape pass reads, is the same walk with
+the evidence dropped.
+
 **An arena value is detected by origin, not by type.** Auto-promotion
 (`escape::arena::promote`) rewrites a `HeapAlloc` to an `ArenaAlloc` but keeps the
 original `HeapOwned<T>` annotation. A type-only test is therefore blind to every
@@ -266,6 +276,15 @@ ignore. Equality tests are refused whatever they compare, since a sentinel or a
 miss skews them too often for their shape to say. A comparison against a name
 (`a[i] < pivot`) is refused for the same reason: the name is usually the reason
 one side wins.
+
+**The journal.** Every `if` that is a diamond (`HirIfStmt::select_verdict` is not
+`NotADiamond`) files one `BranchHint` line at its condition: `ChoiceFollowsLoadedData`
+when stamped, or the first premise it lacked, in the order the shape is read:
+`ConditionNotTwoLoadedValues`, `ConditionFedByItsOwnResult`, then
+`BranchOutsideAnyLoop`. `is_unpredictable_select` is that verdict equal to
+`DataDecides`, so the stamp and the line read one value. An `if` that is not a
+diamond files nothing. The tests are
+`crates/2-sema/axle_sema_passes/src/hir_analyses/loops/unpredictable_branch/journal_tests.rs`.
 
 **Why a branch carries it.** The `if` reaches LLVM as `br` plus a store to the
 local's slot. `SimplifyCFG` folds the diamond into a `select` once the slot is a

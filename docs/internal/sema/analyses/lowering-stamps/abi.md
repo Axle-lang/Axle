@@ -119,8 +119,25 @@ Details that matter:
 - **Any unmodelled use defaults to the disqualifying case.** The walk is a
   conservative over-approximation.
 
+**The journal.** Each pointer parameter files one `ParameterAbi` line per attribute
+asked of it, at its function, with the parameter and the attribute in the detail.
+The claims are one value (`RefClaims`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/abi/param_ref_attrs/verdict.rs`) the
+stamp and the lines both read. The first premise lacked is filed:
+
+| Attribute | Applied | Declined (`Blocker`), in order |
+|---|---|---|
+| `readonly` | `NoWriteThroughAndNoEscape` | `ParameterPassedMutable`, `ParameterWrittenInBody`, `ParameterRetainsReference` |
+| `writeonly` | `WriteOnlyNoRead` | `ParameterReadInBody`, `ParameterRetainsReference`, `DynamicArrayLengthHeaderIsRead` |
+| `nocapture` | `ProvenNonEscaping` | `ParameterTypeHasNoCaptureGuarantee`, `ParameterRetainsReference` |
+
+`ParameterRetainsReference` names the capture channel. `writeonly` is asked only of
+a by-value pointer the body writes; a parameter that is not a pointer, and a native
+or async function (never walked), file nothing. The tests are
+`crates/2-sema/axle_sema_passes/src/hir_analyses/abi/param_ref_attrs/journal_tests.rs`.
+
 The escape half is the shared walk `axle_sema_facts::ownership::param::capture`
-(`captured_params`), which `hir_passes::param_rc_convention` also reads, so
+(`captured_params`, whose channels `capture_channels` keeps from the same walk), which `hir_passes::param_rc_convention` also reads, so
 the two passes cannot disagree about what escapes. The read/write half is
 `hir_analyses::abi::param_ref_walk`, driven by `param_ref_attrs`. Source:
 [`capture/mod.rs`](/crates/2-sema/axle_sema_facts/src/ownership/param/capture/mod.rs).
@@ -188,6 +205,22 @@ qualifies. A call result or a parameter read leaves the binding unproven.
 
 The producers, the proof and the parameter slots it covers:
 [`../../transforms/local-nullability.md`](../../transforms/local-nullability.md).
+
+**The journal.** A field load that materialises a pointer wrapper, and a
+pointer-typed local, each file a `LoadAssumption` line, from the verdict the stamp
+is written from (`LoadVerdict`, `BindingVerdict`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/abi/load_abi_attrs/verdict.rs`):
+
+| Load | Applied | Declined |
+|---|---|---|
+| field load of an owning or borrowing pointer | `OwnedPointerLoadIsNonNull`; the detail says whether `!dereferenceable` is stamped (a weak handle or a class-less pointee earns `!nonnull` alone) | |
+| field load of a nullable pointer slot | | `LoadedPointerMayBeNull` |
+| the load a teardown or refcount statement makes | | `LoadReadsTheRawSlot` (nothing stamped) |
+| local binding | `BindingProvenNonNull` | `BindingNullabilityNotProven` |
+
+A field load filed against its access node, a binding at its function. A load of a
+non-pointer type files nothing. The tests are
+`crates/2-sema/axle_sema_passes/src/hir_analyses/abi/load_abi_attrs/journal_tests.rs`.
 
 ```text
 field load:   HirFieldExpr.load_attrs ──▶ mem/field.rs::field ──▶ !nonnull, !dereferenceable(N)

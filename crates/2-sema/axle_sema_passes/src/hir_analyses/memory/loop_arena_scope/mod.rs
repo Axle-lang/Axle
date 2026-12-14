@@ -78,13 +78,24 @@
 //! only when the early reading says the iteration keeps its arena storage, and
 //! the early reading refuses every body the late one refuses, so the loop
 //! holding such a buffer is one this pass stamps.
+//!
+//! # The journal
+//!
+//! The stamping reading goes through [`IterationArena::read`], which keeps the
+//! first arena allocation and the first escape with the route it took
+//! ([`route`]); the stamp is written from the verdict and the journal line
+//! ([`journal`]) from the same reading. A loop that bumps nothing files nothing.
 
 mod checker;
+mod journal;
 mod origin;
+mod route;
 mod run;
 mod scopes;
 mod verdict;
 
+#[cfg(test)]
+mod journal_tests;
 #[cfg(test)]
 mod lending_tests;
 #[cfg(test)]

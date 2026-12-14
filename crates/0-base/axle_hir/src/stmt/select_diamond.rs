@@ -25,9 +25,31 @@ use crate::expr::{HirAssignExpr, HirExpr, HirExprKind};
 
 use super::{HirBlock, HirElse, HirIfStmt, HirStmtKind};
 
+/// What the shape test concludes about an `if`: the first premise it lacks, in
+/// the order [`HirIfStmt::select_verdict`] checks them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectVerdict {
+    /// A select-able diamond whose choice the data decides.
+    DataDecides,
+    /// Not a diamond at all: an arm does something other than assign a cheap
+    /// scalar to a local, nothing is assigned, or the `else` is an `else if`.
+    NotADiamond,
+    /// A diamond, but the condition is not an ordering comparison of two memory
+    /// reads, so nothing says the data decides it.
+    ConditionNotTwoLoadedValues,
+    /// A diamond whose condition reads a local its arms assign: a loop-carried
+    /// chain.
+    ConditionFedByItsOwnResult,
+}
+
 impl HirIfStmt {
     /// `true` when this `if` is a select-able diamond whose choice is
     /// data-dependent.
+    pub fn is_unpredictable_select(&self) -> bool {
+        self.select_verdict() == SelectVerdict::DataDecides
+    }
+
+    /// The shape test's conclusion about this `if`.
     ///
     /// Accepted shape, all of it required:
     ///
@@ -47,25 +69,33 @@ impl HirIfStmt {
     ///   iteration.
     ///
     /// An `else if` chain is refused.
-    pub fn is_unpredictable_select(&self) -> bool {
+    pub fn select_verdict(&self) -> SelectVerdict {
         let Some(mut assigned) = self.then_block.scalar_assignment_targets() else {
-            return false;
+            return SelectVerdict::NotADiamond;
         };
         match &self.else_arm {
             None => {}
             Some(HirElse::Block(block)) => match block.scalar_assignment_targets() {
                 Some(targets) => assigned.extend(targets),
-                None => return false,
+                None => return SelectVerdict::NotADiamond,
             },
-            Some(HirElse::ElseIf(_)) => return false,
+            Some(HirElse::ElseIf(_)) => return SelectVerdict::NotADiamond,
         }
-        !assigned.is_empty()
-            && self.condition.compares_loaded_values()
-            && !self
-                .condition
-                .local_reads()
-                .iter()
-                .any(|read| assigned.contains(read))
+        if assigned.is_empty() {
+            return SelectVerdict::NotADiamond;
+        }
+        if !self.condition.compares_loaded_values() {
+            return SelectVerdict::ConditionNotTwoLoadedValues;
+        }
+        let reads_its_own_result = self
+            .condition
+            .local_reads()
+            .iter()
+            .any(|read| assigned.contains(read));
+        match reads_its_own_result {
+            true => SelectVerdict::ConditionFedByItsOwnResult,
+            false => SelectVerdict::DataDecides,
+        }
     }
 }
 
@@ -360,6 +390,32 @@ mod tests {
         let mut load_arm = sift_choice();
         load_arm.then_block.stmts = vec![assign(BEST, load(CANDIDATE))];
         assert!(!load_arm.is_unpredictable_select());
+    }
+
+    #[test]
+    fn test_select_verdict_names_the_first_premise_a_diamond_lacks() {
+        assert_eq!(sift_choice().select_verdict(), SelectVerdict::DataDecides);
+
+        let against_name = if_stmt(
+            compare(CmpOp::Less, load(CANDIDATE), local(BOUND)),
+            vec![assign(BEST, local(CANDIDATE))],
+        );
+        assert_eq!(
+            against_name.select_verdict(),
+            SelectVerdict::ConditionNotTwoLoadedValues
+        );
+
+        let running_minimum = if_stmt(
+            compare(CmpOp::Less, load(CANDIDATE), load(BEST)),
+            vec![assign(BEST, local(CANDIDATE))],
+        );
+        assert_eq!(
+            running_minimum.select_verdict(),
+            SelectVerdict::ConditionFedByItsOwnResult
+        );
+
+        let no_assignment = if_stmt(compare(CmpOp::Less, load(CANDIDATE), load(BOUND)), vec![]);
+        assert_eq!(no_assignment.select_verdict(), SelectVerdict::NotADiamond);
     }
 
     #[test]

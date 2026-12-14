@@ -369,6 +369,54 @@ impl Blocker {
             Blocker::BothArmsLeaveColdly => {
                 "nothing — a weight steers one arm, and both of these are the unlikely one"
             }
+            Blocker::ArgumentNotByValueScalar => {
+                "pass the callee scalars only, or read what it needs out of the aggregate into locals first"
+            }
+            Blocker::QuotientTruncatedToIndex => {
+                "keep the quotient at its own width, or accept the hardware division under the truncating cast"
+            }
+            Blocker::BranchOutsideAnyLoop => {
+                "nothing — outside a loop the branch runs once per call, and a hint would not repay itself"
+            }
+            Blocker::ConditionNotTwoLoadedValues => {
+                "order two values read from memory, with `<`, `<=`, `>` or `>=`, rather than a value against a name or an equality"
+            }
+            Blocker::ConditionFedByItsOwnResult => {
+                "compare values the arms do not assign; a running minimum is a loop-carried chain a select would slow"
+            }
+            Blocker::ParameterPassedMutable => {
+                "declare the parameter without `mut`, so it addresses a value the body cannot write"
+            }
+            Blocker::ParameterReadInBody => {
+                "stop the body reading through the parameter, or writing deeper than a direct store into it"
+            }
+            Blocker::DynamicArrayLengthHeaderIsRead => {
+                "nothing — a dynamic array's bounds guard reads its length header, so a write through it is never write-only"
+            }
+            Blocker::ParameterTypeHasNoCaptureGuarantee => {
+                "nothing — an array, function value, future or raw pointer is not a reference whose capture can be proven absent"
+            }
+            Blocker::LoadedPointerMayBeNull => {
+                "declare the field without `| null` if it is never null, or accept the load without the assumption"
+            }
+            Blocker::LoadReadsTheRawSlot => {
+                "nothing — a teardown or refcount read must be allowed to see the zero of a fresh instance"
+            }
+            Blocker::BindingNullabilityNotProven => {
+                "prove the binding non-null: assign it a fresh object, or guard it with a null test"
+            }
+            Blocker::CalledFromOutsideTheProgram => {
+                "drop the `extern \"C\"` export, or accept that the function keeps the C convention"
+            }
+            Blocker::FunctionAddressTaken => {
+                "call the function by name only: no function value, dispatch row or spawn target holding it"
+            }
+            Blocker::CalledThroughOtherLowerers => {
+                "nothing — a constructor, destructor or method is also called outside the call lowerer, which only the C convention serves"
+            }
+            Blocker::ArenaValueOutlivesIteration => {
+                "keep the arena value in a local the body declares, or stop the route the detail names"
+            }
         }
     }
 }
@@ -541,6 +589,35 @@ mod tests {
             Blocker::CalleeMayFree,
             Blocker::SomePathLeavesNormally,
             Blocker::BothArmsLeaveColdly,
+        ];
+        let answers: HashSet<&str> = blockers
+            .into_iter()
+            .map(Blocker::what_would_unblock)
+            .collect();
+        assert_eq!(answers.len(), blockers.len());
+    }
+
+    /// The call-shape, attribute and arena-scope refusals each say what to
+    /// change, and no two say the same thing.
+    #[test]
+    fn test_what_would_unblock_call_shape_attribute_and_scope_blockers_are_distinct() {
+        let blockers = [
+            Blocker::ArgumentNotByValueScalar,
+            Blocker::QuotientTruncatedToIndex,
+            Blocker::BranchOutsideAnyLoop,
+            Blocker::ConditionNotTwoLoadedValues,
+            Blocker::ConditionFedByItsOwnResult,
+            Blocker::ParameterPassedMutable,
+            Blocker::ParameterReadInBody,
+            Blocker::DynamicArrayLengthHeaderIsRead,
+            Blocker::ParameterTypeHasNoCaptureGuarantee,
+            Blocker::LoadedPointerMayBeNull,
+            Blocker::LoadReadsTheRawSlot,
+            Blocker::BindingNullabilityNotProven,
+            Blocker::CalledFromOutsideTheProgram,
+            Blocker::FunctionAddressTaken,
+            Blocker::CalledThroughOtherLowerers,
+            Blocker::ArenaValueOutlivesIteration,
         ];
         let answers: HashSet<&str> = blockers
             .into_iter()

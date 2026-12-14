@@ -20,6 +20,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::checker::Checker;
 use super::origin::{collect_body_locals, ArenaOrigins, ArenaStorage};
+use super::route::IterationReading;
 
 /// What one iteration of a loop does with the arena storage its body bumps.
 #[must_use]
@@ -43,6 +44,17 @@ impl IterationArena {
         facts: &OwnershipFacts,
         storage: ArenaStorage,
     ) -> Self {
+        Self::read(body, outer, facts, storage).arena
+    }
+
+    /// [`IterationArena::of`] with the evidence it rests on: the first arena
+    /// allocation and the first escape.
+    pub(super) fn read(
+        body: &HirBlock,
+        outer: &HashSet<LocalId>,
+        facts: &OwnershipFacts,
+        storage: ArenaStorage,
+    ) -> IterationReading {
         // Arena values are found by ORIGIN, not by the `ArenaRef` type:
         // auto-promotion keeps a `HeapOwned<T>` annotation on a promoted alloc
         // (`escape::arena::promote`), so a type-only gate would miss every
@@ -56,14 +68,19 @@ impl IterationArena {
             body_locals,
             origins: &origins,
             facts,
-            has_arena_alloc: false,
-            escapes: false,
+            first_alloc: None,
+            escape: None,
         };
         walk_hir_block(&mut checker, body);
-        match (checker.has_arena_alloc, checker.escapes) {
-            (_, true) => IterationArena::Escapes,
-            (true, false) => IterationArena::Confined,
-            (false, false) => IterationArena::Untouched,
+        let arena = match (checker.first_alloc, checker.escape) {
+            (_, Some(_)) => IterationArena::Escapes,
+            (Some(_), None) => IterationArena::Confined,
+            (None, None) => IterationArena::Untouched,
+        };
+        IterationReading {
+            arena,
+            first_alloc: checker.first_alloc,
+            escape: checker.escape,
         }
     }
 

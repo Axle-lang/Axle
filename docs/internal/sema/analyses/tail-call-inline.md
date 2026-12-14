@@ -60,11 +60,22 @@ reads" (CONV-001). Guarded by `stamp_freshness.rs`'s
 `test_every_tail_call_is_returned_with_scalar_arguments`, which holds every
 `Tail` on the final bodies of the corpus to a `return f(scalars)`.
 
+**The journal.** Each returned call the walk reaches files one line at the call
+(`Subject::TailQualifier`): `ReturnedCallTakesOnlyScalars` when it is marked, or
+the refusal `ArgumentNotByValueScalar` naming the first argument that is not a
+by-value scalar. The verdict (`TailVerdict`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/verdict.rs`) is one
+value the stamp and the line both read. Each run files under its own row label,
+`tail_call` or `tail_call_post_fault`. A `return` whose value is not a call, a call
+under a `for` or a bare block (the walk does not descend there), and an implicit
+tail result are not candidates and file nothing. The tests are
+`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/journal_tests.rs`.
+
 **Fresh after the rewrites.** `fault_lower`, `accessor_coalesce` and
 `narrowing_roundtrip` rebuild nodes under fresh ids, so a call they moved or
 copied is not in the set `tail_call` built before them. The optional row
-`tail_call_post_fault` runs `tail_call::compute` again on the rewritten bodies,
-and `call_effects_post_fault` projects it. The projection stamps **both** ways,
+`tail_call_post_fault` runs the same walk again on the rewritten bodies
+(`tail_call::compute_after_rewrites`), and `call_effects_post_fault` projects it. The projection stamps **both** ways,
 so a `Tail` the fresh set no longer holds is cleared rather than kept:
 
 | Row | Set it reads | What a call ends with |

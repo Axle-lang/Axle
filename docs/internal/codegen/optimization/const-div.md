@@ -123,6 +123,14 @@ purely a profitability gate: the magic is a pure function of the divisor, so an
 un-stamped node keeps the `idiv` and a mis-stamped one only loses hoisting,
 never miscompiles.
 
+The verdict (`DivisorVerdict`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/loop_invariant_divisor/verdict.rs`)
+is one value the stamp and the decision journal both read. Every division the
+pass weighs files one `DivGuard` line at the node: `DivisorLoopInvariant`
+when stamped, or the first premise it lacked, in this order: `DivisorNotLoopInvariant`
+(the divisor is assigned in the loop, has its address taken, or is neither a
+parameter nor a local) and then `QuotientTruncatedToIndex`.
+
 **Codegen transcribes** (`magic_div::try_lower`, called from `ops::arith::arith`).
 A node takes the magic path only when **all** of these hold:
 

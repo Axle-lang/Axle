@@ -136,6 +136,20 @@ guard and one for the size ceiling; [`allocation.md`](lowering-stamps/allocation
 through; [`purity.md`](effects/purity.md#the-journal-what-a-function-was-proven-or-lacked)),
 `cold_fn` (a function or an `if` arm made cold, the throwing function that nearly was,
 and an `if` with two cold arms; [`cold-fn.md`](effects/cold-fn.md)),
+`tail_call` and `tail_call_post_fault` (a returned call marked or kept, the
+argument that is not a by-value scalar; one verdict under each of the two rows
+that run it), `loop_invariant_divisor` (a division's divisor proven loop-invariant,
+or the first premise it lacked), `unpredictable_branch` (a data-decided diamond
+hinted, or the premise a diamond lacked), `param_ref_attrs` (each of `readonly`,
+`writeonly` and `nocapture` asked of a pointer parameter), `load_abi_attrs` (a
+pointer load or binding that earned `!nonnull`, or why it did not),
+`call_convention` (a body-holding function moved to `fastcc`, or the edge keeping
+it on C) and `loop_arena_scope` (a loop whose arena storage is confined to one
+iteration, or the route the first arena value left by;
+[`loops-and-calls.md`](lowering-stamps/loops-and-calls.md),
+[`abi.md`](lowering-stamps/abi.md),
+[`layout-and-dispatch.md`](lowering-stamps/layout-and-dispatch.md#call_convention),
+[`tail-call-inline.md`](tail-call-inline.md#tail_call)),
 the refcount decisions (`param_rc_convention`, `refcount_balance`, below), and
 the observer's own `pass/watch`.
 
@@ -145,8 +159,15 @@ the observer's own `pass/watch`.
 > `crates/2-sema/axle_sema_passes/src/hir_passes/numeric/mersenne_modulo/journal.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom/miss.rs` and
 > `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/array_count_check_downgrade/journal.rs`,
 > `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal.rs` and
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/cold_fn/journal.rs` were confirmed. The other names were
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal.rs`,
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/cold_fn/journal.rs`,
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/journal.rs`,
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/loop_invariant_divisor/journal.rs`,
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/unpredictable_branch/journal.rs`,
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/param_ref_attrs/journal.rs`,
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/load_abi_attrs/journal.rs`,
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/call_convention/journal.rs` and
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/loop_arena_scope/journal.rs` were confirmed. The other names were
 > not checked one by one.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
@@ -377,5 +398,9 @@ to compare them, and two runs on two threads must not interleave their records.
 | a refcount refusal names its channel, shape or cause | `param_rc_convention::tests::test_journal_*`, `refcount_balance::tests::test_journal_*`, `thread_locality::tests::test_thread_locality_refusal_names_*` |
 | journalling moves no stamp | `…::test_stamp_is_unchanged_by_recording` in `param_rc_convention` and `refcount_balance`, `thread_locality::tests::test_thread_locality_stamp_is_unchanged_by_recording`, `test_journal_stamps_are_unchanged_by_recording` in `purity`, `nofree` and `cold_fn` |
 | an effect, free or cold refusal names its premise, and a non-candidate files nothing | the `test_journal_*` tests in `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/journal_tests.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal_tests.rs` and `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/cold_fn/journal_tests.rs` |
+| a call-shape, attribute or arena-scope refusal names its premise, and a non-candidate files nothing | the `test_journal_*` tests in the `journal_tests.rs` of `effects/tail_call/`, `arithmetic/loop_invariant_divisor/`, `loops/unpredictable_branch/`, `abi/param_ref_attrs/`, `abi/load_abi_attrs/`, `abi/call_convention/` and `memory/loop_arena_scope/` under `crates/2-sema/axle_sema_passes/src/hir_analyses/` |
+| journalling moves no stamp, for those seven | `test_journal_stamps_are_unchanged_by_recording` (`test_journal_stamp_is_unchanged_by_recording` where the pass stamps one fact) in each of those files |
+| a hinted branch is a diamond at the shared verdict | `test_select_verdict_names_the_first_premise_a_diamond_lacks` in `crates/0-base/axle_hir/src/stmt/select_diamond.rs` |
+| every `Blocker` has a repair, and a filed one is not listed as unfiled | `test_what_would_unblock_call_shape_attribute_and_scope_blockers_are_distinct` in `crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`, and the `DECIDED_BUT_UNFILED` guard of `blocker_has_a_producer` |
 | a refusal is reachable from `fn:` | `axle_mcp` `test_why_fn_reports_the_bounds_refusal_taken_inside_that_function` |
 | a pass that abandons a whole loop still files | `axle_mcp` `test_why_not_names_the_loop_the_hoist_abandoned` |

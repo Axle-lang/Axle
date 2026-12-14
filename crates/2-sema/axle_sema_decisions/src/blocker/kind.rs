@@ -501,6 +501,72 @@ pub enum Blocker {
     SomePathLeavesNormally,
     /// Both arms of the `if` leave by `throw`, so a weight favours neither side.
     BothArmsLeaveColdly,
+
+    // ── the returned-call family ──────────────────────────────────────────
+    /// An argument of the returned call is not a by-value scalar, so it may
+    /// point into this function's frame, which is released before the callee
+    /// reads it.
+    ArgumentNotByValueScalar,
+
+    // ── the loop-invariant divisor family ─────────────────────────────────
+    /// The quotient is truncated to a narrower integer, the array-index idiom
+    /// whose non-negativity guard the magic-multiply sequence would break.
+    QuotientTruncatedToIndex,
+
+    // ── the branch-hint family ────────────────────────────────────────────
+    /// The `if` is a select-shaped diamond, but it sits outside every loop, so
+    /// its branch runs once per call and no hint repays itself.
+    BranchOutsideAnyLoop,
+    /// The condition is not an ordering comparison of two memory reads, so
+    /// nothing says the data decides the choice.
+    ConditionNotTwoLoadedValues,
+    /// The condition reads a local the arms assign, a loop-carried chain whose
+    /// branch is almost always one way.
+    ConditionFedByItsOwnResult,
+
+    // ── the parameter-claim family ────────────────────────────────────────
+    /// The parameter is `mut`: it addresses the caller's own value, which the
+    /// body may write whole or hand to a writer the walk does not see.
+    ParameterPassedMutable,
+    /// The body reads through the parameter, or writes deeper than a direct
+    /// store, which loads an intermediate pointer.
+    ParameterReadInBody,
+    /// A dynamic array's bounds guard loads its length header through the
+    /// pointer, a read the HIR does not show.
+    DynamicArrayLengthHeaderIsRead,
+    /// The parameter is an array, a function value, a future or a raw pointer,
+    /// whose capture semantics the attribute would misstate.
+    ParameterTypeHasNoCaptureGuarantee,
+
+    // ── the load-assumption family ────────────────────────────────────────
+    /// The loaded slot is declared nullable, so a `!nonnull` would let the
+    /// optimiser delete the test that reads its null.
+    LoadedPointerMayBeNull,
+    /// The load is the read a teardown or a refcount operation makes of the slot
+    /// as it is, zero included, so no non-null guarantee holds there.
+    LoadReadsTheRawSlot,
+    /// No proof says the binding is non-null, so a zeroed slot's null may still
+    /// reach a load of it.
+    BindingNullabilityNotProven,
+
+    // ── the calling-convention family ─────────────────────────────────────
+    /// A caller or a definition outside this program's call lowerer — a C
+    /// export, the entry point the C runtime calls, a native symbol — agrees
+    /// only on the C convention.
+    CalledFromOutsideTheProgram,
+    /// Something holds the function's address — a dispatch row, a spawn target,
+    /// a function value — and a call through it uses the C convention.
+    FunctionAddressTaken,
+    /// The function is a constructor, destructor or method, also called through
+    /// paths outside the call lowerer: `new`, `super(…)`, a scope-exit
+    /// destructor, the dispatch switch.
+    CalledThroughOtherLowerers,
+
+    // ── the iteration-scope family ────────────────────────────────────────
+    /// An arena value of the loop body reaches a place that outlives one
+    /// iteration, so a rewind at the iteration's end would recycle it under its
+    /// holder. The `detail` names the route.
+    ArenaValueOutlivesIteration,
 }
 
 #[cfg(test)]

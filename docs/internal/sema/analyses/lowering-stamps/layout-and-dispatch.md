@@ -314,6 +314,17 @@ reach:
 | a function in `address_taken` | a dispatch row, a spawn thunk or a resume pointer calls it `ccc` |
 | a constructor, destructor, method or static method | `new`, `super(…)`, a scope-exit destructor and the dispatch switch call it through `ccc` paths outside the call lowerer |
 
+**The journal.** Every function that holds a body files one `CallingConvention`
+line at its function: `EveryCallerIsADirectCall` for `Fast`, or the first edge that
+kept it on `C`, in the order of the table: `FunctionAddressTaken`,
+`CalledFromOutsideTheProgram` (a native symbol, an export or the entry),
+`CalledThroughOtherLowerers` (a constructor, destructor or method). The verdict
+(`ConventionVerdict`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/abi/call_convention/verdict.rs`) is
+the value the stamp is written from. A native or unreached function is stamped and
+files nothing. The tests are
+`crates/2-sema/axle_sema_passes/src/hir_analyses/abi/call_convention/journal_tests.rs`.
+
 Codegen reads the stamp in one predicate, `is_fastcc_eligible`
 (`optimization/attrs/call_conv.rs`), beside the one input that is a property of
 the build, the linkage: `fastcc` lands on the definition and on every direct call

@@ -30,24 +30,34 @@
 //!
 //! Every `_ =>` arm here is a shape recogniser answering "not this form"; none
 //! dispatches over all expression kinds, so none can hide a new one.
+//!
+//! Every division the gate weighs files one decision-journal line: the rule that
+//! earned the stamp, or the first premise it lacked ([`verdict`], [`journal`]).
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, CastKind};
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use crate::hir_analyses::div_facts::{self, GuardHalf};
 
+use verdict::{DivisionSite, DivisorVerdict, Variance};
+
+mod journal;
+#[cfg(test)]
+mod journal_tests;
+mod verdict;
+
 /// Entry point — stamp the magic-multiply half of the plan on every qualifying
 /// division node.
 pub(crate) fn run(program: &mut HirProgram) {
-    let mut stamped: HashSet<axle_hir_core::ids::HirNodeId> = HashSet::new();
+    let mut stamped: HashSet<HirNodeId> = HashSet::new();
     for f in program.iter_user_functions() {
         // A binding whose address is taken anywhere in the function can be
         // mutated through the alias invisibly, so treat it as never invariant.
@@ -57,6 +67,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         };
         walk_hir_block(&mut addr, &f.body);
         let mut ctx = Ctx {
+            function: f.id,
             stamped: &mut stamped,
             addr_locals: &addr.locals,
             addr_params: &addr.params,
@@ -150,7 +161,9 @@ impl HirVisit for AssignCollector {
 
 /// Descent carrying the enclosing-loop context; stamps the qualifying nodes.
 struct Ctx<'a> {
-    stamped: &'a mut HashSet<axle_hir_core::ids::HirNodeId>,
+    /// The function whose body is being walked, for the journal's lines.
+    function: FunctionId,
+    stamped: &'a mut HashSet<HirNodeId>,
     addr_locals: &'a HashSet<LocalId>,
     addr_params: &'a HashSet<ParamId>,
     /// Assigned-locals set of each enclosing loop (innermost last). Empty ⇒
@@ -160,7 +173,7 @@ struct Ctx<'a> {
     /// array-index idiom) — never stamped, so the range/nonneg guard-elision
     /// path owns them. Populated when a truncating `Cast` is visited, before
     /// the walk descends into the division it wraps.
-    suppressed: HashSet<axle_hir_core::ids::HirNodeId>,
+    suppressed: HashSet<HirNodeId>,
 }
 
 impl HirVisit for Ctx<'_> {
@@ -202,15 +215,9 @@ impl HirVisit for Ctx<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        // A signed `i64` Div/Mod inside a loop whose divisor is loop-invariant.
         if let HirExprKind::ArithBinary(a) = &expr.kind {
-            if matches!(a.op, ArithOp::Div | ArithOp::Mod)
-                && matches!(expr.ty, HirType::I64)
-                && !self.loop_assigned.is_empty()
-                && !self.suppressed.contains(&expr.id)
-                && self.divisor_is_loop_invariant(&a.rhs)
-            {
-                self.stamped.insert(expr.id);
+            if self.weighs_the_magic_multiply(expr, a) {
+                self.judge_division(expr.id, a);
             }
         }
 
@@ -233,16 +240,58 @@ impl HirVisit for Ctx<'_> {
 }
 
 impl Ctx<'_> {
-    /// The divisor is loop-invariant when it reads a parameter (immutable) or a
-    /// local that is neither address-taken nor assigned in any enclosing loop.
-    fn divisor_is_loop_invariant(&self, divisor: &HirExpr) -> bool {
+    /// A signed `i64` division or remainder inside a loop: the only shape the
+    /// magic multiplier is ever weighed for.
+    fn weighs_the_magic_multiply(&self, expr: &HirExpr, arith: &HirArithBinary) -> bool {
+        matches!(arith.op, ArithOp::Div | ArithOp::Mod)
+            && matches!(expr.ty, HirType::I64)
+            && !self.loop_assigned.is_empty()
+    }
+
+    /// Reach the verdict for the division at `node`, stamp it when it is
+    /// invariant, and file it either way.
+    fn judge_division(&mut self, node: HirNodeId, arith: &HirArithBinary) {
+        let verdict = self.verdict_of(node, &arith.rhs);
+        if verdict.stamps_the_magic_multiply() {
+            self.stamped.insert(node);
+        }
+        verdict.file(DivisionSite {
+            function: self.function,
+            node,
+        });
+    }
+
+    /// The divisor's variance comes first, since a truncating cast does not
+    /// matter to a division whose magic could not be hoisted anyway.
+    fn verdict_of(&self, node: HirNodeId, divisor: &HirExpr) -> DivisorVerdict {
+        if let Some(variance) = self.variance_of(divisor) {
+            return DivisorVerdict::Varies(variance);
+        }
+        match self.suppressed.contains(&node) {
+            true => DivisorVerdict::TruncatedToIndex,
+            false => DivisorVerdict::Invariant,
+        }
+    }
+
+    /// Why the divisor may differ between iterations, or `None` when it reads a
+    /// parameter (immutable) or a local that is neither address-taken nor
+    /// assigned in any enclosing loop.
+    fn variance_of(&self, divisor: &HirExpr) -> Option<Variance> {
         match &divisor.kind {
-            HirExprKind::Param(pid) => !self.addr_params.contains(pid),
+            HirExprKind::Param(pid) => self
+                .addr_params
+                .contains(pid)
+                .then_some(Variance::AddressTaken),
             HirExprKind::Local(lid) => {
-                !self.addr_locals.contains(lid)
-                    && !self.loop_assigned.iter().any(|s| s.contains(lid))
+                let address_taken = self.addr_locals.contains(lid);
+                let assigned = self.loop_assigned.iter().any(|s| s.contains(lid));
+                match (address_taken, assigned) {
+                    (true, _) => Some(Variance::AddressTaken),
+                    (false, true) => Some(Variance::AssignedInLoop),
+                    (false, false) => None,
+                }
             }
-            _ => false,
+            _ => Some(Variance::NotAParameterOrLocal),
         }
     }
 }

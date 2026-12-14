@@ -24,13 +24,33 @@
 //! force) tail-call optimisation. The strict `musttail` variant
 //! requires matching ABIs and stack-frame discipline the frontend
 //! does not verify, so it is the TCE rewriter's responsibility.
+//!
+//! Every returned call the walk reaches files one decision-journal line: the
+//! rule that allowed the qualifier, or the first argument that refused it
+//! ([`verdict`], [`journal`]). The two schedule rows that run the walk file under
+//! their own names, the later one being the verdict of the rewritten bodies.
 
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::TailPosition;
 
-use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+
+use verdict::{TailSite, TailVerdict};
+
+mod journal;
+#[cfg(test)]
+mod journal_tests;
+mod verdict;
+
+/// The schedule row that first runs the walk.
+const FIRST_ROUND: &str = "tail_call";
+
+/// The schedule row that runs it again over the bodies the fault and
+/// accessor rewrites rebuilt.
+const AFTER_REWRITES: &str = "tail_call_post_fault";
 
 /// Stamp `effect.tail_position` on every call: `Tail` for a recognised site,
 /// `No` for every other. Stamped both ways, so a rerun after the
@@ -40,11 +60,24 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 /// lose every call a rewrite re-minted, which is what made the second run
 /// necessary in the first place.
 pub(crate) fn compute(program: &mut HirProgram) {
+    stamp(program, FIRST_ROUND);
+}
+
+/// The second run of [`compute`], filed under the row that schedules it.
+pub(crate) fn compute_after_rewrites(program: &mut HirProgram) {
+    stamp(program, AFTER_REWRITES);
+}
+
+fn stamp(program: &mut HirProgram, pass: &'static str) {
     for f in program.functions.iter_mut() {
         ClearTails.visit_block(&mut f.body);
     }
     for f in program.iter_user_functions_mut() {
-        mark_block(&mut f.body);
+        let marker = TailMarker {
+            pass,
+            function: f.id,
+        };
+        marker.mark_block(&mut f.body);
     }
 }
 
@@ -60,88 +93,103 @@ impl HirVisitMut for ClearTails {
     }
 }
 
-/// Mark the tail calls of a block and recurse into nested structured
-/// control flow. Doesn't differentiate "this block is at the function tail":
-/// the qualifier is a hint LLVM may ignore, and codegen may place stores
-/// between the call and the `ret`.
-fn mark_block(block: &mut HirBlock) {
-    for stmt in &mut block.stmts {
-        mark_stmt(stmt);
-    }
+/// The walk over one function's body, with the row and function its journal
+/// lines are filed under.
+struct TailMarker {
+    pass: &'static str,
+    function: FunctionId,
 }
 
-fn mark_stmt(stmt: &mut HirStmt) {
-    match &mut stmt.kind {
-        HirStmtKind::Return(Some(expr)) => {
-            if let HirExprKind::Call(call) = &mut expr.kind {
-                if args_are_by_value_scalar(call) {
-                    call.effect.set_tail_position(TailPosition::Tail);
+impl TailMarker {
+    /// Mark the tail calls of a block and recurse into nested structured
+    /// control flow. Doesn't differentiate "this block is at the function tail":
+    /// the qualifier is a hint LLVM may ignore, and codegen may place stores
+    /// between the call and the `ret`.
+    fn mark_block(&self, block: &mut HirBlock) {
+        for stmt in &mut block.stmts {
+            self.mark_stmt(stmt);
+        }
+    }
+
+    fn mark_stmt(&self, stmt: &mut HirStmt) {
+        match &mut stmt.kind {
+            HirStmtKind::Return(Some(expr)) => self.mark_returned(expr),
+            HirStmtKind::If(stmt) => {
+                self.mark_block(&mut stmt.then_block);
+                match &mut stmt.else_arm {
+                    Some(HirElse::Block(else_block)) => self.mark_block(else_block),
+                    Some(HirElse::ElseIf(else_if)) => self.mark_stmt(else_if),
+                    None => {}
                 }
             }
-        }
-        HirStmtKind::If(stmt) => {
-            mark_block(&mut stmt.then_block);
-            match &mut stmt.else_arm {
-                Some(HirElse::Block(else_block)) => mark_block(else_block),
-                Some(HirElse::ElseIf(else_if)) => mark_stmt(else_if),
-                None => {}
+            HirStmtKind::While(stmt) => self.mark_block(&mut stmt.body),
+            HirStmtKind::DoWhile(stmt) => self.mark_block(&mut stmt.body),
+            HirStmtKind::ForOf(stmt) => self.mark_block(&mut stmt.body),
+            HirStmtKind::TryCatch(stmt) => {
+                self.mark_block(&mut stmt.try_block);
+                for c in &mut stmt.catches {
+                    self.mark_block(&mut c.body);
+                }
+                if let Some(fb) = &mut stmt.finally_block {
+                    self.mark_block(fb);
+                }
             }
+            // The remaining statement kinds are not descended into: a `return f()`
+            // nested inside a `ForLoop` / `Block` … body stays untagged (the
+            // position-aware TCE walker generalises that). Enumerated (no wildcard)
+            // so a new `HirStmtKind` breaks compilation instead of being dropped.
+            HirStmtKind::Return(None)
+            | HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => {}
         }
-        HirStmtKind::While(stmt) => mark_block(&mut stmt.body),
-        HirStmtKind::DoWhile(stmt) => mark_block(&mut stmt.body),
-        HirStmtKind::ForOf(stmt) => mark_block(&mut stmt.body),
-        HirStmtKind::TryCatch(stmt) => {
-            mark_block(&mut stmt.try_block);
-            for c in &mut stmt.catches {
-                mark_block(&mut c.body);
-            }
-            if let Some(fb) = &mut stmt.finally_block {
-                mark_block(fb);
-            }
-        }
-        // The remaining statement kinds are not descended into: a `return f()`
-        // nested inside a `ForLoop` / `Block` … body stays untagged (the
-        // position-aware TCE walker generalises that). Enumerated (no wildcard)
-        // so a new `HirStmtKind` breaks compilation instead of being dropped.
-        HirStmtKind::Return(None)
-        | HirStmtKind::VariableDecl(_)
-        | HirStmtKind::Expression(_)
-        | HirStmtKind::ForLoop(_)
-        | HirStmtKind::Break
-        | HirStmtKind::Continue
-        | HirStmtKind::Throw(_)
-        | HirStmtKind::Synchronized(_)
-        | HirStmtKind::Defer(_)
-        | HirStmtKind::Free(_)
-        | HirStmtKind::FreeArray { .. }
-        | HirStmtKind::ReclaimSlot { .. }
-        | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
-        | HirStmtKind::CloseStdlibHandle { .. }
-        | HirStmtKind::CancelFutureHandle { .. }
-        | HirStmtKind::StackDtor { .. }
-        | HirStmtKind::DropOwnedObject { .. }
-        | HirStmtKind::DropTraitObject { .. }
-        | HirStmtKind::DropEnumPayload { .. }
-        | HirStmtKind::DropArray { .. }
-        | HirStmtKind::DropClosureEnv { .. }
-        | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Block(_)
-        | HirStmtKind::ArrayFill(_)
-        | HirStmtKind::ArrayCopy(_)
-        | HirStmtKind::ArrayMove(_)
-        | HirStmtKind::NestedItem(_)
-        | HirStmtKind::Error => {}
     }
-}
 
-/// `true` when every argument's HIR type is a by-value scalar.
-/// Passing a pointer into a caller alloca through a `tail` call
-/// violates LLVM's contract: the caller's allocas may be freed
-/// before the jump, and the callee's first stack push clobbers the
-/// bytes. Refuse the qualifier whenever any argument is pointer-shaped.
-fn args_are_by_value_scalar(call: &HirCallExpr) -> bool {
-    call.args.iter().all(|a| a.ty.is_by_value_scalar())
+    /// Stamp the value of a `return` when it is a call the verdict allows, and
+    /// file the verdict either way. A pointer-shaped argument refuses the
+    /// qualifier: the caller's allocas may be freed before the jump, and the
+    /// callee's first stack push would clobber the bytes.
+    fn mark_returned(&self, value: &mut HirExpr) {
+        let node = value.id;
+        let HirExprKind::Call(call) = &mut value.kind else {
+            return;
+        };
+        let verdict = TailVerdict::of(call);
+        match verdict {
+            TailVerdict::Tail => call.effect.set_tail_position(TailPosition::Tail),
+            TailVerdict::Refused { .. } => {}
+        }
+        verdict.file(TailSite {
+            pass: self.pass,
+            function: self.function,
+            call: node,
+        });
+    }
 }
 
 #[cfg(test)]

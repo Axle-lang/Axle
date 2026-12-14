@@ -46,20 +46,30 @@
 //! body's behaviour is unknown, and an async body is a coroutine state machine whose
 //! parameters are frame fields.
 //!
+//! Every pointer parameter files one decision-journal line per attribute asked
+//! of it: the rule that earned the bit, or the first premise it lacked
+//! ([`verdict`], [`journal`]). The verdict is one value the stamp and the line
+//! both read.
+//!
 //! Entry: the built HIR after drop-insertion / async lowering. Exit: every
 //! `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` stamped.
 
 use std::collections::HashSet;
 
-use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing};
-
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::HirVisit;
 
-use axle_sema_facts::ownership::param::capture::captured_params;
+use axle_sema_facts::ownership::param::capture::capture_channels;
 
 use super::param_abi_attrs::{param_lowers_to_pointer, AbiTypeIds};
 use super::param_ref_walk::ParamAccessWalk;
+
+use verdict::{ParamSite, ParamUse};
+
+mod journal;
+#[cfg(test)]
+mod journal_tests;
+mod verdict;
 
 /// Stamp `abi_attrs.{readonly, writeonly, nocapture}` on every parameter
 /// of every user function in `program`.
@@ -75,9 +85,10 @@ pub(crate) fn run(program: &mut HirProgram) {
 
         let self_id = f.receiver_param().map(|id| id.0);
 
-        // The capture verdict is the source the refcount convention also reads;
-        // the walk computes only `read` / `written`.
-        let captured_set = captured_params(&f.body, self_id);
+        // The capture walk is the source the refcount convention also reads;
+        // the walk below computes only `read` / `written`. Its channels are
+        // keyed by exactly the captured set.
+        let channels = capture_channels(&f.body, self_id);
         let mut walk = ParamAccessWalk {
             written: HashSet::new(),
             read: HashSet::new(),
@@ -86,46 +97,22 @@ pub(crate) fn run(program: &mut HirProgram) {
         walk.visit_block(&f.body);
 
         for p in f.params.iter_mut() {
-            let passing = p.passing;
-            let is_ptr = passing.is_through_pointer() || param_lowers_to_pointer(&p.ty, &abi_ids);
-            let captured = captured_set.contains(&p.id.0);
-            let written = walk.written.contains(&p.id.0);
-            let read = walk.read.contains(&p.id.0);
-
-            // `mut` says the callee *may* write the caller's value, and the walk
-            // sees a write only through a projection: a whole-value store `p = v`
-            // or a hand-over to another by-address callee writes it too. So the
-            // pointee claims are withheld; what the walk proves of the pointer
-            // itself, that no copy of it outlives the call, still stands.
-            //
-            // A read-only address is a different pointer: the caller's private
-            // copy, which `param_passing` handed over only after proving the body
-            // never writes the struct or takes its address. A bare use of the
-            // parameter is a load of the whole value, which the escape verdict
-            // reads as a leak of a pointer, so the claim here rests on the write
-            // walk alone — and still yields to it.
-            let readonly = match passing {
-                ParamPassing::ByAddress => false,
-                ParamPassing::ByReadOnlyAddress => !written,
-                ParamPassing::ByValue => is_ptr && !captured && !written,
+            let usage = ParamUse {
+                passing: p.passing,
+                is_pointer: p.passing.is_through_pointer()
+                    || param_lowers_to_pointer(&p.ty, &abi_ids),
+                kept_by: channels.get(&p.id.0).copied(),
+                written: walk.written.contains(&p.id.0),
+                read: walk.read.contains(&p.id.0),
+                dynamic_array: p.ty.is_dynamic_array(),
+                escapable_ref: p.ty.is_escapable_ref(),
             };
-
-            // Written through, pointee never read, never captured — and not
-            // a dynamic `T[]` (its bounds guard loads the length header
-            // through the pointer, a read the HIR cannot show). Mutually
-            // exclusive with `readonly` (`written` is true here). See `//!`.
-            let writeonly = passing == ParamPassing::ByValue
-                && is_ptr
-                && written
-                && !read
-                && !captured
-                && !p.ty.is_dynamic_array();
-            let nocapture = is_ptr && p.ty.is_escapable_ref() && !captured;
-            p.set_abi_attrs(ParamAbiAttrs {
-                readonly,
-                writeonly,
-                nocapture,
-                ..p.abi_attrs
+            let claims = usage.claims();
+            p.set_abi_attrs(claims.abi_attrs(p.abi_attrs));
+            claims.file(&ParamSite {
+                function: f.id,
+                function_name: &f.name,
+                parameter: &p.name,
             });
         }
     }
@@ -144,6 +131,8 @@ mod tests {
         HirIncDecExpr, HirLValue,
     };
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+
+    use axle_sema_facts::ownership::param::capture::captured_params;
 
     use super::*;
     use crate::tests::analyze_code;

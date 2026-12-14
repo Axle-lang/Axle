@@ -716,26 +716,38 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            49516  (354 files)
+  hir_analyses/                            50828  (375 files)
     mod.rs                                   150
     schedule.rs                              411
     schedule_bounds.rs                       132
     schedule_calls.rs                         69
     schedule_row.rs                           94
-    abi/                                    1405  (10 files)
-      call_convention.rs                      72
+    abi/                                    2079  (19 files)
+      call_convention.rs                      55
       crate_symbols.rs                        47
-      load_abi_attrs.rs                      234
+      load_abi_attrs.rs                      270
       main_signature.rs                       19
       mod.rs                                  16
       param_abi_attrs.rs                     401
-      param_ref_attrs.rs                     133
+      param_ref_attrs.rs                     120
       param_ref_walk.rs                      393
       return_pointer_claim.rs                 35
       window_claims.rs                        55
-    arithmetic/                             2352  (21 files)
+      call_convention/                       139  (3 files)
+        journal.rs                            65
+        journal_tests.rs                     155  [test]
+        verdict.rs                            74
+      load_abi_attrs/                        230  (3 files)
+        journal.rs                            89
+        journal_tests.rs                     206  [test]
+        verdict.rs                           141
+      param_ref_attrs/                       299  (3 files)
+        journal.rs                           132
+        journal_tests.rs                     278  [test]
+        verdict.rs                           167
+    arithmetic/                             2513  (24 files)
       div_guard.rs                           260
-      loop_invariant_divisor.rs              249
+      loop_invariant_divisor.rs              298
       mod.rs                                  16
       positive_range.rs                      120
       scalar_signedness.rs                   117
@@ -752,6 +764,10 @@ src/
         run.rs                                36
         stamp.rs                              97
         window_seed.rs                        72
+      loop_invariant_divisor/                112  (3 files)
+        journal.rs                            64
+        journal_tests.rs                     260  [test]
+        verdict.rs                            48
       nonneg_params/                         463  (5 files)
         call_sites.rs                        111
         mod.rs                                60
@@ -935,7 +951,7 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   53
-    effects/                                4039  (34 files)
+    effects/                                4180  (37 files)
       arena_usage.rs                          49
       body_stamps.rs                          76
       call_effects.rs                        378
@@ -949,7 +965,7 @@ src/
       mod.rs                                  24
       nofree.rs                              283
       purity.rs                              390
-      tail_call.rs                           146
+      tail_call.rs                           194
       tail_expr.rs                            75
       call_effects/                           75  (1 files)
         caches.rs                             75
@@ -968,6 +984,10 @@ src/
         journal.rs                           198
         journal_tests.rs                     327  [test]
         patterns.rs                           54
+      tail_call/                              93  (3 files)
+        journal.rs                            46
+        journal_tests.rs                     204  [test]
+        verdict.rs                            47
       termination/                           720  (7 files)
         call_edges.rs                         64
         compute.rs                           146
@@ -1006,12 +1026,12 @@ src/
         tests.rs                             589  [test]
       len_source/                              0  (1 files)
         tests.rs                             578  [test]
-    loops/                                  4764  (35 files)
+    loops/                                  4917  (38 files)
       loop_shape.rs                          107
       mod.rs                                  18
       short_trip.rs                          235
       trip_count.rs                          253
-      unpredictable_branch.rs                 73
+      unpredictable_branch.rs                108
       loop_bounds_hoist/                    2624  (15 files)
         base.rs                              194
         bound_invariance.rs                   86
@@ -1049,7 +1069,11 @@ src/
         additive_while.rs                    219
         additive_while/                        0  (1 files)
           tests.rs                           410  [test]
-    memory/                                 6983  (53 files)
+      unpredictable_branch/                  118  (3 files)
+        journal.rs                            53
+        journal_tests.rs                     224  [test]
+        verdict.rs                            65
+    memory/                                 7166  (56 files)
       abandoned_release.rs                    92
       address_taken.rs                       208
       array_count_check_downgrade.rs         184
@@ -1086,15 +1110,18 @@ src/
         proofs.rs                            348
         release.rs                            75
         tests.rs                             164  [test]
-      loop_arena_scope/                     1023  (9 files)
-        checker.rs                           270
+      loop_arena_scope/                     1206  (12 files)
+        checker.rs                           282
+        journal.rs                            56
+        journal_tests.rs                     198  [test]
         lending_tests.rs                     516  [test]
-        mod.rs                                98
+        mod.rs                               109
         origin.rs                            362
-        run.rs                                56
+        route.rs                              80
+        run.rs                                63
         scopes.rs                            163
         tests.rs                             699  [test]
-        verdict.rs                            74
+        verdict.rs                            91
         verdict_tests.rs                     213  [test]
       object_sharing/                        500  (6 files)
         families.rs                           72
@@ -1905,15 +1932,15 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      44
   recorder.rs                                 48
-  blocker/                                   886  (3 files)
-    kind.rs                                  505
+  blocker/                                  1000  (3 files)
+    kind.rs                                  571
     mod.rs                                     6
-    repair.rs                                375
-  entry/                                     255  (4 files)
+    repair.rs                                423
+  entry/                                     279  (4 files)
     decision.rs                               37
     mod.rs                                    10
     outcome.rs                                40
-    subject.rs                               168
+    subject.rs                               192
 ```
 
 ## Limits / Uncabled

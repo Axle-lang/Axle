@@ -21,51 +21,34 @@
 //!
 //! An un-run pass leaves every function [`CallConvention::C`]: the convention
 //! every caller agrees on.
+//!
+//! Every function that holds a body files the edge that earned it `fastcc` or
+//! kept it on C ([`verdict`], [`journal`]); a native or unreached function is
+//! stamped and files nothing.
 
-use axle_hir_core::verdict::{CallConvention, FunctionAddress, HirFunctionKind};
+use axle_hir_core::verdict::FunctionAddress;
 
-use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::program::HirProgram;
+
+use verdict::ConventionVerdict;
+
+mod journal;
+#[cfg(test)]
+mod journal_tests;
+mod verdict;
 
 /// Stamp every function's [`CallConvention`].
 pub(crate) fn run(program: &mut HirProgram) {
     let taken = &program.address_taken;
-    let verdicts: Vec<CallConvention> = program
+    let verdicts: Vec<ConventionVerdict> = program
         .functions
         .iter()
-        .map(|f| {
-            ConventionCandidate {
-                function: f,
-                address: FunctionAddress::of(f.id, taken),
-            }
-            .convention()
-        })
+        .map(|f| ConventionVerdict::of(f, FunctionAddress::of(f.id, taken)))
         .collect();
     for (f, verdict) in program.functions.iter_mut().zip(verdicts) {
-        f.set_call_convention(verdict);
-    }
-}
-
-/// One function and whether its address is taken: what the verdict reads.
-struct ConventionCandidate<'a> {
-    function: &'a HirFunction,
-    address: FunctionAddress,
-}
-
-impl ConventionCandidate<'_> {
-    /// The convention this function may take.
-    fn convention(&self) -> CallConvention {
-        let reachable_only_by_direct_calls =
-            self.function.reachable_only_by_direct_calls(self.address);
-        let called_only_through_the_call_lowerer = match self.function.kind {
-            HirFunctionKind::Free => true,
-            HirFunctionKind::Constructor { .. }
-            | HirFunctionKind::Destructor { .. }
-            | HirFunctionKind::Method { .. }
-            | HirFunctionKind::StaticMethod { .. } => false,
-        };
-        match reachable_only_by_direct_calls && called_only_through_the_call_lowerer {
-            true => CallConvention::Fast,
-            false => CallConvention::C,
+        f.set_call_convention(verdict.convention());
+        if f.holds_a_body() {
+            verdict.file(f.id, &f.name);
         }
     }
 }
@@ -73,6 +56,10 @@ impl ConventionCandidate<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+    use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::program::HirFunction;
+    use axle_hir_core::verdict::CallConvention;
 
     use super::*;
 

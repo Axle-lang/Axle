@@ -1,8 +1,8 @@
 //! Escape checker for one loop body — walks it and decides whether any arena
-//! value escapes the iteration. Entry point is [`super::IterationArena::of`],
-//! which seeds a [`Checker`] and reads back `has_arena_alloc` / `escapes` after
-//! the walk. Sets no HIR field itself: it only computes the verdict the callers
-//! act on.
+//! value escapes the iteration. Entry point is [`super::IterationArena::read`],
+//! which seeds a [`Checker`] and reads back the first arena allocation and the
+//! first escape after the walk. Sets no HIR field itself: it only computes the
+//! verdict the callers act on.
 //!
 //! A nested loop is walked like any other statement: its body runs inside
 //! one iteration of this loop, so every arena value it bumps is reclaimed by
@@ -12,10 +12,13 @@
 //! Every gate is monotone in the arena origins: a reading that counts more
 //! allocations as arena storage ([`super::ArenaStorage::Placeable`]) refuses
 //! every body the stamped reading refuses, and more.
+//!
+//! The first escape the walk meets is the one kept, with the route it took and
+//! the expression it was met at: the walk stops at it, so there is never a second.
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirArraySegment, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirSpawn};
@@ -25,6 +28,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::origin::ArenaOrigins;
+use super::route::{EscapeRoute, IterationEscape};
 
 pub(super) struct Checker<'a> {
     pub(super) outer_locals: &'a HashSet<LocalId>,
@@ -37,13 +41,23 @@ pub(super) struct Checker<'a> {
     /// frame-escape walk reads too, so a callee the arena pass trusts with a
     /// value is trusted here on the same terms.
     pub(super) facts: &'a OwnershipFacts,
-    pub(super) has_arena_alloc: bool,
-    pub(super) escapes: bool,
+    /// The first expression that bumps arena storage.
+    pub(super) first_alloc: Option<HirNodeId>,
+    /// The first arena value found reaching a place the iteration does not own.
+    pub(super) escape: Option<IterationEscape>,
 }
 
 impl<'a> Checker<'a> {
     fn is_arena_value(&self, expr: &HirExpr) -> bool {
         self.origins.names_arena_storage(expr)
+    }
+
+    fn escaped(&self) -> bool {
+        self.escape.is_some()
+    }
+
+    fn escapes_through(&mut self, route: EscapeRoute, at: &HirExpr) {
+        self.escape = Some(IterationEscape { route, at: at.id });
     }
 
     /// Whether the call keeps an arena argument past the iteration.
@@ -79,34 +93,32 @@ impl<'a> HirVisit for Checker<'a> {
     /// other statement is walked, and its expressions are gated where they
     /// appear.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if self.escapes {
+        if self.escaped() {
             return;
         }
-        if stmt
-            .exit_value()
-            .is_some_and(|value| self.is_arena_value(value))
-        {
-            self.escapes = true;
+        let carried_arena_value = stmt.exit_value().filter(|value| self.is_arena_value(value));
+        if let Some(value) = carried_arena_value {
+            self.escapes_through(EscapeRoute::ExitValue, value);
             return;
         }
         walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.escapes {
+        if self.escaped() {
             return;
         }
-        if self.origins.storage().holds(expr) {
-            self.has_arena_alloc = true;
+        if self.first_alloc.is_none() && self.origins.storage().holds(expr) {
+            self.first_alloc = Some(expr.id);
         }
         match &expr.kind {
             HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(call) if self.call_keeps_an_arena_arg(call, &expr.ty) => {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::KeptByCall, expr);
                 return;
             }
             HirExprKind::Spawn(spawn) if self.launch_takes_an_arena_value(spawn) => {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::Launched, expr);
                 return;
             }
             // The arguments move into a coroutine frame the `Future` owns,
@@ -114,13 +126,13 @@ impl<'a> HirVisit for Checker<'a> {
             HirExprKind::CoroCreate(create)
                 if create.args.iter().any(|a| self.is_arena_value(a)) =>
             {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::CoroutineArgument, expr);
                 return;
             }
             // Its body runs on a coroutine frame after the iteration may have
             // rewound, and what it reads is no argument this walk can see.
             HirExprKind::AsyncBlock(_) if !self.origins.is_empty() => {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::ReadByAsyncBlock, expr);
                 return;
             }
             HirExprKind::Assign(a) if self.is_arena_value(&a.value) => {
@@ -138,7 +150,7 @@ impl<'a> HirVisit for Checker<'a> {
                     | HirLValue::Error => false,
                 };
                 if !safe_target {
-                    self.escapes = true;
+                    self.escapes_through(EscapeRoute::StoredOutsideIteration, expr);
                     return;
                 }
             }
@@ -148,19 +160,19 @@ impl<'a> HirVisit for Checker<'a> {
             HirExprKind::StructInit(s)
                 if s.fields.iter().any(|fi| self.is_arena_value(&fi.value)) =>
             {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
                 return;
             }
             HirExprKind::ArrayInit(elems) | HirExprKind::TupleInit(elems)
                 if elems.iter().any(|e| self.is_arena_value(e)) =>
             {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
                 return;
             }
             HirExprKind::HeapArrayInit { elements, .. }
                 if elements.iter().any(|e| self.is_arena_value(e)) =>
             {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
                 return;
             }
             // A spread/concat copies each segment's value into a heap buffer
@@ -171,25 +183,25 @@ impl<'a> HirVisit for Checker<'a> {
                     HirArraySegment::One(e) | HirArraySegment::Spread(e) => self.is_arena_value(e),
                 }) =>
             {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
                 return;
             }
             HirExprKind::EnumCtor { payload, .. }
                 if payload.iter().any(|e| self.is_arena_value(e)) =>
             {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
                 return;
             }
             HirExprKind::ArrayRepeat { value, .. } if self.is_arena_value(value) => {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::HeldByAggregate, expr);
                 return;
             }
             HirExprKind::AddrOf(inner) if self.is_arena_value(inner) => {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::AddressTaken, expr);
                 return;
             }
             HirExprKind::Cast(c) if self.is_arena_value(&c.expr) => {
-                self.escapes = true;
+                self.escapes_through(EscapeRoute::Cast, expr);
                 return;
             }
             // No arena-ref smuggling here: leaves and reads carry none, and the

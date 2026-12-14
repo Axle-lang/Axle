@@ -324,4 +324,40 @@ pub enum Reason {
     ///
     /// Appended, not placed by family: the metadata blob tags reasons by index.
     LeadingFaultGuardArm,
+
+    /// Every argument of the returned call is a by-value scalar, so no pointer
+    /// into this frame can be read by the callee after the frame is released.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    ReturnedCallTakesOnlyScalars,
+
+    /// The `if` assigns only cheap scalars and its condition orders two loaded
+    /// values, so the data decides the choice and no predictor can learn it.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    ChoiceFollowsLoadedData,
+
+    /// The loaded value is an owning or borrowing pointer wrapper, which the
+    /// ownership rules keep non-null once its object is constructed.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    OwnedPointerLoadIsNonNull,
+
+    /// The binding's type is a pointer wrapper and its nullability was proven
+    /// non-null, so a zeroed slot's null cannot reach a load of it.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    BindingProvenNonNull,
+
+    /// Every caller of the function is a direct call this program compiles, so
+    /// the declaration and each call site can agree on a private convention.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    EveryCallerIsADirectCall,
+
+    /// The body bumps arena storage and none of it reaches a place that outlives
+    /// one iteration, so each turn of the loop may rewind to its entry mark.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    ArenaStorageConfinedToIteration,
 }

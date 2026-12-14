@@ -411,10 +411,10 @@ src/
     mod.rs                                     8
     operators.rs                             341
     update.rs                                 28
-  stamp/                                     521  (3 files)
+  stamp/                                     557  (3 files)
     mod.rs                                   107
     pass.rs                                   87
-    reason.rs                                327
+    reason.rs                                363
   tables/                                   1598  (10 files)
     atomics.rs                               144
     builtin_properties.rs                    120
@@ -787,12 +787,12 @@ src/
       raw_gather.rs                           70
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2007  (18 files)
+  stmt/                                     2038  (18 files)
     block.rs                                  91
     bulk_array.rs                             85
     kind.rs                                  333
-    mod.rs                                   126
-    select_diamond.rs                        152
+    mod.rs                                   127
+    select_diamond.rs                        182
     effects/                                 329  (5 files)
       mod.rs                                   8
       once_evaluated.rs                       56

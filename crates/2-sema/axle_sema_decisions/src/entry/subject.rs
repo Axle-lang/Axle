@@ -92,6 +92,20 @@ pub enum Subject {
     ColdFunction,
     /// Whether one arm of an `if` is weighted as the unlikely side.
     ColdBranchArm,
+    /// Whether a call that is returned carries LLVM's `tail` qualifier.
+    TailQualifier,
+    /// Whether an `if` whose choice follows loaded data is tagged so the
+    /// optimiser keeps it a conditional move.
+    BranchHint,
+    /// Whether a loop rewinds its arena to the mark taken at the start of each
+    /// iteration.
+    IterationRewind,
+    /// Whether the load of a pointer carries the `!nonnull` and
+    /// `!dereferenceable` assumptions.
+    LoadAssumption,
+    /// Whether a function takes the private calling convention or keeps the C
+    /// one.
+    CallingConvention,
 }
 
 impl Subject {
@@ -128,11 +142,16 @@ impl Subject {
             Subject::NoFree => "no free",
             Subject::ColdFunction => "cold function",
             Subject::ColdBranchArm => "cold branch arm",
+            Subject::TailQualifier => "tail qualifier",
+            Subject::BranchHint => "branch hint",
+            Subject::IterationRewind => "iteration rewind",
+            Subject::LoadAssumption => "load assumption",
+            Subject::CallingConvention => "calling convention",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 30] = [
+    pub const ALL: [Subject; 35] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -163,6 +182,11 @@ impl Subject {
         Subject::NoFree,
         Subject::ColdFunction,
         Subject::ColdBranchArm,
+        Subject::TailQualifier,
+        Subject::BranchHint,
+        Subject::IterationRewind,
+        Subject::LoadAssumption,
+        Subject::CallingConvention,
     ];
 }
 
@@ -185,7 +209,7 @@ mod tests {
     /// from it is a question nobody can discover.
     #[test]
     fn test_all_holds_every_variant() {
-        assert_eq!(Subject::ALL.len(), 30);
+        assert_eq!(Subject::ALL.len(), 35);
         assert!(Subject::ALL.contains(&Subject::HotLoopMove));
         assert!(Subject::ALL.contains(&Subject::RemainderFold));
         assert!(Subject::ALL.contains(&Subject::ReallocFusion));
@@ -194,6 +218,11 @@ mod tests {
         assert!(Subject::ALL.contains(&Subject::NoFree));
         assert!(Subject::ALL.contains(&Subject::ColdFunction));
         assert!(Subject::ALL.contains(&Subject::ColdBranchArm));
+        assert!(Subject::ALL.contains(&Subject::TailQualifier));
+        assert!(Subject::ALL.contains(&Subject::BranchHint));
+        assert!(Subject::ALL.contains(&Subject::IterationRewind));
+        assert!(Subject::ALL.contains(&Subject::LoadAssumption));
+        assert!(Subject::ALL.contains(&Subject::CallingConvention));
         assert!(Subject::ALL.contains(&Subject::PassEffect));
     }
 }
