@@ -6,7 +6,8 @@ is paid for once.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/branch_outline/` — `mod.rs`
 (the module contract and the candidate filter), `pass.rs` (the driver loop),
-`region.rs` (which region may leave), `extract.rs` (the move). What a region
+`region.rs` (which region may leave: `Region::first_of`), `extract.rs` (the move:
+`Region::split_out`). What a region
 reads, writes and declares is asked of the shared `hir_passes/outlining/scan.rs`,
 and its captures cross the call by `outlining/capture.rs`. It runs post-check,
 right after `dce`. Tier `Optimise`.
@@ -105,7 +106,7 @@ The region is **refused**, and the body is left as written, when it:
 - calls anything that may throw, or a constructor that runs a body;
 - reads a caller local that owns something, writes a caller local (read back or
   not: a capture reaches `$tail` by value, so the write would land in the
-  callee's copy; `region::admit` closes over `read_locals` ∪ `written_locals`),
+  callee's copy; `Region::admit` closes over `read_locals` ∪ `written_locals`),
   or takes the address of a local, a parameter or the receiver;
 - writes a parameter, or reads an owned parameter that owns something;
 - reads a receiver that is not passed by pointer;

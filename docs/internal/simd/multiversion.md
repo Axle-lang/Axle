@@ -123,7 +123,7 @@ The vector counts directly or inside a struct, a tuple or a fixed array
 (`HirProgram::passes_wide_vector`: the state a hash threads through its rounds
 is such an aggregate); at v4 the carriers are the same
 (`HirProgram::passes_avx512_vector`, strictly wider than the 256-bit
-`limits::SIMD_AVX2_LANE_BITS`). One definition, `body_scan::holds_wide_work`,
+`limits::SIMD_AVX2_LANE_BITS`). One definition, `BodyScan::of_stmt(..).gains`,
 answers "holds wide work" here and for the outlining below.
 
 **Wide work alone is not enough to be copied.** A copy is entered through a
@@ -159,7 +159,7 @@ should be entered once instead.
 
 | The function | What the selection does |
 |---|---|
-| little more than loops that call an entry (`outline::is_little_more_than_loops_calling`) | becomes an entry itself, to a fixed point: its caller's loop may then call it |
+| little more than loops that call an entry (`HotLoops::make_up_most_of`) | becomes an entry itself, to a fixed point: its caller's loop may then call it |
 | holds more than those loops | the loop moves into `<name>$loop<k>` ([Hot loops moved out](#hot-loops-moved-out)), which is little more than the loop, and becomes an entry |
 | cannot be copied, or has no narrow signature | unchanged: its loop keeps paying per iteration |
 
@@ -183,14 +183,16 @@ such a function's hot loops into functions of their own, which the selection
 then copies like any other.
 
 A loop is hot when the vectoriser rewrites it on float lanes at the copy's
-level, when it already holds wide work (`holds_wide_work`), or when it calls on
+level, when it already holds wide work (`BodyScan::gains`), or when it calls on
 every iteration a function a switch enters ([A loop that calls an entry](#a-loop-that-calls-an-entry)).
 Its form does not matter: `for … of`, `while`, `do … while`, C-style `for`.
 Only the outermost hot loop of a nest moves.
 
 The rounds run in that order: the loops that hold wide work or float lanes move
 first, the selection then names the entries, and a second round moves the loops
-that call one.
+that call one. A function that gave a loop up in the first round names the
+second round's loops after the first's (`LoopMove::first_free_ordinal`: the first
+`<name>$loop<k>` no function holds), so a name is minted once.
 
 | The function | Its hot loops |
 |---|---|
@@ -309,7 +311,7 @@ wide work and no gaining loop is no candidate and files nothing.
 | applied, `CopyHoldsFloatLoops` | the vectoriser's float loops make up most of the body |
 | applied, `CopyCalledWithAWideVector` | a copied function hands it a wide vector: an inner copy |
 | applied, `CopyHoldsAvx512Vectors` | the v4 copy of a body holding a 512-bit vector |
-| applied, `CopyCallsACopyInALoop` | a loop of the body calls a copied function on every iteration: entered once, its copy calls the callee's copy |
+| applied, `CopyCallsACopyInALoop` | a loop of the body calls a copied function on every iteration: entered once, its copy calls the callee's copy; at v4 too, for a v4 entry that holds no 512-bit vector itself |
 | declined, `WideWorkBelowTheCallCost` | wide work, no loop, fewer statements than the floor |
 | declined, `BodyCannotBeCopied` | a clause of `Candidate::refusal`; the detail names it |
 | declined, `WideCalleeCannotBeCopied` | it hands a wide vector to a body no copy can stand for |
@@ -323,8 +325,11 @@ Each line ends with the evidence it rests on, in the program's own terms: the
 first wide type found (`holds f32x8`), an exact `fma`, whether the body loops or
 how many statements it has against the floor, and for an inner copy the copied
 function that hands it the wide vector. A function holding a 512-bit vector
-files its v4 line too, refused or applied, because a refusal at one level is
-not the other's.
+files its v4 line too, refused or applied, and so does every function a v4 copy
+exists for: each level's line names the rule that earned the copy at that level
+(`CalledWithAWideVector` for a v4 inner copy, `CallsACopyInALoop` for a v4 entry
+made for its loop), because a verdict at one level is not the other's. The
+filing is `journal::SelectionJournal`.
 
 A hot loop is journalled under its own subject, `hot loop move`, filed against
 the loop's anchor node:
@@ -337,7 +342,7 @@ the loop's anchor node:
 The premises are `LoopStays` (`crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/outline/stays.rs`): a construct the new function
 cannot stand for (`RunRefusal`, named by the scan that refused it), a cleanup of
 an outer local, a receiver the call cannot lend, several outer scalars assigned
-whole (a call returns one), a carried value that is not plain, and a parameter
+whole, of whatever type (a call returns one), a carried value that is not plain, and a parameter
 or outer local that owns storage, is passed by address, is wider than 128 bits
 or is written. A loop that rides the whole copy of its function files nothing.
 
@@ -350,7 +355,7 @@ The pass is built so a program pays for what it gets:
 | does a body hold wide work, or a loop the vectoriser rewrites on float lanes? | once per function; a body without a loop skips the probe (`HirBlock::holds_loop`) |
 | the probe itself (`auto_vectorize::accepted_loops`, the rewrite on scratch copies) | once per body, kept in `gaining::GainingLoops` for the outlining and the selection, and forgotten for a caller that lost a loop |
 | could this function move a loop, or be little more than its loops? | from the shape first (`outermost_loop_sizes`); the probe only when the shape leaves it open |
-| the whole-program stamps the copy rules read (`may_throw`, `arena_usage`, `template_body`) | not at all for a program with no candidate, and not again when `branch_outline` derived them and no row since changed a body (`body_stamps::ensure`: the bit those rows clear unless they declare they keep it); a `$loop` function needs no second round, its scan having refused every throwing call and every arena allocation |
+| the whole-program stamps the copy rules read (`may_throw`, `arena_usage`, `template_body`) | not at all for a program with no candidate, and not again when `branch_outline` derived them and no row since changed a body (`body_stamps::ensure`: the bit those rows clear unless they declare they keep it); a `$loop` function needs no stamps derived for it, its scan having refused every throwing call and every arena allocation |
 
 ## The copy answers what the original answers
 

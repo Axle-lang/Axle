@@ -23,7 +23,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_block, walk_hir_block_mut, walk_hir_stmt, HirVisit, HirVisitMut};
 
-use crate::hir_passes::loops::simd_multiversion::body_scan;
+use crate::hir_passes::loops::simd_multiversion::body_scan::BodyScan;
 
 /// The node `stmt` is named by when it is a loop.
 fn anchor_of(stmt: &HirStmt) -> Option<HirNodeId> {
@@ -50,7 +50,7 @@ pub(super) struct HotLoop {
 }
 
 /// The outermost hot loops of a body, each with its anchor.
-pub(super) struct HotLoops<'p> {
+pub(in crate::hir_passes::loops::simd_multiversion) struct HotLoops<'p> {
     program: &'p HirProgram,
     accepted: HashSet<HirNodeId>,
     entered: &'p HashSet<FunctionId>,
@@ -80,7 +80,10 @@ impl<'p> HotLoops<'p> {
 
     /// The outermost loops of `f` the vectoriser rewrites on float lanes at
     /// the copy's level, in body order.
-    pub(super) fn accepted(f: &HirFunction, gaining: &[HirNodeId]) -> Vec<(HirNodeId, HirStmt)> {
+    pub(in crate::hir_passes::loops::simd_multiversion) fn accepted(
+        f: &HirFunction,
+        gaining: &[HirNodeId],
+    ) -> Vec<(HirNodeId, HirStmt)> {
         let trusted = unique_anchors(&f.body);
         gaining
             .iter()
@@ -91,21 +94,44 @@ impl<'p> HotLoops<'p> {
     }
 }
 
+impl HotLoops<'_> {
+    /// Whether `f` is little more than the loops that call one of `entered`:
+    /// copied whole it costs about what those loops alone would, and spares the
+    /// call a moved loop would add.
+    pub(in crate::hir_passes::loops::simd_multiversion) fn make_up_most_of(
+        program: &HirProgram,
+        f: &HirFunction,
+        entered: &HashSet<FunctionId>,
+    ) -> bool {
+        let loops: usize = HotLoops::of(program, f, &[], entered)
+            .iter()
+            .map(|hot| statements_in(&hot.stmt))
+            .sum();
+        loops > 0 && !leaves_enough_around(f.body.stmt_count(), loops)
+    }
+
+    /// What makes the loop `stmt` hot, asked in the order of the tests so the
+    /// costlier body walks run only when a cheaper one did not decide.
+    fn why_hot(&self, anchor: HirNodeId, stmt: &HirStmt) -> Option<HotBecause> {
+        if self.accepted.contains(&anchor) {
+            return Some(HotBecause::FloatLanes);
+        }
+
+        let scan = BodyScan::of_stmt(stmt, self.program);
+        match scan.gains {
+            true => Some(HotBecause::WideWork),
+            false => scan
+                .first_entered_in_a_loop(self.entered)
+                .map(HotBecause::CallsAnEntry),
+        }
+    }
+}
+
 impl HirVisit for HotLoops<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let Some(anchor) = anchor_of(stmt) {
-            let because = self
-                .accepted
-                .contains(&anchor)
-                .then_some(HotBecause::FloatLanes)
-                .or_else(|| {
-                    body_scan::holds_wide_work(self.program, stmt).then_some(HotBecause::WideWork)
-                })
-                .or_else(|| {
-                    body_scan::entered_in_a_loop(self.program, stmt, self.entered)
-                        .map(HotBecause::CallsAnEntry)
-                });
-            if let (Some(because), true) = (because, self.trusted.contains(&anchor)) {
+        let trusted = anchor_of(stmt).filter(|anchor| self.trusted.contains(anchor));
+        if let Some(anchor) = trusted {
+            if let Some(because) = self.why_hot(anchor, stmt) {
                 self.found.push(HotLoop {
                     anchor,
                     stmt: stmt.clone(),
@@ -120,7 +146,9 @@ impl HirVisit for HotLoops<'_> {
 
 /// The statements of the outermost loops of `body`, each counted with its
 /// nest: what a function holds besides its loops, read off the shape alone.
-pub(super) fn outermost_loop_sizes(body: &HirBlock) -> Vec<usize> {
+pub(in crate::hir_passes::loops::simd_multiversion) fn outermost_loop_sizes(
+    body: &HirBlock,
+) -> Vec<usize> {
     struct Outermost {
         sizes: Vec<usize>,
     }
@@ -167,12 +195,15 @@ fn unique_anchors(body: &HirBlock) -> HashSet<HirNodeId> {
 
 /// Whether a body of `total` statements keeps enough of them outside a loop of
 /// `inside` for moving the loop out to beat copying the whole function.
-pub(super) fn leaves_enough_around(total: usize, inside: usize) -> bool {
+pub(in crate::hir_passes::loops::simd_multiversion) fn leaves_enough_around(
+    total: usize,
+    inside: usize,
+) -> bool {
     total >= inside + limits::SIMD_LOOP_OUTLINE_MIN_SURROUNDING_STMTS
 }
 
 /// Statements in `stmt`, itself included, at every depth.
-pub(super) fn statements_in(stmt: &HirStmt) -> usize {
+pub(in crate::hir_passes::loops::simd_multiversion) fn statements_in(stmt: &HirStmt) -> usize {
     struct Count {
         count: usize,
     }

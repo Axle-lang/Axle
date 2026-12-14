@@ -43,8 +43,8 @@
 //!
 //! | File | Holds |
 //! |---|---|
-//! | `pass.rs` | the pass over the program, and the "little more than its loops" rule |
-//! | `select.rs` | which loops are hot, found and taken again by their anchor |
+//! | `pass.rs` | the pass over the program |
+//! | `select.rs` | which loops are hot, found and taken again by their anchor, and the "little more than its loops" rule |
 //! | `plan.rs` | the admission of one loop and the signature its captures give |
 //! | `stays.rs` | the premise a loop broke, named by binding |
 //! | `journal.rs` | the journal line of each hot loop: moved, or kept and why |
@@ -66,4 +66,5 @@ mod remat;
 mod select;
 mod stays;
 
-pub(super) use pass::{is_little_more_than_loops_calling, outline_hot_loops};
+pub(super) use pass::outline_hot_loops;
+pub(super) use select::{leaves_enough_around, outermost_loop_sizes, statements_in, HotLoops};

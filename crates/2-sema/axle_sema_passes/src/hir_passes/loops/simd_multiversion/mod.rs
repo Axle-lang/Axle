@@ -52,6 +52,7 @@
 
 mod body_scan;
 mod candidate;
+mod contraction;
 mod copy;
 mod copyable;
 mod gaining;
@@ -59,23 +60,32 @@ mod journal;
 mod outline;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_entered_loops;
+#[cfg(test)]
+mod tests_journal;
+#[cfg(test)]
+mod tests_refusal;
 
 use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::fn_name;
 use axle_common::limits;
 use axle_common::{RuntimeUpgrade, SimdCapabilities};
-use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir_core::ids::{BuiltinId, FunctionId};
 use axle_hir_core::naming;
 use axle_hir_core::tables::builtins;
+
+use axle_hir::program::{HirProgram, NodeIdAllocator};
 
 use axle_sema_kernel::pass::Changed;
 
 use crate::hir_analyses::effects::body_stamps;
 use crate::hir_analyses::shared::call_graph;
+use body_scan::BodyScan;
 use candidate::{Selection, TierSelection};
-use copy::{Contraction, CopySwitch, MethodBodies};
+use contraction::Contraction;
+use copy::{CopySwitch, MethodBodies};
 use gaining::GainingLoops;
 
 /// Give every vector function a v3 copy, and every function holding a 512-bit
@@ -142,7 +152,7 @@ fn holds_a_candidate(program: &HirProgram, gaining: &mut GainingLoops) -> bool {
     program
         .functions
         .iter()
-        .any(|f| body_scan::body_holds_wide_work(program, f) || !gaining.of(f).is_empty())
+        .any(|f| BodyScan::of(f, program).gains || !gaining.of(f).is_empty())
 }
 
 /// Move the hot loops that are better copied alone into functions of their
@@ -150,9 +160,13 @@ fn holds_a_candidate(program: &HirProgram, gaining: &mut GainingLoops) -> bool {
 ///
 /// The candidate filters read the template, arena and raise-set stamps, so
 /// they are derived first when a transform spoiled them. A moved loop needs no
-/// second round: the scan refused every call that may throw and every arena
-/// allocation, so its default stamps are its facts, and its caller lost only
-/// code that had neither.
+/// stamps derived for it: the scan refused every call that may throw and every
+/// arena allocation, so its default stamps are its facts, and its caller lost
+/// only code that had neither.
+///
+/// [`run`] asks twice, the second time once the entries are known, and a
+/// function that gave a loop up in the first round may give another in the
+/// second: the names of the second round continue the first's.
 fn outline_loops(
     program: &mut HirProgram,
     gaining: &mut GainingLoops,
@@ -229,7 +243,7 @@ fn demand_inlining_of_looped_copies(program: &mut HirProgram, copies: &TierCopie
     let looped: HashSet<FunctionId> = made
         .iter()
         .filter_map(|id| program.functions.get(id.index()))
-        .flat_map(|copy| body_scan::looped_callees(program, copy))
+        .flat_map(|copy| BodyScan::of(copy, program).looped_callees)
         .filter(|callee| made.contains(callee))
         .collect();
     if looped.is_empty() {
