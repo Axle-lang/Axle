@@ -83,28 +83,31 @@ impl HirVisitMut for ScalarSignednessStamper {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         match &mut expr.kind {
             HirExprKind::ArithBinary(b) => {
-                b.signedness = b.unified_ty.scalar_signedness();
+                let signedness = b.unified_ty.scalar_signedness();
+                b.set_signedness(signedness);
             }
             HirExprKind::CmpBinary(b) => {
-                b.signedness = b.unified_ty.scalar_signedness();
+                let signedness = b.unified_ty.scalar_signedness();
+                b.set_signedness(signedness);
             }
             HirExprKind::BitBinary(b) => {
                 // The **left** operand, not a promoted join: a shift does not
                 // promote (`u32 << i64_count` is a `u32`), and for `& | ^` a
                 // signedness disagreement is E0037, so the left side answers
                 // for both.
-                b.signedness = b.lhs.ty.scalar_signedness();
+                let signedness = b.lhs.ty.scalar_signedness();
+                b.set_signedness(signedness);
             }
             HirExprKind::Cast(c) => {
                 // The field names *which signed/unsigned instruction*: every
                 // cast reads the source's signedness (sext/zext, sitofp/uitofp),
                 // except `FloatToInt`, whose source is a float — an inert
                 // default — so it reads the target for the fptosi/fptoui choice.
-                c.signedness = if c.kind == CastKind::FloatToInt {
-                    c.to.scalar_signedness()
-                } else {
-                    self.source_signedness(&c.expr.ty)
+                let signedness = match c.kind == CastKind::FloatToInt {
+                    true => c.to.scalar_signedness(),
+                    false => self.source_signedness(&c.expr.ty),
                 };
+                c.set_signedness(signedness);
             }
 
             // Only these four kinds carry the witness; the exhaustive walk below

@@ -44,7 +44,7 @@ fn fold_truncation_chain(expr: &mut HirExpr) {
     *outer.expr = source;
     // The stamp records the *source* operand's signedness, and the source
     // is now the inner cast's operand, so its witness travels with it.
-    outer.signedness = signedness;
+    outer.set_signedness(signedness);
 }
 
 /// The operand a truncation `outer` can address directly, when its own

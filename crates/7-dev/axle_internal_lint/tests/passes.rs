@@ -3253,6 +3253,63 @@ impl HirLValue {
     assert_eq!(f.len(), 1, "the unmatched setter must still confine: {f:?}");
 }
 
+/// A fact group the vocabulary crate declares: its setter sits beside the struct
+/// in `axle_hir_core`, not in `axle_hir`, and the node reaches it through an
+/// accessor.
+const DIV_FACTS_MODEL: &str = "crates/0-base/axle_hir_core/src/verdict/arithmetic/div.rs";
+const STAMPED_DIV_FACTS: &str = "pub struct DivFacts {\n    pub guard: Stamped<DivGuard>,\n    pub rhs_range: Stamped<ProvenRange>,\n}\n\nimpl DivFacts {\n    pub fn set_guard(&mut self, plan: Stamped<DivGuard>) {\n        self.guard = plan;\n    }\n\n    pub fn set_rhs_range(&mut self, claim: Stamped<ProvenRange>) {\n        self.rhs_range = claim;\n    }\n}\n";
+
+/// A fact of a group declared in `axle_hir_core`, assigned bare through a
+/// parameter of the group's type: the second writer CONV-040 forbids. Red when
+/// the rule reads `axle_hir` alone, because `guard` is then no subject at all.
+#[test]
+fn test_a_fact_group_field_written_off_a_parameter_is_rejected() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (DIV_FACTS_MODEL, STAMPED_DIV_FACTS),
+        (
+            A_SEMA_PASS,
+            "pub fn plan(facts: &mut DivFacts) {\n    facts.guard = Stamped::conservative(DivGuard::Checked);\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::FactWriteOutsideSetter);
+    assert_eq!(f.len(), 1, "the bare group write must be reported: {f:?}");
+}
+
+/// The shape the passes actually write through: the accessor the arithmetic
+/// node hands the group out by, assigned in place and through a binding.
+#[test]
+fn test_a_fact_group_field_written_through_the_node_accessor_is_rejected() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (DIV_FACTS_MODEL, STAMPED_DIV_FACTS),
+        (
+            A_SEMA_PASS,
+            "pub fn plan(a: &mut HirArithBinary) {\n    a.div_mut().rhs_range = claim();\n    let div = a.div_mut();\n    div.guard = Stamped::conservative(DivGuard::Checked);\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::FactWriteOutsideSetter);
+    assert_eq!(f.len(), 2, "both accessor writes must be reported: {f:?}");
+}
+
+/// The setter is the door, reading a group's field is how every consumer works,
+/// and a field no setter of the group names is no subject.
+#[test]
+fn test_a_fact_group_field_through_its_setter_or_read_is_accepted() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (
+            DIV_FACTS_MODEL,
+            "pub struct DivFacts {\n    pub guard: Stamped<DivGuard>,\n    pub note: u32,\n}\n\nimpl DivFacts {\n    pub fn set_guard(&mut self, plan: Stamped<DivGuard>) {\n        self.guard = plan;\n    }\n}\n",
+        ),
+        (
+            A_SEMA_PASS,
+            "pub fn plan(facts: &mut DivFacts, a: &mut HirArithBinary) -> bool {\n    facts.set_guard(Stamped::conservative(DivGuard::Checked));\n    a.div_mut().set_guard(Stamped::conservative(DivGuard::Checked));\n    facts.note = 1;\n    facts.guard.needs_zero_guard()\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::FactWriteOutsideSetter).is_empty());
+}
+
 // ── every decision axis is answered ────────────────────────────────────────
 
 const SUBJECT_DEF: &str = "crates/2-sema/axle_sema_decisions/src/entry/subject.rs";

@@ -844,7 +844,7 @@ mod tests {
             param(&vec_ty, 1),
         );
         if let HirExprKind::ArithBinary(b) = &mut expr.kind {
-            b.div_mut().guard = Stamped::conservative(guard);
+            b.div_mut().set_guard(Stamped::conservative(guard));
         }
         probe_ir(
             &vec_ty,

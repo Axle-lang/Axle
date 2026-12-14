@@ -1,6 +1,7 @@
 //! The blob round-trips, and a blob of another schema is refused.
 
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::verdict::Wait;
 
 use super::*;
@@ -63,6 +64,28 @@ fn fixture() -> StdlibMetadata {
         QualifiedName::new("std/io", "__string_concat"),
     );
     m
+}
+
+/// The export keeps one bit, so the stamp it rebuilds is the one pair
+/// `drop_insertion` writes for a proven function and the conservative stamp
+/// otherwise. Reddens when the rebuild names another pass or reason: the
+/// consumer's dump would credit a proof to a pass that did not make it.
+#[test]
+fn returns_fresh_alloc_stamp_rebuilds_the_provenance_drop_insertion_writes() {
+    let mut export = fixture().modules[0].hir.functions[0].clone();
+    assert_eq!(
+        export.returns_fresh_alloc_stamp(),
+        Stamped::conservative(false)
+    );
+    export.returns_fresh_alloc = true;
+    assert_eq!(
+        export.returns_fresh_alloc_stamp(),
+        Stamped::new(
+            true,
+            PassId::DropInsertion,
+            Reason::EveryReturnPathFreshAlloc
+        )
+    );
 }
 
 #[test]

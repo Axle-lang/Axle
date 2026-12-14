@@ -331,7 +331,7 @@ mod tests {
         moves("an index's signedness", |p| {
             if let HirStmtKind::Expression(e) = &mut p.functions[0].body.stmts[0].kind {
                 if let HirExprKind::Index(i) = &mut e.kind {
-                    i.idx_signedness = IndexSignedness::KnownNonNeg;
+                    i.set_idx_signedness(IndexSignedness::KnownNonNeg);
                 }
             }
         });

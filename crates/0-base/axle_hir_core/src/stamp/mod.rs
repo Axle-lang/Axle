@@ -69,18 +69,42 @@ pub struct Stamped<T> {
 }
 
 impl<T> Stamped<T> {
-    /// A fact with its provenance.
-    pub fn new(value: T, by: PassId, why: Reason) -> Self {
+    /// A fact with its provenance. `const`, so a stamp a pass writes the same
+    /// way every time is a named constant built through the door and not a
+    /// literal of the struct.
+    pub const fn new(value: T, by: PassId, why: Reason) -> Self {
         Self { value, by, why }
     }
 
     /// A value no analysis has revisited — lowering's own, under no rule: the
     /// honest stamp for a conservative default.
-    pub fn conservative(value: T) -> Self {
+    ///
+    /// The one constructor of that state: [`Self::provenance`] recognises it by
+    /// the `(Lowering, Conservative)` pair, so a site that spells the pair out
+    /// through [`Self::new`] says the same thing a second way.
+    pub const fn conservative(value: T) -> Self {
         Self {
             value,
             by: PassId::Lowering,
             why: Reason::Conservative,
+        }
+    }
+
+    /// The stamp after `candidate` is offered about the fact `self` holds.
+    ///
+    /// `supersedes(held, candidate)` is the fact's own merge rule: `true` hands
+    /// the candidate the value *and* the provenance, `false` keeps the held
+    /// stamp whole. A fact that more than one pass concludes states its rule
+    /// once, beside its value type, and every door writes through here, so the
+    /// credit for a proof never splits between two stamps. The three families
+    /// that use it differ on purpose: the first prover wins a bounds verdict, the
+    /// stronger claim wins an arithmetic fit, and a narrowing fit's owner is
+    /// decided by who stamped it.
+    #[must_use]
+    pub fn merged_with(self, candidate: Self, supersedes: fn(&Self, &Self) -> bool) -> Self {
+        match supersedes(&self, &candidate) {
+            true => candidate,
+            false => self,
         }
     }
 
@@ -133,6 +157,26 @@ mod tests {
         let a = Stamped::new(true, PassId::Range, Reason::StaticRangeBelowLength);
         let b = Stamped::new(true, PassId::Relational, Reason::RelationalUpperAndLower);
         assert_ne!(a, b);
+    }
+
+    fn candidate_is_larger(held: &Stamped<u32>, candidate: &Stamped<u32>) -> bool {
+        candidate.value > held.value
+    }
+
+    /// Reddens when the merge hands the value to the candidate and keeps the
+    /// held provenance (or the reverse): the pair travels together.
+    #[test]
+    fn test_merged_with_a_superseding_candidate_takes_value_and_provenance() {
+        let held = Stamped::new(1u32, PassId::Range, Reason::StaticRangeBelowLength);
+        let candidate = Stamped::new(2u32, PassId::Relational, Reason::RelationalUpperAndLower);
+        assert_eq!(held.merged_with(candidate, candidate_is_larger), candidate);
+    }
+
+    #[test]
+    fn test_merged_with_a_rejected_candidate_keeps_the_held_stamp_whole() {
+        let held = Stamped::new(2u32, PassId::Range, Reason::StaticRangeBelowLength);
+        let candidate = Stamped::new(1u32, PassId::Relational, Reason::RelationalUpperAndLower);
+        assert_eq!(held.merged_with(candidate, candidate_is_larger), held);
     }
 
     #[test]

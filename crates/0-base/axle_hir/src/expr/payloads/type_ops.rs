@@ -78,29 +78,42 @@ impl HirCastExpr {
     /// result to top, so silence from this pass carries no information, and
     /// clearing on it would make the answer depend on which pass ran last.
     pub fn settle_value_fit(&mut self, fits: bool) {
-        if !matches!(self.narrowing_fit.by, PassId::Lowering | PassId::Range) {
+        let owned_by_value_premise =
+            matches!(self.narrowing_fit.by, PassId::Lowering | PassId::Range);
+        if !owned_by_value_premise {
             return;
         }
-        self.set_narrowing_fit(if fits {
-            Stamped::new(
+        let verdict = match fits {
+            true => Stamped::new(
                 NarrowingFit::SignedValue,
                 PassId::Range,
                 Reason::OperandIntervalFitsTarget,
-            )
-        } else {
-            Stamped::default()
-        });
+            ),
+            false => Stamped::default(),
+        };
+        self.set_narrowing_fit(verdict);
     }
 
     /// Record the relational pass's verdict: the receiver's size width bounds the
     /// operand. Only ever raises the fit, never clears it, because the interval
     /// pass is the one that owns refutation.
     pub fn refine_width_fit(&mut self) {
-        self.set_narrowing_fit(Stamped::new(
+        let verdict = Stamped::new(
             NarrowingFit::SignedValue,
             PassId::Relational,
             Reason::ContainerWidthBound,
-        ));
+        );
+        self.set_narrowing_fit(verdict);
+    }
+
+    /// Record the signedness of the instruction the cast lowers to.
+    ///
+    /// The last writer wins, and the order is the schedule's: a transform that
+    /// rebuilds a cast states what it knows, and `hir_analyses::scalar_signedness`
+    /// runs after every transform and restates the answer for every cast, so no
+    /// provisional value reaches codegen.
+    pub fn set_signedness(&mut self, signedness: ScalarSignedness) {
+        self.signedness = signedness;
     }
 
     /// The fact's write primitive (CONV-040), reached only through
@@ -120,4 +133,72 @@ impl HirCastExpr {
 pub struct HirTypeCheck {
     pub expr: Box<HirExpr>,
     pub against: TypeId,
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+
+    use super::*;
+    use crate::expr::HirExprKind;
+
+    fn truncation() -> HirCastExpr {
+        let operand = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(0),
+        );
+        HirCastExpr {
+            expr: Box::new(operand),
+            to: HirType::I32,
+            kind: CastKind::IntTruncation,
+            narrowing_fit: Stamped::default(),
+            signedness: ScalarSignedness::default(),
+        }
+    }
+
+    /// The interval pass states its positive and negative verdict every round
+    /// over a stamp it owns.
+    #[test]
+    fn test_settle_value_fit_rewrites_its_own_verdict_both_ways() {
+        let mut cast = truncation();
+        cast.settle_value_fit(true);
+        assert_eq!(*cast.narrowing_fit, NarrowingFit::SignedValue);
+        assert_eq!(cast.narrowing_fit.by, PassId::Range);
+        cast.settle_value_fit(false);
+        assert_eq!(cast.narrowing_fit, Stamped::default());
+    }
+
+    /// Reddens when the interval pass's silence clears, or re-attributes, the
+    /// relational pass's verdict.
+    #[test]
+    fn test_settle_value_fit_leaves_the_relational_verdict_alone() {
+        let mut cast = truncation();
+        cast.refine_width_fit();
+        cast.settle_value_fit(false);
+        cast.settle_value_fit(true);
+        assert_eq!(*cast.narrowing_fit, NarrowingFit::SignedValue);
+        assert_eq!(cast.narrowing_fit.by, PassId::Relational);
+        assert_eq!(cast.narrowing_fit.why, Reason::ContainerWidthBound);
+    }
+
+    /// The relational verdict lands over the interval pass's and takes the
+    /// provenance with it.
+    #[test]
+    fn test_refine_width_fit_takes_the_provenance_over_an_interval_verdict() {
+        let mut cast = truncation();
+        cast.settle_value_fit(true);
+        cast.refine_width_fit();
+        assert_eq!(cast.narrowing_fit.by, PassId::Relational);
+    }
+
+    #[test]
+    fn test_set_signedness_last_writer_wins() {
+        let mut cast = truncation();
+        cast.set_signedness(ScalarSignedness::Unsigned);
+        cast.set_signedness(ScalarSignedness::Signed);
+        assert_eq!(cast.signedness, ScalarSignedness::Signed);
+    }
 }

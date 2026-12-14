@@ -160,7 +160,7 @@ mod tests {
     use crate::expr::{HirArithBinary, HirCallExpr};
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ops::ArithOp;
-    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::ArraySize;
     use axle_hir_core::vector::VectorElem;
     use axle_hir_core::verdict::{AccessBytes, IndexSignedness};
@@ -194,7 +194,7 @@ mod tests {
                 receiver: Box::new(table(local)),
                 idx: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(at))),
                 idx_signedness: IndexSignedness::default(),
-                check: Stamped::new(check, PassId::Lowering, Reason::Conservative),
+                check: Stamped::conservative(check),
                 len_source: len,
                 bytes: AccessBytes::default(),
             }),
@@ -305,11 +305,7 @@ mod tests {
                 receiver: Box::new(table(1)),
                 idx: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(0))),
                 idx_signedness: IndexSignedness::default(),
-                check: Stamped::new(
-                    BoundsCheckPolicy::Checked,
-                    PassId::Lowering,
-                    Reason::Conservative,
-                ),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Const(BUFFER_ELEMENTS),
                 bytes: AccessBytes::default(),
             }),

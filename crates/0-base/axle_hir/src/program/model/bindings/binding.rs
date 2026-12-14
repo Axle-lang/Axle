@@ -116,9 +116,9 @@ pub struct HirLocal {
     pub frame_reclaims_owned_graph: bool,
     /// `Some(N)` when the local was **declared** by a `T[N]` /
     /// `T[N](v)` / `new T[N]` expression with a constant `N`.
-    /// Populated by `axle_sema_lowering::hir_builder::stmt::var_decl` at
-    /// lowering time and never rewritten. `None` for dynamic / non-array
-    /// initialisers.
+    /// Populated through [`Self::set_static_buf_count`] by
+    /// `axle_sema_lowering::hir_builder::stmt::var_decl` at lowering time and
+    /// never rewritten. `None` for dynamic / non-array initialisers.
     ///
     /// The count names the first buffer the local held, so it is not the
     /// local's length once the body re-binds it. It is read through
@@ -311,5 +311,14 @@ mod tests {
         assert!(!local.binder_owns_payload);
         assert!(!local.payload_moved_out);
         assert_eq!(local.static_buf_count, None);
+    }
+
+    /// The declaring initialiser's count reaches the local through its door.
+    #[test]
+    fn test_set_static_buf_count_records_the_declared_count() {
+        const DECLARED_COUNT: u64 = 64;
+        let mut local = HirLocal::default();
+        local.set_static_buf_count(Some(DECLARED_COUNT));
+        assert_eq!(local.static_buf_count, Some(DECLARED_COUNT));
     }
 }

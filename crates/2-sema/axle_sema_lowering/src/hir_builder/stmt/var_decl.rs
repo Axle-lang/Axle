@@ -104,11 +104,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // `T[N](v)` / `new T[N]` with literal N). Stamped on
     // `HirLocal::static_buf_count`, which the length and bounds proofs read
     // through `axle_sema_facts::place::counts::BufferCounts`.
-    let static_buf_count = init.as_ref().and_then(static_array_count);
-    ctx.fn_ctx.current_locals.push(HirLocal {
-        static_buf_count,
-        ..HirLocal::new(local, decl.name.clone(), ty.clone(), span)
-    });
+    let mut declared = HirLocal::new(local, decl.name.clone(), ty.clone(), span);
+    declared.set_static_buf_count(init.as_ref().and_then(static_array_count));
+    ctx.fn_ctx.current_locals.push(declared);
 
     // A range stated here is read at every later use, so only a binding whose
     // value cannot change may carry it: a `let` (a range describes an integer,

@@ -67,10 +67,12 @@ impl HirVisitMut for AccessBytesStamper {
         walk_hir_expr_mut(self, expr);
         match &mut expr.kind {
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
-                f.bytes = projected_from(&f.receiver);
+                let verdict = projected_from(&f.receiver);
+                f.set_bytes(verdict);
             }
             HirExprKind::Index(i) => {
-                i.bytes = index_verdict(&i.receiver, &self.aligns);
+                let verdict = index_verdict(&i.receiver, &self.aligns);
+                i.set_bytes(verdict);
             }
             HirExprKind::Call(call) => stamp_lane_buffer(call),
             _ => {}
@@ -80,13 +82,13 @@ impl HirVisitMut for AccessBytesStamper {
     fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
         walk_hir_lvalue_mut(self, lvalue);
         match lvalue {
-            HirLValue::Field {
-                receiver, bytes, ..
-            } => *bytes = projected_from(receiver),
-            HirLValue::Index {
-                receiver, bytes, ..
-            } => {
-                *bytes = index_verdict(receiver, &self.aligns);
+            HirLValue::Field { receiver, .. } => {
+                let verdict = projected_from(receiver);
+                lvalue.set_field_bytes(verdict);
+            }
+            HirLValue::Index { receiver, .. } => {
+                let verdict = index_verdict(receiver, &self.aligns);
+                lvalue.set_index_bytes(verdict);
             }
             HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Deref(_) | HirLValue::Error => {}
         }

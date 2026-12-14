@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50985  (298 files)
+  hir_builder/                             50984  (298 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -384,13 +384,13 @@ src/
       propagate.rs                           158
       scope.rs                               266
       tests.rs                               310  [test]
-    ctx/                                    1795  (12 files)
+    ctx/                                    1796  (12 files)
       callable.rs                            112
       crate_ctx.rs                            91
       diagnostics.rs                         126
       function_ctx.rs                        156
       generics.rs                            207
-      lower_ctx.rs                           421
+      lower_ctx.rs                           422
       mod.rs                                  28
       options.rs                              95
       scope_doors.rs                         128
@@ -641,7 +641,7 @@ src/
           mod.rs                             259
           rewrite.rs                         399
           verify.rs                          175
-    stmt/                                   3116  (19 files)
+    stmt/                                   3114  (19 files)
       block.rs                               161
       defer.rs                                17
       destructure.rs                         169
@@ -655,7 +655,7 @@ src/
       return_stmt.rs                          42
       super_call.rs                          189
       synchronized.rs                        104
-      var_decl.rs                            314
+      var_decl.rs                            312
       loops/                                 940  (5 files)
         for_of_array.rs                      208
         for_of_iteration.rs                  280
@@ -716,7 +716,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            50828  (375 files)
+  hir_analyses/                            50834  (375 files)
     mod.rs                                   150
     schedule.rs                              411
     schedule_bounds.rs                       132
@@ -745,12 +745,12 @@ src/
         journal.rs                           132
         journal_tests.rs                     278  [test]
         verdict.rs                           167
-    arithmetic/                             2513  (24 files)
+    arithmetic/                             2516  (24 files)
       div_guard.rs                           260
       loop_invariant_divisor.rs              298
       mod.rs                                  16
       positive_range.rs                      120
-      scalar_signedness.rs                   117
+      scalar_signedness.rs                   120
       assume_utility/                        770  (6 files)
         filter.rs                            133
         mod.rs                                56
@@ -996,9 +996,9 @@ src/
         mod.rs                                53
         tests.rs                             857  [test]
         walker.rs                            278
-    layout/                                 2008  (14 files)
+    layout/                                 2010  (14 files)
       access_align.rs                        285
-      access_bytes.rs                        227
+      access_bytes.rs                        229
       field_receiver.rs                       71
       mod.rs                                  14
       rtti_layout.rs                         247
@@ -1013,16 +1013,16 @@ src/
         mod.rs                                44
         rank.rs                              134
         slots.rs                             145
-    length/                                 1148  (10 files)
+    length/                                 1149  (10 files)
       len_source.rs                          354
       mod.rs                                  10
-      field_len/                             784  (7 files)
+      field_len/                             785  (7 files)
         candidates.rs                        111
         constructors.rs                      189
         count.rs                              85
         mod.rs                                73
         scan.rs                              225
-        stamp.rs                             101
+        stamp.rs                             102
         tests.rs                             589  [test]
       len_source/                              0  (1 files)
         tests.rs                             578  [test]
@@ -1270,7 +1270,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              74124  (429 files)
+  hir_passes/                              74123  (429 files)
     config.rs                                283
     mod.rs                                    63
     temp_local.rs                            140
@@ -1281,15 +1281,15 @@ src/
       pass.rs                                 62
       region.rs                              167
       tests.rs                               606  [test]
-    concurrency/                            3043  (12 files)
+    concurrency/                            3042  (12 files)
       mod.rs                                   4
-      async_lowering/                       3039  (11 files)
+      async_lowering/                       3038  (11 files)
         departure_hoist.rs                   272
         extract.rs                           100
         flag_classes.rs                      353
         frame.rs                             195
         frame_release.rs                     311
-        mod.rs                               375
+        mod.rs                               374
         normalize.rs                         275
         release_nulling.rs                   433
         rewrite.rs                           236

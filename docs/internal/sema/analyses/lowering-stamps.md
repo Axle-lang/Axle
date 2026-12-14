@@ -83,6 +83,9 @@ dereference for an answer it discards.
   fact, each has its own door and the rule that keeps them apart lives in the door,
   not at the call sites: `HirCastExpr::settle_value_fit` (range) declines when the
   relational pass owns the stamp, `refine_width_fit` (relational) only raises it.
+  A fact states *which writer may overwrite which* once, in its door, and the
+  table below lists them; the two facts whose rule is "the candidate wins unless
+  the held stamp is stronger" share `Stamped::merged_with`.
 - **The doors of the analysis stamps on `HirFunction`, `HirLocal`, loop metas,
   accesses and allocations sit in `program/model/functions/analysis_doors.rs`; the `HirLocal` and `HirParameter` doors sit in `program/model/bindings/binding_doors.rs`.**
 - **The doors of a `HirProgram` fact sit in `program/fact_doors.rs`**, and the
@@ -92,10 +95,11 @@ dereference for an answer it discards.
   pass concludes (`cold_if_arms`, `requires_zero_init`, `address_taken`,
   `thread_local_shared_classes`, `program_weak_free`) has a `set_*` door there
   too. Only the lint-confined node structs (`HirFunction`, `HirLocal`,
-  `HirParameter`) and the two lint-confined payloads (`HirIndexExpr`, reached
+  `HirParameter`), the two lint-confined payloads (`HirIndexExpr`, reached
   through `HirExprKind::Index(i)`, and the `Index` variant of `HirLValue`,
-  reached through its struct pattern) have their doors enforced mechanically;
-  the program doors are held by review. A few program facts still have no door
+  reached through its struct pattern) and the fact group `DivFacts` (reached
+  through `HirArithBinary::div_mut`, its doors read from `axle_hir_core`) have
+  their doors enforced mechanically; the program doors are held by review. A few program facts still have no door
   (`subclass_closure`, `trait_dispatch_rows`).
 - **A fact two passes complete has one door and a documented split.**
   `HirParameter::abi_attrs` is written whole by `set_abi_attrs`: `param_abi_attrs`
@@ -117,6 +121,32 @@ dereference for an answer it discards.
   drift at the first pass that updates one of them, and nothing goes red. The
   node the fact describes holds it; a program table holds only what is *about
   the program*.
+
+## Who may overwrite whom
+
+A fact with more than one writer states its rule once. Two rules, the bounds
+policy and the arithmetic fit, are `Stamped::merged_with` over a `supersedes`
+function that lives beside the value type
+(`crates/0-base/axle_hir_core/src/stamp/mod.rs`); the rest are plain doors, where
+the last write wins because the schedule orders the writers.
+
+| Fact | Writers, in schedule order | Rule | Door |
+|---|---|---|---|
+| `HirIndexExpr::check`, `HirLValue::Index::check` | lowering, then every elision system | the **first prover** keeps the credit: a candidate replaces the stamp only when it moves the policy (`Checked` to `Elided`); a waiver is never reclassified | `set_check`, `set_index_check` (`crates/0-base/axle_hir_core/src/verdict/access/bounds_check.rs`) |
+| `OverflowSafety::fit` | lowering, the range pass, `loop_bounds_hoist`, the passes that build arithmetic in range | the **stronger claim** wins; an equal claim keeps the first attribution and a refusal never writes | `OverflowSafety::set_fit` (`crates/0-base/axle_hir_core/src/verdict/arithmetic/arith.rs`) |
+| `HirCastExpr::narrowing_fit` | lowering, the range pass, the relational width stamp | the range pass rewrites a stamp lowering or it wrote, positive and negative; the relational pass always lands, with its own provenance | `settle_value_fit`, `refine_width_fit` (`crates/0-base/axle_hir/src/expr/payloads/type_ops.rs`) |
+| `DivFacts::guard` | `div_guard`, `loop_invariant_divisor`, the passes that rebuild a division | an equal plan keeps the first provenance; a different plan takes the new one | `DivFacts::set_guard` (`crates/0-base/axle_hir_core/src/verdict/arithmetic/div.rs`) |
+| `DivFacts::{lhs,rhs}_range` | the range pass | written whole every round, the default included | `set_lhs_range`, `set_rhs_range` |
+| `len_source` of an index access | lowering from the type, `len_source`, then `field_len` | `len_source` restates what the declaring local proves, **a constant or a header, and may withdraw a type-derived constant** for a re-bound local; `field_len` only turns a `Header` into the whole-program constant and keeps every other source | `set_len_source`, then `fold_whole_program_len` (`crates/0-base/axle_hir/src/program/model/functions/analysis_doors.rs`) |
+| `HirFunction::returns_fresh_alloc` | `drop_insertion` (bodies), the stdlib synthesis (bodiless declarations), `async_lowering` | the first two write whole and never meet on one function; `async_lowering` runs after and **withdraws** the proof, because the declared return it was about is replaced by a resume code | `set_returns_fresh_alloc`, `withdraw_returns_fresh_alloc` (`crates/0-base/axle_hir/src/program/model/functions/function_doors.rs`) |
+| `signedness` of arithmetic, comparison, bit and cast nodes | a transform that rebuilds the node, then `scalar_signedness` | **last write wins**, and the analysis runs after every transform and restates the answer, so no provisional value reaches codegen | `set_signedness` (`crates/0-base/axle_hir/src/expr/payloads/operators.rs`) |
+| `bytes` of an access | `access_bytes` | written whole, every run | `set_bytes`, `set_field_bytes`, `set_index_bytes` |
+| `HirLocal::static_buf_count` | `hir_builder::stmt::var_decl`, once, at the declaration | **never rewritten**: it names the first buffer the local held, and a re-binding is the reader's refusal | `set_static_buf_count` |
+
+The export of `returns_fresh_alloc` keeps one bit (`HirFunctionExport`), and the
+consumer rebuilds the stamp from it. The rebuild is exact only while `true` has
+the single origin `drop_insertion`; a second writer of `true` would make the
+consumer's dump credit the wrong pass.
 
 ## Master table of stamps
 

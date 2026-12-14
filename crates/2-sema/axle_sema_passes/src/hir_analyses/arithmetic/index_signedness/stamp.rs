@@ -36,11 +36,11 @@ impl HirVisitMut for IndexStamper<'_> {
             }
             HirExprKind::RangeBinary(r) => {
                 let both_nonneg = self.is_nonneg(&r.lo) && self.is_nonneg(&r.hi);
-                r.signedness = if both_nonneg {
-                    RangeSignedness::BothNonNeg
-                } else {
-                    RangeSignedness::MixedSigned
+                let signedness = match both_nonneg {
+                    true => RangeSignedness::BothNonNeg,
+                    false => RangeSignedness::MixedSigned,
                 };
+                r.set_signedness(signedness);
             }
             _ => {}
         }
