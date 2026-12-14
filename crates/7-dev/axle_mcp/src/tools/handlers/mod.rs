@@ -8,12 +8,12 @@
 //!
 //! Entry: called by the dispatcher in [`super`].
 
+mod emit_kind;
 mod fmt;
 
 pub(super) use fmt::format;
 
 use std::collections::BTreeSet;
-use std::env::consts;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{fs, process};
@@ -31,14 +31,17 @@ use crate::compile::{
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::Budget;
-use crate::{exec, introspect, sandbox};
+use crate::{exec, introspect, opt_arg, sandbox};
+
+use emit_kind::EmitKind;
 
 static BUILD_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Codegen optimisation level from the request's `opt` (0..3), default 0.
-fn opt_level(args: &Value) -> OptLevel {
-    let level = args.get("opt").and_then(Value::as_u64).unwrap_or(0);
-    OptLevel::from_u8(level.min(u64::from(u8::MAX)) as u8)
+/// Codegen optimisation level from the request's `opt` (0..3), default 0. A
+/// value the schema does not allow is answered with the refusal envelope instead
+/// of being read as another level.
+fn opt_level(args: &Value) -> Result<OptLevel, String> {
+    opt_arg::opt_level(args)
 }
 
 /// A boolean switch of the request: absent is `false`, and a value of any other
@@ -119,6 +122,10 @@ fn spy_hir(unit: &Unit, args: &Value) -> Envelope {
 
 /// `axle_llvm` — a filtered `.ll` view (summary | fn:<name> | grep:<p> | full).
 pub fn llvm(args: &Value) -> Envelope {
+    let opt = match opt_level(args) {
+        Ok(opt) => opt,
+        Err(message) => return sandbox::bad_arg(message),
+    };
     let unit = match compile_input(args) {
         Ok(u) => u,
         Err(fail) => return fail.into_envelope(),
@@ -127,7 +134,7 @@ pub fn llvm(args: &Value) -> Envelope {
         .get("mode")
         .and_then(Value::as_str)
         .unwrap_or("summary");
-    introspect::llvm::render(&unit, mode, opt_level(args), &Budget::from_args(args))
+    introspect::llvm::render(&unit, mode, opt, &Budget::from_args(args))
 }
 
 /// `axle_ast` — a filtered AST view (summary | decl:<name> | full).
@@ -169,25 +176,45 @@ pub fn ast(args: &Value) -> Envelope {
 
 /// `axle_verify` — re-parse the emitted IR and run `module.verify()`.
 pub fn verify(args: &Value) -> Envelope {
+    let opt = match opt_level(args) {
+        Ok(opt) => opt,
+        Err(message) => return sandbox::bad_arg(message),
+    };
     let unit = match compile_input(args) {
         Ok(u) => u,
         Err(fail) => return fail.into_envelope(),
     };
-    introspect::verify::render(&unit, opt_level(args))
+    introspect::verify::render(&unit, opt)
+}
+
+/// The request's `expect` codes. An entry that is not a string is refused by
+/// index: dropping it would shrink the expectation and let a strict match pass
+/// on fewer codes than the caller listed.
+fn expected_codes(args: &Value) -> Result<Vec<String>, String> {
+    match args.get("expect") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                entry.as_str().map(str::to_string).ok_or_else(|| {
+                    format!(
+                        "`expect[{index}]` must be a code string such as \"E0308\", got {entry}"
+                    )
+                })
+            })
+            .collect(),
+        Some(other) => Err(format!("`expect` must be an array of codes, got {other}")),
+    }
 }
 
 /// `axle_expect_fail` — assert the input fails with (exactly, if `strict`)
 /// the expected `Exxxx` codes. Powers `compile_fail` fixture authoring.
 pub fn expect_fail(args: &Value) -> Envelope {
-    let expected: Vec<String> = args
-        .get("expect")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
+    let expected = match expected_codes(args) {
+        Ok(codes) => codes,
+        Err(message) => return sandbox::bad_arg(message),
+    };
     if expected.is_empty() {
         return Envelope::new(
             Verdict::Fail,
@@ -319,38 +346,49 @@ pub fn matrix(args: &Value) -> Envelope {
 
 /// `axle_run` — compile then execute the binary, bounded.
 pub fn run(args: &Value) -> Envelope {
+    let opt = match opt_level(args) {
+        Ok(opt) => opt,
+        Err(message) => return sandbox::bad_arg(message),
+    };
     let unit = match compile_input(args) {
         Ok(u) => u,
         Err(fail) => return fail.into_envelope(),
     };
-    exec::run(&unit, opt_level(args), args)
+    exec::run(&unit, opt, args)
 }
 
 /// Resolve the output path for `build`: an explicit `out`, or a generated
 /// name in the sandbox `build/` directory keyed by emit extension. The
 /// error is the raw I/O message so the caller frames the envelope.
-fn resolve_out(args: &Value, emit: &str) -> Result<PathBuf, String> {
+fn resolve_out(args: &Value, emit: EmitKind) -> Result<PathBuf, String> {
     if let Some(out) = args.get("out").and_then(Value::as_str) {
         return Ok(PathBuf::from(out));
     }
     let dir = sandbox::base_dir().join("build");
     fs::create_dir_all(&dir).map_err(|e| format!("{e}"))?;
-    let ext = match emit {
-        "object" => ".o",
-        "bitcode" => ".bc",
-        _ => consts::EXE_SUFFIX,
-    };
     let nonce = BUILD_COUNTER.fetch_add(1, Ordering::Relaxed);
-    Ok(dir.join(format!("axle_build_{}_{}{}", process::id(), nonce, ext)))
+    Ok(dir.join(format!(
+        "axle_build_{}_{}{}",
+        process::id(),
+        nonce,
+        emit.extension()
+    )))
 }
 
 /// `axle_build` — full pipeline to a binary / object / bitcode artefact.
 pub fn build(args: &Value) -> Envelope {
+    let emit = match EmitKind::of_args(args) {
+        Ok(emit) => emit,
+        Err(message) => return sandbox::bad_arg(message),
+    };
+    let opt = match opt_level(args) {
+        Ok(opt) => opt,
+        Err(message) => return sandbox::bad_arg(message),
+    };
     let unit = match compile_input(args) {
         Ok(u) => u,
         Err(fail) => return fail.into_envelope(),
     };
-    let emit = args.get("emit").and_then(Value::as_str).unwrap_or("binary");
     let out = match resolve_out(args, emit) {
         Ok(p) => p,
         Err(io) => {
@@ -358,25 +396,21 @@ pub fn build(args: &Value) -> Envelope {
                 .with_error(ErrorInfo::toolchain("E_SANDBOX_IO", io))
         }
     };
-    let compiler = unit.compiler("mcp_build", opt_level(args));
+    let compiler = unit.compiler("mcp_build", opt);
     let result = match emit {
         // Only the linked-executable emit carries the final-exe intent
         // (ELF/Linux → non-PIE); object / bitcode stay relocatable (PIC).
-        "binary" => unit
+        EmitKind::Binary => unit
             .link_into(compiler)
             .with_final_exe(FinalArtifact::Executable)
             .compile_hir_to_binary(&unit.hir, &out, None),
-        "object" => compiler.compile_hir_to_object(&unit.hir, &out),
-        "bitcode" => compiler.compile_hir_to_bitcode_file(&unit.hir, &out),
-        other => {
-            return Envelope::new(Verdict::Fail, format!("unknown emit `{other}`")).with_error(
-                ErrorInfo::tool("E_BAD_ARGS", format!("unknown emit `{other}`")),
-            )
-        }
+        EmitKind::Object => compiler.compile_hir_to_object(&unit.hir, &out),
+        EmitKind::Bitcode => compiler.compile_hir_to_bitcode_file(&unit.hir, &out),
     };
+    let label = emit.label();
     match result {
-        Ok(()) => Envelope::new(Verdict::Created, format!("build {emit} OK"))
-            .with_data(json!({ "artifact_path": out.display().to_string(), "emit": emit })),
+        Ok(()) => Envelope::new(Verdict::Created, format!("build {label} OK"))
+            .with_data(json!({ "artifact_path": out.display().to_string(), "emit": label })),
         Err(errors) => codegen_fail(&errors, &unit.source),
     }
 }
@@ -386,30 +420,6 @@ mod tests {
     use super::*;
     use crate::compile;
 
-    // ── opt_level ────────────────────────────────────────────────────
-
-    #[test]
-    fn test_opt_level_missing_opt_key_defaults_to_o0() {
-        assert_eq!(opt_level(&json!({})), OptLevel::O0);
-    }
-
-    #[test]
-    fn test_opt_level_reads_the_requested_level() {
-        assert_eq!(opt_level(&json!({"opt": 2})), OptLevel::O2);
-    }
-
-    /// Anti-regression: a value above the `u8` range must saturate
-    /// through `.min(u8::MAX)` rather than truncate/wrap — a wrapped
-    /// `as u8` on `256` would silently produce `0` (`OptLevel::O0`,
-    /// the OPPOSITE of "maximum optimisation").
-    #[test]
-    fn test_opt_level_huge_value_saturates_to_o3_not_wraps_to_o0() {
-        assert_eq!(
-            opt_level(&json!({"opt": 999_999_999_999_u64})),
-            OptLevel::O3
-        );
-    }
-
     // ── resolve_out ──────────────────────────────────────────────────
     //
     // Only the explicit-`out` branch is I/O-free (the fallback branch
@@ -417,7 +427,7 @@ mod tests {
 
     #[test]
     fn test_resolve_out_explicit_path_used_verbatim_regardless_of_emit() {
-        for emit in ["binary", "object", "bitcode"] {
+        for emit in [EmitKind::Binary, EmitKind::Object, EmitKind::Bitcode] {
             let got =
                 resolve_out(&json!({"out": "/tmp/axle_test_out"}), emit).expect("explicit out");
             assert_eq!(got, PathBuf::from("/tmp/axle_test_out"));
@@ -442,15 +452,51 @@ mod tests {
         assert!(env.is_tool_error());
     }
 
-    /// Anti-regression: `expect` entries are filtered through
-    /// `Value::as_str` — a list holding only non-string JSON values
-    /// (numbers, bools) must filter down to empty and hit the SAME
-    /// "at least one code" gate, not silently stringify them.
+    /// A non-string entry is refused naming its index, also when valid codes
+    /// surround it: dropping it would let a strict match pass on fewer codes.
     #[test]
-    fn test_expect_fail_non_string_expect_entries_filter_to_empty() {
-        let env = expect_fail(&json!({"expect": [42, true, null]}));
-        assert!(env.is_tool_error());
-        assert_eq!(env.summary, "`expect` requires at least one code");
+    fn test_expect_fail_non_string_expect_entry_is_refused_by_index() {
+        for expect in [json!([42, true, null]), json!(["E0308", 42])] {
+            let env = expect_fail(&json!({ "expect": expect }));
+            assert!(env.is_tool_error());
+            assert!(
+                env.summary.contains("`expect["),
+                "the refusal must name the entry: {}",
+                env.summary
+            );
+        }
+        assert!(expect_fail(&json!({"expect": "E0308"})).is_tool_error());
+    }
+
+    // ── opt: one reader, every handler refuses a bad shape ───────────────
+
+    const TINY: &str = "fn main() : void {}";
+
+    fn assert_opt_refused(env: &Envelope) {
+        assert!(env.is_tool_error(), "a bad `opt` must be a tool error");
+        let err = env.error.as_ref().expect("a refusal carries an error");
+        assert_eq!(err.code, "E_BAD_ARGS");
+        assert!(env.summary.contains("`opt`"), "{}", env.summary);
+    }
+
+    #[test]
+    fn test_handlers_refuse_a_bad_opt_before_compiling() {
+        for opt in [json!("2"), json!(-1), json!(7), json!(true), json!(2.0)] {
+            let args = json!({ "inline": TINY, "opt": opt });
+            assert_opt_refused(&llvm(&args));
+            assert_opt_refused(&verify(&args));
+            assert_opt_refused(&run(&args));
+            assert_opt_refused(&build(&args));
+        }
+    }
+
+    #[test]
+    fn test_build_refuses_an_unknown_emit_before_creating_the_sandbox() {
+        for emit in [json!("exe"), json!(3)] {
+            let env = build(&json!({ "inline": TINY, "emit": emit }));
+            assert!(env.is_tool_error());
+            assert!(env.summary.contains("emit"), "{}", env.summary);
+        }
     }
 
     // ── ast: the input-shape gate (no compile needed) ───────────────────

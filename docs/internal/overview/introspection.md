@@ -35,27 +35,33 @@ rather than the program's. On a program large enough for the question to matter,
 that cap is always biting.
 
 **A refusal is not an access.** Several passes pose the same obligation about the
-same indexed access, and each files its own verdict — so the refusal count is an
-upper bound on the number of guarded sites, not a count of them. `not:` therefore
-reports `distinct_sites` beside `total`, and each `by_blocker` row carries its
-own `sites`. A verdict with no node — a whole-function conclusion, such as "no
-local in this function carries a known element count" — is placed by its
-function instead, because it names a place to work on just as a per-access
-verdict does and counting it as nothing reported a fifth of one program's
-refusals as unlocatable. Both locators are printed on every row: `function` and
-`node`, either of which may be absent, and a verdict carrying neither is
-genuinely unplaceable and counts for no site.
+same indexed access, and each files its own verdict. So the refusal count is an
+upper bound on the number of guarded sites, not a count of them.
+
+`not:` therefore reports `distinct_sites` beside `total`, and each `by_blocker`
+row carries its own `sites`.
+
+A verdict with no node is placed by its function instead. A whole-function
+conclusion, such as "no local in this function carries a known element count",
+names a place to work on just as a per-access verdict does. Counting it as
+nothing reported a fifth of one program's refusals as unlocatable.
+
+Both locators are printed on every row: `function` and `node`, either of which
+may be absent. A verdict carrying neither is genuinely unplaceable and counts
+for no site.
 
 ## `axle_matrix` — N sources × M configurations, only what differs
 
 The unit is a cell: one source under one configuration. A configuration is an
-optimisation level **and** a set of transforms to run without — disabling a pass
-and re-reading the counts is the only way to *attribute* an effect to it, as
-opposed to arguing it from the pass's source. A transform name arriving as JSON
-resolves through `Transform::from_label` and is rejected if unknown, so a typo
-cannot masquerade as "that pass changes nothing". A **mandatory** name is
-rejected too: a `PassTier::Lower` pass has no "without" build to compare against,
-because the program is not correct without it.
+optimisation level **and** a set of transforms to run without.
+
+Disabling a pass and re-reading the counts is the only way to *attribute* an
+effect to it. Arguing it from the pass's source is not attribution.
+
+| Input | Handling |
+|---|---|
+| A transform name arriving as JSON, unknown | Rejected: resolved by `Transform::from_label`, so a typo cannot masquerade as "that pass changes nothing" |
+| A **mandatory** name (`PassTier::Lower`) | Rejected: there is no "without" build to compare against, because the program is not correct without it |
 
 **The target is an axis too.** A configuration may carry `target_cpu` and
 `target_features`, with the meaning the `axle build` flags have. Sema plans lane
@@ -101,25 +107,48 @@ fired" is reading the wrong axis.
 **`opt` is an integer from 0 to 3, or absent for `-O0`.** Any other value is refused
 with a sentence: the command line saturates a typo upward, but a cell labelled
 `O4` that compiled as `O3` would be an answer shaped like a real one. The cell's
-label is read off the parsed level, never off the number the caller wrote.
+label is read off the parsed level, never off the number the caller wrote. One
+reader (`crates/7-dev/axle_mcp/src/opt_arg.rs`) serves the matrix and the
+tools that emit IR (`axle_llvm`, `axle_verify`, `axle_run`, `axle_build`), so a
+string, a negative, a fraction or a boolean is refused the same way everywhere.
+
+**Every argument of the wrong shape is refused, never dropped.**
+
+| Argument | Refusal |
+|---|---|
+| A `configs` entry that is not an object | Refused by index |
+| An empty `configs` list | Refused with its own sentence |
+| A non-string `expect` code or run `args` entry | Refused by index |
+| A `timeout_ms` or `emit` of the wrong type | Refused |
+| `axle_build` `emit` | Checked before anything is written |
+
+`axle_llvm` `fn:<name>` takes the exact symbol first, then the single symbol
+that contains the name. Several candidates are refused with their list.
 
 **An index is an index in either position.** The HIR-stage `checked_indices` /
 `elided_indices` / `waived_indices` triple counts the stamped `BoundsCheckPolicy`
-of every indexed access, in read **and** in write position — `a[i]`, `a[i] = v`, `a[i] += v`, `a[i]++`. The IR side
-cannot tell them apart: every guard that survives is one call to the same trap
-symbol. A HIR row that counted only reads would sit beside an IR row that counted
-both, incomparable by exactly the number of indexed stores, with nothing in
-either row to say so. For the same reason the HIR walk covers the lambda table
-as well as the function table: a lambda body is emitted like any other function.
+of every indexed access, in read **and** in write position: `a[i]`, `a[i] = v`,
+`a[i] += v`, `a[i]++`.
+
+The IR side cannot tell them apart, because every guard that survives is one
+call to the same trap symbol. A HIR row that counted only reads would sit beside
+an IR row that counted both. The two would be incomparable by exactly the number
+of indexed stores, with nothing in either row to say so.
+
+For the same reason the HIR walk covers the lambda table as well as the function
+table: a lambda body is emitted like any other function.
 
 **An event counter reads call sites, not declarations.** `bounds_traps`,
-`allocations` and `exception_polls` count what the body *does*: a module declares
-every runtime symbol it might branch to, and that declaration outlives the last
-call site, so counting it reports one trap on a function whose proof removed
-them all — a floor the metric can never reach zero from, on the one question it
-exists to answer. `nullable_boxes` is read over the whole module on purpose: it
-counts a *type*, and a `{ i1, i64 }` in a signature is a box that crosses the ABI
-whether or not this module ever builds one.
+`allocations` and `exception_polls` count what the body *does*.
+
+A module declares every runtime symbol it might branch to, and that declaration
+outlives the last call site. Counting the declaration reports one trap on a
+function whose proof removed them all: a floor the metric can never reach zero
+from, on the one question it exists to answer.
+
+`nullable_boxes` is read over the whole module on purpose. It counts a *type*,
+and a `{ i1, i64 }` in a signature is a box that crosses the ABI whether or not
+this module ever builds one.
 
 `exception_polls` is the narrowest of the three, and says so in its name: it
 counts the `axle_has_exception` probe, which is the question a site asks when

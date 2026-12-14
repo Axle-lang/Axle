@@ -181,9 +181,17 @@ mod tests {
             .map(|x| x * 2f32.powi(-100))
             .chain(operands.iter().copied())
             .collect();
-        for (i, a) in scaled.iter().enumerate().step_by(3) {
-            for b in scaled.iter().skip(i % 7).step_by(5) {
-                for c in scaled.iter().skip(i % 11).step_by(13) {
+        /// Strides over the operand list for `a`, `b` and `c`, and the moduli that
+        /// offset the later two by the position of `a`: distinct primes, so the
+        /// sampled triples do not fall into a short repeating pattern.
+        const A_STRIDE: usize = 3;
+        const B_STRIDE: usize = 5;
+        const C_STRIDE: usize = 13;
+        const B_OFFSET_MODULUS: usize = 7;
+        const C_OFFSET_MODULUS: usize = 11;
+        for (i, a) in scaled.iter().enumerate().step_by(A_STRIDE) {
+            for b in scaled.iter().skip(i % B_OFFSET_MODULUS).step_by(B_STRIDE) {
+                for c in scaled.iter().skip(i % C_OFFSET_MODULUS).step_by(C_STRIDE) {
                     let fused = through_f64(*a, *b, *c);
                     let reference = a.mul_add(*b, *c);
                     assert!(
@@ -210,7 +218,13 @@ mod tests {
         /// A block that leaves a tail after one step.
         const WITH_TAIL: usize = 6;
         let operands = f32_operands();
-        for window in operands.windows(3 * WHOLE).step_by(7) {
+        /// The three operands a block holds, and the distance between blocks.
+        const OPERANDS_PER_BLOCK: usize = 3;
+        const BLOCK_STRIDE: usize = 7;
+        for window in operands
+            .windows(OPERANDS_PER_BLOCK * WHOLE)
+            .step_by(BLOCK_STRIDE)
+        {
             let (a, rest) = window.split_at(WHOLE);
             let (b, c) = rest.split_at(WHOLE);
             let mut whole = [0.0f32; WHOLE];

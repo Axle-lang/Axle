@@ -2,6 +2,10 @@
 //! kernel that computes one: the kernels are held to each other and to the
 //! platform's `mul_add` on the same values.
 
+/// How many operands each list holds: the hand-picked extremes first, then
+/// generated values up to this count.
+const OPERAND_COUNT: usize = 256;
+
 /// The next value of a xorshift64 stream: a fixed sequence, so a failure
 /// reproduces.
 fn next(state: &mut u64) -> u64 {
@@ -33,7 +37,7 @@ pub(in crate::simd_dispatch) fn f64_operands() -> Vec<f64> {
         3.0,
     ];
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
-    while out.len() < 256 {
+    while out.len() < OPERAND_COUNT {
         let value = f64::from_bits(next(&mut state));
         if value.is_finite() {
             out.push(value);
@@ -62,7 +66,7 @@ pub(in crate::simd_dispatch) fn f32_operands() -> Vec<f32> {
         3.0,
     ];
     let mut state = 0xD1B5_4A32_D192_ED03u64;
-    while out.len() < 256 {
+    while out.len() < OPERAND_COUNT {
         let value = f32::from_bits(next(&mut state) as u32);
         if value.is_finite() {
             out.push(value);

@@ -97,7 +97,9 @@ One thread-local log, opt-in, refusing to nest.
 
 The `axle_why` introspection tool (`crates/7-dev/axle_mcp/src/introspect/why.rs`)
 resolves `ir:<ssa-name>`, and it compiles at `-O0` by construction
-(`compile_recording_attribution`). The recorder files the names the lowerers
+(`compile_recording_attribution`) with the compiler of the analysed unit, so a
+requested CPU or feature list shapes what is attributed; a busy recorder and a
+program that does not lower are told apart. The recorder files the names the lowerers
 mint; the LLVM pipeline renames or removes values, so a name read out of an
 optimised dump may have no node to resolve to. The LLVM
 pipeline's own decisions are outside this record entirely — what is recorded is

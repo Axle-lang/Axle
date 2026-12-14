@@ -38,7 +38,25 @@ fn parse(raw: Option<&str>) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
+    use crate::simd_dispatch::cpu_features::{CpuLevel, FmaUnit, HostSimd};
+
     use super::parse;
+
+    /// Past the top of the ladder, and the largest the byte holds.
+    const OUT_OF_LADDER: [&str; 3] = ["4", "9", "255"];
+
+    /// The module's contract: a value naming no level lowers nothing, so the
+    /// widest host keeps its level and its FMA unit.
+    #[test]
+    fn test_cap_out_of_ladder_value_leaves_the_widest_host_unlowered() {
+        let widest = HostSimd {
+            level: CpuLevel::V4,
+            fma: FmaUnit::Fused,
+        };
+        for raw in OUT_OF_LADDER {
+            assert_eq!(widest.capped(parse(Some(raw))), widest, "{raw}");
+        }
+    }
 
     #[test]
     fn test_parse_reads_a_level_and_ignores_the_rest() {

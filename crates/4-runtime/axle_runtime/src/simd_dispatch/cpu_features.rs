@@ -440,6 +440,15 @@ mod tests {
     #[test]
     fn test_detect_host_claims_only_what_the_host_has() {
         let host = detect_host();
+        // The converse: a host the standard library says can run AVX2 and FMA
+        // (its detection also requires the OS to save the `ymm` state) is not
+        // read as FMA-less, which would send every fused kernel to the baseline
+        // one on a machine that can run it, nor below the v2 floor every AVX2
+        // CPU clears.
+        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+            assert_eq!(host.fma, FmaUnit::Fused);
+            assert!(host.level >= CpuLevel::V2);
+        }
         if host.level >= CpuLevel::V3 {
             assert!(std::is_x86_feature_detected!("avx2"));
             assert!(std::is_x86_feature_detected!("fma"));
@@ -463,14 +472,14 @@ mod tests {
     }
 
     #[test]
-    fn level_ordering_matches_published_hierarchy() {
+    fn test_cpu_level_ordering_follows_the_published_hierarchy() {
         assert!(CpuLevel::Baseline < CpuLevel::V2);
         assert!(CpuLevel::V2 < CpuLevel::V3);
         assert!(CpuLevel::V3 < CpuLevel::V4);
     }
 
     #[test]
-    fn detect_is_idempotent() {
+    fn test_detect_host_probed_twice_answers_the_same_level() {
         // Two back-to-back probes return the same level; no
         // hidden state between calls.
         assert_eq!(detect_host().level, detect_host().level);

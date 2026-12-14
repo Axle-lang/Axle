@@ -447,11 +447,15 @@ The `#[cfg(test)]` blocks of `simd_dispatch/fma.rs`, `fused_f32.rs` and
   values: an FMA3 CPU without AVX2 is fused at `V2`, a cap below `V3` drops the
   unit, and a cap never raises.
 - Verifies each runtime-installed trampoline (after
-  `__axle_simd_init()`) returns exactly the baseline's result.
+  `fma::install` for the host's unit) returns exactly the baseline's result.
 - Verifies `__axle_simd_init` is idempotent
-  (`cpu_features::tests::detect_is_idempotent`).
+  (`cpu_features::tests::test_detect_host_probed_twice_answers_the_same_level`).
 - Verifies the `CpuLevel` ordering matches the published hierarchy
   (`Baseline < V2 < V3 < V4`).
+- Verifies the probe against the standard library's own detection in both
+  directions: it claims nothing the host lacks, and a host the library says runs
+  AVX2 and FMA is given the fused unit.
+- Verifies an `AXLE_SIMD_LEVEL` past the top of the ladder lowers nothing.
 
 End to end, `tests/samples/compile_pass/simd/splat_fma_sum.axle` calls the
 `f64x4` FMA, which reaches the trampoline on the default target because

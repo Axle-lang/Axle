@@ -12,6 +12,7 @@ use axle_codegen::OptLevel;
 use axle_sema::Transform;
 
 use crate::compile::Target;
+use crate::opt_arg;
 
 /// One configuration: an optimisation level, a target and the transforms to run
 /// without.
@@ -25,17 +26,29 @@ pub(super) struct Config {
 
 /// Read the `configs` argument, defaulting to a single `-O0` run.
 pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
-    let Some(list) = args.get("configs").and_then(Value::as_array) else {
-        return Ok(vec![Config {
-            label: "O0".to_string(),
-            opt: OptLevel::O0,
-            target: Target::default(),
-            without: Vec::new(),
-        }]);
+    let list = match args.get("configs") {
+        None | Some(Value::Null) => {
+            return Ok(vec![Config {
+                label: "O0".to_string(),
+                opt: OptLevel::O0,
+                target: Target::default(),
+                without: Vec::new(),
+            }])
+        }
+        Some(Value::Array(list)) if list.is_empty() => {
+            return Err("`configs` must hold at least one configuration".to_string())
+        }
+        Some(Value::Array(list)) => list,
+        Some(other) => return Err(format!("`configs` must be an array, got {other}")),
     };
     let mut out = Vec::new();
-    for c in list {
-        let opt = opt_level(c)?;
+    for (index, c) in list.iter().enumerate() {
+        if !c.is_object() {
+            return Err(format!(
+                "`configs[{index}]` must be an object such as {{\"opt\": 2}}, got {c}"
+            ));
+        }
+        let opt = opt_arg::opt_level(c)?;
         // The one string boundary. An unknown name would silently leave the
         // pipeline whole and the cell would report "no difference" — a wrong
         // answer shaped exactly like a real one — so it is rejected here.
@@ -89,31 +102,6 @@ pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
         });
     }
     Ok(out)
-}
-
-/// The highest `-O` number a matrix cell names. `OptLevel::from_u8` saturates a
-/// typo upward for the command line; a cell labelled `O4` that compiled as `O3`
-/// would be a wrong answer shaped like a real one, so the matrix refuses instead.
-const HIGHEST_MATRIX_OPT: u64 = 3;
-
-/// The `opt` of one configuration: absent (or null) is `-O0`, anything else must
-/// be an integer within `0..=HIGHEST_MATRIX_OPT`.
-fn opt_level(config: &Value) -> Result<OptLevel, String> {
-    let number = match config.get("opt") {
-        None | Some(Value::Null) => return Ok(OptLevel::O0),
-        Some(value) => value.as_u64().ok_or_else(|| {
-            format!("`opt` must be an integer from 0 to {HIGHEST_MATRIX_OPT}, got {value}")
-        })?,
-    };
-    match number {
-        0 => Ok(OptLevel::O0),
-        1 => Ok(OptLevel::O1),
-        2 => Ok(OptLevel::O2),
-        HIGHEST_MATRIX_OPT => Ok(OptLevel::O3),
-        _ => Err(format!(
-            "`opt` must be an integer from 0 to {HIGHEST_MATRIX_OPT}, got {number}"
-        )),
-    }
 }
 
 /// The label stem of a level, read off the parsed level so it cannot name a
@@ -219,6 +207,29 @@ mod tests {
     fn test_configs_reject_a_mistyped_target() {
         let args = json!({"configs": [{"target_cpu": 3}]});
         assert!(configs(&args).is_err());
+    }
+
+    /// A configuration that is not an object names its index, so the caller can
+    /// find it in a long list.
+    #[test]
+    fn test_configs_rejects_a_non_object_entry_naming_its_index() {
+        for entry in [json!(2), json!("O2"), json!([2])] {
+            let args = json!({"configs": [{"opt": 1}, entry]});
+            let err = configs(&args).expect_err("a non-object entry is refused");
+            assert!(err.contains("configs[1]"), "{err}");
+        }
+    }
+
+    /// An empty list is its own mistake, not a grid whose every cell failed.
+    #[test]
+    fn test_configs_rejects_an_empty_list_with_its_own_message() {
+        let err = configs(&json!({"configs": []})).expect_err("an empty list is refused");
+        assert!(err.contains("at least one configuration"), "{err}");
+    }
+
+    #[test]
+    fn test_configs_rejects_a_non_array_value() {
+        assert!(configs(&json!({"configs": {"opt": 2}})).is_err());
     }
 
     /// A typo must not read as "no such effect".
