@@ -120,6 +120,20 @@
 //! - [`fma_inline_on_fma_target_ir`] — a vector `fma` lowers to `llvm.fma` when the
 //!   compiled target has FMA and keeps the runtime kernel when it does not, and
 //!   rounds once on both builds.
+//! - [`simd_multiversion_ir`] — a default x86-64 build defines an `x86-64-v3`
+//!   copy of a 256-bit vector function with its `fma` inline, a v3 build defines
+//!   none, and the binary passes on both bodies.
+//! - [`autovec_lane_operators_ir`] — the shifts, negations, remainders, conversions
+//!   and comparisons against a literal the vector rewrite builds are whole-vector
+//!   instructions in every lane type, and a conversion with no packed instruction
+//!   stays a scalar loop.
+//! - [`gather_literal_ir`] — a literal vector list over one table is one
+//!   `llvm.masked.gather` in the `x86-64-v3` copy and a load and an insertion per
+//!   lane in the build's own body, each lane guarded in both.
+//! - [`gather_addresses_ir`] — a literal vector list of raw reads is one
+//!   `llvm.masked.gather` over their addresses in the `x86-64-v3` copy and an
+//!   unaligned load and an insertion per lane in the build's own body, neither
+//!   calling the reader.
 
 #[path = "integration/support.rs"]
 mod support;

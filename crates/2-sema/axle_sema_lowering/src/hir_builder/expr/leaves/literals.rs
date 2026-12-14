@@ -152,6 +152,17 @@ pub(crate) fn adopt_float_literal_width(e: &mut HirExpr, target: &HirType) -> bo
     true
 }
 
+/// [`adopt_float_literal_width`] for a literal the `f32` holds exactly — the
+/// answer-preserving half, for an operator that folds nothing into a wider
+/// result. A constant that rounds in `f32` (`0.1`) keeps its own width, because
+/// comparing against the rounded value is a different question.
+pub(crate) fn adopt_exact_float_literal_width(e: &mut HirExpr, target: &HirType) -> bool {
+    if target.peel_nullable() != &HirType::F32 || !e.is_exact_in_single_precision() {
+        return false;
+    }
+    adopt_float_literal_width(e, &HirType::F32)
+}
+
 /// Lower a float literal with no target context — defaults to `f64`.
 /// Call sites that know the declared slot type call
 /// [`float_literal_with_target`] directly.

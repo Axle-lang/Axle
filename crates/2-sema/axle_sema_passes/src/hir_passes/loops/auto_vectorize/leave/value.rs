@@ -142,6 +142,7 @@ impl Vectorizer<'_> {
             BinaryOp::Sub => self.arith(ArithOp::Sub, lhs, rhs, vec_ty, span),
             BinaryOp::Mul => self.arith(ArithOp::Mul, lhs, rhs, vec_ty, span),
             BinaryOp::Div => self.arith(ArithOp::Div, lhs, rhs, vec_ty, span),
+            BinaryOp::Rem => self.arith(ArithOp::Mod, lhs, rhs, vec_ty, span),
             BinaryOp::And => self.bit(BitOp::And, lhs, rhs, vec_ty, span),
             BinaryOp::Or => self.bit(BitOp::Or, lhs, rhs, vec_ty, span),
             BinaryOp::Xor => self.bit(BitOp::Xor, lhs, rhs, vec_ty, span),

@@ -132,6 +132,10 @@ impl Loop {
                     return Err(Refusal::MayTrap);
                 }
 
+                if *op == BinaryOp::Rem && node.lane.is_float() {
+                    return Err(Refusal::RemainderOnFloat);
+                }
+
                 if op.is_bitwise() && node.lane.is_float() {
                     return Err(Refusal::BitwiseOnFloat);
                 }
@@ -172,8 +176,8 @@ impl Loop {
             Expr::Convert { operand } => {
                 let operand = self.earlier(index, *operand)?;
 
-                if operand.lane.is_float() || node.lane.is_float() {
-                    return Err(Refusal::FloatConversion);
+                if !operand.lane.has_packed_conversion_to(node.lane) {
+                    return Err(Refusal::ConversionWithoutPackedForm);
                 }
             }
         }

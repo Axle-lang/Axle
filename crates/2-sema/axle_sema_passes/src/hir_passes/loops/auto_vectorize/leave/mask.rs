@@ -67,14 +67,29 @@ impl Vectorizer<'_> {
                 self.relation(operands, VectorOp::Eq, lhs, rhs),
                 Polarity::Inverted,
             ),
-            CompareOp::Le => (
-                self.either(operands, VectorOp::Lt, lhs, rhs),
-                Polarity::Direct,
-            ),
-            CompareOp::Ge => (
-                self.either(operands, VectorOp::Gt, lhs, rhs),
-                Polarity::Direct,
-            ),
+            // An integer `a <= b` is the negation of `a > b`, so one comparison
+            // and swapped arms do the work of two comparisons and an `or`. A
+            // float cannot: a NaN makes `a > b` false and `a <= b` false too.
+            CompareOp::Le => match comparison.lane.is_float() {
+                true => (
+                    self.either(operands, VectorOp::Lt, lhs, rhs),
+                    Polarity::Direct,
+                ),
+                false => (
+                    self.relation(operands, VectorOp::Gt, lhs, rhs),
+                    Polarity::Inverted,
+                ),
+            },
+            CompareOp::Ge => match comparison.lane.is_float() {
+                true => (
+                    self.either(operands, VectorOp::Gt, lhs, rhs),
+                    Polarity::Direct,
+                ),
+                false => (
+                    self.relation(operands, VectorOp::Lt, lhs, rhs),
+                    Polarity::Inverted,
+                ),
+            },
         };
 
         let arms = match polarity {

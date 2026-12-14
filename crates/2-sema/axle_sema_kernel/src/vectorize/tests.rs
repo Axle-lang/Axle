@@ -21,6 +21,22 @@ const F32: Lane = Lane {
     bits: 32,
     class: LaneClass::Float,
 };
+const F64: Lane = Lane {
+    bits: 64,
+    class: LaneClass::Float,
+};
+const U8: Lane = Lane {
+    bits: 8,
+    class: LaneClass::Unsigned,
+};
+const U16: Lane = Lane {
+    bits: 16,
+    class: LaneClass::Unsigned,
+};
+const I64: Lane = Lane {
+    bits: 64,
+    class: LaneClass::Signed,
+};
 const SOURCE: u32 = 0;
 const OTHER_SOURCE: u32 = 1;
 const DESTINATION: u32 = 2;
@@ -445,23 +461,51 @@ fn test_plan_refuses_the_induction_used_as_data() {
 }
 
 #[test]
-fn test_plan_refuses_an_operation_that_may_trap() {
+fn test_plan_refuses_a_division_or_remainder_that_may_trap() {
+    for op in [BinaryOp::Div, BinaryOp::Rem] {
+        let mut body = Body::new();
+        let a = body.load(SOURCE, 0, I32);
+        let b = body.load(OTHER_SOURCE, 0, I32);
+        let result = body.node(
+            Expr::Binary {
+                op,
+                lhs: a,
+                rhs: b,
+                trap: TrapRisk::May,
+            },
+            I32,
+        );
+        body.store(DESTINATION, result);
+        assert_eq!(
+            refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+            Refusal::MayTrap,
+            "{op:?}"
+        );
+    }
+}
+
+#[test]
+fn test_plan_admits_a_remainder_by_a_safe_literal_on_every_integer_lane() {
+    for lane in [I8, I32, U32] {
+        let mut body = Body::new();
+        let a = body.load(SOURCE, 0, lane);
+        let divisor = body.node(Expr::Invariant, lane);
+        let remainder = body.binary(BinaryOp::Rem, a, divisor, lane);
+        body.store(DESTINATION, remainder);
+        plan_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    }
+}
+
+#[test]
+fn test_plan_refuses_a_remainder_over_float_lanes() {
     let mut body = Body::new();
-    let a = body.load(SOURCE, 0, I32);
-    let b = body.load(OTHER_SOURCE, 0, I32);
-    let quotient = body.node(
-        Expr::Binary {
-            op: BinaryOp::Div,
-            lhs: a,
-            rhs: b,
-            trap: TrapRisk::May,
-        },
-        I32,
-    );
-    body.store(DESTINATION, quotient);
+    let a = body.load(SOURCE, 0, F32);
+    let divisor = body.node(Expr::Invariant, F32);
+    let remainder = body.binary(BinaryOp::Rem, a, divisor, F32);
+    body.store(DESTINATION, remainder);
     assert_eq!(
         refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
-        Refusal::MayTrap
+        Refusal::RemainderOnFloat
     );
 }
 
@@ -624,15 +668,59 @@ fn test_plan_refuses_a_shift_over_float_lanes() {
 }
 
 #[test]
-fn test_plan_refuses_a_conversion_with_a_float_end() {
-    let mut body = Body::new();
-    let a = body.load(SOURCE, 0, I32);
-    let converted = body.node(Expr::Convert { operand: a }, F32);
-    body.store(DESTINATION, converted);
-    assert_eq!(
-        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
-        Refusal::FloatConversion
-    );
+fn test_plan_admits_a_conversion_with_a_packed_form() {
+    for (from, to) in [
+        (I32, F32),
+        (I32, F64),
+        (I8, F32),
+        (U8, F32),
+        (U16, F64),
+        (F32, F64),
+        (F64, F32),
+    ] {
+        let mut body = Body::new();
+        let a = body.load(SOURCE, 0, from);
+        let converted = body.node(Expr::Convert { operand: a }, to);
+        body.store(DESTINATION, converted);
+        plan_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    }
+}
+
+/// A float into an integer saturates, and a 64-bit or unsigned 32-bit integer
+/// into a float has no packed instruction: each would run scalar per lane.
+#[test]
+fn test_plan_refuses_a_conversion_without_a_packed_form() {
+    for (from, to) in [
+        (F32, I32),
+        (F32, I8),
+        (F64, I64),
+        (F32, U8),
+        (I64, F64),
+        (I64, F32),
+        (U32, F32),
+        (U32, F64),
+    ] {
+        let mut body = Body::new();
+        let a = body.load(SOURCE, 0, from);
+        let converted = body.node(Expr::Convert { operand: a }, to);
+        body.store(DESTINATION, converted);
+        assert_eq!(
+            refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+            Refusal::ConversionWithoutPackedForm,
+            "{from:?} -> {to:?}"
+        );
+    }
+}
+
+#[test]
+fn test_plan_keeps_every_integer_conversion() {
+    for (from, to) in [(I8, I32), (I32, I8), (U8, U32), (I32, U32), (U32, I32)] {
+        let mut body = Body::new();
+        let a = body.load(SOURCE, 0, from);
+        let converted = body.node(Expr::Convert { operand: a }, to);
+        body.store(DESTINATION, converted);
+        plan_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    }
 }
 
 #[test]

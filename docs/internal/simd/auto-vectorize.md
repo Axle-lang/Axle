@@ -9,7 +9,8 @@
 > **STATUS** : PARTIAL — the sema rewrite covers same-index and constant-offset
 > element-wise stores, reads of whole records at a constant stride, `let`
 > temporaries, conditional values (a ternary, an `if … else`, a `match` over an
-> integer), integer conversions and the reductions listed below, over a
+> integer), integer conversions and the packed float ones, shifts by a shared count, `%` by a
+> literal, float negation and the reductions listed below, over a
 > `for … of` range or a counted `while`; shifted-index stencils over aliasing
 > buffers and `&&` / `||` conditions stay scalar. See the status table in
 > [`README.md`](README.md) and [`## Limits`](#limits).
@@ -88,11 +89,11 @@ An expression is built from:
 | `s[w * i + m]` (`w` a literal from 2 to 4, `m` a literal in `[0, w)`), every member of the record read and the buffer proven apart from every stored one ([records](#records-read-at-a-stride)) | `LoadInterleaved { stride: w, member: m }` at `w * iv` |
 | `match k { 0 => a, 1 => b, _ => c }` over an integer key: literal arms, a closing `_`, no guard, no binding, at most 16 arms, every arm a pure expression of this table | nested `Select`s over `Eq` masks, the first arm outermost |
 | a literal, a `const` global, a local or parameter the body never writes | `Splat` |
-| `+ - *`; `/` by a literal other than `0` and `-1`, or any float `/` | `ArithBinary` on the vector type |
+| `+ - *`; `/` and `%` by a literal other than `0` and `-1`, or any float `/` (a float `%` is refused: it is a library call per lane) | `ArithBinary` on the vector type |
 | `& \| ^`, `~x`, `-x` | `BitBinary`, bit-not, a lane-wise negation (the sign bit flipped on a float lane, so `-0.0` and `+0.0` stay distinct; wrapping on an integer one) |
 | `x << n`, `x >> n`, `x >>> n`, `n` the same in every lane (a literal, or built from values the loop never writes) | `BitBinary` on the vector type, the count a `Splat`; `>>` is arithmetic on a signed lane and logical on an unsigned one, `>>>` logical on both |
-| `c ? a : b` with `c` a comparison (`< <= > >= == !=`) | `Select` (`<=`, `>=` as `lt\|eq`, `gt\|eq`; `!=` as `eq` with the arms swapped) |
-| `x as T` between integer types | `Convert` |
+| `c ? a : b` with `c` a comparison (`< <= > >= == !=`) | `Select`. An integer `<=` is `>` and `>=` is `<`, each with the arms swapped, so one comparison does it; a float keeps `lt\|eq` and `gt\|eq`, since a NaN makes `!(a > b)` true where `a <= b` is false. `!=` is `eq` with the arms swapped |
+| `x as T` between integer types, from an integer of at most 32 bits (unsigned: under 32) into a float, or between `f32` and `f64` | `Convert` |
 | a float `a * b + c` when the target has an FMA unit and the function is not under `FpMode::Strict` | one `Fma` |
 
 The lane count is the widest register the target executes **that the trip count
@@ -405,8 +406,9 @@ conservatism runs towards *not vectorising*, never towards dropping a guard.
 | A load that reads what an earlier lane stores | `LoopCarriedDependence` | The dependence rule above |
 | The induction used as a value | `InductionUsedAsValue` | A lane's value of `i` differs from the scalar loop's |
 | A read of an accumulator, or of a local the body writes | `AccumulatorRead`, `Unsupported::Expression` | It changes every iteration, so it cannot be splatted |
-| An integer division by anything but a safe literal; a `%` | `MayTrap`, `Unsupported::Operator` | A lane the scalar loop would skip could trap, changing which stores happened first |
-| A bitwise operator over floats; a conversion with a float end | `BitwiseOnFloat`, `FloatConversion` | They have no lane form |
+| An integer division or remainder by anything but a safe literal | `MayTrap` | A lane the scalar loop would skip could trap, changing which stores happened first |
+| A bitwise operator over floats; a remainder over floats | `BitwiseOnFloat`, `RemainderOnFloat` | They have no lane form: a float remainder is one library call per lane |
+| A float into an integer; a 64-bit or unsigned 32-bit integer into a float | `ConversionWithoutPackedForm` | The scalar `as` saturates and reads a NaN as zero, which no packed instruction does, and the baseline has no packed form for the others: LLVM expands each into one scalar conversion per lane, so the loop would gain a vector prologue and nothing else |
 | A shift whose count is read from a buffer, the induction or a temporary | `ShiftCountVaries` | A per-lane count has no single-instruction form before AVX2. A count the front end confined (`k & 31`) is built from invariants and passes |
 | Operands in different lanes; a comparison used as a value or as wide as neither arm | `MixedLanes`, `MaskUsedAsValue`, `MaskWidthMismatch` | The vector types would not agree |
 | A select arm that loads a place nothing else in the iteration reads | `ArmLoadsSpeculatively` | See *Speculated lanes* |
@@ -483,4 +485,3 @@ emitted shape.
 | The overflow claim on the lane index of a read ahead of the induction over a runtime range (`a[i + 1]`), and on the product that forms a record's index | not made: the restated guard carries no ceiling on the counter's type, and the language lowers a product with no flags | an `index_limit` on the restated guard (which the relational discharge of the guard must then accept), and a flagged product in `ops/arith.rs` |
 | A shift by a count that differs per lane, and a compound shift (`d[i] <<= k`) | not built; refused as `ShiftCountVaries` / `Unsupported::Operator` | lift the uniform-count rule of the engine's `check_node` once a target-level cost is known, and give `enter/stmt.rs::update` the three shift arms |
 | A constant-offset load against a buffer the alias map cannot trace (a parameter) | refused when it may alias a store (`LoopCarriedDependence`) | a parameter-level `noalias` fact on the entry door's `distinct` pairs |
-| Conversions with a float end | not built; `VectorOp::Convert` is integer-only | a float convert op in `VectorOp`, then the `Convert` arm in `leave/chunk.rs` |

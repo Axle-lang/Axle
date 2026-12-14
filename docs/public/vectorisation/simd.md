@@ -539,10 +539,10 @@ at a non-negative literal. Otherwise the loop stays scalar.
 | **Float reductions without `@float(fast)`** | splitting a float sum into lane partials changes its rounding |
 | **A read of the previous result**: `d[i] = d[i-1] + a[i]` | each lane needs the lane before it, so the lanes are not independent |
 | **A shifted read behind the index of an array that may alias the destination**: `d[i] = a[i-1]` where `a` is a parameter | the compiler cannot prove `a` and `d` are different arrays, so it keeps the original order |
-| **`%` (modulo)** | no safe vector form is emitted, so it stays scalar with its per-element checks |
+| **A float into an integer, or a 64-bit or unsigned 32-bit integer into a float**: `d[i] = f[i] as i32`, `d[i] = l[i] as f64` over `i64` | the scalar `as` saturates and has no packed instruction, so a vector loop would only run one conversion per element behind a vector prologue. Signed integers of up to 32 bits and unsigned ones of up to 16 into floats, and `f32` with `f64`, are vectorised |
+| **`%` by a divisor that could trap, or over floats**: `d[i] = a[i] % x`, `d[i] = f[i] % 2.0` | a remainder by a literal other than `0` and `-1` is vectorised. By a variable it could trap on an element the scalar loop skips, and a float remainder is one library call per element |
 | **A shift by a count that changes from one element to the next**: `d[i] = a[i] << b[i]` | a per-lane count has no single-instruction form before AVX2. A shift by a literal, or by a value the loop never writes, is vectorised |
 | **Runtime or trapping `/`**: `d[i] = a[i] / x` | a vector divide guard would abort a whole chunk, changing which stores had already happened |
-| **An integer-to-float or float-to-integer conversion** | the lane conversion exists for integers only |
 | **Fixed-size `T[N]` destinations** | the array is the storage, and the loop stays scalar |
 | **Multi-statement bodies, conditional stores, computed indices** | outside the single-statement, same-index shape |
 | **A loop whose start is a runtime value, over a buffer of unknown length** | the bounds precheck covers the end of the range only, so it needs a literal start |
@@ -667,9 +667,9 @@ Sets the unroll factor to `N`. `N` must be a positive integer literal.
   AXPY, temporaries, conditional values, integer conversions, integer
   reductions (`+ * & | ^ min max`), and float reductions under `@float(fast)`.
   For these shapes the vector form is guaranteed whenever the transform passes
-  run, which is `-O1` and above. At `-O0` the loop stays as written. `%` and a
-  shift by a count that changes per element are not auto-vectorised. Use the
-  manual types for them.
+  run, which is `-O1` and above. At `-O0` the loop stays as written. A shift by a
+  count that changes per element, and a remainder by a divisor that could trap,
+  are not auto-vectorised. Use the manual types for them.
 - A vectorised float loop computes the bits the scalar loop computes, unless the
   function is `@float(fast)`.
 - `@vectorize` and `@unroll` are honoured at every optimisation level above
@@ -683,7 +683,7 @@ Sets the unroll factor to `N`. `N` must be a positive integer literal.
 | No implicit lane-shape conversion | change a lane type with `convert`, `saturate` or `reinterpret`, and a lane count with `shuffle` |
 | A `f32` lane literal cannot be written directly | a bare `0.0` is an `f64`, and there is no `f32` suffix. Bind an annotated `let` first. |
 | A `shuffle` index array must sit inline at the call | LLVM's `shufflevector` needs the permutation as a constant operand |
-| The automatic rewrite is deliberately partial | `while` loops that are not counted by a step of one, `match` arms, `%`, shifts by a per-element count, stencils over arrays that may alias, fixed-size destinations and runtime loop starts over unknown-length buffers stay scalar. Use the manual surface there. |
+| The automatic rewrite is deliberately partial | `while` loops that are not counted by a step of one, `match` arms, `%` by a variable, shifts by a per-element count, stencils over arrays that may alias, fixed-size destinations and runtime loop starts over unknown-length buffers stay scalar. Use the manual surface there. |
 | Float reductions need `@float(fast)` | splitting a float sum into lane partials changes its rounding |
 | A signed and an unsigned lane shape never mix | `u32x4 + i32x4` is rejected with **E0001** |
 | `dotPairs` and `abs` are signed-only | each violation is **E0718** |

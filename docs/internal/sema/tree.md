@@ -364,7 +364,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50963  (298 files)
+  hir_builder/                             51050  (298 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -398,7 +398,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22077  (135 files)
+    expr/                                  22165  (135 files)
       layout_query.rs                        161
       mod.rs                                 404
       tests.rs                               328  [test]
@@ -418,15 +418,15 @@ src/
         mod.rs                               239
         narrowing.rs                          95
         rmw.rs                               210
-      binary/                               1571  (11 files)
+      binary/                               1648  (11 files)
         arith.rs                             249
-        bit.rs                               101
-        bit_tests.rs                         319
+        bit.rs                               109
+        bit_tests.rs                         368
         bit_vector.rs                        124
         cmp.rs                               194
         dispatch.rs                          147
         logic.rs                              45
-        mod.rs                               105
+        mod.rs                               125
         range.rs                              84
         shift_count.rs                        96
         structural.rs                        107
@@ -521,9 +521,9 @@ src/
             trait_box/                       643  (2 files)
               mod.rs                         295
               synth.rs                       348
-      leaves/                                772  (5 files)
+      leaves/                                783  (5 files)
         identifier.rs                        204
-        literals.rs                          189
+        literals.rs                          200
         mod.rs                                 8
         scoped_path.rs                       312
         self_expr.rs                          59
@@ -1259,7 +1259,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              74142  (429 files)
+  hir_passes/                              74176  (429 files)
     config.rs                                283
     mod.rs                                    63
     temp_local.rs                            140
@@ -1343,42 +1343,42 @@ src/
         shape.rs                             172
         slot_preserving.rs                   327
         tests.rs                            1195  [test]
-    loops/                                 11729  (64 files)
+    loops/                                 11763  (64 files)
       for_of_range_end.rs                    288
       for_of_range_end_tests.rs              588
       mod.rs                                  11
-      auto_vectorize/                       4892  (29 files)
+      auto_vectorize/                       4926  (29 files)
         bounds.rs                            169
         lane.rs                               46
         mod.rs                                84
         node.rs                              245
         pass.rs                               78
         probe.rs                             106
-        refusal.rs                           222
+        refusal.rs                           227
         site.rs                               71
-        tests.rs                            1255  [test]
+        tests.rs                            1526  [test]
         vectorizer.rs                        104
         walk.rs                               77
-        enter/                              2082  (9 files)
+        enter/                              2095  (9 files)
           branch.rs                          187
           counted.rs                         287
           describer.rs                       138
-          expr.rs                            329
+          expr.rs                            342
           fold.rs                            126
           index.rs                           169
           matched.rs                         228
           mod.rs                             287
           stmt.rs                            331
-        leave/                              1608  (9 files)
+        leave/                              1624  (9 files)
           chunk.rs                           233
           covered.rs                          76
           loops.rs                           149
-          mask.rs                            114
+          mask.rs                            129
           mod.rs                             135
           reduction.rs                       307
           span.rs                            255
           tail.rs                            157
-          value.rs                           182
+          value.rs                           183
       gather_prefetch/                       697  (3 files)
         mod.rs                               336
         recognise.rs                         361

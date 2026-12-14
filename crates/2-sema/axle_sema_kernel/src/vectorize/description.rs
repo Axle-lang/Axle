@@ -147,6 +147,8 @@ pub enum BinaryOp {
     Mul,
     /// `/`.
     Div,
+    /// `%`: the sign of the result follows the dividend, as the scalar one does.
+    Rem,
     /// `&`.
     And,
     /// `|`.
@@ -171,7 +173,7 @@ impl BinaryOp {
             | BinaryOp::ShiftLeft
             | BinaryOp::ShiftRight
             | BinaryOp::ShiftRightLogical => true,
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => false,
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => false,
         }
     }
 

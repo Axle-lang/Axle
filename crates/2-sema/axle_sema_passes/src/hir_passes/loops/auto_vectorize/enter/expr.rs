@@ -8,7 +8,6 @@
 
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp, UnaryOp};
-use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{
     HirArithBinary, HirBitBinary, HirCastExpr, HirConditional, HirExpr, HirExprKind, HirIndexExpr,
@@ -211,25 +210,28 @@ impl Describer<'_> {
             ArithOp::Sub => (BinaryOp::Sub, TrapRisk::Cannot),
             ArithOp::Mul => (BinaryOp::Mul, TrapRisk::Cannot),
             ArithOp::Div => (BinaryOp::Div, division_risk(binary)),
-            ArithOp::Mod => return self.opaque(Unsupported::Operator),
+            ArithOp::Mod => (BinaryOp::Rem, division_risk(binary)),
         };
 
-        let lhs = self.expr(&binary.lhs);
-        let rhs = self.expr(&binary.rhs);
+        let lhs = self.promoted(&binary.lhs, lane);
+        let rhs = self.promoted(&binary.rhs, lane);
         self.push(Expr::Binary { op, lhs, rhs, trap }, lane)
     }
 
-    /// The count of a shift. A literal is typed by its own context (`i32` beside
-    /// a `u32` lane) and sema has already held it inside the lane's width, so it
-    /// is read in the shifted lane: every lane of a vector shift has one type.
-    fn shift_count(&mut self, count: &HirExpr, shifted: &HirType) -> ExprId {
-        match &count.kind {
-            HirExprKind::IntLiteral(_) => {
-                let mut adopted = count.clone();
-                adopted.ty = shifted.clone();
-                self.invariant(&adopted)
+    /// An operand read in the lane its operation computes in.
+    ///
+    /// The language computes an integer operation in the wider of its operand
+    /// types (`i8 % 3` is an `i32`), so a narrower operand reaches it through
+    /// an implicit widening that carries no cast node; it is a lane conversion
+    /// all the same, and the engine must see it.
+    fn promoted(&mut self, operand: &HirExpr, lane: Lane) -> ExprId {
+        let id = self.expr(operand);
+
+        match lane::of_type(&operand.ty) {
+            Some(from) if from.is_integer() && lane.is_integer() && from.bits < lane.bits => {
+                self.push(Expr::Convert { operand: id }, lane)
             }
-            _ => self.expr(count),
+            Some(_) | None => id,
         }
     }
 
@@ -248,10 +250,7 @@ impl Describer<'_> {
         };
 
         let lhs = self.expr(&binary.lhs);
-        let rhs = match op.is_shift() {
-            true => self.shift_count(&binary.rhs, &e.ty),
-            false => self.expr(&binary.rhs),
-        };
+        let rhs = self.expr(&binary.rhs);
         self.push(
             Expr::Binary {
                 op,
@@ -301,10 +300,24 @@ impl Describer<'_> {
         )
     }
 
-    /// An integer widening or truncation as a lane conversion. The checked
-    /// narrowing traps, and a conversion with a float end is the engine's refusal.
+    /// An integer or float conversion as a lane conversion: the vector builtin
+    /// answers each lane as the scalar `as` does. The checked and fallible
+    /// narrowings trap or build a nullable, which a lane has no form for. A cast
+    /// to the operand's own type changes nothing and is read through.
     fn cast(&mut self, e: &HirExpr, cast: &HirCastExpr) -> ExprId {
-        let lane_conversion = matches!(cast.kind, CastKind::IntWidening | CastKind::IntTruncation);
+        if cast.expr.ty == e.ty {
+            return self.expr(&cast.expr);
+        }
+
+        let lane_conversion = matches!(
+            cast.kind,
+            CastKind::IntWidening
+                | CastKind::IntTruncation
+                | CastKind::IntToFloat
+                | CastKind::FloatToInt
+                | CastKind::FloatWidening
+                | CastKind::FloatTruncation
+        );
         let Some(lane) = lane::of_type(&e.ty) else {
             return self.opaque(Unsupported::ElementType);
         };

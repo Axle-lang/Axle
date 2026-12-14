@@ -154,13 +154,18 @@ impl Refusal {
                 "an integer division by something other than a safe literal could trap on a lane the scalar loop skips",
             ),
             Reason::BitwiseOnFloat => Self::shape("a bitwise operator over float lanes"),
+            Reason::RemainderOnFloat => Self::shape(
+                "a remainder over float lanes has no vector instruction: it becomes one library call per lane",
+            ),
             Reason::ShiftCountVaries => Self::shape(
                 "a shift's count is not the same in every lane, and a per-lane shift has no \
                  cheap vector form on every target",
             ),
-            Reason::FloatConversion => {
-                Self::shape("a conversion with a float lane on either side has no lane form")
-            }
+            Reason::ConversionWithoutPackedForm => Self::shape(
+                "a conversion with no packed instruction on the baseline target (a float into an \
+                 integer, or a 64-bit or unsigned 32-bit integer into a float) would run one \
+                 scalar conversion per lane",
+            ),
             Reason::MixedLanes => Self::shape("an operation's operands are in different lanes"),
             Reason::SelectConditionNotAComparison => {
                 Self::shape("a conditional value's condition is not a comparison")
