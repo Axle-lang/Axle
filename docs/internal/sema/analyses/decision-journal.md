@@ -50,6 +50,7 @@ pub struct Decision {
 
 pub enum Outcome {
     Applied(Reason),    // the same vocabulary the resulting Stamped field carries
+    PassChangedProgram, // a whole pass moved the fingerprint; no rule was proved
     Declined(Blocker),  // the premise that was missing
 }
 ```
@@ -174,6 +175,12 @@ legitimate answer everywhere else in this tool. `Decision::pass` stays a string,
 since the schedule table is the single source of those names and a parallel enum
 would be a second one to drift against; what holds it is a test asserting every
 recorded name is a row the schedule actually ran.
+
+The observer files `Outcome::PassChangedProgram` for a pass that changed the
+program, never `Applied(Reason::Conservative)`: a fingerprint proves a change,
+not a rule, and `Conservative` means nothing was proven. `Outcome::applied()` is
+true for it, so a consumer that counts concluded passes needs no second case;
+`--emit=decisions` renders it as `changed-program` with no parenthesised token.
 
 **Where to hook.** At the point a pass *considered a site and concluded* —
 recording where it never had a site at all reports the absence of an opportunity

@@ -297,6 +297,9 @@ impl Verdicts {
                 Outcome::Applied(reason) => {
                     format!("knows: {} {reason:?}: {}", decision.pass, decision.detail)
                 }
+                Outcome::PassChangedProgram => {
+                    format!("changed: {}: {}", decision.pass, decision.detail)
+                }
             };
             let lines = by_node.entry(node).or_default();
             if !lines.contains(&line) {

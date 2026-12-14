@@ -67,11 +67,11 @@ fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr, ty: &HirType) -> HirExpr {
 fn remainder(dividend: HirExpr, modulus: i128, ty: &HirType, proven: Option<Interval>) -> HirExpr {
     let mut site = arith(ArithOp::Mod, dividend, literal(modulus, ty), ty);
     if let (Some(interval), HirExprKind::ArithBinary(binary)) = (proven, &mut site.kind) {
-        binary.div_mut().lhs_range = Stamped::new(
+        binary.div_mut().set_lhs_range(Stamped::new(
             ProvenRange::Proven(interval),
             PassId::Range,
             Reason::ProvenNonNegativeCount,
-        );
+        ));
     }
     site
 }

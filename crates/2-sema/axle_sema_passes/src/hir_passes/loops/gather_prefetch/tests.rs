@@ -684,6 +684,7 @@ fn refusal(stmts: Vec<HirStmt>) -> Blocker {
     match log[0].outcome {
         Outcome::Declined(b) => b,
         Outcome::Applied(r) => panic!("expected a refusal, got {r:?}"),
+        Outcome::PassChangedProgram => panic!("expected a refusal, got a pass effect"),
     }
 }
 

@@ -141,7 +141,8 @@ impl HirVisitMut for Refiner<'_> {
             let half = self.half;
             if let HirExprKind::ArithBinary(a) = &mut expr.kind {
                 let fused = half.fuse(*a.div_facts().guard);
-                a.div_mut().guard = Stamped::new(fused, half.pass(), half.reason());
+                let plan = Stamped::new(fused, half.pass(), half.reason());
+                a.div_mut().set_guard(plan);
             }
         }
         walk_hir_expr_mut(self, expr);
@@ -158,16 +159,17 @@ impl HirVisitMut for Authority<'_> {
         if is_division(expr) {
             if let HirExprKind::ArithBinary(a) = &mut expr.kind {
                 if proven {
-                    a.div_mut().guard = Stamped::new(
+                    let plan = Stamped::new(
                         DivGuard::ProvenPositiveDivisor,
                         PassId::DivGuard,
                         Reason::ProvenPositiveDivisorRange,
                     );
+                    a.div_mut().set_guard(plan);
                 } else if let Some(div) = a.div.as_mut() {
                     // Only an already-allocated plan can hold a stale claim;
                     // allocating one to write the default into would defeat the
                     // point of boxing it.
-                    div.guard = Stamped::conservative(DivGuard::Checked);
+                    div.set_guard(Stamped::conservative(DivGuard::Checked));
                 }
             }
         }
@@ -273,10 +275,25 @@ mod tests {
     fn division_planned(id: u32, guard: DivGuard) -> HirExpr {
         let mut expr = division(id);
         if let HirExprKind::ArithBinary(a) = &mut expr.kind {
-            a.div_mut().guard =
-                Stamped::new(guard, PassId::DivGuard, Reason::ProvenPositiveDivisorRange);
+            a.div_mut().set_guard(Stamped::new(
+                guard,
+                PassId::DivGuard,
+                Reason::ProvenPositiveDivisorRange,
+            ));
         }
         expr
+    }
+
+    /// The provenance of the only division a [`program_of`] program holds.
+    fn only_provenance(program: &HirProgram) -> (PassId, Reason) {
+        let HirStmtKind::Expression(e) = &program.functions[0].body.stmts[0].kind else {
+            panic!("the fixture body is one division statement");
+        };
+        let HirExprKind::ArithBinary(a) = &e.kind else {
+            panic!("the fixture statement is an arithmetic binary");
+        };
+        let guard = a.div_facts().guard;
+        (guard.by, guard.why)
     }
 
     /// A program whose one function holds each division as a statement.
@@ -329,6 +346,23 @@ mod tests {
         let mut p = program_of(vec![division(10)]);
         refine(&mut p, &node_set(&[11]), GuardHalf::ProvenPositive);
         assert_eq!(only_guard(&p), DivGuard::Checked);
+    }
+
+    /// A half that adds nothing to the plan must leave the provenance of the
+    /// pass that established it; otherwise the journal credits a rule that
+    /// proved nothing.
+    #[test]
+    fn test_refine_a_half_that_changes_nothing_keeps_the_established_provenance() {
+        let mut p = program_of(vec![division_planned(
+            10,
+            DivGuard::MagicMultiplyProvenPositive,
+        )]);
+        refine(&mut p, &node_set(&[10]), GuardHalf::LoopInvariant);
+        assert_eq!(only_guard(&p), DivGuard::MagicMultiplyProvenPositive);
+        assert_eq!(
+            only_provenance(&p),
+            (PassId::DivGuard, Reason::ProvenPositiveDivisorRange)
+        );
     }
 
     /// The door folds the half into the plan the node already holds, through the

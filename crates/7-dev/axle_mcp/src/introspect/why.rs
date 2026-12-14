@@ -72,6 +72,7 @@ pub fn render(unit: &Unit, log: &[Decision], target: &str, budget: &Budget) -> E
 fn decision_json(unit: &Unit, d: &Decision) -> serde_json::Value {
     let (outcome, why, unblock) = match d.outcome {
         Outcome::Applied(reason) => ("applied", format!("{reason:?}"), None),
+        Outcome::PassChangedProgram => ("changed-program", d.detail.clone(), None),
         Outcome::Declined(blocker) => (
             "declined",
             format!("{blocker:?}"),

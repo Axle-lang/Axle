@@ -24,8 +24,6 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
 
-use axle_hir_core::stamp::Reason;
-
 use axle_hir::integrity;
 use axle_hir::program::HirProgram;
 
@@ -66,7 +64,7 @@ impl PassObserver<HirProgram> for Watch {
             node: None,
             subject: Subject::PassEffect,
             outcome: if changed {
-                Outcome::Applied(Reason::Conservative)
+                Outcome::PassChangedProgram
             } else {
                 // Ran and left every field codegen reads as it was.
                 Outcome::Declined(Blocker::NothingToDo)
@@ -101,8 +99,34 @@ mod tests {
     use axle_hir::program::HirProgram;
     use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
-    use super::fingerprint_program;
+    use axle_sema_decisions::{recorder, Blocker, Outcome};
+    use axle_sema_kernel::pass::PassObserver;
+
+    use super::{fingerprint_program, Watch};
     use crate::tests::analyze_code;
+
+    const PASS_LABEL: &str = "observed_pass";
+
+    /// The verdict a pass observation files, read back from the journal.
+    fn filed_by_ran(before: u64, after: u64) -> Outcome {
+        let journal = recorder().expect("a fresh thread is not recording");
+        Watch.ran(PASS_LABEL, before, after);
+        let log = journal.take();
+        assert_eq!(log.len(), 1);
+        log[0].outcome
+    }
+
+    /// A pass that changed the program has no rule to name, and
+    /// `Reason::Conservative` says "nothing was proven".
+    #[test]
+    fn test_ran_a_changed_program_files_the_pass_effect_outcome() {
+        assert_eq!(filed_by_ran(1, 2), Outcome::PassChangedProgram);
+    }
+
+    #[test]
+    fn test_ran_an_unchanged_program_files_nothing_to_do() {
+        assert_eq!(filed_by_ran(1, 1), Outcome::Declined(Blocker::NothingToDo));
+    }
 
     /// A class hierarchy with an owned heap field — the front-end shape that
     /// fills the program-level tables the assertions below reach for.

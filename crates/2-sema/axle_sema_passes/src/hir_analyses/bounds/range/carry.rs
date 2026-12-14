@@ -63,8 +63,8 @@ pub(super) fn div_operands(
         return;
     }
     let facts = b.div_mut();
-    facts.lhs_range = operand_claim(dividend);
-    facts.rhs_range = operand_claim(divisor);
+    facts.set_lhs_range(operand_claim(dividend));
+    facts.set_rhs_range(operand_claim(divisor));
 }
 
 /// Ask the window engine whether an integer `+ - *` stays inside its type, from
@@ -192,14 +192,20 @@ fn proven_fit(kind: IntKind, op: ArithKind, operands: (Interval, Interval)) -> A
 }
 
 /// What one division operand's proof states on the node.
+///
+/// The claim is the non-negativity rule's, so an interval that does not prove
+/// it is stated as nothing: the node would otherwise carry a bound under a
+/// `Reason` that says the opposite, and no existing `Reason` names a signed
+/// bound. Callers pass only intervals that prove it, so the refusal is the
+/// door's own guard rather than a path a program reaches.
 fn operand_claim(proven: Option<Interval>) -> Stamped<ProvenRange> {
     match proven {
-        Some(interval) => Stamped::new(
+        Some(interval) if interval.proves_nonneg() => Stamped::new(
             ProvenRange::Proven(interval),
             PassId::Range,
             Reason::ProvenNonNegativeCount,
         ),
-        None => Stamped::conservative(ProvenRange::Unknown),
+        Some(_) | None => Stamped::conservative(ProvenRange::Unknown),
     }
 }
 
@@ -377,6 +383,24 @@ mod tests {
             positive.div_facts().rhs_range.why,
             Reason::ProvenNonNegativeCount
         );
+    }
+
+    /// The reason says "bounded below by zero"; an interval reaching below it
+    /// must not be stamped under that label. Hand-built: the real caller filters
+    /// to non-negative intervals, so this pins the door's own guard.
+    #[test]
+    fn test_div_operands_interval_below_zero_is_not_labelled_nonnegative() {
+        let mut b = division();
+        div_operands(
+            &mut b,
+            Some(Interval::range(-5, 9)),
+            Some(Interval::range(-3, -1)),
+        );
+        let facts = b.div_facts();
+        assert_eq!(*facts.lhs_range, ProvenRange::Unknown);
+        assert_eq!(*facts.rhs_range, ProvenRange::Unknown);
+        assert_ne!(facts.lhs_range.why, Reason::ProvenNonNegativeCount);
+        assert_ne!(facts.rhs_range.why, Reason::ProvenNonNegativeCount);
     }
 
     #[test]

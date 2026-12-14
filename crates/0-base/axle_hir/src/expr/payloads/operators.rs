@@ -311,8 +311,11 @@ mod tests {
             HirType::I32,
             HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
         );
-        op.div_mut().guard =
-            Stamped::new(guard, PassId::DivGuard, Reason::ProvenPositiveDivisorRange);
+        op.div_mut().set_guard(Stamped::new(
+            guard,
+            PassId::DivGuard,
+            Reason::ProvenPositiveDivisorRange,
+        ));
         op
     }
 

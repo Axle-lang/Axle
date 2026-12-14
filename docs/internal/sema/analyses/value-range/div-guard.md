@@ -122,6 +122,22 @@ the pair two ways: both proven selects `udiv`/`urem`; either proven makes
 `>= 0` is not `-1`), so the signed guard shrinks to its zero-divisor clause.
 Neither proof says anything about zero — that stays `DivGuard`'s answer.
 
+The claim carries `Reason::ProvenNonNegativeCount`, so only an interval that
+proves non-negativity is stated; any other interval is stated as nothing, since
+no `Reason` names a signed bound.
+
+### The writers of `DivFacts`
+
+Each field has one named door: `set_guard`, `set_lhs_range`, `set_rhs_range`
+(`axle_hir_core::verdict::arithmetic::div`). No pass assigns the field.
+`set_guard` drops a plan equal to the one held, so the provenance stays with the
+pass that established the value: a half that fuses to the same plan (the
+loop-invariant proof arriving at a plan already `MagicMultiplyProvenPositive`)
+does not take the credit. A fusion that changes the value is attributed to the
+half that completed it, so the two proofs behind `MagicMultiplyProvenPositive`
+are not both visible in the stamp. The operand ranges are written whole every round, "nothing proven"
+included.
+
 ### Belt-and-braces
 
 A literal divisor is usually strength-reduced to a magic multiply by

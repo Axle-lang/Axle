@@ -400,11 +400,11 @@ mod tests {
         fn visit_expr(&mut self, e: &mut HirExpr) {
             if e.id == self.want {
                 if let HirExprKind::ArithBinary(a) = &mut e.kind {
-                    a.div_mut().guard = Stamped::new(
+                    a.div_mut().set_guard(Stamped::new(
                         DivGuard::ProvenPositiveDivisor,
                         PassId::DivGuard,
                         Reason::ProvenPositiveDivisorRange,
-                    );
+                    ));
                 }
             }
             visitor::walk_hir_expr_mut(self, e);
