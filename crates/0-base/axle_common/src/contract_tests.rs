@@ -697,10 +697,6 @@ mod symbol_builders {
                 symbol::simd_fma_symbol(elem, *lanes),
                 format!("__axle_simd_fma_{elem}x{lanes}")
             );
-            assert_eq!(
-                symbol::simd_reduce_symbol("fadd", elem, *lanes),
-                format!("__axle_simd_reduce_fadd_{elem}x{lanes}")
-            );
         }
     }
 

@@ -26,6 +26,9 @@
 //!   a recovery a per-call-site aliasing analysis could make for the non-aliased
 //!   majority, deliberately not attempted here.
 //!
+//!   The one pointer granted it on its passing alone is a struct handed over as
+//!   `ParamPassing::ByReadOnlyAddress`: its address is a copy made for the call.
+//!
 //! The lone-pointer count is computable in this pass because it has the whole
 //! function in hand. It is taken over [`param_carries_pointer`], not
 //! [`param_lowers_to_pointer`]: an aggregate passed **by value** (a tuple, a
@@ -64,6 +67,7 @@ use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject
 pub(crate) fn run(program: &mut HirProgram) {
     let ids = AbiTypeIds::of(program);
     let speaking = bindings_speaking_for_their_symbol(program);
+
     for f in program.functions.iter_mut() {
         if f.is_native && !speaking.contains(&f.id) {
             for p in f.params.iter_mut() {
@@ -71,6 +75,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             }
             continue;
         }
+
         let pointer_params = f
             .params
             .iter()
@@ -78,14 +83,25 @@ pub(crate) fn run(program: &mut HirProgram) {
             .count();
         let fid = f.id;
         let fname = f.name.clone();
+
         for p in f.params.iter_mut() {
             let annotated = p.abi_attrs.noalias;
+
             // The structural rule needs BOTH: the parameter is the lone pointer of
             // its function (no sibling to alias) AND a provably *unique* owner —
             // a lone *aliasable* pointer stays reachable through a global.
             let structural = pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
             noalias_verdict(&fname, fid, p, annotated, structural, pointer_params, &ids);
-            let derived = derive(&p.ty, p.nullability, annotated || structural);
+
+            // The address of a read-only struct is the caller's copy for this one
+            // call: no sibling, no global and no later caller can hold it, so
+            // the grant needs none of the premises a shared pointer must show.
+            let private_copy = p.passing == ParamPassing::ByReadOnlyAddress;
+            let derived = derive(
+                &p.ty,
+                p.nullability,
+                annotated || structural || private_copy,
+            );
             p.set_abi_attrs(derived);
         }
     }
@@ -122,6 +138,7 @@ fn noalias_verdict(
     if !recording() || !param_carries_pointer(&p.ty, ids) {
         return;
     }
+
     // The premises in the order they are *needed*, so the answer names the first
     // thing that would have to change. Ownership before neighbourhood: a borrowed
     // pointer would not be announced even as its function's only one, and telling
@@ -151,6 +168,7 @@ fn noalias_verdict(
             "the function's only pointer, and a unique owner of what it reaches".to_string(),
         )
     };
+
     let (fname, pname) = (fname.to_string(), p.name.clone());
     record(move || Decision {
         pass: "param_abi_attrs",
@@ -335,26 +353,15 @@ pub(crate) fn param_carries_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
 /// `true` when a parameter is a **provably unique** owner of the memory its
 /// pointer reaches — the only sound basis for the structural `noalias`.
 ///
-/// A `HeapOwned<T>` moved into the function is freshly / uniquely owned: the
-/// escape analysis guarantees no live sibling reference, and a heap object is
-/// never interned into a global, so nothing else the function can reach
-/// aliases it.
+/// A moved-in `HeapOwned<T>` is unique: escape analysis leaves no live sibling
+/// reference and a heap object is never interned into a global. Every other
+/// pointer shape (shared, weak, borrowed, raw, arena, a `Nullable` of any of
+/// them) and a by-value `String` / `Array` (an interned literal, a co-owned
+/// buffer) may be reached another way, so only an explicit `@noalias` grants it.
 ///
-/// Every *shared* / *weak* / *borrowed* / *raw* / *arena* pointer shape
-/// (`HeapShared`, `HeapWeak`, `Borrow`, `ArenaRef`, `Ptr`, and a `Nullable`
-/// wrapping any of them) is aliasable — the same object is reachable through
-/// another live reference, a global, or a second arena handle — so it earns no
-/// *structural* `noalias`; only an explicit `@noalias` (the author taking
-/// responsibility) can grant it.
-///
-/// `String` / `Array` by-value also lower to a pointer but may share their
-/// buffer (an interned string literal the function likewise reads through a
-/// global, a co-owned buffer), so they are excluded here too.
-///
-/// Withholding is the memory-safe direction: a missing `noalias` only forgoes
-/// an optimisation, whereas a false one lets LLVM reorder / merge / drop a
-/// load on an aliased pointer — a miscompile (`noalias` is the most
-/// miscompile-prone attribute).
+/// Withholding is the safe direction: a missing `noalias` forgoes an
+/// optimisation, a false one lets LLVM reorder or drop a load on an aliased
+/// pointer.
 fn param_is_unique_owner(ty: &HirType, ownership: OwnershipKind) -> bool {
     matches!(ownership, OwnershipKind::Owned) && matches!(ty, HirType::HeapOwned(_))
 }

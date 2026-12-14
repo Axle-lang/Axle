@@ -61,9 +61,11 @@ fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsSc
         CmpOp::Greater => (rhs, lhs),
         CmpOp::LessEq | CmpOp::GreaterEq | CmpOp::Eq | CmpOp::NotEq => return,
     };
+
     let HirExprKind::ArrayLen(recv) = &len_recv.kind else {
         return;
     };
+
     if let (Some(i), Some(key)) = (place_key_of(idx), place_key_of(&recv.receiver)) {
         scope.bind_len_bound(i, key);
     }
@@ -76,7 +78,7 @@ fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsSc
 fn place_literal_pair(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp) -> Option<(PlaceKey, CmpOp, i128)> {
     match (place_key_of(lhs), place_key_of(rhs)) {
         (Some(key), None) => int_literal(rhs).map(|n| (key, op, n)),
-        (None, Some(key)) => int_literal(lhs).map(|n| (key, mirror_cmp(op), n)),
+        (None, Some(key)) => int_literal(lhs).map(|n| (key, op.mirrored(), n)),
         _ => None,
     }
 }
@@ -86,19 +88,6 @@ fn int_literal(expr: &HirExpr) -> Option<i128> {
     match &expr.kind {
         HirExprKind::IntLiteral(n) => Some(*n),
         _ => None,
-    }
-}
-
-/// Mirror a comparison op across its operands: `5 < i` viewed from the
-/// local's side is `i > 5`. `Eq` / `NotEq` are symmetric and stay as-is.
-fn mirror_cmp(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Less => CmpOp::Greater,
-        CmpOp::LessEq => CmpOp::GreaterEq,
-        CmpOp::Greater => CmpOp::Less,
-        CmpOp::GreaterEq => CmpOp::LessEq,
-        CmpOp::Eq => CmpOp::Eq,
-        CmpOp::NotEq => CmpOp::NotEq,
     }
 }
 
@@ -147,6 +136,7 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
 /// either — the kernel peels the point when it sits on an endpoint.
 fn apply_cmp(key: PlaceKey, op: CmpOp, n: i128, scope: &mut BoundsScope) {
     let bound = Interval::constant(n);
+
     match op {
         CmpOp::Less => scope.narrow_place(key, |iv| iv.narrow_lt(bound)),
         CmpOp::LessEq => scope.narrow_place(key, |iv| iv.narrow_le(bound)),

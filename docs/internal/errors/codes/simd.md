@@ -9,7 +9,8 @@ never sees a program that breaks one of these rules.
 `@vectorize(width: N)` pins the lane width of a loop. A width the emitted code
 cannot execute is refused: the cap is the lane count of the build's target
 (`--target`, `--target-cpu`, `--target-features`), which is the compiling machine's
-only when no target is named. The message still says "this machine".
+only when no target is named. The message names "the target of this build", true in
+both cases.
 
 | Code | Meaning | Factory | Emitted by | Sample |
 |---|---|---|---|---|
@@ -17,9 +18,9 @@ only when no target is named. The message still says "this machine".
 | E0292 | A `@vectorize` on a `for … of` over an iteration protocol: the loop is a `while` over method calls, which no vector directive applies to. | `vectorize_on_iteration_protocol()` | `error/msg/simd.rs`, raised by `hir_builder/stmt/loops.rs` | `compile_fail/loops/for_of_vectorize_protocol.axle` |
 
 ```text
-@vectorize(width: 64)        host CPU executes at most 8 f32 lanes
+@vectorize(width: 64)        build target executes at most 8 f32 lanes
      │
-     └──▶ E0292: `@vectorize(width: 64)` exceeds the lane count this machine can execute (max 8)
+     └──▶ E0292: `@vectorize(width: 64)` asks for more lanes than the target of this build can execute (at most 8)
 ```
 
 ## SIMD vector method dispatch (E0714-E0718)

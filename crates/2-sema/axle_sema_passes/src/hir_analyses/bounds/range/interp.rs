@@ -23,29 +23,16 @@
 //! `index_signedness`). A counter that body steps once per iteration is held to
 //! `[c0, c0 + step * trips]` there too, which the widening alone would lose.
 
-use std::collections::HashSet;
-
-use axle_hir_core::ids::LocalId;
 use axle_interval::Interval;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 use axle_hir::query::return_sites::tail_is_a_return;
-use axle_hir::stmt::{
-    HirBlock, HirDoWhileStmt, HirElse, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt,
-    HirStmtKind, HirWhileStmt,
-};
+use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 
-use axle_sema_kernel::dataflow::iterate_to_fixpoint;
-
-use crate::hir_analyses::range::counter::{
-    counter_pins, stamp_trip_ceiling, trip_ceiling, CounterPin,
-};
-use crate::hir_analyses::range::env::{env_set, join_env, widen_env, Env};
+use super::loop_exec::{exec_do_while, exec_for_loop, exec_for_of, exec_while};
+use crate::hir_analyses::range::env::{env_set, join_env, Env};
 use crate::hir_analyses::range::eval::eval;
-use crate::hir_analyses::range::eval_pure::eval_pure;
-use crate::hir_analyses::range::jumps::{exec_loop_body, record_jump, BodyExit, Jump};
-use crate::hir_analyses::range::loop_guard;
+use crate::hir_analyses::range::jumps::{record_jump, Jump};
 use crate::hir_analyses::range::narrow::{condition_is_write_free, narrow_false, narrow_true};
 use crate::hir_analyses::range::try_catch::exec_try_catch;
 use crate::hir_analyses::range::{RangeCtx, RangeMode};
@@ -54,7 +41,7 @@ use crate::hir_analyses::range::{RangeCtx, RangeMode};
 /// endpoint moves at most a few times, so a real loop converges well
 /// within this bound; exhausting it falls back to the ⊤ environment
 /// (every index stays `Checked` — sound, just unoptimised).
-const WIDEN_ROUND_LIMIT: u32 = 32;
+pub(super) const WIDEN_ROUND_LIMIT: u32 = 32;
 
 /// Interpret a block, threading `env` through its statements and trailing
 /// expression. Returns the exit environment.
@@ -64,6 +51,7 @@ const WIDEN_ROUND_LIMIT: u32 = 32;
 /// [`exec_function_body`] and not here.
 pub(crate) fn exec_block(ctx: &RangeCtx, block: &mut HirBlock, env: Env, mode: RangeMode) -> Env {
     let mut env = exec_stmts(ctx, &mut block.stmts, env, mode);
+
     if let Some(result) = &mut block.result {
         eval(ctx, &mut env, result, mode);
     }
@@ -87,6 +75,7 @@ pub(crate) fn exec_function_body(
 ) -> Env {
     let tail_returns = tail_is_a_return(f);
     let mut env = exec_stmts(ctx, &mut f.body.stmts, env, mode);
+
     if let Some(result) = &mut f.body.result {
         let iv = eval(ctx, &mut env, result, mode);
         if mode.stamps() && tail_returns {
@@ -97,13 +86,13 @@ pub(crate) fn exec_function_body(
 }
 
 /// Thread `env` through `stmts` left to right.
-fn exec_stmts(ctx: &RangeCtx, stmts: &mut [HirStmt], env: Env, mode: RangeMode) -> Env {
+pub(super) fn exec_stmts(ctx: &RangeCtx, stmts: &mut [HirStmt], env: Env, mode: RangeMode) -> Env {
     stmts
         .iter_mut()
         .fold(env, |env, stmt| exec_stmt(ctx, stmt, env, mode))
 }
 
-fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) -> Env {
+pub(super) fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) -> Env {
     match &mut stmt.kind {
         HirStmtKind::VariableDecl(d) => {
             let iv = match &mut d.init {
@@ -111,6 +100,7 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) 
                 None => Interval::top(),
             };
             env_set(&mut env, ctx, d.local, iv);
+
             if let Some(init) = &d.init {
                 ctx.bind_held_range(&mut env, d.local, init);
             }
@@ -137,16 +127,19 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) 
         HirStmtKind::If(i) => {
             eval(ctx, &mut env, &mut i.condition, mode);
             let (mut on_true, mut on_false) = (env.clone(), env);
+
             if condition_is_write_free(&i.condition) {
                 narrow_true(ctx, &mut on_true, &i.condition);
                 narrow_false(ctx, &mut on_false, &i.condition);
             }
+
             let then_leaves = i.then_block.leaves_join();
             let else_leaves = match &i.else_arm {
                 Some(HirElse::Block(b)) => b.leaves_join(),
                 Some(HirElse::ElseIf(s)) => s.leaves_join(),
                 None => false,
             };
+
             let then_env = exec_block(ctx, &mut i.then_block, on_true, mode);
             let else_env = match &mut i.else_arm {
                 Some(HirElse::Block(b)) => exec_block(ctx, b, on_false, mode),
@@ -241,221 +234,26 @@ fn merge_branches(then_env: Env, then_leaves: bool, else_env: Env, else_leaves: 
     }
 }
 
-/// `while (cond) { body }`: the guard is tested before every iteration, and the
-/// intervals of its operands are filed for `short_trip` on the stamping round.
-fn exec_while(ctx: &RangeCtx, w: &mut HirWhileStmt, env: Env, mode: RangeMode) -> Env {
-    let first_test = loop_guard::entry_operands(ctx, &env, &mut w.condition, mode);
-    run_loop(ctx, env, LoopSeeds::none(), mode, |c, e, s| {
-        let mut e = e;
-        loop_guard::file(c, first_test, &e, &mut w.condition, s);
-        eval(c, &mut e, &mut w.condition, s);
-        // The body runs only when the guard holds, so refine the env by it
-        // (`while (j < N)` ⇒ the body sees `j <= N-1`) — unless the guard
-        // writes, in which case a bound read after its own write was not the
-        // bound compared against.
-        if condition_is_write_free(&w.condition) {
-            narrow_true(c, &mut e, &w.condition);
-        }
-        exec_loop_body(c, || exec_block(c, &mut w.body, e, s))
-    })
-}
-
-/// `do { body } while (cond)`: the guard is tested after the body.
-fn exec_do_while(ctx: &RangeCtx, dw: &mut HirDoWhileStmt, env: Env, mode: RangeMode) -> Env {
-    run_loop(ctx, env, LoopSeeds::none(), mode, |c, e, s| {
-        let mut body = exec_loop_body(c, || exec_block(c, &mut dw.body, e, s));
-        // A `continue` reaches the guard, so the guard reads the joined state.
-        eval(c, &mut body.next_step, &mut dw.condition, s);
-        body
-    })
-}
-
-/// `for (init; cond; update) { body }`.
-fn exec_for_loop(ctx: &RangeCtx, fl: &mut HirForLoopStmt, mut env: Env, mode: RangeMode) -> Env {
-    // The init runs exactly once, before the loop.
-    if let Some(init) = &mut fl.init {
-        env = exec_stmt(ctx, init, env, mode);
-    }
-    run_loop(ctx, env, LoopSeeds::none(), mode, |c, e, s| {
-        let mut e = e;
-        if let Some(cond) = &mut fl.condition {
-            eval(c, &mut e, cond, s);
-            if condition_is_write_free(cond) {
-                narrow_true(c, &mut e, cond);
-            }
-        }
-        let mut body = exec_loop_body(c, || exec_block(c, &mut fl.body, e, s));
-        // A `continue` reaches the update, so the update reads the joined state.
-        if let Some(update) = &mut fl.update {
-            eval(c, &mut body.next_step, update, s);
-        }
-        body
-    })
-}
-
-/// `for v of iterable { body }`: a `lo..hi` iterable seeds the induction
-/// variable to its range on every round.
-fn exec_for_of(ctx: &RangeCtx, fo: &mut HirForOfStmt, mut env: Env, mode: RangeMode) -> Env {
-    eval(ctx, &mut env, &mut fo.iterable, mode);
-    let written = fo.body.binding_writes().locals;
-    let induction = induction_seed(ctx, &env, &fo.pattern, &fo.iterable, &written);
-    let ceiling = trip_ceiling(ctx, &env, fo);
-    let pins = counter_pins(ctx, &env, fo, ceiling);
-    if mode.stamps() {
-        stamp_trip_ceiling(fo, ceiling);
-    }
-    run_loop(
-        ctx,
-        env,
-        LoopSeeds {
-            induction,
-            pins: &pins,
-        },
-        mode,
-        |c, e, s| exec_loop_body(c, || exec_block(c, &mut fo.body, e, s)),
-    )
-}
-
-/// What a loop's control fixes on the environment at the head of every round:
-/// the `for-of` counter's range and the bound of each counter its body steps.
-struct LoopSeeds<'a> {
-    induction: Option<(LocalId, Interval)>,
-    pins: &'a [CounterPin],
-}
-
-impl LoopSeeds<'_> {
-    /// No loop control fixes anything: `while`, `do-while` and C-style `for`.
-    fn none() -> Self {
-        LoopSeeds {
-            induction: None,
-            pins: &[],
-        }
-    }
-
-    /// State the seeds on `env`.
-    fn confine(&self, ctx: &RangeCtx, env: &mut Env) {
-        if let Some((v, iv)) = self.induction {
-            env_set(env, ctx, v, iv);
-        }
-        for pin in self.pins {
-            pin.confine(ctx, env);
-        }
-    }
-}
-
-/// Solve a loop to a fixpoint over the environment, then stamp its body
-/// once with the converged loop-head invariant and return the post-loop
-/// environment.
-///
-/// `seeds` fix what the loop control owns on every head: a `for-of` counter's
-/// range, and the bound of each counter the body steps once per iteration
-/// ([`super::counter`]). `transfer` runs one iteration's env effect — what
-/// reaches the next iteration, and what `break` carries out; it is
-/// called dry (`RangeMode::Measure`) during the fixpoint and once with the
-/// caller's mode for the final pass. On cap exhaustion the stamping
-/// head is ⊤ (empty env) — sound, no elision.
-///
-/// The round-to-round step folds through
-/// [`axle_sema_kernel::dataflow::iterate_to_fixpoint`]: the kernel owns the
-/// `next == prev` convergence test and the [`WIDEN_ROUND_LIMIT`] hard cap,
-/// while this function supplies the step (a dry `transfer` + `join` + the
-/// range-specific [`widen_env`]) as its lattice policy.
-fn run_loop<F>(
-    ctx: &RangeCtx,
-    entry: Env,
-    seeds: LoopSeeds<'_>,
-    mode: RangeMode,
-    mut transfer: F,
-) -> Env
-where
-    F: FnMut(&RangeCtx, Env, RangeMode) -> BodyExit,
-{
-    let mut head = entry.clone();
-    seeds.confine(ctx, &mut head);
-    let thresholds = ctx.widen_thresholds();
-    let fx = iterate_to_fixpoint(head, WIDEN_ROUND_LIMIT, |head| {
-        let body_exit = transfer(ctx, head.clone(), RangeMode::Measure).next_step;
-        let mut cand = join_env(head, &body_exit);
-        if let Some((v, iv)) = seeds.induction {
-            env_set(&mut cand, ctx, v, iv);
-        }
-        // The pins meet the widened head, not the candidate: they are what keeps a
-        // stepped counter from widening to ∞, and `head` already satisfies them, so
-        // the meet stays above `head` and the chain still ascends.
-        let mut next = widen_env(head, &cand, thresholds);
-        seeds.confine(ctx, &mut next);
-        next
-    });
-    let mut stamp_head = fx.trusted().unwrap_or_else(Env::new);
-    seeds.confine(ctx, &mut stamp_head);
-    let exit = transfer(ctx, stamp_head, mode);
-    // Post-loop: the zero-iteration path (entry) joined with the body
-    // exit and every `break`; the induction variable leaves scope, so it is
-    // unconstrained back to ⊤ (which `MapLattice::set` drops from the map).
-    // A counter is still inside its pin on the way out: it took at most as many
-    // steps as the loop ran.
-    let mut post = join_env(&entry, &exit.next_step);
-    if let Some(broken) = &exit.broken {
-        post = join_env(&post, broken);
-    }
-    for pin in seeds.pins {
-        pin.confine(ctx, &mut post);
-    }
-    if let Some((v, _)) = seeds.induction {
-        post.set(v, Interval::top());
-    }
-    post
-}
-
-/// The `[lo, hi-1]` (exclusive) / `[lo, hi]` (inclusive) interval a
-/// `for v of lo..hi` binds to `v`, or `None` when the iterable is not a
-/// literal-shaped range, the bounds are unknown, or the loop body writes
-/// `v` (which would break the loop-control range assumption).
-fn induction_seed(
-    ctx: &RangeCtx,
-    env: &Env,
-    pattern: &HirForPattern,
-    iterable: &HirExpr,
-    written: &HashSet<LocalId>,
-) -> Option<(LocalId, Interval)> {
-    let HirForPattern::Identifier(v) = pattern else {
-        return None;
-    };
-    if written.contains(v) {
-        return None;
-    }
-    let HirExprKind::RangeBinary(r) = &iterable.kind else {
-        return None;
-    };
-    let lo = eval_pure(ctx, env, &r.lo);
-    let hi = eval_pure(ctx, env, &r.hi);
-    let upper = if r.inclusive {
-        hi
-    } else {
-        hi.sub(Interval::constant(1))
-    };
-    match (lo, upper) {
-        (Interval::Range { lo: a, .. }, Interval::Range { hi: b, .. }) => {
-            Some((*v, Interval::range(a, b)))
-        }
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::RangeSignedness;
     use axle_interval::{NEG_INF, POS_INF};
 
-    use axle_hir::expr::{HirCmpBinary, HirCompoundExpr, HirLValue, HirRangeBinary};
-    use axle_hir::stmt::HirIfStmt;
+    use axle_hir::expr::{
+        HirCmpBinary, HirCompoundExpr, HirExpr, HirExprKind, HirLValue, HirRangeBinary,
+    };
+    use axle_hir::stmt::{HirForPattern, HirIfStmt};
 
     use super::*;
     use crate::hir_analyses::range::env::env_get;
+    use crate::hir_analyses::range::jumps::BodyExit;
+    use crate::hir_analyses::range::loop_exec::{induction_seed, run_loop, LoopSeeds};
 
     fn ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())

@@ -370,8 +370,10 @@ fn total(r : i32) : i32 {
 
 A candidate must be a non-trivial pure-arithmetic tree over locals,
 parameters and literals — no memory reads, calls, or allocations —
-and must contain no division or modulo (materialising it early must
-not move a divide-by-zero trap). The search also looks inside an index,
+and a division or modulo in it must be one that cannot trap: a float
+division, a literal divisor other than `0` and `-1`, or a divisor proven
+at least `1` (materialising it early must not move a divide-by-zero
+trap). The search also looks inside an index,
 a call's arguments, a cast or a field's receiver, so `a[r * 3]` and
 `f(r * 3)` share their `r * 3`. The pass does not run on the language
 server's path. Its operands must be **stable across
@@ -443,12 +445,18 @@ rewrite is sound even when the destination aliases a source, and
 the SIMD shape is guaranteed rather than left to the LLVM cost
 model.
 
-The recognised shape is deliberately **narrow** : a single
-same-index store (`d[i] = …`) built from `+ - *`, integer
-negation, and division by a non-trapping literal. Shifted-index stencils (`a[i-1]`), `%`, and
-float negation are **not** covered by this guaranteed rewrite, and a
-reduction (`sum = sum + a[i]`) is handled by the separate reduction
-path (integer always, floating point only under `@float(fast)`). The rest
+The recognised shapes are element-wise:
+
+- a same-index store (`d[i] = …`) built from `+ - *`, integer negation,
+  a conversion between integer types and division by a non-trapping
+  literal;
+- the same store chosen by a condition, written as an `if` / `else` that
+  stores on both sides or as a ternary;
+- a reduction into a scalar local (`sum = sum + a[i]`, a running minimum
+  or maximum): integer always, floating point only under `@float(fast)`.
+
+Shifted-index stencils (`a[i-1]`), `%`, and float negation are **not**
+covered by this guaranteed rewrite. The rest
 stay scalar and get unroll / vectorise hints that LLVM's own
 pipeline may act on. The full story — the exact eligible shapes,
 the `@vectorize` / `@unroll` annotations, the CPU-dispatch

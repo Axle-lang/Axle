@@ -6,6 +6,7 @@
 pub mod analysis_doors;
 pub mod annotation_value;
 pub mod function;
+pub mod function_doors;
 pub mod function_inline_gate;
 pub mod function_methods;
 pub mod function_windows;

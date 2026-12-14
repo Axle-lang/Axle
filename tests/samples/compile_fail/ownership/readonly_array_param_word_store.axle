@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0283
+// A word store writes the bytes of the buffer it is handed: a buffer filled
+// by `setU32BE` is declared `mut`, like one filled element by element.
+fn put(bytes : i8[], value : u32) : void {
+    setU32BE(bytes, 0, value);   // E0283: declare `mut bytes`
+}
+
+fn main() : i32 {
+    var bytes : i8[] = new i8[4];
+    put(bytes, 7 as u32);
+    return bytes[3] as i32;
+}

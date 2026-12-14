@@ -217,6 +217,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // Sema stops before handing codegen an `Error` placeholder.
             HirType::Error => return Err(internal_err(msg::HIR_TYPE_ERROR_REACHED_CODEGEN)),
         };
+
         Ok(out)
     }
 
@@ -258,9 +259,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
         if self.stdlib_handle_classes.contains(&id) {
             return Ok(self.types.int(IntBits::B64).into());
         }
+
         if self.trait_type_ids.contains(&id) {
             return Ok(self.pointer_type().into());
         }
+
         match self.user_types.get(&id) {
             Some(st) => Ok((*st).into()),
             None => Err(internal_err(msg::unresolved_user_type(id))),
@@ -297,6 +300,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// operation (`umax`/`smax`), not the vector type.
     fn vector_type(&self, elem: &HirType, lanes: u32) -> Result<Repr<'ctx>, CodegenError> {
         let lane = self.map(elem)?;
+
         if lane.as_int().is_none() && lane.as_float().is_none() {
             return Err(internal_err(msg::vec_non_scalar_elem(elem)));
         }
@@ -326,14 +330,21 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// shape.
     pub(crate) fn param_abi_type(&self, param: AbiParam<'_>) -> Result<Repr<'ctx>, CodegenError> {
         let AbiParam { ty, passing } = param;
-        // The caller's storage, whatever the type: a struct parameter written
-        // through is its address, not an aggregate to copy in.
-        if passing == ParamPassing::ByAddress {
-            return Ok(self.pointer_type().into());
+
+        // An address, whatever the type: a struct written through is the caller's
+        // storage, and a struct only read is a copy made for the call — neither is
+        // an aggregate to spread over arguments.
+        match passing {
+            ParamPassing::ByAddress | ParamPassing::ByReadOnlyAddress => {
+                return Ok(self.pointer_type().into());
+            }
+            ParamPassing::ByValue => {}
         }
+
         if ty.is_static_array() {
             return Ok(self.pointer_type().into());
         }
+
         // A class instance travels by its storage's address, matching the call
         // site and the stdlib's pointer receiver; by value would be invalid IR.
         if self.is_pointer_abi_param(ty) {
@@ -642,6 +653,21 @@ mod tests {
             mapper.param_abi_type(param).expect("lowers").to_string(),
             "ptr"
         );
+    }
+
+    /// A read-only address is a pointer as well, and the same type by value is the
+    /// aggregate: the passing alone picks the slot.
+    #[test]
+    fn test_param_abi_read_only_address_is_a_pointer_where_by_value_is_the_scalar() {
+        let ctx = Context::new();
+        let mapper = HirTypeMapper::new(ctx.types());
+        let ty = HirType::I32;
+        let slot = |passing| {
+            let param = AbiParam { ty: &ty, passing };
+            mapper.param_abi_type(param).expect("lowers").to_string()
+        };
+        assert_eq!(slot(ParamPassing::ByReadOnlyAddress), "ptr");
+        assert_eq!(slot(ParamPassing::ByValue), "i32");
     }
 
     /// A static array crosses the ABI as a pointer to its storage, not as an aggregate

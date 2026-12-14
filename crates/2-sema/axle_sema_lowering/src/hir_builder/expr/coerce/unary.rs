@@ -35,6 +35,7 @@ pub(crate) fn negated_literal(op: &AstUnaryOp, operand: &AstExpression) -> Optio
     if !matches!(op, AstUnaryOp::Negate) {
         return None;
     }
+
     match operand.kind {
         AstExprKind::IntLiteral(v) => Some(-v),
         _ => None,
@@ -46,6 +47,7 @@ pub(crate) fn negated_float_literal(op: &AstUnaryOp, operand: &AstExpression) ->
     if !matches!(op, AstUnaryOp::Negate) {
         return None;
     }
+
     match operand.kind {
         AstExprKind::FloatLiteral(v) => Some(-v),
         _ => None,
@@ -68,9 +70,11 @@ pub(crate) fn check(
     if let Some(negated) = negated_literal(op, operand) {
         return literals::int_literal(ctx, negated, span);
     }
+
     if let Some(negated) = negated_float_literal(op, operand) {
         return literals::float_literal_with_target(ctx, negated, None, span);
     }
+
     let hir_operand = expr::convert_expression(ctx, operand);
     apply(ctx, op, hir_operand, span)
 }
@@ -88,9 +92,11 @@ pub(crate) fn apply(
     span: Span,
 ) -> HirExpr {
     let hir_op = translate_op(op);
+
     if !hir_operand.is_recovery_placeholder() {
         check_operand_ty(ctx, hir_op, &hir_operand.ty, span);
     }
+
     // `LogicalNot` always yields `Bool`, even on an invalid operand
     // (`!42`): the diagnostic is already emitted, and a `Bool` recovery
     // type keeps the surrounding boolean context from cascading on the
@@ -115,20 +121,27 @@ fn check_operand_ty(ctx: &mut LowerCtx, op: UnaryOp, ty: &HirType, span: Span) {
         // Already-errored upstream; don't cascade.
         return;
     }
+
     // `-x` on an unsigned type reads as "minus five" but computes four billion.
     // It is well-defined (Axle's integer ops wrap) — exactly why it is refused
     // rather than left alone: the answer is not wrong, the spelling is, and no
     // downstream diagnostic would mention it. `~x` stays legal on unsigned.
-    if matches!(op, UnaryOp::Neg) && ty.int_kind().is_some_and(|k| !k.is_signed()) {
+    let unsigned_lanes = VectorShape::from_vec_type(ty)
+        .is_some_and(|shape| shape.elem.is_integer() && !shape.elem.is_signed());
+    let unsigned = ty.int_kind().is_some_and(|k| !k.is_signed()) || unsigned_lanes;
+
+    if matches!(op, UnaryOp::Neg) && unsigned {
         let ty_p = ctx.pretty_type(ty);
         ctx.err(SemanticError::negate_unsigned(&ty_p, span));
         return;
     }
+
     let ok = match op {
-        UnaryOp::Neg => ty.is_numeric(),
+        UnaryOp::Neg => ty.is_numeric() || VectorShape::from_vec_type(ty).is_some(),
         UnaryOp::LogicalNot => matches!(ty, HirType::Bool),
         UnaryOp::BitNot => ty.is_integer() || is_integer_lane_vector(ty),
     };
+
     if !ok {
         let ty_p = ctx.pretty_type(ty);
         ctx.err(SemanticError::unary_invalid_operand(

@@ -50,10 +50,27 @@
 //! clones its guards: O2 inlines `row4` into its four call sites where O1 keeps
 //! it out of line, and every copy carries its texel reads' guards.
 //!
+//! `mat4_chain` and `spawn_burst` record the cost of the local copy a read-only
+//! struct parameter now takes: a callee that only reads a struct of six scalars
+//! or more receives the address of a copy the caller makes (`readonly.arg.copy`),
+//! so the argument is an `alloca`, its stores and the callee's loads where it was
+//! an aggregate value. Neither bench had the `insertvalue` / `extractvalue`
+//! cascade the address removes, so at O1 and O2 the module only carries the copy;
+//! at O3 the copy is gone and the run time does not move.
+//!
 //! `arena_micro` records the cost of one tier per slot: `prev` is reassigned
 //! from a loop it outlives, so the value it is declared with stays off the
 //! stack as well, and that first `Node` is an arena bump with its fast and slow
 //! paths where it was a frame slot.
+//!
+//! `euler20_factorial_digit_sum`, the `hashmap_*` family, `lru_cache`,
+//! `lzw_compress`, `nbody_f64`, `nucleotides`, `sliding_window_distinct`,
+//! `strmap_intensive`, `word_freq_topk` and `simd_sort` record the cost of a
+//! counted `while` the vectoriser now rewrites: a vector loop and its scalar
+//! remainder stand where one loop stood. That is code, not a lost proof, and the
+//! run time of the three benchmarks held against the previous compiler does not
+//! move. `simd_sort` also carries three copies of `main`, one per level a host
+//! can run, each with the three guards the histogram loops keep.
 
 /// What one optimisation level may emit for one benchmark.
 pub(super) struct Level {
@@ -90,7 +107,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "euler12_divisor_counts", o1: Level { traps: 0, instructions: 36 }, o2: Level { traps: 0, instructions: 39 } },
     Budget { bench: "euler14_longest_collatz", o1: Level { traps: 0, instructions: 27 }, o2: Level { traps: 0, instructions: 28 } },
     Budget { bench: "euler1_multiples_sum", o1: Level { traps: 0, instructions: 19 }, o2: Level { traps: 0, instructions: 33 } },
-    Budget { bench: "euler20_factorial_digit_sum", o1: Level { traps: 3, instructions: 76 }, o2: Level { traps: 3, instructions: 108 } },
+    Budget { bench: "euler20_factorial_digit_sum", o1: Level { traps: 3, instructions: 138 }, o2: Level { traps: 2, instructions: 317 } },
     Budget { bench: "euler21_amicable_sum", o1: Level { traps: 0, instructions: 67 }, o2: Level { traps: 0, instructions: 57 } },
     Budget { bench: "euler23_non_abundant_sums", o1: Level { traps: 4, instructions: 105 }, o2: Level { traps: 4, instructions: 157 } },
     Budget { bench: "euler26_reciprocal_cycles", o1: Level { traps: 0, instructions: 41 }, o2: Level { traps: 0, instructions: 42 } },
@@ -108,21 +125,21 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "gather_sweep", o1: Level { traps: 1, instructions: 78 }, o2: Level { traps: 0, instructions: 97 } },
     Budget { bench: "ggx_brdf", o1: Level { traps: 0, instructions: 362 }, o2: Level { traps: 0, instructions: 358 } },
     Budget { bench: "graph_bfs_hashset", o1: Level { traps: 5, instructions: 615 }, o2: Level { traps: 5, instructions: 581 } },
-    Budget { bench: "hashmap_int", o1: Level { traps: 0, instructions: 438 }, o2: Level { traps: 0, instructions: 377 } },
-    Budget { bench: "hashmap_mixed", o1: Level { traps: 0, instructions: 612 }, o2: Level { traps: 0, instructions: 587 } },
-    Budget { bench: "hashmap_string", o1: Level { traps: 2, instructions: 771 }, o2: Level { traps: 0, instructions: 692 } },
-    Budget { bench: "hashmap_string_owned", o1: Level { traps: 1, instructions: 756 }, o2: Level { traps: 1, instructions: 684 } },
+    Budget { bench: "hashmap_int", o1: Level { traps: 0, instructions: 461 }, o2: Level { traps: 0, instructions: 386 } },
+    Budget { bench: "hashmap_mixed", o1: Level { traps: 0, instructions: 635 }, o2: Level { traps: 0, instructions: 587 } },
+    Budget { bench: "hashmap_string", o1: Level { traps: 2, instructions: 794 }, o2: Level { traps: 0, instructions: 692 } },
+    Budget { bench: "hashmap_string_owned", o1: Level { traps: 1, instructions: 779 }, o2: Level { traps: 1, instructions: 684 } },
     Budget { bench: "hashset_intensive", o1: Level { traps: 0, instructions: 534 }, o2: Level { traps: 0, instructions: 466 } },
     Budget { bench: "hit_record", o1: Level { traps: 0, instructions: 455 }, o2: Level { traps: 0, instructions: 356 } },
     Budget { bench: "int_format", o1: Level { traps: 5, instructions: 182 }, o2: Level { traps: 5, instructions: 179 } },
     Budget { bench: "licm_hoist", o1: Level { traps: 0, instructions: 18 }, o2: Level { traps: 0, instructions: 49 } },
-    Budget { bench: "lru_cache", o1: Level { traps: 7, instructions: 634 }, o2: Level { traps: 7, instructions: 568 } },
-    Budget { bench: "lzw_compress", o1: Level { traps: 0, instructions: 494 }, o2: Level { traps: 0, instructions: 433 } },
+    Budget { bench: "lru_cache", o1: Level { traps: 7, instructions: 657 }, o2: Level { traps: 7, instructions: 568 } },
+    Budget { bench: "lzw_compress", o1: Level { traps: 0, instructions: 517 }, o2: Level { traps: 0, instructions: 442 } },
     Budget { bench: "mandelbrot", o1: Level { traps: 1, instructions: 234 }, o2: Level { traps: 1, instructions: 259 } },
-    Budget { bench: "mat4_chain", o1: Level { traps: 0, instructions: 624 }, o2: Level { traps: 0, instructions: 552 } },
+    Budget { bench: "mat4_chain", o1: Level { traps: 0, instructions: 735 }, o2: Level { traps: 0, instructions: 609 } },
     Budget { bench: "math_intensive", o1: Level { traps: 0, instructions: 118 }, o2: Level { traps: 0, instructions: 110 } },
-    Budget { bench: "nbody_f64", o1: Level { traps: 0, instructions: 392 }, o2: Level { traps: 0, instructions: 324 } },
-    Budget { bench: "nucleotides", o1: Level { traps: 0, instructions: 317 }, o2: Level { traps: 0, instructions: 788 } },
+    Budget { bench: "nbody_f64", o1: Level { traps: 0, instructions: 447 }, o2: Level { traps: 0, instructions: 647 } },
+    Budget { bench: "nucleotides", o1: Level { traps: 0, instructions: 401 }, o2: Level { traps: 0, instructions: 950 } },
     Budget { bench: "particles_grid", o1: Level { traps: 7, instructions: 746 }, o2: Level { traps: 6, instructions: 1298 } },
     Budget { bench: "pcg_montecarlo", o1: Level { traps: 0, instructions: 167 }, o2: Level { traps: 0, instructions: 142 } },
     Budget { bench: "probe_trilinear", o1: Level { traps: 8, instructions: 321 }, o2: Level { traps: 8, instructions: 296 } },
@@ -132,16 +149,16 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "sh9_irradiance", o1: Level { traps: 0, instructions: 398 }, o2: Level { traps: 0, instructions: 501 } },
     Budget { bench: "shaft_march", o1: Level { traps: 9, instructions: 553 }, o2: Level { traps: 5, instructions: 655 } },
     Budget { bench: "shared_rc_micro", o1: Level { traps: 0, instructions: 71 }, o2: Level { traps: 0, instructions: 73 } },
-    Budget { bench: "simd_sort", o1: Level { traps: 3, instructions: 143 }, o2: Level { traps: 3, instructions: 183 } },
-    Budget { bench: "sliding_window_distinct", o1: Level { traps: 3, instructions: 676 }, o2: Level { traps: 2, instructions: 570 } },
+    Budget { bench: "simd_sort", o1: Level { traps: 9, instructions: 472 }, o2: Level { traps: 9, instructions: 722 } },
+    Budget { bench: "sliding_window_distinct", o1: Level { traps: 3, instructions: 699 }, o2: Level { traps: 2, instructions: 570 } },
     Budget { bench: "sort_int", o1: Level { traps: 2, instructions: 328 }, o2: Level { traps: 1, instructions: 363 } },
     Budget { bench: "sparse_fill", o1: Level { traps: 31, instructions: 769 }, o2: Level { traps: 31, instructions: 737 } },
     Budget { bench: "spawn_await_throughput", o1: Level { traps: 0, instructions: 33 }, o2: Level { traps: 0, instructions: 30 } },
-    Budget { bench: "spawn_burst", o1: Level { traps: 2, instructions: 706 }, o2: Level { traps: 1, instructions: 750 } },
-    Budget { bench: "strmap_intensive", o1: Level { traps: 5, instructions: 770 }, o2: Level { traps: 5, instructions: 722 } },
+    Budget { bench: "spawn_burst", o1: Level { traps: 2, instructions: 878 }, o2: Level { traps: 1, instructions: 939 } },
+    Budget { bench: "strmap_intensive", o1: Level { traps: 5, instructions: 821 }, o2: Level { traps: 5, instructions: 737 } },
     Budget { bench: "tonemap_srgb", o1: Level { traps: 0, instructions: 233 }, o2: Level { traps: 0, instructions: 281 } },
     Budget { bench: "trig_poly", o1: Level { traps: 0, instructions: 249 }, o2: Level { traps: 0, instructions: 227 } },
     Budget { bench: "voxel_dda", o1: Level { traps: 1, instructions: 373 }, o2: Level { traps: 1, instructions: 764 } },
     Budget { bench: "wake_hops", o1: Level { traps: 6, instructions: 716 }, o2: Level { traps: 2, instructions: 668 } },
-    Budget { bench: "word_freq_topk", o1: Level { traps: 6, instructions: 940 }, o2: Level { traps: 5, instructions: 877 } },
+    Budget { bench: "word_freq_topk", o1: Level { traps: 6, instructions: 963 }, o2: Level { traps: 5, instructions: 877 } },
 ];

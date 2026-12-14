@@ -120,6 +120,16 @@
 //! - [`fma_inline_on_fma_target_ir`] — a vector `fma` lowers to `llvm.fma` when the
 //!   compiled target has FMA and keeps the runtime kernel when it does not, and
 //!   rounds once on both builds.
+//! - [`simd_multiversion_ir`] — a default x86-64 build defines an `x86-64-v3`
+//!   copy of a 256-bit vector function with its `fma` inline, a v3 build defines
+//!   none, and the binary passes on both bodies.
+//! - [`gather_literal_ir`] — a literal vector list over one table is one
+//!   `llvm.masked.gather` in the `x86-64-v3` copy and a load and an insertion per
+//!   lane in the build's own body, each lane guarded in both.
+//! - [`gather_addresses_ir`] — a literal vector list of raw reads is one
+//!   `llvm.masked.gather` over their addresses in the `x86-64-v3` copy and an
+//!   unaligned load and an insertion per lane in the build's own body, neither
+//!   calling the reader.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -462,6 +472,8 @@ mod exception_poll_coverage_ir;
 mod inline_attr_ir;
 #[path = "integration/o1_inline_pipeline_ir.rs"]
 mod o1_inline_pipeline_ir;
+#[path = "integration/purity_branching_body_ir.rs"]
+mod purity_branching_body_ir;
 #[path = "integration/rect_fill_revectorised_ir.rs"]
 mod rect_fill_revectorised_ir;
 #[path = "integration/trap_survives_readonly_ir.rs"]
@@ -506,6 +518,8 @@ mod codegen_unit_equivalence;
 mod incremental_workspace;
 #[path = "integration/profiles.rs"]
 mod profiles;
+#[path = "integration/target_cpu_refusal.rs"]
+mod target_cpu_refusal;
 
 #[path = "integration/root_extern_lib.rs"]
 mod root_extern_lib;
@@ -566,6 +580,9 @@ mod prologue_init_ir;
 
 #[path = "integration/autovec_bounds_precheck_ir.rs"]
 mod autovec_bounds_precheck_ir;
+
+#[path = "integration/autovec_interleaved_ir.rs"]
+mod autovec_interleaved_ir;
 #[path = "integration/vector_reduce_label_ir.rs"]
 mod vector_reduce_label_ir;
 
@@ -692,6 +709,15 @@ mod short_trip_vectorize_ir;
 #[path = "integration/fma_inline_on_fma_target_ir.rs"]
 mod fma_inline_on_fma_target_ir;
 
+#[path = "integration/simd_multiversion_ir.rs"]
+mod simd_multiversion_ir;
+
+#[path = "integration/gather_literal_ir.rs"]
+mod gather_literal_ir;
+
+#[path = "integration/gather_addresses_ir.rs"]
+mod gather_addresses_ir;
+
 #[path = "integration/payload_binder_move_ir.rs"]
 mod payload_binder_move_ir;
 
@@ -805,3 +831,6 @@ mod loop_arena_array_ir;
 
 #[path = "integration/enum_payload_matrix.rs"]
 mod enum_payload_matrix;
+
+#[path = "integration/param_readonly_struct_ir.rs"]
+mod param_readonly_struct_ir;

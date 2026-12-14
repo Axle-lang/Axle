@@ -31,6 +31,11 @@
 //! [`HirLenSource::Header`] when it was re-bound; every other node keeps its
 //! lowering stamp.
 //!
+//! A `Param` receiver reads the same way when the one call into a split-off
+//! function passes a buffer of known size
+//! (`HirFunction::entry_buffer_counts`): the count is the argument's, true at
+//! entry, and the door refuses it for a parameter the body re-binds.
+//!
 //! A vector `load` / `store` / `storeCompressed` addresses its buffer without an
 //! index node, so its call carries the same answer in
 //! `CallEffect::buffer_len` — a constant count or `Unknown`, since its lanes
@@ -97,14 +102,13 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         let declared = DeclaredCounts::of(&f.body);
         let fixed = declared.fixed();
+
         // A frame-resident buffer's count is its initialiser's literal even when
         // lowering stamped none (a count that only became a literal after it),
         // and an array literal's is its element count.
-        let counts = BufferCounts::with_declarations(
-            &f.body,
-            &f.locals,
-            fixed.iter().map(|(local, count)| (*local, *count)),
-        );
+        let counts =
+            BufferCounts::of_function_with(f, fixed.iter().map(|(local, count)| (*local, *count)));
+
         // A frame-resident buffer is never re-bound: one that reads as re-bound
         // is a premise break, not a decision to make here.
         debug_assert!(
@@ -114,6 +118,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 .all(|local| counts.count(*local) != Some(BufferCount::Rebound)),
             "a frame-resident buffer's count is its fixed length, yet the body re-binds it"
         );
+
         if counts.is_empty() {
             // Skipping is correct — no buffer here whose count this pass could
             // complete — but silence is the wrong report: "it never had a site" and
@@ -129,8 +134,10 @@ pub(crate) fn run(program: &mut HirProgram) {
             });
             continue;
         }
+
         let mut pass = Complete { counts };
         pass.visit_block(&mut f.body);
+
         FixedLengths {
             fixed: &fixed,
             counts: &pass.counts,
@@ -175,6 +182,7 @@ impl HirVisit for DeclaredCounts {
                         self.frame.insert(decl.local, count);
                     }
                 }
+
                 if let Some(count) = init.array_literal_len() {
                     self.literal.insert(decl.local, count);
                 }
@@ -224,19 +232,12 @@ struct Complete {
 }
 
 impl Complete {
-    /// What a bare `Local` buffer receiver's length is, or `None` when the
-    /// receiver is not one — a field / index / call receiver has no declaring
-    /// local to consult and keeps whatever its type said.
+    /// What a bare `Local` or `Param` buffer receiver's length is, or `None`
+    /// when the receiver is not one, or nothing gives it a count — a field /
+    /// index / call receiver has no declaring local to consult and keeps
+    /// whatever its type said.
     fn buffer_len(&self, receiver: &HirExpr) -> Option<HirLenSource> {
-        let HirExprKind::Local(id) = &receiver.kind else {
-            return None;
-        };
-        // Re-bound: the count belongs to the *first* buffer, so only the header
-        // still tells the truth about this one.
-        Some(match self.counts.count(*id)? {
-            BufferCount::Trusted(n) => HirLenSource::Const(n),
-            BufferCount::Rebound => HirLenSource::Header,
-        })
+        self.counts.len_source_of(&receiver.kind)
     }
 
     /// Overwrite the stamp with what the declaring local proves. A constant
@@ -255,7 +256,10 @@ impl Complete {
         let node = receiver.id;
         let (detail, outcome) = match &found {
             Some(HirLenSource::Const(n)) => (
-                format!("the declaring initialiser fixes the count at {n}"),
+                match receiver.reads_param() {
+                    Some(_) => format!("the one call into this function passes {n} elements"),
+                    None => format!("the declaring initialiser fixes the count at {n}"),
+                },
                 Outcome::Applied(Reason::DeclaringInitConstCount),
             ),
             Some(HirLenSource::Header) => (
@@ -290,12 +294,17 @@ impl HirVisitMut for Complete {
                 i.set_len_source(found);
             }
         }
+
         if let HirExprKind::Call(call) = &mut expr.kind {
             if let HirCallTarget::VectorBuiltin { op, .. } = &call.target {
-                if op.addresses_buffer() {
+                // A guarded lane read carries the count its rewrite seeded: the
+                // type of the lane indexes it replaced is gone by now, so no
+                // answer here could be as exact, and `Unknown` would unguard it.
+                if op.addresses_buffer() && !op.guards_each_lane() {
                     // The door keeps a constant alone: the lanes are unchecked,
                     // so a header answer would guard nothing.
                     let stamped = call.args.first().map(|buffer| self.buffer_len(buffer));
+
                     if let Some(len) = stamped {
                         call.effect
                             .set_buffer_len(len.unwrap_or(HirLenSource::Unknown));
@@ -315,9 +324,11 @@ impl HirVisitMut for Complete {
             | HirLValue::Deref(_)
             | HirLValue::Error => None,
         };
+
         if let Some(found) = found {
             lvalue.set_index_len_source(found);
         }
+
         walk_hir_lvalue_mut(self, lvalue);
     }
 
@@ -329,6 +340,7 @@ impl HirVisitMut for Complete {
                 if let Some(found) = self.complete(&copy.dst) {
                     copy.bounds.set_dst_len(found);
                 }
+
                 if let Some(found) = self.complete(&copy.src) {
                     copy.bounds.set_src_len(found);
                 }

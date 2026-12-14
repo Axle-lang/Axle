@@ -5,10 +5,33 @@
 //! function that codegen can consume to attach the matching
 //! attribute.
 //!
-//! A flat body over a whitelist of effect-free expression shapes maps to one of
+//! A body over a whitelist of effect-free expression shapes maps to one of
 //! three refined effects; anything that assigns, calls, indexes for write,
-//! allocates, throws, or branches falls back to `Unknown` — the conservative
-//! attribute LLVM treats as full r/w.
+//! allocates, throws, loops or recurses falls back to `Unknown` — the
+//! conservative attribute LLVM treats as full r/w.
+//!
+//! # Branching bodies
+//!
+//! An `if` / `else if` chain, a `match` over scalar patterns and an early
+//! `return` are classified by walking **every** path: each condition, scrutinee,
+//! guard, arm and block is folded into the same flags, so the verdict is the
+//! union of what any path can do and the claim is no stronger than the
+//! coarsest one. A path that writes, calls an unsummarised callee, allocates or
+//! throws taints the whole function exactly as it does in a flat body.
+//!
+//! What keeps this sound without a fixed point over control flow:
+//!
+//! - No loop is admitted and a call composes only through a callee that
+//!   already has a summary, so a recursive body is never classified and every
+//!   classified path ends.
+//! - A local is bound once and never reassigned (an assignment is a write), so a
+//!   path-sensitive value never has to be tracked.
+//! - A block in statement or expression position stays `Unknown`: it is how an
+//!   `unsafe` region lowers when it owns scope state, and the walk cannot tell
+//!   that block from a plain one.
+//! - The bounds trap of an element read is the one the flat body already
+//!   accepts; a read-only function carries no `mustprogress`, so the optimiser
+//!   cannot delete a trap on the strength of an unused result.
 //!
 //! The refined effects ride sound over-approximations, so a body they classify
 //! provably performs no more than the named effect.
@@ -57,9 +80,11 @@ use axle_hir_core::verdict::{MemoryEffect, PurityInfo};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind};
 
 use crate::hir_analyses::purity_compose::{self, Stripped};
+
+mod patterns;
 
 /// Classify every function body and stamp [`HirProgram::purity`].
 ///
@@ -84,7 +109,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         .functions
         .iter()
         .filter(|f| f.is_native)
-        .filter_map(|f| Some((f.id, native_purity(f)?)))
+        .filter_map(|f| native_purity(f).map(|info| (f.id, info)))
         .collect();
     // A body's summary reads its direct callees' (`purity_compose`), so the
     // table is iterated to its fixed point. It starts from "nothing is known"
@@ -96,6 +121,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // one per link, and no round copies the table.
     for _ in 0..=program.functions.len() {
         let mut changed = false;
+
         for f in program.iter_user_functions() {
             let info = classify_function(f, &table);
             if info != PurityInfo::default() && table.get(&f.id) != Some(&info) {
@@ -103,6 +129,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 changed = true;
             }
         }
+
         if !changed {
             break;
         }
@@ -134,42 +161,25 @@ pub(in crate::hir_analyses) fn raise_no_free(
 }
 
 /// Per-symbol purity whitelist for a **native** declaration, keyed on its
-/// linked C / runtime symbol (`@link(symbol = …)`, else the bare name). Returns
-/// `None` — the conservative default (codegen stamps only `nounwind`) — for
-/// every symbol not proven pure here.
+/// linked symbol (`@link(symbol = …)`, else the bare name). `None` — codegen
+/// then stamps only `nounwind` — for every symbol not proven pure here.
 ///
-/// Each entry is justified individually; the direction is strict because an
-/// over-claim on a foreign body miscompiles silently:
+/// Two families are claimed `memory(none)`, because an over-claim on a foreign
+/// body miscompiles silently:
 ///
-/// - Faithful libm ops (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) →
-///   `memory(none)`. These are exactly the symbols the compiler already
-///   lowers to the pure `@llvm.<op>.{f32,f64}` intrinsic
-///   ([`axle_hir_core::tables::intrinsics::IntrinsicLowering::for_symbol`]); the intrinsic form is
-///   `memory(none)` and errno-free, so the native declaration carries the
-///   same summary consistently.
-/// - The `errno`-only family (`sin` / `cos` / `exp` / `pow` / `log` / … —
-///   [`libm_symbol::ERRNO_ONLY`]) → `memory(none)` too. Their one real memory
-///   effect is the `errno` write, which no Axle code reads: the language
-///   exposes no `errno`, and the runtime reads it only in the function that
-///   made the failing call. LLVM's own inference otherwise leaves them
-///   `memory(errnomem: write)`, which blocks merging two calls on the same
-///   operands and hoisting one out of a loop. The call emitted is unchanged.
+/// - the faithful libm ops the compiler already lowers to a pure
+///   `@llvm.<op>` intrinsic
+///   ([`axle_hir_core::tables::intrinsics::IntrinsicLowering::for_symbol`], pinned
+///   by a test below);
+/// - the `errno`-only family ([`libm_symbol::ERRNO_ONLY`]): the one memory
+///   effect is the `errno` write, which no Axle code reads, whereas LLVM's own
+///   inference leaves them `memory(errnomem: write)` and blocks merging and
+///   hoisting the calls.
 ///
-/// # Where this catalogue stops
-///
-/// It covers the libm bindings and nothing else. The **runtime** symbols
-/// (`__axle_*`) have their own catalogue on the codegen side (`runtime_attrs`),
-/// and the two sets are disjoint by construction: the runtime string readers
-/// are `memory(read)` and already stamped there, so listing them here would
-/// double-stamp them and reopen a drift channel.
-///
-/// Nothing mechanical ties a row here to a runtime implementation, because
-/// nothing here describes one: every row names a symbol whose body is libm's,
-/// vouched for by the IEEE contract and pinned to
-/// [`axle_hir_core::tables::intrinsics::IntrinsicLowering::for_symbol`](axle_hir_core::tables::intrinsics::IntrinsicLowering::for_symbol)
-/// by a test below. A symbol whose body this repository *ships* does not belong
-/// here — the catalogue that can be checked against the implementation is the
-/// one that should carry it.
+/// The catalogue stops at libm. The runtime symbols (`__axle_*`) have their own
+/// on the codegen side (`runtime_attrs`), disjoint by construction: listing
+/// them here would double-stamp them. A symbol whose body this repository
+/// ships belongs in that checkable catalogue, not here.
 fn native_purity(f: &HirFunction) -> Option<PurityInfo> {
     libm_symbol::claims_no_memory_effect(f.linked_symbol()).then_some(PurityInfo {
         memory_effect: MemoryEffect::None,
@@ -198,6 +208,18 @@ fn classify_function(f: &HirFunction, callees: &HashMap<FunctionId, PurityInfo>)
     } else {
         MemoryEffect::None
     };
+
+    // A struct taken as the address of the caller's storage — a `mut`
+    // parameter or a read-only one — is read through that address wherever the
+    // body uses the parameter, and a bare use of it is a leaf the walk takes
+    // for a register read. Claiming no memory effect would let the optimiser
+    // drop the store that fills the storage or the copy.
+    let reads_through_a_parameter_pointer = f.params.iter().any(|p| p.passing.is_through_pointer());
+
+    let memory_effect = match memory_effect {
+        MemoryEffect::None if reads_through_a_parameter_pointer => MemoryEffect::ArgMemRead,
+        other => other,
+    };
     PurityInfo {
         memory_effect,
 
@@ -214,7 +236,7 @@ struct PurityWalker<'a> {
     /// The summaries known so far, which a direct call composes.
     callees: &'a HashMap<FunctionId, PurityInfo>,
     /// `true` once any expression / statement beyond a read-only shape
-    /// is observed (a write, call, allocation, throw, branch, …).
+    /// is observed (a write, call, allocation, throw, loop, …).
     observed_side_effect: bool,
     /// `true` once a read-only memory access (field / index / deref) is
     /// observed. Only meaningful while `observed_side_effect` is false.
@@ -245,6 +267,7 @@ impl<'a> PurityWalker<'a> {
         for s in &block.stmts {
             self.visit_stmt(s);
         }
+
         if let Some(r) = &block.result {
             self.visit_expr(r);
         }
@@ -272,12 +295,12 @@ impl<'a> PurityWalker<'a> {
                 self.observed_side_effect = true;
                 self.visit_block(&s.body);
             }
-            // Anything that branches / loops / throws / defers / nests is
-            // conservatively impure, and every compiler-inserted teardown is a
-            // freeing statement, so landing it here withholds `no_free` from a
+            HirStmtKind::If(branch) => self.visit_if(branch),
+            // Anything that loops / throws / defers / nests is conservatively
+            // impure, and every compiler-inserted teardown is a freeing
+            // statement, so landing it here withholds `no_free` from a
             // destructor. Enumerated (no `_`) so a new `HirStmtKind` must be classified.
-            HirStmtKind::If(_)
-            | HirStmtKind::While(_)
+            HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)
             | HirStmtKind::ForLoop(_)
             | HirStmtKind::ForOf(_)
@@ -310,6 +333,18 @@ impl<'a> PurityWalker<'a> {
         }
     }
 
+    /// Every path of an `if` chain: the condition, the `then` block and the
+    /// `else` arm, each folded into the same flags.
+    fn visit_if(&mut self, branch: &HirIfStmt) {
+        self.visit_expr(&branch.condition);
+        self.visit_block(&branch.then_block);
+        match &branch.else_arm {
+            Some(HirElse::Block(block)) => self.visit_block(block),
+            Some(HirElse::ElseIf(chained)) => self.visit_stmt(chained),
+            None => {}
+        }
+    }
+
     fn visit_expr(&mut self, expr: &HirExpr) {
         // A ternary touches no memory itself; its parts fold into the same
         // `observed_*` flags.
@@ -320,13 +355,20 @@ impl<'a> PurityWalker<'a> {
             return;
         }
 
+        if let HirExprKind::Match(matched) = &expr.kind {
+            self.visit_match(matched);
+            return;
+        }
+
         // Both predicates are themselves recursive, so a single
         // top-level test settles the whole sub-tree: a pure-arith leaf
         // touches no memory; a read-only tree reads but never writes;
+
         // anything else taints the function as side-effecting.
         if expr.is_pure_arith_leaf() {
             return;
         }
+
         if expr.is_read_only_expr() {
             self.observed_memory_read = true;
 
@@ -356,6 +398,7 @@ impl<'a> PurityWalker<'a> {
             self.has_sync |= !callee.no_sync;
         }
         self.visit_expr(&stripped.rest);
+
         for arg in &stripped.args {
             self.visit_expr(arg);
         }
@@ -365,16 +408,19 @@ impl<'a> PurityWalker<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::expr::HirMatch;
+    use axle_hir::expr::HirMatchArm;
+    use axle_hir::pattern::HirPattern;
     use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, CmpOp, IncDecOp, UnaryOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
-    use axle_hir_core::verdict::{AccessBytes, HirLenSource};
+    use axle_hir_core::verdict::{AccessBytes, HirLenSource, ParamPassing};
 
     use axle_hir::expr::{
         HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirConditional,
         HirExprKind, HirFieldExpr, HirIncDecExpr, HirIndexExpr, HirLValue, HirUnaryExpr,
     };
-    use axle_hir::program::HirFunction;
+    use axle_hir::program::{HirFunction, HirParameter};
     use axle_hir::stmt::{HirLoopMeta, HirStmt, HirStmtKind, HirWhileStmt};
 
     use super::*;
@@ -448,6 +494,29 @@ mod tests {
         assert!(!walker.observed_side_effect);
         assert!(!walker.has_free);
         assert!(!walker.has_sync);
+    }
+
+    /// `fn f(p, q) { return p + q; }` with `p` held behind a pointer — a
+    /// read-only address or a `mut` one: the body shows no memory access, yet
+    /// `p` is loaded through that pointer.
+    #[test]
+    fn test_classify_bare_use_of_a_through_pointer_param_is_arg_mem_read() {
+        let param = |id: u32, passing: ParamPassing| HirParameter {
+            id: ParamId::new(id),
+            passing,
+            ..Default::default()
+        };
+        let f = |first: ParamPassing| HirFunction {
+            params: vec![param(0, first), param(1, ParamPassing::ByValue)],
+            body: pure_arith_block(),
+            ..Default::default()
+        };
+        let by_value = classify_function(&f(ParamPassing::ByValue), &HashMap::new());
+        assert_eq!(by_value.memory_effect, MemoryEffect::None);
+        for pointer in [ParamPassing::ByReadOnlyAddress, ParamPassing::ByAddress] {
+            let lent = classify_function(&f(pointer), &HashMap::new());
+            assert_eq!(lent.memory_effect, MemoryEffect::ArgMemRead, "{pointer:?}");
+        }
     }
 
     #[test]
@@ -1059,5 +1128,298 @@ mod tests {
                 "f{id} is part of a call cycle and stays unclassified"
             );
         }
+    }
+
+    fn statement(kind: HirStmtKind) -> HirStmt {
+        HirStmt::new(kind, Span::dummy())
+    }
+
+    fn return_of(value: HirExpr) -> HirStmt {
+        statement(HirStmtKind::Return(Some(value)))
+    }
+
+    fn branch(condition: HirExpr, then_stmts: Vec<HirStmt>, else_arm: Option<HirElse>) -> HirStmt {
+        statement(HirStmtKind::If(HirIfStmt {
+            condition,
+            then_block: make_block(then_stmts),
+            else_arm,
+        }))
+    }
+
+    fn classify_body(stmts: Vec<HirStmt>) -> MemoryEffect {
+        let f = HirFunction {
+            body: make_block(stmts),
+            ..Default::default()
+        };
+        classify_function(&f, &HashMap::new()).memory_effect
+    }
+
+    /// `param < 0`.
+    fn is_negative(param: u32) -> HirExpr {
+        i32_expr(HirExprKind::CmpBinary(HirCmpBinary {
+            op: CmpOp::Less,
+            lhs: Box::new(param_at(param)),
+            rhs: Box::new(i32_expr(HirExprKind::IntLiteral(0))),
+            unified_ty: HirType::I32,
+            signedness: ScalarSignedness::default(),
+        }))
+    }
+
+    fn element(receiver: HirExpr, idx: HirExpr) -> HirExpr {
+        i32_expr(HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(receiver),
+            idx: Box::new(idx),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
+        }))
+    }
+
+    fn literal(value: i128) -> HirExpr {
+        i32_expr(HirExprKind::IntLiteral(value))
+    }
+
+    /// `if (i < 0) { return buf[0]; } return buf[i];` — the `tap` shape.
+    fn early_return_reader() -> Vec<HirStmt> {
+        vec![
+            branch(
+                is_negative(1),
+                vec![return_of(element(param_at(0), literal(0)))],
+                None,
+            ),
+            return_of(element(param_at(0), param_at(1))),
+        ]
+    }
+
+    /// `buf[0] = 1;` as an expression statement.
+    fn element_store() -> HirStmt {
+        statement(HirStmtKind::Expression(i32_expr(HirExprKind::Assign(
+            HirAssignExpr {
+                target: HirLValue::Index {
+                    receiver: Box::new(param_at(0)),
+                    idx: Box::new(literal(0)),
+                    idx_signedness: Default::default(),
+                    check: Default::default(),
+                    len_source: HirLenSource::Unknown,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(literal(1)),
+            },
+        ))))
+    }
+
+    /// An early return around parameter-rooted reads reaches `argmem: read`:
+    /// the `if` statement does not taint the whole body.
+    #[test]
+    fn test_classify_early_return_over_param_reads_is_arg_mem_read() {
+        assert_eq!(
+            classify_body(early_return_reader()),
+            MemoryEffect::ArgMemRead
+        );
+    }
+
+    /// The branch's *condition* is one of its paths: a read there counts, even
+    /// when both arms are pure. A walk that folds only the arms would claim
+    /// `memory(none)` for a function that has already loaded through a
+    /// parameter before deciding.
+    #[test]
+    fn test_classify_if_condition_reading_a_parameter_is_arg_mem_read() {
+        let body = vec![branch(
+            element(param_at(0), literal(0)),
+            vec![return_of(literal(1))],
+            None,
+        )];
+        assert_eq!(classify_body(body), MemoryEffect::ArgMemRead);
+    }
+
+    /// `if (x < 0) { return 1; } else { return 2; }` touches no memory.
+    #[test]
+    fn test_classify_if_else_over_pure_arms_is_memory_none() {
+        let body = vec![branch(
+            is_negative(0),
+            vec![return_of(literal(1))],
+            Some(HirElse::Block(make_block(vec![return_of(literal(2))]))),
+        )];
+        assert_eq!(classify_body(body), MemoryEffect::None);
+    }
+
+    /// An `else if` chain is walked arm by arm: the read in the last arm is
+    /// the only one, and it decides the verdict.
+    #[test]
+    fn test_classify_else_if_chain_folds_the_read_of_its_last_arm() {
+        let last = branch(
+            is_negative(1),
+            vec![return_of(literal(2))],
+            Some(HirElse::Block(make_block(vec![return_of(element(
+                param_at(0),
+                param_at(1),
+            ))]))),
+        );
+        let body = vec![branch(
+            is_negative(0),
+            vec![return_of(literal(1))],
+            Some(HirElse::ElseIf(Box::new(last))),
+        )];
+        assert_eq!(classify_body(body), MemoryEffect::ArgMemRead);
+    }
+
+    /// A read through a local-rooted pointer on one path keeps the coarse
+    /// `memory(read)`, as it does in a flat body.
+    #[test]
+    fn test_classify_branch_reading_through_a_local_is_read_only_not_argmem() {
+        let through_local = element(i32_expr(HirExprKind::Local(LocalId::new(0))), literal(0));
+        let body = vec![
+            branch(is_negative(1), vec![return_of(literal(0))], None),
+            return_of(through_local),
+        ];
+        assert_eq!(classify_body(body), MemoryEffect::ReadOnly);
+    }
+
+    /// A store on the `then` path taints the function even though the
+    /// fall-through path only reads.
+    #[test]
+    fn test_classify_branch_that_stores_an_element_is_unknown() {
+        let body = vec![
+            branch(is_negative(1), vec![element_store()], None),
+            return_of(element(param_at(0), param_at(1))),
+        ];
+        assert_eq!(classify_body(body), MemoryEffect::Unknown);
+    }
+
+    /// The store sits in the last `else if` arm: every arm is walked, not the
+    /// first one that reads clean.
+    #[test]
+    fn test_classify_store_in_a_late_else_if_arm_is_unknown() {
+        let last = branch(is_negative(1), vec![element_store()], None);
+        let body = vec![
+            branch(
+                is_negative(0),
+                vec![return_of(literal(1))],
+                Some(HirElse::ElseIf(Box::new(last))),
+            ),
+            return_of(literal(0)),
+        ];
+        assert_eq!(classify_body(body), MemoryEffect::Unknown);
+    }
+
+    /// A call to a function with no summary on one path taints the function.
+    #[test]
+    fn test_classify_branch_calling_an_unknown_function_is_unknown() {
+        let body = vec![
+            branch(
+                is_negative(1),
+                vec![return_of(call_to(1, vec![param_at(0)]))],
+                None,
+            ),
+            return_of(element(param_at(0), param_at(1))),
+        ];
+        assert_eq!(classify_body(body), MemoryEffect::Unknown);
+    }
+
+    /// A loop on any path is `Unknown`: it may never end, and a read-only claim
+    /// would let LLVM delete it.
+    #[test]
+    fn test_classify_branch_holding_a_loop_is_unknown() {
+        let spin = statement(HirStmtKind::While(HirWhileStmt {
+            condition: i32_expr(HirExprKind::BoolLiteral(true)),
+            body: make_block(vec![]),
+            bounds_prechecks: Vec::new(),
+            meta: HirLoopMeta::default(),
+        }));
+        let body = vec![
+            branch(is_negative(1), vec![spin], None),
+            return_of(literal(0)),
+        ];
+        assert_eq!(classify_body(body), MemoryEffect::Unknown);
+    }
+
+    /// A block statement is how an `unsafe` region lowers, and it is not told
+    /// apart from a plain one: it stays `Unknown`.
+    #[test]
+    fn test_classify_branch_holding_a_block_statement_is_unknown() {
+        let nested = statement(HirStmtKind::Block(make_block(vec![return_of(literal(1))])));
+        let body = vec![
+            branch(is_negative(1), vec![nested], None),
+            return_of(literal(0)),
+        ];
+        assert_eq!(classify_body(body), MemoryEffect::Unknown);
+    }
+
+    /// `f` returns `f(x)` on one path: the callee has no summary to compose,
+    /// so the recursion is never classified.
+    #[test]
+    fn test_run_recursion_through_a_branch_is_never_classified() {
+        let mut recursive = HirFunction {
+            body: make_block(vec![
+                branch(is_negative(0), vec![return_of(literal(0))], None),
+                return_of(call_to(0, vec![param_at(0)])),
+            ]),
+            ..Default::default()
+        };
+        recursive.id = FunctionId::new(0);
+        let mut program = HirProgram::new();
+        program.functions = vec![recursive];
+        run(&mut program);
+        assert!(!program.purity.contains_key(&FunctionId::new(0)));
+    }
+
+    fn arm(pattern: HirPattern, body: HirExpr) -> HirMatchArm {
+        HirMatchArm {
+            pattern,
+            guard: None,
+            body,
+            span: Span::dummy(),
+        }
+    }
+
+    fn match_on_param(arms: Vec<HirMatchArm>) -> HirExpr {
+        i32_expr(HirExprKind::Match(HirMatch {
+            scrutinee: Box::new(param_at(1)),
+            arms,
+        }))
+    }
+
+    /// A `match` over integer patterns folds each arm: one reads through a
+    /// parameter, so the verdict is `argmem: read`.
+    #[test]
+    fn test_classify_match_over_scalar_patterns_folds_each_arm() {
+        let matched = match_on_param(vec![
+            arm(HirPattern::IntLiteral(0), literal(7)),
+            arm(HirPattern::IntLiteral(1), element(param_at(0), literal(0))),
+            arm(HirPattern::Wildcard, literal(0)),
+        ]);
+        assert_eq!(classify_return(matched), MemoryEffect::ArgMemRead);
+    }
+
+    /// A store in one arm taints the whole `match`.
+    #[test]
+    fn test_classify_match_arm_that_writes_is_unknown() {
+        let write = i32_expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Param(ParamId::new(0)),
+            value: Box::new(literal(1)),
+        }));
+        let matched = match_on_param(vec![
+            arm(HirPattern::IntLiteral(0), literal(7)),
+            arm(HirPattern::Wildcard, write),
+        ]);
+        assert_eq!(classify_return(matched), MemoryEffect::Unknown);
+    }
+
+    /// A constant-equality pattern may compare a string through a runtime call,
+    /// so it taints the function whatever the arms do.
+    #[test]
+    fn test_classify_match_with_a_constant_equality_pattern_is_unknown() {
+        let matched = match_on_param(vec![
+            arm(
+                HirPattern::ConstEq {
+                    value: Box::new(literal(3)),
+                    scrutinee_nullable: false,
+                },
+                literal(1),
+            ),
+            arm(HirPattern::Wildcard, literal(0)),
+        ]);
+        assert_eq!(classify_return(matched), MemoryEffect::Unknown);
     }
 }

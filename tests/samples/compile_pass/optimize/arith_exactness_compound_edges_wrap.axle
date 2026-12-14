@@ -1,0 +1,161 @@
+// EXPECTED_EXIT: 0
+// Every operation here is bounded on one side of an edge and wraps on the
+// other, so a flag claimed from the wrong reading of the bits would turn the
+// wrapped result into poison and the compare against it into undefined
+// behaviour.
+//
+// - `successor_assign` and `successor_step` add one to a value in
+//   `[0, i32::MAX]`: exact unsigned, and at the top they wrap to `i32::MIN`.
+// - `predecessor_assign` subtracts one from a byte: exact signed, and at zero it
+//   is `-1`, which an unsigned reading cannot hold.
+// - `square_assign` multiplies a 16-bit value by itself: past `i32::MAX` at the
+//   top.
+// - `distance_assign` and `predecessor_unsigned` subtract from a masked `u32`: the
+//   signed reading is exact, the unsigned one wraps to the top of the type.
+// - `sign_bit_shift` and `top_byte` shift into the sign bit of a signed type and
+//   the top byte of an unsigned one: exact unsigned, and `i32::MIN` as a signed
+//   number.
+// - `two_bits_shift` can carry a set bit out of the top: no reading holds, and it
+//   keeps the bits that remain.
+// - `accumulate_assign` is an accumulator that leaves its window: no interval
+//   bounds it, so it earns no flag and wraps as the language defines.
+//
+// The arguments reach each function scaled by `argc()`, which no analysis can
+// read, and every function is kept out of line.
+use std::sys::process::argc;
+
+@inline(never)
+fn successor_assign(x : i32) : i32 {
+    var low : i32 = x & 2147483647;
+    low += 1;
+    return low;
+}
+
+@inline(never)
+fn successor_step(x : i32) : i32 {
+    var low : i32 = x & 2147483647;
+    low++;
+    return low;
+}
+
+@inline(never)
+fn predecessor_assign(x : i32) : i32 {
+    var low : i32 = x & 255;
+    low -= 1;
+    return low;
+}
+
+@inline(never)
+fn square_assign(x : i32) : i32 {
+    var low : i32 = x & 65535;
+    low *= low;
+    return low;
+}
+
+@inline(never)
+fn distance_assign(x : u32) : u32 {
+    var low : u32 = x & 15;
+    low -= 8;
+    return low;
+}
+
+@inline(never)
+fn predecessor_unsigned(x : u32) : u32 {
+    var low : u32 = x & 7;
+    low--;
+    return low;
+}
+
+@inline(never)
+fn sign_bit_shift(k : i32) : i32 {
+    return 1 << (k & 31);
+}
+
+@inline(never)
+fn top_byte(x : u32) : u32 {
+    let low : u32 = x & 255;
+    return low << 24;
+}
+
+@inline(never)
+fn two_bits_shift(x : i32, k : i32) : i32 {
+    return (x & 3) << (k & 31);
+}
+
+@inline(never)
+fn accumulate_assign(start : i32, n : i32) : i32 {
+    var acc : i32 = start;
+    for (i of 0..n) {
+        acc += i;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let one : i32 = argc();
+    if (successor_assign(2147483647 * one) != -2147483647 - 1) {
+        return 1;
+    }
+    if (successor_assign(5 * one) != 6) {
+        return 2;
+    }
+    if (successor_step(2147483647 * one) != -2147483647 - 1) {
+        return 3;
+    }
+    if (successor_step(5 * one) != 6) {
+        return 4;
+    }
+    if (predecessor_assign(256 * one) != -1) {
+        return 5;
+    }
+    if (predecessor_assign(300 * one) != 43) {
+        return 6;
+    }
+    if (square_assign(65535 * one) != -131071) {
+        return 7;
+    }
+    if (square_assign(300 * one) != 90000) {
+        return 8;
+    }
+    let three : u32 = (3 * one) as u32;
+    if (distance_assign(three) != 4294967291) {
+        return 9;
+    }
+    let twelve : u32 = (12 * one) as u32;
+    if (distance_assign(twelve) != 4) {
+        return 10;
+    }
+    let eight : u32 = (8 * one) as u32;
+    if (predecessor_unsigned(eight) != 4294967295) {
+        return 11;
+    }
+    let five : u32 = (5 * one) as u32;
+    if (predecessor_unsigned(five) != 4) {
+        return 12;
+    }
+    if (sign_bit_shift(31 * one) != -2147483647 - 1) {
+        return 13;
+    }
+    if (sign_bit_shift(30 * one) != 1073741824) {
+        return 14;
+    }
+    let all_ones : u32 = (255 * one) as u32;
+    if (top_byte(all_ones) != 4278190080) {
+        return 15;
+    }
+    let one_unsigned : u32 = one as u32;
+    if (top_byte(one_unsigned) != 16777216) {
+        return 16;
+    }
+    if (two_bits_shift(3 * one, 31 * one) != -2147483647 - 1) {
+        return 17;
+    }
+    if (two_bits_shift(3 * one, 2 * one) != 12) {
+        return 18;
+    }
+    // 2147483600 + (0 + 1 + ... + 99) is 2147488550, which wraps in an `i32`.
+    if (accumulate_assign(2147483600 * one, 100 * one) != -2147478746) {
+        return 19;
+    }
+    return 0;
+}

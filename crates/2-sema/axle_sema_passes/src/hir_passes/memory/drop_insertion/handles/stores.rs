@@ -128,6 +128,7 @@ impl Walker<'_> {
                 after: Some(self.clear_handle(local, span)),
             };
         }
+
         if let Some(local) = self.handle_stores.relaunched_by(expr) {
             return self.cancel_displaced_handle(local, span);
         }
@@ -146,6 +147,7 @@ impl Walker<'_> {
             ));
             return AroundStatement::default();
         };
+
         let current = self.build_expr(span, ty.clone(), HirExprKind::Local(local));
         let (displaced, hold) = self.hoist_into_temp(current, span);
         let handle = self.build_expr(span, ty, HirExprKind::Local(displaced));
@@ -167,6 +169,7 @@ impl Walker<'_> {
             ));
             return HirStmt::new(HirStmtKind::Error, span);
         };
+
         // An integer literal on purpose: a `Future<T>` is the `i64` registry
         // index of its task, and the literal lowering accepts integer types
         // only, so the value carries `i64` while the assignment keeps the
@@ -192,7 +195,7 @@ impl Walker<'_> {
     pub(in super::super) fn audit_hand_overs(&mut self, f: &HirFunction) {
         let unmatched: Vec<LocalId> = self.handle_stores.unmatched().collect();
         for local in unmatched {
-            let Some(handle) = f.locals.iter().find(|l| l.id == local) else {
+            let Some(handle) = f.local(local) else {
                 self.errors.push(SemanticError::cleanup_local_type_missing(
                     local.0,
                     self.fn_span,

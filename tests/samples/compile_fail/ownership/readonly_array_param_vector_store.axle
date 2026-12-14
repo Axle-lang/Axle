@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0283
+// A vector store writes the lanes of the buffer it is handed, exactly as
+// `out[i] = x` writes one element: an output buffer filled by `store` is
+// declared `mut`, or the signature claims a read-only buffer the body overwrites.
+fn fill(out : f32[], v : f32) : void {
+    f32x8.splat(v).store(out, 0);   // E0283: declare `mut out`
+}
+
+fn main() : i32 {
+    var out : f32[] = new f32[8];
+    fill(out, 2.0 as f32);
+    return out[0] as i32;
+}

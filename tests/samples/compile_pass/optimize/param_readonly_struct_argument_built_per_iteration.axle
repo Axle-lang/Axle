@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// The copy a read-only struct argument is passed behind is made again for every
+// call: a struct built from the loop variable and handed to the same call site
+// each iteration is read at its own value, not at the previous iteration's.
+//
+// worked by hand: weigh({ a: i, b: i + 1, c: 1 }) = 2 * i + (i + 1) + 1 = 3 * i + 2
+// summed for i = 0..4: 3 * (0 + 1 + 2 + 3) + 4 * 2 = 18 + 8 = 26
+//
+// exit codes:
+//   1 — a copy kept the value of an earlier iteration
+
+struct Hit {
+    a : i32 = 0; b : i32 = 0; c : i32 = 0; d : i32 = 0; e : i32 = 0; f : i32 = 0; g : i32 = 0;
+}
+
+@inline(never)
+fn weigh(h : Hit) : i32 {
+    return h.a * 2 + h.b + h.c;
+}
+
+fn main() : i32 {
+    var total = 0;
+    for (i of 0..4) {
+        total = total + weigh(Hit { a : i, b : i + 1, c : 1 });
+    }
+    if (total != 26) { return 1; }
+    return 0;
+}

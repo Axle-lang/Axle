@@ -123,3 +123,6 @@ pub const LL_SPAWN_ARGS_SIZE: &str = "spawn.args.size";
 pub const LL_CPD_LOAD: &str = "cpd.load";
 pub const LL_ID_LOAD: &str = "id.load";
 pub const LL_ADDROF_TMP: &str = "addrof.tmp";
+/// The entry-block slot holding the copy of a struct argument whose callee takes
+/// it by a read-only address.
+pub const LL_READONLY_ARG_COPY: &str = "readonly.arg.copy";

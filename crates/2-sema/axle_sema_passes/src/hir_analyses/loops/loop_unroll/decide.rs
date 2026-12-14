@@ -13,10 +13,12 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::{HirTripCount, LoopUnrollDirective};
 
 use axle_hir::expr::HirExpr;
-use axle_hir::stmt::{HirBlock, HirLoopMeta};
+use axle_hir::stmt::{HirBlock, HirLoopMeta, LoopRole};
+
+use axle_sema_kernel::vectorize::TripEvidence;
 
 use super::verdict::{Cause, Verdict};
-use super::{boost_cost, nested, random_access, small_unroll, strided, vector_main};
+use super::{boost_cost, nested, random_access, small_unroll, strided};
 
 /// `true` when the loop is proven to run fewer times than a vector rewrite
 /// needs to pay for itself.
@@ -30,7 +32,9 @@ use super::{boost_cost, nested, random_access, small_unroll, strided, vector_mai
 fn too_short_to_vectorize(trip_count: HirTripCount) -> bool {
     match trip_count {
         HirTripCount::Unknown => false,
-        HirTripCount::AtMost(n) => u64::from(n.get()) < AUTOVEC_MIN_TRIP_COUNT,
+        HirTripCount::AtMost(n) => {
+            TripEvidence::Exact(u64::from(n.get())).is_below_floor(AUTOVEC_MIN_TRIP_COUNT)
+        }
     }
 }
 
@@ -45,18 +49,21 @@ pub(super) fn decide_no_induction(meta: &HirLoopMeta, body: &HirBlock) -> Verdic
     if let Some(hint) = meta.vectorize_hint {
         return Verdict::new(LoopUnrollDirective::Source(hint), Cause::SourceAnnotation);
     }
+
     if too_short_to_vectorize(meta.trip_count) {
         return Verdict::new(
             LoopUnrollDirective::NoVectorize,
             Cause::TripCountBelowVectorFloor,
         );
     }
-    if vector_main::is_vector_main_body(body) {
+
+    if meta.role == LoopRole::VectorMain {
         return Verdict::new(
             LoopUnrollDirective::Boost(AUTOVEC_INTERLEAVE_FACTOR_NONZERO),
             Cause::VectorMainLoop,
         );
     }
+
     if strided::is_strided_scatter(body) {
         return Verdict::new(LoopUnrollDirective::NoVectorize, Cause::StridedScatter);
     }
@@ -79,18 +86,21 @@ pub(super) fn decide_for_with_induction(
     if let Some(hint) = meta.vectorize_hint {
         return Verdict::new(LoopUnrollDirective::Source(hint), Cause::SourceAnnotation);
     }
+
     if small_unroll::is_small_const_zero_to_n(iterable) && nested::contains_heavy_inner_loop(body) {
         return Verdict::new(
             LoopUnrollDirective::Disable,
             Cause::SmallRangeOverHeavyInnerLoop,
         );
     }
+
     if too_short_to_vectorize(meta.trip_count) {
         return Verdict::new(
             LoopUnrollDirective::NoVectorize,
             Cause::TripCountBelowVectorFloor,
         );
     }
+
     if is_gather_body(body, induction) {
         return Verdict::new(
             LoopUnrollDirective::Boost(RANDOM_ACCESS_UNROLL_FACTOR_NONZERO),

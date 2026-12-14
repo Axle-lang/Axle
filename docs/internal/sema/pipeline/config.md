@@ -203,10 +203,16 @@ user expressions break the `HirNodeId` → source-span mapping, so
   hover on them would resolve inside a body the user never wrote.
 - `ptr_offset` replaces the `(p as i64 + k) as ptr<T>` cast nodes the user wrote
   with an `AddrOf(Index …)` the span index never saw.
+- `simd_multiversion` copies whole functions and mints nodes carrying a copied
+  span; an editor never codegens, so the copy buys it nothing.
+- `gather_literal` replaces the literal vector list the user wrote with a
+  `Gather` call at the same position.
+- `gather_addresses` does the same with a `GatherAddresses` call, over the
+  addresses its raw-read lanes named.
 
-Beside the fourteen, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`, so
+Beside the seventeen, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`, so
 a `let` bound to a literal keeps its identifier in the HIR rather than being
-replaced by the value — the same reason as the fourteen above, applied to a fold
+replaced by the value — the same reason as the seventeen above, applied to a fold
 that does not have its own toggle row.
 
 ## See also

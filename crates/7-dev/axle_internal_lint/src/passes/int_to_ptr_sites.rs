@@ -42,15 +42,18 @@ const NAMES: [&str; 2] = ["int_to_ptr", "build_int_to_ptr"];
 ///
 /// Each is a call site that stays: the user `Reinterpret` lowering
 /// (`expr/casts.rs`, whose offset chains `hir_passes::ptr_offset` folds away
-/// when it can), the three handle-as-address sites, the `Abi64` frame/coroutine
+/// when it can), the three handle-as-address sites, the gather over raw
+/// addresses (each lane reads through the address its program already cast to a
+/// pointer, so no provenance exists to keep), the `Abi64` frame/coroutine
 /// decode, and the kernel door that actually emits `inttoptr`. A *new* site
 /// outside them is the finding — one line a reader must look at, rather than a
 /// count nobody watches.
-const DOORS: [&str; 6] = [
+const DOORS: [&str; 7] = [
     "axle_codegen_lowering/src/expr/casts.rs",
     "axle_codegen_lowering/src/ops/atomic.rs",
     "axle_codegen_lowering/src/concurrency/discard.rs",
     "axle_codegen_lowering/src/concurrency/await_op.rs",
+    "axle_codegen_lowering/src/vector_builtins/gather_raw.rs",
     "axle_codegen_llvm_kernel/src/builder/operators/abi64.rs",
     "axle_codegen_llvm_kernel/src/builder/operators/casts.rs",
 ];
@@ -65,10 +68,12 @@ impl Pass for IntToPtrSites {
             if !SCOPE.covers(file) {
                 continue;
             }
+
             let path = file.path.to_string_lossy().replace('\\', "/");
             if DOORS.iter().any(|d| path.contains(d)) {
                 continue;
             }
+
             let mut walk = SiteWalk::default();
             walk.visit_file(&file.ast);
             for (line, found) in walk.out {

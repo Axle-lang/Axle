@@ -60,7 +60,8 @@ pub struct HirParameter {
     #[serde(skip)]
     pub caller_elements: CallerElements,
     /// How the argument crosses the call boundary; see [`ParamPassing`]. Not
-    /// persisted: recomputed from the signature by `set_passing`'s one writer.
+    /// persisted: decided from the signature and, for a struct the body only
+    /// reads, from the body, through `set_passing`'s one writer.
     #[serde(skip)]
     pub passing: ParamPassing,
     /// Storage class decided by sema's `slot_class` pass.

@@ -182,6 +182,7 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
             "stdlib_meta.bin embedded in this binary failed to deserialize or carries \
                  a stale schema. The axle binary is corrupted — please reinstall.",
         );
+
         // An empty blob means "no runtime classes"; a non-empty one that fails
         // to decode is corrupt like the stdlib blob, so fail loudly rather than
         // dropping every runtime class.
@@ -262,9 +263,11 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
     if opts.pie {
         compiler = compiler.with_reloc_mode(Reloc::Pic);
     }
+
     for lib in &opts.link_libs {
         compiler = compiler.with_link_lib(lib.clone());
     }
+
     for dir in &opts.lib_paths {
         compiler = compiler.with_lib_path(dir.clone());
     }
@@ -314,6 +317,7 @@ pub fn run_pipeline_unit(
     let Some(entry) = front::entry_frame(&frames) else {
         return Err(());
     };
+
     // Codegen: HIR in, LLVM IR text out.
     let ir = match make_compiler(&entry.path, &opts).compile_hir_to_ir_str(&hir) {
         Ok(llvm_ir) => llvm_ir,
@@ -402,10 +406,12 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
         Ok(t) => t,
         Err(es) => return AnalysisOutcome::Lexer(es),
     };
+
     let program = match axle_parser::parse(tokens) {
         Ok(p) => p,
         Err(es) => return AnalysisOutcome::Parser(es),
     };
+
     // No target flag: sema plans against the SIMD baseline a flag-less build
     // resolves to (`PipelineOptions::simd_capabilities`).
     let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
@@ -418,6 +424,7 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
 #[cfg(test)]
 mod tests {
     use axle_common::target::{Arch, Platform};
+    use axle_common::RuntimeUpgrade;
 
     use super::*;
 
@@ -586,13 +593,27 @@ mod tests {
         }
     }
 
+    /// The registers sema plans for are the baseline's. The one difference
+    /// allowed is the `x86-64-v3` copy a default x86-64 build carries: a path
+    /// that never asked (a test, the editor) goes without it, and the copy
+    /// answers what the original answers, so no result can tell them apart.
     #[test]
     fn test_no_flag_build_resolves_to_the_baseline_simd_capabilities() {
+        let default_build = PipelineOptions::default().simd_capabilities();
         assert_eq!(
-            PipelineOptions::default().simd_capabilities(),
+            SimdCapabilities {
+                runtime_upgrade: RuntimeUpgrade::None,
+                ..default_build
+            },
             SimdCapabilities::baseline(),
             "the default AnalyzeOptions::simd_capabilities must be exactly the default build"
         );
+        let expected_upgrade = match Arch::host() {
+            Arch::X86_64 => RuntimeUpgrade::X86V3,
+            Arch::Aarch64 => RuntimeUpgrade::None,
+        };
+
+        assert_eq!(default_build.runtime_upgrade, expected_upgrade);
     }
 
     /// With no flags, nothing is invented here: the compiler's own default

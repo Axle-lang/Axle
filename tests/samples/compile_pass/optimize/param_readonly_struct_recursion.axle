@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A wide struct read by a function that calls itself keeps the by-value shape its
+// tail-call rewrite needs, and the pair of functions that call each other takes
+// it behind a pointer, a fresh copy for every call. Both must read the same
+// struct at every depth, and neither may disturb the caller's.
+//
+// worked by hand, for { a: 3, b: 5, c: 7 }:
+//   down(h, n) = 5 * n + 3                       down(h, 4) = 23
+//   ping(h, 3) = 5 + pong(h, 2) = 5 + (3 + ping(h, 1)) = 5 + 3 + (5 + pong(h, 0))
+//              = 5 + 3 + 5 + 7                   ping(h, 3) = 20
+//   pong(h, 2) = 3 + ping(h, 1) = 3 + 5 + pong(h, 0) = 3 + 5 + 7   = 15
+//
+// exit codes:
+//   1 — the self-recursive function answered wrongly
+//   2 — the first of the mutual pair answered wrongly
+//   3 — the second of the mutual pair answered wrongly
+//   4 — a call changed the caller's struct
+
+struct Hit {
+    a : i32 = 0; b : i32 = 0; c : i32 = 0; d : i32 = 0; e : i32 = 0; f : i32 = 0; g : i32 = 0;
+}
+
+fn down(h : Hit, n : i32) : i32 {
+    if (n == 0) { return h.a; }
+    return h.b + down(h, n - 1);
+}
+
+fn ping(h : Hit, n : i32) : i32 {
+    if (n == 0) { return h.a; }
+    return h.b + pong(h, n - 1);
+}
+
+fn pong(h : Hit, n : i32) : i32 {
+    if (n == 0) { return h.c; }
+    return h.a + ping(h, n - 1);
+}
+
+fn main() : i32 {
+    let h = Hit { a : 3, b : 5, c : 7 };
+    if (down(h, 4) != 23) { return 1; }
+    if (ping(h, 3) != 20) { return 2; }
+    if (pong(h, 2) != 15) { return 3; }
+    if (h.a != 3) { return 4; }
+    return 0;
+}

@@ -60,8 +60,9 @@ allocation that never had a header.
 A heap buffer allocated with a constant count (`new T[16]`, `T[16](v)`)
 carries that count on its **declaring local** (`HirLocal::static_buf_count`),
 not on its type. The pass folds the count into the access when the receiver is
-a bare `Local`. A field, index or call receiver has no declaring local to
-consult and keeps the stamp its type gave it.
+a bare `Local`, or a `Param` its caller grants a count
+([below](#a-parameters-count)). A field, index or call receiver has no declaring
+local to consult and keeps the stamp its type gave it.
 
 The fold depends on one more question: **does the body re-bind that local?**
 `static_buf_count` is written once, from the declaring initialiser, and nothing
@@ -302,13 +303,13 @@ Real capacities are products (`new i32[BLOCK_VALUES * BATCH_LANES]`,
 leave most tables stamped `Header`.
 
 - `count.rs` folds `+`, `-`, `*`, `/`, `%` and the bit operators through
-  [`axle_sema_facts::int::transfers`](/crates/2-sema/axle_sema_facts/src/int/transfers.rs),
-  the same operator-to-interval table every other range consumer reads. It accepts
-  the result only when the interval is a single point.
+  [`axle_sema_facts::int::const_eval::const_int`](/crates/2-sema/axle_sema_facts/src/int/const_eval.rs),
+  the one compile-time evaluator of an integer expression. It answers only when
+  the expression names exactly one value.
 - Evaluating the arithmetic here would re-open the question of what `*` does at the
   type's edge. `+ - * <<` wrap, and `INT_MIN / -1` overflows, so a local evaluator
   would get it wrong in the direction that un-guards.
-- A count that the transfer answers as a *range* is refused, for the same reason a
+- A count the evaluator cannot reduce to one value is refused, for the same reason a
   narrowing cast is refused: the allocation is the runtime value, and a
   merely-bounded count names a buffer the allocation never had.
 - Lowering strength-reduces `2 * N` to `N << 1`, so the shift arm is required:
@@ -392,6 +393,21 @@ The readers:
 | `hir_passes::loops::auto_vectorize` | `BufferCounts::trusted`, the `Trusted` map | keeps the bounds precheck the vector lanes owe |
 | `hir_passes::idioms::array_idioms` | `BufferCounts::trusted` | settles no fill, copy or same-array move on the count |
 
+### A parameter's count
+
+`BufferCounts::of_function` adds the count a split-off function's one caller
+passes for an array parameter (`HirFunction::entry_buffer_counts`, written by
+`simd_multiversion::outline` when it moves a loop out; see
+[`../../../simd/multiversion.md`](../../../simd/multiversion.md)). The door
+answers it through `receiver_count` for a `Local` or a `Param` read alike, with
+the same two answers and the same refusal: the count is the argument at entry, so
+a body that re-binds the parameter or takes its address answers `Rebound`.
+
+| Reader | Does with a granted `Param` receiver |
+|---|---|
+| `len_source` | stamps `Const(n)`, as for a local with a declaring count; a `Rebound` parameter keeps the `Header` its type gave it |
+| `hir_passes::loops::auto_vectorize` | a literal span inside the count owes no precheck |
+
 The door answers the same at every point of the pipeline. A transform running
 before every analysis and an analysis running after it read one answer, and no
 pass has to repair the field first.
@@ -411,7 +427,7 @@ fact instead of a fixed guess.
 |---|---|---|
 | `HirLoopMeta` (all four loop payloads) | `trip_count: HirTripCount` | `Unknown` / `AtMost(NonZeroU32)` |
 
-Two shapes are proven, one for each kind of induction.
+Three shapes are proven, one for each kind of induction.
 
 ### Additive — a literal span
 
@@ -424,6 +440,37 @@ count is the span itself, so the weight derived from it is exact too.
   disagree about which loops are short.
 - An empty or reversed range (`5..0`) stamps `AtMost(1)`: the header is still
   visited once and leaves by the exit edge.
+
+### Additive counter — a `while` stepped by a literal
+
+```axle
+var guard : i32 = 0;
+while (guard < 6000) {
+    guard = guard + 1;
+    if (a[i] == target) { break; }
+    i = i + 1;
+}
+```
+
+`while (c < LIMIT)` or `while (c <= LIMIT)` with a literal limit, where `c` is a local
+of the same block set to a literal before the loop. The body is entered at most
+`ceil((LIMIT - start) / step)` times for `<` and `ceil((LIMIT - start + 1) / step)` for
+`<=`, and the bound is an *upper* bound: a `break`, `return` or `throw` only shortens
+the loop. The reasoning lives in `hir_analyses/loops/trip_count/additive_while.rs`; the
+step and write recognisers are `axle_sema_facts::loops::counted`'s.
+
+Every condition can only be missed, never relaxed:
+
+- the declaration is in the loop's own block, nothing writes `c` between it and the loop,
+  and the function never takes `c`'s address;
+- exactly one top-level statement of the body steps `c`, by a positive literal, and
+  nothing else in the body or the test writes it, so a conditional step, a second step
+  or a reset all leave the loop `Unknown`;
+- the body has no `continue`, which would skip the step and let `c` stand still;
+- the value after the last step stays inside `c`'s type, so the count cannot wrap below
+  the limit, and the comparison is made in `c`'s own width.
+
+The decision journal files the verdict as `additive while`.
 
 ### Inclusive step — a literal bound below the type's last value
 
@@ -463,7 +510,7 @@ doublings a typical call performs. That is adequate because of the saturation ru
 below. The alternative is the unclassified default.
 
 Everything else stays `Unknown`: `do-while`, C-style `for`, a `for-of` over a
-runtime bound, and any `while` whose growth or positivity is unproven. A counting
+runtime bound, and any `while` whose growth, step or start is unproven. A counting
 `while` bounded only by an *interval* (a parameter seeded by its call sites) is not
 a `trip_count` fact either: `trip_count` runs before the intervals exist, so the
 interval case is `hir_analyses::loops::short_trip`'s, which refines the unroll

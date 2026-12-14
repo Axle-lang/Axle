@@ -235,6 +235,13 @@ guard is not `Elided`. For a signed operation the guard is `emit_signed_div_guar
 (`emit_unsigned_div_guard`), skipped when `is_const_unsigned_div_safe` holds,
 because `udiv` has no `INT_MIN / −1` shape.
 
+An integer vector `/` `%` reads the same stamp. `div_guard` (sema) proves a
+`splat` or literal-list divisor whose lanes are all literals in `1..=lane_max`,
+and `arith_vector` takes a `DivPlan` whose `clauses` come from
+`div_guard::stamped_clauses`; `Elided` skips `emit_vector_div_guard`. The vector
+form has no operand-range plan, so only the guard fact applies, and the compound
+`v /= d` passes `Full`.
+
 A float `/` `%` has no guard: it follows IEEE-754 (`x / 0.0` is `±Inf`,
 `0.0 / 0.0` and `x % 0.0` are `NaN`) and lowers to a bare `fdiv` / `frem`, in
 the stand-alone, the compound and the vector form alike. The lane-wise guard of

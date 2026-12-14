@@ -5,9 +5,10 @@
 //! so the sites stay a single `args::lower_args(...)?` call and the
 //! per-argument bounds sema proved are announced from one place.
 
-use axle_hir_core::verdict::ProvenRange;
+use axle_hir_core::verdict::{ParamPassing, ProvenRange};
 
 use axle_hir::expr::{CallEffect, HirExpr, HirExprKind};
+use axle_hir::program::HirParameter;
 
 use axle_codegen_llvm_kernel::bounds::{IntBounds, RangeAssumeLabels};
 use axle_codegen_llvm_kernel::calls::CallArgs;
@@ -17,9 +18,8 @@ use axle_codegen_llvm_kernel::ir::Value;
 use super::ProgramCodegen;
 use crate::ctx::resolve::ctx_hint;
 use crate::error::CodegenError;
-use crate::labels;
 use crate::optimization::intrinsics::assume;
-use crate::slot;
+use crate::{labels, read, slot};
 
 /// What an interval analysis proved about the arguments of one call site.
 ///
@@ -55,6 +55,23 @@ pub(crate) fn lower_args<'ctx>(
     Ok(call_list(None, lower_arg_values(cg, args, proofs)?))
 }
 
+/// [`lower_args`] for a call whose callee's parameters are known, so each argument
+/// crosses the way its own parameter was stamped to take it.
+///
+/// `params` is positional over the arguments, receiver included; an argument
+/// with no parameter at its position (a variadic tail) is passed as a value.
+pub(crate) fn lower_args_to<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    args: &[HirExpr],
+    proofs: ArgProofs<'_>,
+    params: &[HirParameter],
+) -> Result<CallArgs<'ctx>, CodegenError> {
+    Ok(call_list(
+        None,
+        lower_arg_values_to(cg, args, proofs, params)?,
+    ))
+}
+
 /// [`lower_args`] with one already-lowered value first, typically a method
 /// receiver supplied separately. It is not part of `args`, so the proof indices
 /// still line up with the HIR list.
@@ -78,11 +95,55 @@ pub(crate) fn lower_arg_values<'ctx>(
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
 ) -> Result<Vec<Value<'ctx>>, CodegenError> {
+    lower_arg_values_to(cg, args, proofs, &[])
+}
+
+/// [`lower_arg_values`] against the parameters of a known callee.
+fn lower_arg_values_to<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    args: &[HirExpr],
+    proofs: ArgProofs<'_>,
+    params: &[HirParameter],
+) -> Result<Vec<Value<'ctx>>, CodegenError> {
     let mut values = Vec::with_capacity(args.len());
+
     for (index, arg) in args.iter().enumerate() {
-        values.push(lower_arg(cg, arg, proofs.at(index))?);
+        let passing = params
+            .get(index)
+            .map_or(ParamPassing::ByValue, read::parameter::passing);
+        values.push(lower_arg_passed(cg, arg, proofs.at(index), passing)?);
     }
+
     Ok(values)
+}
+
+/// Lowers one argument the way its parameter takes it.
+fn lower_arg_passed<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    arg: &HirExpr,
+    range: ProvenRange,
+    passing: ParamPassing,
+) -> Result<Value<'ctx>, CodegenError> {
+    match passing {
+        // A by-address argument is the `&place` sema lent: an ordinary pointer.
+        ParamPassing::ByValue | ParamPassing::ByAddress => lower_arg(cg, arg, range),
+        ParamPassing::ByReadOnlyAddress => lower_private_copy(cg, arg),
+    }
+}
+
+/// The address of a copy of the argument, made for this call alone.
+///
+/// The argument is evaluated once, as a value, into a slot of the entry block:
+/// the callee reads what the argument was at the call, and neither it nor a write
+/// through another path to the original can reach the other.
+fn lower_private_copy<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    arg: &HirExpr,
+) -> Result<Value<'ctx>, CodegenError> {
+    let value = cg.lower_expr(arg)?;
+    let ty = value.repr();
+    let copy = cg.entry_alloca_init(ty, value, labels::LL_READONLY_ARG_COPY)?;
+    Ok(copy.ptr().into())
 }
 
 /// The call list made of `receiver` (when there is one) followed by `values`.
@@ -91,6 +152,7 @@ pub(crate) fn call_list<'ctx>(
     values: Vec<Value<'ctx>>,
 ) -> CallArgs<'ctx> {
     let mut out = CallArgs::with_capacity(values.len() + 1);
+
     if let Some(receiver) = receiver {
         out.push(receiver);
     }
@@ -109,6 +171,7 @@ fn lower_arg<'ctx>(
     if arg.ty.is_static_array() {
         return array_arg_pointer(cg, arg);
     }
+
     let v = cg.lower_expr(arg)?;
     let reading = Signedness::from_signed(arg.ty.scalar_signedness().is_signed());
     announce_arg_range(
@@ -119,6 +182,7 @@ fn lower_arg<'ctx>(
             reading,
         },
     )?;
+
     // Nothing is adapted here: an enum argument carries its own layout, and a
     // `T | null` argument arrives in the target shape, sema having wrapped a
     // widening one in a `NullableWrap` cast.
@@ -159,10 +223,12 @@ fn announce_arg_range<'ctx>(
     let Some(announced) = range.to_announce() else {
         return Ok(());
     };
+
     // The door refuses a non-integer as a shape error; here it is a withhold.
     if v.as_int().is_none() {
         return Ok(());
     }
+
     let assume_fn = assume::intr_assume(cg.context, &cg.mcg.module)?;
     cg.ir().assume_int_in_range(
         assume_fn,
@@ -188,6 +254,7 @@ fn array_arg_pointer<'ctx>(
     match &arg.kind {
         HirExprKind::Local(id) => {
             let s = cg.resolve_local(*id, ctx_hint::ADDR_OF)?;
+
             match s {
                 // The alloca of a local array IS its backing storage (contrast
                 // the `Param::Alloca` arm, which must *load* a pointer).
@@ -197,6 +264,7 @@ fn array_arg_pointer<'ctx>(
         }
         HirExprKind::Param(id) => {
             let s = cg.resolve_param(*id, ctx_hint::ADDR_OF)?;
+
             match s {
                 slot::ParamSlot::Direct(v) => Ok(v),
                 // The alloca of a spilled array *parameter* holds the pointer, not

@@ -119,6 +119,7 @@ impl<'ctx> VectorRepr<'ctx> {
         if lanes.len() != self.lanes() as usize {
             return None;
         }
+
         let raw: Vec<_> = lanes.iter().map(|lane| lane.llvm()).collect();
         Some(Vector::wrap(inkwell::types::VectorType::const_vector(&raw)))
     }
@@ -146,6 +147,18 @@ impl<'ctx> VectorRepr<'ctx> {
     #[must_use]
     pub fn undef(self) -> Vector<'ctx> {
         Vector::wrap(self.llvm.get_undef())
+    }
+
+    /// A bundle of this shape no lane of which is ever read: the base of an
+    /// insert chain that overwrites every lane, or the unused operand of a
+    /// one-source shuffle.
+    ///
+    /// `poison` rather than [`Self::undef`] there: an `undef` lane still names
+    /// "some value", which keeps it alive through folds, while `poison` states
+    /// that nothing depends on it, the operand LLVM's own canonical forms use.
+    #[must_use]
+    pub fn poison(self) -> Vector<'ctx> {
+        Vector::wrap(self.llvm.get_poison())
     }
 }
 

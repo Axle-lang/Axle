@@ -37,6 +37,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use crate::exception::verbose;
 use crate::host::{cpu_count, llc};
 use crate::profile;
+use crate::simd_dispatch::level_cap;
 use crate::sync::Mutex;
 
 /// What a spawned thread publishes for its joiner.
@@ -131,6 +132,7 @@ where
     llc::prime();
     profile::prime();
     cpu_count::prime();
+    level_cap::prime();
 
     let shared = Arc::new(Shared {
         done: AtomicBool::new(false),
@@ -142,6 +144,7 @@ where
         on_end,
         shared: shared.clone(),
     });
+
     // Erased to one concrete entry point, so the platform side has a
     // single `extern` signature to name whatever `T` and `F` are.
     let raw = Box::into_raw(Box::new(payload)).cast::<ffi::c_void>();
@@ -185,6 +188,7 @@ where
             on_end,
             shared,
         } = *self;
+
         // A Rust panic must not unwind past the platform's entry point:
         // unwinding across an `extern` boundary is undefined, and the
         // thread would take the process with it. Caught here, the missing
@@ -196,6 +200,7 @@ where
             }
             body()
         };
+
         if let Ok(value) = catch_unwind(AssertUnwindSafe(named_body)) {
             *shared.outcome.lock() = Some(value);
         }

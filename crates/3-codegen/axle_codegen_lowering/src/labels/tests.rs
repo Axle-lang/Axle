@@ -287,14 +287,6 @@ fn test_ll_reduce_or_i1_intrinsic_formats_lanes() {
 }
 
 #[test]
-fn test_ll_reduce_fadd_intrinsic_formats_lanes_and_scalar() {
-    assert_eq!(
-        ll_reduce_fadd_intrinsic(8, "f32"),
-        "llvm.vector.reduce.fadd.v8f32"
-    );
-}
-
-#[test]
 fn test_ll_reduce_smax_and_umax_are_distinct() {
     assert_ne!(
         ll_reduce_smax_intrinsic(4, "i32"),
@@ -307,14 +299,6 @@ fn test_ll_reduce_smin_and_smax_are_distinct() {
     assert_ne!(
         ll_reduce_smin_intrinsic(4, "i32"),
         ll_reduce_smax_intrinsic(4, "i32")
-    );
-}
-
-#[test]
-fn test_ll_reduce_fmax_and_fmin_are_distinct() {
-    assert_ne!(
-        ll_reduce_fmax_intrinsic(4, "f32"),
-        ll_reduce_fmin_intrinsic(4, "f32")
     );
 }
 

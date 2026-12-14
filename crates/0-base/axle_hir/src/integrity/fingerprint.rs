@@ -12,8 +12,8 @@ use crate::visitor::{self, walk_hir_expr, walk_hir_function, walk_hir_lambda, Hi
 
 /// Hash everything a later stage reads off `program`.
 ///
-/// The one entry point: the side tables, then every function and lambda —
-/// facts first, body walked.
+/// The one entry point: side tables, then each function and lambda, facts
+/// first, body walked.
 pub fn hash_program<H: Hasher>(program: &HirProgram, h: &mut H) {
     program.hash_side_tables(h);
     Fingerprint { h }.visit_program(program);
@@ -75,6 +75,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         expanded_size,
         return_nullability,
         split_from,
+        entry_buffer_counts,
         reach,
         heat,
         inline_request,
@@ -142,12 +143,12 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(carried_body, h);
     ordered(type_params, h);
     debug_hash(closure_env, h);
-    // The expanded statement count. It steers no emission — only how a
-    // program is split across codegen units — but it is a stamp a pass
-    // writes, so a run that changes it is a run that changed the program.
+    // The expanded statement count steers only how a program is split across
+    // codegen units, but a pass writes it, so a change to it is a change.
     debug_hash(expanded_size, h);
     debug_hash(return_nullability, h);
     debug_hash(split_from, h);
+    debug_hash(entry_buffer_counts, h);
     debug_hash(reach, h);
     debug_hash(heat, h);
     debug_hash(inline_request, h);

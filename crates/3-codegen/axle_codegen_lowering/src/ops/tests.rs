@@ -439,23 +439,23 @@ fn unary_neg_compiles() {
 /// emitted IR. Used by the division-guard tests.
 #[cfg(test)]
 fn binop_over_two_params_ir(op: ArithOp) -> String {
-    binop_with_claim_ir(op, ArithExactness::Wrapping)
+    binop_with_claim_ir(op, OverflowClaim::Wrapping)
 }
 
 /// What a fixture's integer operation says about its overflow: it wraps, or the
 /// engine proved it stays inside its window (lowered to the flag the node's
 /// signedness reads).
 #[derive(Clone, Copy)]
-enum ArithExactness {
+enum OverflowClaim {
     Wrapping,
     Proven,
 }
 
-impl ArithExactness {
+impl OverflowClaim {
     fn safety(self) -> OverflowSafety {
         match self {
-            ArithExactness::Wrapping => OverflowSafety::of(ArithOverflow::Wrapping),
-            ArithExactness::Proven => OverflowSafety {
+            OverflowClaim::Wrapping => OverflowSafety::of(ArithOverflow::Wrapping),
+            OverflowClaim::Proven => OverflowSafety {
                 meaning: ArithOverflow::Exact,
                 fit: Stamped::new(
                     ArithFit::Proven,
@@ -468,7 +468,7 @@ impl ArithExactness {
 }
 
 /// [`binop_over_two_params_ir`] with `exactness` stamped on the operation.
-fn binop_with_claim_ir(op: ArithOp, exactness: ArithExactness) -> String {
+fn binop_with_claim_ir(op: ArithOp, exactness: OverflowClaim) -> String {
     let ctx = Context::new();
     let mk_param = |i: u32| {
         HirExpr::new(
@@ -1148,17 +1148,17 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
 /// `nuw` would make poison.
 #[test]
 fn test_proven_claim_transcribes_to_exactly_its_flags() {
-    let signed = binop_with_claim_ir(ArithOp::Add, ArithExactness::Proven);
+    let signed = binop_with_claim_ir(ArithOp::Add, OverflowClaim::Proven);
     assert!(
         signed.contains("add nsw i32") && !signed.contains("nuw"),
         "a proven signed sum must be `nsw` alone:\n{signed}"
     );
-    let difference = binop_with_claim_ir(ArithOp::Sub, ArithExactness::Proven);
+    let difference = binop_with_claim_ir(ArithOp::Sub, OverflowClaim::Proven);
     assert!(
         difference.contains("sub nsw i32") && !difference.contains("nuw"),
         "a proven signed difference must be `nsw` alone:\n{difference}"
     );
-    let none = binop_with_claim_ir(ArithOp::Add, ArithExactness::Wrapping);
+    let none = binop_with_claim_ir(ArithOp::Add, OverflowClaim::Wrapping);
     assert!(
         !none.contains("nsw") && !none.contains("nuw"),
         "no claim, no flag:\n{none}"
@@ -1170,7 +1170,7 @@ fn test_proven_claim_transcribes_to_exactly_its_flags() {
 /// a claim a writer could only have made in error.
 #[test]
 fn test_exactness_claim_on_a_product_emits_no_flag() {
-    let ir = binop_with_claim_ir(ArithOp::Mul, ArithExactness::Proven);
+    let ir = binop_with_claim_ir(ArithOp::Mul, OverflowClaim::Proven);
     assert!(
         ir.contains("mul i32") && !ir.contains("nsw") && !ir.contains("nuw"),
         "a product stays wrapping:\n{ir}"
@@ -1357,7 +1357,7 @@ fn unary_over_param_ir(op: UnaryOp, operand: HirType, result: HirType) -> String
 }
 
 /// `fn f(a : i32) : i32 { return -a; }` with `exactness` stamped on the negation.
-fn neg_with_claim_ir(exactness: ArithExactness) -> String {
+fn neg_with_claim_ir(exactness: OverflowClaim) -> String {
     let param = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -1384,7 +1384,7 @@ fn neg_with_claim_ir(exactness: ArithExactness) -> String {
 /// overflow intrinsic and no trap block.
 #[test]
 fn test_neg_proven_emits_a_flagged_subtraction_and_no_overflow_intrinsic() {
-    let ir = neg_with_claim_ir(ArithExactness::Proven);
+    let ir = neg_with_claim_ir(OverflowClaim::Proven);
     assert!(ir.contains("sub nsw i32 0,"), "IR was:\n{ir}");
     assert!(!ir.contains("with.overflow"), "IR was:\n{ir}");
 }

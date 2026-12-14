@@ -2,9 +2,9 @@
 
 **What.** The three operations that change the lane type of a vector: `Convert` (widen or narrow), `Saturate` (narrow with clamping) and `Reinterpret` (same bits, another type).
 
-**Why.** Integer kernels move between lane widths constantly, and each move must state its sign and its overflow behaviour exactly.
+**Why.** Integer and float kernels move between lane types constantly, and each move must state its sign and its overflow behaviour exactly.
 
-**How.** Each operation rests on one width relation. Sema refuses the others, and codegen emits `sext`, `zext`, `trunc`, a clamp or a `bitcast`.
+**How.** Each operation rests on one width relation. Sema refuses the others, and codegen emits `sext`, `zext`, `trunc`, `sitofp` / `uitofp`, `fpext` / `fptrunc`, a saturating `fptosi.sat` / `fptoui.sat`, a clamp or a `bitcast`.
 
 They are the widen / narrow / pack steps every integer kernel is built from —
 bytes widened to 16-bit lanes before a multiply, 32-bit sums packed back to 16
@@ -12,7 +12,7 @@ bits, a signed vector read as unsigned for an unsigned multiply.
 
 | Op | Surface | Lowers to | x86 selects |
 |---|---|---|---|
-| `Convert` | `T.convert(v)` | `sext` / `zext` / `trunc`, or nothing at an equal width | `vpmovzx*` / `vpmovsx*`, `vpmov*` truncations |
+| `Convert` | `T.convert(v)` | integer lanes: `sext` / `zext` / `trunc`, or nothing at an equal width; with float lanes: the scalar `as` (table below) | `vpmovzx*` / `vpmovsx*`, `vpmov*` truncations, `cvtdq2ps`, `cvttps2dq` plus its clamp, `cvtps2pd` / `cvtpd2ps` |
 | `Saturate` | `T.saturate(v)` | `llvm.smax` + `llvm.smin` (signed source) or `llvm.umin` (unsigned), then `trunc` | `vpackssdw` / `vpackuswb` (AVX2), `vpmovsdw` / `vpmovusdw` (AVX-512) |
 | `Reinterpret` | `T.reinterpret(v)` | `bitcast` | no instruction |
 
@@ -38,8 +38,8 @@ Each conversion rests on one width relation and refuses the others
 
 | Op | Keeps | Refuses |
 |---|---|---|
-| `convert` | the lane count | another lane count (**E0716** `vector_convert_lane_count`), a float lane on either side (**E0718** `vector_lane_op_requires_integer`) |
-| `saturate` | the lane count, and narrows | a lane no narrower than the source's (**E0716** `vector_saturate_not_narrowing`), plus `convert`'s refusals |
+| `convert` | the lane count | another lane count (**E0716** `vector_convert_lane_count`) |
+| `saturate` | the lane count, and narrows | a float lane on either side (**E0718** `vector_lane_op_requires_integer`), a lane no narrower than the source's (**E0716** `vector_saturate_not_narrowing`), plus `convert`'s refusal |
 | `reinterpret` | every bit | another whole width (**E0716** `vector_reinterpret_width`) |
 
 A non-vector argument is **E0716** (`vector_method_arg_type`, "a vector"), a
@@ -56,8 +56,18 @@ Each lane to `T`'s lane type, lane count kept.
 - A **narrower** lane keeps the low bits (`300` → `44` in an `i8`).
 - An **equal** width reads the same bits under the other signedness.
 
-Codegen (`axle_codegen_lowering/src/vector_builtins/convert.rs::lower_convert`): `sext` /
-`zext` / `trunc`, or nothing at an equal width.
+Between a float and an integer lane, and between `f32` and `f64`, each lane
+converts as the scalar `as` does:
+
+| From → to | Each lane | Lowering |
+|---|---|---|
+| integer → float | rounded to nearest (`2^24 + 1` is no `f32`) | `sitofp` / `uitofp` by the source's signedness (kernel `lanes_int_to_float`) |
+| float → integer | toward zero, clamped to the range, `NaN` → `0`, a negative value into an unsigned lane → `0` | `llvm.fptosi.sat` / `fptoui.sat` by the **target's** signedness |
+| `f32` ↔ `f64` | widened exactly, narrowed to nearest | `fpext` / `fptrunc` (kernel `lanes_float_resize`) |
+
+Codegen (`vector_builtins/convert.rs::lower_convert`): picks the row
+by the two lane kinds; between integer lanes, `sext` / `zext` / `trunc`, or
+nothing at an equal width.
 
 ## `Saturate` — `T.saturate(v)`
 
@@ -79,10 +89,13 @@ result holds the low bits of lane 0 of the source.
 
 ## Fixtures
 
-- `tests/samples/compile_pass/simd/lane_conversions.axle` — every rule above,
-  lane by lane.
+- `tests/samples/compile_pass/simd/lane_conversions.axle` — every integer rule
+  above, lane by lane.
+- `tests/samples/compile_pass/simd/vector_convert_int_float_vs_scalar_agree.axle`
+  — the float rows against the scalar `as`: NaN, a clamp on either side, a
+  negative value into `u32`, an integer no `f32` holds, `0.1` narrowed.
 - `tests/samples/compile_fail/simd/{convert_lane_count_mismatch,
-  saturate_not_narrowing, reinterpret_width_mismatch, convert_float_lanes,
+  saturate_not_narrowing, reinterpret_width_mismatch, saturate_float_lanes,
   convert_on_a_value}.axle`.
 - `crates/6-tools/axle_cli/tests/integration/simd_isel_asm.rs` — the pack and
   widen instructions, per CPU level.

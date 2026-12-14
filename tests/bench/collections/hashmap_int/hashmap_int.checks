@@ -1,4 +1,4 @@
-# bounds checks — 0 kept (0 in loops), 0 other guards, 19 proven, 0 waived
+# bounds checks — 0 kept (0 in loops), 0 other guards, 18 proven, 0 waived
 ## kept
 ## proven
 [loop 2] HashMap<i64, i64>.put - read self.field#5[local#22]
@@ -25,8 +25,8 @@
     Elided by Relational (RelationalUpperAndLower)
 [loop 1] HashMap<i64, i64>.__insertRaw - read self.field#5[local#12]
     Elided by Relational (RelationalUpperAndLower)
-[loop 1] HashMap<i64, i64>.__rehashInto - store self.field#0[local#7] = local#1
-    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.__rehashInto - store self.field#0[local#13] = local#1
+    Elided by AutoVectorize (HoistedPrecheck)
 [loop 1] HashMap<i64, i64>.__rehashInto - read local#3[local#8]
     Elided by Relational (RelationalUpperAndLower)
 [loop 1] HashMap<i64, i64>.__rehashInto - read local#4[local#8]
@@ -36,6 +36,4 @@
 [loop 2] HashMap<i64, i64>.get - read self.field#5[local#14]
     Elided by Relational (RelationalUpperAndLower)
 [loop 2] HashMap<i64, i64>.get - read self.field#5[local#14]
-    Elided by Relational (RelationalUpperAndLower)
-[loop 1] HashMap<i64, i64>::__ctor - store self.field#0[local#4] = local#2
     Elided by Relational (RelationalUpperAndLower)

@@ -7,27 +7,93 @@
 //! |---|---|
 //! | Baseline (v1) | SSE2 — required by x86-64 itself |
 //! | v2 | SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT |
-//! | v3 | AVX, AVX2, FMA, BMI1, BMI2 |
+//! | v3 | AVX, AVX2, FMA, BMI1, BMI2, F16C, LZCNT, MOVBE |
 //! | v4 | AVX-512 F, BW, CD, DQ, VL |
 //!
-//! For non-x86_64 hosts ([`detect`] returns `Baseline`) the SIMD
+//! For non-x86_64 hosts ([`detect_host`] returns `Baseline`) the SIMD
 //! dispatch tables resolve to a single portable variant; new
 //! architectures wire their own levels here without touching the
-//! `simd_dispatch::{fma, reduce}` callers.
+//! `simd_dispatch::fma` callers.
 
 /// Microarchitecture level recognised at startup. Higher variants
 /// imply every feature of the lower variants.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CpuLevel {
     /// Bare x86-64 (SSE2). On non-x86_64 hosts this is the only
-    /// level [`detect`] ever returns.
+    /// level [`detect_host`] ever returns.
     Baseline,
     /// SSE3 / SSSE3 / SSE4.1 / SSE4.2 / POPCNT (Nehalem+).
     V2,
-    /// AVX / AVX2 / FMA / BMI1 / BMI2 (Haswell+).
+    /// AVX / AVX2 / FMA / BMI1 / BMI2 / F16C / LZCNT / MOVBE (Haswell+).
     V3,
     /// AVX-512 F + BW + CD + DQ + VL (Skylake-X+).
     V4,
+}
+
+impl CpuLevel {
+    /// The level as the CPU-level byte holds it: its position in the ladder,
+    /// the scale `axle_common::limits::SIMD_CPU_LEVEL_V3` and `SIMD_CPU_LEVEL_V4`
+    /// are written in.
+    pub fn ordinal(self) -> u8 {
+        match self {
+            CpuLevel::Baseline => 0,
+            CpuLevel::V2 => 1,
+            CpuLevel::V3 => 2,
+            CpuLevel::V4 => 3,
+        }
+    }
+
+    /// This level, or the one `cap` names when that one is lower.
+    #[must_use]
+    pub fn at_most(self, cap: u8) -> CpuLevel {
+        [CpuLevel::V4, CpuLevel::V3, CpuLevel::V2]
+            .into_iter()
+            .find(|level| *level <= self && level.ordinal() <= cap)
+            .unwrap_or(CpuLevel::Baseline)
+    }
+}
+
+/// Whether the host fuses `a * b + c` in hardware.
+///
+/// Apart from the level: FMA3 and AVX arrived before AVX2 on some CPUs (AMD
+/// Piledriver, Steamroller), which are `V2` by the ladder and still run the
+/// fused kernels.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum FmaUnit {
+    /// FMA3 and AVX, with the `ymm` state saved by the OS.
+    Fused,
+    /// No fused instruction the runtime may execute.
+    Absent,
+}
+
+/// What the startup probe found: the level the switch reads, and the FMA unit
+/// the kernels are chosen by.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct HostSimd {
+    /// The level the switch into the `x86-64-v3` copies compares.
+    pub level: CpuLevel,
+    /// The unit the FMA kernels are installed for.
+    pub fma: FmaUnit,
+}
+
+impl HostSimd {
+    /// The host held to `cap`, the ordinal of the highest level it may use. A
+    /// host the cap lowers below `V3` uses what that level promises, which has
+    /// no FMA unit; a cap that lowers nothing, or no cap, leaves the host as it
+    /// is, its FMA unit included.
+    #[must_use]
+    pub fn capped(self, cap: Option<u8>) -> HostSimd {
+        let Some(cap) = cap else {
+            return self;
+        };
+
+        let level = self.level.at_most(cap);
+        let fma = match level == self.level || level >= CpuLevel::V3 {
+            true => self.fma,
+            false => FmaUnit::Absent,
+        };
+        HostSimd { level, fma }
+    }
 }
 
 /// The registers one level decision reads, taken from `cpuid` and `xgetbv` and
@@ -41,6 +107,8 @@ struct ProbeRegisters {
     leaf1_ecx: u32,
     /// Leaf 7 sub-leaf 0, EBX; zero when the CPU has no leaf 7.
     leaf7_ebx: u32,
+    /// Leaf 0x8000_0001, ECX; zero when the CPU answers no extended leaf.
+    leaf_ext1_ecx: u32,
     /// `XCR0`, the state components the OS saves and restores; zero when the OS
     /// has not enabled `XSAVE` (no `OSXSAVE` bit).
     xcr0: u64,
@@ -61,6 +129,8 @@ fn level_of(regs: ProbeRegisters) -> CpuLevel {
     const ECX_POPCNT: u32 = 1 << 23;
     const ECX_FMA: u32 = 1 << 12;
     const ECX_AVX: u32 = 1 << 28;
+    const ECX_MOVBE: u32 = 1 << 22;
+    const ECX_F16C: u32 = 1 << 29;
     const V2_MASK: u32 = ECX_SSSE3 | ECX_SSE41 | ECX_SSE42 | ECX_POPCNT;
 
     // ── x86-64-v3 + v4 bits (leaf 7, sub-leaf 0, EBX). ──────────────
@@ -74,6 +144,9 @@ fn level_of(regs: ProbeRegisters) -> CpuLevel {
     const EBX_AVX512VL: u32 = 1 << 31;
     const V4_MASK: u32 = EBX_AVX512F | EBX_AVX512DQ | EBX_AVX512CD | EBX_AVX512BW | EBX_AVX512VL;
 
+    // ── x86-64-v3 also promises LZCNT (extended leaf 0x8000_0001, ECX). ──
+    const EXT_ECX_LZCNT: u32 = 1 << 5;
+
     // ── XCR0 state components the OS must enable. ───────────────────
     const XCR0_SSE_AND_YMM: u64 = 0b110;
     const XCR0_OPMASK_AND_ZMM: u64 = 0b1110_0000;
@@ -86,10 +159,13 @@ fn level_of(regs: ProbeRegisters) -> CpuLevel {
     }
 
     let has_avx_and_fma = (regs.leaf1_ecx & (ECX_AVX | ECX_FMA)) == (ECX_AVX | ECX_FMA);
+    let has_v3_leaf1 = regs.leaf1_ecx & (ECX_MOVBE | ECX_F16C) == (ECX_MOVBE | ECX_F16C);
     let v3_ebx_mask = EBX_AVX2 | EBX_BMI1 | EBX_BMI2;
     let os_saves_ymm = regs.xcr0 & XCR0_SSE_AND_YMM == XCR0_SSE_AND_YMM;
     if regs.max_leaf < 7
         || !has_avx_and_fma
+        || !has_v3_leaf1
+        || regs.leaf_ext1_ecx & EXT_ECX_LZCNT == 0
         || !os_saves_ymm
         || regs.leaf7_ebx & v3_ebx_mask != v3_ebx_mask
     {
@@ -104,29 +180,63 @@ fn level_of(regs: ProbeRegisters) -> CpuLevel {
     }
 }
 
-/// Probe the host CPU and return its microarchitecture level.
+/// The FMA unit the registers admit: the FMA3 and AVX bits, and the `ymm`
+/// state the fused kernels' 256-bit shapes need the OS to carry.
+#[cfg(target_arch = "x86_64")]
+fn fma_unit_of(regs: ProbeRegisters) -> FmaUnit {
+    const ECX_FMA: u32 = 1 << 12;
+    const ECX_AVX: u32 = 1 << 28;
+    const XCR0_SSE_AND_YMM: u64 = 0b110;
+
+    let has_avx_and_fma = (regs.leaf1_ecx & (ECX_AVX | ECX_FMA)) == (ECX_AVX | ECX_FMA);
+    let os_saves_ymm = regs.xcr0 & XCR0_SSE_AND_YMM == XCR0_SSE_AND_YMM;
+    match has_avx_and_fma && os_saves_ymm {
+        true => FmaUnit::Fused,
+        false => FmaUnit::Absent,
+    }
+}
+
+/// Probe the host for the level and the FMA unit, from one read of the
+/// registers.
 ///
 /// On x86_64 this reads `cpuid` leaves 0, 1 and 7 (sub-leaf 0) and `XCR0`, and
-/// hands them to [`level_of`]. On every other architecture this is
+/// hands them to [`level_of`]. On every other architecture the level is
 /// hard-coded to `Baseline`.
 ///
-/// A handful of reads — cheap, but not free, so
-/// [`crate::simd_dispatch::__axle_simd_init`] calls it on every init, and the
-/// kernels never call it directly; the level is installed in the dispatch tables.
+/// [`crate::simd_dispatch::__axle_simd_init`] calls it once per init and the
+/// kernels never call it: the level is installed in the dispatch tables.
 #[cfg(target_arch = "x86_64")]
-pub fn detect() -> CpuLevel {
+pub fn detect_host() -> HostSimd {
+    let regs = probe_registers();
+    HostSimd {
+        level: level_of(regs),
+        fma: fma_unit_of(regs),
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn probe_registers() -> ProbeRegisters {
     use core::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};
 
     /// Leaf 1, ECX: the OS has enabled `XSAVE`, so `xgetbv` may be executed.
     const ECX_OSXSAVE: u32 = 1 << 27;
 
     let (max_leaf, leaf1_ecx) = (__cpuid(0).eax, __cpuid(1).ecx);
+
     // Leaf 7 is read only when it is within the highest basic leaf the CPU answers.
     let leaf7_ebx = if max_leaf >= 7 {
         __cpuid_count(7, 0).ebx
     } else {
         0
     };
+
+    let max_ext_leaf = __cpuid(0x8000_0000).eax;
+    let leaf_ext1_ecx = if max_ext_leaf >= 0x8000_0001 {
+        __cpuid(0x8000_0001).ecx
+    } else {
+        0
+    };
+
     let xcr0 = if leaf1_ecx & ECX_OSXSAVE != 0 {
         // SAFETY: `OSXSAVE` is set, so the OS has enabled `XSAVE` and `xgetbv`
         // does not fault; register 0 is `XCR0`.
@@ -134,26 +244,45 @@ pub fn detect() -> CpuLevel {
     } else {
         0
     };
-    level_of(ProbeRegisters {
+    ProbeRegisters {
         max_leaf,
         leaf1_ecx,
         leaf7_ebx,
+        leaf_ext1_ecx,
         xcr0,
-    })
+    }
 }
 
 #[cfg(not(target_arch = "x86_64"))]
-pub fn detect() -> CpuLevel {
-    CpuLevel::Baseline
+pub fn detect_host() -> HostSimd {
+    HostSimd {
+        level: CpuLevel::Baseline,
+        fma: FmaUnit::Absent,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// `x86-64-v2` ECX bits plus AVX and FMA: SSSE3, SSE4.1, SSE4.2, POPCNT, FMA, AVX.
+    /// `x86-64-v2` ECX bits: SSSE3, SSE4.1, SSE4.2, POPCNT.
     #[cfg(target_arch = "x86_64")]
-    const ECX_V3: u32 = (1 << 9) | (1 << 19) | (1 << 20) | (1 << 23) | (1 << 12) | (1 << 28);
+    const ECX_V2: u32 = (1 << 9) | (1 << 19) | (1 << 20) | (1 << 23);
+    /// The rest of the v3 ECX bits, one name each so a test can withhold one.
+    #[cfg(target_arch = "x86_64")]
+    const ECX_FMA: u32 = 1 << 12;
+    #[cfg(target_arch = "x86_64")]
+    const ECX_AVX: u32 = 1 << 28;
+    #[cfg(target_arch = "x86_64")]
+    const ECX_MOVBE: u32 = 1 << 22;
+    #[cfg(target_arch = "x86_64")]
+    const ECX_F16C: u32 = 1 << 29;
+    /// Every ECX bit `x86-64-v3` promises.
+    #[cfg(target_arch = "x86_64")]
+    const ECX_V3: u32 = ECX_V2 | ECX_FMA | ECX_AVX | ECX_MOVBE | ECX_F16C;
+    /// LZCNT, in extended leaf 0x8000_0001 ECX.
+    #[cfg(target_arch = "x86_64")]
+    const ECX_EXT_V3: u32 = 1 << 5;
     /// BMI1, AVX2 and BMI2.
     #[cfg(target_arch = "x86_64")]
     const EBX_V3: u32 = (1 << 3) | (1 << 5) | (1 << 8);
@@ -173,6 +302,7 @@ mod tests {
             max_leaf: 7,
             leaf1_ecx,
             leaf7_ebx,
+            leaf_ext1_ecx: ECX_EXT_V3,
             xcr0,
         }
     }
@@ -195,6 +325,21 @@ mod tests {
     #[test]
     fn test_level_of_an_avx2_cpu_with_ymm_state_is_v3() {
         assert_eq!(level_of(registers(ECX_V3, EBX_V3, XCR0_YMM)), CpuLevel::V3);
+    }
+
+    /// Every instruction `x86-64-v3` promises is required: a CPU missing one is
+    /// driven at v2 rather than faulting on it.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_level_of_an_avx2_cpu_missing_a_promised_v3_instruction_is_v2() {
+        for ecx in [ECX_V3 & !ECX_F16C, ECX_V3 & !ECX_MOVBE] {
+            assert_eq!(level_of(registers(ecx, EBX_V3, XCR0_YMM)), CpuLevel::V2);
+        }
+        let no_lzcnt = ProbeRegisters {
+            leaf_ext1_ecx: 0,
+            ..registers(ECX_V3, EBX_V3, XCR0_YMM)
+        };
+        assert_eq!(level_of(no_lzcnt), CpuLevel::V2);
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -226,10 +371,70 @@ mod tests {
         assert_eq!(level_of(regs), CpuLevel::V2);
     }
 
+    /// FMA3 and AVX without AVX2: `V2` by the ladder, fused all the same.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_fma_unit_of_an_fma_cpu_without_avx2_is_fused_at_level_v2() {
+        let regs = registers(ECX_V3, 0, XCR0_YMM);
+        assert_eq!(level_of(regs), CpuLevel::V2);
+        assert_eq!(fma_unit_of(regs), FmaUnit::Fused);
+    }
+
+    /// The fused kernels' `ymm` loads fault where the OS saves no `ymm` state.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_fma_unit_of_an_fma_cpu_whose_os_saves_no_ymm_state_is_absent() {
+        assert_eq!(fma_unit_of(registers(ECX_V3, EBX_V3, 0)), FmaUnit::Absent);
+        assert_eq!(fma_unit_of(registers(0, EBX_V3, XCR0_YMM)), FmaUnit::Absent);
+    }
+
+    #[test]
+    fn test_host_capped_below_v3_loses_its_fma_unit_and_never_rises() {
+        let host = HostSimd {
+            level: CpuLevel::V3,
+            fma: FmaUnit::Fused,
+        };
+        assert_eq!(host.capped(None), host);
+        assert_eq!(host.capped(Some(CpuLevel::V4.ordinal())), host);
+        let held = host.capped(Some(CpuLevel::V2.ordinal()));
+        assert_eq!(held.level, CpuLevel::V2);
+        assert_eq!(held.fma, FmaUnit::Absent);
+        let low = HostSimd {
+            level: CpuLevel::V2,
+            fma: FmaUnit::Absent,
+        };
+        assert_eq!(low.capped(Some(CpuLevel::V4.ordinal())), low);
+        // FMA3 without AVX2: a cap at or above its own level lowers nothing.
+        let piledriver = HostSimd {
+            level: CpuLevel::V2,
+            fma: FmaUnit::Fused,
+        };
+        assert_eq!(piledriver.capped(Some(CpuLevel::V2.ordinal())), piledriver);
+        assert_eq!(piledriver.capped(Some(CpuLevel::V4.ordinal())), piledriver);
+        assert_eq!(
+            piledriver.capped(Some(CpuLevel::Baseline.ordinal())).fma,
+            FmaUnit::Absent
+        );
+    }
+
+    /// `AXLE_SIMD_LEVEL=2` makes an AVX-512 host run the v3 copies, `1` the v2
+    /// bodies, `0` the baseline; a cap above the host raises nothing.
+    #[test]
+    fn test_at_most_lowers_a_v4_host_one_rung_per_ordinal_and_never_raises() {
+        assert_eq!(CpuLevel::V4.at_most(CpuLevel::V4.ordinal()), CpuLevel::V4);
+        assert_eq!(CpuLevel::V4.at_most(CpuLevel::V3.ordinal()), CpuLevel::V3);
+        assert_eq!(CpuLevel::V4.at_most(CpuLevel::V2.ordinal()), CpuLevel::V2);
+        assert_eq!(
+            CpuLevel::V4.at_most(CpuLevel::Baseline.ordinal()),
+            CpuLevel::Baseline
+        );
+        assert_eq!(CpuLevel::V3.at_most(CpuLevel::V4.ordinal()), CpuLevel::V3);
+    }
+
     #[test]
     fn detect_returns_at_least_baseline() {
         // Every host we run tests on is at least baseline.
-        let level = detect();
+        let level = detect_host().level;
         assert!(level >= CpuLevel::Baseline);
     }
 
@@ -244,6 +449,6 @@ mod tests {
     fn detect_is_idempotent() {
         // Two back-to-back probes return the same level; no
         // hidden state between calls.
-        assert_eq!(detect(), detect());
+        assert_eq!(detect_host().level, detect_host().level);
     }
 }

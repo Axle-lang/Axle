@@ -14,8 +14,7 @@ use axle_codegen_llvm_kernel::ir::{FnBuilder, Int, Value};
 
 use super::{bit_vector, VectorBitOperands};
 use crate::error::CodegenError;
-use crate::labels;
-use crate::ProgramCodegen;
+use crate::{labels, ProgramCodegen};
 
 /// The two integer operands of a bitwise op.
 #[derive(Clone, Copy)]
@@ -47,6 +46,7 @@ pub(crate) fn bit<'ctx, 'hir>(
     // callee below asks how the operands' bits are read; a `bool` would drop
     // the question.
     let reading = Signedness::from_signed(b.signedness.is_signed());
+
     if let HirType::Vec { .. } = result_ty {
         let l = cg.lower_expr(&b.lhs)?;
         let r = cg.lower_expr(&b.rhs)?;
@@ -55,8 +55,10 @@ pub(crate) fn bit<'ctx, 'hir>(
             lhs: l,
             rhs: r,
         };
+
         return bit_vector(cg, operands, reading);
     }
+
     let l = cg.lower_int(&b.lhs)?;
     let r = cg.lower_int(&b.rhs)?;
     let operands = BitOperands { lhs: l, rhs: r };
@@ -115,18 +117,22 @@ fn reconcile_bitop_widths<'ctx>(
     let BitOperands { lhs: l, rhs: r } = operands;
     let lhs_bits = l.bits();
     let rhs_bits = r.bits();
+
     if lhs_bits == rhs_bits {
         return Ok(operands);
     }
+
     let (narrow, wide_ty, label) = if lhs_bits < rhs_bits {
         (l, r.repr(), labels::LL_BITOP_LHS_WIDEN)
     } else {
         (r, l.repr(), labels::LL_BITOP_RHS_WIDEN)
     };
+
     let ext = match reading {
         Signedness::Signed => fb.int_s_extend(narrow, wide_ty, label)?,
         Signedness::Unsigned => fb.int_z_extend(narrow, wide_ty, label)?,
     };
+
     if lhs_bits < rhs_bits {
         Ok(BitOperands { lhs: ext, rhs: r })
     } else {
@@ -145,14 +151,17 @@ fn match_shift_width<'ctx>(
     let BitOperands { lhs: l, rhs: r } = operands;
     let lhs_bits = l.bits();
     let rhs_bits = r.bits();
+
     if lhs_bits == rhs_bits {
         return Ok(r);
     }
+
     let lhs_ty = l.repr();
     let cast = if rhs_bits < lhs_bits {
         fb.int_z_extend(r, lhs_ty, labels::LL_SHIFT_COUNT_ZEXT)?
     } else {
         fb.int_truncate(r, lhs_ty, labels::LL_SHIFT_COUNT_TRUNC)?
     };
+
     Ok(cast)
 }

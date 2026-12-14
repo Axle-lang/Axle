@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0718
+// The saturating, widening and bit-counting lane ops (`addSaturating` and its
+// family) are defined on integer lanes only: a float lane has no range to clamp
+// to. `laneMin`, `laneMax` and `abs` are defined on float lanes too.
+
+fn main() : i32 {
+    let a : f32x4 = f32x4.splat(1.0);
+    let b : f32x4 = a.addSaturating(a);
+    return 0;
+}

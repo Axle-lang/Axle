@@ -584,7 +584,7 @@ fn test_kind_match_on_a_stamped_classification_is_accepted() {
         &cg("optimization/attrs.rs"),
         r#"
 use axle_hir::program::HirFunction;
-use axle_hir::HirFunctionKind;
+use axle_hir_core::verdict::HirFunctionKind;
 
 pub fn is_free(f: &HirFunction) -> bool {
     matches!(f.kind, HirFunctionKind::Free)
@@ -646,7 +646,8 @@ fn test_hir_visit_in_a_grouped_import_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{visitor::HirVisitMut, HirType};
+use axle_hir::visitor::HirVisitMut;
+use axle_hir_core::ty::HirType;
 
 pub fn f(_t: &HirType) -> u32 {
     0
@@ -739,7 +740,7 @@ fn test_hir_walker_fact_signature_in_reading_surface_is_accepted() {
         &cg("read/function.rs"),
         r#"
 use axle_hir::program::HirFunction;
-use axle_hir::TypeId;
+use axle_hir_core::ids::TypeId;
 
 pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
     f.async_frame
@@ -760,7 +761,7 @@ fn test_hir_walker_fact_signature_outside_reading_surface_is_rejected() {
         &cg("optimization/attrs.rs"),
         r#"
 use axle_hir::program::HirFunction;
-use axle_hir::TypeId;
+use axle_hir_core::ids::TypeId;
 
 pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
     f.async_frame
@@ -909,7 +910,7 @@ impl HirLValue {
         (
             &cg("optimization/metadata/tbaa/tree.rs"),
             r#"
-use axle_hir::AccessBytes;
+use axle_hir_core::verdict::AccessBytes;
 use axle_hir::expr::HirLValue;
 
 pub fn tag(target: &HirLValue) -> AccessBytes {
@@ -961,7 +962,8 @@ impl ElementCleanup {
         (
             &cg("stmt/drop_enum.rs"),
             r#"
-use axle_hir::{ElementCleanup, HirType};
+use axle_hir::ElementCleanup;
+use axle_hir_core::ty::HirType;
 
 pub fn cleanup(ty: &HirType) -> Result<u32, String> {
     Ok(ElementCleanup::classify(ty))
@@ -992,7 +994,8 @@ pub fn width_of(ty: &HirType) -> u32 {
         (
             &cg("alloc/transitions.rs"),
             r#"
-use axle_hir::{facts::width_of, HirType};
+use axle_hir::facts::width_of;
+use axle_hir_core::ty::HirType;
 
 pub fn slot(ty: &HirType) -> Result<u32, String> {
     Ok(width_of(ty))
@@ -1182,7 +1185,7 @@ fn test_typeid_zero_in_both_spellings_is_rejected() {
     let t = tree(&[(
         "lower.rs",
         r#"
-use axle_hir::TypeId;
+use axle_hir_core::ids::TypeId;
 
 pub fn a() -> TypeId {
     TypeId::new(0)
@@ -1201,7 +1204,7 @@ fn test_typeid_of_a_resolved_index_is_accepted() {
     let t = tree(&[(
         "lower.rs",
         r#"
-use axle_hir::TypeId;
+use axle_hir_core::ids::TypeId;
 
 pub fn resolved(index: u32) -> TypeId {
     TypeId::new(index)
@@ -1394,7 +1397,8 @@ fn test_handwritten_default_is_rejected_and_a_real_value_is_not() {
     let t = tree(&[(
         "build.rs",
         r#"
-use axle_hir::{FpMode, HirType};
+use axle_hir_core::verdict::FpMode;
+use axle_hir_core::ty::HirType;
 use axle_hir::program::HirFunction;
 
 pub fn restates_a_default() -> HirFunction {
@@ -3411,6 +3415,10 @@ const PRIMED_READERS: &[(&str, &str)] = &[
         CPU_COUNT,
         include_str!("../../../4-runtime/axle_runtime/src/host/cpu_count.rs"),
     ),
+    (
+        "crates/4-runtime/axle_runtime/src/simd_dispatch/level_cap.rs",
+        include_str!("../../../4-runtime/axle_runtime/src/simd_dispatch/level_cap.rs"),
+    ),
 ];
 
 const ENV_SEAM: &str = "crates/4-runtime/axle_runtime/src/ffi/os_env.rs";
@@ -4626,7 +4634,7 @@ fn test_hir_module_direction_two_modules_of_one_layer_may_name_each_other() {
 }
 
 /// The crate root's re-exports are the spelling most of the crate uses:
-/// `crate::Node` climbs to `high` exactly as `crate::high::Node` does.
+/// `axle_runtime::profile::tree::Node` climbs to `high` exactly as `crate::high::Node` does.
 #[test]
 fn test_hir_module_direction_a_climb_through_a_root_reexport_is_rejected() {
     let t = tree_at(&[

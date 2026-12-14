@@ -66,10 +66,10 @@ impl Compiler {
             .map_err(|e| codegen_err_vec(module_link_error(STDLIB_BLOB_LABEL, e)))?;
 
         // Run the IR pass pipeline AFTER linking so cross-module inlining /
-        // inter-procedural opts fire on the unified module. At -O0
-        // `pass_target_machine` returns `None` and the neutral canonicalization
+        // inter-procedural opts fire on the unified module. Below -O2
+        // the machine is the generic one and the neutral canonicalization
         // spec runs; at -O ≥ 2 the full `default<O…>` pipeline runs.
-        self.run_passes(&user_module, self.pass_target_machine()?.as_ref())?;
+        self.run_passes(&user_module, &self.pass_target_machine()?)?;
         Ok(user_module.bitcode())
     }
 
@@ -91,7 +91,7 @@ impl Compiler {
                 .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
         }
 
-        self.run_passes(&accumulator, self.pass_target_machine()?.as_ref())?;
+        self.run_passes(&accumulator, &self.pass_target_machine()?)?;
         accumulator.rename_producer(labels::LL_IDENT_PRODUCER);
 
         // Written in the order a whole fold creates its symbols, which is what

@@ -212,12 +212,18 @@ fn is_test_module(dir: &Path, stem: &str) -> bool {
             if !cfg_test_only().is_match(line) {
                 continue;
             }
-            // `grep -A2` reads the declaration on either of the two lines
-            // after the attribute.
-            for w in [i + 1, i + 2] {
-                if lines.get(w).is_some_and(|l| re.is_match(l)) {
+            // The declaration follows the attribute; a blank line or another
+            // attribute may sit between, but the first item ends the search —
+            // a production module below a test module is not gated by it.
+            for line in lines.iter().skip(i + 1) {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with("#[") || trimmed.starts_with("//") {
+                    continue;
+                }
+                if re.is_match(line) {
                     return true;
                 }
+                break;
             }
         }
     }
@@ -390,6 +396,26 @@ mod tests {
             .expect("the fixture is writable");
         assert!(is_test_module(dir.path(), "wire"));
         assert!(!is_test_module(dir.path(), "grow"));
+    }
+
+    #[test]
+    fn test_is_test_module_skips_blank_lines_but_not_a_neighbour_module() {
+        let dir = tempfile::tempdir().expect("a temporary directory is creatable");
+        fs::write(
+            dir.path().join("mod.rs"),
+            "#[cfg(test)]\nmod operands_tests;\nmod vmath;\n",
+        )
+        .expect("the fixture is writable");
+        assert!(is_test_module(dir.path(), "operands_tests"));
+        assert!(
+            !is_test_module(dir.path(), "vmath"),
+            "a production module declared after a test module is not gated by it"
+        );
+
+        let spaced = tempfile::tempdir().expect("a temporary directory is creatable");
+        fs::write(spaced.path().join("mod.rs"), "#[cfg(test)]\n\nmod wire;\n")
+            .expect("the fixture is writable");
+        assert!(is_test_module(spaced.path(), "wire"));
     }
 
     #[test]

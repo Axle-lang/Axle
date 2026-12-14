@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// CROSSING: a reduction whose operand reads the buffer the same iteration
+// stores × the vector rewrite × the scalar order the source wrote.
+//
+// The body reduces `a` before it zeroes the same element:
+//
+//     total = total + a[i];
+//     a[i] = 0;
+//
+// The vector chunk folds its reduction after building the chunk's stores, so a
+// rewrite that keeps the load inside the accumulator update reads the zeroed
+// elements back. The total must be the pre-store sum, and the array must end
+// all zeroes.
+//
+// exit codes:
+//  1 — the reduction read a value the loop had already zeroed
+//  2 — an element the loop should have zeroed was not
+
+fn main() : i32 {
+    var a : i32[] = new i32[16];
+    for (i of 0..16) {
+        a[i] = i;
+    }
+
+    var total : i32 = 0;
+    for (i of 0..16) {
+        total = total + a[i];
+        a[i] = 0;
+    }
+
+    // 0 + 1 + … + 15
+    if (total != 120) { return 1; }
+    for (i of 0..16) {
+        if (a[i] != 0) { return 2; }
+    }
+    return 0;
+}

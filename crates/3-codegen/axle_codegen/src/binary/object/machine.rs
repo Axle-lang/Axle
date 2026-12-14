@@ -75,6 +75,7 @@ fn build_for_module(
     emit: &ObjectEmit<'_>,
 ) -> Result<Machine, CodegenError> {
     let triple = module.triple();
+
     // When the caller asks for the host CPU, surface its name + feature string
     // to LLVM so tight loops light up AVX2 / SSE4 / etc. `Generic` keeps the
     // safe default for reproducible outputs (CI, stdlib bitcode, …).
@@ -103,6 +104,9 @@ fn machine_error(e: TargetMachineError) -> CodegenError {
     match e {
         TargetMachineError::UnknownTriple(detail) => emit_err(msg::target_lookup_failed(detail)),
         TargetMachineError::MachineUnavailable => emit_err(msg::target_machine_create_failed()),
+        TargetMachineError::InvalidCpuName { name, fault } => {
+            emit_err(msg::invalid_target_cpu(&name, fault))
+        }
     }
 }
 

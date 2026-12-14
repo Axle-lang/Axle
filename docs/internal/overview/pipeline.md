@@ -214,7 +214,7 @@ The HIR-level passes that run by default:
 
 | Pass | Role |
 |---|---|
-| `param_passing` | Stamps how each parameter crosses the call boundary (a `mut` struct is passed by address) and lends the caller's place to such a parameter as `&argument` |
+| `param_passing` | Stamps how each parameter crosses the call boundary (a `mut` struct is passed by address, a wide struct a body only reads behind a pointer to a copy made for the call) and lends the caller's place to a by-address parameter as `&argument` |
 | `for_of_range_end` | Binds the end of a range `for-of` to a local read once, ahead of the loop, where a body write, a store through a pointer or a call could change it — the language's rule that a range is evaluated when its loop starts |
 | `const_fold` | Compile-time arithmetic + bool folding |
 | `peephole` | Local algebraic rewrites in `hir_passes/numeric/peephole.rs` (for example `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`) |
@@ -233,6 +233,9 @@ The HIR-level passes that run by default:
 | `unzeroed_alloc` | Skips zero-fill when the next statement fully overwrites the buffer |
 | `monotonic_break` | Rewrites `for { if (!flag) … }` into an early-exit loop |
 | `safe_field_narrow` | Rewrites a `SafeField` access node into a plain `Field`, where the guard has been proven redundant |
+| `gather_literal` | A literal vector list whose lanes all read one fixed-size buffer becomes one `Gather` call |
+| `gather_addresses` | A literal vector list whose lanes each call a function that is one raw read becomes one `GatherAddresses` call over the lane addresses |
+| `simd_multiversion` | Gives a vector function an `x86-64-v3` (and `x86-64-v4`) copy and a switch into it on the CPU level the startup probe wrote |
 | `auto_vectorize` | Affine element-wise loops → SIMD main loop + scalar tail |
 | `gather_prefetch` | Prepends a statement built out of copies of the table, the index array and the affine index, ending in a `Prefetch` leaf |
 | `branch_outline` | Moves a small function's heavy branch into a synthesised `<name>$tail`, kept out of line |

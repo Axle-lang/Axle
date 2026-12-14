@@ -78,7 +78,8 @@ strict loop bound `i < n` contributes the `−1`; the outer guard
 
 ## Schedule
 
-The three relational rows are the `fault_rows` of the analyses table
+The three relational rows sit in the `fault_rows` of the analyses table, which
+opens with `callee_writes`, the write summary the `relational` row requires
 (`crates/2-sema/axle_sema_passes/src/hir_analyses/schedule_bounds.rs`). They come after
 the bounds rows (`range`, `bounds_dom`, `bounds_redundancy`) and after
 `template_body` and `realloc_idiom`:

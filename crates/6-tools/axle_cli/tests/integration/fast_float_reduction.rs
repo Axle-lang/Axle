@@ -1,6 +1,6 @@
 //! IR-shape guard for the `@float(fast)`-gated float accumulator reduction.
 //!
-//! `hir_passes::auto_vectorize::reduce` rewrites a float `acc = acc +
+//! `hir_passes::auto_vectorize::leave` rewrites a float `acc = acc +
 //! arr[i]` loop into a vector accumulator plus a horizontal fold only
 //! when the enclosing function carries `FpMode::Fast` — reassociating a
 //! float sum is unsound under the default `FpMode::Contract` or under
@@ -22,14 +22,32 @@ use super::support::{emit_ir, workspace_root};
 const FAST_SAMPLE: &str = "tests/samples/compile_pass/simd/fast_float_reduction.axle";
 const CONTROL_SAMPLE: &str = "tests/samples/compile_pass/simd/fast_float_reduction_control.axle";
 
-/// `true` when the IR shows a vectorized float horizontal-add reduction:
-/// either the inline `llvm.vector.reduce.fadd.*` intrinsic (a lane width
-/// with no registered runtime kernel) or the `__axle_simd_reduce_fadd_*`
-/// runtime-kernel trampoline (`f32x4`/`f32x8`/`f64x2`/`f64x4`, see
-/// `axle_common::limits::SIMD_DISPATCH_SHAPES`) — codegen picks between
-/// the two per shape, so the guard must recognise both.
+/// `true` when the IR shows a vectorized float horizontal-add reduction.
+///
+/// Codegen emits the fixed halving tree, whose witness is a `shufflevector`
+/// taking fewer lanes than its source (a half of the bundle). Under the
+/// `fast` flags the tree carries, LLVM may re-form the chain into an
+/// `llvm.vector.reduce.fadd`, which that mode allows, so the intrinsic counts
+/// too.
 fn has_vector_fadd_reduce(ir: &str) -> bool {
-    ir.contains("llvm.vector.reduce.fadd") || ir.contains("__axle_simd_reduce_fadd_")
+    ir.contains("llvm.vector.reduce.fadd") || ir.lines().any(takes_a_half)
+}
+
+/// `true` when `line` is a `shufflevector` whose result has fewer lanes than
+/// the vector it reads: `shufflevector <4 x double> %v, …, <2 x i32> …`.
+fn takes_a_half(line: &str) -> bool {
+    let Some((_, operands)) = line.split_once("shufflevector <") else {
+        return false;
+    };
+    let source = operands
+        .split(' ')
+        .next()
+        .and_then(|n| n.parse::<u32>().ok());
+    let picked = operands
+        .rsplit_once(" x i32> <")
+        .and_then(|(head, _)| head.rsplit('<').next())
+        .and_then(|n| n.parse::<u32>().ok());
+    matches!((source, picked), (Some(from), Some(to)) if to < from)
 }
 
 /// `true` when the IR carries a fast-math-flagged vector float add, in
@@ -83,7 +101,8 @@ fn has_scalar_fadd(ir: &str) -> bool {
 
 /// The `@float(fast)` sample must vectorize: a fast-math vector float add
 /// (per-lane accumulate or flagged horizontal fold), plus the horizontal
-/// reduce (intrinsic or trampoline) that folds the lanes back to a scalar.
+/// reduce (the tree, or the intrinsic LLVM re-formed it into) that folds the
+/// lanes back to a scalar.
 #[test]
 fn fast_float_reduction_vectorizes_with_fast_math() {
     let sample = workspace_root().join(FAST_SAMPLE);
@@ -96,9 +115,9 @@ fn fast_float_reduction_vectorizes_with_fast_math() {
     );
     assert!(
         has_vector_fadd_reduce(&ir),
-        "expected a vectorized float horizontal-add reduction (inline \
-         llvm.vector.reduce.fadd or the __axle_simd_reduce_fadd_* runtime \
-         kernel) in the @float(fast) sample; got IR:\n{ir}"
+        "expected a vectorized float horizontal-add reduction (the halving \
+         tree's half-taking shufflevector, or llvm.vector.reduce.fadd) in the \
+         @float(fast) sample; got IR:\n{ir}"
     );
 }
 
@@ -117,7 +136,7 @@ fn fast_float_reduction_control_stays_scalar() {
     assert!(
         !has_vector_fadd_reduce(&ir),
         "the non-@float(fast) control must carry no horizontal float-add \
-         reduction (intrinsic or runtime kernel); got IR:\n{ir}"
+         reduction (tree or intrinsic); got IR:\n{ir}"
     );
     // Non-vacuity: the control must still *compute* a float sum at -O3.
     // A foldable seed would erase every `fadd`, making the two negative

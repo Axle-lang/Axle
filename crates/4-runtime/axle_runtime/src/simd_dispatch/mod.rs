@@ -3,26 +3,29 @@
 //!
 //! # Goal
 //!
-//! Let `axle_codegen` emit a single `call __axle_simd_<op>_<shape>`
-//! per SIMD operation. Each symbol is a thin trampoline that loads a
-//! function pointer (filled in at startup by [`init`]) and tail-calls
-//! the best implementation for the host CPU.
+//! Let `axle_codegen` emit a single `call __axle_simd_<op>_<shape>` for
+//! an operation whose exact answer needs an instruction the compiled
+//! target may lack — the fused multiply-add of a build without FMA. Each
+//! symbol is a thin trampoline that loads a function pointer (filled in at
+//! startup by [`__axle_simd_init`]) and tail-calls the best implementation
+//! for the host CPU.
+//!
+//! Horizontal reductions are not here: codegen emits them inline as the
+//! fixed halving tree the language defines them by, which is both faster
+//! than a call and the same bits on every CPU.
 //!
 //! # Why a folder, not one file
 //!
-//! Each kernel family (FMA, horizontal reductions, …) lives in its
-//! own submodule. Inside each submodule, the implementations are
-//! grouped by target-feature tier (`baseline`, `v3` / AVX2+FMA,
-//! `v4` / AVX-512). Reading the FMA dispatch shouldn't drag in the
-//! reduce code; reading the reduce code shouldn't drag in CPU
-//! probing.
+//! Each kernel family lives in its own submodule, its implementations
+//! grouped by target-feature tier (`baseline`, `v3` / AVX2+FMA). Reading
+//! the FMA dispatch shouldn't drag in CPU probing.
 //!
 //! ```text
 //! simd_dispatch/
 //! ├── mod.rs            — public init + dispatch-table re-export
 //! ├── cpu_features.rs   — cpuid probe + CpuLevel enum
 //! ├── fma.rs            — fused multiply-add per (elem, lanes)
-//! ├── reduce.rs         — horizontal reductions per (elem, lanes, op)
+//! ├── fused_f32.rs      — the `f32` kernel of a host with no FMA unit
 //! └── vmath.rs          — `sin` / `cos` over four `f32` lanes, named by the vectoriser
 //! ```
 //!
@@ -60,8 +63,24 @@
 
 pub mod cpu_features;
 pub mod fma;
-pub mod reduce;
+mod fused_f32;
+pub(crate) mod level_cap;
+#[cfg(test)]
+mod operands_tests;
 mod vmath;
+
+use core::sync::atomic::{AtomicU8, Ordering};
+
+/// The host's CPU level as an ordinal (`CpuLevel::ordinal`), written by
+/// [`__axle_simd_init`] and read by the switch at the head of every function
+/// that carries an `x86-64-v3` copy. `0` until the probe runs, so a read before
+/// it takes the compiled-level copy, which runs on every host.
+///
+/// A plain byte the generated code loads without an atomic instruction: it is
+/// written once, by the entry thread, before any user code or thread exists.
+#[no_mangle]
+#[allow(non_upper_case_globals)]
+pub static __axle_simd_cpu_level: AtomicU8 = AtomicU8::new(0);
 
 /// Initialise the SIMD dispatch tables for the current host. Called
 /// from generated `main` as its first statement — see
@@ -73,13 +92,35 @@ mod vmath;
 /// `Ordering::Acquire` loads in the trampolines, which is enough
 /// because a slot only ever holds a whole, stateless `fn`.
 ///
-/// The variants are not bit-identical everywhere: every FMA kernel fuses
-/// each lane with one rounding, but the `sum` reduction's horizontal-add
-/// variant associates differently from the baseline loop, so its result can
-/// differ in the last bits across CPU levels.
+/// Every FMA variant fuses each lane with one rounding, so the kernel a
+/// host is given never changes a result.
+///
+/// The probe is held to the cap a test or a user set ([`level_cap`]) before
+/// either half reads it, so a capped run takes the copies *and* the kernels of
+/// the lower level. The cap only lowers: raising the level past the host's
+/// would run an instruction the host does not have.
 #[no_mangle]
 pub extern "C" fn __axle_simd_init() {
-    let level = cpu_features::detect();
-    fma::install(level);
-    reduce::install(level);
+    let host = cpu_features::detect_host().capped(level_cap::cap());
+    fma::install(host.fma);
+    __axle_simd_cpu_level.store(host.level.ordinal(), Ordering::Release);
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::limits;
+
+    use super::cpu_features::CpuLevel;
+
+    /// The switches compare the byte with the shared constants: the ordinal the
+    /// runtime writes for a v3 or v4 host must be that constant, and the ladder
+    /// must order the way the comparison `>=` assumes.
+    #[test]
+    fn test_cpu_level_ordinal_matches_the_v3_constant_and_the_ladder() {
+        assert_eq!(CpuLevel::V3.ordinal(), limits::SIMD_CPU_LEVEL_V3);
+        assert_eq!(CpuLevel::V4.ordinal(), limits::SIMD_CPU_LEVEL_V4);
+        assert!(CpuLevel::V4.ordinal() > CpuLevel::V3.ordinal());
+        assert!(CpuLevel::V2.ordinal() < limits::SIMD_CPU_LEVEL_V3);
+        assert!(CpuLevel::Baseline.ordinal() < CpuLevel::V2.ordinal());
+    }
 }

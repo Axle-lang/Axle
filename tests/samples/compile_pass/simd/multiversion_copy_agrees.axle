@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// A default x86-64 build gives each 256-bit vector function an `x86-64-v3` copy
+// and enters it on a v3 host. The copy answers what the original answers.
+//
+// `residue` tells a fused multiply-add from a multiply then an add: with
+// `e = 2^-27`, `(1 + e)(1 - e) - 1` is `-e^2` rounded once and `0` rounded twice.
+// The copy has an FMA unit, and the default float mode lets `a * b + c` fuse, so
+// a copy that fused would answer `0` here while the original answers `-e^2`.
+// The copy is held to one rounding per operation: both bodies answer `-e^2` per
+// lane. `scale_into` runs a 256-bit load, multiply and store through a `mut`
+// buffer, and calls `residue` from inside the copy.
+//
+// Both functions take buffers and scalars: a vector wider than 128 bits never
+// crosses the switch, whose two sides pass it in different registers.
+//
+// The integration test runs this binary twice: once as the host allows, and once
+// under `AXLE_SIMD_LEVEL=1`, which keeps a v3 host on the original body.
+
+fn residue(a : f64[], b : f64[], c : f64[], mut out : f64[]) : void {
+    let x : f64x4 = f64x4.load(a, 0);
+    let y : f64x4 = f64x4.load(b, 0);
+    let z : f64x4 = f64x4.load(c, 0);
+    let fused : f64x4 = x.fma(y, z);
+    let split : f64x4 = x * y + z;
+    (fused - split).store(out, 0);
+}
+
+fn scale_into(src : f32[], mut dst : f32[], k : f32, a : f64[], b : f64[], c : f64[], mut out : f64[]) : void {
+    let factor : f32x8 = f32x8.splat(k);
+    for (i of 0..2) {
+        let at : i32 = i * 8;
+        (f32x8.load(src, at) * factor).store(dst, at);
+    }
+    residue(a, b, c, mut out);
+}
+
+fn main() : i32 {
+    var src : f32[] = new f32[16];
+    for (i of 0..16) {
+        src[i] = i as f32;
+    }
+    var dst : f32[] = new f32[16];
+    let e : f64 = 7.450580596923828125e-9;
+    let one : f64 = 1.0;
+    var a : f64[] = new f64[4];
+    var b : f64[] = new f64[4];
+    var c : f64[] = new f64[4];
+    for (i of 0..4) {
+        a[i] = one + e;
+        b[i] = one - e;
+        c[i] = 0.0 - one;
+    }
+    var out : f64[] = new f64[4];
+    let k : f32 = 0.5;
+    scale_into(src, mut dst, k, a, b, c, mut out);
+    for (i of 0..16) {
+        if (dst[i] != (i as f32) * k) { return 1; }
+    }
+    let want : f64 = 0.0 - e * e;
+    for (i of 0..4) {
+        if (out[i] != want) { return 2; }
+    }
+    return 0;
+}

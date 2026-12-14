@@ -48,11 +48,19 @@ pub enum Transform {
     /// Stamps the signed `Div` / `Mod` whose divisor is a positive literal or a
     /// bounded slot with a floor of one, before the motion rows that read it.
     DivGuard,
+    /// Gives a vector function an `x86-64-v3` copy, entered when the host runs
+    /// that level.
+    SimdMultiversion,
+    /// Reads a literal vector list over one fixed-size buffer as one gather.
+    GatherLiteral,
+    /// Reads a literal vector list of raw reads as one gather over their
+    /// addresses.
+    GatherAddresses,
 }
 
 impl Transform {
     /// Every transform, for a caller listing what can be turned off.
-    pub const ALL: [Transform; 22] = [
+    pub const ALL: [Transform; 25] = [
         Transform::ConstFold,
         Transform::Peephole,
         Transform::EscapeAnalyse,
@@ -75,6 +83,9 @@ impl Transform {
         Transform::PtrOffset,
         Transform::ParamPassing,
         Transform::DivGuard,
+        Transform::SimdMultiversion,
+        Transform::GatherLiteral,
+        Transform::GatherAddresses,
     ];
 
     /// Whether this transform may be left out.
@@ -175,7 +186,18 @@ impl Transform {
             // correctly to the same address through the integer. Removing it
             // loses provenance, not correctness, and nothing downstream reads
             // what it produced — so it is not mandatory.
-            | Transform::PtrOffset => PassTier::Optimise,
+            | Transform::PtrOffset
+            // Adds a copy of a body compiled for a wider level and a switch into
+            // it: the copy computes what the original computes (an exact `fma`
+            // rounds once at either level, a reduction keeps its tree, and the
+            // copy is denied the `a * b + c` contraction its FMA unit would
+            // otherwise take), so without it the original runs alone and
+            // answers the same.
+            | Transform::SimdMultiversion
+            // The gather left as written evaluates the same reads, each
+            // behind the same guard or through the same address.
+            | Transform::GatherLiteral
+            | Transform::GatherAddresses => PassTier::Optimise,
         }
     }
 
@@ -213,6 +235,9 @@ impl Transform {
             Transform::PtrOffset => "ptr_offset",
             Transform::ParamPassing => "param_passing",
             Transform::DivGuard => "div_guard",
+            Transform::SimdMultiversion => "simd_multiversion",
+            Transform::GatherLiteral => "gather_literal",
+            Transform::GatherAddresses => "gather_addresses",
         }
     }
 

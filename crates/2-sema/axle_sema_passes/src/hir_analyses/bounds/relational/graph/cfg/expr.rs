@@ -16,6 +16,7 @@ use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 use axle_interval::{Interval, NEG_INF};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::HirBoundsPrecheck;
 use axle_hir::visitor::HirVisit;
 
 use super::shape::{CallEffectScan, Mode};
@@ -24,7 +25,7 @@ use crate::hir_analyses::relational::container::grow::scan_grow_calls;
 use crate::hir_analyses::relational::domain::terms::Overwrite;
 use crate::hir_analyses::relational::graph::extract::collect_writes;
 use crate::hir_analyses::relational::graph::field_barrier::contains_field_barrier;
-use crate::hir_analyses::relational::graph::record::build_rec;
+use crate::hir_analyses::relational::graph::record::{build_precheck_rec, build_rec};
 
 impl Cfg<'_> {
     /// Walk the unconditional spine recording (Build) / stamping (Stamp) each
@@ -35,6 +36,7 @@ impl Cfg<'_> {
             HirExprKind::Index(i) => {
                 self.spine(&mut i.receiver);
                 self.spine(&mut i.idx);
+
                 if let Some(verdict) =
                     self.note_access(&i.receiver, &i.idx, i.len_source, i.check.value)
                 {
@@ -169,6 +171,7 @@ impl Cfg<'_> {
             } => {
                 self.spine(receiver);
                 self.spine(idx);
+
                 if let Some(verdict) = self.note_access(receiver, idx, *len_source, check.value) {
                     lv.set_index_check(verdict);
                 }
@@ -198,6 +201,7 @@ impl Cfg<'_> {
             Mode::Build => {
                 if matches!(check, BoundsCheckPolicy::Checked) {
                     let seq = self.access_ix;
+
                     if let Some(rec) = build_rec(
                         &mut self.keys,
                         receiver,
@@ -227,6 +231,34 @@ impl Cfg<'_> {
         }
     }
 
+    /// Record the guards a loop restates before its first test, each posed as the
+    /// access at the last index the loop reaches (Build only; Stamp drops them
+    /// through [`Self::drop_discharged_prechecks`]).
+    ///
+    /// Every precheck takes a sequence number, recorded or not, as an access
+    /// does, so the numbering never depends on which shapes were understood.
+    pub(super) fn note_prechecks(&mut self, prechecks: &[HirBoundsPrecheck]) {
+        if !self.mode.is_build() {
+            return;
+        }
+
+        for precheck in prechecks {
+            let seq = self.access_ix;
+            if let Some(rec) = build_precheck_rec(&mut self.keys, precheck, seq, self.receiver) {
+                self.cur.accesses.push(rec);
+            }
+            self.access_ix += 1;
+        }
+    }
+
+    /// Remove the restated guards the solver proved, keyed by the receiver node
+    /// like an access: one that sits on a path the solver never proved stays.
+    pub(super) fn drop_discharged_prechecks(&self, prechecks: &mut Vec<HirBoundsPrecheck>) {
+        if let Mode::Stamp = self.mode {
+            prechecks.retain(|precheck| !self.elide_nodes.contains(&precheck.receiver.id));
+        }
+    }
+
     /// Collect the bindings a statement's expression writes — assignment /
     /// compound / inc-dec targets and `&x` — into the node's kill list. Walks
     /// the whole subtree (even under a barrier): over-killing only keeps a
@@ -235,9 +267,11 @@ impl Cfg<'_> {
         if let Mode::Stamp = self.mode {
             return;
         }
+
         let mut w: Vec<Overwrite> = Vec::new();
         collect_writes(expr, &mut w, self.receiver);
         self.cur.writes.extend(w);
+
         // A call / closure / async can mutate `self` (directly, through a
         // `Shared` alias, or later via a captured field) — conservatively kill
         // every field relation at such a node.
@@ -245,6 +279,7 @@ impl Cfg<'_> {
             self.cur.is_field_barrier = true;
         }
         scan_grow_calls(expr, &mut self.cur.grows, self.receiver);
+
         // Record each call's `ContainerSize` size-effect and mark the node a
         // container-size barrier (any call forgets every `ContainerSize` term,
         // then the recorded effects re-assert the refined ones).
@@ -265,9 +300,11 @@ impl Cfg<'_> {
                 scan.visit_expr(expr);
                 scan.any
             };
+
             if any {
                 self.cur.cs_barrier = true;
                 self.cur.size_effects.extend(effs);
+
                 // A ceiling is a property of the *term*, not of this node: the
                 // flow re-injects it everywhere, like the `cs ≥ 0` floor.
                 for (size, cap) in caps {

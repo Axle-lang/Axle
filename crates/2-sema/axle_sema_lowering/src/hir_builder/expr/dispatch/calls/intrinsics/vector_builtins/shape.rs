@@ -31,18 +31,26 @@ pub(super) fn type_matches_scalar(ty: &HirType, elem: VectorElem) -> bool {
     elem.to_hir_type() == *ty
 }
 
-/// Give a bare integer literal in lane position the lane's own type, when the
-/// value fits it.
+/// Give a bare literal in lane position the lane's own type.
 ///
-/// The same rule the binary operators apply, and here it needs no asymmetry:
-/// a lane demands its exact type, so there is no promotion whose meaning
-/// adopting could change. `u32x4(1, 2, 3, 4)` means four `u32`s, and
-/// `i8x16(1, …)` means sixteen `i8`s — neither has ever meant an `i32`.
+/// An integer literal takes it when the value fits — the same rule the binary
+/// operators apply, and here it needs no asymmetry: a lane demands its exact
+/// type, so there is no promotion whose meaning adopting could change.
+/// `u32x4(1, 2, 3, 4)` means four `u32`s, and `i8x16(1, …)` means sixteen
+/// `i8`s — neither has ever meant an `i32`. One that does not fit is left
+/// alone, so `u8x16(300, …)` is reported against the lane type rather than
+/// silently truncated.
 ///
-/// A literal that does not fit is left alone, so `u8x16(300, …)` is reported
-/// against the lane type rather than silently truncated.
+/// A float literal takes an `f32` lane the way `let x : f32 = 1.5` takes its
+/// slot, so `f32x8.splat(1.0)` means eight `f32`s rather than an `f64`
+/// refused.
 pub(super) fn adopt_lane_literal(arg: &mut HirExpr, elem: VectorElem) {
-    literals::adopt_literal_type(arg, &elem.to_hir_type());
+    let lane = elem.to_hir_type();
+
+    match arg.kind {
+        HirExprKind::FloatLiteral(_) => literals::adopt_float_literal_width(arg, &lane),
+        _ => literals::adopt_literal_type(arg, &lane),
+    };
 }
 
 /// Validate that `arg` is an array of the lane scalar — `elem[]` or
@@ -162,6 +170,7 @@ pub(super) fn check_shuffle_indices_arg(
             return None;
         }
     };
+
     let mut all_ok = true;
     let mut values = Vec::with_capacity(elems.len());
     for elem in elems {

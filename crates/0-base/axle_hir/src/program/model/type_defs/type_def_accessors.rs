@@ -46,6 +46,19 @@ impl HirTypeDef {
         }
     }
 
+    /// The traits a definition lists as implemented — the ones a call through a
+    /// trait slot may select one of its methods for. Empty for a trait and an
+    /// alias.
+    pub fn implemented_traits(&self) -> &[TypeId] {
+        match self {
+            HirTypeDef::Class { traits, .. } | HirTypeDef::Exception { traits, .. } => traits,
+            HirTypeDef::Struct { implements, .. } | HirTypeDef::Enum { implements, .. } => {
+                implements
+            }
+            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => &[],
+        }
+    }
+
     /// The empty definition pass 1 reserves for a declaration of `kind`.
     ///
     /// **Kind-correct on purpose.** A reservation that claimed to be a struct
@@ -64,6 +77,7 @@ impl HirTypeDef {
     /// [`HirProgram::resolved_def`]: crate::program::HirProgram::resolved_def
     pub fn reserved(kind: DeclaredKind, name: &str, span: Span) -> Self {
         let name = name.to_string();
+
         match kind {
             DeclaredKind::Struct => HirTypeDef::Struct {
                 name,

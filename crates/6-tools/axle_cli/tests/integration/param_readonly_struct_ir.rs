@@ -1,0 +1,92 @@
+//! IR-text guard: a wide struct a callee only reads crosses the call behind a
+//! pointer to a copy, not as an aggregate spread over scalar arguments.
+//!
+//! Read on the **raw** module, before LLVM's passes: the signature and the call
+//! site are the compiler's statement, and once the optimiser has promoted the
+//! pointer back into scalars the declaration it described is gone. The sample is
+//! `param_readonly_struct_ir_shape.axle`; its `trace` still returns the struct by
+//! value, which this convention leaves as it was.
+
+use axle_codegen::OptLevel;
+
+use super::support::raw_ir_at;
+
+const SAMPLE: &str = "tests/samples/compile_pass/optimize/param_readonly_struct_ir_shape.axle";
+
+/// The `define` line of `function` and the lines of its body.
+fn definition_of<'a>(ir: &'a str, function: &str) -> (&'a str, Vec<&'a str>) {
+    let mut lines = ir.lines();
+    let define = lines
+        .by_ref()
+        .find(|l| l.starts_with("define ") && l.contains(&format!("@{function}(")))
+        .unwrap_or_else(|| panic!("the module defines `{function}`"));
+    let body = lines.take_while(|l| *l != "}").collect();
+    (define, body)
+}
+
+/// The text of the first parameter in a `define` or `call` line naming `function`.
+fn first_argument<'a>(line: &'a str, function: &str) -> &'a str {
+    let after = line
+        .split_once(&format!("@{function}("))
+        .unwrap_or_else(|| panic!("the line names `{function}`: {line}"))
+        .1;
+    after.split(',').next().unwrap_or(after).trim_start()
+}
+
+#[test]
+fn a_wide_struct_only_read_is_a_readonly_noalias_pointer_parameter() {
+    for level in [OptLevel::O0, OptLevel::O2, OptLevel::O3] {
+        let ir = raw_ir_at(SAMPLE, level);
+        let (define, _) = definition_of(&ir, "shade");
+        let first = first_argument(define, "shade");
+
+        assert!(
+            first.starts_with("ptr "),
+            "{level:?}: `shade` takes its struct behind a pointer, got `{first}`"
+        );
+    }
+
+    let ir = raw_ir_at(SAMPLE, OptLevel::O2);
+    let (define, _) = definition_of(&ir, "shade");
+    let first = first_argument(define, "shade");
+
+    assert!(
+        first.contains("readonly") && first.contains("noalias"),
+        "the callee never writes the copy and nothing else names it: `{first}`"
+    );
+}
+
+#[test]
+fn the_callee_reads_fields_through_the_pointer_and_takes_no_aggregate_apart() {
+    let ir = raw_ir_at(SAMPLE, OptLevel::O2);
+    let (_, body) = definition_of(&ir, "shade");
+
+    assert!(
+        !body.iter().any(|l| l.contains("extractvalue")),
+        "a field read is a load through the pointer, not an `extractvalue`:\n{}",
+        body.join("\n")
+    );
+    assert!(
+        body.iter().any(|l| l.contains("load ")),
+        "the reads exist, which gives the assertion above its meaning"
+    );
+}
+
+#[test]
+fn the_call_site_passes_the_address_of_a_copy_made_for_the_call() {
+    let ir = raw_ir_at(SAMPLE, OptLevel::O2);
+    let (_, body) = definition_of(&ir, "main");
+    let call = body
+        .iter()
+        .find(|l| l.contains("call ") && l.contains("@shade("))
+        .unwrap_or_else(|| panic!("`main` calls `shade`:\n{}", body.join("\n")));
+
+    assert!(
+        first_argument(call, "shade").starts_with("ptr "),
+        "the argument is a pointer: {call}"
+    );
+    assert!(
+        ir.contains("readonly.arg.copy"),
+        "the pointer addresses a slot of the caller's own, filled before the call"
+    );
+}

@@ -19,6 +19,7 @@ pub(crate) fn untyped_int_type(value: i128) -> HirType {
     if value > i64::MAX as i128 && value <= u64::MAX as i128 {
         return HirType::U64;
     }
+
     if value > i32::MAX as i128 || value < i32::MIN as i128 {
         return HirType::I64;
     }
@@ -53,6 +54,7 @@ pub(crate) fn int_literal_with_target(
         Some(t) if t.is_integer() => t.clone(),
         _ => untyped_int_type(value),
     };
+
     // When the target is a sized int, reject values that don't fit
     // so users get a sema diagnostic with a span. Without this, a
     // `let x : i8 = 1000;` would silently truncate at codegen time.
@@ -91,6 +93,7 @@ pub(crate) fn adopt_literal_type(e: &mut HirExpr, target: &HirType) -> bool {
     let HirExprKind::IntLiteral(value) = e.kind else {
         return false;
     };
+
     // A `T | null` slot is compared against, and assigned from, its `T`: the
     // literal is never the `null`. Without the peel, `xs.get(0) != 4000000000`
     // on an `ArrayList<u32>` leaves the literal at its own default width and
@@ -99,6 +102,7 @@ pub(crate) fn adopt_literal_type(e: &mut HirExpr, target: &HirType) -> bool {
     let Some(kind) = target.int_kind() else {
         return false;
     };
+
     if e.ty == *target || !kind.contains(value) {
         return false;
     }
@@ -132,6 +136,20 @@ pub(crate) fn float_literal_with_target(
         _ => HirType::F64,
     };
     ctx.make_expr(span, ty, HirExprKind::FloatLiteral(value))
+}
+
+/// Give an already-lowered float literal the width of the `f32` slot it flows
+/// into — the rule [`float_literal_with_target`] applies when the slot is
+/// known at lowering. Answers whether it did; any other expression, and any
+/// other target, is left as it is.
+pub(crate) fn adopt_float_literal_width(e: &mut HirExpr, target: &HirType) -> bool {
+    let is_float_literal = matches!(e.kind, HirExprKind::FloatLiteral(_));
+
+    if !is_float_literal || *target != HirType::F32 || e.ty == HirType::F32 {
+        return false;
+    }
+    e.ty = HirType::F32;
+    true
 }
 
 /// Lower a float literal with no target context — defaults to `f64`.

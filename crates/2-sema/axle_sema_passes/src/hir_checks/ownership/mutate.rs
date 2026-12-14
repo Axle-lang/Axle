@@ -90,6 +90,7 @@ pub(super) fn check_function(
     if muts.is_empty() {
         return;
     }
+
     let names = StorageNames::of_function_following(program, f, sources);
     let mut tracker = MutationTracker {
         program,
@@ -125,6 +126,7 @@ impl MutationTracker<'_> {
             RootBinding::Local(id) => {
                 for param in &self.guarded {
                     let is_param = |name| name == StorageName::Param(*param);
+
                     if self.names.local_reaches(id, is_param) {
                         self.mutated.insert(*param);
                     }
@@ -152,10 +154,12 @@ impl HirVisit for MutationTracker<'_> {
                 self.mark(root);
             }
         }
+
         // Lending the parameter on is a write the callee may perform.
         if let HirExprKind::AddrOf(place) = &expr.kind {
             self.mark_lent(place);
         }
+
         if let HirExprKind::Call(call) = &expr.kind {
             for lent in self.program.lent_arguments(call) {
                 self.mark_lent(lent);
@@ -182,9 +186,11 @@ impl MutationTracker<'_> {
         let Some(base) = call.base_ctor else {
             return Vec::new();
         };
+
         let Some(ctor) = self.program.functions.get(base.0 as usize) else {
             return Vec::new();
         };
+
         let receiver = ctor.receiver_param();
         ctor.params
             .iter()
@@ -311,5 +317,56 @@ mod tests {
             ..Default::default()
         };
         assert!(run(&f).is_empty());
+    }
+}
+
+/// Source-level tests: a body-less store reaches the rule through the real
+/// front end, so the argument position the target declares is the one sema
+/// assembles. Each acceptance is paired with the refusal of the same parameter
+/// never written.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::tests::analyze_code_recovering;
+
+    /// The codes of every diagnostic `source` draws. The fixture must lex and
+    /// parse, so an accepted program is never an empty list born of a broken
+    /// fixture.
+    fn refusals(source: &str) -> Vec<ErrorCode> {
+        let (_, errors) = analyze_code_recovering(source);
+        errors.iter().map(|e| e.code).collect()
+    }
+
+    fn accepts(source: &str) -> bool {
+        refusals(source).is_empty()
+    }
+
+    fn program(function: &str) -> String {
+        format!("{function}\nfn main() : i32 {{ return 0; }}\n")
+    }
+
+    #[test]
+    fn test_mutate_mut_param_written_by_a_vector_store_is_clean() {
+        let source = program("fn w(mut o : f32[]) { f32x8.splat(1.0 as f32).store(o, 0); }");
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    #[test]
+    fn test_mutate_mut_param_written_by_a_compressed_store_is_clean() {
+        let source =
+            program("fn w(mut o : i32[], v : i32x4) { v.storeCompressed(o, 0, v.eq(v)); }");
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    #[test]
+    fn test_mutate_mut_param_written_by_a_word_store_is_clean() {
+        let source = program("fn w(mut b : i8[]) { setU32BE(b, 0, 7 as u32); }");
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    #[test]
+    fn test_mutate_mut_param_only_loaded_from_emits_e0281() {
+        let source = program("fn w(mut o : f32[]) : f32 { return f32x8.load(o, 0).sum(); }");
+        assert_eq!(refusals(&source), vec![ErrorCode::E0281]);
     }
 }

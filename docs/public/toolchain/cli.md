@@ -79,8 +79,8 @@ axle build --incremental      # skip codegen and link when nothing changed
 | `--link-lib LIB` | link a native library (repeatable), e.g. `--link-lib SDL2` |
 | `--lib-path DIR` | add a directory to the native-library search path (repeatable) |
 | `--target TRIPLE` | cross-compile. Unrecognised triples are rejected before codegen |
-| `--target-cpu CPU` | tune for a named CPU (`znver3`, `skylake`, ...), or `native` for the building machine |
-| `--target-features F` | a feature string such as `+avx2,+fma` |
+| `--target-cpu CPU` | tune for a named processor or level (`znver3`, `skylake`, `x86-64-v4`, ...), or `native` for the building machine. A CPU feature such as `avx512` or `+avx2` is not a processor and is refused with a diagnostic: pass it to `--target-features`. An empty value, or one holding spaces or commas, is refused too, and so is a name the target architecture has no processor for: the diagnostic names the closest one |
+| `--target-features F` | a feature string such as `+avx2,+fma`, or `+avx512f` for AVX-512 |
 | `--pie` | force a position-independent executable |
 | `--codegen-units N` | how many object files to build from, concurrently (see below) |
 | `--alloc-stats` | print the program's allocation tally to its stderr when it exits (see below) |

@@ -12,7 +12,6 @@
 //! node is stamped like a source-written `a <OP> b` before codegen reads it.
 
 use axle_common::abi::fn_name;
-use axle_hir_core::ops::CmpOp;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
 
@@ -48,6 +47,7 @@ pub(super) fn fold(expr: &mut HirExpr) -> bool {
     let HirExprKind::CmpBinary(cb) = &expr.kind else {
         return false;
     };
+
     // Locate the `compare(a, b)` side and require a literal `0` on the
     // other; `compare_on_left` decides whether the mirror flips the op.
     let (compare_on_left, call) = match (as_compare_call(&cb.lhs), as_compare_call(&cb.rhs)) {
@@ -55,20 +55,24 @@ pub(super) fn fold(expr: &mut HirExpr) -> bool {
         (_, Some(c)) if super::literal_eq(&cb.lhs, 0) => (false, c),
         _ => return false,
     };
+
     // The arity is checked here, where the operands are read, so the guard
     // is local to its use rather than two functions away in `as_compare_call`.
     let [a, b] = call.args.as_slice() else {
         return false;
     };
+
     // Same-typed, directly-comparable operands only (see doc-comment).
     if a.ty != b.ty || !is_directly_comparable(&a.ty) {
         return false;
     }
+
     let op = if compare_on_left {
         cb.op
     } else {
-        flip_cmp(cb.op)
+        cb.op.mirrored()
     };
+
     let unified_ty = a.ty.clone();
     let lhs = Box::new(a.clone());
     let rhs = Box::new(b.clone());
@@ -100,27 +104,15 @@ fn as_compare_call(expr: &HirExpr) -> Option<&HirCallExpr> {
     let HirExprKind::Call(call) = &expr.kind else {
         return None;
     };
+
     let HirCallTarget::Builtin(id) = call.target else {
         return None;
     };
+
     if builtins::name_for(id) == Some(fn_name::COMPARE) {
         Some(call)
     } else {
         None
-    }
-}
-
-/// Swap the operands of a comparison — `a < b` ≡ `b > a`. Used for the
-/// mirror `0 <OP> compare(a, b)`: moving `compare` to the left flips the
-/// predicate.
-fn flip_cmp(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Eq => CmpOp::Eq,
-        CmpOp::NotEq => CmpOp::NotEq,
-        CmpOp::Less => CmpOp::Greater,
-        CmpOp::LessEq => CmpOp::GreaterEq,
-        CmpOp::Greater => CmpOp::Less,
-        CmpOp::GreaterEq => CmpOp::LessEq,
     }
 }
 

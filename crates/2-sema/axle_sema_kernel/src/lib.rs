@@ -71,6 +71,11 @@
 //! own, [`axle_interval`]: the program model stores an interval and must not
 //! depend on a pass scheduler to name one. [`Lattice`] is implemented for it
 //! here, where the trait lives.
+//! - [`vectorize`] — the vectorisation engine: a caller describes a counted
+//!   loop ([`vectorize::Loop`]) and gets a [`vectorize::Verdict`] — a
+//!   [`vectorize::Plan`] (lane count, remainder strategy, accumulator count,
+//!   fused operations, guards owed) or the one [`vectorize::Refusal`] that keeps
+//!   it scalar. Accesses ride the [`induction`] algebra.
 
 #![forbid(unsafe_code)]
 
@@ -85,3 +90,5 @@ pub mod pass;
 pub mod provenance;
 pub mod relational;
 pub mod scope;
+
+pub mod vectorize;

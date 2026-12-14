@@ -22,12 +22,10 @@ use axle_codegen_llvm_kernel::ir::{Cond, Int};
 use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::arith::ArithOperands;
-use super::const_div;
-use super::guard_msg;
+use super::{const_div, guard_msg};
 use crate::error::CodegenError;
-use crate::labels;
 use crate::runtime_call::{emit_runtime_guard, GuardLabels};
-use crate::ProgramCodegen;
+use crate::{labels, ProgramCodegen};
 
 /// Which clauses of a division's runtime guard codegen still emits.
 ///
@@ -86,12 +84,14 @@ pub(crate) struct DivPlan {
 pub(crate) fn plan(b: &HirArithBinary) -> DivPlan {
     let facts = b.div_facts();
     let clauses = clauses_of(*facts.guard);
+
     if !matches!(b.op, ArithOp::Div | ArithOp::Mod) {
         return DivPlan {
             clauses,
             signedness: b.signedness,
         };
     }
+
     let dividend_nonneg = proven_nonneg(*facts.lhs_range);
     let divisor_nonneg = proven_nonneg(*facts.rhs_range);
     let signedness = if dividend_nonneg && divisor_nonneg {
@@ -99,6 +99,7 @@ pub(crate) fn plan(b: &HirArithBinary) -> DivPlan {
     } else {
         b.signedness
     };
+
     let clauses = if signedness.is_signed() && (dividend_nonneg || divisor_nonneg) {
         clauses.without_overflow()
     } else {
@@ -108,6 +109,13 @@ pub(crate) fn plan(b: &HirArithBinary) -> DivPlan {
         clauses,
         signedness,
     }
+}
+
+/// The clauses the node's stamped guard leaves to emit, for the lane-wise
+/// division, which has no operand ranges to choose an instruction from: only
+/// the guard fact applies, and it holds for every lane.
+pub(crate) fn stamped_clauses(b: &HirArithBinary) -> DivGuardClauses {
+    clauses_of(*b.div_facts().guard)
 }
 
 /// The clauses a stamped guard leaves to emit.
@@ -140,9 +148,11 @@ pub(crate) fn emit_div_guard<'ctx, 'hir>(
     plan: DivPlan,
 ) -> Result<(), CodegenError> {
     let ArithOperands { lhs: l, rhs: r, .. } = operands;
+
     if !plan.clauses.is_emitted() {
         return Ok(());
     }
+
     if plan.signedness.is_signed() {
         if const_div::is_const_signed_div_safe(l, r) {
             return Ok(());
@@ -222,6 +232,7 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     clauses: DivGuardClauses,
 ) -> Result<(), CodegenError> {
     let ArithOperands { lhs: l, rhs: r, .. } = operands;
+
     match clauses {
         DivGuardClauses::Elided => Ok(()),
         DivGuardClauses::ZeroDivisorOnly => {
@@ -247,6 +258,7 @@ fn signed_division_overflows<'ctx, 'hir>(
 ) -> Result<Cond<'ctx>, CodegenError> {
     let int_ty = l.repr();
     let neg_one = int_ty.const_all_ones();
+
     // From the shared `HirType::int_min_u64`, so the scalar and vector guards agree.
     let int_min = cg.ir().const_bits(
         int_ty,

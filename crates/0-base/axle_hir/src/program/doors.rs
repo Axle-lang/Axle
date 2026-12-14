@@ -33,11 +33,13 @@ impl HirProgram {
     }
 
     /// Add a function and return its [`FunctionId`]; the incoming `f.id` is
-    /// overwritten.
+    /// overwritten. A new function carries no stamp derived from its body, so
+    /// the program's body stamps stop being fresh.
     pub fn push_function(&mut self, mut f: HirFunction) -> FunctionId {
         let id = FunctionId::new(table_id(self.functions.len()));
         f.id = id;
         self.functions.push(f);
+        self.forget_body_stamps();
         id
     }
 
@@ -51,6 +53,7 @@ impl HirProgram {
             .functions
             .get_mut(id.0 as usize)
             .expect("set_function id must address a slot pre-reserved by push_function") = hf;
+        self.forget_body_stamps();
     }
 
     /// Add a type definition and return its [`TypeId`], minted here and nowhere
@@ -107,6 +110,7 @@ impl HirProgram {
         if !self.reserved_types.contains(&id) {
             return ClauseInstalled::No;
         }
+
         match self.types.get_mut(id.0 as usize).map(|(_, def)| def) {
             Some(
                 HirTypeDef::Class {
@@ -124,6 +128,7 @@ impl HirProgram {
                 *slot_traits = traits;
                 ClauseInstalled::Yes
             }
+
             Some(
                 HirTypeDef::Struct { .. }
                 | HirTypeDef::Trait { .. }
@@ -182,6 +187,7 @@ impl HirProgram {
         if let Some(&id) = self.string_index.get(&s) {
             return id;
         }
+
         let id = StringId::new(table_id(self.strings.len()));
         self.string_index.insert(s.clone(), id);
         self.strings.push(s);

@@ -28,6 +28,17 @@ pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
     vector_intrinsic_symbol("llvm.fma", lanes, scalar)
 }
 
+/// LLVM intrinsic name for the masked gather of `lanes` × scalar — e.g.
+/// `llvm.masked.gather.v16i32.v16p0`: it is overloaded on the result vector and
+/// on the vector of pointers it reads through, the second suffix naming the
+/// pointers' address space (`p0`, the only one an Axle program addresses).
+pub fn ll_masked_gather_intrinsic(lanes: u32, scalar: &str) -> String {
+    format!(
+        "{}.v{lanes}p0",
+        vector_intrinsic_symbol("llvm.masked.gather", lanes, scalar)
+    )
+}
+
 // ── Integer-overloaded `llvm.*` intrinsic stems ──────────────────────────
 //
 // A stem, not a symbol: the width belongs to the call site, and LLVM's own
@@ -87,6 +98,20 @@ pub const LL_INTR_UMUL_OVERFLOW: &str = "llvm.umul.with.overflow";
 // `axle_codegen_llvm_kernel::module::vector_intrinsic_symbol`. `llvm.abs`,
 // `llvm.ctlz` and `llvm.ctpop` above serve lanes too.
 
+/// Float lane absolute value — `llvm.fabs.v8f32`: the sign bit cleared, so
+/// `-0.0` answers `+0.0`.
+pub const LL_INTR_FABS: &str = "llvm.fabs";
+/// Correctly rounded float lane square root — `llvm.sqrt.v8f32`.
+pub const LL_INTR_SQRT: &str = "llvm.sqrt";
+/// Float lane round toward −∞ — `llvm.floor.v8f32`.
+pub const LL_INTR_FLOOR: &str = "llvm.floor";
+/// Float lane round toward +∞ — `llvm.ceil.v8f32`.
+pub const LL_INTR_CEIL: &str = "llvm.ceil";
+/// Float lane round toward zero — `llvm.trunc.v8f32`.
+pub const LL_INTR_TRUNC: &str = "llvm.trunc";
+/// Float lane round to nearest, half away from zero — `llvm.round.v8f32`.
+pub const LL_INTR_ROUND: &str = "llvm.round";
+
 /// Signed lane minimum — `llvm.smin.v16i32`.
 pub const LL_INTR_SMIN: &str = "llvm.smin";
 /// Signed lane maximum.
@@ -135,31 +160,25 @@ pub fn ll_fptoui_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
     format!("llvm.fptoui.sat.i{}.f{}", int_bits, float_bits)
 }
 
+/// The lane form of [`ll_fptosi_sat_intrinsic`] — e.g.
+/// `llvm.fptosi.sat.v4i32.v4f32`: overloaded on the result bundle, then on
+/// the operand bundle, the order LLVM names a two-type intrinsic in.
+pub fn ll_vector_fptosi_sat_intrinsic(lanes: u32, int_bits: u32, float_bits: u32) -> String {
+    format!("llvm.fptosi.sat.v{lanes}i{int_bits}.v{lanes}f{float_bits}")
+}
+
+/// The lane form of [`ll_fptoui_sat_intrinsic`] — e.g.
+/// `llvm.fptoui.sat.v4i32.v4f32`.
+pub fn ll_vector_fptoui_sat_intrinsic(lanes: u32, int_bits: u32, float_bits: u32) -> String {
+    format!("llvm.fptoui.sat.v{lanes}i{int_bits}.v{lanes}f{float_bits}")
+}
+
 /// LLVM intrinsic name for the horizontal bool-OR reduction over a
 /// `<N x i1>` predicate vector — e.g. `llvm.vector.reduce.or.v4i1`.
 /// The vector div/mod guard folds its per-lane "bad divisor" mask to
 /// one `i1` through this.
 pub fn ll_reduce_or_i1_intrinsic(lanes: u32) -> String {
     vector_intrinsic_symbol("llvm.vector.reduce.or", lanes, "i1")
-}
-
-/// LLVM intrinsic name for the horizontal float-add reduction —
-/// e.g. `llvm.vector.reduce.fadd.v8f32`. Takes an initial accumulator
-/// argument; the lowering passes a `0.0` scalar.
-pub fn ll_reduce_fadd_intrinsic(lanes: u32, scalar: &str) -> String {
-    vector_intrinsic_symbol("llvm.vector.reduce.fadd", lanes, scalar)
-}
-
-/// LLVM intrinsic name for the horizontal float-max reduction —
-/// e.g. `llvm.vector.reduce.fmax.v8f32`.
-pub fn ll_reduce_fmax_intrinsic(lanes: u32, scalar: &str) -> String {
-    vector_intrinsic_symbol("llvm.vector.reduce.fmax", lanes, scalar)
-}
-
-/// LLVM intrinsic name for the horizontal float-min reduction —
-/// e.g. `llvm.vector.reduce.fmin.v8f32`.
-pub fn ll_reduce_fmin_intrinsic(lanes: u32, scalar: &str) -> String {
-    vector_intrinsic_symbol("llvm.vector.reduce.fmin", lanes, scalar)
 }
 
 /// LLVM intrinsic name for the horizontal signed-int-max reduction —

@@ -4,6 +4,7 @@ use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
+use crate::hir_analyses::effects::body_stamps;
 use crate::Transform;
 
 fn function<'p>(program: &'p HirProgram, name: &str) -> Option<&'p HirFunction> {
@@ -150,6 +151,45 @@ fn test_branch_outline_tail_declares_its_receiver() {
     let tail = function(&program, "Sink.reserve$tail").expect("the tail was split out");
     assert_eq!(tail.receiver_param(), tail.params.first().map(|p| p.id));
     assert_eq!(tail.self_abi, axle_hir_core::verdict::SelfAbiKind::Pointer);
+}
+
+/// What each function's template, arena and raise-set stamps say, in table order.
+fn body_stamps_of(program: &HirProgram) -> Vec<(String, bool, bool, bool, bool)> {
+    program
+        .functions
+        .iter()
+        .map(|f| {
+            (
+                f.name.clone(),
+                f.is_template_body,
+                f.uses_arena,
+                f.uses_arena_finalizers,
+                f.may_throw(),
+            )
+        })
+        .collect()
+}
+
+/// The stamps `run` leaves standing after a split are the ones a derivation from
+/// the split bodies gives. The reader after it trusts them without deriving, so
+/// this is the check on the claim that a split function holds the default stamps
+/// and its caller lost only code.
+#[test]
+fn test_branch_outline_stamps_after_a_split_match_a_fresh_derivation() {
+    let mut program = crate::tests::analyze_code_without_transforms(
+        GROWABLE,
+        &[Transform::BranchOutline, Transform::SimdMultiversion],
+    )
+    .expect("the fixture compiles");
+    super::run(&mut program);
+    assert!(
+        function(&program, "Sink.reserve$tail").is_some(),
+        "the fixture must split, or the comparison proves nothing"
+    );
+    assert!(program.body_stamps_are_fresh());
+    let standing = body_stamps_of(&program);
+    body_stamps::recompute(&mut program);
+    assert_eq!(standing, body_stamps_of(&program));
 }
 
 const BRANCHES: &str = "class Buf {

@@ -67,12 +67,14 @@ impl HirProgram {
             let HirTypeDef::Trait { methods, .. } = self.type_def(*trait_id) else {
                 return None;
             };
+
             let contract = methods.get(*method_index as usize)?;
             return contract.receiver.map(|ownership| CalleeReceiver {
                 method: &contract.name,
                 ownership,
             });
         }
+
         let callee = self.function(self.resolve_call_fid(target)?);
         let receiver = callee
             .receiver_param()
@@ -83,9 +85,10 @@ impl HirProgram {
         })
     }
 
-    /// The arguments of `call` that its callee takes as `mut`: the places it
-    /// may write, receiver included. Empty for a callee that names no body or
-    /// contract (a builtin, an indirect call, a constructor).
+    /// The arguments of `call` that its callee may write: the ones it takes as
+    /// `mut`, receiver included, and the buffer a body-less store writes
+    /// through ([`HirCallTarget::written_argument`]). Empty for any other
+    /// callee that names no body or contract (an indirect call, a constructor).
     ///
     /// The one door for "which of these arguments does the call let the callee
     /// write", beside [`Self::callee_receiver`], which asks it of the receiver
@@ -99,7 +102,12 @@ impl HirProgram {
             .bound_value_arguments(call)
             .filter(|(param, _)| param.ownership == OwnershipKind::Mutable)
             .map(|(_, argument)| argument);
-        lent_receiver.into_iter().chain(lent_values).collect()
+        let written_buffer = call.written_argument();
+        lent_receiver
+            .into_iter()
+            .chain(lent_values)
+            .chain(written_buffer)
+            .collect()
     }
 
     /// Each value argument of `call` beside the parameter it is bound to, the
@@ -201,6 +209,7 @@ impl HirProgram {
             | HirTypeDef::Trait { .. }
             | HirTypeDef::Alias { .. } => return Vec::new(),
         };
+
         let mut out: Vec<TypeId> = Vec::new();
         for &i in implements {
             program::collect_trait_closure(self, i, &mut out);

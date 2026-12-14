@@ -36,6 +36,12 @@
 //! The bits are **never** derived from `OwnershipKind::Borrowed` (not enforced
 //! read-only — `self` is `Borrowed` yet a method writes `this.field`).
 //!
+//! A struct parameter handed over as [`ParamPassing::ByReadOnlyAddress`] is the
+//! one place the verdict is not re-derived from the escape walk: the pointer
+//! addresses a private copy, and `hir_passes::param_passing` admitted the
+//! parameter only after proving the body writes none of it and lends none of it.
+//! Here the write walk can only withdraw `readonly`, never grant it.
+//!
 //! Native (`@link(symbol = …)`) and `async`-lowered functions are skipped: a foreign
 //! body's behaviour is unknown, and an async body is a coroutine state machine whose
 //! parameters are frame fields.
@@ -66,9 +72,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         if f.is_native || f.is_async || f.async_frame.is_some() {
             continue;
         }
+
         let self_id = f.receiver_param().map(|id| id.0);
 
         // The capture verdict is the source the refcount convention also reads;
+
         // the walk computes only `read` / `written`.
         let captured_set = captured_params(&f.body, self_id);
         let mut walk = ParamAccessWalk {
@@ -77,9 +85,10 @@ pub(crate) fn run(program: &mut HirProgram) {
             self_id,
         };
         walk.visit_block(&f.body);
+
         for p in f.params.iter_mut() {
-            let by_address = p.passing == ParamPassing::ByAddress;
-            let is_ptr = by_address || param_lowers_to_pointer(&p.ty, &abi_ids);
+            let passing = p.passing;
+            let is_ptr = passing.is_through_pointer() || param_lowers_to_pointer(&p.ty, &abi_ids);
             let captured = captured_set.contains(&p.id.0);
             let written = walk.written.contains(&p.id.0);
             let read = walk.read.contains(&p.id.0);
@@ -89,14 +98,29 @@ pub(crate) fn run(program: &mut HirProgram) {
             // or a hand-over to another by-address callee writes it too. So the
             // pointee claims are withheld; what the walk proves of the pointer
             // itself, that no copy of it outlives the call, still stands.
-            let readonly = is_ptr && !by_address && !captured && !written;
+            //
+            // A read-only address is a different pointer: the caller's private
+            // copy, which `param_passing` handed over only after proving the body
+            // never writes the struct or takes its address. A bare use of the
+            // parameter is a load of the whole value, which the escape verdict
+            // reads as a leak of a pointer, so the claim here rests on the write
+            // walk alone — and still yields to it.
+            let readonly = match passing {
+                ParamPassing::ByAddress => false,
+                ParamPassing::ByReadOnlyAddress => !written,
+                ParamPassing::ByValue => is_ptr && !captured && !written,
+            };
 
             // Written through, pointee never read, never captured — and not
             // a dynamic `T[]` (its bounds guard loads the length header
             // through the pointer, a read the HIR cannot show). Mutually
             // exclusive with `readonly` (`written` is true here). See `//!`.
-            let writeonly =
-                is_ptr && !by_address && written && !read && !captured && !p.ty.is_dynamic_array();
+            let writeonly = passing == ParamPassing::ByValue
+                && is_ptr
+                && written
+                && !read
+                && !captured
+                && !p.ty.is_dynamic_array();
             let nocapture = is_ptr && p.ty.is_escapable_ref() && !captured;
             p.set_abi_attrs(ParamAbiAttrs {
                 readonly,

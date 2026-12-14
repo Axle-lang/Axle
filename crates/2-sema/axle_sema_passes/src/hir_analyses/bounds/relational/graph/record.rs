@@ -11,15 +11,27 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{HirNodeId, ParamId};
-use axle_hir_core::verdict::HirLenSource;
+use axle_hir_core::verdict::{HirLenSource, HirPrecheckWindow};
 
 use axle_hir::expr::HirExpr;
+use axle_hir::stmt::HirBoundsPrecheck;
 
 use axle_sema_kernel::relational::{checked_access_edges, DiffKey, MaxBound};
 
 use super::extract::{affine_index, shifted_index};
 use crate::hir_analyses::relational::domain::decompose::len_term_of;
 use crate::hir_analyses::relational::domain::terms::KeyMap;
+
+/// Which halves of `0 <= index < length` a recorded access must prove to lose
+/// its guard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Halves {
+    /// An element access: the guard traps on either side.
+    Both,
+    /// A restated loop guard: the first index it reaches is a non-negative
+    /// literal and the walk ascends, so only the last one needs a proof.
+    UpperOnly,
+}
 
 /// A recorded index access — the pieces the solver needs to try to prove it
 /// in-bounds and, if proven, the sequence number that identifies it for the
@@ -55,6 +67,8 @@ pub(crate) struct Rec {
     /// (`meta.length ≥ cap + 16` ⟹ `slot + cap < meta.length` reduces to
     /// `slot < 16`). `None` for the ordinary affine shape.
     pub(crate) shift_key: Option<u32>,
+    /// The halves of the obligation this record must prove.
+    pub(crate) halves: Halves,
 }
 
 /// The pair of keys a guard that actually executed compared: the access has
@@ -101,6 +115,7 @@ pub(crate) struct PendingRec {
     len_key: u32,
     off: i128,
     shift_key: Option<u32>,
+    halves: Halves,
     /// What falling through the access's own guard establishes, when that guard
     /// exists and compares exactly the tracked terms. `None` for an access whose
     /// receiver carries no length (no guard is emitted, nothing was compared) and
@@ -125,6 +140,7 @@ impl PendingRec {
             len_key: self.len_key,
             off: self.off,
             shift_key: self.shift_key,
+            halves: self.halves,
         }
     }
 }
@@ -154,6 +170,7 @@ pub(crate) fn build_rec(
             (base, Some(shift), off)
         }
     };
+
     let len_term = len_term_of(receiver, recv)?;
     let idx_key = keys.intern(idx_term)?;
     let len_key = keys.intern(len_term)?;
@@ -164,7 +181,9 @@ pub(crate) fn build_rec(
         Some(t) => Some(keys.intern(t)?),
         None => None,
     };
+
     let guarded = off == 0 && shift_key.is_none() && len_source != HirLenSource::Unknown;
+
     Some(PendingRec {
         seq,
         hir_node: receiver.id,
@@ -172,9 +191,66 @@ pub(crate) fn build_rec(
         len_key,
         off,
         shift_key,
+        halves: Halves::Both,
         established: guarded.then_some(GuardedPair {
             index: idx_key,
             length: len_key,
         }),
+    })
+}
+
+/// Build the record of the guard a vector loop restates before its first
+/// test, posed as the access at the last index the loop reaches.
+///
+/// The precheck must be one unit-step level over a literal start, with the
+/// buffer's length read from a stamped source and the loop's end an affine term
+/// of a bare binding; anything else is left unrecorded and keeps its guard.
+/// The last index is `limit - 1 + (base - first)`, so the obligation is
+/// `limit + offset - 1 < length`. The first index, `base`, is a literal and the
+/// walk ascends, so a non-negative `base` is the whole lower half — a precheck
+/// whose `base` is negative is left unrecorded and keeps its below-zero trap.
+pub(crate) fn build_precheck_rec(
+    keys: &mut KeyMap,
+    precheck: &HirBoundsPrecheck,
+    seq: usize,
+    recv: Option<ParamId>,
+) -> Option<PendingRec> {
+    let [level] = precheck.levels.as_slice() else {
+        return None;
+    };
+
+    let walks_one_element = level.step == 1
+        && level.stride == 1
+        && precheck.extent == 1
+        && precheck.window == HirPrecheckWindow::default()
+        && precheck.index_limit.is_none()
+        && precheck.len_source != HirLenSource::Unknown;
+    if !walks_one_element {
+        return None;
+    }
+
+    let first = level.first.as_int_literal()?;
+    let base = precheck.base.as_int_literal()?;
+    if base < 0 {
+        return None;
+    }
+
+    let (end_term, end_off) = affine_index(&level.limit, recv)?;
+    let len_term = len_term_of(&precheck.receiver, recv)?;
+    let off = end_off
+        .checked_add(base.checked_sub(first)?)?
+        .checked_sub(1)?;
+    let idx_key = keys.intern(end_term)?;
+    let len_key = keys.intern(len_term)?;
+
+    Some(PendingRec {
+        seq,
+        hir_node: precheck.receiver.id,
+        idx_key,
+        len_key,
+        off,
+        shift_key: None,
+        halves: Halves::UpperOnly,
+        established: None,
     })
 }

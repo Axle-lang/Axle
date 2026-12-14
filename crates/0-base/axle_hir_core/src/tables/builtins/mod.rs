@@ -55,6 +55,8 @@ mod tests {
             let stores =
                 word_access::by_builtin(spec.name).is_some_and(|w| w.access.op == WordOp::Set);
             assert_eq!(builtin_writes_caller_memory(id), stores, "{}", spec.name);
+            let written = stores.then_some(WORD_BUFFER_ARGUMENT);
+            assert_eq!(builtin_written_argument(id), written, "{}", spec.name);
             assert!(!builtin_retains_arg(id), "{}", spec.name);
             if !stores {
                 assert_eq!(spec.effect, BuiltinEffect::PURE, "{} is pure", spec.name);
@@ -92,6 +94,7 @@ mod tests {
         assert_eq!(effect_for(ghost), None);
         assert!(builtin_writes_caller_memory(ghost));
         assert!(builtin_retains_arg(ghost));
+        assert_eq!(builtin_written_argument(ghost), None);
     }
 
     #[test]

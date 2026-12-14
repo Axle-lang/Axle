@@ -1,0 +1,77 @@
+// EXPECTED_EXIT: 0
+// A method holding an `fma` takes an `x86-64-v3` copy over its receiver, and
+// the `while` loop of a function that may throw moves out and takes the copy
+// alone. Both answer with one rounding: `(1 + e)(1 - e) - 1` is `-e²` fused
+// and `0` when the product is rounded first.
+//
+// The integration test runs this binary as the host allows and under
+// `AXLE_SIMD_LEVEL=1`, which also installs the portable kernels; both must
+// exit 0.
+
+exception Negative {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+class Witness {
+    above : f32;
+    below : f32;
+
+    constructor(above : f32, below : f32) {
+        self.above = above;
+        self.below = below;
+    }
+
+    pub fn fill(self, mut dst : f32[], n : i32) : void {
+        let a : f32x8 = f32x8.splat(self.above);
+        let b : f32x8 = f32x8.splat(self.below);
+        let c : f32x8 = f32x8.splat(-1.0);
+        var i : i32 = 0;
+        while (i + 8 <= n) {
+            a.fma(b, c).store(dst, i);
+            i = i + 8;
+        }
+    }
+}
+
+fn fill_checked(mut dst : f32[], n : i32, above : f32, below : f32) : void ! Negative {
+    if (n < 0) { throw Negative("negative length"); }
+    var i : i32 = 0;
+    while (i + 4 <= n) {
+        let a : f32x4 = f32x4.splat(above);
+        let b : f32x4 = f32x4.splat(below);
+        let c : f32x4 = f32x4.splat(-1.0);
+        a.fma(b, c).store(dst, i);
+        i = i + 4;
+    }
+}
+
+/// `-e²` with `e = 2⁻¹³`: negative, and far smaller than one unit at 1.
+fn is_fused(x : f32) : bool {
+    return x < 0.0 && x > -0.000001;
+}
+
+fn main() : i32 {
+    let above : f32 = 1.0001220703125;
+    let below : f32 = 0.9998779296875;
+    let n : i32 = 64;
+    var by_method : f32[] = new f32[64];
+    var by_loop : f32[] = new f32[64];
+
+    let w : Witness = new Witness(above, below);
+    w.fill(mut by_method, n);
+
+    var result : i32 = 0;
+    try {
+        fill_checked(mut by_loop, n, above, below);
+    } catch e : Negative {
+        result = 3;
+    }
+
+    for (i of 0..64) {
+        if (!is_fused(by_method[i])) { return 1; }
+        if (by_loop[i] != by_method[i]) { return 2; }
+    }
+    return result;
+}

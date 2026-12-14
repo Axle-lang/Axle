@@ -236,6 +236,25 @@ impl Blocker {
                 "store a fresh or moved object in the `dyn` slot, or hold the object by its \
                  concrete class"
             }
+            Blocker::SignatureSharedWithIndirectCallers => {
+                "call the function by name only: no function value, trait slot, `spawn` or \
+                 constructor reaching it"
+            }
+            Blocker::FunctionCallsItself => {
+                "split the recursion from the function that takes the struct"
+            }
+            Blocker::ParameterWrittenInBody => {
+                "copy the struct into a local before writing it, or declare the parameter `mut`"
+            }
+            Blocker::ParameterAddressTaken => {
+                "read the fields the callee needs, instead of lending the struct or a part of it"
+            }
+            Blocker::ParameterCapturedByClosure => {
+                "copy the fields the closure needs into locals first"
+            }
+            Blocker::StructFitsInArgumentRegisters => {
+                "nothing — a struct this small is cheaper in registers than behind a pointer"
+            }
         }
     }
 }

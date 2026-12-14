@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// CROSSING: LICM x a loop CONDITION that writes a counter the body reads.
+//
+// `while (i++ < limit)` increments `i` before every trip, so `let k = i * 2` in
+// the body takes a new value each time: lifting it above the loop computes it
+// once, from the counter's first value. The same holds for a `do ... while`
+// whose condition increments after the body. Both results are worked out by hand
+// below, so a stale hoist shows as a wrong sum, not as a missing optimisation.
+//
+// exit codes: 1 - the `while` sum is not 30   2 - the `do ... while` sum is not 20
+
+@inline(never)
+fn sum_while(limit : i32) : i32 {
+    var i : i32 = 0;
+    var s : i32 = 0;
+    while (i++ < limit) {
+        let k : i32 = i * 2;
+        s = s + k;
+    }
+    return s;
+}
+
+@inline(never)
+fn sum_do_while(limit : i32) : i32 {
+    var i : i32 = 0;
+    var s : i32 = 0;
+    do {
+        let k : i32 = i * 2;
+        s = s + k;
+    } while (i++ < limit);
+    return s;
+}
+
+fn main() : i32 {
+    // i takes 1, 2, 3, 4, 5 in the body: 2 + 4 + 6 + 8 + 10.
+    if (sum_while(5) != 30) { return 1; }
+    // i takes 0, 1, 2, 3, 4 in the body: 0 + 2 + 4 + 6 + 8.
+    if (sum_do_while(4) != 20) { return 2; }
+    return 0;
+}

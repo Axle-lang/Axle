@@ -36,6 +36,7 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
     // slots `0..n` and only the total count grows by the env slot. The body
     // reads captures through it at slot `n`.
     let env_slots = usize::from(read::function::closure_env(f).is_some());
+
     // The failure record trails for the same reason and never
     // meets the env: a function this signature tags takes no environment.
     let fail_slots = usize::from(read::function::fail_shape(cg, f) == FailShape::Tagged);
@@ -47,6 +48,7 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
          trailing closure env and failure record slots; a divergence here means the \
          declaration and the body disagree about the receiver's ABI contract"
     );
+
     for (i, p) in abi_params.iter().enumerate() {
         let incoming = calls::nth_param(llvm_fn, i)?;
         let s = match (read::parameter::passing(p), p.slot_class) {
@@ -57,19 +59,21 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
                 slot::ParamSlot::Alloca(cg.entry_alloca_init(llvm_ty, incoming, &p.name)?)
             }
             (ParamPassing::ByValue, SlotClass::Direct) => slot::ParamSlot::Direct(incoming),
-            // The incoming pointer is the storage itself: nothing is spilled,
-            // so a read, a field write and a whole-value store all reach the
-            // caller's value.
-            (ParamPassing::ByAddress, SlotClass::Alloca) => {
+            // The incoming pointer is the storage itself: nothing is spilled.
+            // For a `mut` struct a read, a field write and a whole-value store
+            // all reach the caller's value; a read-only one is the caller's copy
+            // for this call, which sema proved the body never writes.
+            (ParamPassing::ByAddress | ParamPassing::ByReadOnlyAddress, SlotClass::Alloca) => {
                 let storage = downcast::expect_ptr(incoming, msg::BY_ADDRESS_PARAM_NOT_POINTER)?;
                 let value_ty = cg.mcg.type_mapper.map(&p.ty)?;
                 slot::ParamSlot::Alloca(Addr::assume(storage, value_ty))
             }
-            (ParamPassing::ByAddress, SlotClass::Direct) => {
+            (ParamPassing::ByAddress | ParamPassing::ByReadOnlyAddress, SlotClass::Direct) => {
                 return Err(internal_err(msg::BY_ADDRESS_PARAM_DIRECT_SLOT));
             }
         };
         cg.state.bindings.params.insert(p.id.0, s);
     }
+
     Ok(())
 }

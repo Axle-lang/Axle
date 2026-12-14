@@ -26,6 +26,7 @@ declaration and its call sites agree by construction rather than by review.
 | scalar, `bool`, `char`, handle | by value | the value *is* the representation |
 | struct (`User(id)`, not a class) | by value, aggregate | no identity, no aliasing to preserve |
 | struct under `mut`, stamped `HirParameter.passing == ByAddress` | pointer to the caller's storage | the parameter is the caller's own value: the body's slot is that pointer, not a spill of it, so every write reaches the caller. The argument arrives as the `&place` sema lent it, which this function never sees: it reads the stamp, not the HIR type |
+| struct read only, stamped `HirParameter.passing == ByReadOnlyAddress` | pointer to a copy the caller made for this call | sema proved the body only reads the struct. The call site reads the *callee's* stamp (`args::lower_args_to`), evaluates the argument as a value and stores it into an entry-block slot whose address it passes, so a write to the original through another path during the call is never seen. The callee's pointer parameter carries `readonly` and `noalias`, from `HirParameter.abi_attrs`; the caller's slot carries no attribute |
 | class or trait (`User(id)`) | pointer to the object's storage | a class instance is reference-typed: it lives in an alloca and travels by the address of that storage, which is also what makes a receiver and an argument the same shape |
 | stdlib handle class | by value | a handle is a value, not a reference to one — `is_pointer_abi_param` excludes the stdlib handle set, even though the definition answers `param_abi_is_pointer` true |
 | `T[N]` static array | opaque pointer to the backing storage | by value forces a full `[N x T]` SSA load and a matching store in the callee, expanded element-by-element by ISel; for a large `N` compilation never completes. The pointer matches the `T[]` shape, so a static array and a slice cross the boundary identically |
@@ -33,9 +34,11 @@ declaration and its call sites agree by construction rather than by review.
 `param_abi_type` takes the type **and** the stamped passing (`AbiParam`), because the
 slot is not a function of the type alone. A function value's signature carries no
 passing, which is why a function with a by-address parameter cannot be named as one
-(E0792). `functions/bind_params.rs` (`bind_parameters`) binds a by-address
-parameter to `ParamSlot::Alloca` over the incoming pointer without a spill, and
-returns an internal error for a `Direct` slot class on it.
+(E0792); a function named as a value keeps the by-value convention instead of a
+read-only address, sema having refused it that stamp. `functions/bind_params.rs`
+(`bind_parameters`) binds a by-address or read-only-address parameter to
+`ParamSlot::Alloca` over the incoming pointer without a spill, and returns an
+internal error for a `Direct` slot class on it.
 
 The pointer is the *parameter's* shape, not the expression's: a `Param` of
 type `T[N]` read as a value (a `return`, a `let`, a field store, a generic

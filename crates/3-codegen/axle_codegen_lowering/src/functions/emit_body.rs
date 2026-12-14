@@ -56,6 +56,7 @@ pub(crate) fn emit_body<'ctx, 'hir>(
     }
 
     // Asserted here, at the leak site, rather than at the next `EmitFnCtx::new`;
+
     // skipped on Err so the codegen error keeps its own diagnostic.
     if body_result.is_ok() {
         emit.assert_per_function_state_clean();
@@ -94,8 +95,9 @@ fn seed_per_function_state(
 /// HIR analysis, because an AST-lowering site cannot see a call inside a stdlib
 /// container template cloned from `stdlib_meta.bin`. `uses_simd` and
 /// `uses_exceptions` are written at AST-lowering time and answer for what the
-/// user source spells; a `VectorBuiltin` or a `throw` that reaches the final
-/// HIR by any other route would find its half of the prologue skipped.
+/// user source spells (`uses_simd` also rises when `simd_multiversion` opens a
+/// copy switch); a `VectorBuiltin` or a `throw` that reaches the final HIR by
+/// any other route would find its half of the prologue skipped.
 fn emit_program_entry_prologue(
     emit: &mut EmitFnCtx<'_, '_, '_>,
     f: &HirFunction,
@@ -103,24 +105,29 @@ fn emit_program_entry_prologue(
     if !f.is_program_entry() {
         return Ok(());
     }
+
     // Resolves the CPU's SIMD level before user code runs, so every
     // `__axle_simd_*` trampoline reads the best kernel pointer.
     if read::program::needs_simd_init(emit.cg) {
         main_prologue::emit_simd_init(emit.cg)?;
     }
+
     // `axle_native_throw` consults the class registry; without any `try` /
     // `catch` / `throw` it is never read.
     if read::program::needs_class_registry(emit.cg) {
         main_prologue::emit_class_registry(emit)?;
     }
+
     // Every surviving `hash_key` load reads this store.
     if read::program::needs_hash_seed(emit.cg) {
         builtins::emit_hash_seed_init(emit.cg)?;
     }
+
     // Before any user statement can switch contexts (see `arena_ops`).
     if read::program::needs_arena_ops(emit.cg) {
         alloc::arena_ops::emit_registration(emit.cg)?;
     }
+
     Ok(())
 }
 
@@ -141,15 +148,18 @@ fn lower_body<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let body = read::function::body(f);
     let tail = body.result.as_ref();
+
     if !read::function::tail_expr_returns(f) {
         return stmt::lower_block(cg, body);
     }
+
     for s in &body.stmts {
         stmt::lower(cg, s)?;
         if cg.current_block_is_terminated() {
             return Ok(());
         }
     }
+
     let v = cg.lower_expr(tail.ok_or_else(|| internal_err(msg::TAIL_RETURNS_NO_RESULT))?)?;
     // The exit chain fires `synchronized` cleanups before the return, as in
     // `lower_return`.

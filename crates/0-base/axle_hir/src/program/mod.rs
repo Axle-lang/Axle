@@ -40,6 +40,8 @@ pub use model::function::HirFunction;
 pub use model::lambda::HirLambda;
 pub use model::object_address::ObjectAddress;
 pub use model::owned_children::OwnedChild;
+
+pub use model::target_tier::TargetTier;
 pub use model::type_def::{
     DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };

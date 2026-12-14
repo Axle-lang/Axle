@@ -13,7 +13,9 @@ pub(crate) mod layout;
 pub(crate) mod lld;
 pub(crate) mod module_target;
 pub(crate) mod passes;
+pub(crate) mod processors;
 pub(crate) mod target;
+pub(crate) mod target_cpu;
 pub(crate) mod units;
 
 pub use crate::cleanup_function_passes;
@@ -26,8 +28,10 @@ pub use layout::AbiLayout;
 pub use lld::{link as lld_link, Flavor as LldFlavor, LldError};
 pub use module_target::{pin_reloc_flags, pin_to_triple, records_pic};
 pub use passes::{run_pipeline, MergeFunctions, PassPipeline};
+pub use processors::Processors;
 pub use target::{
     build_machine, build_machine_for_key, Machine, MachineKey, OptLevel, Reloc, TargetMachineError,
     DEFAULT_RELOC,
 };
+pub use target_cpu::CpuNameFault;
 pub use units::{emit_units, UnitEmitError};

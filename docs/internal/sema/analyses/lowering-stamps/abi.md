@@ -22,7 +22,7 @@ sema pass  ──writes──▶  HIR field  ──read by──▶  codegen fun
 |---|---|---|---|---|
 | `HirParameter.abi_attrs` (`nonnull`, `noundef`, `noalias`) | `ParamAbiAttrs` | `hir_analyses::abi::param_abi_attrs` | `read/parameter.rs::abi_attrs`, `optimization/attrs/param_attrs/{nullness,annotated}.rs` | per-type and structural facts about a pointer parameter |
 | `HirParameter.abi_attrs` (`readonly`, `writeonly`, `nocapture`) | `ParamAbiAttrs` | `hir_analyses::abi::param_ref_attrs` | `optimization/attrs/param_attrs/ref_attrs.rs::attrs` | body-walk facts about how the callee touches the pointer |
-| `HirParameter.passing` | `ParamPassing` | `hir_passes::param_passing` | `types/table.rs::param_abi_type`, `functions/bind_params.rs` | the parameter is the caller's address (`ByAddress`, a `mut` struct) or a value; not persisted, recomputed from the signature |
+| `HirParameter.passing` | `ParamPassing` | `hir_passes::param_passing` | `types/table.rs::param_abi_type`, `functions/bind_params.rs` | the parameter is the caller's address (`ByAddress`, a `mut` struct), the address of a copy made for the call (`ByReadOnlyAddress`, a struct the body only reads) or a value; not persisted, recomputed from the signature and the body |
 | `HirFieldExpr.load_attrs` (`nonnull`, `dereferenceable`) | `LoadAbiAttrs` | `hir_analyses::abi::load_abi_attrs` | `mem/field.rs::field` | the field load may be marked `!nonnull` and `!dereferenceable` |
 | `HirLocal.load_nonnull` | `bool` | `hir_analyses::abi::load_abi_attrs` (from `HirLocal.nullability`) | `read/local.rs` | a bare local read may be marked `!nonnull` |
 | `HirFieldExpr.bytes`, `HirIndexExpr.bytes`, `HirLValue::{Field,Index}.bytes`, `CallEffect::buffer_bytes` | `AccessBytes` | `hir_analyses::layout::access_bytes` | `AliasTag::of` / `AliasTag::of_place` | whether the bytes of an access hold the type the access names |
@@ -72,6 +72,10 @@ A **by-address** parameter (`HirParameter.passing`, a `mut` struct) is an LLVM
 pointer whatever its HIR type says, so it counts as a pointer sibling here: a
 lone `own` pointer beside it earns no structural `noalias`.
 
+A **read-only address** parameter (`ParamPassing::ByReadOnlyAddress`) is a
+pointer to a copy the caller made for the call. It does not count as a sibling
+(nothing else can name the copy) and earns `noalias` on its passing alone.
+
 **Native bindings** stamp these only when they speak for their symbol alone:
 the one native linking that symbol (`HirFunction::linked_symbol`), and the
 runtime catalogue (`abi::runtime_fn`) does not declare it. Two bindings of one
@@ -101,6 +105,10 @@ Details that matter:
   `writeonly`: `mut` says the callee *may* write the caller's value, and a
   whole-value store `p = v` or a hand-over to another by-address callee is a
   write the walk does not see as one. `nocapture` follows the capture proof.
+- A **read-only address** parameter earns `readonly` unless the write walk
+  finds a write: `param_passing` admitted it only after proving the body never
+  writes or lends the struct, and a bare use of the parameter, which the escape
+  verdict reads as a leak, is a load of the whole value from the private copy.
 - `writeonly` is **excluded for a dynamic array `T[]`**. Codegen's bounds
   guard loads the length header *through* the parameter, a read the HIR does
   not carry. A static `T[N]` has a compile-time length and stays eligible.

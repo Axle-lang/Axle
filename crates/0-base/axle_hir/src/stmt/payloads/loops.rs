@@ -62,9 +62,32 @@ pub struct HirLoopMeta {
     /// is the guarded one, correct for every bound.
     #[serde(default)]
     pub inclusive_step: crate::stmt::InclusiveStep,
+    /// What the loop is for, when the pass that wrote it says so: stamped by
+    /// `auto_vectorize` on the loops it emits over whole vectors, read by
+    /// `loop_unroll`, which gives them the interleave boost. Defaults to
+    /// [`LoopRole::Ordinary`], which earns no boost.
+    #[serde(default)]
+    pub role: LoopRole,
+}
+
+/// What a loop is for, as the pass that wrote it knows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum LoopRole {
+    /// A loop the program wrote, or one a rewrite kept as it was.
+    #[default]
+    Ordinary,
+    /// A loop `auto_vectorize` emitted over whole vectors: its interleaved
+    /// main loop, or the single-vector loop after it. One dependent vector
+    /// operation per iteration, so several iterations in flight are its speed.
+    VectorMain,
 }
 
 impl HirLoopMeta {
+    /// Whether the author wrote `@vectorize(disable)` on the loop.
+    pub fn forbids_vectorization(&self) -> bool {
+        self.vectorize_hint == Some(axle_common::VectorizeHint::Disable)
+    }
+
     /// Meta as lowered from source: the `@vectorize` hint carried
     /// verbatim, the analysis-stamped fields at their pre-analysis
     /// defaults (`loop_arena_scope` / `loop_unroll` / `trip_count` fill

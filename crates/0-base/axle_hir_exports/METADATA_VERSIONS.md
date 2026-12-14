@@ -1519,3 +1519,15 @@ overflow. The appended `PassId` / `Reason` variants move no index.
 
 **What the mis-decode would have cost:** every arithmetic node of a carried body read one
 position out: a wrong operator, a wrong type, and a hash that panics where it should wrap.
+
+## 90 — a loop carries what it is for
+
+`HirLoopMeta` gains `role: LoopRole` (`Ordinary`, `VectorMain`), appended after its last
+field. `auto_vectorize` writes `VectorMain` on the loops it emits over whole vectors, and
+the unroll analysis reads it to interleave them.
+
+**Why the bytes move:** the field rides every loop of a carried body, so every field
+after a loop reads one position out in an 89 blob.
+
+**What the mis-decode would have cost:** every body holding a loop decoded out of step
+from that loop on: a wrong statement kind, or a blob refused part-way through.

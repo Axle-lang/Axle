@@ -16,9 +16,11 @@
 //! Pure LLVM mechanism — references no Axle domain type (R-09), so it stays
 //! reusable and testable apart from Axle's semantics.
 
+use super::target_cpu::CpuNameFault;
 use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine as LlvmMachine, TargetTriple};
 use inkwell::OptimizationLevel;
 
+use axle_common::target::Arch;
 pub use axle_common::target::Reloc;
 
 use super::host::ensure_backends_for;
@@ -85,6 +87,15 @@ pub enum TargetMachineError {
     /// `create_target_machine` returned `None`: the triple resolved but the CPU
     /// / feature combination is unavailable in this LLVM build.
     MachineUnavailable,
+    /// The CPU name is no processor of the architecture (empty, malformed, a
+    /// CPU feature, unknown, or without a 64-bit mode): LLVM would abort the
+    /// process on it, so it is refused before LLVM sees it.
+    InvalidCpuName {
+        /// The name as the user typed it.
+        name: String,
+        /// Why it names no processor.
+        fault: CpuNameFault,
+    },
 }
 
 /// A target machine, and what it can be asked to do.
@@ -124,7 +135,8 @@ impl Machine {
 /// # Errors
 /// [`TargetMachineError::UnknownTriple`] when the triple cannot be resolved;
 /// [`TargetMachineError::MachineUnavailable`] when a machine cannot be created
-/// for it.
+/// for it; [`TargetMachineError::InvalidCpuName`] when `cpu` cannot be a
+/// processor.
 pub fn build_machine(
     triple: &str,
     cpu: &str,
@@ -132,6 +144,7 @@ pub fn build_machine(
     opt: OptLevel,
     reloc: Reloc,
 ) -> Result<Machine, TargetMachineError> {
+    refuse_unusable_cpu(triple, cpu)?;
     ensure_backends_for(triple);
     let triple = TargetTriple::create(triple);
     let target = Target::from_triple(&triple)
@@ -147,6 +160,26 @@ pub fn build_machine(
         )
         .map(|llvm| Machine { llvm })
         .ok_or(TargetMachineError::MachineUnavailable)
+}
+
+/// Refuse a `cpu` LLVM would end the process on for `triple`.
+///
+/// An empty name is the generic request and is always taken. A triple outside
+/// the architectures the processor tables hold is asked for the spelling only.
+fn refuse_unusable_cpu(triple: &str, cpu: &str) -> Result<(), TargetMachineError> {
+    let fault = match (cpu.is_empty(), Arch::from_triple(triple)) {
+        (true, _) => None,
+        (false, Some(arch)) => CpuNameFault::as_processor_of(cpu, arch),
+        (false, None) => CpuNameFault::in_spelling(cpu),
+    };
+
+    match fault {
+        None => Ok(()),
+        Some(fault) => Err(TargetMachineError::InvalidCpuName {
+            name: cpu.to_string(),
+            fault,
+        }),
+    }
 }
 
 /// The inputs that select a distinct machine — **every** argument

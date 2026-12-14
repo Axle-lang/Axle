@@ -11,6 +11,7 @@ use crate::IntKind;
 /// so a constant built through it needs no runtime check at its readers.
 const fn non_zero(count: u32) -> NonZeroU32 {
     assert!(count != 0, "a limit declared non-zero is zero");
+
     // SAFETY: the assertion above settled `count != 0`, and it is evaluated at
     // compile time for every constant this builds.
     unsafe { NonZeroU32::new_unchecked(count) }
@@ -564,27 +565,58 @@ pub const AUTOVEC_INTERLEAVE_FACTOR: u32 = 4;
 /// carries.
 pub const AUTOVEC_INTERLEAVE_FACTOR_NONZERO: NonZeroU32 = non_zero(AUTOVEC_INTERLEAVE_FACTOR);
 
+/// The most independent vector accumulators `auto_vectorize` splits one
+/// reduction across. A reduction's loop-carried chain is one dependent vector
+/// operation per iteration, so the loop runs at that operation's latency rather
+/// than its throughput; several chains, each folding every Nth vector, hide the
+/// latency, and are combined once after the loop. Read by the engine's target.
+pub const AUTOVEC_REDUCTION_ACCUMULATORS: u32 = 4;
+
 /// Inclusive upper bound of the `0..K` window the loop-unroll
 /// suppression detector treats as "small-trip" (its unroll is capped
 /// when the body also holds a heavy inner loop). Read by
 /// `hir_analyses::loop_unroll`.
 pub const SMALL_TRIP_MAX: i64 = 8;
 
-/// `(elem_tag, lanes)` pairs whose FMA + horizontal-reduction kernels
-/// have CPU-dispatched implementations in `axle_runtime::simd_dispatch`.
+/// `(elem_tag, lanes)` pairs whose fused multiply-add has a CPU-dispatched
+/// kernel in `axle_runtime::simd_dispatch`.
 ///
 /// `elem_tag` is the string suffix in the ABI symbol
 /// (`__axle_simd_fma_f32x4` → `"f32"`, lanes = 4). This is the single
 /// source of truth consumed by both:
-/// - `axle_codegen` — `RuntimeKernel::of` routes these shapes to the
-///   runtime trampoline instead of the inline LLVM intrinsic.
-/// - `axle_runtime` — `define_fma_shape!` / `define_reduce_shape!`
-///   macros register exactly these shapes in the dispatch table.
+/// - `axle_codegen` — `RuntimeKernel::for_fma` routes these shapes to the
+///   runtime trampoline on a target without FMA, instead of the inline LLVM
+///   intrinsic.
+/// - `axle_runtime` — the `define_fma_shape!` macro registers exactly these
+///   shapes in the dispatch table.
 ///
 /// Divergence between the two consumers causes either a link error
 /// (shape in codegen but not in runtime) or a silent perf loss (shape
 /// in runtime but not in codegen, so the kernel is never called).
 pub const SIMD_DISPATCH_SHAPES: &[(&str, u32)] = &[("f32", 4), ("f32", 8), ("f64", 2), ("f64", 4)];
+
+/// The value `__axle_simd_init` stores in the host's CPU-level byte
+/// (`abi::symbol::SIMD_CPU_LEVEL`) for an `x86-64-v3` host or better: the
+/// runtime's `CpuLevel` ordinal, `Baseline = 0`, `V2 = 1`, `V3 = 2`, `V4 = 3`.
+/// The switch into a function's v3 copy tests the byte against it; the byte
+/// starts at `0`, so a read before the probe takes the compiled-level copy.
+pub const SIMD_CPU_LEVEL_V3: u8 = 2;
+
+/// The same byte's value for an `x86-64-v4` (AVX-512) host: the switch into a
+/// function's v4 copy tests the byte against it, before the v3 test, so a host
+/// below it falls through to the v3 copy.
+pub const SIMD_CPU_LEVEL_V4: u8 = 3;
+
+/// The most statements a function body may hold and still be given an
+/// `x86-64-v3` copy: the copy doubles the function's code, so a body past it
+/// keeps its one compiled-level version.
+pub const SIMD_MULTIVERSION_MAX_STMTS: usize = 400;
+
+/// The fewest statements a function must hold outside a hot loop for that
+/// loop to move into a function of its own and take the `x86-64-v3` copy
+/// alone. Below it the function is little more than the loop, and copying
+/// it whole costs about as much code and spares the call.
+pub const SIMD_LOOP_OUTLINE_MIN_SURROUNDING_STMTS: usize = 6;
 
 // ── Arena mark bit-packing ────────────────────────────────────────────────
 //
@@ -714,6 +746,8 @@ const _: () = assert!(RANDOM_ACCESS_BOOST_BODY_COST_MAX > 0);
 // A zero distance would prefetch the line the loop is already reading.
 const _: () = assert!(PREFETCH_DISTANCE > 0);
 const _: () = assert!(AUTOVEC_INTERLEAVE_FACTOR > 0);
+// Zero accumulators would leave a reduction with no chain to fold into.
+const _: () = assert!(AUTOVEC_REDUCTION_ACCUMULATORS > 0);
 // The small-trip window is a positive count.
 const _: () = assert!(SMALL_TRIP_MAX > 0);
 // A codegen-unit ceiling of zero would ask for a build that emits nothing, and

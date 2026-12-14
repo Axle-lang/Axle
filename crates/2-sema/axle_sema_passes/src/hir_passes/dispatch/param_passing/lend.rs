@@ -73,6 +73,8 @@ impl Callees {
                 trait_id,
                 method_index,
             } => {
+                // A trait object is a class handle, never a struct's storage:
+                // its receiver slot holds the pointer the handle already is.
                 let after_receiver = self.contracts.get(&(*trait_id, *method_index))?;
                 let mut passing = vec![ParamPassing::ByValue];
                 passing.extend(after_receiver);
@@ -93,13 +95,16 @@ pub(super) fn run(program: &mut HirProgram) {
     if callees.is_empty() {
         return;
     }
+
     let mut lender = Lender {
         callees: &callees,
         ids: program.take_node_id_allocator(),
     };
+
     for f in &mut program.functions {
         lender.visit_block(&mut f.body);
     }
+
     for l in &mut program.lambdas {
         lender.visit_lambda(l);
     }
@@ -145,9 +150,11 @@ impl HirVisitMut for Lender<'_> {
         let HirExprKind::Call(call) = &mut expr.kind else {
             return;
         };
+
         let Some(passing) = self.callees.argument_passing(&call.target) else {
             return;
         };
+
         for (arg, passing) in call.args.iter_mut().zip(passing) {
             if passing == ParamPassing::ByAddress {
                 *arg = self.lend(arg.clone());

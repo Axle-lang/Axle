@@ -29,13 +29,13 @@ mod mutation_visitor;
 
 use std::collections::HashSet;
 
+use mutation_visitor::MutationVisitor;
+
 use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::verdict::{ParamPassing, SlotClass};
+use axle_hir_core::verdict::SlotClass;
 
 use axle_hir::program::{HirFunction, HirLambda, HirProgram};
 use axle_hir::visitor::HirVisit;
-
-use mutation_visitor::MutationVisitor;
 
 /// Walk every function and lambda body, downgrade params and locals that are
 /// **not** mutated and **not** address-taken from the default
@@ -50,6 +50,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         annotate_function(f);
     }
+
     for l in &mut program.lambdas {
         annotate_lambda(l);
     }
@@ -72,14 +73,15 @@ fn annotate_lambda(l: &mut HirLambda) {
 
 fn apply_params(params: &mut [axle_hir::program::HirParameter], mutated: &HashSet<ParamId>) {
     for p in params {
-        // A by-address parameter's storage is the caller's, read and written
-        // through the incoming pointer; there is no register value to keep.
-        let lives_in_memory = p.passing == ParamPassing::ByAddress;
-        p.set_slot_class(if lives_in_memory || mutated.contains(&p.id) {
+        // A by-address parameter's storage is the caller's (or its private copy),
+        // read through the incoming pointer; there is no register value to keep.
+        let lives_in_memory = p.passing.is_through_pointer();
+        let class = if lives_in_memory || mutated.contains(&p.id) {
             SlotClass::Alloca
         } else {
             SlotClass::Direct
-        });
+        };
+        p.set_slot_class(class);
     }
 }
 
@@ -89,11 +91,12 @@ fn apply_locals(locals: &mut [axle_hir::program::HirLocal], mutated: &HashSet<Lo
         // as one SSA value with no addressable storage. Aggregates
         // (`Array<T, N>`, structs, embedded classes) need an alloca because
         // `arr[i]`, `obj.field` lower to GEPs requiring a base pointer.
-        l.set_slot_class(if mutated.contains(&l.id) || !l.ty.fits_in_ssa_value() {
+        let class = if mutated.contains(&l.id) || !l.ty.fits_in_ssa_value() {
             SlotClass::Alloca
         } else {
             SlotClass::Direct
-        });
+        };
+        l.set_slot_class(class);
     }
 }
 
@@ -105,6 +108,7 @@ mod tests {
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{
         AccessBytes, BoundsCheckPolicy, HirFunctionKind, HirLenSource, IndexSignedness,
+        ParamPassing,
     };
 
     use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
@@ -364,6 +368,16 @@ mod tests {
     fn test_annotate_by_address_param_read_only_stays_alloca() {
         let mut f = dummy_fn(returns_param_zero());
         f.params[0].set_passing(ParamPassing::ByAddress);
+        annotate_function(&mut f);
+        assert_eq!(f.params[0].slot_class, SlotClass::Alloca);
+    }
+
+    /// A read-only address is a pointer to the caller's copy, so the slot is
+    /// memory even though no statement writes the parameter.
+    #[test]
+    fn test_annotate_read_only_address_param_stays_alloca() {
+        let mut f = dummy_fn(returns_param_zero());
+        f.params[0].set_passing(ParamPassing::ByReadOnlyAddress);
         annotate_function(&mut f);
         assert_eq!(f.params[0].slot_class, SlotClass::Alloca);
     }

@@ -1,0 +1,122 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorisation × conditional values (a ternary and an `if … else`
+// store) × float NaN lanes — CROSS-CHECKED against `while` twins that stay scalar.
+//
+// A conditional value is evaluated for every lane and chosen by a mask, so each
+// relation must pick exactly the lane the scalar comparison picks. The six float
+// relations run over data holding NaN and equal pairs: `<=` and `>=` are the
+// composition `lt | eq` and `gt | eq`, `!=` is `eq` with its arms swapped, and a
+// NaN lane must answer false for every ordered relation and true for `!=`.
+//
+// exit codes:
+//  1..6 — a float relation (`<`, `<=`, `>`, `>=`, `==`, `!=`) disagrees with the twin
+//  7    — the integer maximum differs from the twin
+//  8    — the `if … else` absolute value differs from the twin
+
+fn pick(mut d : f64[], a : f64[], b : f64[], n : i32, which : i32) : i32 {
+    if (which == 0) {
+        for (i of 0..n) { d[i] = a[i] < b[i] ? 1.0 : 0.0; }
+    }
+    if (which == 1) {
+        for (i of 0..n) { d[i] = a[i] <= b[i] ? 1.0 : 0.0; }
+    }
+    if (which == 2) {
+        for (i of 0..n) { d[i] = a[i] > b[i] ? 1.0 : 0.0; }
+    }
+    if (which == 3) {
+        for (i of 0..n) { d[i] = a[i] >= b[i] ? 1.0 : 0.0; }
+    }
+    if (which == 4) {
+        for (i of 0..n) { d[i] = a[i] == b[i] ? 1.0 : 0.0; }
+    }
+    if (which == 5) {
+        for (i of 0..n) { d[i] = a[i] != b[i] ? 1.0 : 0.0; }
+    }
+    return 0;
+}
+
+fn twin(mut d : f64[], a : f64[], b : f64[], n : i32, which : i32) : i32 {
+    var i : i32 = 0;
+    while (i < n) {
+        var hit : bool = false;
+        if (which == 0) { hit = a[i] < b[i]; }
+        if (which == 1) { hit = a[i] <= b[i]; }
+        if (which == 2) { hit = a[i] > b[i]; }
+        if (which == 3) { hit = a[i] >= b[i]; }
+        if (which == 4) { hit = a[i] == b[i]; }
+        if (which == 5) { hit = a[i] != b[i]; }
+        if (hit) { d[i] = 1.0; } else { d[i] = 0.0; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn larger(mut d : i32[], a : i32[], b : i32[], n : i32) : i32 {
+    for (i of 0..n) {
+        d[i] = a[i] > b[i] ? a[i] : b[i];
+    }
+    return 0;
+}
+
+fn magnitude(mut d : i32[], a : i32[], n : i32) : i32 {
+    for (i of 0..n) {
+        if (a[i] < 0) {
+            d[i] = 0 - a[i];
+        } else {
+            d[i] = a[i];
+        }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let zero : f64 = 0.0;
+    let nan : f64 = zero / zero;
+    var fa : f64[] = new f64[37];
+    var fb : f64[] = new f64[37];
+    var fv : f64[] = new f64[37];
+    var ft : f64[] = new f64[37];
+    for (i of 0..37) {
+        fa[i] = i as f64;
+        fb[i] = (36 - i) as f64;
+    }
+    fa[5] = nan;
+    fb[7] = nan;
+    fa[9] = nan;
+    fb[9] = nan;
+    fb[12] = fa[12];
+    fa[30] = fb[30];
+
+    for (which of 0..6) {
+        pick(mut fv, fa, fb, 37, which);
+        twin(mut ft, fa, fb, 37, which);
+        for (i of 0..37) {
+            if (fv[i] != ft[i]) { return which + 1; }
+        }
+    }
+
+    var a : i32[] = new i32[41];
+    var b : i32[] = new i32[41];
+    var m : i32[] = new i32[41];
+    var s : i32[] = new i32[41];
+    for (i of 0..41) {
+        a[i] = (i * 37) % 23 - 11;
+        b[i] = (i * 53) % 19 - 9;
+    }
+    a[3] = 2147483647;
+    b[3] = -2147483647 - 1;
+    a[4] = -2147483647 - 1;
+    larger(mut m, a, b, 41);
+    for (i of 0..41) {
+        var want : i32 = b[i];
+        if (a[i] > b[i]) { want = a[i]; }
+        if (m[i] != want) { return 7; }
+    }
+    magnitude(mut s, a, 41);
+    for (i of 0..41) {
+        var want : i32 = a[i];
+        if (a[i] < 0) { want = 0 - a[i]; }
+        if (s[i] != want) { return 8; }
+    }
+    return 0;
+}

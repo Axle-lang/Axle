@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// A function that may throw cannot be copied whole, so its hot `while` loop
+// moves out and takes the `x86-64-v3` copy alone. That loop reads two `f32x8`
+// vectors declared before it, and a 256-bit vector cannot cross the call
+// between the two levels: each `splat` is declared again inside the moved
+// loop's function, over the parameters it reads.
+//
+// Both bodies must answer alike. `(1 + e)(1 - e) - 1` with `e = 2⁻¹³` is `-e²`
+// fused and `0` when the product is rounded first, so a copy that lost the
+// vectors, or fused differently from the original, shows in the result.
+//
+// The integration test runs this binary as the host allows and under
+// `AXLE_SIMD_LEVEL=1`, which also installs the portable kernels; both must
+// exit 0.
+
+exception Negative {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+fn fused_rows(src : f32[], mut dst : f32[], n : i32, below : f32, offset : f32) : void ! Negative {
+    if (n < 0) { throw Negative("negative length"); }
+    let scale : f32x8 = f32x8.splat(below);
+    let shift : f32x8 = f32x8.splat(offset);
+    var i : i32 = 0;
+    while (i + 8 <= n) {
+        f32x8.load(src, i).fma(scale, shift).store(dst, i);
+        i = i + 8;
+    }
+}
+
+/// `-e²`: negative, and far smaller than one unit at 1.
+fn is_fused(x : f32) : bool {
+    return x < 0.0 && x > -0.000001;
+}
+
+fn main() : i32 {
+    let above : f32 = 1.0001220703125;
+    let below : f32 = 0.9998779296875;
+    let n : i32 = 64;
+    var src : f32[] = new f32[64];
+    var dst : f32[] = new f32[64];
+    for (i of 0..64) {
+        src[i] = above;
+    }
+
+    var result : i32 = 0;
+    try {
+        fused_rows(src, mut dst, n, below, -1.0);
+    } catch e : Negative {
+        result = 3;
+    }
+    for (i of 0..64) {
+        if (!is_fused(dst[i])) { return 1; }
+    }
+
+    var refused : i32 = 0;
+    try {
+        fused_rows(src, mut dst, -1, below, -1.0);
+    } catch e : Negative {
+        refused = 1;
+    }
+    if (refused != 1) { return 2; }
+    return result;
+}

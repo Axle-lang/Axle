@@ -1,47 +1,36 @@
-//! What the vector rewrite owes each buffer's bounds guard.
+//! What the vector rewrite owes each buffer's bounds guard — the HIR half.
 //!
 //! The vector `Load` / `Store` builtins carry no per-access guard: they are
-//! `BoundsCheckPolicy::Elided` by contract. A scalar access that *was*
-//! guarded therefore cannot simply be rewritten into one — the trap it would
-//! have raised becomes a read or a write past the buffer, with no `unsafe`
-//! anywhere. So each buffer the loop indexes is asked what its scalar access
-//! was stamped, and the answer is one of two:
+//! `BoundsCheckPolicy::Elided` by contract. A scalar access that *was* guarded
+//! therefore cannot simply be rewritten into one — the trap it would have
+//! raised becomes a read or a write past the buffer, with no `unsafe`
+//! anywhere. The engine decides *whether* the loop restates its guards and from
+//! where; this file answers the two questions only the stamps can:
 //!
-//! - **nothing owed** — the scalar access emitted no guard either: sema proved
-//!   the index in range (`Elided`), the author waived it (`Waived`), `hi` is a
-//!   literal within the constant `new T[N]` count of a local the body never
-//!   re-binds (see `counts`), or the receiver names no length (`Unknown`, a
-//!   bare `ptr<T>`);
-//! - **a precheck** — the vector main loop carries a `HirBoundsPrecheck`
-//!   against the buffer's length, emitted once after its induction is seeded.
-//!   It traps when the span the vector loop covers leaves the buffer, which is
-//!   exactly when the scalar loop would have trapped inside that span; the trap
-//!   is raised before the first lane instead of at the offending element, the
-//!   same lift `loop_bounds_hoist` makes. The scalar tail keeps its own guards.
-//!
-//! A precheck bounds the span from above only, so it is admissible only when
-//! the span cannot start below zero: `lo` must be a non-negative literal.
-//! Anything else leaves the loop scalar.
-
-use std::collections::HashMap;
+//! - **was the scalar access guarded?** [`ScalarAccess::guard_owed`]: not when sema
+//!   proved the index (`Elided`), the author waived it (`Waived`), the receiver
+//!   names no length (`Unknown`, a bare `ptr<T>`), or the receiver is a local
+//!   with a constant `new T[N]` count, or a parameter whose caller grants one,
+//!   that the literal span stays inside;
+//! - **what is the restated guard?** [`BufferSite::precheck`]: one
+//!   `HirBoundsPrecheck` per guarded access, against the end of the whole
+//!   range, emitted once after the induction is seeded. It traps when the range
+//!   leaves the buffer, which is exactly when the scalar loop would have
+//!   trapped inside it — raised before the first lane instead of at the
+//!   offending element, the lift `loop_bounds_hoist` makes too. The relational
+//!   bounds analysis discharges it when the range's end is bounded by the
+//!   buffer's length.
 
 use axle_common::span_width::SpanWidth;
-use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, HirPrecheckWindow};
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::expr::HirExpr;
 use axle_hir::stmt::{HirBoundsPrecheck, HirPrecheckLevel};
 
-use crate::hir_analyses::loop_bounds_hoist::{self, nonneg_literal};
+use axle_sema_facts::place::counts::{BufferCount, BufferCounts};
+use axle_sema_kernel::vectorize::{GuardOwed, OwedAccess};
 
-/// One buffer an indexed read or write of the loop goes through, with the
-/// guard policy and length source its scalar access was stamped with.
-#[derive(Clone, Copy)]
-pub(super) struct IndexedBuffer<'e> {
-    pub(super) receiver: &'e HirExpr,
-    pub(super) check: BoundsCheckPolicy,
-    pub(super) len_source: HirLenSource,
-}
+use crate::hir_analyses::loop_bounds_hoist::{self, nonneg_literal};
 
 /// The span the vector main loop is about to cover: `[lo, hi)`, or
 /// `[lo, hi]` when `inclusive`.
@@ -52,61 +41,123 @@ pub(super) struct LaneSpan<'e> {
     pub(super) inclusive: bool,
 }
 
-impl<'e> LaneSpan<'e> {
-    /// The span a `lo..hi` / `lo..=hi` range expression covers.
-    pub(super) fn of_range(range: &'e HirRangeBinary) -> Self {
-        Self {
-            lo: &range.lo,
-            hi: &range.hi,
-            inclusive: range.inclusive,
+/// One scalar access of the loop, with the stamps its guard was decided from.
+pub(super) struct ScalarAccess<'e> {
+    pub(super) check: BoundsCheckPolicy,
+    pub(super) len_source: HirLenSource,
+    pub(super) receiver: &'e HirExpr,
+    /// Elements one iteration advances the access: 1 for a plain element, the
+    /// record width for a member of an interleaved record.
+    pub(super) stride: i64,
+    /// Elements from the induction the access sits at, or the member of its
+    /// record it reads.
+    pub(super) offset: i64,
+}
+
+impl ScalarAccess<'_> {
+    /// Whether the scalar access emitted a guard the vector lanes would drop,
+    /// and when it did not, whether a literal span proves its indices in range.
+    ///
+    /// An `Unknown` length source owes nothing whatever `check` says: its access
+    /// emits no guard, and a precheck on it aborts codegen with
+    /// `HOISTED_PRECHECK_LENGTH_UNSTAMPED`.
+    ///
+    /// `counts` is the door
+    /// [`BufferCounts::of_function`] builds for this function: the constant
+    /// counts of the locals and parameters the body never re-binds. The raw
+    /// `HirLocal::static_buf_count` cannot stand in for it — it names the
+    /// **declaring** buffer, so a local now holding a smaller one still
+    /// advertises the first one's count, which would make a literal span look
+    /// covered and drop a precheck the scalar access still owes.
+    pub(super) fn guard_owed(&self, span: LaneSpan<'_>, counts: &BufferCounts) -> GuardOwed {
+        if matches!(self.len_source, HirLenSource::Unknown) {
+            return GuardOwed::Nothing;
+        }
+
+        match self.check {
+            BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => GuardOwed::Nothing,
+            BoundsCheckPolicy::Checked => match self.constant_count_covers(span, counts) {
+                true => GuardOwed::Proven,
+                false => GuardOwed::Precheck,
+            },
         }
     }
 
-    /// `true` when either bound is a bare read of `local`.
+    /// `true` when the receiver is a local with a constant `new T[N]` count, or
+    /// a parameter whose caller grants one, and every index the span reaches,
+    /// scaled by the stride and shifted by the offset, is inside `[0, N)` — the
+    /// access lowering would have left unguarded had it asked.
     ///
-    /// The rewrite evaluates each bound more than once — the main loop's
-    /// condition and trip count, then the residual the reduction appends after
-    /// folding its vector sum into the accumulator — so a bound naming a local
-    /// the body writes is not the value those later reads meant.
-    /// [`super::reduce`] refuses a reduction whose accumulator is such a bound.
-    pub(super) fn reads_binding(self, local: LocalId) -> bool {
-        self.lo.is_local(local) || self.hi.is_local(local)
+    /// The first element must exist, and the one-past bound may sit at `count`.
+    fn constant_count_covers(&self, span: LaneSpan<'_>, counts: &BufferCounts) -> bool {
+        let Some(BufferCount::Trusted(count)) = counts.receiver_count(&self.receiver.kind) else {
+            return false;
+        };
+
+        let (Some(first), Some(last)) = (nonneg_literal(span.lo), span.hi.as_int_literal()) else {
+            return false;
+        };
+
+        let end = match span.inclusive {
+            true => last.checked_add(1),
+            false => Some(last),
+        };
+
+        let count = i128::from(count);
+        let first_index = first
+            .saturating_mul(i128::from(self.stride))
+            .saturating_add(i128::from(self.offset));
+        let first_in_range = first_index >= 0 && first_index < count;
+        first_in_range && end.is_some_and(|end| self.one_past_last_read(end) <= count)
+    }
+
+    /// One past the last element the vector loop reads when the induction
+    /// stops before `end`.
+    ///
+    /// A record member is read by one wide load covering the whole record
+    /// range, whatever member the lanes name; a plain element ends at
+    /// `end - 1 + offset`.
+    fn one_past_last_read(&self, end: i128) -> i128 {
+        match self.stride {
+            1 => end.saturating_add(i128::from(self.offset)),
+            record => end.saturating_mul(i128::from(record)),
+        }
     }
 }
 
-/// A buffer whose guard the vector main loop must restate as a precheck; the
-/// bound is filled in when the loop is emitted.
-#[derive(Clone)]
-pub(super) struct OwedPrecheck {
-    receiver: HirExpr,
-    len_source: HirLenSource,
-    /// The span's literal start: an empty span (`lo == hi`) traps on nothing.
-    start: i64,
+/// One buffer the loop reads or writes: the place and where its length is read.
+pub(super) struct BufferSite {
+    pub(super) receiver: HirExpr,
+    pub(super) len_source: HirLenSource,
 }
 
-impl OwedPrecheck {
-    /// The precheck against `end`, the exclusive end of the vector span: one
-    /// level from the literal start, stepping by one, the index the bare
-    /// induction. `literal` mints the start's two copies, each with an id of
-    /// its own.
-    pub(super) fn against(
+impl BufferSite {
+    /// The guard of the access `owed`, restated against `end`, the
+    /// exclusive end of the whole range: one level from the literal
+    /// `start`, stepping by one and moving the index by the access's stride.
+    /// `literal` mints the start's two copies, each with an id of its own.
+    pub(super) fn precheck(
         &self,
+        owed: OwedAccess,
+        start: i64,
         end: HirExpr,
         literal: &mut dyn FnMut(i128) -> HirExpr,
     ) -> HirBoundsPrecheck {
+        let first_index = i128::from(start) * i128::from(owed.stride) + i128::from(owed.offset);
         let mut precheck = HirBoundsPrecheck {
             receiver: self.receiver.clone(),
             len_source: self.len_source,
             levels: vec![HirPrecheckLevel {
-                first: literal(i128::from(self.start)),
+                first: literal(i128::from(start)),
                 limit: end,
                 step: 1,
-                stride: 1,
+                stride: i64::from(owed.stride),
             }],
-            base: literal(i128::from(self.start)),
+            base: literal(first_index),
             window: HirPrecheckWindow::default(),
-            extent: 1,
-            // The vector body indexes by the bare induction, an exact integer.
+            extent: owed.elements_read(),
+            // The vector body indexes by the induction plus a literal, an exact
+            // integer.
             index_limit: None,
             width: SpanWidth::default(),
         };
@@ -115,89 +166,12 @@ impl OwedPrecheck {
     }
 }
 
-/// The prechecks vectorising `buffers` across `span` owes, or `None` when the
-/// loop must stay scalar — a guard is owed and `lo` could be negative.
-///
-/// `counts` is the map [`BufferCounts::trusted`](axle_sema_facts::place::counts::BufferCounts::trusted)
-/// builds for this function: the constant counts of the bindings the body never
-/// re-binds. The raw field cannot stand in for it — `HirLocal::static_buf_count`
-/// names the **declaring** buffer, so a local now holding a smaller buffer still
-/// advertises the first one's count.
-/// Read raw, it makes a literal span look covered, drops the precheck the scalar
-/// access still owes, and the lanes write past the buffer where the scalar loop
-/// would have trapped.
-pub(super) fn owed_prechecks(
-    buffers: &[IndexedBuffer<'_>],
-    span: LaneSpan<'_>,
-    counts: &HashMap<LocalId, u64>,
-) -> Option<Vec<OwedPrecheck>> {
-    let owed_buffers: Vec<&IndexedBuffer<'_>> = buffers
-        .iter()
-        .filter(|b| owes_a_guard(b, span, counts))
-        .collect();
-    if owed_buffers.is_empty() {
-        return Some(Vec::new());
-    }
-    let start = nonneg_literal(span.lo).and_then(|v| i64::try_from(v).ok())?;
-    Some(
-        owed_buffers
-            .into_iter()
-            .map(|b| OwedPrecheck {
-                receiver: b.receiver.clone(),
-                len_source: b.len_source,
-                start,
-            })
-            .collect(),
-    )
-}
-
-/// Whether the scalar access to `buffer` emitted a guard the vector lanes
-/// would drop.
-///
-/// An `Unknown` length source owes nothing whatever `check` says: its access
-/// emits no guard, and a precheck on it aborts codegen with
-/// `HOISTED_PRECHECK_LENGTH_UNSTAMPED`.
-fn owes_a_guard(
-    buffer: &IndexedBuffer<'_>,
-    span: LaneSpan<'_>,
-    counts: &HashMap<LocalId, u64>,
-) -> bool {
-    if matches!(buffer.len_source, HirLenSource::Unknown) {
-        return false;
-    }
-    match buffer.check {
-        BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => false,
-        BoundsCheckPolicy::Checked => !constant_count_covers(buffer.receiver, span, counts),
-    }
-}
-
-/// `true` when `receiver` is a local with a constant `new T[N]` count and
-/// the span is literal and inside `[0, N)` — the access lowering would have
-/// left unguarded had it asked.
-fn constant_count_covers(
-    receiver: &HirExpr,
-    span: LaneSpan<'_>,
-    counts: &HashMap<LocalId, u64>,
-) -> bool {
-    let HirExprKind::Local(id) = &receiver.kind else {
-        return false;
-    };
-    let Some(count) = counts.get(id).copied() else {
-        return false;
-    };
-    let Some(hi) = span.hi.as_int_literal().and_then(|h| u64::try_from(h).ok()) else {
-        return false;
-    };
-    let end = if span.inclusive {
-        hi.checked_add(1)
-    } else {
-        Some(hi)
-    };
-    nonneg_literal(span.lo).is_some() && end.is_some_and(|e| e <= count)
-}
-
 #[cfg(test)]
 mod tests {
+    use axle_hir::expr::HirExprKind;
+    use axle_hir::program::HirFunction;
+    use std::collections::BTreeMap;
+
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ty::{ArraySize, HirType};
@@ -207,8 +181,12 @@ mod tests {
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use axle_sema_facts::place::counts::BufferCounts;
+    use axle_sema_kernel::vectorize::BufferId;
 
     use super::*;
+
+    /// The elements a caller grants the array parameter the fixtures read.
+    const GRANTED_COUNT: u64 = 64;
 
     fn lit(n: i128) -> HirExpr {
         HirExpr::new(
@@ -240,18 +218,18 @@ mod tests {
     }
 
     /// The counts of a body that writes nothing — the single-assignment case.
-    fn counts_of(locals: &[HirLocal]) -> HashMap<LocalId, u64> {
-        BufferCounts::of(&HirBlock::new(Vec::new(), Span::dummy()), locals).trusted()
+    fn counts_of(locals: &[HirLocal]) -> BufferCounts {
+        BufferCounts::of(&HirBlock::new(Vec::new(), Span::dummy()), locals)
     }
 
-    /// A body that re-binds local `id`.
-    fn rebinding(id: u32) -> HirBlock {
+    /// A body that assigns `target`.
+    fn writing(target: HirLValue) -> HirBlock {
         let assign = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
             HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(id)),
+                target,
                 value: Box::new(lit(0)),
             }),
         );
@@ -261,11 +239,27 @@ mod tests {
         )
     }
 
-    fn buffer(receiver: &HirExpr, check: BoundsCheckPolicy) -> IndexedBuffer<'_> {
-        IndexedBuffer {
-            receiver,
+    /// A body that re-binds local `id`.
+    fn rebinding(id: u32) -> HirBlock {
+        writing(HirLValue::Local(LocalId::new(id)))
+    }
+
+    /// A function whose caller grants parameter 0 [`GRANTED_COUNT`] elements.
+    fn granted_function(body: HirBlock) -> HirFunction {
+        HirFunction {
+            body,
+            entry_buffer_counts: BTreeMap::from([(ParamId::new(0), GRANTED_COUNT)]),
+            ..Default::default()
+        }
+    }
+
+    fn access(receiver: &HirExpr, check: BoundsCheckPolicy) -> ScalarAccess<'_> {
+        ScalarAccess {
             check,
             len_source: HirLenSource::Header,
+            receiver,
+            stride: 1,
+            offset: 0,
         }
     }
 
@@ -277,151 +271,219 @@ mod tests {
         }
     }
 
-    fn cast_i64_zero() -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I64,
-            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
-                expr: Box::new(lit(0)),
-                to: HirType::I64,
-                kind: axle_hir_core::ops::CastKind::IntWidening,
-                signedness: Default::default(),
-                narrowing_fit: Default::default(),
-            }),
-        )
-    }
-
     /// `fn sum(a : i32[], n : i32)` indexing `a[i]` for `i of 0..n`: the
     /// scalar read is guarded and nothing bounds `n` by `a.length`, so the
-    /// vector loop owes a precheck. Treating a parameter as "unguarded" was
-    /// the premise that read `a[0..96]` of a four-element array.
+    /// vector loop owes a guard. A parameter read as unguarded would let the
+    /// lanes read past a short array.
     #[test]
-    fn test_owed_prechecks_checked_param_buffer_owes_a_precheck() {
+    fn test_guard_owed_checked_param_buffer_owes_a_precheck() {
         let a = array(HirExprKind::Param(ParamId::new(0)));
         let n = array(HirExprKind::Param(ParamId::new(1)));
         let zero = lit(0);
-        let owed = owed_prechecks(
-            &[buffer(&a, BoundsCheckPolicy::Checked)],
-            span(&zero, &n),
-            &counts_of(&[]),
-        )
-        .expect("a literal-zero start admits a precheck");
-        assert_eq!(owed.len(), 1);
-    }
-
-    /// `(0 as i64)..n`, the stdlib's `i64` range: the start is read through the
-    /// widening cast.
-    #[test]
-    fn test_owed_prechecks_widening_cast_lower_bound_is_accepted() {
-        let a = array(HirExprKind::Param(ParamId::new(0)));
-        let n = array(HirExprKind::Param(ParamId::new(1)));
-        let zero = cast_i64_zero();
-        let owed = owed_prechecks(
-            &[buffer(&a, BoundsCheckPolicy::Checked)],
-            span(&zero, &n),
-            &counts_of(&[]),
-        )
-        .expect("a widening-cast literal-zero start admits a precheck");
-        assert_eq!(owed.len(), 1);
-        assert_eq!(owed[0].start, 0);
+        let owed =
+            access(&a, BoundsCheckPolicy::Checked).guard_owed(span(&zero, &n), &counts_of(&[]));
+        assert_eq!(owed, GuardOwed::Precheck);
     }
 
     /// A local with no constant count is guarded like any other buffer.
     #[test]
-    fn test_owed_prechecks_checked_local_without_count_owes_a_precheck() {
+    fn test_guard_owed_checked_local_without_count_owes_a_precheck() {
         let a = array(HirExprKind::Local(LocalId::new(0)));
         let locals = [local_with_count(0, None)];
         let (zero, hi) = (lit(0), lit(16));
-        let owed = owed_prechecks(
-            &[buffer(&a, BoundsCheckPolicy::Checked)],
-            span(&zero, &hi),
-            &counts_of(&locals),
-        )
-        .expect("a literal-zero start admits a precheck");
-        assert_eq!(owed.len(), 1);
+        let owed = access(&a, BoundsCheckPolicy::Checked)
+            .guard_owed(span(&zero, &hi), &counts_of(&locals));
+        assert_eq!(owed, GuardOwed::Precheck);
     }
 
     /// A literal span inside the constant count is the access lowering leaves
     /// unguarded, so nothing is owed; one past it is guarded.
     #[test]
-    fn test_owed_prechecks_constant_count_covers_a_literal_span() {
+    fn test_guard_owed_constant_count_covers_a_literal_span() {
         let a = array(HirExprKind::Local(LocalId::new(0)));
         let locals = [local_with_count(0, Some(8))];
         let counts = counts_of(&locals);
         let zero = lit(0);
-        let within = [buffer(&a, BoundsCheckPolicy::Checked)];
+        let scalar = access(&a, BoundsCheckPolicy::Checked);
         let (eight, ten) = (lit(8), lit(10));
-        assert!(owed_prechecks(&within, span(&zero, &eight), &counts).is_some_and(|o| o.is_empty()));
-        assert!(owed_prechecks(&within, span(&zero, &ten), &counts).is_some_and(|o| o.len() == 1));
+        assert_eq!(
+            scalar.guard_owed(span(&zero, &eight), &counts),
+            GuardOwed::Proven
+        );
+        assert_eq!(
+            scalar.guard_owed(span(&zero, &ten), &counts),
+            GuardOwed::Precheck
+        );
         let inclusive = LaneSpan {
             lo: &zero,
             hi: &eight,
             inclusive: true,
         };
-        assert!(owed_prechecks(&within, inclusive, &counts).is_some_and(|o| o.len() == 1));
+        assert_eq!(scalar.guard_owed(inclusive, &counts), GuardOwed::Precheck);
+    }
+
+    /// A member of a record reads `stride * i + member`: the last index of eight
+    /// records of three is `3 * 7 + 2`, so twenty-four elements cover it and
+    /// twenty-three do not.
+    #[test]
+    fn test_guard_owed_a_strided_access_is_covered_by_its_last_record() {
+        let a = array(HirExprKind::Local(LocalId::new(0)));
+        let (zero, eight) = (lit(0), lit(8));
+        let mut scalar = access(&a, BoundsCheckPolicy::Checked);
+        scalar.stride = 3;
+        scalar.offset = 2;
+        let whole = [local_with_count(0, Some(24))];
+        assert_eq!(
+            scalar.guard_owed(span(&zero, &eight), &counts_of(&whole)),
+            GuardOwed::Proven
+        );
+        let short = [local_with_count(0, Some(23))];
+        assert_eq!(
+            scalar.guard_owed(span(&zero, &eight), &counts_of(&short)),
+            GuardOwed::Precheck
+        );
+    }
+
+    /// A member below the last one does not shorten the read: one wide load
+    /// covers the whole record range, so eight records of three need `3 * 8`
+    /// elements whatever member the lanes name. Twenty-three leaves the last
+    /// record's tail unread by the scalar access and read by the wide load.
+    #[test]
+    fn test_guard_owed_a_low_member_still_reads_to_the_last_record() {
+        let a = array(HirExprKind::Local(LocalId::new(0)));
+        let (zero, eight) = (lit(0), lit(8));
+        let mut scalar = access(&a, BoundsCheckPolicy::Checked);
+        scalar.stride = 3;
+        scalar.offset = 0;
+        let short = [local_with_count(0, Some(23))];
+        assert_eq!(
+            scalar.guard_owed(span(&zero, &eight), &counts_of(&short)),
+            GuardOwed::Precheck
+        );
+        let whole = [local_with_count(0, Some(24))];
+        assert_eq!(
+            scalar.guard_owed(span(&zero, &eight), &counts_of(&whole)),
+            GuardOwed::Proven
+        );
+    }
+
+    /// A precheck's `extent` reaches the last element the access reads, not the
+    /// index it names: a record member is loaded as one record-wide vector, so
+    /// the guard covers `stride - member` elements past it.
+    #[test]
+    fn test_precheck_extent_reaches_the_last_element_of_a_record() {
+        let a = array(HirExprKind::Local(LocalId::new(0)));
+        let site = BufferSite {
+            receiver: a,
+            len_source: HirLenSource::Header,
+        };
+        let record = OwedAccess {
+            buffer: BufferId(0),
+            stride: 3,
+            offset: 1,
+        };
+        let precheck = site.precheck(record, 0, lit(8), &mut |n| lit(n));
+        assert_eq!(precheck.extent, 2, "3 - 1 elements past the member");
+
+        let element = OwedAccess {
+            buffer: BufferId(0),
+            stride: 1,
+            offset: -2,
+        };
+        let precheck = site.precheck(element, 0, lit(8), &mut |n| lit(n));
+        assert_eq!(precheck.extent, 1);
+    }
+
+    /// An access shifted past the end is no longer covered by the count.
+    #[test]
+    fn test_guard_owed_an_offset_past_the_constant_count_owes_a_precheck() {
+        let a = array(HirExprKind::Local(LocalId::new(0)));
+        let locals = [local_with_count(0, Some(8))];
+        let counts = counts_of(&locals);
+        let (zero, eight) = (lit(0), lit(8));
+        let mut scalar = access(&a, BoundsCheckPolicy::Checked);
+        scalar.offset = 1;
+        assert_eq!(
+            scalar.guard_owed(span(&zero, &eight), &counts),
+            GuardOwed::Precheck
+        );
     }
 
     /// A local the body re-binds keeps the *declaring* buffer's count on the
-    /// field: the repair that clears it is an analysis, and every transform
-    /// runs before every analysis. Trusting it here reads a literal span as
-    /// covered by a buffer the local no longer names and drops the precheck —
-    /// the vector lanes then write past the shorter buffer, where the scalar
-    /// access still traps against its header.
+    /// field: trusting it here reads a literal span as covered by a buffer the
+    /// local no longer names and drops the precheck — the vector lanes then
+    /// write past the shorter buffer, where the scalar access still traps
+    /// against its header.
     #[test]
-    fn test_owed_prechecks_rebound_local_owes_a_precheck() {
+    fn test_guard_owed_rebound_local_owes_a_precheck() {
         let a = array(HirExprKind::Local(LocalId::new(0)));
         let locals = [local_with_count(0, Some(64))];
-        let counts = BufferCounts::of(&rebinding(0), &locals).trusted();
-        assert_eq!(counts.get(&LocalId::new(0)), None);
+        let counts = BufferCounts::of(&rebinding(0), &locals);
+        assert_eq!(counts.count(LocalId::new(0)), Some(BufferCount::Rebound));
         let (zero, hi) = (lit(0), lit(32));
-        let owed = owed_prechecks(
-            &[buffer(&a, BoundsCheckPolicy::Checked)],
-            span(&zero, &hi),
-            &counts,
-        )
-        .expect("a literal-zero start admits a precheck");
-        assert_eq!(owed.len(), 1);
+        let owed = access(&a, BoundsCheckPolicy::Checked).guard_owed(span(&zero, &hi), &counts);
+        assert_eq!(owed, GuardOwed::Precheck);
+    }
+
+    /// A parameter whose caller grants a count reads like a declared local: a
+    /// literal span inside it owes nothing, one past it still does.
+    #[test]
+    fn test_guard_owed_granted_param_count_covers_a_literal_span() {
+        let a = array(HirExprKind::Param(ParamId::new(0)));
+        let counts = BufferCounts::of_function(&granted_function(HirBlock::empty(Span::dummy())));
+        let zero = lit(0);
+        let scalar = access(&a, BoundsCheckPolicy::Checked);
+        let (inside, past) = (
+            lit(i128::from(GRANTED_COUNT)),
+            lit(i128::from(GRANTED_COUNT) + 1),
+        );
+        assert_eq!(
+            scalar.guard_owed(span(&zero, &inside), &counts),
+            GuardOwed::Proven
+        );
+        assert_eq!(
+            scalar.guard_owed(span(&zero, &past), &counts),
+            GuardOwed::Precheck
+        );
+    }
+
+    /// The grant is true at entry only: a body that re-binds the parameter may
+    /// hold a shorter buffer by the time the lanes run.
+    #[test]
+    fn test_guard_owed_rebound_param_owes_a_precheck() {
+        let a = array(HirExprKind::Param(ParamId::new(0)));
+        let body = writing(HirLValue::Param(ParamId::new(0)));
+        let counts = BufferCounts::of_function(&granted_function(body));
+        assert_eq!(
+            counts.param_count(ParamId::new(0)),
+            Some(BufferCount::Rebound)
+        );
+        let (zero, hi) = (lit(0), lit(8));
+        let owed = access(&a, BoundsCheckPolicy::Checked).guard_owed(span(&zero, &hi), &counts);
+        assert_eq!(owed, GuardOwed::Precheck);
     }
 
     /// A guard sema already proved away, or one the author waived, is not owed.
     #[test]
-    fn test_owed_prechecks_elided_and_waived_owe_nothing() {
+    fn test_guard_owed_elided_and_waived_owe_nothing() {
         let a = array(HirExprKind::Param(ParamId::new(0)));
         let n = array(HirExprKind::Param(ParamId::new(1)));
         for check in [BoundsCheckPolicy::Elided, BoundsCheckPolicy::Waived] {
-            assert!(
-                owed_prechecks(&[buffer(&a, check)], span(&n, &n), &counts_of(&[]))
-                    .is_some_and(|o| o.is_empty())
-            );
+            let owed = access(&a, check).guard_owed(span(&n, &n), &counts_of(&[]));
+            assert_eq!(owed, GuardOwed::Nothing);
         }
     }
 
     /// A `ptr<T>` receiver has no guard to drop; a precheck on it aborts codegen.
     #[test]
-    fn test_owed_prechecks_checked_ptr_receiver_owes_nothing() {
+    fn test_guard_owed_checked_ptr_receiver_owes_nothing() {
         let buf = array(HirExprKind::Local(LocalId::new(0)));
-        let mut indexed = buffer(&buf, BoundsCheckPolicy::Checked);
-        indexed.len_source = HirLenSource::Unknown;
+        let mut scalar = access(&buf, BoundsCheckPolicy::Checked);
+        scalar.len_source = HirLenSource::Unknown;
         let (zero, hi) = (lit(0), lit(64));
-        assert!(
-            owed_prechecks(&[indexed], span(&zero, &hi), &counts_of(&[]))
-                .is_some_and(|o| o.is_empty())
+        assert_eq!(
+            scalar.guard_owed(span(&zero, &hi), &counts_of(&[])),
+            GuardOwed::Nothing
         );
-    }
-
-    /// A precheck bounds the span from above only: with a start that could
-    /// be negative, an owed guard leaves the loop scalar.
-    #[test]
-    fn test_owed_prechecks_runtime_start_with_an_owed_guard_stays_scalar() {
-        let a = array(HirExprKind::Param(ParamId::new(0)));
-        let lo = array(HirExprKind::Param(ParamId::new(1)));
-        let hi = lit(64);
-        assert!(owed_prechecks(
-            &[buffer(&a, BoundsCheckPolicy::Checked)],
-            span(&lo, &hi),
-            &counts_of(&[])
-        )
-        .is_none());
     }
 }

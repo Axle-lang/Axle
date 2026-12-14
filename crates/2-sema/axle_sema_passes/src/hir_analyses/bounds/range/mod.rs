@@ -33,6 +33,7 @@ mod eval_pure;
 mod held_range;
 mod interp;
 mod jumps;
+mod loop_exec;
 mod loop_guard;
 mod narrow;
 mod place;

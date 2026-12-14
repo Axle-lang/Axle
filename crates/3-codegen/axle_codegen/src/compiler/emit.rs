@@ -21,10 +21,11 @@ use axle_link::system_libs::{HostPaths, SystemLibs};
 use axle_link::RuntimeArchives;
 
 use super::machine_level::MachineLevel;
-use super::{parallel, pipeline, Compiler, DefaultLinkage};
+use super::pipeline::{self, PassMachine};
+use super::{parallel, Compiler, DefaultLinkage};
 use crate::binary::{
     self, module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
-    BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
+    BinaryEmitPlan, ObjectEmit, TargetCpu,
 };
 use crate::error::msg;
 use crate::post_link;
@@ -38,7 +39,7 @@ impl Compiler {
     pub fn compile_hir_to_ir_str(&self, hir: &HirProgram) -> Result<String, Vec<CodegenError>> {
         let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
-        self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
+        self.run_passes(&module, &self.pass_target_machine()?)?;
         Ok(module.ir_text())
     }
 
@@ -127,6 +128,7 @@ impl Compiler {
             true => REACH_PROBE,
             false => IR_BUILD,
         };
+
         let module = timed(prof, row, STAGE_DEPTH, || {
             self.prepare_user_module(hir, &context, &UnitPlan::whole_program())
         })?;
@@ -152,11 +154,11 @@ impl Compiler {
         let prof = plan.prof;
         let machine = self.pass_target_machine()?;
         timed(prof, LLVM_OPT, STAGE_DEPTH, || {
-            self.run_passes(module, machine.as_ref())
+            self.run_passes(module, &machine)
         })?;
-        let result = timed(prof, EMIT_LINK, STAGE_DEPTH, || match machine {
-            Some(m) => module_to_binary_with_machine(module, &m, plan),
-            None => module_to_binary_with_cpu(
+        let result = timed(prof, EMIT_LINK, STAGE_DEPTH, || match &machine {
+            PassMachine::Tuned(tuned) => module_to_binary_with_machine(module, tuned, plan),
+            PassMachine::Generic => module_to_binary_with_cpu(
                 module,
                 TargetCpu::Generic,
                 self.opt_level.to_machine(),
@@ -200,7 +202,8 @@ impl Compiler {
         post_link::stamp_stack_probes(&module, &blob.effective_target());
         post_link::stamp_unwind_tables(&module);
         pipeline::verify_module(&module)?;
-        blob.run_passes(&module, blob.pass_target_machine()?.as_ref())?;
+        blob.run_passes(&module, &blob.pass_target_machine()?)?;
+
         // `Module::bitcode` ends with the nul terminator the kernel's reader
         // expects; the CLI trims it for strict readers at its write boundary.
         Ok(module.bitcode())
@@ -265,18 +268,11 @@ impl Compiler {
         let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         let machine = self.pass_target_machine()?;
-        self.run_passes(&module, machine.as_ref())?;
+        self.run_passes(&module, &machine)?;
         ensure_parent_dir(output)?;
         let emit = ObjectEmit {
             file_type,
-            machine: match &machine {
-                Some(m) => MachineSource::Shared(m),
-                None => MachineSource::Build {
-                    cpu: TargetCpu::Generic,
-                    opt: self.opt_level.to_machine(),
-                    reloc: self.reloc_mode(),
-                },
-            },
+            machine: self.object_machine(&machine),
             prof: None,
         };
         binary::write_module(&module, output, &emit).map_err(|e| vec![e])
@@ -289,6 +285,7 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
     let Some(parent) = output.parent() else {
         return Ok(());
     };
+
     if parent.as_os_str().is_empty() {
         return Ok(());
     }

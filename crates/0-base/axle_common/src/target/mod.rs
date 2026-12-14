@@ -18,7 +18,7 @@ mod identity;
 pub mod predicate;
 pub mod relocation;
 
-pub use features::SimdCapabilities;
+pub use features::{RuntimeUpgrade, SimdCapabilities};
 pub use identity::{
     all_triples, axes_of_triple, triple_for, Arch, CargoTargetError, Platform, Target, TargetFacts,
     CARGO_TARGET_ARCH_VAR, CARGO_TARGET_OS_VAR, TARGET_TRIPLE_LINUX_AARCH64,

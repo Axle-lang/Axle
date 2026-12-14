@@ -485,7 +485,7 @@ fn simd_shuffle_in_range_indices_accepted() {
     // const-folds the elements and deliberately rejects a `let`-bound array
     // (sema does not trace an array's initializer through reassignment).
     // Indices are the vector's own lanes `[0, lanes)` — `shuffle` is a
-    // mono-vector permute (`shufflevector(v, undef, mask)`).
+    // mono-vector permute (`shufflevector(v, poison, mask)`).
     let src = "fn main() : void { \
                    let v : i32x4 = i32x4.splat(0); \
                    let r : i32x4 = v.shuffle([0, 1, 3, 2]); \
@@ -510,11 +510,11 @@ fn simd_shuffle_index_out_of_range_is_e0716() {
 }
 
 /// An index in `[lanes, 2*lanes)` — here `4` for an `i32x4` — must be
-/// rejected: `lower_shuffle` emits `shufflevector(v, undef, mask)`, so lane 4
-/// selects the `undef` operand and yields a poison lane. Sema rejects it
+/// rejected: `lower_shuffle` emits `shufflevector(v, poison, mask)`, so lane 4
+/// selects the `poison` operand and yields a poison lane. Sema rejects it
 /// (E0716) so the accepted range matches what codegen can soundly emit.
 #[test]
-fn simd_shuffle_index_in_undef_half_is_e0716() {
+fn simd_shuffle_index_in_the_poison_half_is_e0716() {
     let src = "fn main() : void { \
                    let v : i32x4 = i32x4.splat(0); \
                    let r : i32x4 = v.shuffle([0, 4, 0, 0]); \
@@ -522,7 +522,7 @@ fn simd_shuffle_index_in_undef_half_is_e0716() {
     let errs = analyze_code(src).err().unwrap_or_default();
     assert!(
         errs.iter().any(|e| format!("{}", e.code) == "E0716"),
-        "shuffle index 4 (the undef half for i32x4) must be rejected (E0716), got {errs:?}"
+        "shuffle index 4 (the poison half for i32x4) must be rejected (E0716), got {errs:?}"
     );
 }
 

@@ -4,7 +4,8 @@
 //! read-only borrow: the body may read it but may not **write** a field or an
 //! element through it, nor **call a `mut self` / `own self` method** on it
 //! (which would mutate it transitively), nor **hand it to a `mut` parameter**
-//! of a callee (which writes what it is handed).
+//! of a callee (which writes what it is handed), nor **store lanes or words
+//! into it** (`v.store(p, i)`, `setU32BE(p, …)`, which write its buffer).
 //!
 //! The rule is the same whatever the type, so a signature answers "can this
 //! call change my value?" without the reader opening the type's declaration.
@@ -60,22 +61,26 @@ pub(crate) fn check_function(
     ) {
         return;
     }
+
     let receiver = f.receiver_param();
     let names = StorageNames::of_function_following(program, f, sources);
     for param in &f.params {
         if param.ownership != OwnershipKind::Borrowed {
             continue;
         }
+
         let role = if Some(param.id) == receiver {
             ParamRole::Receiver
         } else {
             ParamRole::Ordinary
         };
+
         // A raw pointer is memory the program manages by hand: it carries no
         // contract a prefix could state, and `unsafe` is what announces it.
         if role == ParamRole::Ordinary && param.ty.is_raw_pointer() {
             continue;
         }
+
         let mut checker = ReadOnlyChecker {
             program,
             names: &names,
@@ -126,14 +131,25 @@ impl HirVisit for ReadOnlyChecker<'_> {
             // call's receiver mutates it transitively.
             HirExprKind::Call(call) => {
                 let receiver_arg = call.args.first();
+
                 if receiver_arg.is_some_and(|arg| self.expr_roots_at_param(arg)) {
                     let callee = self.program.callee_receiver(&call.target);
                     if let Some(callee) = callee.filter(CalleeReceiver::may_write) {
                         self.report_call(callee.method, expr);
                     }
                 }
+
                 if self.lends_param_to_a_mut_parameter(call) {
                     self.report_lend(expr);
+                }
+
+                // A vector or word store writes the buffer it is handed, as
+                // `p[i] = x` would.
+                if call
+                    .written_argument()
+                    .is_some_and(|buffer| self.expr_roots_at_param(buffer))
+                {
+                    self.report_write(expr);
                 }
             }
             _ => {}
@@ -310,6 +326,42 @@ fn pick(o : Wrap) : Node { return o.inner; }
     #[test]
     fn test_getter_result_of_a_mut_parameter_is_writable() {
         assert_accepted("fn w(mut h : Node) : i32 { var d = h.cell(); d.n = 0; return h.n; }");
+    }
+
+    #[test]
+    fn test_vector_store_through_a_readonly_parameter_is_e0283() {
+        assert_refused_as_e0283(
+            "fn w(o : f32[]) : i32 { f32x8.splat(1.0 as f32).store(o, 0); return 0; }",
+        );
+    }
+
+    #[test]
+    fn test_vector_store_through_a_local_naming_the_parameter_is_e0283() {
+        assert_refused_as_e0283(
+            "fn w(o : i32[]) : i32 { let d = o; i32x4.splat(1).store(d, 0); return 0; }",
+        );
+    }
+
+    #[test]
+    fn test_word_store_through_a_readonly_parameter_is_e0283() {
+        assert_refused_as_e0283("fn w(b : i8[]) : i32 { setU32BE(b, 0, 7 as u32); return 0; }");
+    }
+
+    #[test]
+    fn test_vector_store_through_a_mut_parameter_is_accepted() {
+        assert_accepted(
+            "fn w(mut o : f32[]) : i32 { f32x8.splat(1.0 as f32).store(o, 0); return 0; }",
+        );
+    }
+
+    #[test]
+    fn test_vector_load_from_a_readonly_parameter_is_accepted() {
+        assert_accepted("fn w(o : f32[]) : f32 { let v : f32x8 = f32x8.load(o, 0); return v[0]; }");
+    }
+
+    #[test]
+    fn test_word_read_from_a_readonly_parameter_is_accepted() {
+        assert_accepted("fn w(b : i8[]) : u32 { return getU32BE(b, 0); }");
     }
 
     #[test]

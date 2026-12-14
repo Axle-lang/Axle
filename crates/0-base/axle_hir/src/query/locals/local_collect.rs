@@ -152,25 +152,22 @@ impl HirVisit for Escape {
         }
     }
 }
-/// Does `local` escape `block` **as a whole value** — i.e. is its pointer read
+
+/// Does `local` escape `block` **as a whole value**: is its pointer read
 /// anywhere the reference could outlive `block`, rather than only to reach one
-/// of its own fields/elements?
+/// of its own fields or elements?
 ///
-/// Conservative and sound: a read of `local` counts as an escape **unless** it
-/// is the immediate receiver of a field (`local.f`), safe-field (`local?.f`),
-/// or index (`local[i]`) access — those extract a separate value, leaving the
-/// object pointer contained. Every other occurrence — a bare read fed to a
-/// call / return / throw / store / aggregate / `&local`, or a capture into a
-/// closure / `spawn` — is treated as an escape. The walker only ever *widens*
-/// the escaping set (an unrecognised position is reached through
-/// [`walk_hir_expr`] and its bare read flagged), so the answer errs toward
-/// `true`: a false positive keeps a resource live (a benign leak), never frees
-/// one still reachable.
+/// A read counts as an escape unless it is the immediate receiver of a field
+/// (`local.f`), safe-field (`local?.f`) or index (`local[i]`) access, which
+/// extract a separate value. Any other occurrence — a bare read fed to a call,
+/// return, throw, store or aggregate, `&local`, or a capture into a closure or
+/// `spawn` — is one. An unrecognised position is reached through
+/// [`walk_hir_expr`] and flagged, so the answer errs toward `true`: a false
+/// positive keeps a resource live (a leak), never frees one still reachable.
 ///
-/// The sole consumer is the catch-binding ownership stamp
-/// (`hir_builder`'s try/catch lowering → `HirCatchClause::binding_owned`): the
-/// caught exception object may be freed at the handler's scope exit only when
-/// its binding does not escape the handler.
+/// Its one consumer is the catch-binding ownership stamp
+/// (`HirCatchClause::binding_owned`): the caught exception may be freed at the
+/// handler's exit only when its binding does not escape the handler.
 pub fn value_escapes_block(block: &HirBlock, local: LocalId) -> bool {
     let mut e = Escape {
         binding: local,
@@ -220,6 +217,7 @@ impl HirVisit for BindingReads {
         if let HirExprKind::Local(id) = expr.kind {
             self.locals.insert(id);
         }
+
         if let HirExprKind::Param(id) = expr.kind {
             self.params.insert(id);
         }
@@ -258,6 +256,7 @@ impl HirBlock {
                 walk_hir_expr(self, expr);
             }
         }
+
         let mut w = Writes {
             locals: HashSet::new(),
         };
@@ -289,6 +288,7 @@ pub fn record_binding_write(
     let Some(write) = expr.kind.write() else {
         return;
     };
+
     match write.binding(WriteReach::Rebinding) {
         Some(RootBinding::Local(id)) => {
             locals.insert(id);
@@ -362,6 +362,14 @@ impl BindingWrites {
             RootBinding::Local(id) => self.locals.contains(&id),
             RootBinding::Param(id) => self.params.contains(&id),
         }
+    }
+
+    /// `true` when `value` is a plain read of a local or a parameter written
+    /// here, so reading it again may see another value.
+    pub fn rewrites(&self, value: &HirExpr) -> bool {
+        let local = value.reads_local().map(RootBinding::Local);
+        let param = value.reads_param().map(RootBinding::Param);
+        local.or(param).is_some_and(|root| self.contains(root))
     }
 
     /// `true` when nothing is written.

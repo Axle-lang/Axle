@@ -68,7 +68,7 @@
 //! op's position relative to it is behaviourally irrelevant. Ambiguous shapes
 //! (zero or several candidates) are conservatively left as a plain loop.
 
-mod alias;
+pub(in crate::hir_passes) mod alias;
 mod array_move;
 mod calloc_elision;
 mod fission;
@@ -94,6 +94,7 @@ use recognise::NormalisedLoop;
 
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     let mut ids = program.take_node_id_allocator();
+
     // Per-body alias map: aliasing is a body-local property, so a
     // fresh `AliasMap` is built for each function and each top-level
     // lambda before its block is rewritten.
@@ -110,6 +111,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
         };
         p.rewrite_block(&mut f.body);
     }
+
     // Lambdas carry no locals table here, so no `static_buf_count` is
     // reachable — with no proven buffer size every idiom candidate keeps
     // its guarded scalar loop, which is the memory-safe direction.

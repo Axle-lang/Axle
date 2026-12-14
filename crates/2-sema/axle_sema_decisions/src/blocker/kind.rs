@@ -190,6 +190,27 @@ pub enum Blocker {
     /// when it is the function's only pointer.
     AliasablePointee,
 
+    // ── the parameter-passing family ──────────────────────────────────────
+    /// A caller reaches this body by a route that knows a signature of types and
+    /// nothing of the body — a function value, a trait slot, a `spawn`, a
+    /// constructor, a foreign caller — so a convention that rests on what the
+    /// body does cannot be agreed with it.
+    SignatureSharedWithIndirectCallers,
+    /// The function calls itself, and its tail-call rewrite owns the by-value
+    /// shape of every parameter.
+    FunctionCallsItself,
+    /// The body writes the struct, or a part of it: a field store, an element
+    /// store, an array fill, a whole-value assignment.
+    ParameterWrittenInBody,
+    /// The body takes the address of the struct or of a part of it — to lend it
+    /// to a callee that writes, or to keep — so a write can reach it unseen.
+    ParameterAddressTaken,
+    /// A closure captures the parameter.
+    ParameterCapturedByClosure,
+    /// The struct is narrow enough for the argument registers, which hold it
+    /// cheaper than a store and a reload through memory.
+    StructFitsInArgumentRegisters,
+
     // ── the slot-fusion family ────────────────────────────────────────────
     /// The container did not declare all five upsert roles, or two of its
     /// methods claim the same one.

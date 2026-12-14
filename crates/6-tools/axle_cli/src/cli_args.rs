@@ -191,7 +191,9 @@ pub(crate) enum Commands {
         /// on x86-64, `generic` on AArch64) rather than the build
         /// machine. Pass `native` to tune for the machine compiling —
         /// the only spelling that does, and the one to avoid for a
-        /// binary you will ship to other machines.
+        /// binary you will ship to other machines. A CPU *feature*
+        /// (`avx512`, `+avx2`) is not a processor and is refused: give it
+        /// to `--target-features`.
         #[arg(long = "target-cpu", value_name = "CPU")]
         target_cpu: Option<String>,
 

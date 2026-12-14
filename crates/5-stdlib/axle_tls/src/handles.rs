@@ -89,6 +89,7 @@ where
         let map = lock_registry();
         Arc::clone(map.get(&handle).ok_or(Unavailable::Unknown)?)
     };
+
     let mut guard = stream.lock().map_err(|_| Unavailable::Poisoned)?;
     Ok(f(&mut guard))
 }
@@ -105,6 +106,10 @@ mod tests {
     use std::sync::TryLockError;
 
     use super::*;
+
+    /// How many times a test asks for the registry before calling it held:
+    /// far more than a neighbouring test's insertion lasts.
+    const REGISTRY_ATTEMPTS: u32 = 10_000;
 
     #[test]
     fn test_an_unknown_handle_is_not_a_stream() {
@@ -148,7 +153,9 @@ mod tests {
     /// queue behind the slowest one — and `HttpClient::getAsync` spawns
     /// exchanges precisely so they overlap. Asserted by asking whether the
     /// registry can be taken from inside `f`, which is deterministic where a
-    /// two-thread timing test is not.
+    /// two-thread timing test is not. The question is asked several times:
+    /// the registry is the process's, so a neighbouring test may hold it for
+    /// the length of one insertion, where a lock kept around `f` never frees.
     ///
     /// The handshake is lazy, so a plain loopback listener is a peer enough
     /// to register a stream against.
@@ -162,8 +169,15 @@ mod tests {
         assert_ne!(handle, 0, "a poisoned registry would answer 0");
 
         let seen = with(handle, |_| {
+            let free = (0..REGISTRY_ATTEMPTS).any(|_| {
+                let free = !matches!(registry().try_lock(), Err(TryLockError::WouldBlock));
+                if !free {
+                    std::thread::yield_now();
+                }
+                free
+            });
             assert!(
-                !matches!(registry().try_lock(), Err(TryLockError::WouldBlock)),
+                free,
                 "the registry is still locked while a stream is being worked"
             );
             Ok(0)

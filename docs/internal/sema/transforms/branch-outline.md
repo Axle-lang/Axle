@@ -6,8 +6,10 @@ is paid for once.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/branch_outline/` — `mod.rs`
 (the module contract and the candidate filter), `pass.rs` (the driver loop),
-`region.rs` (which region may leave, and what it captures), `extract.rs` (the
-move). It runs post-check, right after `dce`. Tier `Optimise`.
+`region.rs` (which region may leave), `extract.rs` (the move). What a region
+reads, writes and declares is asked of the shared `hir_passes/outlining/scan.rs`,
+and its captures cross the call by `outlining/capture.rs`. It runs post-check,
+right after `dce`. Tier `Optimise`.
 
 ## The shape it answers
 
@@ -58,9 +60,17 @@ Those three verdicts (`is_template_body`, `uses_arena`, `may_throw()` — the
 error mask's answer) are official
 stamps of `run_analyses`, which runs after this pass. The pass computes them on
 entry from the same analyses (`template_body`, `arena_usage`, `may_throw`), as
-`licm` does for `may_throw`. It stays `Optimise`, declares no inter-phase
-`requires`, and does not depend on which earlier transform computed them. The final
-stamps supersede the entry ones for every later reader.
+`licm` does for `may_throw`, through `hir_analyses::effects::body_stamps`. It stays
+`Optimise`, declares no inter-phase `requires`, and does not depend on which earlier
+transform computed them. The final stamps supersede the entry ones for every later
+reader.
+
+It also records them as current (`AnalysesRun::body_stamps`) and its row keeps them,
+so the next reader (`simd_multiversion`) does not derive them again. That holds after
+a split because of the candidate gate: what leaves is a piece of a body that uses no
+arena, raises nothing and is no template, so the new function carries exactly the
+default stamps and the caller lost only code. A `branch_outline` test holds the
+stamps it leaves to a fresh derivation over a program that splits.
 
 ## The region
 
@@ -76,7 +86,8 @@ Either form ends with its block's parked `result`. The region moves that result 
 the statement it was written as, because nothing reads its value.
 
 A region leaves only when it **allocates**: `NewArray`, `HeapAlloc`,
-`SharedAlloc`, `StackAlloc`, array literals and repeats, or a concatenation. The
+`SharedAlloc`, `StackAlloc`, array literals and repeats, or an array concatenation (a string
+concatenation does not count). The
 pass makes no guess about which branch is cold. An allocation is the path taken
 when the fast one did not fit, and next to a `malloc` a call costs nothing either
 way. A loop alone does not qualify. It is often the function's whole work (a
@@ -103,6 +114,23 @@ The region is **refused**, and the body is left as written, when it:
 Every refusal costs the fold and never a behaviour.
 
 ## The move
+
+The scan (`outlining::scan::Scan`) and the capture table
+(`outlining::capture`: `Captured::bind`, `call`, `CaptureMap`) are shared with
+`simd_multiversion::outline`, which moves a hot loop out
+([`../../simd/multiversion.md`](../../simd/multiversion.md#hot-loops-moved-out)):
+one classifier of what a run touches and one rule for how a capture is passed,
+under two callers' admission rules.
+
+The scan counts every store as a write to its root binding: an assignment, a
+store through a field or an element, and a bulk array statement
+(`ArrayFill`, `ArrayCopy`, `ArrayMove`) into its destination. A region that
+writes an outer binding it would receive by value refuses.
+
+An argument granted `mut` or `own` is a write too (`Scan::record_granted_arguments`):
+the callee stores through that parameter, and the store lands in whatever the
+caller passed. A callee whose parameters cannot be paired with the arguments is
+read as writing every one of them.
 
 The new function is a `Free` function named `naming::outlined_tail(parent)`, which
 is `<parent>$tail`. A `$` cannot occur in a source identifier, so the name never

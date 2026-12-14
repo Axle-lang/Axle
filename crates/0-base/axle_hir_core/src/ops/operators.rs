@@ -46,6 +46,21 @@ impl CmpOp {
             CmpOp::Eq | CmpOp::NotEq => false,
         }
     }
+
+    /// The comparison that holds of `(b, a)` exactly when this one holds of
+    /// `(a, b)`: `<` and `>` trade places, as do `<=` and `>=`, and the two
+    /// equality tests read the same either way.
+    #[must_use]
+    pub fn mirrored(self) -> CmpOp {
+        match self {
+            CmpOp::Less => CmpOp::Greater,
+            CmpOp::LessEq => CmpOp::GreaterEq,
+            CmpOp::Greater => CmpOp::Less,
+            CmpOp::GreaterEq => CmpOp::LessEq,
+            CmpOp::Eq => CmpOp::Eq,
+            CmpOp::NotEq => CmpOp::NotEq,
+        }
+    }
 }
 
 /// Short-circuit logical operators: `&& ||`. Operands and result
@@ -213,8 +228,8 @@ impl CastKind {
             | CastKind::IntTruncation
             | CastKind::FallibleIntNarrowing
             | CastKind::SaturatingIntNarrowing
-            | CastKind::FallibleFloatToInt
-            | CastKind::FallibleCodepoint
+            | CastKind::FallibleFloatToInt => false,
+            CastKind::FallibleCodepoint
             | CastKind::IntToFloat
             | CastKind::FloatToInt
             | CastKind::FloatWidening
@@ -245,9 +260,8 @@ impl CastKind {
             | CastKind::CheckedIntNarrowing
             | CastKind::FallibleIntNarrowing
             | CastKind::SaturatingIntNarrowing => true,
-            CastKind::IntWidening
-            | CastKind::FallibleFloatToInt
-            | CastKind::FallibleCodepoint
+            CastKind::IntWidening | CastKind::FallibleFloatToInt => false,
+            CastKind::FallibleCodepoint
             | CastKind::IntToFloat
             | CastKind::FloatToInt
             | CastKind::FloatWidening
@@ -282,8 +296,8 @@ impl CastKind {
             | CastKind::CheckedIntNarrowing
             | CastKind::FallibleIntNarrowing
             | CastKind::SaturatingIntNarrowing
-            | CastKind::FallibleFloatToInt
-            | CastKind::FallibleCodepoint
+            | CastKind::FallibleFloatToInt => false,
+            CastKind::FallibleCodepoint
             | CastKind::IntToFloat
             | CastKind::FloatToInt
             | CastKind::FloatWidening
@@ -295,11 +309,60 @@ impl CastKind {
             | CastKind::SharedPayload => false,
         }
     }
+
+    /// Whether the cast converts a number to another number, with no check,
+    /// no pointer and no object behind it.
+    pub fn is_scalar_conversion(self) -> bool {
+        match self {
+            CastKind::IntWidening
+            | CastKind::IntTruncation
+            | CastKind::IntToFloat
+            | CastKind::FloatToInt
+            | CastKind::FloatWidening
+            | CastKind::FloatTruncation => true,
+            CastKind::FallibleIntNarrowing
+            | CastKind::SaturatingIntNarrowing
+            | CastKind::FallibleFloatToInt
+            | CastKind::FallibleCodepoint => false,
+            CastKind::CheckedIntNarrowing
+            | CastKind::Reinterpret
+            | CastKind::Upcast
+            | CastKind::Downcast
+            | CastKind::EnumToInt
+            | CastKind::NullableWrap
+            | CastKind::PtrToFn
+            | CastKind::NullableUnwrap
+            | CastKind::SharedArrayPayload
+            | CastKind::SharedPayload => false,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_mirrored_swaps_the_ordering_operators_and_is_its_own_inverse() {
+        assert_eq!(CmpOp::Less.mirrored(), CmpOp::Greater);
+        assert_eq!(CmpOp::Greater.mirrored(), CmpOp::Less);
+        assert_eq!(CmpOp::LessEq.mirrored(), CmpOp::GreaterEq);
+        assert_eq!(CmpOp::GreaterEq.mirrored(), CmpOp::LessEq);
+        // (in)equality is symmetric — unchanged.
+        assert_eq!(CmpOp::Eq.mirrored(), CmpOp::Eq);
+        assert_eq!(CmpOp::NotEq.mirrored(), CmpOp::NotEq);
+        // Involutive: mirroring twice is the identity for every operator.
+        for op in [
+            CmpOp::Less,
+            CmpOp::LessEq,
+            CmpOp::Greater,
+            CmpOp::GreaterEq,
+            CmpOp::Eq,
+            CmpOp::NotEq,
+        ] {
+            assert_eq!(op.mirrored().mirrored(), op);
+        }
+    }
 
     #[test]
     fn operator_enums_are_copy() {

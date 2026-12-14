@@ -6,7 +6,7 @@ use axle_hir_core::verdict::InlineRequest;
 
 use axle_hir::program::{HirFunction, HirProgram};
 
-use crate::hir_analyses::{arena_usage, may_throw, template_body};
+use crate::hir_analyses::effects::body_stamps;
 
 use super::{extract, region};
 
@@ -14,13 +14,13 @@ use super::{extract, region};
 ///
 /// The candidate filter and the region scan read `is_template_body`,
 /// `uses_arena` and `may_throw`, whose official stamps come from `run_analyses`
-/// after this pass. They are taken here, from the same analyses, so the verdicts
-/// do not depend on which earlier transform happened to compute them; the final
-/// stamps supersede these for every later reader.
+/// after this pass. They are derived here, from the same analyses, so the
+/// verdicts do not depend on which earlier transform happened to compute them,
+/// and recorded as current: the rows after this one that read them again
+/// (`simd_multiversion`) find them standing when nothing in between touched a
+/// body, and the final stamps supersede them for every later reader.
 pub(crate) fn run(program: &mut HirProgram) {
-    template_body::run(program);
-    arena_usage::compute(program);
-    may_throw::compute(program);
+    body_stamps::recompute(program);
     let plans: Vec<_> = program
         .functions
         .iter()
@@ -31,11 +31,13 @@ pub(crate) fn run(program: &mut HirProgram) {
     if plans.is_empty() {
         return;
     }
+
     let mut ids = program.take_node_id_allocator();
     for (index, region) in &plans {
         extract::split(program, *index, region, &mut ids);
     }
     program.restore_node_id_allocator(ids);
+    body_stamps::keep_through_outlining(program);
 }
 
 /// Whether `f` is a body worth splitting: one some inline tier may fold into

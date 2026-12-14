@@ -1,0 +1,91 @@
+// EXPECTED_EXIT: 0
+// The float lane-wise ops answer, lane by lane, what the scalar method of the
+// same name answers: `sqrt`, `floor`, `ceil`, `trunc`, `round` (half away from
+// zero, kept as a float), `abs`, `laneMin` / `laneMax` (`a < b ? a : b`, so the
+// second operand when either is NaN), and `-v`.
+//
+// "The same" is bit for bit: a NaN matches a NaN, and a zero matches only the
+// zero of the same sign (`1 / x` tells them apart).
+
+fn same(a : f64, b : f64) : bool {
+    if (a != a) { return b != b; }
+    if (a != b) { return false; }
+    if (a != 0.0) { return true; }
+    return 1.0 / a == 1.0 / b;
+}
+
+fn check_f64(xs : f64[], ys : f64[]) : i32 {
+    var lanes : f64[] = new f64[4];
+    var i : i32 = 0;
+    while (i + 4 <= 16) {
+        let x : f64x4 = f64x4.load(xs, i);
+        let y : f64x4 = f64x4.load(ys, i);
+        x.sqrt().store(lanes, 0);
+        for (k of 0..4) { if (!same(lanes[k], xs[i + k].sqrt())) { return 1; } }
+        x.floor().store(lanes, 0);
+        for (k of 0..4) { if (!same(lanes[k], xs[i + k].floor())) { return 2; } }
+        x.ceil().store(lanes, 0);
+        for (k of 0..4) { if (!same(lanes[k], xs[i + k].ceil())) { return 3; } }
+        x.trunc().store(lanes, 0);
+        for (k of 0..4) { if (!same(lanes[k], xs[i + k].trunc())) { return 4; } }
+        x.abs().store(lanes, 0);
+        for (k of 0..4) { if (!same(lanes[k], xs[i + k].abs())) { return 5; } }
+        x.laneMin(y).store(lanes, 0);
+        for (k of 0..4) { if (!same(lanes[k], xs[i + k].min(ys[i + k]))) { return 6; } }
+        x.laneMax(y).store(lanes, 0);
+        for (k of 0..4) { if (!same(lanes[k], xs[i + k].max(ys[i + k]))) { return 7; } }
+        (-x).store(lanes, 0);
+        for (k of 0..4) { if (!same(lanes[k], -xs[i + k])) { return 8; } }
+        x.round().store(lanes, 0);
+        for (k of 0..4) {
+            let v : f64 = xs[i + k];
+            // The scalar `round` goes on to an `i64`: compare values where that
+            // is exact (the `i64` has no `-0.0`), and check a NaN passes through.
+            let small : bool = v == v && v < 1000000.0 && v > -1000000.0;
+            if (small && lanes[k] != v.round() as f64) { return 9; }
+            if (v != v && lanes[k] == lanes[k]) { return 10; }
+        }
+        i = i + 4;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let zero : f64 = 0.0;
+    let nan : f64 = zero / zero;
+    let inf : f64 = 1.0 / zero;
+    var xs : f64[] = new f64[16];
+    var ys : f64[] = new f64[16];
+    let picks : f64[] = [
+        zero, -zero, 0.5, -0.5, 1.5, -1.5, 2.5, -2.5,
+        nan, inf, -inf, 4.0, 2.0, 0.25, 1000000000.0, -7.75,
+    ];
+    for (k of 0..16) {
+        xs[k] = picks[k];
+        ys[k] = picks[15 - k];
+    }
+    let failed : i32 = check_f64(xs, ys);
+    if (failed != 0) { return failed; }
+
+    // The `f32` lanes follow the same rules; one row of each op.
+    let zero32 : f32 = 0.0;
+    let minus_zero32 : f32 = -zero32;
+    let one_half : f32 = 1.5;
+    let minus_one_half : f32 = -one_half;
+    let a : f32x4 = f32x4(minus_zero32, 2.25, minus_one_half, 9.0);
+    var out : f32[] = new f32[4];
+    a.sqrt().store(out, 0);
+    if (out[3] != 3.0 || out[1] != 1.5) { return 20; }
+    a.floor().store(out, 0);
+    if (out[2] != -2.0 || out[1] != 2.0) { return 21; }
+    a.round().store(out, 0);
+    if (out[2] != -2.0 || out[1] != 2.0) { return 22; }
+    a.abs().store(out, 0);
+    let one : f32 = 1.0;
+    if (one / out[0] < 0.0 || out[2] != 1.5) { return 23; }
+    (-a).store(out, 0);
+    if (one / out[0] < 0.0 || out[3] != -9.0) { return 24; }
+    a.laneMax(f32x4.splat(0.0)).store(out, 0);
+    if (out[2] != 0.0 || out[3] != 9.0) { return 25; }
+    return 0;
+}

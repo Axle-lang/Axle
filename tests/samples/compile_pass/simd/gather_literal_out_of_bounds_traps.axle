@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 1
+// A gathered lane keeps its bounds guard: the list below reads a table of 64
+// words at an index past its end in one lane, and traps (exit 1) before any
+// lane is read, as the same list read lane by lane does.
+//
+// `first` comes from an opaque call, so no pass can prove the index in range.
+// Lane 0 reads `table[first + 7]` with `first = 60`, which is 67. A gather that
+// dropped the guards would read past the end of the table and answer a stale
+// word, so this sample would not exit 1.
+
+fn opaque(x : i32) : i32 {
+    return x;
+}
+
+fn gathered_sum(first : i32) : i32 {
+    var table : i32[64] = i32[64];
+    for (i of 0..64) {
+        table[i] = i;
+    }
+    let picked : i32x8 = i32x8(
+        table[first + 7],
+        table[first],
+        table[first + 5],
+        table[first + 1],
+        table[first + 6],
+        table[first + 2],
+        table[first + 4],
+        table[first + 3]
+    );
+    return picked.sum();
+}
+
+fn main() : i32 {
+    return gathered_sum(opaque(60));
+}

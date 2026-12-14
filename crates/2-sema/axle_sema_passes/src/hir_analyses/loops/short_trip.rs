@@ -56,6 +56,7 @@ use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::int::ty_range::int_type_range;
 use axle_sema_facts::loops::counted::{step_delta, trailing_step, writes_in_expr, writes_to};
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
+use axle_sema_kernel::vectorize::TripEvidence;
 
 /// Walk every function body and refine each counting `while` the guard
 /// intervals bound below the vector floor.
@@ -63,6 +64,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     if program.loop_guard_ranges.is_empty() {
         return;
     }
+
     let guards = &program.loop_guard_ranges;
     for f in program.functions.iter_mut() {
         let mut refiner = ShortLoopRefiner {
@@ -94,15 +96,19 @@ impl ShortLoopRefiner<'_> {
         if !matches!(w.meta.trip_count, HirTripCount::Unknown) {
             return;
         }
+
         let Some(ranges) = self.guards.get(&w.condition.id) else {
             return;
         };
+
         let Some(ceiling) = trip_ceiling(w, ranges, &self.address_taken) else {
             return;
         };
-        if ceiling > AUTOVEC_MIN_TRIP_COUNT {
+
+        if !TripEvidence::Ceiling(ceiling).is_below_floor(AUTOVEC_MIN_TRIP_COUNT) {
             return;
         }
+
         if w.meta.refine_inherited_to_no_vectorize() {
             file_refinement(w.condition.id, ceiling);
         }
@@ -165,6 +171,7 @@ impl Climb {
         let HirExprKind::CmpBinary(cmp) = &guard.kind else {
             return None;
         };
+
         let first = ranges.first_test;
         let every = ranges.every_test;
         let (counter, inclusive, start, limit) = match cmp.op {
@@ -174,15 +181,18 @@ impl Climb {
             CmpOp::GreaterEq => (&cmp.rhs, true, first.rhs, every.lhs),
             CmpOp::Eq | CmpOp::NotEq => return None,
         };
+
         let HirExprKind::Local(counter_id) = counter.kind else {
             return None;
         };
+
         let (start_lo, _) = endpoints(start)?;
         let (limit_lo, limit_hi) = endpoints(limit)?;
         let (_, counter_type_hi) = endpoints(int_type_range(&counter.ty)?)?;
         if start_lo < 0 || limit_lo < 0 || limit_hi == POS_INF {
             return None;
         }
+
         Some(Self {
             counter: counter_id,
             inclusive,
@@ -200,6 +210,7 @@ impl Climb {
         if self.limit_hi.checked_add(step)? > self.counter_type_hi {
             return None;
         }
+
         let span = self.limit_hi - self.start_lo;
         let count = match (self.inclusive, span) {
             (true, span) if span < 0 => 0,

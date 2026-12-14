@@ -78,6 +78,28 @@ Both refusals come from one fact: the range evaluates its bounds once, so a term
 a call can move between iterations would turn `v < hi_at_entry` into
 `v < hi_now`, a bound the loop never held.
 
+**The restated guard of a vector loop** (`HirForLoopStmt::bounds_prechecks`,
+written by `auto_vectorize`) is judged as the access at the range's last index.
+It runs once, after `init` and before the first test, so it is recorded on a
+node of its own at that point (`note_prechecks`, `record::build_precheck_rec`).
+
+```text
+for (iv = lo; iv < n_vec; …)        precheck: receiver a, end = hi (+ offset)
+        │  read as
+        ▼
+a[hi − 1 + offset]                  upper half only
+```
+
+| The record is posed when | Why |
+|---|---|
+| step, stride and extent are `1`, with no index limit and the default window | the last index is then the end minus one, a term the store can name |
+| the first value is a literal `>= 0` | the lower half is the vectoriser's premise, so only `idx < len` is asked (`Halves::UpperOnly`) |
+| the length source is known | a guard with no length names nothing to relate to |
+
+A discharged guard is removed from the loop (`drop_discharged_prechecks`), and a
+guard that is not posed or not proven stays. Guarded by
+`crates/2-sema/axle_sema/tests/pipeline/relational_restated_guard.rs`.
+
 **Everything else** — a `for-of` over anything but a range, and `do-while` —
 models only the loop shape. A `do-while` header is a *post*-test: the body is
 entered from a `pre` node on the first iteration, and is re-entered through the
@@ -89,7 +111,9 @@ header on the latch.
 |---|---|
 | A write to the binding | `node_kills` — every relation naming that binding, and every term rooted at it |
 | A store into field `f`, through **any** receiver | every relation over `f` rooted at a name whose object the store can reach (`self.f`, `p.f`, `p.f.length`), and those names' `ContainerSize` |
-| A store through a pointer, or `&x.f` | every field term and every `ContainerSize` |
+| A store through a pointer | every field term and every `ContainerSize` |
+| `&x.f` | the terms of field `f`: a pointer the analysis does not follow may overwrite that field |
+| `&x` | the relations naming the binding `x` |
 | A **field barrier** | the relations the barrier could rebind |
 
 **A store is told apart by the field it fills, never by the name it is spelled

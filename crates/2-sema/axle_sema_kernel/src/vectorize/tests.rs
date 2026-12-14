@@ -1,0 +1,1317 @@
+//! Unit tests of the vectorisation engine over hand-built descriptions: every
+//! plan it can return and every reason it refuses.
+
+use crate::induction::{Poly, Recurrence};
+
+use super::*;
+
+const I32: Lane = Lane {
+    bits: 32,
+    class: LaneClass::Signed,
+};
+const I8: Lane = Lane {
+    bits: 8,
+    class: LaneClass::Signed,
+};
+const U32: Lane = Lane {
+    bits: 32,
+    class: LaneClass::Unsigned,
+};
+const F32: Lane = Lane {
+    bits: 32,
+    class: LaneClass::Float,
+};
+const SOURCE: u32 = 0;
+const OTHER_SOURCE: u32 = 1;
+const DESTINATION: u32 = 2;
+const BASELINE_BITS: u32 = 128;
+const AVX512_BITS: u32 = 512;
+const MIN_TRIP: u64 = 8;
+const MOST_ACCUMULATORS: u32 = 4;
+
+fn target(widest_register_bits: u32) -> Target {
+    Target {
+        widest_register_bits,
+        narrowest_register_bits: BASELINE_BITS,
+        min_trip_count: MIN_TRIP,
+        max_accumulators: MOST_ACCUMULATORS,
+        contraction: Contraction::Keep,
+        reassociation: Reassociation::Forbidden,
+    }
+}
+
+fn access(buffer: u32, offset: i128, guard: GuardOwed) -> Access {
+    strided_access(buffer, 1, offset, guard)
+}
+
+/// `buffer[stride * i + offset]`.
+fn strided_access(buffer: u32, stride: i128, offset: i128, guard: GuardOwed) -> Access {
+    let origin = Poly::constant(offset).expect("a small literal");
+    Access {
+        buffer: BufferId(buffer),
+        index: Recurrence::counter(origin, INDUCTION_LEVEL, stride),
+        guard,
+    }
+}
+
+/// A loop under construction: nodes are appended and named by their position.
+struct Body {
+    nodes: Vec<Node>,
+    stmts: Vec<Stmt>,
+    distinct: Vec<DistinctPair>,
+    residual: Residual,
+}
+
+impl Body {
+    fn new() -> Self {
+        Body {
+            nodes: Vec::new(),
+            stmts: Vec::new(),
+            distinct: Vec::new(),
+            residual: Residual::ScalarOnly,
+        }
+    }
+
+    fn node(&mut self, expr: Expr, lane: Lane) -> ExprId {
+        self.nodes.push(Node { expr, lane });
+        ExprId(u32::try_from(self.nodes.len() - 1).expect("a small arena"))
+    }
+
+    fn load(&mut self, buffer: u32, offset: i128, lane: Lane) -> ExprId {
+        self.node(Expr::Load(access(buffer, offset, GuardOwed::Nothing)), lane)
+    }
+
+    fn guarded_load(&mut self, buffer: u32, offset: i128, lane: Lane) -> ExprId {
+        self.node(
+            Expr::Load(access(buffer, offset, GuardOwed::Precheck)),
+            lane,
+        )
+    }
+
+    /// The load of member `member` of the `stride`-wide records of `buffer`.
+    fn member_load(&mut self, buffer: u32, stride: i128, member: i128, lane: Lane) -> ExprId {
+        let access = strided_access(buffer, stride, member, GuardOwed::Nothing);
+        self.node(Expr::Load(access), lane)
+    }
+
+    fn binary(&mut self, op: BinaryOp, lhs: ExprId, rhs: ExprId, lane: Lane) -> ExprId {
+        let expr = Expr::Binary {
+            op,
+            lhs,
+            rhs,
+            trap: TrapRisk::Cannot,
+        };
+        self.node(expr, lane)
+    }
+
+    fn compare(&mut self, op: CompareOp, lhs: ExprId, rhs: ExprId, lane: Lane) -> ExprId {
+        self.node(Expr::Compare { op, lhs, rhs }, lane)
+    }
+
+    fn select(
+        &mut self,
+        condition: ExprId,
+        taken: ExprId,
+        otherwise: ExprId,
+        lane: Lane,
+    ) -> ExprId {
+        let expr = Expr::Select {
+            condition,
+            taken,
+            otherwise,
+        };
+        self.node(expr, lane)
+    }
+
+    fn store(&mut self, buffer: u32, value: ExprId) {
+        let access = access(buffer, 0, GuardOwed::Nothing);
+        self.stmts.push(Stmt::Store { access, value });
+    }
+
+    fn reduce(&mut self, accumulator: u32, op: ReduceOp, operand: ExprId) {
+        self.stmts.push(Stmt::Reduce {
+            accumulator: AccumulatorId(accumulator),
+            op,
+            operand,
+        });
+    }
+
+    fn finish(self, trip: Trip) -> Loop {
+        Loop {
+            trip,
+            start: Start::Literal(0),
+            counter: Counter::Signed { bits: 32 },
+            bounds: Bounds::Stable,
+            residual: self.residual,
+            nodes: self.nodes,
+            stmts: self.stmts,
+            distinct: self.distinct,
+        }
+    }
+}
+
+/// `d[i] = a[i] * b[i]` over `trip`.
+fn zip_map(trip: Trip) -> Loop {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, I32);
+    let product = body.binary(BinaryOp::Mul, a, b, I32);
+    body.store(DESTINATION, product);
+    body.finish(trip)
+}
+
+/// `acc = acc + a[i]` over `trip`, in `lane`.
+fn sum(trip: Trip, lane: Lane) -> Loop {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, lane);
+    body.reduce(0, ReduceOp::Add, a);
+    body.finish(trip)
+}
+
+fn plan_of(described: &Loop, on: &Target) -> Plan {
+    match plan(described, on) {
+        Verdict::Vectorise(plan) => plan,
+        Verdict::Refuse(refusal) => panic!("expected a plan, refused with {refusal:?}"),
+    }
+}
+
+fn refusal_of(described: &Loop, on: &Target) -> Refusal {
+    match plan(described, on) {
+        Verdict::Refuse(refusal) => refusal,
+        Verdict::Vectorise(plan) => panic!("expected a refusal, planned {plan:?}"),
+    }
+}
+
+// ── lane selection and the remainder ──────────────────────────────────────
+
+#[test]
+fn test_plan_zip_map_runtime_fills_the_register_and_keeps_a_scalar_tail() {
+    let plan = plan_of(&zip_map(Trip::Runtime), &target(BASELINE_BITS));
+    assert_eq!(plan.lanes, 4);
+    assert_eq!(plan.tail, Tail::Scalar);
+    assert_eq!(plan.accumulators, 1);
+}
+
+#[test]
+fn test_plan_takes_the_widest_register_the_trip_fills() {
+    let wide = target(AVX512_BITS);
+    assert_eq!(plan_of(&zip_map(Trip::Constant(64)), &wide).lanes, 16);
+    assert_eq!(plan_of(&zip_map(Trip::Runtime), &wide).lanes, 16);
+}
+
+/// Twelve iterations fill eight 32-bit lanes but not sixteen: a wide host must
+/// narrow, or it would vectorise less than a narrow one.
+#[test]
+fn test_plan_narrows_to_the_width_a_constant_trip_fills() {
+    let wide = target(AVX512_BITS);
+    assert_eq!(plan_of(&zip_map(Trip::Constant(12)), &wide).lanes, 8);
+}
+
+#[test]
+fn test_plan_refuses_a_constant_trip_below_the_floor() {
+    let refusal = refusal_of(&zip_map(Trip::Constant(5)), &target(AVX512_BITS));
+    assert_eq!(refusal, Refusal::TripCountBelowVectorFloor);
+}
+
+/// The engine answers the floor question exactly as [`TripEvidence`] does,
+/// at the edge and on both sides of it.
+#[test]
+fn test_plan_floor_edge_agrees_with_the_shared_floor_question() {
+    for count in [MIN_TRIP - 1, MIN_TRIP, MIN_TRIP + 1] {
+        let verdict = plan(&zip_map(Trip::Constant(count)), &target(BASELINE_BITS));
+        let refused = matches!(verdict, Verdict::Refuse(Refusal::TripCountBelowVectorFloor));
+        assert_eq!(
+            refused,
+            TripEvidence::Exact(count).is_below_floor(MIN_TRIP),
+            "count {count}"
+        );
+    }
+}
+
+#[test]
+fn test_plan_refuses_a_reversed_range() {
+    let refusal = refusal_of(&zip_map(Trip::Constant(0)), &target(BASELINE_BITS));
+    assert_eq!(refusal, Refusal::TripCountBelowVectorFloor);
+}
+
+#[test]
+fn test_plan_constant_multiple_of_the_lanes_has_no_tail() {
+    let plan = plan_of(&zip_map(Trip::Constant(64)), &target(BASELINE_BITS));
+    assert_eq!(plan.tail, Tail::Empty);
+}
+
+#[test]
+fn test_plan_the_widest_lane_in_the_loop_sizes_the_vector() {
+    let mut body = Body::new();
+    let narrow = body.load(SOURCE, 0, I8);
+    let widened = body.node(Expr::Convert { operand: narrow }, I32);
+    body.store(DESTINATION, widened);
+    let plan = plan_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    assert_eq!(plan.lanes, 4);
+}
+
+#[test]
+fn test_plan_refuses_a_lane_with_no_vector_form() {
+    let mut body = Body::new();
+    let odd = Lane {
+        bits: 24,
+        class: LaneClass::Signed,
+    };
+    let a = body.load(SOURCE, 0, odd);
+    body.store(DESTINATION, a);
+    let refusal = refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    assert_eq!(refusal, Refusal::LaneNotVectorisable);
+}
+
+// ── the overlapping final vector ──────────────────────────────────────────
+
+fn distinct_map(trip: Trip) -> Loop {
+    let mut described = zip_map(trip);
+    described.residual = Residual::MayOverlap;
+    for source in [SOURCE, OTHER_SOURCE] {
+        described.distinct.push(DistinctPair {
+            first: BufferId(source),
+            second: BufferId(DESTINATION),
+        });
+    }
+    described
+}
+
+#[test]
+fn test_plan_overlaps_the_final_vector_when_destination_is_distinct() {
+    let plan = plan_of(&distinct_map(Trip::Constant(37)), &target(BASELINE_BITS));
+    assert_eq!(plan.tail, Tail::Overlap(OverlapEntry::Always));
+}
+
+#[test]
+fn test_plan_overlap_of_a_runtime_trip_waits_for_a_full_vector() {
+    let plan = plan_of(&distinct_map(Trip::Runtime), &target(BASELINE_BITS));
+    assert_eq!(plan.tail, Tail::Overlap(OverlapEntry::WhenRoom));
+}
+
+#[test]
+fn test_plan_keeps_the_scalar_tail_when_a_source_may_alias_the_destination() {
+    let mut described = distinct_map(Trip::Constant(37));
+    described.distinct.pop();
+    let plan = plan_of(&described, &target(BASELINE_BITS));
+    assert_eq!(plan.tail, Tail::Scalar);
+}
+
+#[test]
+fn test_plan_keeps_the_scalar_tail_when_the_destination_is_read_back() {
+    let mut body = Body::new();
+    body.residual = Residual::MayOverlap;
+    let old = body.load(DESTINATION, 0, I32);
+    let one = body.node(Expr::Invariant, I32);
+    let bumped = body.binary(BinaryOp::Add, old, one, I32);
+    body.store(DESTINATION, bumped);
+    let plan = plan_of(&body.finish(Trip::Constant(37)), &target(BASELINE_BITS));
+    assert_eq!(plan.tail, Tail::Scalar);
+}
+
+#[test]
+fn test_plan_keeps_the_scalar_tail_when_the_caller_cannot_overlap() {
+    let mut described = distinct_map(Trip::Constant(37));
+    described.residual = Residual::ScalarOnly;
+    let plan = plan_of(&described, &target(BASELINE_BITS));
+    assert_eq!(plan.tail, Tail::Scalar);
+}
+
+#[test]
+fn test_plan_never_overlaps_a_reduction() {
+    let mut described = sum(Trip::Constant(37), I32);
+    described.residual = Residual::MayOverlap;
+    let plan = plan_of(&described, &target(BASELINE_BITS));
+    assert_eq!(plan.tail, Tail::Scalar);
+}
+
+// ── reductions and the accumulator count ──────────────────────────────────
+
+#[test]
+fn test_plan_integer_sum_interleaves_accumulators_and_needs_a_cleanup() {
+    let plan = plan_of(&sum(Trip::Runtime, I32), &target(BASELINE_BITS));
+    assert_eq!(plan.accumulators, MOST_ACCUMULATORS);
+    assert_eq!(plan.cleanup, Cleanup::Needed);
+    assert_eq!(plan.chunk(), 16);
+}
+
+#[test]
+fn test_plan_integer_sum_over_whole_chunks_needs_no_cleanup() {
+    let plan = plan_of(&sum(Trip::Constant(64), I32), &target(BASELINE_BITS));
+    assert_eq!(plan.accumulators, MOST_ACCUMULATORS);
+    assert_eq!(plan.cleanup, Cleanup::Unneeded);
+}
+
+#[test]
+fn test_plan_fewer_accumulators_when_the_trip_cannot_fill_them() {
+    let plan = plan_of(&sum(Trip::Constant(8), I32), &target(BASELINE_BITS));
+    assert_eq!(plan.accumulators, 2);
+}
+
+#[test]
+fn test_plan_float_sum_is_refused_unless_reassociation_is_allowed() {
+    let described = sum(Trip::Runtime, F32);
+    let forbidden = target(BASELINE_BITS);
+    assert_eq!(
+        refusal_of(&described, &forbidden),
+        Refusal::FloatReassociation
+    );
+    let allowed = Target {
+        reassociation: Reassociation::Allowed,
+        ..forbidden
+    };
+    assert_eq!(plan_of(&described, &allowed).lanes, 4);
+}
+
+#[test]
+fn test_plan_every_integer_reduction_operator_is_exact() {
+    for op in [
+        ReduceOp::Add,
+        ReduceOp::Mul,
+        ReduceOp::And,
+        ReduceOp::Or,
+        ReduceOp::Xor,
+        ReduceOp::Min,
+        ReduceOp::Max,
+    ] {
+        let mut body = Body::new();
+        let a = body.load(SOURCE, 0, U32);
+        body.reduce(0, op, a);
+        let verdict = plan(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+        assert!(matches!(verdict, Verdict::Vectorise(_)), "{op:?}");
+    }
+}
+
+#[test]
+fn test_plan_refuses_a_bitwise_reduction_over_floats() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, F32);
+    body.reduce(0, ReduceOp::Xor, a);
+    let on = Target {
+        reassociation: Reassociation::Allowed,
+        ..target(BASELINE_BITS)
+    };
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &on),
+        Refusal::BitwiseReductionOnFloat
+    );
+}
+
+#[test]
+fn test_plan_refuses_two_reductions_into_one_accumulator() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    body.reduce(0, ReduceOp::Add, a);
+    body.reduce(0, ReduceOp::Add, a);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::AccumulatorReducedTwice
+    );
+}
+
+#[test]
+fn test_plan_two_accumulators_in_one_loop_are_independent_reductions() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, I32);
+    body.reduce(0, ReduceOp::Add, a);
+    body.reduce(1, ReduceOp::Max, b);
+    let verdict = plan(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+#[test]
+fn test_plan_refuses_a_read_of_the_accumulator() {
+    let mut body = Body::new();
+    let acc = body.node(Expr::Accumulator(AccumulatorId(0)), I32);
+    body.reduce(0, ReduceOp::Add, acc);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::AccumulatorRead
+    );
+}
+
+// ── lane-wise legality ────────────────────────────────────────────────────
+
+#[test]
+fn test_plan_refuses_the_induction_used_as_data() {
+    let mut body = Body::new();
+    let i = body.node(Expr::Induction, I32);
+    body.store(DESTINATION, i);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::InductionUsedAsValue
+    );
+}
+
+#[test]
+fn test_plan_refuses_an_operation_that_may_trap() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, I32);
+    let quotient = body.node(
+        Expr::Binary {
+            op: BinaryOp::Div,
+            lhs: a,
+            rhs: b,
+            trap: TrapRisk::May,
+        },
+        I32,
+    );
+    body.store(DESTINATION, quotient);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::MayTrap
+    );
+}
+
+#[test]
+fn test_plan_refuses_float_negation_and_bitwise_float_operations() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, F32);
+    let negated = body.node(
+        Expr::Unary {
+            op: UnaryOp::Negate,
+            operand: a,
+        },
+        F32,
+    );
+    body.store(DESTINATION, negated);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::FloatNegation
+    );
+
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, F32);
+    let b = body.load(OTHER_SOURCE, 0, F32);
+    let masked = body.binary(BinaryOp::And, a, b, F32);
+    body.store(DESTINATION, masked);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::BitwiseOnFloat
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_conversion_with_a_float_end() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let converted = body.node(Expr::Convert { operand: a }, F32);
+    body.store(DESTINATION, converted);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::FloatConversion
+    );
+}
+
+#[test]
+fn test_plan_refuses_operands_in_different_lanes() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, U32);
+    let mixed = body.binary(BinaryOp::Add, a, b, I32);
+    body.store(DESTINATION, mixed);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::MixedLanes
+    );
+}
+
+#[test]
+fn test_plan_refuses_what_the_caller_could_not_express() {
+    let mut body = Body::new();
+    let call = body.node(Expr::Opaque(Unsupported::Call), I32);
+    body.store(DESTINATION, call);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::Unsupported(Unsupported::Call)
+    );
+
+    let mut body = Body::new();
+    body.stmts.push(Stmt::Unsupported(Unsupported::Statement));
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::Unsupported(Unsupported::Statement)
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_body_with_no_effect() {
+    assert_eq!(
+        refusal_of(&Body::new().finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::NoEffect
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_node_that_reads_a_later_node() {
+    let mut body = Body::new();
+    let early = body.node(
+        Expr::Unary {
+            op: UnaryOp::Negate,
+            operand: ExprId(5),
+        },
+        I32,
+    );
+    body.store(DESTINATION, early);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::MalformedDescription
+    );
+}
+
+// ── indices and the dependence rule ───────────────────────────────────────
+
+fn offset_load_loop(source_offset: i128, distinct: bool) -> Loop {
+    let mut body = Body::new();
+    let shifted = body.load(SOURCE, source_offset, I32);
+    body.store(DESTINATION, shifted);
+    let mut described = body.finish(Trip::Runtime);
+    if distinct {
+        described.distinct.push(DistinctPair {
+            first: BufferId(SOURCE),
+            second: BufferId(DESTINATION),
+        });
+    }
+    described
+}
+
+/// A load ahead of the induction is read before any lane overwrites it, in the
+/// scalar order and in the vector one.
+#[test]
+fn test_plan_a_load_ahead_of_the_induction_is_sound_even_when_it_may_alias() {
+    let verdict = plan(&offset_load_loop(1, false), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+/// `d[i] = s[i-1]` reads what the previous iteration may have stored.
+#[test]
+fn test_plan_a_load_behind_the_induction_refuses_when_it_may_alias() {
+    assert_eq!(
+        refusal_of(&offset_load_loop(-1, false), &target(BASELINE_BITS)),
+        Refusal::LoopCarriedDependence
+    );
+}
+
+#[test]
+fn test_plan_a_load_behind_the_induction_is_sound_when_the_buffers_are_distinct() {
+    let verdict = plan(&offset_load_loop(-1, true), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+#[test]
+fn test_plan_a_shifted_load_after_a_store_to_the_same_buffer_refuses() {
+    let mut body = Body::new();
+    let first = body.load(SOURCE, 0, I32);
+    body.store(DESTINATION, first);
+    let again = body.load(DESTINATION, 1, I32);
+    body.store(OTHER_SOURCE, again);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::LoopCarriedDependence
+    );
+}
+
+#[test]
+fn test_plan_a_same_index_load_after_a_store_to_the_same_buffer_is_sound() {
+    let mut body = Body::new();
+    let first = body.load(SOURCE, 0, I32);
+    body.store(DESTINATION, first);
+    let again = body.load(DESTINATION, 0, I32);
+    body.store(OTHER_SOURCE, again);
+    let verdict = plan(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+#[test]
+fn test_plan_refuses_an_index_that_advances_further_than_a_record_may_span() {
+    let mut body = Body::new();
+    let wide = i128::from(MAX_INTERLEAVE_STRIDE) + 1;
+    let strided = Access {
+        buffer: BufferId(SOURCE),
+        index: Recurrence::counter(Poly::zero(), INDUCTION_LEVEL, wide),
+        guard: GuardOwed::Nothing,
+    };
+    let a = body.node(Expr::Load(strided), I32);
+    body.store(DESTINATION, a);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::NonUnitStride
+    );
+}
+
+#[test]
+fn test_plan_refuses_an_index_that_walks_backwards() {
+    let mut body = Body::new();
+    let backwards = Access {
+        buffer: BufferId(SOURCE),
+        index: Recurrence::counter(Poly::zero(), INDUCTION_LEVEL, -1),
+        guard: GuardOwed::Nothing,
+    };
+    let a = body.node(Expr::Load(backwards), I32);
+    body.store(DESTINATION, a);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::NonUnitStride
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_store_away_from_the_induction() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    body.stmts.push(Stmt::Store {
+        access: access(DESTINATION, 1, GuardOwed::Nothing),
+        value: a,
+    });
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::StoreNotAtInduction
+    );
+}
+
+// ── selects and masks ─────────────────────────────────────────────────────
+
+/// `d[i] = a[i] > b[i] ? a[i] : b[i]`.
+fn max_map() -> Body {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, I32);
+    let wins = body.compare(CompareOp::Gt, a, b, I32);
+    let chosen = body.select(wins, a, b, I32);
+    body.store(DESTINATION, chosen);
+    body
+}
+
+#[test]
+fn test_plan_select_over_a_comparison_vectorises() {
+    let verdict = plan(&max_map().finish(Trip::Runtime), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+#[test]
+fn test_plan_refuses_a_select_whose_condition_is_not_a_comparison() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, I32);
+    let chosen = body.select(a, a, b, I32);
+    body.store(DESTINATION, chosen);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::SelectConditionNotAComparison
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_comparison_used_as_a_value() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, I32);
+    let wins = body.compare(CompareOp::Gt, a, b, I32);
+    body.store(DESTINATION, wins);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::MaskUsedAsValue
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_mask_as_wide_as_neither_arm() {
+    let mut body = Body::new();
+    let narrow = body.load(SOURCE, 0, I8);
+    let other = body.load(OTHER_SOURCE, 0, I8);
+    let wins = body.compare(CompareOp::Gt, narrow, other, I8);
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, I32);
+    let chosen = body.select(wins, a, b, I32);
+    body.store(DESTINATION, chosen);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::MaskWidthMismatch
+    );
+}
+
+/// `d[i] = c[i] > 0 ? a[i] : 0`: the arm's load is nowhere else in the
+/// iteration, so evaluating it for a skipped lane could touch unowned memory.
+#[test]
+fn test_plan_refuses_an_arm_load_nothing_else_reaches() {
+    let mut body = Body::new();
+    let c = body.load(SOURCE, 0, I32);
+    let zero = body.node(Expr::Invariant, I32);
+    let positive = body.compare(CompareOp::Gt, c, zero, I32);
+    let a = body.load(OTHER_SOURCE, 0, I32);
+    let chosen = body.select(positive, a, zero, I32);
+    body.store(DESTINATION, chosen);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::ArmLoadsSpeculatively
+    );
+}
+
+#[test]
+fn test_plan_accepts_an_arm_load_the_condition_also_reads() {
+    let mut body = Body::new();
+    let c = body.load(SOURCE, 0, I32);
+    let zero = body.node(Expr::Invariant, I32);
+    let positive = body.compare(CompareOp::Gt, c, zero, I32);
+    let again = body.load(SOURCE, 0, I32);
+    let chosen = body.select(positive, again, zero, I32);
+    body.store(DESTINATION, chosen);
+    let verdict = plan(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+// ── temporaries ───────────────────────────────────────────────────────────
+
+#[test]
+fn test_plan_a_temporary_read_after_its_definition_vectorises() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    body.stmts.push(Stmt::Let {
+        temp: TempId(0),
+        value: a,
+    });
+    let t = body.node(Expr::Temp(TempId(0)), I32);
+    let doubled = body.binary(BinaryOp::Add, t, t, I32);
+    body.store(DESTINATION, doubled);
+    let verdict = plan(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+#[test]
+fn test_plan_refuses_a_temporary_read_before_its_definition() {
+    let mut body = Body::new();
+    let t = body.node(Expr::Temp(TempId(0)), I32);
+    body.store(DESTINATION, t);
+    let a = body.load(SOURCE, 0, I32);
+    body.stmts.push(Stmt::Let {
+        temp: TempId(0),
+        value: a,
+    });
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::TemporaryNotDefined
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_temporary_defined_twice() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    for _ in 0..2 {
+        body.stmts.push(Stmt::Let {
+            temp: TempId(0),
+            value: a,
+        });
+    }
+    body.store(DESTINATION, a);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::TemporaryNotDefined
+    );
+}
+
+// ── fused multiply-add ────────────────────────────────────────────────────
+
+/// `d[i] = a[i] * b[i] + c[i]` in floats.
+fn axpy() -> Loop {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, F32);
+    let b = body.load(OTHER_SOURCE, 0, F32);
+    let c = body.load(DESTINATION + 1, 0, F32);
+    let product = body.binary(BinaryOp::Mul, a, b, F32);
+    let sum = body.binary(BinaryOp::Add, product, c, F32);
+    body.store(DESTINATION, sum);
+    body.finish(Trip::Runtime)
+}
+
+#[test]
+fn test_plan_fuses_a_float_multiply_add_when_the_contract_allows() {
+    let fusing = Target {
+        contraction: Contraction::Fuse,
+        ..target(BASELINE_BITS)
+    };
+    let plan = plan_of(&axpy(), &fusing);
+    assert_eq!(plan.fused.len(), 1);
+    let fusion = plan.fused[0];
+    assert_eq!(plan.fusion_of(fusion.add), Some(&fusion));
+    assert_eq!(fusion.addend, ExprId(2));
+}
+
+#[test]
+fn test_plan_keeps_a_float_multiply_add_apart_when_it_must_round_twice() {
+    assert!(plan_of(&axpy(), &target(BASELINE_BITS)).fused.is_empty());
+}
+
+#[test]
+fn test_plan_never_fuses_an_integer_multiply_add() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, I32);
+    let product = body.binary(BinaryOp::Mul, a, b, I32);
+    let sum = body.binary(BinaryOp::Add, product, a, I32);
+    body.store(DESTINATION, sum);
+    let fusing = Target {
+        contraction: Contraction::Fuse,
+        ..target(BASELINE_BITS)
+    };
+    assert!(plan_of(&body.finish(Trip::Runtime), &fusing)
+        .fused
+        .is_empty());
+}
+
+// ── bounds and guards ─────────────────────────────────────────────────────
+
+#[test]
+fn test_plan_refuses_a_bound_the_loop_writes_or_cannot_repeat() {
+    for (bounds, expected) in [
+        (Bounds::WrittenByLoop, Refusal::BoundWrittenByLoop),
+        (Bounds::NotDuplicable, Refusal::BoundNotDuplicable),
+    ] {
+        let mut described = zip_map(Trip::Runtime);
+        described.bounds = bounds;
+        assert_eq!(refusal_of(&described, &target(BASELINE_BITS)), expected);
+    }
+}
+
+fn guarded_copy(start: Start, offset: i128) -> Loop {
+    let mut body = Body::new();
+    let a = body.guarded_load(SOURCE, offset, I32);
+    body.store(DESTINATION, a);
+    let mut described = body.finish(Trip::Runtime);
+    described.start = start;
+    described
+}
+
+#[test]
+fn test_plan_a_guarded_access_is_restated_once_from_a_literal_start() {
+    let plan = plan_of(&guarded_copy(Start::Literal(0), 0), &target(BASELINE_BITS));
+    assert_eq!(plan.guards.start, 0);
+    assert_eq!(
+        plan.guards.accesses,
+        vec![OwedAccess {
+            buffer: BufferId(SOURCE),
+            stride: 1,
+            offset: 0,
+        }]
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_guarded_access_from_an_unknown_start() {
+    assert_eq!(
+        refusal_of(&guarded_copy(Start::Unknown, 0), &target(BASELINE_BITS)),
+        Refusal::StartNotNonNegativeLiteral
+    );
+}
+
+#[test]
+fn test_plan_refuses_a_guarded_access_whose_offset_reaches_below_zero() {
+    let mut described = guarded_copy(Start::Literal(0), -1);
+    described.distinct.push(DistinctPair {
+        first: BufferId(SOURCE),
+        second: BufferId(DESTINATION),
+    });
+    assert_eq!(
+        refusal_of(&described, &target(BASELINE_BITS)),
+        Refusal::StartNotNonNegativeLiteral
+    );
+}
+
+#[test]
+fn test_plan_an_unguarded_loop_owes_nothing_from_an_unknown_start() {
+    let mut described = zip_map(Trip::Runtime);
+    described.start = Start::Unknown;
+    let plan = plan_of(&described, &target(BASELINE_BITS));
+    assert!(plan.guards.accesses.is_empty());
+}
+
+// ── interleaved records ───────────────────────────────────────────────────
+
+/// Elements in one record of the interleaved image the fixtures read.
+const RECORD: i128 = 3;
+
+/// `plane[k][i] = image[3 * i + member_k]` for each member: the planes come out
+/// of one interleaved buffer. With `distinct`, the image is proven apart from
+/// every plane.
+fn deinterleave(members: &[i128], distinct: bool) -> Loop {
+    let mut body = Body::new();
+    let mut planes = Vec::new();
+    for (position, member) in members.iter().enumerate() {
+        let plane = DESTINATION + u32::try_from(position).expect("a few planes");
+        let loaded = body.member_load(SOURCE, RECORD, *member, I32);
+        body.store(plane, loaded);
+        planes.push(plane);
+    }
+    let mut described = body.finish(Trip::Runtime);
+    if distinct {
+        described.distinct = planes
+            .into_iter()
+            .map(|plane| DistinctPair {
+                first: BufferId(SOURCE),
+                second: BufferId(plane),
+            })
+            .collect();
+    }
+    described
+}
+
+#[test]
+fn test_plan_a_whole_record_read_at_a_stride_vectorises() {
+    let verdict = plan(&deinterleave(&[0, 1, 2], true), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+/// A group whose members are read in any order, a member twice included, is
+/// the same record.
+#[test]
+fn test_plan_a_record_group_does_not_depend_on_the_order_of_its_members() {
+    let verdict = plan(&deinterleave(&[2, 0, 1, 1], true), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+#[test]
+fn test_plan_a_record_with_a_member_missing_refuses() {
+    assert_eq!(
+        refusal_of(&deinterleave(&[0, 2], true), &target(BASELINE_BITS)),
+        Refusal::InterleaveGroupHasGap
+    );
+}
+
+#[test]
+fn test_plan_a_member_outside_the_record_refuses() {
+    assert_eq!(
+        refusal_of(&deinterleave(&[0, 1, 3], true), &target(BASELINE_BITS)),
+        Refusal::InterleaveOffsetOutsideStride
+    );
+}
+
+#[test]
+fn test_plan_a_record_buffer_that_may_be_a_destination_refuses() {
+    assert_eq!(
+        refusal_of(&deinterleave(&[0, 1, 2], false), &target(BASELINE_BITS)),
+        Refusal::InterleavedBufferMayBeWritten
+    );
+}
+
+/// The image is read at a stride and written back at the induction: no proof
+/// separates a buffer from itself.
+#[test]
+fn test_plan_a_record_buffer_the_body_stores_into_refuses() {
+    let mut body = Body::new();
+    for member in 0..RECORD {
+        let loaded = body.member_load(SOURCE, RECORD, member, I32);
+        body.store(SOURCE, loaded);
+    }
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::InterleavedBufferMayBeWritten
+    );
+}
+
+#[test]
+fn test_plan_a_store_at_a_stride_refuses() {
+    let mut body = Body::new();
+    let loaded = body.load(SOURCE, 0, I32);
+    body.stmts.push(Stmt::Store {
+        access: strided_access(DESTINATION, RECORD, 0, GuardOwed::Nothing),
+        value: loaded,
+    });
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::NonUnitStride
+    );
+}
+
+/// A body that only reduces writes nothing a record read could miss, so no
+/// distinctness is asked of it.
+#[test]
+fn test_plan_a_reduction_over_whole_records_needs_no_distinct_buffer() {
+    let mut body = Body::new();
+    for member in 0..RECORD {
+        let loaded = body.member_load(SOURCE, RECORD, member, I32);
+        body.reduce(
+            u32::try_from(member).expect("a member"),
+            ReduceOp::Add,
+            loaded,
+        );
+    }
+    let verdict = plan(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+/// Replaying an iteration reads the same record again, which is why the final
+/// overlapping vector stays available over distinct buffers.
+#[test]
+fn test_plan_records_over_distinct_buffers_keep_the_overlapping_final_vector() {
+    let mut described = deinterleave(&[0, 1, 2], true);
+    described.residual = Residual::MayOverlap;
+    let plan = plan_of(&described, &target(BASELINE_BITS));
+    assert_eq!(plan.tail, Tail::Overlap(OverlapEntry::WhenRoom));
+}
+
+/// The guard of a member restates against the record: the plan names the
+/// stride, so the caller can walk the record's end, not the element's.
+#[test]
+fn test_plan_a_guarded_record_member_is_restated_at_its_stride() {
+    let mut body = Body::new();
+    for member in 0..RECORD {
+        let access = strided_access(SOURCE, RECORD, member, GuardOwed::Precheck);
+        let loaded = body.node(Expr::Load(access), I32);
+        body.store(
+            DESTINATION + u32::try_from(member).expect("a member"),
+            loaded,
+        );
+    }
+    let mut described = body.finish(Trip::Runtime);
+    described.distinct = (0..RECORD)
+        .map(|member| DistinctPair {
+            first: BufferId(SOURCE),
+            second: BufferId(DESTINATION + u32::try_from(member).expect("a member")),
+        })
+        .collect();
+    let plan = plan_of(&described, &target(BASELINE_BITS));
+    let strides: Vec<(u32, i64)> = plan
+        .guards
+        .accesses
+        .iter()
+        .map(|owed| (owed.stride, owed.offset))
+        .collect();
+    assert_eq!(strides, vec![(3, 0), (3, 1), (3, 2)]);
+}
+
+// ── a match as a chain of selects ─────────────────────────────────────────
+
+/// `d[i] = match k[i] { 0 => x, 1 => y, _ => z }` as the entry door
+/// describes it: the first arm that matches wins, so each arm is the
+/// `taken` side of a select whose `otherwise` is the arms after it.
+fn match_chain(key_lane: Lane) -> Loop {
+    let mut body = Body::new();
+    let key = body.load(SOURCE, 0, key_lane);
+    let zero = body.node(Expr::Invariant, key_lane);
+    let one = body.node(Expr::Invariant, key_lane);
+    let first = body.node(Expr::Invariant, I32);
+    let second = body.node(Expr::Invariant, I32);
+    let fallback = body.node(Expr::Invariant, I32);
+    let is_zero = body.compare(CompareOp::Eq, key, zero, key_lane);
+    let is_one = body.compare(CompareOp::Eq, key, one, key_lane);
+    let rest = body.select(is_one, second, fallback, I32);
+    let chosen = body.select(is_zero, first, rest, I32);
+    body.store(DESTINATION, chosen);
+    body.finish(Trip::Runtime)
+}
+
+#[test]
+fn test_plan_a_chain_of_selects_over_one_key_vectorises() {
+    let verdict = plan(&match_chain(I32), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}
+
+/// A key narrower than the arms would need a mask of another width than the
+/// values it selects between.
+#[test]
+fn test_plan_a_chain_whose_key_is_narrower_than_its_arms_refuses() {
+    assert_eq!(
+        refusal_of(&match_chain(I8), &target(BASELINE_BITS)),
+        Refusal::MaskWidthMismatch
+    );
+}
+
+// ── the claim about a lane index ──────────────────────────────────────────
+
+/// `d[i] = s[i + offset]` over `trip`, the read guarded.
+fn guarded_shift(trip: Trip, offset: i128, start: Start) -> Loop {
+    let mut described = guarded_copy(start, offset);
+    described.trip = trip;
+    described.distinct.push(DistinctPair {
+        first: BufferId(SOURCE),
+        second: BufferId(DESTINATION),
+    });
+    described
+}
+
+#[test]
+fn test_plan_a_guarded_access_claims_its_lane_index_exact() {
+    let plan = plan_of(
+        &guarded_shift(Trip::Runtime, 0, Start::Literal(0)),
+        &target(BASELINE_BITS),
+    );
+    assert_eq!(
+        plan.index_wrap(BufferId(SOURCE), 0),
+        Some(IndexWrap::NoWrap)
+    );
+}
+
+/// The store of the same loop carried no guard, so nothing is claimed about it.
+#[test]
+fn test_plan_an_unguarded_access_claims_nothing() {
+    let plan = plan_of(
+        &guarded_shift(Trip::Runtime, 0, Start::Literal(0)),
+        &target(BASELINE_BITS),
+    );
+    assert_eq!(plan.index_wrap(BufferId(DESTINATION), 0), None);
+    let bare = plan_of(&zip_map(Trip::Runtime), &target(BASELINE_BITS));
+    assert!(bare.exact.is_empty());
+}
+
+#[test]
+fn test_plan_an_access_proven_by_a_literal_span_claims_its_lane_index_exact() {
+    let mut body = Body::new();
+    let proven = Access {
+        guard: GuardOwed::Proven,
+        ..access(SOURCE, 0, GuardOwed::Nothing)
+    };
+    let loaded = body.node(Expr::Load(proven), I32);
+    body.store(DESTINATION, loaded);
+    let plan = plan_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    assert!(plan.guards.accesses.is_empty());
+    assert_eq!(
+        plan.index_wrap(BufferId(SOURCE), 0),
+        Some(IndexWrap::NoWrap)
+    );
+}
+
+/// An offset ahead of the induction can leave the counter's type when the end
+/// is only known at run time, so only a literal trip count backs the claim.
+#[test]
+fn test_plan_a_positive_offset_claims_only_over_a_literal_trip_count() {
+    let runtime = plan_of(
+        &guarded_shift(Trip::Runtime, 1, Start::Literal(0)),
+        &target(BASELINE_BITS),
+    );
+    assert_eq!(runtime.index_wrap(BufferId(SOURCE), 1), None);
+    let literal = plan_of(
+        &guarded_shift(Trip::Constant(100), 1, Start::Literal(0)),
+        &target(BASELINE_BITS),
+    );
+    assert_eq!(
+        literal.index_wrap(BufferId(SOURCE), 1),
+        Some(IndexWrap::NoWrap)
+    );
+}
+
+#[test]
+fn test_plan_a_negative_offset_claims_signed_exactness_only() {
+    let plan = plan_of(
+        &guarded_shift(Trip::Runtime, -1, Start::Literal(1)),
+        &target(BASELINE_BITS),
+    );
+    assert_eq!(
+        plan.index_wrap(BufferId(SOURCE), -1),
+        Some(IndexWrap::NoSignedWrap)
+    );
+}
+
+#[test]
+fn test_plan_a_counter_that_is_not_signed_claims_nothing() {
+    let mut described = guarded_shift(Trip::Runtime, 0, Start::Literal(0));
+    described.counter = Counter::Other;
+    let plan = plan_of(&described, &target(BASELINE_BITS));
+    assert!(plan.exact.is_empty());
+}
+
+/// The guard starts where the *lowest* guarded index is, so a start of one
+/// with an access at `-1` sits exactly on zero and is admitted; a rule that
+/// refused the boundary would leave a loop scalar that needs no refusal.
+#[test]
+fn test_plan_a_guard_whose_lowest_index_is_exactly_zero_starts_there() {
+    let plan = plan_of(
+        &guarded_shift(Trip::Runtime, -1, Start::Literal(1)),
+        &target(BASELINE_BITS),
+    );
+    assert_eq!(plan.guards.start, 1);
+    assert_eq!(
+        plan.guards.accesses,
+        vec![OwedAccess {
+            buffer: BufferId(SOURCE),
+            stride: 1,
+            offset: -1,
+        }]
+    );
+}
+
+/// A load a member past the end of an `i8` counter's floor: `0 + -128` is the
+/// floor itself, where the sum cannot overflow, and `-129` is where it can.
+/// The exactness claim moves the addition under `nsw`, so the boundary is
+/// load-bearing in both directions.
+fn proven_shift_in_i8(offset: i128) -> Loop {
+    let mut body = Body::new();
+    let proven = Access {
+        guard: GuardOwed::Proven,
+        ..access(SOURCE, offset, GuardOwed::Nothing)
+    };
+    let loaded = body.node(Expr::Load(proven), I8);
+    body.store(DESTINATION, loaded);
+    let mut described = body.finish(Trip::Runtime);
+    described.counter = Counter::Signed { bits: 8 };
+    described.distinct.push(DistinctPair {
+        first: BufferId(SOURCE),
+        second: BufferId(DESTINATION),
+    });
+    described
+}
+
+#[test]
+fn test_plan_a_negative_offset_claim_stops_at_the_counter_floor() {
+    let on_the_floor = plan_of(&proven_shift_in_i8(-128), &target(BASELINE_BITS));
+    assert_eq!(
+        on_the_floor.index_wrap(BufferId(SOURCE), -128),
+        Some(IndexWrap::NoSignedWrap)
+    );
+    let one_below = plan_of(&proven_shift_in_i8(-129), &target(BASELINE_BITS));
+    assert_eq!(one_below.index_wrap(BufferId(SOURCE), -129), None);
+}
+
+/// A comparison produces a mask, and a mask may only be selected over: a
+/// second comparison consuming one would compare the mask's bit pattern.
+#[test]
+fn test_plan_refuses_a_comparison_consumed_by_another_comparison() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, I32);
+    let c = body.load(DESTINATION + 1, 0, I32);
+    let other = body.load(DESTINATION + 2, 0, I32);
+    let first = body.compare(CompareOp::Gt, a, b, I32);
+    let second = body.compare(CompareOp::Lt, c, other, I32);
+    let both = body.compare(CompareOp::Eq, first, second, I32);
+    body.store(DESTINATION, both);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::MaskUsedAsValue
+    );
+}
+
+/// The same rule on the other door: an arm of a select.
+#[test]
+fn test_plan_refuses_a_comparison_used_as_a_select_arm() {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let b = body.load(OTHER_SOURCE, 0, I32);
+    let c = body.load(DESTINATION + 1, 0, I32);
+    let other = body.load(DESTINATION + 2, 0, I32);
+    let condition = body.compare(CompareOp::Gt, a, b, I32);
+    let arm = body.compare(CompareOp::Lt, c, other, I32);
+    let chosen = body.select(condition, arm, a, I32);
+    body.store(DESTINATION, chosen);
+    assert_eq!(
+        refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
+        Refusal::MaskUsedAsValue
+    );
+}
+
+/// An arm load at the destination's own index is reachable by the store the
+/// same body writes, so evaluating it for a skipped lane touches an element
+/// the iteration reaches anyway; only a load nothing else reaches is refused.
+#[test]
+fn test_plan_accepts_an_arm_load_at_the_store_destination() {
+    let mut body = Body::new();
+    let c = body.load(SOURCE, 0, I32);
+    let zero = body.node(Expr::Invariant, I32);
+    let positive = body.compare(CompareOp::Gt, c, zero, I32);
+    let current = body.load(DESTINATION, 0, I32);
+    let chosen = body.select(positive, current, zero, I32);
+    body.store(DESTINATION, chosen);
+    let verdict = plan(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
+    assert!(matches!(verdict, Verdict::Vectorise(_)));
+}

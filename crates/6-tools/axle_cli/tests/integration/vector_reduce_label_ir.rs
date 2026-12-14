@@ -10,10 +10,11 @@
 //! A name is not something a run can check — a mislabelled reduction computes
 //! the right answer — so the IR is the only place the question can be asked.
 //!
-//! Only the integer half is asked here. Every float shape this back end lowers
-//! a horizontal min/max for has a runtime kernel and routes through it, so no
-//! program puts a float-named reduction in a dump; the four-way table itself is
-//! pinned beside the function that reads it, in `vector_builtins::reduce`.
+//! Only the integer half is asked here. A float reduction is built as an
+//! inline halving tree by `fold_lanes`, which names its steps `vec.reduce.*`
+//! too; its shape is pinned by the IR-floor guards beside this one, and the
+//! four-way label table is pinned beside the function that reads it, in
+//! `vector_builtins::reduce`.
 
 use axle_codegen::OptLevel;
 

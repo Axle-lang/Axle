@@ -67,7 +67,7 @@ fn narrow_by_comparison(ctx: &RangeCtx, env: &mut Env, c: &HirCmpBinary, op: Cmp
         narrow_local(env, ctx, slot, op, bound);
     } else if let Some(slot) = narrowable_slot(ctx, &c.rhs) {
         let bound = bound_within_type(eval_pure(ctx, env, &c.lhs), &c.lhs);
-        narrow_local(env, ctx, slot, flip_cmp(op), bound);
+        narrow_local(env, ctx, slot, op.mirrored(), bound);
     }
 }
 
@@ -90,9 +90,11 @@ fn narrowable_slot(ctx: &RangeCtx, operand: &HirExpr) -> Option<LocalId> {
     if let HirExprKind::Local(local) = &operand.kind {
         return Some(*local);
     }
+
     let HirExprKind::Param(param) = &operand.kind else {
         return None;
     };
+
     match ctx.writes_param(*param) {
         true => None,
         false => param_slot(*param),
@@ -124,6 +126,7 @@ fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Int
     let Interval::Range { lo: blo, hi: bhi } = bound else {
         return;
     };
+
     let constraint = match op {
         CmpOp::Less => Interval::range(NEG_INF, dec(bhi)),
         CmpOp::LessEq => Interval::range(NEG_INF, bhi),
@@ -133,25 +136,13 @@ fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Int
         // `!=` cannot tighten a contiguous interval.
         CmpOp::NotEq => return,
     };
+
     let held = env_get(env, ctx, v);
     let within_type = match ctx.local_range(v) {
         Some(window) => held.meet(window),
         None => held,
     };
     env_set(env, ctx, v, within_type.meet(constraint));
-}
-
-/// Flip a comparison when the tracked local is the right operand
-/// (`N > j` ⇒ `j < N`).
-fn flip_cmp(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Less => CmpOp::Greater,
-        CmpOp::LessEq => CmpOp::GreaterEq,
-        CmpOp::Greater => CmpOp::Less,
-        CmpOp::GreaterEq => CmpOp::LessEq,
-        CmpOp::Eq => CmpOp::Eq,
-        CmpOp::NotEq => CmpOp::NotEq,
-    }
 }
 
 /// The comparison that holds exactly when `op` does not, over integers.

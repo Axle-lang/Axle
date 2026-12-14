@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorisation × a constant-offset index × aliasing buffers —
+// the safe direction vectorises, the unsafe one must stay scalar.
+//
+// A vector iteration loads a whole chunk before it stores one. A read AHEAD of the
+// index (`a[i + 1]`) is read before any lane overwrites it, in the scalar order
+// and in the vector one, so even `a[i] = a[i + 1] + a[i]` over one array is sound.
+// A read BEHIND it (`a[i] = a[i - 1] + 2`) is the previous iteration's store: a
+// vector loop would read the chunk's old values and answer something else, so the
+// rewrite must leave it scalar. The expected values are worked out by hand, not by
+// a twin that the rewrite could share a bug with.
+//
+// exit codes:
+//  1 — `a[i] = a[i + 1] + a[i]` (in place, reading ahead) is wrong
+//  2 — the running recurrence `a[i] = a[i - 1] + 2` was vectorised and is wrong
+//  3 — a stencil over two distinct arrays, `d[i] = s[i - 1] + s[i + 1]`, is wrong
+
+fn main() : i32 {
+    var a : i32[] = new i32[40];
+    for (i of 0..40) {
+        a[i] = i;
+    }
+    // a[i] becomes i + (i + 1) = 2i + 1 for i < 39; the last element has no
+    // neighbour and is left alone.
+    for (i of 0..39) {
+        a[i] = a[i + 1] + a[i];
+    }
+    for (i of 0..39) {
+        if (a[i] != 2 * i + 1) { return 1; }
+    }
+    if (a[39] != 39) { return 1; }
+
+    var r : i32[] = new i32[40];
+    r[0] = 5;
+    for (i of 1..40) {
+        r[i] = r[i - 1] + 2;
+    }
+    // r[i] = 5 + 2i, so r[39] = 83.
+    for (i of 0..40) {
+        if (r[i] != 5 + 2 * i) { return 2; }
+    }
+
+    var s : i32[] = new i32[40];
+    var d : i32[] = new i32[40];
+    for (i of 0..40) {
+        s[i] = i * i;
+    }
+    for (i of 1..39) {
+        d[i] = s[i - 1] + s[i + 1];
+    }
+    // (i - 1)^2 + (i + 1)^2 = 2i^2 + 2.
+    for (i of 1..39) {
+        if (d[i] != 2 * i * i + 2) { return 3; }
+    }
+    return 0;
+}

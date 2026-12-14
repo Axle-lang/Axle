@@ -1,0 +1,216 @@
+//! An `x86-64-v3` copy of each vector function, and an `x86-64-v4` copy of each
+//! function that holds a 512-bit vector, entered when the host runs that level.
+//!
+//! A build compiled for the portable x86-64 level has 128-bit registers and no
+//! FMA: an `f32x8` runs as two halves and an exact `.fma()` is a call into a
+//! CPU-selected kernel. Most hosts have AVX2 and FMA, some have AVX-512, where
+//! a 512-bit vector is one register and not two halves (v3) or four (build).
+//! For a function whose body is vector code that a v3 build would run faster,
+//! this pass appends a copy recorded in `HirProgram::x86_v3_copies` (codegen
+//! compiles it for that CPU); for one that holds a 512-bit vector, a second copy
+//! in `x86_v4_copies`. The original opens with the switches into them, the v4
+//! test first:
+//!
+//! ```text
+//! fn post(src, dst, n)              fn post(src, dst, n)
+//! { body }                 ──►      { if (simd_host_runs_v4()) { return post$v4(src, dst, n); }
+//!                                     if (simd_host_runs_v3()) { return post$v3(src, dst, n); }
+//!                                     body }                          // the build's level
+//!                                   fn post$v3(src, dst, n) { body }  // x86-64-v3
+//!                                   fn post$v4(src, dst, n) { body }  // x86-64-v4
+//! ```
+//!
+//! The switches read one byte `__axle_simd_init` wrote at startup: one load and
+//! one predicted branch per entry and level, nothing inside the body. A call
+//! from one copied function to another inside a copy goes straight to the
+//! callee's copy, so a copy call tree never comes back through a switch.
+//!
+//! Only a body an ordinary call can enter is copied (see `candidate`): a free
+//! function, the program entry included, that owns none of its parameters,
+//! returns a scalar, a vector or nothing, neither throws nor allocates in the
+//! arena, and is no template, native, async body or closure.
+//!
+//! No call between two levels carries a vector the levels pass differently: a
+//! v3 body passes a 256-bit one in a single register where a build-level body
+//! expects two, a v4 body a 512-bit one in a single register where a v3 body
+//! uses two. So a switch opens only a function whose signature holds no vector
+//! wider than the baseline, and a function that takes or returns one is copied
+//! without a switch, as an inner copy only other copies of its level call.
+//!
+//! Entry: the transforms that restructure a body have run, and
+//! `auto_vectorize` has not: the copies are made first, so each body's loops are
+//! then planned for the level it runs at, the original for the build, each copy
+//! for its own CPU. Exit: every copy is a function of its own with fresh node
+//! ids, and `uses_simd` is set when one exists, so the startup probe that writes
+//! the byte is emitted.
+
+mod candidate;
+mod copy;
+mod gaining;
+mod outline;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{HashMap, HashSet};
+
+use axle_common::abi::fn_name;
+use axle_common::{RuntimeUpgrade, SimdCapabilities};
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir_core::ids::{BuiltinId, FunctionId};
+use axle_hir_core::naming;
+use axle_hir_core::tables::builtins;
+
+use axle_sema_kernel::pass::Changed;
+
+use crate::hir_analyses::effects::body_stamps;
+use candidate::{Selection, TierSelection};
+use copy::CopySwitch;
+use gaining::GainingLoops;
+
+/// Give every vector function a v3 copy, and every function holding a 512-bit
+/// vector a v4 copy, when the build can switch to them. [`Changed::Yes`] once
+/// one copy exists.
+pub(crate) fn run(program: &mut HirProgram, simd: SimdCapabilities) -> Changed {
+    if simd.runtime_upgrade != RuntimeUpgrade::X86V3 {
+        return Changed::No;
+    }
+    let Some(host) = HostSwitches::builtin() else {
+        return Changed::No;
+    };
+    // The probe's answers are kept for the outlining and the selection.
+    let mut gaining = GainingLoops::at(simd.upgraded());
+    if !holds_a_candidate(program, &mut gaining) {
+        return Changed::No;
+    }
+    let outlined = outline_loops(program, &mut gaining);
+    let selection = Selection::of(program, &mut gaining);
+    if selection.is_empty() {
+        return outlined;
+    }
+    install_copies(program, &selection, host);
+    Changed::Yes
+}
+
+/// The builtins a switch asks whether the host runs a copy's level.
+#[derive(Clone, Copy)]
+struct HostSwitches {
+    v3: BuiltinId,
+    v4: BuiltinId,
+}
+
+impl HostSwitches {
+    fn builtin() -> Option<Self> {
+        Some(Self {
+            v3: builtins::id_for(fn_name::SIMD_HOST_RUNS_V3)?,
+            v4: builtins::id_for(fn_name::SIMD_HOST_RUNS_V4)?,
+        })
+    }
+}
+
+/// The copies made of one selection, each keyed by the function it copies.
+struct TierCopies {
+    v3: HashMap<FunctionId, FunctionId>,
+    v4: HashMap<FunctionId, FunctionId>,
+}
+
+/// Whether the program holds wide work or a loop a copy would widen. A program
+/// with neither gets no copy, and is spared the whole-program analyses.
+fn holds_a_candidate(program: &HirProgram, gaining: &mut GainingLoops) -> bool {
+    program
+        .functions
+        .iter()
+        .any(|f| candidate::body_holds_wide_work(program, f) || !gaining.of(f).is_empty())
+}
+
+/// Move the hot loops that are better copied alone into functions of their
+/// own. [`Changed::Yes`] once one moved.
+///
+/// The candidate filters read the template, arena and raise-set stamps, so
+/// they are derived first when a transform spoiled them. A moved loop needs no
+/// second round: the scan refused every call that may throw and every arena
+/// allocation, so its default stamps are its facts, and its caller lost only
+/// code that had neither.
+fn outline_loops(program: &mut HirProgram, gaining: &mut GainingLoops) -> Changed {
+    body_stamps::ensure(program);
+    let mut ids = program.take_node_id_allocator();
+    let functions_before = program.functions.len();
+    outline::outline_hot_loops(program, gaining, &mut ids);
+    program.restore_node_id_allocator(ids);
+    match program.functions.len() > functions_before {
+        true => Changed::Yes,
+        false => Changed::No,
+    }
+}
+
+/// Make the copies `selection` names, point each copy's calls at the copies of
+/// its own level, and open every entry with the switches that reach them.
+fn install_copies(program: &mut HirProgram, selection: &Selection, host: HostSwitches) {
+    let mut ids = program.take_node_id_allocator();
+    let copies = TierCopies {
+        v3: make_copies(program, &selection.v3, naming::x86_v3_copy, &mut ids),
+        v4: make_copies(program, &selection.v4, naming::x86_v4_copy, &mut ids),
+    };
+
+    retarget_calls(program, &copies.v3, &[&copies.v3]);
+    retarget_calls(program, &copies.v4, &[&copies.v4, &copies.v3]);
+
+    let v4_entries: HashSet<FunctionId> = selection.v4.entries.iter().copied().collect();
+    for source in &selection.v3.entries {
+        let into_v4 = copies
+            .v4
+            .get(source)
+            .filter(|_| v4_entries.contains(source))
+            .map(|&copy| CopySwitch {
+                copy,
+                host_runs: host.v4,
+            });
+        let into_v3 = copies.v3.get(source).map(|&copy| CopySwitch {
+            copy,
+            host_runs: host.v3,
+        });
+        let switches: Vec<CopySwitch> = into_v4.into_iter().chain(into_v3).collect();
+        if let Some(original) = program.functions.get_mut(source.index()) {
+            copy::open_with_switches(original, &switches, &mut ids);
+        }
+    }
+    program.restore_node_id_allocator(ids);
+
+    program.set_x86_v3_copies(copies.v3.values().copied().collect());
+    program.set_x86_v4_copies(copies.v4.values().copied().collect());
+    program.set_uses_simd();
+}
+
+/// Point the calls inside each of `made` at the callee's copy, taking the
+/// first of `ladder` that holds one.
+fn retarget_calls(
+    program: &mut HirProgram,
+    made: &HashMap<FunctionId, FunctionId>,
+    ladder: &[&HashMap<FunctionId, FunctionId>],
+) {
+    for &copied in made.values() {
+        if let Some(duplicate) = program.functions.get_mut(copied.index()) {
+            copy::call_copies(duplicate, ladder);
+        }
+    }
+}
+
+/// A copy of every function `tier` selects, entries and inner alike, named by
+/// `name_of`, keyed by the function it copies. The originals are untouched, so
+/// each copy is made from a body no switch has opened yet.
+fn make_copies(
+    program: &mut HirProgram,
+    tier: &TierSelection,
+    name_of: fn(&str) -> String,
+    ids: &mut NodeIdAllocator,
+) -> HashMap<FunctionId, FunctionId> {
+    let mut copies = HashMap::new();
+    for &source in tier.entries.iter().chain(&tier.inner) {
+        let Some(original) = program.functions.get(source.index()) else {
+            continue;
+        };
+        let duplicate = copy::tier_copy(original, ids, name_of);
+        let copied = program.push_function(duplicate);
+        copies.insert(source, copied);
+    }
+    copies
+}

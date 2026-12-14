@@ -106,6 +106,9 @@ pub const A_POINTER_SHAPED_NULLABLE_PTRTOINTS_TO_AN_I64: &str =
 /// The site "print: ptr_to_i64 operand is a pointer" in a downcast refusal.
 pub const PRINT_PTR_TO_I64_OPERAND_IS_A_POINTER: &str = "print: ptr_to_i64 operand is a pointer";
 
+/// The site "vector negation operand is a vector" in a downcast refusal.
+pub const VECTOR_NEGATION_OPERAND_IS_A_VECTOR: &str = "vector negation operand is a vector";
+
 /// The site "select mask lowers to a vector" in a downcast refusal.
 pub const SELECT_MASK_LOWERS_TO_A_VECTOR: &str = "select mask lowers to a vector";
 
@@ -179,10 +182,6 @@ pub const VEC_BUILTIN_SHAPE_MAPS_TO_AN_LLVM_VECTOR_TYPE: &str =
 
 /// The site "vec sum: operand is a vector" in a downcast refusal.
 pub const VEC_SUM_OPERAND_IS_A_VECTOR: &str = "vec sum: operand is a vector";
-
-/// The site "vec fadd-reduce accumulator lane is a float" in a downcast refusal.
-pub const VEC_FADD_REDUCE_ACCUMULATOR_LANE_IS_A_FLOAT: &str =
-    "vec fadd-reduce accumulator lane is a float";
 
 /// The site "vec reduce min/max: operand is a vector" in a downcast refusal.
 pub const VEC_REDUCE_MIN_MAX_OPERAND_IS_A_VECTOR: &str = "vec reduce min/max: operand is a vector";

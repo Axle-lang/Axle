@@ -120,6 +120,12 @@ impl Arch {
         }
     }
 
+    /// The architecture `triple` names, or `None` when it names no target this
+    /// compiler has.
+    pub fn from_triple(triple: &str) -> Option<Self> {
+        Target::from_triple(triple).map(|target| target.arch)
+    }
+
     /// How a manifest spells this architecture — `arch = "aarch64"`.
     pub fn name(&self) -> &'static str {
         match self {
@@ -280,6 +286,7 @@ impl Target {
             variable,
             value: value.to_string(),
         };
+
         Ok(Self {
             os: Platform::from_rust_target_os(&os)
                 .ok_or_else(|| unsupported(CARGO_TARGET_OS_VAR, &os))?,

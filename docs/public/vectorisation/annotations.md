@@ -55,7 +55,7 @@ fn addInto(out : i32[], a : i32[], b : i32[], n : i32) {
 ```
 
 Enables the loop vectoriser on this loop. LLVM picks the vector width from the
-host's SIMD level and from the cost of the body. The compiler's own sema pass
+target's SIMD level and from the cost of the body. The compiler's own sema pass
 may already have rewritten a loop of this shape before LLVM sees it. See
 [SIMD and auto-vectorisation](./simd.md).
 

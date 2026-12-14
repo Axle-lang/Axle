@@ -42,21 +42,50 @@ pub(crate) enum SemaFact {
     DropPlan,
 }
 
-/// What one row destroys.
+/// What one row destroys, and the one fact it may declare it keeps.
 ///
 /// A set because a rewrite can spoil several facts; a struct, not a bitflag, so a
 /// new fact forces a look at every constructor.
+///
+/// The body stamps (the template, arena and raise-set stamps of every function)
+/// run the opposite way: a row that reports a change clears them **unless** it
+/// declares [`Self::keeping_body_stamps`]. They are derived from every body and
+/// from the call graph, so almost any rewrite spoils them, and a rewrite that
+/// forgot to say so would leave a reader trusting a stale answer. Keeping them is
+/// the declaration that has to be made, and made against a reading of what the row
+/// touches.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FactSet {
     drop_plan: bool,
+    keeps_body_stamps: bool,
 }
 
 impl FactSet {
-    /// Destroys nothing.
+    /// Destroys none of the declared facts, and keeps nothing: a row carrying it
+    /// still clears the body stamps when it reports a change.
     ///
     /// For a row that reads the program, or rewrites what no later pass concludes
     /// from; the row asserts nothing downstream derived anything from it.
-    pub(crate) const NONE: Self = Self { drop_plan: false };
+    pub(crate) const NONE: Self = Self {
+        drop_plan: false,
+        keeps_body_stamps: false,
+    };
+
+    /// `self`, declaring that the row leaves every function's template, arena and
+    /// raise-set stamps true of its body.
+    ///
+    /// The claim is that the row adds, removes and moves no allocation, no `throw`
+    /// or `catch`, no call and no function, and changes no type definition. A row
+    /// that only restructures control flow or an allocation's initialisation
+    /// qualifies; one that substitutes a body or deletes a statement does not.
+    /// The row that derives the stamps declares it too, since the clearing runs
+    /// after the row and would undo what the row just published.
+    pub(crate) const fn keeping_body_stamps(self) -> Self {
+        Self {
+            drop_plan: self.drop_plan,
+            keeps_body_stamps: true,
+        }
+    }
 
     /// Destroys the named facts.
     pub(crate) fn of(facts: &[SemaFact]) -> Self {
@@ -77,16 +106,27 @@ impl FactSet {
             SemaFact::DropPlan => self.drop_plan,
         }
     }
+
+    /// Whether the row declares the body stamps still true after it ran.
+    pub(crate) fn keeps_body_stamps(self) -> bool {
+        self.keeps_body_stamps
+    }
 }
 
 /// Clear every fact in `facts` on `program` — the driver's hook.
 ///
 /// Handed to each `Pipeline`, so it runs after any row that reported
 /// [`Changed::Yes`](axle_sema_kernel::pass::Changed) and never from a pass body:
-/// a pass cannot declare a fact and forget to act on it.
+/// a pass cannot declare a fact and forget to act on it. The body stamps are
+/// cleared here for every such row that does not keep them, so a row added to a
+/// table is conservative until someone proves otherwise.
 pub(crate) fn apply(program: &mut HirProgram, facts: FactSet) {
     if facts.holds(SemaFact::DropPlan) {
         program.analyses_run.drop_plan = false;
+    }
+
+    if !facts.keeps_body_stamps() {
+        program.forget_body_stamps();
     }
 }
 
@@ -127,6 +167,28 @@ mod tests {
         let mut program = HirProgram::new();
         program.analyses_run.drop_plan = true;
         apply(&mut program, FactSet::of(&[SemaFact::DropPlan]));
+        assert!(!program.analyses_run.drop_plan);
+    }
+
+    /// A row that reports a change clears the body stamps without declaring
+    /// anything, and a row that keeps them leaves them standing.
+    #[test]
+    fn test_apply_clears_the_body_stamps_unless_the_row_keeps_them() {
+        let mut program = HirProgram::new();
+        program.record_body_stamps_fresh();
+        apply(&mut program, FactSet::NONE.keeping_body_stamps());
+        assert!(program.body_stamps_are_fresh());
+        apply(&mut program, FactSet::NONE);
+        assert!(!program.body_stamps_are_fresh());
+    }
+
+    /// Keeping the body stamps is no statement about the drop plan.
+    #[test]
+    fn test_keeping_body_stamps_still_destroys_what_it_declares() {
+        let mut program = HirProgram::new();
+        program.analyses_run.drop_plan = true;
+        let row = FactSet::of(&[SemaFact::DropPlan]).keeping_body_stamps();
+        apply(&mut program, row);
         assert!(!program.analyses_run.drop_plan);
     }
 

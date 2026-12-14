@@ -84,6 +84,23 @@ read-modify-write target as a read. Examples are `a[v] += 1`, `a[v]++`, and the
 loaded before it is stored, which is exactly the cache-missing load the boost covers.
 A plain store target (`a[v] = x`) does not count, because nothing is loaded through it.
 
+**A second induction is not a scatter.** `LoopInductions::class_of`
+(`axle_sema_facts::place::index`) reads the loop variable as walking the table in order and any other local as a
+scatter. A counter the body advances by a literal once per turn
+(`source = source + 3` beside `for (x of 0..width)`) walks it in order as well, so
+the detector asks the set `axle_sema_facts::place::induction::LoopInductions::of_loop`
+builds, which also holds the *followers* found in the body. A local
+is a follower when one top-level statement steps it by a literal (`x = x + c`,
+`x = c + x`, `x = x - c`, `x += c`, `x -= c`, `x++`, `x--`), no other statement
+writes it or takes its address at any depth, and the body does not declare it.
+Without that, a stride-3 colour conversion took `GatherBody`, and the unroll
+factor multiplied the width LLVM had already chosen for the vector loop.
+
+Two sets, one question. `LoopInductions::own` holds the loop variable alone: it serves
+`gather_prefetch`, which re-emits the index at a later iteration and can substitute
+`variable + k` for the variable but not for a follower. `LoopInductions::of_loop` serves
+the unroll detector, which only reads the verdict.
+
 ### Short loops bounded by an interval: `short_trip`
 
 `trip_count` proves a bound for a literal range, for a `for` range whose bound is a
@@ -92,6 +109,10 @@ read of a bounded slot the function never writes (`AtMost` the window's ceiling,
 `while (i <= n) { …; i = i + 1 }` whose `n` is a parameter every call site keeps in
 `[0, 9]` stays `Unknown` there, and LLVM wraps its handful of iterations in a minimum
 trip-count check, a vector body, a reduction and a scalar epilogue.
+
+`trip_count/additive_while.rs` is a subordinate prover of the same fact, for a
+counting `while` (`while (c < LIMIT) { …; c = c + STEP }`), not a second
+analysis.
 
 `hir_analyses::loops::short_trip` closes that gap after the fact. It is an optional
 (`Optimise`) row placed after `nonneg_params`, because `loop_unroll` is mandatory and

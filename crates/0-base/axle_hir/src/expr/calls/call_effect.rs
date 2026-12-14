@@ -222,10 +222,12 @@ impl CallEffect {
         self.buffer_bytes = buffer_bytes;
     }
 
-    /// Stamp [`Self::buffer_len`]; `hir_analyses::len_source` alone concludes
-    /// it. Only a constant is kept: the lanes are unchecked, so a header answer
-    /// would guard nothing and address the buffer as `Unknown` does, and a
-    /// count past 32 bits reads as unknown too.
+    /// Stamp [`Self::buffer_len`]; `hir_analyses::len_source` concludes it for a
+    /// `load` / `store`, and `hir_passes::idioms::gather_literal` seeds it for a
+    /// gather. Only a constant is kept: an unchecked `load` gains nothing from a
+    /// header answer (which addresses the buffer as `Unknown` does), a count past
+    /// 32 bits reads as unknown too, and a gather is only minted over a buffer
+    /// with a constant count.
     pub fn set_buffer_len(&mut self, buffer_len: HirLenSource) {
         self.buffer_elements = BufferElementCount::of(buffer_len);
     }

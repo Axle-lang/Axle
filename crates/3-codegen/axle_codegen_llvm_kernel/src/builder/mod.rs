@@ -69,6 +69,7 @@ pub use operators::abi64::Abi64Encoding;
 pub use operators::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
 pub use operators::flags::{FlaggedOp, IntWrapFlags};
 pub use operators::fp_flags::FastMath;
+pub use operators::horizontal::LaneFold;
 pub(crate) use refusal::{
     PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH, TERMINATED_GEP, TERMINATED_INSTRUCTION,
     TERMINATED_RET, TERMINATED_SWITCH,

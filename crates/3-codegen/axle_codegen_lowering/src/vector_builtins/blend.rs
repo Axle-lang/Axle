@@ -34,6 +34,7 @@ pub(super) fn lower_select<'ctx, 'hir>(
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
+
     let mask_vec = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
         msg::SELECT_MASK_LOWERS_TO_A_VECTOR,
@@ -49,9 +50,11 @@ pub(super) fn lower_select<'ctx, 'hir>(
         .vector_int_compare(IntCmp::Ne, mask_vec, zero, labels::LL_VEC_SELECT)?;
     let blended = cg.ir().blend(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
     let want = vec_llvm_ty(cg, shape)?;
+
     if blended.repr() != want {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
+
     Ok(blended.into())
 }
 
@@ -71,6 +74,7 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
+
     let v_in = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
         msg::SHUFFLE_SOURCE_OPERAND_IS_A_VECTOR,
@@ -80,16 +84,17 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
         .as_vector()
         .ok_or_else(|| internal_err(msg::VECTOR_SHUFFLE_MASK_NOT_VECTOR))?;
     let want = vec_llvm_ty(cg, shape)?;
-    let undef = want.undef();
+    let unread = want.poison();
     let out = cg
         .ir()
-        .shuffle_vector(v_in, undef, mask, labels::LL_VEC_SHUFFLE)?;
+        .shuffle_vector(v_in, unread, mask, labels::LL_VEC_SHUFFLE)?;
     // Symmetric with `lower_select`: LLVM derives the shuffle result
     // width from the index mask, so a mask whose lane count drifts from
     // `shape` would silently yield the wrong vector width.
     if out.repr() != want {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
+
     Ok(out.into())
 }
 
@@ -98,7 +103,7 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
 /// mask is the constant `<lanes x i32>` sema built from the indices, and its
 /// length is the result's lane count.
 ///
-/// A one-source permute passes `a`'s own `undef` as the second operand, which
+/// A one-source permute passes `a`'s own `poison` as the second operand, which
 /// sema's index bound never reaches.
 pub(super) fn lower_permute<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -111,13 +116,15 @@ pub(super) fn lower_permute<'ctx, 'hir>(
         [a, b, mask] => (a, Some(b), mask),
         _ => return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA)),
     };
+
     let a = downcast::expect_vector(cg.lower_expr(first)?, msg::SHUFFLE_SOURCE_IS_A_VECTOR)?;
     let b = match second {
         Some(b) => {
             downcast::expect_vector(cg.lower_expr(b)?, msg::SHUFFLE_SECOND_SOURCE_IS_A_VECTOR)?
         }
-        None => a.repr().undef(),
+        None => a.repr().poison(),
     };
+
     let mask = cg
         .lower_expr(mask)?
         .as_vector()
@@ -126,6 +133,7 @@ pub(super) fn lower_permute<'ctx, 'hir>(
     if out.repr() != vec_llvm_ty(cg, VectorShape::new(shape.elem, lanes))? {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
+
     Ok(out.into())
 }
 

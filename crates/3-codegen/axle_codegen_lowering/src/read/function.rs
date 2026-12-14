@@ -15,7 +15,7 @@ use axle_hir_core::verdict::{
 };
 
 use axle_hir::expr::ClosureEnvLayout;
-use axle_hir::program::{HirFunction, HirParameter};
+use axle_hir::program::{HirFunction, HirParameter, TargetTier};
 use axle_hir::stmt::HirBlock;
 
 use crate::optimization::attrs::call_conv;
@@ -193,6 +193,12 @@ pub(crate) fn is_native(f: &HirFunction) -> bool {
 /// declaration keeps external linkage rather than the internal default.
 pub(crate) fn c_export(f: &HirFunction) -> bool {
     f.c_export
+}
+
+/// The instruction level sema decided the body is compiled for: the build's,
+/// or the `x86-64-v3` of a vector function's copy.
+pub(crate) fn target_tier(cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> TargetTier {
+    cg.hir.target_tier(f.id)
 }
 
 /// The inlining directive the function earned (stamped by

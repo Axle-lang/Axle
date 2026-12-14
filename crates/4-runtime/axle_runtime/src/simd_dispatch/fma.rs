@@ -23,15 +23,21 @@
 //! # Multi-versioning
 //!
 //! For each shape we provide:
-//! - **baseline** : a portable lane-by-lane loop of *fused* multiply-adds
-//!   (`mul_add`: one rounding, as the hardware instruction does). On a
-//!   host without FMA that is a libm call per lane, slower than a
-//!   multiply and an add but the same answer as every other host: a
-//!   separate multiply and add round twice and would make the result
-//!   depend on the CPU the program happens to run on.
-//! - **v3** : guarded by `#[target_feature(enable = "avx2,fma")]`,
-//!   emits a single AVX2 FMA instruction unconditionally — installed
-//!   only when `cpuid` confirms the host supports it.
+//! | Kernel | Installed when | How it fuses |
+//! |---|---|---|
+//! | **fused** | `cpuid` reports FMA3 and AVX and the OS saves `ymm` (`FmaUnit::Fused`), AVX2 or not | one `vfmadd` per vector, under `#[target_feature(enable = "avx,fma")]` |
+//! | **baseline** `f32` | every other host | exact through `f64`, rounded to odd (`fused_f32`): four lanes per SSE2 step, no call, no branch |
+//! | **baseline** `f64` | every other host | `f64::mul_add` per lane, a libm call |
+//!
+//! Every kernel rounds each lane once, so a host never changes a result: a
+//! separate multiply and add round twice and would make the answer depend on
+//! the CPU the program happens to run on.
+//!
+//! The caller is compiled for the build's level, whose registers are 128 bits
+//! wide: a 256-bit operand reaches its slot as two 16-byte stores. A fused
+//! kernel reads it back as the same two halves, each load the size of the
+//! store it follows, so the store forwards to it instead of stalling a 32-byte
+//! load that spans two pending stores.
 //!
 //! [`install`] populates the dispatch table with the right variant
 //! at startup (storing each pointer with `Release`); from then on every
@@ -44,56 +50,72 @@
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::{mem, ptr};
 
-use super::cpu_features::CpuLevel;
+use super::cpu_features::FmaUnit;
+use super::fused_f32;
 
 /// Universal 4-pointer FMA kernel signature. Common to every shape
 /// so the dispatch table can be `AtomicPtr<()>`-sized and trampoline
 /// `transmute` stays tiny.
 type FmaFn = unsafe extern "C" fn(*const u8, *const u8, *const u8, *mut u8);
 
-/// A lane type with a single-rounding `a * b + c`.
+/// A lane type with a single-rounding `a * b + c` over a block of lanes.
 trait FusedMulAdd: Copy {
-    fn fused_mul_add(self, factor: Self, addend: Self) -> Self;
+    /// `out[i] = a[i] * b[i] + c[i]` for `N` lanes, each rounded once.
+    ///
+    /// # Safety
+    /// `a`, `b` and `c` point at `N` readable lanes, `out` at `N` writable
+    /// ones that alias none of them.
+    unsafe fn fused_lanes<const N: usize>(
+        a: *const Self,
+        b: *const Self,
+        c: *const Self,
+        out: *mut Self,
+    );
 }
 
 impl FusedMulAdd for f32 {
-    fn fused_mul_add(self, factor: Self, addend: Self) -> Self {
-        self.mul_add(factor, addend)
+    unsafe fn fused_lanes<const N: usize>(
+        a: *const f32,
+        b: *const f32,
+        c: *const f32,
+        out: *mut f32,
+    ) {
+        fused_f32::lanes::<N>(a, b, c, out)
     }
 }
 
 impl FusedMulAdd for f64 {
-    fn fused_mul_add(self, factor: Self, addend: Self) -> Self {
-        self.mul_add(factor, addend)
+    unsafe fn fused_lanes<const N: usize>(
+        a: *const f64,
+        b: *const f64,
+        c: *const f64,
+        out: *mut f64,
+    ) {
+        for i in 0..N {
+            *out.add(i) = (*a.add(i)).mul_add(*b.add(i), *c.add(i));
+        }
     }
 }
 
-/// Lane-by-lane fused baseline: the "always works" path when the CPU probe
-/// returns Baseline / V2, and the reference the AVX2 kernels agree with.
+/// The baseline: the path of a host with no FMA unit, and the reference the
+/// fused kernels agree with.
 unsafe fn fma_scalar<T: FusedMulAdd, const N: usize>(
     a: *const u8,
     b: *const u8,
     c: *const u8,
     out: *mut u8,
 ) {
-    let av = a as *const T;
-    let bv = b as *const T;
-    let cv = c as *const T;
-    let ov = out as *mut T;
-    for i in 0..N {
-        *ov.add(i) = (*av.add(i)).fused_mul_add(*bv.add(i), *cv.add(i));
-    }
+    T::fused_lanes::<N>(a as *const T, b as *const T, c as *const T, out as *mut T)
 }
 
-/// Define one FMA shape: dispatch slot, trampoline, baseline kernel,
-/// v3 kernel (AVX2+FMA on x86_64, baseline-alias elsewhere). One
-/// macro invocation per `(lane_type, lanes)` pair collapses the
-/// per-shape boilerplate to ~10 lines from ~50.
+/// Define one FMA shape: dispatch slot, trampoline, baseline kernel, fused
+/// kernel (FMA3 on x86_64, baseline-alias elsewhere), one invocation per
+/// `(lane_type, lanes)` pair.
 ///
-/// `$avx_load` / `$avx_store` / `$avx_fma` are the
-/// `core::arch::x86_64` intrinsics used by the v3 variant —
-/// `_mm_loadu_ps` / `_mm_storeu_ps` / `_mm_fmadd_ps` for 128-bit
-/// float, `_mm256_*` for 256-bit, etc.
+/// `$avx_load` / `$avx_store` / `$avx_fma` are what the fused kernel is made
+/// of: `_mm_loadu_ps` / `_mm_storeu_ps` / `_mm_fmadd_ps` for a 128-bit float
+/// shape; for a 256-bit one, a load by halves ([`load_halves_ps`]) and the
+/// `_mm256_*` store and multiply-add.
 macro_rules! define_fma_shape {
     (
         $(#[$attr:meta])*
@@ -101,7 +123,7 @@ macro_rules! define_fma_shape {
         trampoline = $tramp:ident,
         slot = $slot:ident,
         baseline = $baseline:ident,
-        v3 = $v3:ident,
+        fused = $fused:ident,
         avx { $avx_load:ident, $avx_store:ident, $avx_fma:ident, }
     ) => {
         static $slot: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
@@ -116,8 +138,8 @@ macro_rules! define_fma_shape {
         }
 
         #[cfg(target_arch = "x86_64")]
-        #[target_feature(enable = "avx2,fma")]
-        unsafe extern "C" fn $v3(
+        #[target_feature(enable = "avx,fma")]
+        unsafe extern "C" fn $fused(
             a: *const u8,
             b: *const u8,
             c: *const u8,
@@ -131,7 +153,7 @@ macro_rules! define_fma_shape {
         }
 
         #[cfg(not(target_arch = "x86_64"))]
-        unsafe extern "C" fn $v3(
+        unsafe extern "C" fn $fused(
             a: *const u8,
             b: *const u8,
             c: *const u8,
@@ -155,6 +177,9 @@ macro_rules! define_fma_shape {
             let f: FmaFn = if ptr.is_null() {
                 $baseline
             } else {
+                // SAFETY: `install` is the slot's only writer, and it stores
+                // nothing but `FmaFn` pointers cast to `*mut ()`; the slot is
+                // not null here, so it holds one of them.
                 mem::transmute::<*mut (), FmaFn>(ptr)
             };
             f(a, b, c, out)
@@ -162,151 +187,146 @@ macro_rules! define_fma_shape {
     };
 }
 
-define_fma_shape! {
-    /// `<4 x float> fma` — 16-byte buffers.
-    shape = (f32, 4),
-    trampoline = __axle_simd_fma_f32x4,
-    slot = FMA_F32X4,
-    baseline = fma_f32x4_baseline,
-    v3 = fma_f32x4_v3,
-    avx { _mm_loadu_ps, _mm_storeu_ps, _mm_fmadd_ps, }
+/// Every FMA shape, each defined by [`define_fma_shape!`], and the list of
+/// the shapes defined, which a test holds to
+/// `axle_common::limits::SIMD_DISPATCH_SHAPES`: the list codegen routes to these
+/// trampolines is the list the runtime defines, by construction rather than by
+/// a second literal.
+macro_rules! define_fma_shapes {
+    ($(
+        {
+            $(#[$attr:meta])*
+            shape = ($lane:ty, $lanes:literal),
+            trampoline = $tramp:ident,
+            slot = $slot:ident,
+            baseline = $baseline:ident,
+            fused = $fused:ident,
+            avx { $avx_load:ident, $avx_store:ident, $avx_fma:ident, }
+        }
+    )*) => {
+        $(
+            define_fma_shape! {
+                $(#[$attr])*
+                shape = ($lane, $lanes),
+                trampoline = $tramp,
+                slot = $slot,
+                baseline = $baseline,
+                fused = $fused,
+                avx { $avx_load, $avx_store, $avx_fma, }
+            }
+        )*
+
+        /// The `(lane type, lanes)` of every shape defined above, in order.
+        #[cfg(test)]
+        const DEFINED_SHAPES: &[(&str, u32)] = &[$((stringify!($lane), $lanes)),*];
+    };
 }
 
-define_fma_shape! {
-    /// `<8 x float> fma` — 32-byte buffers.
-    shape = (f32, 8),
-    trampoline = __axle_simd_fma_f32x8,
-    slot = FMA_F32X8,
-    baseline = fma_f32x8_baseline,
-    v3 = fma_f32x8_v3,
-    avx { _mm256_loadu_ps, _mm256_storeu_ps, _mm256_fmadd_ps, }
+/// Eight `f32` read as the two 16-byte halves the caller stored.
+///
+/// # Safety
+/// `p` points at eight readable `f32`; the host has AVX.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx")]
+unsafe fn load_halves_ps(p: *const f32) -> core::arch::x86_64::__m256 {
+    use core::arch::x86_64::_mm256_loadu2_m128;
+    /// The lane the upper half starts at.
+    const UPPER: usize = 4;
+    _mm256_loadu2_m128(p.add(UPPER), p)
 }
 
-define_fma_shape! {
-    /// `<2 x double> fma` — 16-byte buffers.
-    shape = (f64, 2),
-    trampoline = __axle_simd_fma_f64x2,
-    slot = FMA_F64X2,
-    baseline = fma_f64x2_baseline,
-    v3 = fma_f64x2_v3,
-    avx { _mm_loadu_pd, _mm_storeu_pd, _mm_fmadd_pd, }
+/// Four `f64` read as the two 16-byte halves the caller stored.
+///
+/// # Safety
+/// `p` points at four readable `f64`; the host has AVX.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx")]
+unsafe fn load_halves_pd(p: *const f64) -> core::arch::x86_64::__m256d {
+    use core::arch::x86_64::_mm256_loadu2_m128d;
+    /// The lane the upper half starts at.
+    const UPPER: usize = 2;
+    _mm256_loadu2_m128d(p.add(UPPER), p)
 }
 
-define_fma_shape! {
-    /// `<4 x double> fma` — 32-byte buffers.
-    shape = (f64, 4),
-    trampoline = __axle_simd_fma_f64x4,
-    slot = FMA_F64X4,
-    baseline = fma_f64x4_baseline,
-    v3 = fma_f64x4_v3,
-    avx { _mm256_loadu_pd, _mm256_storeu_pd, _mm256_fmadd_pd, }
+define_fma_shapes! {
+    {
+        /// `<4 x float> fma` — 16-byte buffers.
+        shape = (f32, 4),
+        trampoline = __axle_simd_fma_f32x4,
+        slot = FMA_F32X4,
+        baseline = fma_f32x4_baseline,
+        fused = fma_f32x4_fused,
+        avx { _mm_loadu_ps, _mm_storeu_ps, _mm_fmadd_ps, }
+    }
+    {
+        /// `<8 x float> fma` — 32-byte buffers.
+        shape = (f32, 8),
+        trampoline = __axle_simd_fma_f32x8,
+        slot = FMA_F32X8,
+        baseline = fma_f32x8_baseline,
+        fused = fma_f32x8_fused,
+        avx { load_halves_ps, _mm256_storeu_ps, _mm256_fmadd_ps, }
+    }
+    {
+        /// `<2 x double> fma` — 16-byte buffers.
+        shape = (f64, 2),
+        trampoline = __axle_simd_fma_f64x2,
+        slot = FMA_F64X2,
+        baseline = fma_f64x2_baseline,
+        fused = fma_f64x2_fused,
+        avx { _mm_loadu_pd, _mm_storeu_pd, _mm_fmadd_pd, }
+    }
+    {
+        /// `<4 x double> fma` — 32-byte buffers.
+        shape = (f64, 4),
+        trampoline = __axle_simd_fma_f64x4,
+        slot = FMA_F64X4,
+        baseline = fma_f64x4_baseline,
+        fused = fma_f64x4_fused,
+        avx { load_halves_pd, _mm256_storeu_pd, _mm256_fmadd_pd, }
+    }
 }
 
 /// Install the best FMA kernel for each shape in the dispatch table.
 /// Called from [`crate::simd_dispatch::__axle_simd_init`].
-pub fn install(level: CpuLevel) {
-    let use_v3 = matches!(level, CpuLevel::V3 | CpuLevel::V4);
+pub fn install(unit: FmaUnit) {
     macro_rules! pick {
-        ($slot:ident, $baseline:ident, $v3:ident) => {
-            let f: FmaFn = if use_v3 { $v3 } else { $baseline };
+        ($slot:ident, $baseline:ident, $fused:ident) => {
+            let f: FmaFn = match unit {
+                FmaUnit::Fused => $fused,
+                FmaUnit::Absent => $baseline,
+            };
             $slot.store(f as *mut (), Ordering::Release);
         };
     }
-    pick!(FMA_F32X4, fma_f32x4_baseline, fma_f32x4_v3);
-    pick!(FMA_F32X8, fma_f32x8_baseline, fma_f32x8_v3);
-    pick!(FMA_F64X2, fma_f64x2_baseline, fma_f64x2_v3);
-    pick!(FMA_F64X4, fma_f64x4_baseline, fma_f64x4_v3);
+    pick!(FMA_F32X4, fma_f32x4_baseline, fma_f32x4_fused);
+    pick!(FMA_F32X8, fma_f32x8_baseline, fma_f32x8_fused);
+    pick!(FMA_F64X2, fma_f64x2_baseline, fma_f64x2_fused);
+    pick!(FMA_F64X4, fma_f64x4_baseline, fma_f64x4_fused);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::simd_dispatch;
+    use crate::simd_dispatch::operands_tests::{f32_operands, f64_operands};
 
-    /// The next value of a xorshift64 stream: a fixed sequence, so a failure
-    /// reproduces.
-    fn next(state: &mut u64) -> u64 {
-        *state ^= *state << 13;
-        *state ^= *state >> 7;
-        *state ^= *state << 17;
-        *state
-    }
-
-    /// `f64` operands that stress a fused multiply-add: every exponent, signs,
-    /// zeros, subnormals, the extremes, products that land on a rounding tie.
-    fn f64_operands() -> Vec<f64> {
-        let e = 2f64.powi(-27);
-        let mut out = vec![
-            0.0,
-            -0.0,
-            1.0,
-            -1.0,
-            1.0 + e,
-            1.0 - e,
-            f64::MIN_POSITIVE,
-            f64::MIN_POSITIVE / 3.0,
-            5e-324,
-            -5e-324,
-            f64::MAX,
-            -f64::MAX,
-            f64::EPSILON,
-            0.1,
-            3.0,
-        ];
-        let mut state = 0x9E37_79B9_7F4A_7C15u64;
-        while out.len() < 256 {
-            let value = f64::from_bits(next(&mut state));
-            if value.is_finite() {
-                out.push(value);
-            }
-        }
-        out
-    }
-
-    /// The `f32` counterpart of [`f64_operands`].
-    fn f32_operands() -> Vec<f32> {
-        let e = 2f32.powi(-13);
-        let mut out = vec![
-            0.0,
-            -0.0,
-            1.0,
-            -1.0,
-            1.0 + e,
-            1.0 - e,
-            f32::MIN_POSITIVE,
-            f32::MIN_POSITIVE / 3.0,
-            1e-45,
-            f32::MAX,
-            -f32::MAX,
-            f32::EPSILON,
-            0.1,
-            3.0,
-        ];
-        let mut state = 0xD1B5_4A32_D192_ED03u64;
-        while out.len() < 256 {
-            let value = f32::from_bits(next(&mut state) as u32);
-            if value.is_finite() {
-                out.push(value);
-            }
-        }
-        out
-    }
-
-    /// Every lane of `baseline` and `v3` must agree to the bit on `lanes`-wide
-    /// windows of `operands`, three windows at a time. A NaN carries a payload
-    /// the two implementations may fill differently, so two NaNs agree.
+    /// Every lane of `baseline` and `fused` must agree to the bit on
+    /// `lanes`-wide windows of `operands`, three windows at a time. A NaN
+    /// carries a payload the two implementations may fill differently, so two
+    /// NaNs agree.
     #[cfg(target_arch = "x86_64")]
-    fn assert_same_bits<T: Copy + PartialEq + core::fmt::Debug + IsNan, const N: usize>(
+    fn assert_same_bits<T: Copy + core::fmt::Debug + LaneBits, const N: usize>(
         operands: &[T],
         baseline: FmaFn,
-        v3: FmaFn,
+        fused: FmaFn,
     ) {
         for window in operands.windows(N).step_by(5) {
             for shift in 1..3 {
                 let a: [T; N] = core::array::from_fn(|i| window[i]);
                 let b: [T; N] = core::array::from_fn(|i| window[(i + shift) % N]);
                 let c: [T; N] = core::array::from_fn(|i| window[(i + 2 * shift + 1) % N]);
-                let (mut by_base, mut by_v3) = (a, a);
+                let (mut by_base, mut by_fused) = (a, a);
                 unsafe {
                     baseline(
                         a.as_ptr() as *const u8,
@@ -314,18 +334,18 @@ mod tests {
                         c.as_ptr() as *const u8,
                         by_base.as_mut_ptr() as *mut u8,
                     );
-                    v3(
+                    fused(
                         a.as_ptr() as *const u8,
                         b.as_ptr() as *const u8,
                         c.as_ptr() as *const u8,
-                        by_v3.as_mut_ptr() as *mut u8,
+                        by_fused.as_mut_ptr() as *mut u8,
                     );
                 }
                 for lane in 0..N {
-                    let (x, y) = (by_base[lane], by_v3[lane]);
+                    let (x, y) = (by_base[lane], by_fused[lane]);
                     assert!(
-                        x == y || (x.is_nan_lane() && y.is_nan_lane()),
-                        "lane {lane}: baseline {x:?} against v3 {y:?} for {:?} * {:?} + {:?}",
+                        x.lane_bits() == y.lane_bits() || (x.is_nan_lane() && y.is_nan_lane()),
+                        "lane {lane}: baseline {x:?} against fused {y:?} for {:?} * {:?} + {:?}",
                         a[lane],
                         b[lane],
                         c[lane]
@@ -335,21 +355,29 @@ mod tests {
         }
     }
 
-    /// `is_nan` over both lane types, so one helper serves `f32` and `f64`.
+    /// The bits and the NaN test of both lane types, so one helper serves
+    /// `f32` and `f64`.
     #[cfg(target_arch = "x86_64")]
-    trait IsNan {
+    trait LaneBits {
+        fn lane_bits(&self) -> u64;
         fn is_nan_lane(&self) -> bool;
     }
 
     #[cfg(target_arch = "x86_64")]
-    impl IsNan for f32 {
+    impl LaneBits for f32 {
+        fn lane_bits(&self) -> u64 {
+            u64::from(self.to_bits())
+        }
         fn is_nan_lane(&self) -> bool {
             self.is_nan()
         }
     }
 
     #[cfg(target_arch = "x86_64")]
-    impl IsNan for f64 {
+    impl LaneBits for f64 {
+        fn lane_bits(&self) -> u64 {
+            self.to_bits()
+        }
         fn is_nan_lane(&self) -> bool {
             self.is_nan()
         }
@@ -357,19 +385,26 @@ mod tests {
 
     /// The contract the dispatch rests on: the kernel a CPU gets and the kernel
     /// another CPU gets answer with the same bits. Runs where the host can
-    /// execute the `_v3` kernels; elsewhere there is nothing to compare.
+    /// execute the fused kernels; elsewhere there is nothing to compare.
     #[cfg(target_arch = "x86_64")]
     #[test]
-    fn test_v3_and_baseline_kernels_agree_to_the_bit_on_adversarial_operands() {
-        if crate::simd_dispatch::cpu_features::detect() < CpuLevel::V3 {
+    fn test_fused_and_baseline_kernels_agree_to_the_bit_on_adversarial_operands() {
+        if crate::simd_dispatch::cpu_features::detect_host().fma != FmaUnit::Fused {
             return;
         }
         let wide = f64_operands();
         let narrow = f32_operands();
-        assert_same_bits::<f64, 2>(&wide, fma_f64x2_baseline, fma_f64x2_v3);
-        assert_same_bits::<f64, 4>(&wide, fma_f64x4_baseline, fma_f64x4_v3);
-        assert_same_bits::<f32, 4>(&narrow, fma_f32x4_baseline, fma_f32x4_v3);
-        assert_same_bits::<f32, 8>(&narrow, fma_f32x8_baseline, fma_f32x8_v3);
+        assert_same_bits::<f64, 2>(&wide, fma_f64x2_baseline, fma_f64x2_fused);
+        assert_same_bits::<f64, 4>(&wide, fma_f64x4_baseline, fma_f64x4_fused);
+        assert_same_bits::<f32, 4>(&narrow, fma_f32x4_baseline, fma_f32x4_fused);
+        assert_same_bits::<f32, 8>(&narrow, fma_f32x8_baseline, fma_f32x8_fused);
+    }
+
+    /// The shapes codegen sends to a trampoline are the shapes defined here:
+    /// one missing is a link error, one extra a kernel never called.
+    #[test]
+    fn test_defined_shapes_are_the_dispatch_shapes_codegen_routes() {
+        assert_eq!(DEFINED_SHAPES, axle_common::limits::SIMD_DISPATCH_SHAPES);
     }
 
     /// `(1 + e)(1 - e) - 1` is `-e²` fused and `0` when the product is rounded

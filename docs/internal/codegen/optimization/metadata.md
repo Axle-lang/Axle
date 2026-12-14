@@ -530,9 +530,10 @@ that leaves the function is not a cheap assignment.
 `RangeLoopPlan::trip_count`). All others are codegen-owned.
 
 **LoopContinuation details.** Sema proves two shapes through
-`hir_analyses::trip_count`: a literal-bounded `for-of` (exact), and a
-capacity-doubling `while` behind a positivity floor (a loose approximation). An
-unproven bound falls back to `UNKNOWN_LOOP_BACKEDGE_WEIGHT` (1024). That value is
+`hir_analyses::trip_count`: a literal-bounded `for-of` (exact), a `while` whose
+counter steps by a literal against a literal limit (an upper bound, since a `break`
+shortens it), and a capacity-doubling `while` behind a positivity floor (a loose
+approximation). An unproven bound falls back to `UNKNOWN_LOOP_BACKEDGE_WEIGHT` (1024). That value is
 a heuristic default, not a claim. A proven bound saturates at the same 1024, so a
 proven loop is never weighted worse than an unproven one. The constant is
 codegen-local by design: sema stamps the *count*, never the weight. That is why

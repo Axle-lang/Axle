@@ -124,6 +124,8 @@ impl HirProgram {
             field_slots,
             inline_fields,
             requires_zero_init,
+            x86_v3_copies,
+            x86_v4_copies,
             uses_simd,
             uses_hash_key,
             uses_arena,
@@ -240,6 +242,8 @@ impl HirProgram {
         );
 
         // Whole-program modes.
+        unordered(x86_v3_copies, h);
+        unordered(x86_v4_copies, h);
         debug_hash(uses_simd, h);
         debug_hash(uses_hash_key, h);
         debug_hash(uses_arena, h);

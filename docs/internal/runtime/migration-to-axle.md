@@ -45,7 +45,7 @@ inlines the hot leaves today.
 | Process seams | `ffi/os_time.rs`, `os_sleep.rs`, `os_env.rs` and the folders `ffi/process_args`, `ffi/process_env` | After mutable global | `@link` per OS port; the env lock is an atomic |
 | File system | the folder `ffi/fs_shims` | After `u16` buffers (Windows) | Unix half converts; the Windows half builds UTF-16 |
 | Printf engine | `ffi/printf.rs`, `stdio_streams.rs` | After C-variadic extern | calls variadic libc |
-| SIMD kernels | `simd_dispatch/fma.rs`, `reduce.rs`, `vmath.rs` | After per-function CPU features | selection by CPU level at run time; exactness needs a result corpus |
+| SIMD kernels | `simd_dispatch/fma.rs`, `fused_f32.rs`, `vmath.rs` | After per-function CPU features | selection by CPU level at run time; exactness needs a result corpus |
 | CPU selection | `simd_dispatch/cpu_features.rs`, `host/` | Stays | asks the machine running the program |
 | Exceptions | `exception/slot.rs`, `registry.rs`, `native_throw.rs`, `payload.rs`, `free.rs`, `stash.rs` | After thread-locals | the slot is a thread-local; the registry holds a lock |
 | Recyclers, arena, refcount | the folders `mem/recycle`, `mem/arena` and `mem/shared` | After thread-locals, mutable global, atomics on `ptr`, no-allocation mode | the hottest paths; codegen already emits the atomic refcount, so one side must own the fact |

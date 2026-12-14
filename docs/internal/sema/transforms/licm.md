@@ -102,11 +102,23 @@ All four loop kinds are covered:
   induction pattern in via `add_induction`.
 - `do-while` reuses the `while` path with no pattern.
 - A C-style `for` goes through `pull_for_loop_invariants`. It is gated on the
-  `init` declaring a fresh local, which is the induction counter. The `update`
-  slot lives outside `body.stmts`, so its writes (`add_expr_writes`) and its
-  memory stores (`expr_writes_memory`) are folded in by hand before partitioning.
-  A `for (; cond; )` with no fresh-local `init` has no counter to exclude, so it
+  `init` declaring a fresh local, which is the induction counter. A
+  `for (; cond; )` with no fresh-local `init` has no counter to exclude, so it
   is left untouched.
+
+**The header counts as the body.** The test of a `while`, a `do-while` or a
+C-style `for`, and the `update` of a `for`, run on every trip and live outside
+`body.stmts`, so `invariance::collect` never sees them. Their writes
+(`add_expr_writes`) and their memory stores (`expr_writes_memory`) are folded
+into the variant set before the body is partitioned.
+
+```text
+while (i++ < n) {
+    let k = i * 2;      stays: the test writes `i` on every trip
+}
+```
+
+Guard: `tests/samples/compile_pass/optimize/licm_condition_write_keeps_the_let.axle`.
 
 ## Soundness
 
@@ -197,7 +209,7 @@ its source position in the span index.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Non-scalar types (arrays, heap objects) | Not hoisted, by design: a non-scalar's drop is scheduled by `drop_insertion` | `is_hoistable_init` and `operands_all_external` in `hir_passes/loops/licm/invariance.rs` |
-| Sub-expression buried inside a ternary, a short-circuit operand, a nested `if` or block, a `Match` arm, a `Call` argument, or a `Field` / `Index` receiver | Not reached: the search never crosses the trivial-leaf boundary | `SubexprExtractor` (`hir_passes/loops/licm/invariance.rs`) and `HirExpr::trivial_leaf_children_mut` (`crates/0-base/axle_hir/src/expr/predicates.rs`) |
+| Sub-expression buried inside a ternary, a short-circuit operand, a nested `if` or block, a `Match` arm, a `Call` argument, or a `Field` / `Index` receiver | Not reached: the search never crosses the trivial-leaf boundary | `SubexprExtractor` (`hir_passes/loops/licm/invariance.rs`) and `HirExpr::trivial_leaf_children_mut` (`crates/0-base/axle_hir/src/expr/values/trivial_leaf.rs`) |
 | Invariant loads out of a body that writes memory | Not hoisted: Axle has no alias analysis, so `body_writes_memory` vetoes every load | A points-to or alias fact feeding `body_writes_memory` |
 | A C-style `for` whose `init` declares no fresh local (`for (; cond; )`) | Left untouched: no counter local, so the header slots cannot be excluded soundly | `pull_for_loop_invariants` in `hir_passes/loops/licm/mod.rs` |
-| The loop condition, the `for-of` iterable, and the C-style `for` header slots | `init` and `update` are analysed, but nothing is hoisted out of them | `hoist` and `pull_for_loop_invariants` in `hir_passes/loops/licm/mod.rs` |
+| The loop condition, the `for-of` iterable, and the C-style `for` header slots | The test, `init` and `update` are analysed for what they write, but nothing is hoisted out of them | `hoist` and `pull_for_loop_invariants` in `hir_passes/loops/licm/mod.rs` |

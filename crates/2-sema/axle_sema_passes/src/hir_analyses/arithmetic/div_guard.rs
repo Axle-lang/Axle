@@ -42,6 +42,16 @@
 //! every transform, and folds its verdict into what this stamp wrote rather than
 //! assigning over it, so the two proofs coexist on one node.
 //!
+//! # Vector divisors
+//!
+//! An integer vector division guards every lane, so the same proof is asked of
+//! each lane: the divisor is a `splat` or a literal-list constructor whose lanes
+//! are all integer literals in `1..=lane_max`. One literal at `0`, at a
+//! negative value, or past the lane type's range leaves the whole division
+//! guarded, because the guard is one branch over all lanes. Float lanes carry no
+//! guard and are not stamped. A compound `v /= splat(4)` has no node to carry
+//! the stamp and keeps its guard.
+//!
 //! Absence of proof keeps the guard: an un-run pass leaves the set empty
 //! and every guard is emitted, which is correct (just unoptimised).
 //!
@@ -54,9 +64,11 @@ use std::collections::HashSet;
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::stamp::Reason;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::vector::{VectorOp, VectorShape};
 use axle_interval::Interval;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
@@ -72,6 +84,7 @@ use crate::hir_analyses::nonneg_facts::{interval_proves_positive, SRC_DECLARED_W
 /// refinement.
 pub(crate) fn compute(program: &mut HirProgram) {
     let mut safe: HashSet<HirNodeId> = HashSet::new();
+
     for f in program.iter_user_functions() {
         let slots = BoundedSlots::of(f);
         let mut stamper = DivGuardStamper {
@@ -88,6 +101,9 @@ pub(crate) fn compute(program: &mut HirProgram) {
 enum Divisor {
     Positive(i128),
     NonPositive(i128),
+    /// A lane literal the lane type cannot hold, so the lane's value is not
+    /// the literal's.
+    PastLaneRange(i128),
     /// A read of a bounded slot whose window has a floor of `>= 1`.
     PositiveWindow(Interval),
     /// A read of a bounded slot whose window admits `0` or a negative value.
@@ -103,12 +119,77 @@ impl Divisor {
                 false => Self::NonPositive(n),
             };
         }
+
         match slots.read(rhs) {
             Some(window) if interval_proves_positive(window, SRC_DECLARED_WINDOW) => {
                 Self::PositiveWindow(window)
             }
             Some(window) => Self::UnprovenWindow(window),
             None => Self::Computed,
+        }
+    }
+
+    /// The divisor of a division whose result is `result_ty`; `None` when that
+    /// type has no integer UB guard to elide (a float, or float lanes).
+    fn of_division(rhs: &HirExpr, result_ty: &HirType, slots: &BoundedSlots) -> Option<Self> {
+        match VectorShape::from_vec_type(result_ty) {
+            Some(shape) => shape
+                .elem
+                .int_range()
+                .map(|(_, lane_max)| Self::of_lanes(rhs, lane_max)),
+            None if result_ty.is_integer() => Some(Self::of(rhs, slots)),
+            None => None,
+        }
+    }
+
+    /// A vector divisor built from literal lanes (`splat(c)` or `T(c0, …)`):
+    /// positive when every lane is in `1..=lane_max`. A lane past `lane_max` is
+    /// not the value it spells once narrowed, so it declines like a zero does.
+    fn of_lanes(rhs: &HirExpr, lane_max: i128) -> Self {
+        let HirExprKind::Call(call) = &rhs.kind else {
+            return Self::Computed;
+        };
+
+        let builds_from_lanes = matches!(
+            &call.target,
+            HirCallTarget::VectorBuiltin {
+                op: VectorOp::Splat | VectorOp::LiteralConstruct,
+                ..
+            }
+        );
+
+        if !builds_from_lanes {
+            return Self::Computed;
+        }
+
+        let Some(lanes) = call
+            .args
+            .iter()
+            .map(HirExpr::as_int_literal)
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Self::Computed;
+        };
+
+        let (Some(&smallest), Some(&largest)) = (lanes.iter().min(), lanes.iter().max()) else {
+            return Self::Computed;
+        };
+
+        match (smallest >= 1, largest <= lane_max) {
+            (true, true) => Self::Positive(smallest),
+            (false, _) => Self::NonPositive(smallest),
+            (true, false) => Self::PastLaneRange(largest),
+        }
+    }
+
+    /// Whether the divisor is proven `>= 1`, the one premise the guard needs.
+    fn proves_positive(self) -> bool {
+        match self {
+            Self::Positive(_) | Self::PositiveWindow(_) => true,
+            Self::NonPositive(_)
+            | Self::PastLaneRange(_)
+            | Self::UnprovenWindow(_)
+            | Self::Computed => false,
         }
     }
 
@@ -121,7 +202,7 @@ impl Divisor {
                 Outcome::Applied(Reason::ProvenPositiveDivisorRange),
                 format!("divisor literal {n}"),
             ),
-            Self::NonPositive(n) => (
+            Self::NonPositive(n) | Self::PastLaneRange(n) => (
                 Outcome::Declined(Blocker::DivisorNotProvenPositive),
                 format!("divisor literal {n}"),
             ),
@@ -159,11 +240,15 @@ struct DivGuardStamper<'a> {
 impl HirVisit for DivGuardStamper<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::ArithBinary(a) = &expr.kind {
-            // The signed UB guard only fires on integer `Div` / `Mod`; `expr.ty`
-            // is the result type.
-            if matches!(a.op, ArithOp::Div | ArithOp::Mod) && expr.ty.is_integer() {
-                let divisor = Divisor::of(&a.rhs, self.slots);
-                if matches!(divisor, Divisor::Positive(_) | Divisor::PositiveWindow(_)) {
+            // The UB guard only fires on integer `Div` / `Mod`, scalar or
+            // lane-wise; `expr.ty` is the result type.
+            let divisor = match a.op {
+                ArithOp::Div | ArithOp::Mod => Divisor::of_division(&a.rhs, &expr.ty, self.slots),
+                ArithOp::Add | ArithOp::Sub | ArithOp::Mul => None,
+            };
+
+            if let Some(divisor) = divisor {
+                if divisor.proves_positive() {
                     self.safe.insert(expr.id);
                 }
                 divisor.record_for(expr.id);
@@ -876,5 +961,161 @@ mod tests {
             .collect();
         assert_eq!(decided.len(), 1, "one division, one verdict: {log:?}");
         assert!(decided[0].outcome.applied());
+    }
+
+    /// The node id of the vector division the fixtures below build.
+    const VECTOR_DIVISION: HirNodeId = HirNodeId(10);
+
+    fn lanes_of(elem: axle_hir_core::vector::VectorElem) -> VectorShape {
+        const LANES: u32 = 8;
+        VectorShape::new(elem, LANES)
+    }
+
+    /// `shape.splat(args…)` or `shape(args…)`, as the front end builds them.
+    fn lane_builder(shape: VectorShape, op: VectorOp, args: Vec<HirExpr>) -> HirExpr {
+        node(
+            50,
+            shape.vec(),
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
+                target: HirCallTarget::VectorBuiltin { shape, op },
+                args,
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn splat_of(shape: VectorShape, lane: HirExpr) -> HirExpr {
+        lane_builder(shape, VectorOp::Splat, vec![lane])
+    }
+
+    /// `local / divisor` over `shape`.
+    fn vector_div(shape: VectorShape, divisor: HirExpr) -> HirExpr {
+        let dividend = node(1, shape.vec(), HirExprKind::Local(LocalId::new(0)));
+        arith_typed(
+            VECTOR_DIVISION.0,
+            ArithOp::Div,
+            shape.vec(),
+            dividend,
+            divisor,
+        )
+    }
+
+    fn vector_division_is_stamped(shape: VectorShape, divisor: HirExpr) -> bool {
+        let div = vector_div(shape, divisor);
+        run(fn_with(vec![ret(div)])).contains(&VECTOR_DIVISION)
+    }
+
+    #[test]
+    fn test_div_guard_vector_division_by_a_positive_splat_is_stamped() {
+        let shape = lanes_of(axle_hir_core::vector::VectorElem::I32);
+        assert!(vector_division_is_stamped(
+            shape,
+            splat_of(shape, int_lit(51, 3))
+        ));
+    }
+
+    #[test]
+    fn test_div_guard_vector_division_by_positive_literal_lanes_is_stamped() {
+        let shape = lanes_of(axle_hir_core::vector::VectorElem::U32);
+        let lanes = (1..=8).map(|n| int_lit(60 + n as u32, n)).collect();
+        let divisor = lane_builder(shape, VectorOp::LiteralConstruct, lanes);
+        assert!(vector_division_is_stamped(shape, divisor));
+    }
+
+    /// One zero lane is enough: the guard is one branch over every lane.
+    #[test]
+    fn test_div_guard_vector_division_with_one_zero_lane_is_not_stamped() {
+        let shape = lanes_of(axle_hir_core::vector::VectorElem::I32);
+        let lanes = (0..8).map(|n| int_lit(60 + n as u32, n)).collect();
+        let divisor = lane_builder(shape, VectorOp::LiteralConstruct, lanes);
+        assert!(!vector_division_is_stamped(shape, divisor));
+    }
+
+    #[test]
+    fn test_div_guard_vector_division_by_a_zero_splat_is_not_stamped() {
+        let shape = lanes_of(axle_hir_core::vector::VectorElem::I32);
+        assert!(!vector_division_is_stamped(
+            shape,
+            splat_of(shape, int_lit(51, 0))
+        ));
+    }
+
+    /// `-1` is the lane the signed overflow guard exists for.
+    #[test]
+    fn test_div_guard_vector_division_by_a_minus_one_splat_is_not_stamped() {
+        let shape = lanes_of(axle_hir_core::vector::VectorElem::I32);
+        assert!(!vector_division_is_stamped(
+            shape,
+            splat_of(shape, int_lit(51, -1))
+        ));
+    }
+
+    #[test]
+    fn test_div_guard_vector_division_by_a_splat_of_a_variable_is_not_stamped() {
+        let shape = lanes_of(axle_hir_core::vector::VectorElem::I32);
+        let lane = node(51, HirType::I32, HirExprKind::Local(LocalId::new(2)));
+        assert!(!vector_division_is_stamped(shape, splat_of(shape, lane)));
+    }
+
+    /// A literal past the lane type's range is not the value it spells.
+    #[test]
+    fn test_div_guard_vector_division_by_a_lane_literal_past_the_lane_type_is_not_stamped() {
+        let shape = lanes_of(axle_hir_core::vector::VectorElem::U8);
+        assert!(!vector_division_is_stamped(
+            shape,
+            splat_of(shape, int_lit(51, 256))
+        ));
+    }
+
+    /// Float lanes carry no guard, so there is nothing for a stamp to elide.
+    #[test]
+    fn test_div_guard_float_vector_division_is_not_stamped() {
+        let shape = lanes_of(axle_hir_core::vector::VectorElem::F32);
+        let lane = node(51, HirType::F32, HirExprKind::FloatLiteral(4.0));
+        assert!(!vector_division_is_stamped(shape, splat_of(shape, lane)));
+    }
+
+    /// The plan of every division over a vector type in the user's functions, in
+    /// source order, after the whole schedule ran on `source`.
+    fn vector_division_plans(source: &str) -> Vec<DivGuard> {
+        struct Collector(Vec<DivGuard>);
+        impl HirVisit for Collector {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::ArithBinary(a) = &e.kind {
+                    let divides = matches!(a.op, ArithOp::Div | ArithOp::Mod);
+                    if divides && VectorShape::from_vec_type(&e.ty).is_some() {
+                        self.0.push(*a.div_facts().guard);
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        let program = crate::tests::analyze_code(source).expect("the fixture must analyse");
+        let mut collector = Collector(Vec::new());
+        for f in program.iter_user_functions() {
+            collector.visit_block(&f.body);
+        }
+        collector.0
+    }
+
+    /// The same shapes through the real front end: a literal `splat` divisor is
+    /// proven, a `splat` of a parameter is not.
+    #[test]
+    fn test_div_guard_front_end_vector_division_by_a_literal_splat_is_proven() {
+        let source = "\
+            fn by_literal(v : i32x8) : i32x8 {\n\
+                return v / i32x8.splat(3);\n\
+            }\n\
+            fn by_variable(v : i32x8, d : i32) : i32x8 {\n\
+                return v / i32x8.splat(d);\n\
+            }\n\
+            fn main() : i32 {\n\
+                return 0;\n\
+            }\n";
+        assert_eq!(
+            vector_division_plans(source),
+            vec![DivGuard::ProvenPositiveDivisor, DivGuard::Checked]
+        );
     }
 }

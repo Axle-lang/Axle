@@ -163,15 +163,23 @@ Four questions that look like syntax and are not.
   `HirExpr::place_steps` walk they fold) follow a chain of projections and
   indirections down to the `Local` or `Param` that backs them, so a mutation or
   an address-take is attributed to the slot it actually reaches.
-- `index::classify` says how an index expression moves relative to a loop's
-  induction variable — fixed, affine, or unpredictable. The third is the access
-  whose serial `index → load → store` dependence an unroll factor exists to
-  overlap.
+- `induction::LoopInductions::class_of` (in `place/index.rs`) says how an index
+  expression moves relative to a loop's inductions — fixed, affine, or
+  unpredictable. The third is the access whose serial `index → load → store`
+  dependence an unroll factor exists to overlap.
+
+  The set decides what counts as an induction: `LoopInductions::own` holds the
+  loop's own variable only, `LoopInductions::of_loop` also the counters the
+  body steps by a literal once per turn.
 - `counts::BufferCounts::trusted` projects `HirLocal::static_buf_count` over the
   locals `HirBlock::binding_writes` does not report — the bindings a
   body never re-binds, whose count therefore still names the buffer they hold.
   The analysis that clears the field runs after every transform, so a transform
   proving a range against a count reads this map instead of the field.
+  `BufferCounts::of_function` adds the count a split-off function's one caller
+  grants an array parameter (`HirFunction::entry_buffer_counts`), refused for a
+  parameter the body re-binds, and `receiver_count` answers it for a `Local` or
+  `Param` read alike.
 
 Beside those four, two narrower readers of the same questions:
 `addr_taken` is the whole-function set of bindings whose address escapes — the

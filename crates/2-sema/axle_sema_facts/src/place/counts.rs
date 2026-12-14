@@ -19,6 +19,11 @@
 //! field therefore comes through [`BufferCounts`], which refuses that count: a
 //! re-bound local answers [`BufferCount::Rebound`], never a number.
 //!
+//! A parameter's count is read the same way. `HirFunction::entry_buffer_counts`
+//! is what the one caller of a split-off function passes, true at entry only:
+//! [`BufferCounts::of_function`] refuses it for a parameter the body re-binds
+//! or takes the address of, as it refuses a local's.
+//!
 //! Entry: a function body and its locals, at any point of the pipeline. Exit:
 //! a [`BufferCount::Trusted`] count names a buffer the binding still holds.
 //!
@@ -32,11 +37,13 @@
 //! exhaustive match, so a new place kind breaks that build rather than reading
 //! here as "not a write".
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::verdict::HirLenSource;
 
-use axle_hir::program::HirLocal;
+use axle_hir::expr::HirExprKind;
+use axle_hir::program::{HirFunction, HirLocal};
 use axle_hir::stmt::HirBlock;
 
 /// What a body may conclude about one local's element count.
@@ -58,12 +65,42 @@ pub struct BufferCounts {
     declared: HashMap<LocalId, u64>,
     /// The locals the body re-binds.
     rebound: HashSet<LocalId>,
+    /// The counts the function's caller grants its parameters at entry.
+    granted: BTreeMap<ParamId, u64>,
+    /// The parameters the body re-binds.
+    rebound_params: HashSet<ParamId>,
 }
 
 impl BufferCounts {
     /// The counts `locals` were declared with, against the writes of `body`.
     pub fn of(body: &HirBlock, locals: &[HirLocal]) -> Self {
         Self::with_declarations(body, locals, [])
+    }
+
+    /// [`Self::of`] over a whole function, plus the counts its caller grants
+    /// its parameters ([`HirFunction::entry_buffer_counts`]).
+    pub fn of_function(f: &HirFunction) -> Self {
+        Self::of_function_with(f, [])
+    }
+
+    /// [`Self::of_function`], plus the counts a caller read off the
+    /// declarations themselves, as [`Self::with_declarations`] takes them.
+    pub fn of_function_with(
+        f: &HirFunction,
+        more: impl IntoIterator<Item = (LocalId, u64)>,
+    ) -> Self {
+        let mut counts = Self::with_declarations(&f.body, &f.locals, more);
+
+        if f.entry_buffer_counts.is_empty() {
+            return counts;
+        }
+
+        // An owned snapshot: a pass holds this door across its own mutable
+        // borrow of the function's locals.
+        counts.granted = f.entry_buffer_counts.clone();
+        counts.rebound_params = f.body.binding_writes().params;
+
+        counts
     }
 
     /// [`Self::of`], plus the counts a caller read off the declarations
@@ -79,11 +116,16 @@ impl BufferCounts {
             .filter_map(|l| l.static_buf_count.map(|count| (l.id, count)))
             .collect();
         declared.extend(more);
+
         let rebound = match declared.is_empty() {
             true => HashSet::new(),
             false => body.binding_writes().locals,
         };
-        Self { declared, rebound }
+        Self {
+            declared,
+            rebound,
+            ..Self::default()
+        }
     }
 
     /// What the body may conclude about `local`'s count, or `None` when no
@@ -96,9 +138,49 @@ impl BufferCounts {
         })
     }
 
-    /// Whether no declaration in the body carries a count at all.
+    /// What the function may conclude about `param`'s count, or `None` when its
+    /// caller granted none.
+    pub fn param_count(&self, param: ParamId) -> Option<BufferCount> {
+        let count = *self.granted.get(&param)?;
+        Some(match self.rebound_params.contains(&param) {
+            true => BufferCount::Rebound,
+            false => BufferCount::Trusted(count),
+        })
+    }
+
+    /// What the body may conclude about the buffer a bare `Local` or `Param`
+    /// read names; `None` for any other receiver.
+    pub fn receiver_count(&self, receiver: &HirExprKind) -> Option<BufferCount> {
+        if let HirExprKind::Local(local) = receiver {
+            return self.count(*local);
+        }
+
+        if let HirExprKind::Param(param) = receiver {
+            return self.param_count(*param);
+        }
+        None
+    }
+
+    /// The length source an access through `receiver` ends with once the
+    /// declared counts are folded in: a trusted count is that constant, and a
+    /// re-bound buffer is read through its header, the count belonging to the
+    /// first one. `None` when no count names the receiver, which then keeps
+    /// what its type said.
+    ///
+    /// The one answer both the length-source completion and a pass running
+    /// before it read, so a guard the completion will give an access is a
+    /// guard the earlier pass already sees.
+    pub fn len_source_of(&self, receiver: &HirExprKind) -> Option<HirLenSource> {
+        Some(match self.receiver_count(receiver)? {
+            BufferCount::Trusted(n) => HirLenSource::Const(n),
+            BufferCount::Rebound => HirLenSource::Header,
+        })
+    }
+
+    /// Whether no declaration in the body and no grant to a parameter carries a
+    /// count at all.
     pub fn is_empty(&self) -> bool {
-        self.declared.is_empty()
+        self.declared.is_empty() && self.granted.is_empty()
     }
 
     /// The [`BufferCount::Trusted`] counts alone, as the `LocalId → element

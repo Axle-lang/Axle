@@ -13,7 +13,7 @@ use axle_hir::program::HirProgram;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::machine::{
-    self, Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
+    self, CpuNameFault, Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
 };
 use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 use axle_codegen_lowering::error::{emit_err, llvm_err_vec as codegen_err_vec, CodegenError};
@@ -23,10 +23,43 @@ use axle_codegen_lowering::ProgramLowering;
 
 use super::machine_level::MachineLevel;
 use super::{alloc_stats, Compiler};
+use crate::binary::{MachineSource, TargetCpu};
 use crate::error::msg;
 use crate::post_link::{self, internalize_post_link, link_visible_symbols, prune_dead_externals};
 
+/// The machine a level's passes run on.
+///
+/// An enum rather than an optional machine: the absent case is a decision of
+/// its own, with a pipeline and an emit path, and `None` would name neither.
+pub(crate) enum PassMachine {
+    /// From `-O2`: the machine built for the build's CPU and features. The
+    /// `default<O…>` pipeline runs on it and the object is emitted through it.
+    Tuned(Machine),
+    /// Below `-O2`: no machine is tuned. The canonicalisation spec runs on the
+    /// generic machine and the object is emitted for the generic CPU, which
+    /// keeps that output the same on every host.
+    Generic,
+}
+
 impl Compiler {
+    /// Refuse an explicit CPU name that is no processor of the target, before
+    /// any function is stamped with it.
+    ///
+    /// LLVM aborts the process on such a name, at the first machine it builds
+    /// or, below `-O2`, when the backend reads the per-function attribute — so
+    /// the refusal has to precede both, and this is the door every user-facing
+    /// compile passes through.
+    fn check_target_cpu(&self) -> Result<(), Vec<CodegenError>> {
+        let Some(cpu) = self.target_cpu.as_deref() else {
+            return Ok(());
+        };
+
+        match CpuNameFault::as_processor_of(cpu, self.effective_target().arch) {
+            None => Ok(()),
+            Some(fault) => Err(vec![emit_err(msg::invalid_target_cpu(cpu, fault))]),
+        }
+    }
+
     /// Lower HIR to a fresh module whose per-fn `target-cpu` /
     /// `target-features` attributes come from
     /// [`Compiler::effective_cpu_attrs`].
@@ -36,6 +69,7 @@ impl Compiler {
         context: &'ctx Context,
         unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
+        self.check_target_cpu()?;
         // Mirror of sema's end-of-build check for a `HirProgram` built outside
         // the sema pipeline (tests, alternate front-ends), before any id is
         // read as a table index.
@@ -60,6 +94,7 @@ impl Compiler {
     /// fault at run time, so the disagreement is a diagnostic here.
     fn refuse_plan_wider_than_target(&self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
         let offered = self.simd_capabilities();
+
         match offered.covers(hir.planned_simd) {
             true => Ok(()),
             false => Err(vec![emit_err(msg::planned_simd_exceeds_target(
@@ -151,8 +186,8 @@ impl Compiler {
             triple: self.effective_target().triple().to_string(),
             // Generic by design: this machine drives target-independent
             // passes, so it must not inherit the host's tuning.
-            cpu: String::new(),
-            features: String::new(),
+            cpu: UNNAMED_CPU.to_string(),
+            features: NO_FEATURES.to_string(),
             opt: self.opt_level.to_machine(),
             reloc: self.reloc_mode(),
         };
@@ -173,46 +208,62 @@ impl Compiler {
             .map_err(|e| vec![CodegenError::from(e)])
     }
 
-    /// The target machine for the CPU/feature pair
-    /// [`Compiler::effective_cpu_attrs`] answers, or `None` below `-O2`
-    /// (`runs_optimiser`): callers then run the canonicalisation spec on a
-    /// generic machine and emit through `module_to_binary_with_cpu`, which
-    /// keeps that output reproducible across hosts.
-    pub(crate) fn pass_target_machine(&self) -> Result<Option<Machine>, Vec<CodegenError>> {
-        if !self.opt_level.runs_optimiser() {
-            return Ok(None);
+    /// The machine this level's passes run on: tuned for the CPU/feature pair
+    /// [`Compiler::effective_cpu_attrs`] answers from `-O2`
+    /// (`runs_optimiser`), generic below.
+    pub(crate) fn pass_target_machine(&self) -> Result<PassMachine, Vec<CodegenError>> {
+        match self.opt_level.runs_optimiser() {
+            true => self.tuned_machine().map(PassMachine::Tuned),
+            false => Ok(PassMachine::Generic),
         }
+    }
+
+    /// A machine for the CPU/feature pair [`Compiler::effective_cpu_attrs`]
+    /// answers.
+    fn tuned_machine(&self) -> Result<Machine, Vec<CodegenError>> {
         let attrs = self.effective_cpu_attrs();
         machine::build_machine(
             self.effective_target().triple(),
-            attrs.cpu.as_deref().unwrap_or(""),
-            attrs.features.as_deref().unwrap_or(""),
+            attrs.cpu.as_deref().unwrap_or(UNNAMED_CPU),
+            attrs.features.as_deref().unwrap_or(NO_FEATURES),
             self.opt_level.to_machine(),
             self.reloc_mode(),
         )
-        .map(Some)
         .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
     }
 
-    /// Run the level's pass pipeline.
+    /// Run the level's pass pipeline on `passes`.
     ///
-    /// `Some(machine)` is the configured machine from `pass_target_machine`
-    /// (`-O ≥ 2`): the full `default<O…>` pipeline. `None` is below it: the
-    /// canonicalisation spec (`always-inline,inline,mem2reg,sroa,early-cse,
-    /// simplifycfg`, `-O ≥ 1`) runs on a generic machine, promoting the
-    /// binding's alloca/store traffic and folding the call sites the cost model
-    /// keeps; at `-O0` the spec is empty and nothing runs.
+    /// On the tuned machine that is the full `default<O…>` pipeline. On the
+    /// generic one it is the canonicalisation spec (`always-inline,inline,
+    /// mem2reg,sroa,early-cse,simplifycfg`, `-O ≥ 1`), promoting the binding's
+    /// alloca/store traffic and folding the call sites the cost model keeps; at
+    /// `-O0` the spec is empty and nothing runs.
     pub(crate) fn run_passes(
         &self,
         module: &Module<'_>,
-        machine: Option<&Machine>,
+        passes: &PassMachine,
     ) -> Result<(), Vec<CodegenError>> {
-        match machine {
-            Some(machine) => self.run_pipeline(module, machine),
-            None => {
+        match passes {
+            PassMachine::Tuned(machine) => self.run_pipeline(module, machine),
+            PassMachine::Generic => {
                 let machine = self.generic_target_machine()?;
                 self.run_pipeline(module, &machine)
             }
+        }
+    }
+
+    /// The machine an object is emitted through after `passes` ran: the tuned
+    /// one itself, so the object is for the target the module was optimised
+    /// for, or one built for the generic CPU.
+    pub(crate) fn object_machine<'m>(&self, passes: &'m PassMachine) -> MachineSource<'m> {
+        match passes {
+            PassMachine::Tuned(machine) => MachineSource::Shared(machine),
+            PassMachine::Generic => MachineSource::Build {
+                cpu: TargetCpu::Generic,
+                opt: self.opt_level.to_machine(),
+                reloc: self.reloc_mode(),
+            },
         }
     }
 
@@ -228,6 +279,7 @@ impl Compiler {
         if !self.opt_level.runs_ir_pipeline() {
             return Ok(());
         }
+
         let level = self.opt_level.pipeline();
         let tail = self.tail_with_vector_kernels(module, level.tail);
         let pipeline = PassPipeline {
@@ -243,6 +295,12 @@ impl Compiler {
         Ok(())
     }
 }
+
+/// No processor named: LLVM takes the baseline of the triple's architecture.
+const UNNAMED_CPU: &str = "";
+
+/// The feature string that enables nothing beyond the CPU's own set.
+const NO_FEATURES: &str = "";
 
 /// Map a kernel [`ModuleLinkError`] onto the linker diagnostic factories,
 /// keeping the parse-vs-link distinction and the blob's `name`. The kernel
@@ -264,6 +322,7 @@ fn pass_manager_machine_error(e: TargetMachineError) -> String {
         TargetMachineError::MachineUnavailable => {
             msg::pass_manager_target_machine_failed().to_string()
         }
+        TargetMachineError::InvalidCpuName { name, fault } => msg::invalid_target_cpu(&name, fault),
     }
 }
 
@@ -301,7 +360,9 @@ mod tests {
 
     use axle_codegen_lowering::OptLevel;
 
-    use super::{module_link_error, pass_manager_machine_error, verify_module, Compiler};
+    use super::{
+        module_link_error, pass_manager_machine_error, verify_module, Compiler, PassMachine,
+    };
     use crate::error::msg;
 
     /// A program sema shaped for AVX2 must not be lowered for a target that
@@ -404,7 +465,7 @@ mod tests {
         let machine = compiler
             .pass_target_machine()
             .expect("the host triple resolves");
-        assert!(machine.is_none());
+        assert!(matches!(machine, PassMachine::Generic));
     }
 
     /// From `-O2` the configured machine is built and handed to the pipeline.
@@ -416,7 +477,7 @@ mod tests {
         let machine = compiler
             .pass_target_machine()
             .expect("the host triple resolves");
-        assert!(machine.is_some());
+        assert!(matches!(machine, PassMachine::Tuned(_)));
     }
 
     /// At `-O0` the level names no pass, so the pipeline succeeds and leaves the
@@ -430,7 +491,7 @@ mod tests {
         let module = module_with_a_returning_function(&context);
         let before = module.ir_text();
         compiler
-            .run_passes(&module, None)
+            .run_passes(&module, &PassMachine::Generic)
             .expect("-O0 runs no pass");
         assert_eq!(module.ir_text(), before);
     }
@@ -471,5 +532,39 @@ mod tests {
         );
         assert_eq!(unavailable, msg::pass_manager_target_machine_failed());
         assert_ne!(unknown, unavailable);
+    }
+
+    /// A feature name given as the CPU is refused with the typed message, which
+    /// names the option that takes features; a processor name and an unset CPU
+    /// pass. Without the check, LLVM aborts the process on the first name.
+    #[test]
+    fn test_check_target_cpu_refuses_a_feature_name_and_accepts_a_processor() {
+        let refused = Compiler::new("p")
+            .with_target_cpu_attrs(Some("avx512".to_string()), None)
+            .check_target_cpu()
+            .expect_err("a feature name is not a processor");
+        assert_eq!(refused.len(), 1);
+        assert!(refused[0].to_string().contains("--target-features"));
+        let accepted = Compiler::new("p")
+            .with_target_cpu_attrs(Some("x86-64-v4".to_string()), None)
+            .check_target_cpu();
+        assert!(accepted.is_ok());
+        assert!(Compiler::new("p").check_target_cpu().is_ok());
+    }
+
+    /// A misspelled processor is refused with the name it most likely meant.
+    /// Without the check, LLVM ends the process when it emits the first function.
+    #[test]
+    fn test_check_target_cpu_refuses_a_misspelled_processor_and_names_the_closest() {
+        let refused = Compiler::new("p")
+            .with_target(Target {
+                os: Platform::Linux,
+                arch: Arch::X86_64,
+            })
+            .with_target_cpu_attrs(Some("haswel".to_string()), None)
+            .check_target_cpu()
+            .expect_err("`haswel` is no processor");
+        assert_eq!(refused.len(), 1);
+        assert!(refused[0].to_string().contains("`haswell`"), "{refused:?}");
     }
 }

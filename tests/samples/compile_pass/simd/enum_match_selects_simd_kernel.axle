@@ -10,10 +10,8 @@
 // Why the interaction is trapping: the arms of a match are lowered into separate
 // blocks that converge on one φ. Emitting vector IR inside those blocks means
 // the vector ops must not assume they sit on a function's straight-line entry
-// path — the CPU-dispatched kernel call (`sum` → a runtime trampoline for the
-// wired `f64x4` shape) happens in a conditionally-reached block, and its result
-// is what the φ merges. Nothing in the corpus emits a dispatched vector call
-// from inside a match arm.
+// path — the horizontal reduction (`sum` → an inline halving tree) happens in a
+// conditionally-reached block, and its result is what the φ merges.
 //
 // exit codes:
 //  1 — the Add arm disagreed with its scalar oracle

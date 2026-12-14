@@ -1,0 +1,53 @@
+// A probe masked by a field the constructor alone stores must address the
+// right slot for every key.
+//
+// Keys 0..255 map to their own slot, so the table reads back what was stored.
+// A negative key and a key far above the capacity wrap onto slots 0 and 128
+// through the mask, which is what keeps the access in bounds: the index is
+// below the length for every key, not only for the ones a loop produces.
+//
+// exit 0 — every slot read back what the mask sent there.
+// exit 1 — a slot lost its value: the table was addressed wrongly.
+// exit 2 — the negative key did not land on slot 0.
+// exit 3 — the large key did not land on slot 128.
+
+class Memo {
+    pub keys : i64[];
+    pub mask : i64;
+
+    constructor(slots : i32) {
+        self.mask = (slots - 1) as i64;
+        self.keys = new i64[slots as i64];
+    }
+
+    pub fn put(mut self, key : i64, value : i64) : void {
+        self.keys[(key ^ (key >> 13)) & self.mask] = value;
+    }
+
+    pub fn find(self, key : i64) : i64 {
+        return self.keys[(key ^ (key >> 13)) & self.mask];
+    }
+}
+
+fn main() : i32 {
+    var m : Memo = new Memo(256);
+    for (k of 0..256) {
+        m.put(k as i64, (k * 2 + 1) as i64);
+    }
+    var sum : i64 = 0;
+    for (k of 0..256) {
+        sum = sum + m.find(k as i64);
+    }
+    if (sum != 65536) {
+        return 1;
+    }
+    m.put(-1, 5);
+    if (m.find(0) != 5) {
+        return 2;
+    }
+    m.put(1048576, 99);
+    if (m.find(128) != 99) {
+        return 3;
+    }
+    return 0;
+}
