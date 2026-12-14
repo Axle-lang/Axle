@@ -19,7 +19,7 @@ use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::verdict::{
     AccessBytes, ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, CallConvention, CountCeiling,
     FailureRecord, HirAllocStrategy, HirLenSource, HirTripCount, IndexSignedness, InlineHint,
-    LoopUnrollDirective, ResultAlias, Retention, UnwindOwner,
+    InlineRequest, LoopUnrollDirective, ResultAlias, Retention, UnwindOwner,
 };
 
 use crate::expr::{
@@ -105,6 +105,19 @@ impl HirFunction {
     /// Stamp [`Self::inline_hint`]; `hir_analyses::inline_decision` alone concludes it.
     pub fn set_inline_hint(&mut self, inline_hint: InlineHint) {
         self.inline_hint = inline_hint;
+    }
+
+    /// Ask that every caller fold this body: the state `@inline(always)` gives,
+    /// which codegen turns into `alwaysinline` at every optimisation level.
+    ///
+    /// For a body whose size the cost model never sees fairly, since the call
+    /// that ought to fold it is one of several: `simd_multiversion` asks it of
+    /// a copy a loop of another copy calls on every iteration. The caller owns
+    /// the legality, as `inline_decision` does for an authored request: a call
+    /// cycle is a hard LLVM error.
+    pub fn demand_inlining(&mut self) {
+        self.inline_request = InlineRequest::Always;
+        self.inline_hint = InlineHint::Always;
     }
 
     /// Stamp [`Self::tail_expr_returns`]; `hir_analyses::tail_expr` alone concludes it.

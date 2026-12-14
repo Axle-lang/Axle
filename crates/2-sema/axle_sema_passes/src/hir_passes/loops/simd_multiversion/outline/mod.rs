@@ -2,8 +2,9 @@
 //! `x86-64-v3` copy.
 //!
 //! A hot loop is one the vectoriser rewrites on float lanes at the copy's level
-//! (an integer loop gains only the width, not worth a second body), or one that
-//! already holds wide work (an `fma`, a vector of 256 bits or more), whatever
+//! (an integer loop gains only the width, not worth a second body), one that
+//! already holds wide work (an `fma`, a vector of 256 bits or more), or one that
+//! calls on every iteration a function a switch enters, whatever
 //! its form: `for … of`, `while`, `do … while` or C-style `for`. It moves into
 //! `<name>$loop<k>`, which the selection that follows copies, when copying
 //! its function whole would cost more or cannot be done:
@@ -61,4 +62,4 @@ mod plan;
 mod remat;
 mod select;
 
-pub(super) use pass::outline_hot_loops;
+pub(super) use pass::{is_little_more_than_loops_calling, outline_hot_loops};

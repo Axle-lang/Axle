@@ -365,189 +365,20 @@ pub enum Blocker {
     /// its reference on — a call argument, a transition, a `return`, a `spawn`.
     AliasSourceReadByConsumer,
 
-    // ── the remainder-fold family ─────────────────────────────────────────
-    /// The dividend, the operands' unified type and the result are not one
-    /// integer type, so the fold's masks and shifts, written in the result's
-    /// type, would not read the dividend's bits.
-    OperandTypesDiffer,
-    /// The divisor literal is not `2^k - 1` with `k >= 2`, the only shape for
-    /// which `x == (x >> k) + (x & M) (mod M)` holds and a reduction exists.
-    DivisorNotMersenne,
-    /// The divisor is `2^k - 1`, but `k` is not strictly below the width of the
-    /// integer type, so the shift that isolates the high part is not defined.
-    DivisorShiftOutsideWidth,
-    /// No interval was proven for the dividend, so nothing says it is
-    /// non-negative or small enough for one conditional subtract.
-    DividendRangeNotProven,
-    /// The dividend's proven interval is not wholly inside `[0, 2^(2k) - 2]`
-    /// with an intermediate sum the type holds, the window on which one
-    /// conditional subtract finishes the reduction.
-    DividendOutsideExactWindow,
-    /// The fold reads the dividend four times, so it must be a small tree of
-    /// effect-free integer operations; this one holds a call, a memory read, a
-    /// division or remainder, a variable shift count, or too many nodes.
-    DividendNotCheapToRepeat,
-
-    // ── the buffer-growth family ──────────────────────────────────────────
-    /// The block allocates an array and releases one, but in neither order of
-    /// the grow the rewrite recognises: the old buffer bound from the place
-    /// before the allocation overwrites it, or the replacement bound to a local
-    /// and stored into the place after the copy and the release.
-    NoRecognisedGrowShape,
-    /// The release tears down each element, and `realloc` moves elements into
-    /// the new block instead of destroying them, so a buffer of owning elements
-    /// cannot be grown by it.
-    ReleaseCarriesElementCleanup,
-    /// The allocation is not one `realloc` can take over: another tier's
-    /// deallocator pairs with it, it is zero-filled over elements that own
-    /// something, or an earlier rewrite already stamped it.
-    AllocationTierCannotRealloc,
-    /// No statement between the allocation and the release copies the old buffer
-    /// into the new one as a leading prefix: a bulk copy of `0..n`, or a counted
-    /// loop whose body is only `new[i] = old[i]` with a unit step.
-    CopyNotALeadingPrefix,
-    /// The copy loop's counter is not set to the literal `0` by the last
-    /// statement that names it, so the loop may copy a slice and leave leading
-    /// slots as the allocator returned them.
-    CopyCounterNotProvenZero,
-    /// The allocation of the replacement is not reached from the copy through
-    /// plain bindings, so a statement between them can read the old buffer,
-    /// call something that does, or leave the block.
-    ReplacementAllocationNotAdjacent,
-    /// The copy keeps a bounds guard that would move in front of the `realloc`,
-    /// and its count is not a literal, nor a signed place that no statement
-    /// between the allocation and the copy can write.
-    CheckedCountMovesBeforeTheAllocation,
-    /// Another statement of the block, or its tail, names the old buffer or its
-    /// snapshot, which after the `realloc` is memory the allocator may have
-    /// moved.
-    OldBufferStillNamed,
-
-    // ── the array-count family ────────────────────────────────────────────
-    /// `range` recorded no interval for the count, or recorded the empty one,
-    /// which says nothing about a value.
-    CountRangeNotProven,
-    /// The count's interval reaches below zero, so a negative count may reach
-    /// the unsigned size product.
-    CountMayBeNegative,
-    /// The count's interval has no finite upper end that fits an unsigned size,
-    /// so no ceiling discharges the size-overflow trap.
-    CountNotBoundedAbove,
-
-    // ── the effects family: what a body does to memory ────────────────────
-    /// The body holds a loop, or a `break` / `continue` that only a loop can
-    /// hold, and a loop may never end.
-    BodyHoldsLoop,
-    /// The body holds a `throw`, a `try` or a `defer`, so it may leave by an
-    /// unwind.
-    BodyMayUnwind,
-    /// The body holds a statement or expression that releases storage: a free, a
-    /// destructor, a teardown or a refcount release.
-    BodyReleasesStorage,
-    /// The body holds a `synchronized` region.
-    BodySynchronizes,
-    /// The body holds a nested block, a nested item or a base-constructor call
-    /// the walk cannot tell from one that owns scope state.
-    BodyHoldsOpaqueStatement,
-    /// The body assigns, increments, or fills or copies array elements.
-    BodyWritesMemory,
-    /// A call in the body names no callee with a usable summary: it is not a
-    /// direct call, the callee is not classified yet, or the callee writes.
-    CalleeHasNoSummary,
-    /// An expression of the body is neither an arithmetic leaf, a read through a
-    /// place, nor a call to a summarised function.
-    ExpressionNotEffectFree,
-    /// A `match` pattern compares a string or a constant, or projects out of the
-    /// scrutinee, which reads memory.
-    PatternReadsMemory,
-    /// The declaration is foreign, so it has no body to classify, and its symbol
-    /// is not one whose effect is known.
-    NativeNotWhitelisted,
-
-    // ── the opaque-callee family ──────────────────────────────────────────
-    /// The function resets an arena at every exit, which releases the arena's
-    /// blocks.
-    BodyResetsArena,
-    /// The body spawns, awaits or creates a coroutine, running code the walk
-    /// cannot see into.
-    BodyRunsOpaqueCode,
-    /// A call site of the body resolves to no callee: a trait slot, a function
-    /// value or an import.
-    CalleeTargetUnresolved,
-    /// A function the body calls may free, directly or through its own callees.
-    CalleeMayFree,
-
-    // ── the cold family ───────────────────────────────────────────────────
-    /// The function throws on one path and returns or falls through on another.
-    SomePathLeavesNormally,
-    /// Both arms of the `if` leave by `throw`, so a weight favours neither side.
-    BothArmsLeaveColdly,
-
-    // ── the returned-call family ──────────────────────────────────────────
-    /// An argument of the returned call is not a by-value scalar, so it may
-    /// point into this function's frame, which is released before the callee
-    /// reads it.
-    ArgumentNotByValueScalar,
-
-    // ── the loop-invariant divisor family ─────────────────────────────────
-    /// The quotient is truncated to a narrower integer, the array-index idiom
-    /// whose non-negativity guard the magic-multiply sequence would break.
-    QuotientTruncatedToIndex,
-
-    // ── the branch-hint family ────────────────────────────────────────────
-    /// The `if` is a select-shaped diamond, but it sits outside every loop, so
-    /// its branch runs once per call and no hint repays itself.
-    BranchOutsideAnyLoop,
-    /// The condition is not an ordering comparison of two memory reads, so
-    /// nothing says the data decides the choice.
-    ConditionNotTwoLoadedValues,
-    /// The condition reads a local the arms assign, a loop-carried chain whose
-    /// branch is almost always one way.
-    ConditionFedByItsOwnResult,
-
-    // ── the parameter-claim family ────────────────────────────────────────
-    /// The parameter is `mut`: it addresses the caller's own value, which the
-    /// body may write whole or hand to a writer the walk does not see.
-    ParameterPassedMutable,
-    /// The body reads through the parameter, or writes deeper than a direct
-    /// store, which loads an intermediate pointer.
-    ParameterReadInBody,
-    /// A dynamic array's bounds guard loads its length header through the
-    /// pointer, a read the HIR does not show.
-    DynamicArrayLengthHeaderIsRead,
-    /// The parameter is an array, a function value, a future or a raw pointer,
-    /// whose capture semantics the attribute would misstate.
-    ParameterTypeHasNoCaptureGuarantee,
-
-    // ── the load-assumption family ────────────────────────────────────────
-    /// The loaded slot is declared nullable, so a `!nonnull` would let the
-    /// optimiser delete the test that reads its null.
-    LoadedPointerMayBeNull,
-    /// The load is the read a teardown or a refcount operation makes of the slot
-    /// as it is, zero included, so no non-null guarantee holds there.
-    LoadReadsTheRawSlot,
-    /// No proof says the binding is non-null, so a zeroed slot's null may still
-    /// reach a load of it.
-    BindingNullabilityNotProven,
-
-    // ── the calling-convention family ─────────────────────────────────────
-    /// A caller or a definition outside this program's call lowerer — a C
-    /// export, the entry point the C runtime calls, a native symbol — agrees
-    /// only on the C convention.
-    CalledFromOutsideTheProgram,
-    /// Something holds the function's address — a dispatch row, a spawn target,
-    /// a function value — and a call through it uses the C convention.
-    FunctionAddressTaken,
-    /// The function is a constructor, destructor or method, also called through
-    /// paths outside the call lowerer: `new`, `super(…)`, a scope-exit
-    /// destructor, the dispatch switch.
-    CalledThroughOtherLowerers,
-
-    // ── the iteration-scope family ────────────────────────────────────────
-    /// An arena value of the loop body reaches a place that outlives one
-    /// iteration, so a rewind at the iteration's end would recycle it under its
-    /// holder. The `detail` names the route.
-    ArenaValueOutlivesIteration,
+    // ── the CPU-level copy family ────────────────────────────────────
+    /// The body holds wide work but has no loop and fewer statements than a
+    /// call into a copy needs to be repaid: the copy is entered by a call that
+    /// cannot be inlined, whose cost the wider registers do not recover.
+    WideWorkBelowTheCallCost,
+    /// The function breaks a clause a second body needs: its `detail` names it
+    /// (an owned parameter, a throw, an arena frame, a result to release, …).
+    BodyCannotBeCopied,
+    /// A wide vector is handed to a body that has no copy, or that is itself
+    /// refused, so a copy of this function would call across two levels.
+    WideCalleeCannotBeCopied,
+    /// The signature carries a wide vector, which a switch from the build's
+    /// level cannot pass, and no copied function calls this one.
+    NoCopiedCallerEntersIt,
 }
 
 #[cfg(test)]

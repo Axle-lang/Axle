@@ -25,24 +25,28 @@
 //! so a held function nothing enters costs nothing. The v4 copies are the
 //! entries that hold a 512-bit vector and the 512-bit callees they reach: a
 //! subset of the v3 copies, which every v4 function keeps beside it.
+//!
+//! A function that is little more than loops calling an entry is an entry too
+//! ([`Selection::with_loop_callers`]): entered once, its copy calls the callee's
+//! copy, where the switch and the call into the callee are paid once per call
+//! of the loop's function and not once per iteration.
 
 use std::collections::HashSet;
 
-use axle_common::{limits, OwnershipKind};
 use axle_hir_core::ids::FunctionId;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::vector::VectorOp;
-use axle_hir_core::verdict::{HirFunctionKind, ParamPassing};
 
-use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::HirStmt;
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::dataflow::conjunctive::Requirements;
 
+use axle_sema_decisions::recording;
+
+use super::body_scan::{BodyScan, CalleeWidth};
+use super::copyable::Candidate;
 use super::gaining::GainingLoops;
+use super::journal::{CopyLevel, CopyRule, CopyVerdict};
+use super::outline;
 
 /// The functions to copy for one level, split by how their copy is entered.
 #[derive(Debug, Default)]
@@ -63,35 +67,6 @@ pub(super) struct Selection {
     pub(super) v3: TierSelection,
     /// The `x86-64-v4` copies.
     pub(super) v4: TierSelection,
-}
-
-/// The vector width at which a call into another body needs that body copied
-/// for the same level: the width the level passes in registers the level below
-/// it passes differently.
-#[derive(Debug, Clone, Copy)]
-enum CalleeWidth {
-    /// More than 128 bits: where a v3 body parts from a build-level one.
-    AboveBaseline,
-    /// 512 bits and more: where a v4 body parts from a v3 one.
-    Avx512,
-}
-
-impl CalleeWidth {
-    /// The callees `scan` found that carry a vector of this width or wider.
-    fn callees<'s>(self, scan: &'s BodyScan<'_>) -> &'s [FunctionId] {
-        match self {
-            CalleeWidth::AboveBaseline => &scan.wide_callees,
-            CalleeWidth::Avx512 => &scan.avx512_callees,
-        }
-    }
-
-    /// Whether `ty` carries a vector of this width or wider.
-    fn carried_by(self, program: &HirProgram, ty: &HirType) -> bool {
-        match self {
-            CalleeWidth::AboveBaseline => program.passes_wide_vector(ty),
-            CalleeWidth::Avx512 => program.passes_avx512_vector(ty),
-        }
-    }
 }
 
 impl TierSelection {
@@ -159,7 +134,7 @@ impl Selection {
             .zip(&scans)
             .enumerate()
             .filter(|(index, (f, scan))| {
-                enterable(index, f) && (scan.gains || gaining.make_up_most_of(f))
+                enterable(index, f) && (scan.gains_v3(f) || gaining.make_up_most_of(f))
             })
             .map(|(_, (f, _))| f.id)
             .collect();
@@ -168,12 +143,100 @@ impl Selection {
             .iter()
             .zip(&scans)
             .enumerate()
-            .filter(|(index, (f, scan))| enterable(index, f) && scan.gains_avx512)
+            .filter(|(index, (f, scan))| enterable(index, f) && scan.gains_v4(f))
             .map(|(_, (f, _))| f.id)
             .collect();
-        Self {
+        let v3_entries = Self::with_loop_callers(program, &scans, &enterable, v3_entries);
+        let v4_entries = Self::with_loop_callers(program, &scans, &enterable, v4_entries);
+        let selection = Self {
             v3: TierSelection::reaching(v3_entries, &scans, &holds, CalleeWidth::AboveBaseline),
             v4: TierSelection::reaching(v4_entries, &scans, &holds, CalleeWidth::Avx512),
+        };
+
+        if recording() {
+            selection.file_verdicts(program, &scans, &holds, gaining);
+        }
+        selection
+    }
+
+    /// `entries` and every function that is little more than loops calling one
+    /// of them, to a fixed point: the switch is then paid once per call of the
+    /// loop's function and not once per iteration, and the copy calls the
+    /// callee's copy, where LLVM can inline it. Ids ascending.
+    fn with_loop_callers(
+        program: &HirProgram,
+        scans: &[BodyScan<'_>],
+        enterable: &impl Fn(&usize, &HirFunction) -> bool,
+        entries: Vec<FunctionId>,
+    ) -> Vec<FunctionId> {
+        let mut chosen: HashSet<FunctionId> = entries.into_iter().collect();
+        loop {
+            let promoted: Vec<FunctionId> = program
+                .functions
+                .iter()
+                .zip(scans)
+                .enumerate()
+                .filter(|(index, (f, scan))| {
+                    !chosen.contains(&f.id)
+                        && enterable(index, f)
+                        && scan
+                            .looped_callees
+                            .iter()
+                            .any(|callee| chosen.contains(callee))
+                        && outline::is_little_more_than_loops_calling(program, f, &chosen)
+                })
+                .map(|(_, (f, _))| f.id)
+                .collect();
+            if promoted.is_empty() {
+                break;
+            }
+            chosen.extend(promoted);
+        }
+        let mut entries: Vec<FunctionId> = chosen.into_iter().collect();
+        entries.sort_by_key(|id| id.0);
+        entries
+    }
+
+    /// One journal line per function holding wide work, and one per function a
+    /// copy exists for: the verdict the selection reached and the premise
+    /// behind it.
+    ///
+    /// A function with no wide work and no gaining loop is no candidate and
+    /// files nothing, so a question about a vector function is answered and a
+    /// scalar program's journal stays free of it.
+    fn file_verdicts(
+        &self,
+        program: &HirProgram,
+        scans: &[BodyScan<'_>],
+        holds: &impl Fn(usize) -> bool,
+        gaining: &mut GainingLoops,
+    ) {
+        let v3_entries: HashSet<FunctionId> = self.v3.entries.iter().copied().collect();
+        let v3_inner: HashSet<FunctionId> = self.v3.inner.iter().copied().collect();
+        let v4_entries: HashSet<FunctionId> = self.v4.entries.iter().copied().collect();
+
+        for (index, (f, scan)) in program.functions.iter().zip(scans).enumerate() {
+            if v4_entries.contains(&f.id) {
+                CopyVerdict::Copied(CopyRule::Avx512Vectors).file(f.id, CopyLevel::V4);
+            }
+
+            let verdict = match (v3_entries.contains(&f.id), v3_inner.contains(&f.id)) {
+                (true, _) => {
+                    let gains_itself = scan.gains_v3(f) || gaining.make_up_most_of(f);
+                    CopyVerdict::Copied(match gains_itself {
+                        true => scan.rule_of_entry(f),
+                        false => CopyRule::CallsACopyInALoop,
+                    })
+                }
+                (false, true) => CopyVerdict::Copied(CopyRule::ReachedByACopy),
+                (false, false) => {
+                    if !scan.gains && !gaining.make_up_most_of(f) {
+                        continue;
+                    }
+                    CopyVerdict::Refused(scan.refusal_of(program, f, holds(index)))
+                }
+            };
+            verdict.file(f.id, CopyLevel::V3);
         }
     }
 
@@ -181,199 +244,5 @@ impl Selection {
     /// half answers for both.
     pub(super) fn is_empty(&self) -> bool {
         self.v3.entries.is_empty() && self.v3.inner.is_empty()
-    }
-}
-
-/// One function of the program, asked whether a copy of it can be made and
-/// entered.
-#[derive(Clone, Copy)]
-pub(super) struct Candidate<'p> {
-    pub(super) program: &'p HirProgram,
-    pub(super) f: &'p HirFunction,
-}
-
-impl Candidate<'_> {
-    /// Whether a second body of the function can exist at all.
-    ///
-    /// A copy is entered by an ordinary call that passes every parameter on and
-    /// hands back the answer, so a parameter it owned would be handed over twice
-    /// and a result needing a release decision would be decided twice; a throwing
-    /// body, an arena frame, an async state machine and a closure carry an exit
-    /// protocol a second body would have to share. The program entry is copyable:
-    /// its prologue runs before the switch, and its exit is the original's, which
-    /// returns what the copy answered.
-    pub(super) fn is_copyable(self) -> bool {
-        let f = self.f;
-        self.has_enterable_kind()
-        && !f.is_native
-        && !f.c_export
-        && !f.is_async
-        && f.async_frame.is_none()
-        && f.closure_env.is_none()
-        && !f.is_template_body
-        && !f.carried_body
-        && !f.uses_arena
-        && !f.may_throw()
-        && f.params.iter().all(|p| p.ownership != OwnershipKind::Owned)
-        // A by-address slot holds the caller's pointer, and the switch forwards
-        // a bare parameter: nothing lends a call synthesized after `param_passing`.
-        && f.params
-            .iter()
-            .all(|p| p.passing != ParamPassing::ByAddress)
-        && self.result_needs_no_release()
-        && f.body.stmt_count() <= limits::SIMD_MULTIVERSION_MAX_STMTS
-    }
-
-    /// A free function, a static method, or a method whose receiver is its first
-    /// parameter: the copy is a free function that keeps the receiver's ABI
-    /// (`self_abi`), the shape `branch_outline` gives a method's moved tail, so the
-    /// switch passes the receiver on as its first argument. A constructor and a
-    /// destructor are tied to the object's lifecycle and stay single.
-    fn has_enterable_kind(self) -> bool {
-        let f = self.f;
-
-        match f.kind {
-            HirFunctionKind::Free | HirFunctionKind::StaticMethod { .. } => true,
-            HirFunctionKind::Method { self_param, .. } => {
-                f.params.first().is_some_and(|p| p.id == self_param)
-            }
-            HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. } => false,
-        }
-    }
-
-    /// A result the switch can hand back as it is: nothing, a `bool`, a number, a
-    /// vector, or a value with no teardown (a struct of numbers, a nullable over
-    /// one), whose copy duplicates nothing anyone must release. A result carrying
-    /// a wide vector is still refused, by [`Self::has_narrow_signature`].
-    fn result_needs_no_release(self) -> bool {
-        let ty = &self.f.return_type;
-        matches!(ty, HirType::Unit | HirType::Bool | HirType::Vec { .. })
-            || ty.is_numeric()
-            || self.program.is_inert_value_ty(ty)
-    }
-
-    /// Whether the switch, a call from the build's level into the copy, can carry
-    /// every parameter and the result in the same registers on both sides.
-    fn has_narrow_signature(self) -> bool {
-        let Self { program, f } = self;
-        !f.params.iter().any(|p| program.passes_wide_vector(&p.ty))
-            && !program.passes_wide_vector(&f.return_type)
-    }
-}
-
-/// What one walk over a body finds: whether it holds work a v3 or a v4 body
-/// runs faster, and the calls that carry a wide vector into another body.
-struct BodyScan<'a> {
-    program: &'a HirProgram,
-    gains: bool,
-    /// A vector of 512 bits or more, bare or inside an aggregate: the one
-    /// work a v4 copy exists for.
-    gains_avx512: bool,
-    /// Free functions called with a vector wider than the baseline as an
-    /// argument or result: a v3 copy can keep the call only if they are copied
-    /// too.
-    wide_callees: Vec<FunctionId>,
-    /// The subset of [`Self::wide_callees`] called with a vector of 512 bits or
-    /// more: a v4 copy can keep the call only if they have a v4 copy.
-    avx512_callees: Vec<FunctionId>,
-    /// A wide call into a body no copy can stand for (a method, a trait
-    /// method, a constructor, a function value, an import).
-    opaque_wide_call: bool,
-}
-
-/// Whether `f`'s body holds wide work anywhere: what makes a function a
-/// candidate before any loop is asked about.
-pub(super) fn body_holds_wide_work(program: &HirProgram, f: &HirFunction) -> bool {
-    BodyScan::of(f, program).gains
-}
-
-/// Whether `stmt` holds work a v3 body runs faster: a vector of 256 bits or
-/// more, or an exact `fma`. The one definition of gain the selection and the
-/// loop outlining share.
-pub(super) fn holds_wide_work(program: &HirProgram, stmt: &HirStmt) -> bool {
-    let mut scan = BodyScan::empty(program);
-    scan.visit_stmt(stmt);
-    scan.gains
-}
-
-impl<'a> BodyScan<'a> {
-    /// A scan that has seen nothing yet.
-    fn empty(program: &'a HirProgram) -> Self {
-        BodyScan {
-            program,
-            gains: false,
-            gains_avx512: false,
-            wide_callees: Vec::new(),
-            avx512_callees: Vec::new(),
-            opaque_wide_call: false,
-        }
-    }
-
-    fn of(f: &HirFunction, program: &'a HirProgram) -> Self {
-        let mut scan = Self::empty(program);
-        scan.visit_block(&f.body);
-        for callees in [&mut scan.wide_callees, &mut scan.avx512_callees] {
-            callees.sort_by_key(|id| id.0);
-            callees.dedup();
-        }
-        scan
-    }
-
-    /// Whether `call`, whose result is `expr`, moves a vector of `width` or
-    /// wider across the call, as an argument or as its result.
-    fn moves_vector(&self, expr: &HirExpr, call: &HirCallExpr, width: CalleeWidth) -> bool {
-        width.carried_by(self.program, &expr.ty)
-            || call
-                .args
-                .iter()
-                .any(|arg| width.carried_by(self.program, &arg.ty))
-    }
-
-    /// Record a call that moves a wide vector. A builtin is lowered in line,
-    /// or through pointers for the dispatched `fma`, so it has no register
-    /// convention to disagree on.
-    fn record_wide_call(&mut self, expr: &HirExpr) {
-        let HirExprKind::Call(call) = &expr.kind else {
-            return;
-        };
-
-        if !self.moves_vector(expr, call, CalleeWidth::AboveBaseline) {
-            return;
-        }
-
-        match call.target {
-            HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => {}
-            HirCallTarget::Function(callee) => {
-                self.wide_callees.push(callee);
-                if self.moves_vector(expr, call, CalleeWidth::Avx512) {
-                    self.avx512_callees.push(callee);
-                }
-            }
-            HirCallTarget::Method { .. }
-            | HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Constructor(_)
-            | HirCallTarget::Indirect(_)
-            | HirCallTarget::Import(_) => self.opaque_wide_call = true,
-        }
-    }
-}
-
-impl HirVisit for BodyScan<'_> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        // A wide vector held in a struct, a tuple or a fixed array is wide work
-        // too: the state a hash or a transform threads through its rounds is
-        // such an aggregate, and its fields are what the copy widens.
-        let wide = self.program.passes_wide_vector(&expr.ty);
-        self.gains_avx512 |= self.program.passes_avx512_vector(&expr.ty);
-        let fused = matches!(
-            &expr.kind,
-            HirExprKind::Call(call) if matches!(
-                call.target,
-                HirCallTarget::VectorBuiltin { op: VectorOp::Fma, .. }
-            )
-        );
-        self.gains |= wide || fused;
-        self.record_wide_call(expr);
-        walk_hir_expr(self, expr);
     }
 }

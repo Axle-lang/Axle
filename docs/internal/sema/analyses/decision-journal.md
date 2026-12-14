@@ -124,44 +124,25 @@ with no source text (the stdlib, a synthesised node) prints its HIR form
 
 ## Two tiers, and why neither subsumes the other
 
-Instrumenting a pass costs a hook at each decision point, so it covers only the
-passes someone bothered to instrument. The sites that carry hooks are picked by
-what a silent refusal costs, not by where the code was easy.
+Instrumenting a pass costs a hook at each decision point, so it will always
+cover the passes someone bothered to instrument. The sites that carry hooks are
+picked by what a silent refusal costs, not by where the code was easy:
+`escape_promote` (stack or heap, the central question of a language with no GC),
+`range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
+`loop_bounds_hoist` (the bounds chain, from premise to verdict), `thread_locality`
+(atomic refcounts), `zero_init` (a surviving memset), `loop_unroll`,
+`short_trip`, `trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
+`inline_decision`, `relational/dataflow/width_stamp`, `param_abi_attrs`,
+`field_len`, `factory_inline`, `upsert_idiom`, `gather_prefetch`,
+`self_tail_call`, `simd_multiversion` (a copy made or refused, and the premise;
+[`multiversion.md`](../../simd/multiversion.md)), `accessor_coalesce` (the `??` it opens and the premise that
+refused each other one), the refcount decisions (`param_rc_convention`,
+`refcount_balance`, below), and the observer's own `pass/watch`.
 
-| Pass | What it files |
-|---|---|
-| `escape_promote` | stack or heap, the central question of a language with no GC |
-| `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source` | the bounds decisions |
-| `loop_bounds_hoist` | the bounds chain, from premise to verdict |
-| `thread_locality` | atomic refcounts |
-| `zero_init` | a surviving memset |
-| `loop_unroll`, `short_trip`, `trip_count`, `auto_vectorize` | loop shape and vectorisation |
-| `div_guard`, `alloc_routing`, `assume_utility`, `inline_decision` | division guards, allocation tiers, inlining |
-| `relational/dataflow/width_stamp`, `param_abi_attrs`, `field_len` | width, ABI and length stamps |
-| `factory_inline`, `upsert_idiom`, `gather_prefetch`, `self_tail_call` | the transforms |
-| `accessor_coalesce` | the `??` it opens and the premise that refused each other one |
-| `mersenne_modulo` | every integer `%` it considers: the fold's rule, or the one premise the site lacks ([`arithmetic-folds.md`](../transforms/arithmetic-folds.md#mersenne_modulo)) |
-| `realloc_idiom` | every block that allocates an array and releases one: the fold, or the furthest premise of the grow ([`allocation.md`](lowering-stamps/allocation.md)) |
-| `array_count_check_downgrade` | two lines per counted allocation, one for the sign guard and one for the size ceiling ([`allocation.md`](lowering-stamps/allocation.md)) |
-| `purity` | a memory effect proven, or the first premise a body lacked |
-| `nofree` | a function proven free-free, or its own free, or the callee the taint came through ([`purity.md`](effects/purity.md#the-journal-what-a-function-was-proven-or-lacked)) |
-| `cold_fn` | a function or an `if` arm made cold, the throwing function that nearly was, and an `if` with two cold arms ([`cold-fn.md`](effects/cold-fn.md)) |
-| `tail_call`, `tail_call_post_fault` | a returned call marked or kept, the argument that is not a by-value scalar; one verdict under each of the two rows that run it |
-| `loop_invariant_divisor` | a division's divisor proven loop-invariant, or the first premise it lacked |
-| `unpredictable_branch` | a data-decided diamond hinted, or the premise a diamond lacked |
-| `param_ref_attrs` | each of `readonly`, `writeonly` and `nocapture` asked of a pointer parameter |
-| `load_abi_attrs` | a pointer load or binding that earned `!nonnull`, or why it did not |
-| `call_convention` | a body-holding function moved to `fastcc`, or the edge keeping it on C |
-| `loop_arena_scope` | a loop whose arena storage is confined to one iteration, or the route the first arena value left by ([`loops-and-calls.md`](lowering-stamps/loops-and-calls.md), [`abi.md`](lowering-stamps/abi.md), [`layout-and-dispatch.md`](lowering-stamps/layout-and-dispatch.md#call_convention), [`tail-call-inline.md`](tail-call-inline.md#tail_call)) |
-| the refcount decisions | `param_rc_convention`, `refcount_balance`, below |
-| the observer's own `pass/watch` | the observer's own hook |
-
-The hooks sit beside each pass, in its `journal.rs`, `verdict.rs` or `miss.rs`
-(or in the decision site itself) under `crates/2-sema/axle_sema_passes/src/hir_analyses/`
-and `crates/2-sema/axle_sema_passes/src/hir_passes/`; a search for
-`axle_sema_decisions` over those two trees lists them, and a pass named above
-files from one of them. `tail_call_post_fault` is the second row of the
-`tail_call` hook.
+> **Unverified:** the full list above. The hooks in `dispatch/inline_decision.rs`,
+> `bounds/range/place.rs`, `bounds/bounds_dom/sig.rs`, `loops/loop_bounds_hoist/verdict.rs`,
+> `relational/dataflow/width_stamp.rs` and `loops/simd_multiversion/journal.rs` were confirmed. The other names were
+> not checked one by one.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
 sits on the loops that drive the schedules — the analyses

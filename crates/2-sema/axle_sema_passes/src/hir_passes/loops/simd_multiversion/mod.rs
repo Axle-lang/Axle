@@ -25,6 +25,12 @@
 //! from one copied function to another inside a copy goes straight to the
 //! callee's copy, so a copy call tree never comes back through a switch.
 //!
+//! A function that calls an entered function on every iteration of a loop would
+//! pay the switch and the call each pass. Such a function, when it is little
+//! more than those loops, is entered itself, and one that holds more has the
+//! loops moved out (see `outline`) and entered instead; its copy then calls the
+//! callee's copy, which the copy asks LLVM to fold into the loop.
+//!
 //! Only a body an ordinary call can enter is copied (see `candidate`): a free
 //! function, the program entry included, that owns none of its parameters,
 //! returns a scalar, a vector or nothing, neither throws nor allocates in the
@@ -44,9 +50,12 @@
 //! ids, and `uses_simd` is set when one exists, so the startup probe that writes
 //! the byte is emitted.
 
+mod body_scan;
 mod candidate;
 mod copy;
+mod copyable;
 mod gaining;
+mod journal;
 mod outline;
 #[cfg(test)]
 mod tests;
@@ -54,6 +63,7 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::fn_name;
+use axle_common::limits;
 use axle_common::{RuntimeUpgrade, SimdCapabilities};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir_core::ids::{BuiltinId, FunctionId};
@@ -63,8 +73,9 @@ use axle_hir_core::tables::builtins;
 use axle_sema_kernel::pass::Changed;
 
 use crate::hir_analyses::effects::body_stamps;
+use crate::hir_analyses::shared::call_graph;
 use candidate::{Selection, TierSelection};
-use copy::{Contraction, CopySwitch};
+use copy::{Contraction, CopySwitch, MethodBodies};
 use gaining::GainingLoops;
 
 /// Give every vector function a v3 copy, and every function holding a 512-bit
@@ -82,10 +93,16 @@ pub(crate) fn run(program: &mut HirProgram, simd: SimdCapabilities) -> Changed {
     if !holds_a_candidate(program, &mut gaining) {
         return Changed::No;
     }
-    let outlined = outline_loops(program, &mut gaining);
-    let selection = Selection::of(program, &mut gaining);
+    let outlined = outline_loops(program, &mut gaining, &HashSet::new());
+    let mut selection = Selection::of(program, &mut gaining);
     if selection.is_empty() {
         return outlined;
+    }
+    // The entries are known now: a loop that calls one on every iteration
+    // moves out of a large function like any other hot loop.
+    let entered: HashSet<FunctionId> = selection.v3.entries.iter().copied().collect();
+    if outline_loops(program, &mut gaining, &entered) == Changed::Yes {
+        selection = Selection::of(program, &mut gaining);
     }
     install_copies(program, &selection, host);
 
@@ -125,7 +142,7 @@ fn holds_a_candidate(program: &HirProgram, gaining: &mut GainingLoops) -> bool {
     program
         .functions
         .iter()
-        .any(|f| candidate::body_holds_wide_work(program, f) || !gaining.of(f).is_empty())
+        .any(|f| body_scan::body_holds_wide_work(program, f) || !gaining.of(f).is_empty())
 }
 
 /// Move the hot loops that are better copied alone into functions of their
@@ -136,11 +153,15 @@ fn holds_a_candidate(program: &HirProgram, gaining: &mut GainingLoops) -> bool {
 /// second round: the scan refused every call that may throw and every arena
 /// allocation, so its default stamps are its facts, and its caller lost only
 /// code that had neither.
-fn outline_loops(program: &mut HirProgram, gaining: &mut GainingLoops) -> Changed {
+fn outline_loops(
+    program: &mut HirProgram,
+    gaining: &mut GainingLoops,
+    entered: &HashSet<FunctionId>,
+) -> Changed {
     body_stamps::ensure(program);
     let mut ids = program.take_node_id_allocator();
     let functions_before = program.functions.len();
-    outline::outline_hot_loops(program, gaining, &mut ids);
+    outline::outline_hot_loops(program, gaining, entered, &mut ids);
     program.restore_node_id_allocator(ids);
     match program.functions.len() > functions_before {
         true => Changed::Yes,
@@ -157,8 +178,9 @@ fn install_copies(program: &mut HirProgram, selection: &Selection, host: HostSwi
         v4: make_copies(program, &selection.v4, naming::x86_v4_copy, &mut ids),
     };
 
-    retarget_calls(program, &copies.v3, &[&copies.v3]);
-    retarget_calls(program, &copies.v4, &[&copies.v4, &copies.v3]);
+    let methods: MethodBodies = program.method_functions().collect();
+    retarget_calls(program, &copies.v3, &[&copies.v3], &methods);
+    retarget_calls(program, &copies.v4, &[&copies.v4, &copies.v3], &methods);
 
     let v4_entries: HashSet<FunctionId> = selection.v4.entries.iter().copied().collect();
     for source in &selection.v3.entries {
@@ -181,9 +203,49 @@ fn install_copies(program: &mut HirProgram, selection: &Selection, host: HostSwi
     }
     program.restore_node_id_allocator(ids);
 
+    demand_inlining_of_looped_copies(program, &copies);
+
     program.set_x86_v3_copies(copies.v3.values().copied().collect());
     program.set_x86_v4_copies(copies.v4.values().copied().collect());
     program.set_uses_simd();
+}
+
+/// Ask LLVM to fold a copy into the loop of another copy that calls it on
+/// every iteration.
+///
+/// The cost model sees such a callee at its several uses and prices it as if
+/// each fold added the whole body, so a body of a loop and a few dozen
+/// statements stays a call per iteration, which is the cost entering the loop
+/// once was to remove. A body on a call cycle is left alone: `alwaysinline`
+/// there is an LLVM error. So is one past the size sema already judged worth
+/// suggesting folding at.
+fn demand_inlining_of_looped_copies(program: &mut HirProgram, copies: &TierCopies) {
+    let made: HashSet<FunctionId> = copies
+        .v3
+        .values()
+        .chain(copies.v4.values())
+        .copied()
+        .collect();
+    let looped: HashSet<FunctionId> = made
+        .iter()
+        .filter_map(|id| program.functions.get(id.index()))
+        .flat_map(|copy| body_scan::looped_callees(program, copy))
+        .filter(|callee| made.contains(callee))
+        .collect();
+    if looped.is_empty() {
+        return;
+    }
+
+    let recursive = call_graph::recursive_functions(program);
+    for callee in looped.difference(&recursive) {
+        let Some(copy) = program.functions.get_mut(callee.index()) else {
+            continue;
+        };
+        let small = copy.expanded_size as usize <= limits::INLINE_HINT_STMT_THRESHOLD;
+        if small && !copy.is_kept_out_of_line() {
+            copy.demand_inlining();
+        }
+    }
 }
 
 /// Point the calls inside each of `made` at the callee's copy, taking the
@@ -192,10 +254,11 @@ fn retarget_calls(
     program: &mut HirProgram,
     made: &HashMap<FunctionId, FunctionId>,
     ladder: &[&HashMap<FunctionId, FunctionId>],
+    methods: &MethodBodies,
 ) {
     for &copied in made.values() {
         if let Some(duplicate) = program.functions.get_mut(copied.index()) {
-            copy::call_copies(duplicate, ladder);
+            copy::call_copies(duplicate, ladder, methods);
         }
     }
 }

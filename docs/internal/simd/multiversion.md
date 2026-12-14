@@ -106,19 +106,33 @@ level: a function that can be copied at all and whose wide callees hold, holds
 at v3 and at v4.
 
 What differs per level is which callees are needed
-(`candidate::CalleeWidth`: more than 128 bits at v3, 512 bits and more at v4)
+(`body_scan::CalleeWidth`: more than 128 bits at v3, 512 bits and more at v4)
 and what makes an entry. The copies made, per level, are the gaining entries
 plus the callees they reach (`dataflow::propagate`, run once per level over the
 same fixpoint). A function that holds but that nothing enters costs nothing.
 
-A body gains at v3 when it holds a vector of 256 bits or more (one register
-instead of two halves), directly or inside a struct, a tuple or a fixed array
+What a body must hold to gain, per level (`body_scan::BodyScan::gains_v3`, `gains_v4`):
+
+| Level | The body holds | Gains only if it also… |
+|---|---|---|
+| v3 | a vector of 256 bits or more: one register instead of two halves | loops, or has at least `limits::SIMD_MULTIVERSION_MIN_LOOP_FREE_STMTS` statements |
+| v3 | an exact `fma`: one `vfmadd` instead of a kernel call | nothing: even a one-line body gains |
+| v4 | a vector of 512 bits or more | loops, or has at least that many statements |
+
+The vector counts directly or inside a struct, a tuple or a fixed array
 (`HirProgram::passes_wide_vector`: the state a hash threads through its rounds
-is such an aggregate), or an exact `fma` (one `vfmadd` instead of a kernel
-call): one definition, `candidate::holds_wide_work`, which the outlining below
-reads too. It gains at v4 only when it holds a vector of 512 bits or more, in
-the same carriers (`HirProgram::passes_avx512_vector`, strictly wider than the
-256-bit `limits::SIMD_AVX2_LANE_BITS`).
+is such an aggregate); at v4 the carriers are the same
+(`HirProgram::passes_avx512_vector`, strictly wider than the 256-bit
+`limits::SIMD_AVX2_LANE_BITS`). One definition, `body_scan::holds_wide_work`,
+answers "holds wide work" here and for the outlining below.
+
+**Wide work alone is not enough to be copied.** A copy is entered through a
+call no caller of the build's level can inline, plus the switch. A body that
+runs its few wide operations once per call pays that fixed cost with nothing to
+spread it over, and costs more than 128-bit registers do for so little work: the
+copy of a loop-free, five-operation `u32x16` kernel ran slower than the original
+it replaced. An exact `fma` is exempt because, at the build's level, it is a
+call into a CPU-selected kernel.
 
 A function that is little more than loops the vectoriser rewrites on float
 lanes at the copy's level gains at v3 as well (`GainingLoops::make_up_most_of`,
@@ -136,6 +150,30 @@ vectors the rewritten loop holds by `HirStmt::holds_float_vector`). A 128-bit
 body with no `fma` and no such loop compiles to the same instructions at both
 levels.
 
+## A loop that calls an entry
+
+An entry costs a switch and a call that no caller of the build's level can
+inline, once per call. A small entry called from a loop pays them on every
+iteration, and its copy gains nothing a short trip count can repay: the loop
+should be entered once instead.
+
+| The function | What the selection does |
+|---|---|
+| little more than loops that call an entry (`outline::is_little_more_than_loops_calling`) | becomes an entry itself, to a fixed point: its caller's loop may then call it |
+| holds more than those loops | the loop moves into `<name>$loop<k>` ([Hot loops moved out](#hot-loops-moved-out)), which is little more than the loop, and becomes an entry |
+| cannot be copied, or has no narrow signature | unchanged: its loop keeps paying per iteration |
+
+A call inside the copy goes to the callee's copy, a method call included: the
+copy is a free function over the same receiver, and the call already holds the
+receiver first, as the switch forwards it.
+
+LLVM's cost model prices the callee copy at each of its uses and keeps the
+call, so the pass asks the fold itself (`HirFunction::demand_inlining`, the
+state `@inline(always)` gives) of every copy a loop of another copy calls. The
+demand is withheld from a body on a direct-call cycle, where `alwaysinline` is an
+LLVM error, and from one whose expanded size is past
+`limits::INLINE_HINT_STMT_THRESHOLD`.
+
 ## Hot loops moved out
 
 Copying a large function for one loop doubles it, and a function that cannot be
@@ -145,8 +183,14 @@ such a function's hot loops into functions of their own, which the selection
 then copies like any other.
 
 A loop is hot when the vectoriser rewrites it on float lanes at the copy's
-level, or when it already holds wide work (`holds_wide_work`). Its form does not matter: `for … of`,
-`while`, `do … while`, C-style `for`. Only the outermost hot loop of a nest moves.
+level, when it already holds wide work (`holds_wide_work`), or when it calls on
+every iteration a function a switch enters ([A loop that calls an entry](#a-loop-that-calls-an-entry)).
+Its form does not matter: `for … of`, `while`, `do … while`, C-style `for`.
+Only the outermost hot loop of a nest moves.
+
+The rounds run in that order: the loops that hold wide work or float lanes move
+first, the selection then names the entries, and a second round moves the loops
+that call one.
 
 | The function | Its hot loops |
 |---|---|
@@ -251,6 +295,30 @@ off anyway. `RuntimeUpgrade::X86V3` is the whole ladder: a build below v3 can
 carry both copies, and `SimdCapabilities::upgraded` and `upgraded_v4` answer
 what each executes.
 
+## Why a function was or was not copied
+
+Every function that holds wide work, and every function a copy exists for, files
+one line per level under the subject `cpu level copy`
+(`axle why --function <name>`, `axle build --emit=decisions`). A function with no
+wide work and no gaining loop is no candidate and files nothing.
+
+| Verdict | Filed when |
+|---|---|
+| applied, `CopyRepaysItsCall` | wide vectors in a body that loops or is long enough to spread the call |
+| applied, `CopyExecutesFusedMultiplyAdd` | an exact `fma`, whatever the size |
+| applied, `CopyHoldsFloatLoops` | the vectoriser's float loops make up most of the body |
+| applied, `CopyCalledWithAWideVector` | a copied function hands it a wide vector: an inner copy |
+| applied, `CopyHoldsAvx512Vectors` | the v4 copy of a body holding a 512-bit vector |
+| applied, `CopyCallsACopyInALoop` | a loop of the body calls a copied function on every iteration: entered once, its copy calls the callee's copy |
+| declined, `WideWorkBelowTheCallCost` | wide work, no loop, fewer statements than the floor |
+| declined, `BodyCannotBeCopied` | a clause of `Candidate::refusal`; the detail names it |
+| declined, `WideCalleeCannotBeCopied` | it hands a wide vector to a body no copy can stand for |
+| declined, `NoCopiedCallerEntersIt` | its signature carries a wide vector and no copy calls it |
+
+The refusal is asked in that order: the function's own clauses, then what it
+hands on, then its signature, then the call cost, so the line names the first
+premise the reader has to change.
+
 ## What the pass costs the compiler
 
 The pass is built so a program pays for what it gets:
@@ -339,7 +407,7 @@ branch stays one load and one predicted jump per entry and level.
 
 | Guard | Holds |
 |---|---|
-| `simd_multiversion::tests` | the copy and its tier, the switch, the entry copied and still the one entry, an inner copy for a wide signature with no switch, a wide call into an uncopyable body refusing its caller, the `Strict` step taken by every function (and left alone by a build with FMA), copies calling copies, no copy without an upgrade, a method's free copy over its receiver, the hot loops of a large `main` and the `while` loop of a throwing body moved out and copied, a loop reading an outer 256-bit `splat` moved with the declaration copied, and left in place when the operand is mutable or the vector is loaded, a struct of numbers returned by a copy, wide state threaded through a struct counted as gain; a `u32x16` function with a v3 copy and a v4 copy each in its tier and the v4 test ahead of the v3 one, an `f32x8` function with no v4 copy, a 512-bit signature called only from bodies of its own level, a v4 body calling the v3 copy of a 256-bit callee |
+| `simd_multiversion::tests` | the copy and its tier, the switch, the entry copied and still the one entry, an inner copy for a wide signature with no switch, a wide call into an uncopyable body refusing its caller, the `Strict` step taken by every function (and left alone by a build with FMA), copies calling copies, no copy without an upgrade, a method's free copy over its receiver, the hot loops of a large `main` and the `while` loop of a throwing body moved out and copied, a loop reading an outer 256-bit `splat` moved with the declaration copied, and left in place when the operand is mutable or the vector is loaded, a struct of numbers returned by a copy, wide state threaded through a struct counted as gain, a loop-free wide body under the statement floor left whole and the same body at the floor copied, a loop-free `fma` body copied whatever its size; a `u32x16` function with a v3 copy and a v4 copy each in its tier and the v4 test ahead of the v3 one, an `f32x8` function with no v4 copy, a 512-bit signature called only from bodies of its own level, a v4 body calling the v3 copy of a 256-bit callee; a function that is little more than a loop calling an entry entered itself, the same loop of a large function moved out, a method call pointed at the callee's copy, a loop calling an uncopied function leaving its function whole, the callee copy demanded inline and a recursive one left alone, the journal rule |
 | `simd_multiversion::tests` (`moved_loop_knows_the_count…`, `moved_counted_while_starts_at_the_callers_literal`) | a throwing function's float loop over a `new f32[64]` local moves with the count `64` on its parameter, and with none when the caller re-binds the local; a moved counted `while` is still a loop the vectoriser accepts |
 | `axle_hir_facts` `counts` tests, `len_source` tests, `auto_vectorize::bounds` and `auto_vectorize::tests` (`granted_param…`) | the door answers a granted parameter and refuses a re-bound one; `len_source` reads `Const(n)` through a granted `Param`; a literal span inside the grant owes no precheck and a span one element past it still does |
 | `axle_hir` `query::recomputable` tests | which expressions are recomputable: constructors over literals, reads and scalar conversions; never a load, a call, a field or a trapping cast |

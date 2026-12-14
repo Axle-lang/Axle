@@ -41,6 +41,15 @@ pub(in crate::hir_passes) enum Written {
     No,
 }
 
+impl From<bool> for Written {
+    fn from(written: bool) -> Self {
+        match written {
+            true => Written::Yes,
+            false => Written::No,
+        }
+    }
+}
+
 /// What one capture becomes: the new function's parameter (its id still to
 /// be assigned) and the caller-side expression the call passes for it.
 pub(in crate::hir_passes) struct Bound {

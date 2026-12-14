@@ -1,10 +1,13 @@
 //! Which loops of a body are hot, and finding one again by its anchor
 //! (`HirLoop::anchor`, the node that names a loop within its function).
 //!
-//! A loop is hot when it already holds wide work, or when the vectoriser
-//! rewrites it on float lanes: a float loop's copy gains the 256-bit register
-//! and the fused multiply-add the copy's level contracts into, while an integer
-//! loop's copy gains only the width and is not worth a second body.
+//! A loop is hot when it already holds wide work, when the vectoriser
+//! rewrites it on float lanes, or when it calls on every iteration a function
+//! a switch enters: a float loop's copy gains the 256-bit register and the
+//! fused multiply-add the copy's level contracts into, an integer loop's copy
+//! gains only the width and is not worth a second body, and a loop calling an
+//! entry pays that entry's switch and call each pass unless the loop is
+//! entered once itself.
 //!
 //! An anchor is trusted only when it names one loop of the body: a loop whose
 //! anchor another loop shares is not selected, since taking it again could
@@ -13,14 +16,14 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
-use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
 
 use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_block, walk_hir_block_mut, walk_hir_stmt, HirVisit, HirVisitMut};
 
-use crate::hir_passes::loops::simd_multiversion::candidate;
+use crate::hir_passes::loops::simd_multiversion::body_scan;
 
 /// The node `stmt` is named by when it is a loop.
 fn anchor_of(stmt: &HirStmt) -> Option<HirNodeId> {
@@ -31,20 +34,24 @@ fn anchor_of(stmt: &HirStmt) -> Option<HirNodeId> {
 pub(super) struct HotLoops<'p> {
     program: &'p HirProgram,
     accepted: HashSet<HirNodeId>,
+    entered: &'p HashSet<FunctionId>,
     trusted: HashSet<HirNodeId>,
     found: Vec<(HirNodeId, HirStmt)>,
 }
 
 impl<'p> HotLoops<'p> {
-    /// The hot loops of `f` at the copy's level, in body order.
+    /// The hot loops of `f` at the copy's level, in body order. `entered` are
+    /// the functions a switch enters: a loop calling one is hot.
     pub(super) fn of(
         program: &'p HirProgram,
         f: &HirFunction,
         gaining: &[HirNodeId],
+        entered: &'p HashSet<FunctionId>,
     ) -> Vec<(HirNodeId, HirStmt)> {
         let mut hot = HotLoops {
             program,
             accepted: gaining.iter().copied().collect(),
+            entered,
             trusted: unique_anchors(&f.body),
             found: Vec::new(),
         };
@@ -68,8 +75,9 @@ impl<'p> HotLoops<'p> {
 impl HirVisit for HotLoops<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let Some(anchor) = anchor_of(stmt) {
-            let hot =
-                self.accepted.contains(&anchor) || candidate::holds_wide_work(self.program, stmt);
+            let hot = self.accepted.contains(&anchor)
+                || body_scan::holds_wide_work(self.program, stmt)
+                || body_scan::calls_in_a_loop(self.program, stmt, self.entered);
             if hot && self.trusted.contains(&anchor) {
                 self.found.push((anchor, stmt.clone()));
                 return;
@@ -80,7 +88,7 @@ impl HirVisit for HotLoops<'_> {
 }
 
 /// The statements of the outermost loops of `body`, each counted with its
-/// nest: what a function holds besides its loops, asked without the probe.
+/// nest: what a function holds besides its loops, read off the shape alone.
 pub(super) fn outermost_loop_sizes(body: &HirBlock) -> Vec<usize> {
     struct Outermost {
         sizes: Vec<usize>,
