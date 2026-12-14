@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axle_common::{DataInit, Mutability, SimdCapabilities, VectorizeHint};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
-use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, UnaryOp};
+use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp, UnaryOp};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
 use axle_hir_core::vector::VectorOp;
@@ -20,9 +20,9 @@ use axle_hir_core::verdict::{
 };
 
 use axle_hir::expr::{
-    HirArithBinary, HirAssignExpr, HirBitBinary, HirCallTarget, HirCmpBinary, HirConditional,
-    HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirMatch, HirMatchArm, HirNewArray,
-    HirRangeBinary, HirUnaryExpr,
+    HirArithBinary, HirAssignExpr, HirBitBinary, HirCallTarget, HirCastExpr, HirCmpBinary,
+    HirConditional, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirMatch, HirMatchArm,
+    HirNewArray, HirRangeBinary, HirUnaryExpr,
 };
 use axle_hir::pattern::HirPattern;
 use axle_hir::program::{HirFunction, HirProgram};
@@ -578,6 +578,174 @@ fn test_run_leaves_a_shift_by_a_loaded_count_scalar() {
     assert_eq!(declined(&outcome).0, Blocker::LoopShapeNotVectorisable);
 }
 
+fn remainder_store(divisor: HirExpr) -> Vec<HirStmt> {
+    vec![counted(
+        local(BOUND, HirType::I32),
+        vec![store(
+            DESTINATION,
+            HirType::I32,
+            arith(
+                ArithOp::Mod,
+                load(SOURCE, HirType::I32),
+                divisor,
+                HirType::I32,
+            ),
+        )],
+    )]
+}
+
+#[test]
+fn test_run_vectorises_a_remainder_by_a_safe_literal() {
+    let outcome = rewrite(remainder_store(int(8)), FpMode::default());
+    assert!(vectorised(&outcome));
+    assert!(shapes(&outcome).for_ofs + shapes(&outcome).for_loops > 0);
+}
+
+/// What the front end writes for `(s[i] % 3) as i8`: the language computes the
+/// remainder in `i32`, so the `i8` load reaches it through no cast node, and the
+/// cast back is a truncation.
+fn promoted_remainder_store(narrow: HirType, cast_back: CastKind) -> Vec<HirStmt> {
+    let remainder = arith(
+        ArithOp::Mod,
+        load(SOURCE, narrow.clone()),
+        int(3),
+        HirType::I32,
+    );
+    let stored = node(
+        narrow.clone(),
+        HirExprKind::Cast(HirCastExpr {
+            expr: Box::new(remainder),
+            to: narrow.clone(),
+            kind: cast_back,
+            narrowing_fit: Stamped::default(),
+            signedness: ScalarSignedness::default(),
+        }),
+    );
+    vec![counted(
+        local(BOUND, HirType::I32),
+        vec![store(DESTINATION, narrow, stored)],
+    )]
+}
+
+#[test]
+fn test_run_vectorises_a_remainder_over_a_narrow_operand_promoted_by_the_language() {
+    for narrow in [HirType::I8, HirType::U8, HirType::I16, HirType::U16] {
+        let outcome = rewrite(
+            promoted_remainder_store(narrow.clone(), CastKind::IntTruncation),
+            FpMode::default(),
+        );
+        assert!(vectorised(&outcome), "{narrow:?}");
+    }
+}
+
+/// A cast to the operand's own type is the operand itself.
+#[test]
+fn test_run_reads_through_a_cast_to_the_same_type() {
+    for ty in [HirType::I32, HirType::U8, HirType::I64] {
+        let outcome = rewrite(
+            converted_store(CastKind::Reinterpret, ty.clone(), ty.clone()),
+            FpMode::default(),
+        );
+        assert!(vectorised(&outcome), "{ty:?}");
+    }
+}
+
+#[test]
+fn test_run_leaves_a_remainder_by_zero_or_minus_one_scalar() {
+    for divisor in [0, -1] {
+        let outcome = rewrite(remainder_store(int(divisor)), FpMode::default());
+        assert!(!vectorised(&outcome), "divisor {divisor}");
+    }
+}
+
+#[test]
+fn test_run_leaves_a_remainder_by_a_loaded_divisor_scalar() {
+    let outcome = rewrite(
+        remainder_store(load(OTHER_SOURCE, HirType::I32)),
+        FpMode::default(),
+    );
+    assert!(!vectorised(&outcome));
+}
+
+fn converted_store(kind: CastKind, from: HirType, to: HirType) -> Vec<HirStmt> {
+    let converted = node(
+        to.clone(),
+        HirExprKind::Cast(HirCastExpr {
+            expr: Box::new(load(SOURCE, from)),
+            to: to.clone(),
+            kind,
+            narrowing_fit: Stamped::default(),
+            signedness: ScalarSignedness::default(),
+        }),
+    );
+    vec![counted(
+        local(BOUND, HirType::I32),
+        vec![store(DESTINATION, to, converted)],
+    )]
+}
+
+#[test]
+fn test_run_vectorises_every_conversion_that_has_a_packed_form() {
+    for (kind, from, to) in [
+        (CastKind::IntToFloat, HirType::I32, HirType::F32),
+        (CastKind::IntToFloat, HirType::U8, HirType::F32),
+        (CastKind::IntToFloat, HirType::I16, HirType::F64),
+        (CastKind::FloatWidening, HirType::F32, HirType::F64),
+        (CastKind::FloatTruncation, HirType::F64, HirType::F32),
+    ] {
+        let outcome = rewrite(
+            converted_store(kind, from.clone(), to.clone()),
+            FpMode::default(),
+        );
+        assert!(vectorised(&outcome), "{kind:?} {from:?} -> {to:?}");
+        assert!(
+            shapes(&outcome)
+                .calls
+                .iter()
+                .any(|call| matches!(call, VectorOp::Convert { .. })),
+            "{kind:?} {from:?} -> {to:?} is a lane conversion"
+        );
+    }
+}
+
+/// The scalar `as` into an integer saturates, which no packed instruction
+/// does; a 64-bit integer has no packed conversion to a float. Each stays a
+/// scalar loop rather than gaining a vector prologue and nothing else.
+#[test]
+fn test_run_leaves_a_conversion_without_a_packed_form_scalar() {
+    for (kind, from, to) in [
+        (CastKind::FloatToInt, HirType::F32, HirType::I32),
+        (CastKind::FloatToInt, HirType::F64, HirType::U8),
+        (CastKind::IntToFloat, HirType::I64, HirType::F64),
+        (CastKind::IntToFloat, HirType::U32, HirType::F32),
+    ] {
+        let outcome = rewrite(
+            converted_store(kind, from.clone(), to.clone()),
+            FpMode::default(),
+        );
+        assert!(!vectorised(&outcome), "{kind:?} {from:?} -> {to:?}");
+    }
+}
+
+/// A conversion that traps or answers a nullable has no lane form.
+#[test]
+fn test_run_leaves_a_checked_or_fallible_narrowing_scalar() {
+    for (kind, to) in [
+        (CastKind::CheckedIntNarrowing, HirType::I8),
+        (
+            CastKind::FallibleFloatToInt,
+            HirType::Nullable(Box::new(HirType::I32)),
+        ),
+    ] {
+        let from = match kind {
+            CastKind::FallibleFloatToInt => HirType::F32,
+            _ => HirType::I32,
+        };
+        let outcome = rewrite(converted_store(kind, from, to), FpMode::default());
+        assert!(!vectorised(&outcome), "{kind:?}");
+    }
+}
+
 // ── temporaries and selects ───────────────────────────────────────────────
 
 #[test]
@@ -639,6 +807,109 @@ fn test_run_turns_a_ternary_store_into_a_lane_select() {
     let calls = shapes(&outcome).calls;
     assert!(calls.contains(&VectorOp::Select));
     assert!(calls.contains(&VectorOp::Gt));
+}
+
+/// `d[i] = a[i] < literal ? a[i] : b[i]` over `elem` lanes. Sema types a
+/// literal that fits as the operand it is compared with, so `literal` and the
+/// comparison's unified type are `elem` — the shape the front end produces.
+fn selected_beside_literal(elem: HirType, literal: HirExpr, unified: HirType) -> Vec<HirStmt> {
+    let below = compare(CmpOp::Less, load(SOURCE, elem.clone()), literal, unified);
+    let chosen = ternary(
+        below,
+        load(SOURCE, elem.clone()),
+        local(ACCUMULATOR, elem.clone()),
+        elem.clone(),
+    );
+    vec![counted(
+        local(BOUND, HirType::I32),
+        vec![store(DESTINATION, elem, chosen)],
+    )]
+}
+
+fn literal_of(ty: HirType, value: i128) -> HirExpr {
+    node(ty, HirExprKind::IntLiteral(value))
+}
+
+#[test]
+fn test_run_vectorises_a_comparison_against_a_literal_of_the_lane_type() {
+    for elem in [HirType::I8, HirType::I16, HirType::I64, HirType::U8] {
+        let literal = literal_of(elem.clone(), 100);
+        let outcome = rewrite(
+            selected_beside_literal(elem.clone(), literal, elem.clone()),
+            FpMode::default(),
+        );
+        assert!(vectorised(&outcome), "{elem:?} lanes against a literal");
+    }
+}
+
+#[test]
+fn test_run_vectorises_a_single_precision_comparison_against_an_f32_literal() {
+    let literal = node(HirType::F32, HirExprKind::FloatLiteral(0.5));
+    let outcome = rewrite(
+        selected_beside_literal(HirType::F32, literal, HirType::F32),
+        FpMode::default(),
+    );
+    assert!(vectorised(&outcome));
+}
+
+/// A literal left in another type than the lane (a value sema could not retype)
+/// is a lane of its own: refused as mixing lanes rather than read as the lane's.
+#[test]
+fn test_run_refuses_a_comparison_whose_literal_is_in_another_lane() {
+    let outcome = rewrite(
+        selected_beside_literal(HirType::I8, literal_of(HirType::I32, 100), HirType::I32),
+        FpMode::default(),
+    );
+    assert!(!vectorised(&outcome));
+}
+
+fn selected_by(op: CmpOp, elem: HirType) -> Vec<HirStmt> {
+    let wins = compare(
+        op,
+        load(SOURCE, elem.clone()),
+        local(ACCUMULATOR, elem.clone()),
+        elem.clone(),
+    );
+    let chosen = ternary(
+        wins,
+        load(SOURCE, elem.clone()),
+        local(ACCUMULATOR, elem.clone()),
+        elem.clone(),
+    );
+    vec![counted(
+        local(BOUND, HirType::I32),
+        vec![store(DESTINATION, elem, chosen)],
+    )]
+}
+
+/// An integer `<=` / `>=` is one comparison with the arms swapped.
+#[test]
+fn test_run_lowers_an_integer_non_strict_comparison_to_one_vector_comparison() {
+    for (op, relation) in [
+        (CmpOp::LessEq, VectorOp::Gt),
+        (CmpOp::GreaterEq, VectorOp::Lt),
+    ] {
+        let outcome = rewrite(selected_by(op, HirType::I32), FpMode::default());
+        let calls = shapes(&outcome).calls;
+        assert!(vectorised(&outcome), "{op:?}");
+        assert!(calls.contains(&relation), "{op:?} reads {relation:?}");
+        assert!(!calls.contains(&VectorOp::Eq), "{op:?} needs no equality");
+    }
+}
+
+/// A float `<=` keeps both halves: negating `>` would answer true on a NaN.
+#[test]
+fn test_run_keeps_both_halves_of_a_float_non_strict_comparison() {
+    for (op, strict) in [
+        (CmpOp::LessEq, VectorOp::Lt),
+        (CmpOp::GreaterEq, VectorOp::Gt),
+    ] {
+        let outcome = rewrite(selected_by(op, HirType::F32), FpMode::default());
+        let calls = shapes(&outcome).calls;
+        assert!(vectorised(&outcome), "{op:?}");
+        assert!(calls.contains(&strict), "{op:?}");
+        assert!(calls.contains(&VectorOp::Eq), "{op:?} keeps its equality");
+    }
 }
 
 /// `if (a[i] > 0) { d[i] = a[i]; } else { d[i] = 0; }`.

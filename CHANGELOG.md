@@ -19,6 +19,7 @@ under **Breaking**.
 - **Automatic vectorisation covers more loops**: a `while` that steps a counter by one, temporaries inside the body, a store under an `if`/`else`, and reductions into a scalar local. A vector built from a literal list of reads of one buffer is loaded as one gather.
 - `convert`, `laneMin` and `laneMax` accept float lanes.
 - **The automatic vectorisation covers shifts and float negation.** A loop that shifts every element by a literal, or by a count the loop never changes (`d[i] = s[i] >> 2`, a rotation by a parameter), and a loop that negates floats (`d[i] = -s[i]`, which keeps `-0.0` and `+0.0` apart) now run on whole vectors, including at `-O1`. A shift by a count read from a buffer stays scalar.
+- **The automatic vectorisation also covers `%` by a literal, conversions that have a packed instruction, and comparisons against a literal.** `d[i] = s[i] % 8`, `d[i] = s[i] as f32` over signed integers of up to 32 bits and unsigned ones of up to 16, and `f32` with `f64` run on whole vectors, including at `-O1`. A conditional value that compares against a literal (`s[i] < 100 ? s[i] : k` over `i8`, `u16`, `i64` or `f32` lanes) does too, and an integer `<=` or `>=` costs one vector comparison instead of two. A float into an integer, a 64-bit integer into a float and a 32-bit unsigned integer into a float stay scalar: they have no packed instruction.
 
 ### Breaking
 

@@ -581,7 +581,7 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1172  [test]
-  expr/                                     7555  (54 files)
+  expr/                                     7565  (54 files)
     kind.rs                                  478
     mod.rs                                    75
     node.rs                                   64
@@ -629,11 +629,11 @@ src/
       projection_root.rs                      64
       store_shape.rs                          83
       writes.rs                              251
-    values/                                 1472  (11 files)
+    values/                                 1482  (11 files)
       branching.rs                            40
       effect.rs                              148
       evaluation.rs                          266
-      float_width.rs                          81
+      float_width.rs                          91
       mod.rs                                  15
       operand_nullability.rs                 241
       pure_leaf.rs                           105
@@ -962,20 +962,20 @@ src/
       row.rs                                  53
       tests.rs                               320  [test]
       walk.rs                                107
-  vectorize/                                2015  (13 files)
+  vectorize/                                2049  (13 files)
     access.rs                                122
-    check.rs                                 273
-    description.rs                           432
+    check.rs                                 277
+    description.rs                           434
     exact.rs                                  71
     floor.rs                                  33
     interleave.rs                             78
-    lane.rs                                   75
+    lane.rs                                  101
     loads.rs                                 107
     mod.rs                                    77
     plan.rs                                  382
-    refusal.rs                                88
+    refusal.rs                                90
     statements.rs                            277
-    tests.rs                                1447  [test]
+    tests.rs                                1535  [test]
 ```
 
 `axle_codegen_kernel`:

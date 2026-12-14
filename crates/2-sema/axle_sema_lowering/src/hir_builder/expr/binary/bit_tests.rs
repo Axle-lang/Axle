@@ -317,3 +317,52 @@ fn test_bit_shr_negative_count_emits_diagnostic() {
         "1_i32 >> -1 must emit a shift-count diagnostic"
     );
 }
+
+const SHIFT_COUNT: i128 = 3;
+const COUNT_PAST_I8_WIDTH: i128 = 9;
+
+/// `u8 << 3`: the count is read in the shifted type, so a vector shift of
+/// `u8` lanes meets a count of its own lane and not an `i32`.
+#[test]
+fn test_bit_shift_literal_count_takes_the_shifted_type() {
+    for ty in [HirType::I8, HirType::U8, HirType::U32, HirType::I64] {
+        let mut ctx = LowerCtx::new();
+        let lhs = typed_int(ty.clone(), 1);
+        let rhs = typed_int(HirType::I32, SHIFT_COUNT);
+        let e = check(&mut ctx, BitOp::Shl, lhs, rhs, sp());
+        let HirExprKind::BitBinary(b) = e.kind else {
+            panic!("expected BitBinary");
+        };
+        assert_eq!(b.rhs.ty, ty);
+        assert!(ctx.errors.is_empty(), "{:?}", ctx.errors);
+    }
+}
+
+/// A count past the width stays the diagnostic it is, and is not retyped to
+/// hide it.
+#[test]
+fn test_bit_shift_literal_count_past_the_width_still_errors() {
+    let mut ctx = LowerCtx::new();
+    let lhs = typed_int(HirType::I8, 1);
+    let rhs = typed_int(HirType::I32, COUNT_PAST_I8_WIDTH);
+    let _ = check(&mut ctx, BitOp::Shl, lhs, rhs, sp());
+    assert_eq!(ctx.errors.len(), 1, "{:?}", ctx.errors);
+}
+
+/// A count that is not a literal keeps its own type: only a literal adopts.
+#[test]
+fn test_bit_shift_non_literal_count_keeps_its_type() {
+    let mut ctx = LowerCtx::new();
+    let lhs = typed_int(HirType::U32, 1);
+    let count = HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        HirType::I64,
+        HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
+    );
+    let e = check(&mut ctx, BitOp::Shl, lhs, count, sp());
+    let HirExprKind::BitBinary(b) = e.kind else {
+        panic!("expected BitBinary");
+    };
+    assert_eq!(b.rhs.ty, HirType::I64);
+}

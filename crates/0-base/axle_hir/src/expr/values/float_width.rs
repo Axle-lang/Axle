@@ -37,6 +37,16 @@ impl HirExpr {
         true
     }
 
+    /// `true` for a float literal that an `f32` holds exactly: retyping it
+    /// changes the width it is read in and not the value. A negative literal is
+    /// already one literal when it is lowered.
+    pub fn is_exact_in_single_precision(&self) -> bool {
+        if let HirExprKind::FloatLiteral(value) = &self.kind {
+            return f64::from(*value as f32) == *value;
+        }
+        false
+    }
+
     /// `true` for a float literal, a negated float constant, an arithmetic
     /// operator over two float constants, or a choice between two of them.
     #[allow(clippy::wildcard_enum_match_arm)]

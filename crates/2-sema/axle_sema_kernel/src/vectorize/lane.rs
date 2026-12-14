@@ -30,6 +30,11 @@ const LANE_WIDTHS: [u32; 4] = [8, 16, 32, 64];
 /// The widest lane any vector holds, in bits.
 const WIDEST_LANE_BITS: u32 = 64;
 
+/// The widest integer lane the baseline target converts to a float with a
+/// packed instruction: a 32-bit signed lane has `cvtdq2ps`, and the narrower
+/// lanes widen into it. A 64-bit lane, or a 32-bit unsigned one, has none.
+const PACKED_INT_TO_FLOAT_BITS: u32 = 32;
+
 impl Lane {
     /// The stand-in lane of a node the engine refuses before it reads the lane.
     pub const NONE: Lane = Lane {
@@ -40,6 +45,27 @@ impl Lane {
     /// `true` for a float lane.
     pub fn is_float(self) -> bool {
         matches!(self.class, LaneClass::Float)
+    }
+
+    /// `true` when converting this lane to `to` has a packed instruction on
+    /// the baseline target, so a vector loop of it gains over the scalar one.
+    ///
+    /// A float into an integer is the scalar `as`, which saturates and reads a
+    /// NaN as zero, and no packed instruction does that: LLVM expands it into
+    /// one scalar conversion per lane. An integer of 64 bits, or an unsigned
+    /// one of 32, has no packed conversion to a float either. Admitting them
+    /// would add the vector prologue and the remainder to a loop that runs the
+    /// same scalar work.
+    pub fn has_packed_conversion_to(self, to: Lane) -> bool {
+        match (self.class, to.class) {
+            (LaneClass::Signed | LaneClass::Unsigned, LaneClass::Signed | LaneClass::Unsigned) => {
+                true
+            }
+            (LaneClass::Float, LaneClass::Float) => true,
+            (LaneClass::Float, LaneClass::Signed | LaneClass::Unsigned) => false,
+            (LaneClass::Signed, LaneClass::Float) => self.bits <= PACKED_INT_TO_FLOAT_BITS,
+            (LaneClass::Unsigned, LaneClass::Float) => self.bits < PACKED_INT_TO_FLOAT_BITS,
+        }
     }
 
     /// `true` for an integer lane, signed or not.

@@ -23,6 +23,18 @@ const SHIFTS: &str = "tests/samples/compile_pass/simd/autovec_shift_vs_scalar_ag
 const EXHAUSTIVE: &str =
     "tests/samples/compile_pass/simd/autovec_lane_operators_exhaustive_vs_scalar_agree.axle";
 
+/// Comparisons against a literal, in every lane type, against their scalar twins.
+const COMPARISON_LITERALS: &str =
+    "tests/samples/compile_pass/simd/autovec_comparison_literal_vs_scalar_agree.axle";
+
+/// Remainders by a literal, in every lane type, against their scalar twins.
+const REMAINDER_LITERALS: &str =
+    "tests/samples/compile_pass/simd/autovec_remainder_literal_vs_scalar_agree.axle";
+
+/// Conversions between integer and float lanes, against their scalar twins.
+const FLOAT_CONVERSIONS: &str =
+    "tests/samples/compile_pass/simd/autovec_float_conversion_vs_scalar_agree.axle";
+
 /// The CPU whose 128-bit registers fix the lane counts the guards read.
 const BASELINE_CPU: &str = "x86-64";
 
@@ -269,5 +281,240 @@ fn test_every_signed_and_float_lane_negates_whole_vectors() {
             body.contains(&negation),
             "`{function}` must negate whole vectors with `{negation}`:\n{body}"
         );
+    }
+}
+
+impl LaneType {
+    /// The prefix of the integer comparison of this lane's signedness.
+    fn comparison(&self, relation: &str) -> String {
+        let sign = match self.signed {
+            true => "s",
+            false => "u",
+        };
+        format!("icmp {sign}{relation}")
+    }
+}
+
+#[test]
+fn test_a_comparison_against_a_literal_runs_on_whole_vectors_in_every_lane_type() {
+    let ir = raw_ir(COMPARISON_LITERALS);
+
+    for lane in &INTEGER_LANES {
+        let vector = lane.vector();
+
+        // `<=` and `>=` are the negation of the opposite strict relation, with the
+        // select's arms swapped: one comparison per lane, not two and an `or`.
+        for (name, relation) in [("lt", "lt"), ("le", "gt"), ("gt", "gt"), ("ge", "lt")] {
+            let function = format!("{name}_{}_v", lane.name);
+            let wanted = format!("{} {vector}", lane.comparison(relation));
+            let body = function_body(&ir, &function);
+
+            assert!(
+                body.contains(&wanted),
+                "`{function}` must compare whole vectors with `{wanted}`:\n{body}"
+            );
+        }
+
+        for name in ["eq", "ne"] {
+            let function = format!("{name}_{}_v", lane.name);
+            let wanted = format!("icmp {name} {vector}");
+            let body = function_body(&ir, &function);
+
+            assert!(
+                body.contains(&wanted),
+                "`{function}` must compare whole vectors with `{wanted}`:\n{body}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_a_float_literal_a_single_precision_lane_holds_exactly_compares_whole_vectors() {
+    let ir = raw_ir(COMPARISON_LITERALS);
+
+    for function in [
+        "lt_half_f32_v",
+        "le_half_f32_v",
+        "eq_half_f32_v",
+        "gt_neg_half_f32_v",
+    ] {
+        let body = function_body(&ir, function);
+
+        assert!(
+            body.contains("fcmp") && body.contains("<4 x float>"),
+            "`{function}` must compare `<4 x float>` lanes:\n{body}"
+        );
+    }
+}
+
+/// `0.1` rounds in `f32`: the comparison stays in `f64`, and the loop stays
+/// scalar rather than answering a different question in single precision.
+#[test]
+fn test_a_float_literal_a_single_precision_lane_would_round_keeps_its_comparison() {
+    let ir = raw_ir(COMPARISON_LITERALS);
+
+    for function in [
+        "le_tenth_f32_v",
+        "lt_tenth_f32_v",
+        "ge_tenth_f32_v",
+        "eq_tenth_f32_v",
+    ] {
+        let body = function_body(&ir, function);
+
+        assert!(
+            !body.contains("fcmp olt <4 x float>")
+                && !body.contains("fcmp ole <4 x float>")
+                && !body.contains("fcmp oge <4 x float>")
+                && !body.contains("fcmp oeq <4 x float>"),
+            "`{function}` must not compare the rounded literal in single precision:\n{body}"
+        );
+    }
+}
+
+#[test]
+fn test_a_selected_shift_and_a_selected_negation_run_on_whole_vectors() {
+    let ir = raw_ir(EXHAUSTIVE);
+
+    for lane in INTEGER_LANES.iter().filter(|lane| lane.signed) {
+        let function = format!("select_{}_v", lane.name);
+        let body = function_body(&ir, &function);
+
+        assert_vector_op(body, &function, "shl", &lane.vector());
+        assert_vector_op(body, &function, "lshr", &lane.vector());
+    }
+
+    assert_vector_op(
+        function_body(&ir, "negsel_f32_v"),
+        "negsel_f32_v",
+        "fneg",
+        "<4 x float>",
+    );
+}
+
+#[test]
+fn test_a_remainder_by_a_literal_runs_on_whole_vectors_in_every_lane_type() {
+    let ir = raw_ir(REMAINDER_LITERALS);
+
+    for lane in &INTEGER_LANES {
+        let instruction = match lane.signed {
+            true => "srem",
+            false => "urem",
+        };
+
+        // `% 1` is folded to zero before any vector remainder is emitted, so there
+        // is none to find; the sample still holds its answer.
+        for literal in [3, 7, 8, 100] {
+            let function = format!("rem{literal}_{}_v", lane.name);
+            let body = function_body(&ir, &function);
+
+            // A signed lane under 32 bits is widened by the language before the
+            // remainder, so the instruction runs on `i32` lanes: what is held is
+            // a whole-vector remainder, whatever its lane width.
+            assert!(
+                body.contains(&format!("{instruction} <")),
+                "`{function}` must run a whole-vector `{instruction}`:\n{body}"
+            );
+        }
+    }
+}
+
+/// What the vector conversion between two lane types is written as in the IR.
+fn conversion_marker(from: &str, to: &str) -> String {
+    let is_float = |name: &str| name.starts_with('f');
+    let is_signed = |name: &str| name.starts_with('i');
+
+    match (is_float(from), is_float(to)) {
+        (false, true) => match is_signed(from) {
+            true => "sitofp <".to_string(),
+            false => "uitofp <".to_string(),
+        },
+        (true, true) => match from == "f32" {
+            true => "fpext <".to_string(),
+            false => "fptrunc <".to_string(),
+        },
+        (true, false) | (false, false) => {
+            panic!("`{from}` to `{to}` has no packed float conversion to look for")
+        }
+    }
+}
+
+/// The vector spellings of every float conversion, any direction.
+const VECTOR_CONVERSION_MARKERS: [&str; 6] = [
+    "sitofp <",
+    "uitofp <",
+    "llvm.fptosi.sat.v",
+    "llvm.fptoui.sat.v",
+    "fpext <",
+    "fptrunc <",
+];
+
+/// Whether the baseline target converts `from` to `to` with a packed instruction.
+fn has_packed_conversion(from: &str, to: &str) -> bool {
+    let bits: u32 = from[1..].parse().expect("a lane name ends in its width");
+
+    match (from.starts_with('f'), to.starts_with('f')) {
+        (true, true) => true,
+        (true, false) => false,
+        (false, true) => match from.starts_with('i') {
+            true => bits <= 32,
+            false => bits < 32,
+        },
+        (false, false) => true,
+    }
+}
+
+fn conversion_pairs() -> Vec<(&'static str, &'static str)> {
+    let mut pairs = Vec::new();
+
+    for integer in INTEGER_LANES.iter().map(|lane| lane.name) {
+        for float in ["f32", "f64"] {
+            pairs.push((integer, float));
+            pairs.push((float, integer));
+        }
+    }
+    pairs.push(("f32", "f64"));
+    pairs.push(("f64", "f32"));
+    pairs
+}
+
+#[test]
+fn test_a_conversion_with_a_packed_form_runs_on_whole_vectors() {
+    let ir = raw_ir(FLOAT_CONVERSIONS);
+
+    for (from, to) in conversion_pairs() {
+        if !has_packed_conversion(from, to) {
+            continue;
+        }
+        let function = format!("{from}_to_{to}_v");
+        let body = function_body(&ir, &function);
+        let marker = conversion_marker(from, to);
+
+        assert!(
+            body.contains(&marker),
+            "`{function}` must convert whole vectors with `{marker}`:\n{body}"
+        );
+    }
+}
+
+/// A float into an integer saturates and a 64-bit integer has no packed
+/// conversion: a vector loop of either would run one scalar conversion per
+/// lane behind a vector prologue, so the loop must stay scalar.
+#[test]
+fn test_a_conversion_without_a_packed_form_stays_a_scalar_loop() {
+    let ir = raw_ir(FLOAT_CONVERSIONS);
+
+    for (from, to) in conversion_pairs() {
+        if has_packed_conversion(from, to) {
+            continue;
+        }
+        let function = format!("{from}_to_{to}_v");
+        let body = function_body(&ir, &function);
+
+        for marker in VECTOR_CONVERSION_MARKERS {
+            assert!(
+                !body.contains(marker),
+                "`{function}` has no packed conversion and must stay scalar, found `{marker}`:\n{body}"
+            );
+        }
     }
 }

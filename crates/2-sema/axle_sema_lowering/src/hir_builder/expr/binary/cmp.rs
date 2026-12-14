@@ -94,7 +94,7 @@ fn build(
     span: Span,
     comparison: Comparison,
 ) -> HirExpr {
-    super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
+    super::adopt_comparison_literal_types(&mut lhs, &mut rhs);
     // `<thin fn> == null` / `!= null`: the null literal takes the function
     // type, so the two sides meet on one type exactly as they do in a slot
     // (`null_takes_thin_fn_type`), and codegen reads the two words. Placed
@@ -339,6 +339,90 @@ mod tests {
         assert!(
             !ctx.errors.is_empty(),
             "Bool == i32 must emit equality_incompatible"
+        );
+    }
+
+    const IN_RANGE_LITERAL: i128 = 100;
+    const OUT_OF_RANGE_FOR_I8: i128 = 128;
+    const EXACT_IN_F32: f64 = 0.5;
+    const ROUNDED_BY_F32: f64 = 0.1;
+
+    fn a_local(ty: HirType) -> HirExpr {
+        typed(ty, HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)))
+    }
+
+    fn unified_of(op: CmpOp, lhs: HirExpr, rhs: HirExpr) -> (HirType, HirType, HirType) {
+        let mut ctx = LowerCtx::new();
+        let e = ordering(&mut ctx, op, lhs, rhs, sp());
+        let HirExprKind::CmpBinary(c) = e.kind else {
+            panic!("expected CmpBinary");
+        };
+        (c.lhs.ty, c.rhs.ty, c.unified_ty)
+    }
+
+    /// `i8 < 100`: the literal fits, so the comparison is an `i8` one — the
+    /// truth is the same as in `i32`, and every later pass sees one lane type.
+    #[test]
+    fn test_cmp_ordering_signed_operand_adopts_a_fitting_literal() {
+        for ty in [HirType::I8, HirType::I16, HirType::I64] {
+            let operand = a_local(ty.clone());
+            let literal = typed(HirType::I32, HirExprKind::IntLiteral(IN_RANGE_LITERAL));
+            let (lhs, rhs, unified) = unified_of(CmpOp::Less, operand, literal);
+            assert_eq!((lhs, rhs, unified), (ty.clone(), ty.clone(), ty));
+        }
+    }
+
+    #[test]
+    fn test_cmp_ordering_literal_on_the_left_adopts_the_right_operand_type() {
+        let literal = typed(HirType::I32, HirExprKind::IntLiteral(IN_RANGE_LITERAL));
+        let operand = a_local(HirType::I8);
+        let (lhs, _, unified) = unified_of(CmpOp::Greater, literal, operand);
+        assert_eq!((lhs, unified), (HirType::I8, HirType::I8));
+    }
+
+    /// `i8 < 128` cannot be an `i8` comparison — the literal would wrap — so it
+    /// keeps its promotion to `i32`.
+    #[test]
+    fn test_cmp_ordering_signed_operand_keeps_a_literal_it_cannot_hold() {
+        let operand = a_local(HirType::I8);
+        let literal = typed(HirType::I32, HirExprKind::IntLiteral(OUT_OF_RANGE_FOR_I8));
+        let (_, rhs, unified) = unified_of(CmpOp::Less, operand, literal);
+        assert_eq!((rhs, unified), (HirType::I32, HirType::I32));
+    }
+
+    #[test]
+    fn test_cmp_ordering_f32_operand_adopts_an_exact_literal() {
+        let operand = a_local(HirType::F32);
+        let literal = typed(HirType::F64, HirExprKind::FloatLiteral(EXACT_IN_F32));
+        let (_, rhs, unified) = unified_of(CmpOp::Less, operand, literal);
+        assert_eq!((rhs, unified), (HirType::F32, HirType::F32));
+    }
+
+    /// `f32 <= 0.1` compared in `f64` is a different question from the one in
+    /// `f32`, so a literal the `f32` rounds is left alone.
+    #[test]
+    fn test_cmp_ordering_f32_operand_keeps_a_literal_it_would_round() {
+        let operand = a_local(HirType::F32);
+        let literal = typed(HirType::F64, HirExprKind::FloatLiteral(ROUNDED_BY_F32));
+        let (_, rhs, unified) = unified_of(CmpOp::LessEq, operand, literal);
+        assert_eq!((rhs, unified), (HirType::F64, HirType::F64));
+    }
+
+    /// Two typed values never change type: only a literal adopts.
+    #[test]
+    fn test_cmp_ordering_two_typed_operands_keep_their_promotion() {
+        let narrow = typed(
+            HirType::I8,
+            HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
+        );
+        let wide = typed(
+            HirType::I32,
+            HirExprKind::Local(axle_hir_core::ids::LocalId::new(1)),
+        );
+        let (lhs, rhs, unified) = unified_of(CmpOp::Less, narrow, wide);
+        assert_eq!(
+            (lhs, rhs, unified),
+            (HirType::I8, HirType::I32, HirType::I32)
         );
     }
 }

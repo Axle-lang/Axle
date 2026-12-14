@@ -448,15 +448,15 @@ model.
 The recognised shapes are element-wise:
 
 - a same-index store (`d[i] = …`) built from `+ - *`, negation, shifts by a count the
-  loop never changes, a conversion between integer types and division by a non-trapping
-  literal;
+  loop never changes, a conversion between integer types, from a signed integer of up to 32 bits or an unsigned one of up to 16 into a
+  float, or between `f32` and `f64`, and division or remainder by a non-trapping literal;
 - the same store chosen by a condition, written as an `if` / `else` that
   stores on both sides or as a ternary;
 - a reduction into a scalar local (`sum = sum + a[i]`, a running minimum
   or maximum): integer always, floating point only under `@float(fast)`.
 
-Shifted-index stencils (`a[i-1]`), `%`, and a shift by a count that
-changes per element are **not**
+Shifted-index stencils (`a[i-1]`), `%` by a divisor that could trap, and a
+shift by a count that changes per element are **not**
 covered by this guaranteed rewrite. The rest
 stay scalar and get unroll / vectorise hints that LLVM's own
 pipeline may act on. The full story — the exact eligible shapes,
@@ -571,7 +571,7 @@ the miss path only. An update to a key already present stops paying for it.
 
 | Feature | State | Detail / workaround |
 |---|---|---|
-| Vectorising stencils, `%`, shifts by a per-element count | Not covered by the guaranteed rewrite | They stay scalar. |
+| Vectorising stencils, `%` by a variable, shifts by a per-element count | Not covered by the guaranteed rewrite | They stay scalar. |
 | Floating-point reductions | Vectorised only under `@float(fast)` | Integer `sum = sum + a[i]` reductions vectorise unconditionally; for floats, opt in with `@float(fast)` or write a manual `f64x4` accumulator. |
 | Monotonic break for `while` and `do-while` | Not built | Write the loop as a `for`, with its own counter. |
 | Hoisting `arr[k]` or `*p` out of a loop | Never | Both can trap, and a loop may run zero times. Keep them in the loop. |
