@@ -32,7 +32,7 @@ use axle_codegen_lowering::attribution;
 use axle_codegen_lowering::attribution::{node_for_value, Lowering};
 use axle_sema_decisions::{Blocker, Decision, Outcome, Subject};
 
-use crate::compile::{make_compiler, Unit};
+use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::Budget;
@@ -337,15 +337,24 @@ fn one_function(unit: &Unit, log: &[Decision], name: &str, budget: &Budget) -> E
 /// to what was decided about it — the chain that had no link at all.
 fn from_ir(unit: &Unit, log: &[Decision], value: &str) -> Envelope {
     let wanted = value.trim().trim_start_matches('%');
-    let Some(attribution) = compile_recording_attribution(unit) else {
-        return Envelope::new(
-            Verdict::Fail,
-            "codegen failed, so no lowering could be attributed".to_string(),
-        )
-        .with_error(ErrorInfo::domain(
-            "E_CODEGEN",
-            "codegen failed while attributing".to_string(),
-        ));
+    let attribution = match compile_recording_attribution(unit) {
+        Ok(attribution) => attribution,
+        Err(AttributionRefusal::RecorderBusy) => {
+            return Envelope::new(
+                Verdict::Blocked,
+                "a lowering attribution recorder is already live on this thread".to_string(),
+            )
+        }
+        Err(AttributionRefusal::CodegenFailed) => {
+            return Envelope::new(
+                Verdict::Fail,
+                "codegen failed, so no lowering could be attributed".to_string(),
+            )
+            .with_error(ErrorInfo::domain(
+                "E_CODEGEN",
+                "codegen failed while attributing".to_string(),
+            ))
+        }
     };
     let Some(node) = node_for_value(&attribution, wanted) else {
         return Envelope::new(
@@ -368,12 +377,28 @@ fn from_ir(unit: &Unit, log: &[Decision], value: &str) -> Envelope {
     }))
 }
 
+/// Why no lowering could be attributed: the two causes call for different
+/// next steps, so they are not one answer.
+#[derive(Debug, PartialEq, Eq)]
+enum AttributionRefusal {
+    /// Another recorder owns the thread's log; retrying later can succeed.
+    RecorderBusy,
+    /// The program does not lower, so there is nothing to attribute.
+    CodegenFailed,
+}
+
 /// Compile to IR with the attribution recorder live, and return what it saw.
-fn compile_recording_attribution(unit: &Unit) -> Option<Vec<Lowering>> {
-    let live = attribution::recorder()?;
-    let built = make_compiler("why", OptLevel::O0).compile_hir_to_ir_str(&unit.hir);
+/// The compiler is the unit's own, so a `target_cpu` / `target_features` the
+/// request named shapes the lowering that is attributed.
+fn compile_recording_attribution(unit: &Unit) -> Result<Vec<Lowering>, AttributionRefusal> {
+    let live = attribution::recorder().ok_or(AttributionRefusal::RecorderBusy)?;
+    let built = unit
+        .compiler("why", OptLevel::O0)
+        .compile_hir_to_ir_str(&unit.hir);
     let log = live.take();
-    built.ok().map(|_| log)
+    built
+        .map(|_| log)
+        .map_err(|_| AttributionRefusal::CodegenFailed)
 }
 
 /// Every `HirNodeId` inside a function body — the scope of a `fn:` answer.
@@ -394,4 +419,24 @@ fn body_nodes(f: &axle_hir::program::HirFunction) -> HashSet<axle_hir_core::ids:
     };
     ids.visit_block(&f.body);
     ids.ids
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::compile;
+
+    use super::*;
+
+    const TINY: &str = "fn main() : void {}";
+
+    /// A busy recorder is its own answer, not a codegen failure.
+    #[test]
+    fn test_from_ir_names_a_busy_recorder_apart_from_a_codegen_failure() {
+        let unit = compile::compile_once(TINY, "<test>.axle")
+            .unwrap_or_else(|_| panic!("a trivial program compiles"));
+        let held = attribution::recorder().expect("nothing else records on this thread");
+        let refusal = compile_recording_attribution(&unit).expect_err("the log is owned");
+        drop(held);
+        assert_eq!(refusal, AttributionRefusal::RecorderBusy);
+    }
 }

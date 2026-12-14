@@ -12,6 +12,7 @@ use axle_codegen::OptLevel;
 use axle_sema::Transform;
 
 use crate::compile::Target;
+use crate::opt_arg;
 
 /// One configuration: an optimisation level, a target and the transforms to run
 /// without.
@@ -25,17 +26,29 @@ pub(super) struct Config {
 
 /// Read the `configs` argument, defaulting to a single `-O0` run.
 pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
-    let Some(list) = args.get("configs").and_then(Value::as_array) else {
-        return Ok(vec![Config {
-            label: "O0".to_string(),
-            opt: OptLevel::O0,
-            target: Target::default(),
-            without: Vec::new(),
-        }]);
+    let list = match args.get("configs") {
+        None | Some(Value::Null) => {
+            return Ok(vec![Config {
+                label: "O0".to_string(),
+                opt: OptLevel::O0,
+                target: Target::default(),
+                without: Vec::new(),
+            }])
+        }
+        Some(Value::Array(list)) if list.is_empty() => {
+            return Err("`configs` must hold at least one configuration".to_string())
+        }
+        Some(Value::Array(list)) => list,
+        Some(other) => return Err(format!("`configs` must be an array, got {other}")),
     };
     let mut out = Vec::new();
-    for c in list {
-        let opt_level = c.get("opt").and_then(Value::as_u64).unwrap_or(0) as u8;
+    for (index, c) in list.iter().enumerate() {
+        if !c.is_object() {
+            return Err(format!(
+                "`configs[{index}]` must be an object such as {{\"opt\": 2}}, got {c}"
+            ));
+        }
+        let opt = opt_arg::opt_level(c)?;
         // The one string boundary. An unknown name would silently leave the
         // pipeline whole and the cell would report "no difference" — a wrong
         // answer shaped exactly like a real one — so it is rejected here.
@@ -65,10 +78,11 @@ pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
             label => format!("@{label}"),
         };
         let auto = if without.is_empty() {
-            format!("O{opt_level}{at}")
+            format!("{}{at}", opt_label(opt))
         } else {
             format!(
-                "O{opt_level}{at}-without-{}",
+                "{}{at}-without-{}",
+                opt_label(opt),
                 without
                     .iter()
                     .map(|t| t.label())
@@ -82,13 +96,30 @@ pub(super) fn configs(args: &Value) -> Result<Vec<Config>, String> {
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .unwrap_or(auto),
-            opt: OptLevel::from_u8(opt_level),
+            opt,
             target,
             without,
         });
     }
     Ok(out)
 }
+
+/// The label stem of a level, read off the parsed level so it cannot name a
+/// level other than the one compiled.
+fn opt_label(opt: OptLevel) -> &'static str {
+    match opt {
+        OptLevel::O0 => "O0",
+        OptLevel::O1 => "O1",
+        OptLevel::O2 => "O2",
+        OptLevel::O3 => "O3",
+        OptLevel::Os => "Os",
+        OptLevel::Oz => "Oz",
+    }
+}
+
+#[cfg(test)]
+#[path = "matrix_args_opt_tests.rs"]
+mod opt_tests;
 
 /// What a matrix source compiles from.
 #[derive(Debug)]
@@ -176,6 +207,29 @@ mod tests {
     fn test_configs_reject_a_mistyped_target() {
         let args = json!({"configs": [{"target_cpu": 3}]});
         assert!(configs(&args).is_err());
+    }
+
+    /// A configuration that is not an object names its index, so the caller can
+    /// find it in a long list.
+    #[test]
+    fn test_configs_rejects_a_non_object_entry_naming_its_index() {
+        for entry in [json!(2), json!("O2"), json!([2])] {
+            let args = json!({"configs": [{"opt": 1}, entry]});
+            let err = configs(&args).expect_err("a non-object entry is refused");
+            assert!(err.contains("configs[1]"), "{err}");
+        }
+    }
+
+    /// An empty list is its own mistake, not a grid whose every cell failed.
+    #[test]
+    fn test_configs_rejects_an_empty_list_with_its_own_message() {
+        let err = configs(&json!({"configs": []})).expect_err("an empty list is refused");
+        assert!(err.contains("at least one configuration"), "{err}");
+    }
+
+    #[test]
+    fn test_configs_rejects_a_non_array_value() {
+        assert!(configs(&json!({"configs": {"opt": 2}})).is_err());
     }
 
     /// A typo must not read as "no such effect".

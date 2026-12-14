@@ -308,8 +308,23 @@ pub fn install(unit: FmaUnit) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::simd_dispatch;
+    use std::sync::{Mutex, PoisonError};
+
+    use crate::simd_dispatch::cpu_features;
     use crate::simd_dispatch::operands_tests::{f32_operands, f64_operands};
+
+    /// Held by every test that rewrites the process-wide trampoline slots, so
+    /// two of them never interleave an install with the call that reads it.
+    static SLOT_WRITERS: Mutex<()> = Mutex::new(());
+
+    /// The distance between the operand windows compared, so the comparison
+    /// covers the list without visiting every overlapping window.
+    #[cfg(target_arch = "x86_64")]
+    const WINDOW_STRIDE: usize = 5;
+
+    /// How many rotations of a window serve as the second and third operand.
+    #[cfg(target_arch = "x86_64")]
+    const SHIFTS: usize = 2;
 
     /// Every lane of `baseline` and `fused` must agree to the bit on
     /// `lanes`-wide windows of `operands`, three windows at a time. A NaN
@@ -321,8 +336,8 @@ mod tests {
         baseline: FmaFn,
         fused: FmaFn,
     ) {
-        for window in operands.windows(N).step_by(5) {
-            for shift in 1..3 {
+        for window in operands.windows(N).step_by(WINDOW_STRIDE) {
+            for shift in 1..=SHIFTS {
                 let a: [T; N] = core::array::from_fn(|i| window[i]);
                 let b: [T; N] = core::array::from_fn(|i| window[(i + shift) % N]);
                 let c: [T; N] = core::array::from_fn(|i| window[(i + 2 * shift + 1) % N]);
@@ -389,7 +404,17 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn test_fused_and_baseline_kernels_agree_to_the_bit_on_adversarial_operands() {
-        if crate::simd_dispatch::cpu_features::detect_host().fma != FmaUnit::Fused {
+        let host = crate::simd_dispatch::cpu_features::detect_host();
+        if host.fma != FmaUnit::Fused {
+            // The fused kernels cannot run here; what still holds is that a host
+            // the probe calls FMA-less is never one it ranks at `v3` or above,
+            // whose switch would then pick copies that need the unit.
+            assert!(
+                host.level < crate::simd_dispatch::cpu_features::CpuLevel::V3,
+                "a host with no FMA unit was ranked {:?}",
+                host.level
+            );
+            eprintln!("skipped: the host has no FMA unit, so the fused kernels are not run");
             return;
         }
         let wide = f64_operands();
@@ -511,8 +536,9 @@ mod tests {
     }
 
     #[test]
-    fn fma_f64x4_with_install_picks_runtime_variant() {
-        simd_dispatch::__axle_simd_init();
+    fn test_install_for_the_hosts_unit_serves_the_trampoline_with_the_fused_result() {
+        let _slots = SLOT_WRITERS.lock().unwrap_or_else(PoisonError::into_inner);
+        install(cpu_features::detect_host().fma);
         let a = [2.0f64, 4.0, 6.0, 8.0];
         let b = [3.0f64; 4];
         let c = [1.0f64; 4];

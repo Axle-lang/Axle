@@ -473,9 +473,9 @@ same job, but:
   values: an FMA3 CPU without AVX2 is fused at `V2`, a cap below `V3` drops the
   unit, and a cap never raises.
 - Verifies each runtime-installed trampoline (after
-  `__axle_simd_init()`) returns exactly the baseline's result.
+  `fma::install` for the host's unit) returns exactly the baseline's result.
 - Verifies `__axle_simd_init` is idempotent
-  (`cpu_features::tests::detect_is_idempotent`).
+  (`cpu_features::tests::test_detect_host_probed_twice_answers_the_same_level`).
 - Verifies the `CpuLevel` ordering matches the published hierarchy
   (`Baseline < V2 < V3 < V4`).
 

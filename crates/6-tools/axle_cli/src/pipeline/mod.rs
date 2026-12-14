@@ -17,21 +17,20 @@ mod deep_check;
 mod emit;
 pub(crate) mod front;
 mod header;
-mod workspace;
-
-pub use deep_check::{lower_and_verify, run_deep_check_pipeline_unit, CheckDepth};
-pub use workspace::{check_workspace, compile_workspace_emit, deep_check_workspace};
 mod profiling;
+mod workspace;
 
 use std::mem;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+pub use deep_check::{lower_and_verify, run_deep_check_pipeline_unit, CheckDepth};
 pub use emit::{
     compile_emit_unit, compile_emit_with_opts, compile_to_binary, compile_to_binary_with_opts,
     EmitKind,
 };
 pub(crate) use profiling::{make_profiler, render};
+pub use workspace::{check_workspace, compile_workspace_emit, deep_check_workspace};
 
 use axle_common::target::{Target, TargetFacts};
 use axle_common::{Profiler, SimdCapabilities};
@@ -412,8 +411,9 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
         Err(es) => return AnalysisOutcome::Parser(es),
     };
 
-    // No target flag: sema plans against the SIMD baseline a flag-less build
-    // resolves to (`PipelineOptions::simd_capabilities`).
+    // Plans without the `x86-64-v3` runtime copy a default build adds: the copy
+    // answers what the original answers, so no diagnostic differs, and a
+    // harness that only asserts on error codes skips minting it.
     let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
     match axle_sema::analyze_with_opts(&program, analyze_opts) {
         Ok(_) => AnalysisOutcome::Passed,
@@ -594,11 +594,20 @@ mod tests {
 
     #[test]
     fn test_no_flag_build_resolves_to_the_baseline_simd_capabilities() {
+        let options = PipelineOptions::default();
+        let default_build = options.simd_capabilities();
         assert_eq!(
             PipelineOptions::default().simd_capabilities(),
             SimdCapabilities::baseline(),
-            "the default AnalyzeOptions::simd_capabilities must be exactly the default build"
+            "a flag-less build, less its runtime upgrade, must plan against the baseline capabilities"
         );
+        // The oracle is the build's own target answering for a build that names
+        // no CPU and no features, not an architecture this test spells out.
+        let expected_upgrade =
+            SimdCapabilities::from_target(options.effective_target().arch, None, None)
+                .runtime_upgrade;
+
+        assert_eq!(default_build.runtime_upgrade, expected_upgrade);
     }
 
     /// With no flags, nothing is invented here: the compiler's own default

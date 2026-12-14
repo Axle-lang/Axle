@@ -16,14 +16,15 @@
 //!
 //! # Why a folder, not one file
 //!
-//! Each kernel family lives in its own submodule, its implementations
-//! grouped by target-feature tier (`baseline`, `v3` / AVX2+FMA). Reading
-//! the FMA dispatch shouldn't drag in CPU probing.
+//! Each kernel family lives in its own submodule, which holds every
+//! target-feature variant of that family (baseline and AVX2+FMA side by
+//! side). Reading the FMA dispatch shouldn't drag in CPU probing.
 //!
 //! ```text
 //! simd_dispatch/
 //! ├── mod.rs            — public init + dispatch-table re-export
 //! ├── cpu_features.rs   — cpuid probe + CpuLevel enum
+//! ├── level_cap.rs      — the ceiling a test or a user puts on the probed level
 //! ├── fma.rs            — fused multiply-add per (elem, lanes)
 //! ├── fused_f32.rs      — the `f32` kernel of a host with no FMA unit
 //! └── vmath.rs          — `sin` / `cos` over four `f32` lanes, named by the vectoriser

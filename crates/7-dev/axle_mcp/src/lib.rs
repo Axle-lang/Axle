@@ -24,6 +24,7 @@ mod envelope;
 mod error_model;
 mod exec;
 mod introspect;
+mod opt_arg;
 mod protocol;
 mod sandbox;
 mod tools;

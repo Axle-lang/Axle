@@ -58,7 +58,7 @@ fn test_two_calls_on_one_operand_merge_into_one() {
 }
 
 #[test]
-fn test_two_calls_on_distinct_operands_stay_two() {
+fn test_two_calls_on_distinct_operands_are_not_merged() {
     for level in [OptLevel::O2, OptLevel::O3] {
         assert!(
             calls_to_tap_in("twoOperands", level) >= 2,
