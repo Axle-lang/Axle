@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-14
+
 ### Added
 
 - The language server tells the words that say who owns a value or may write it (`own`, `mut`, `var`, `drop`) with a new `ownership` semantic token modifier, and colours the segments of a `use` path (modules, then constants, types and functions by their spelling). The VS Code themes get a softer keyword colour, pink ownership words, a distinct struct colour and the type colour for primitive types.
