@@ -180,15 +180,17 @@ pub(crate) fn run_post_check(
 ) {
     match post_check_schedule() {
         Ok(mut table) => {
+            let mut inputs = config.inputs();
             table.run_observed(
                 program,
                 Drive {
-                    sink: &mut config.inputs(),
+                    sink: &mut inputs,
                     ctx: &config.transforms,
                     prof,
                     observer: watch::observer(),
                 },
             );
+            errors.append(&mut inputs.faults);
         }
         Err(e) => report_schedule_error(errors, &e),
     }

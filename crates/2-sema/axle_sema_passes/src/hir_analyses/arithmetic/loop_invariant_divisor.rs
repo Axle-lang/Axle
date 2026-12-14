@@ -1,4 +1,4 @@
-//! Loop-invariant divisor detection — stamp the signed integer `Div` / `Mod`
+//! Loop-invariant divisor detection — stamp the signed 64-bit `Div` / `Mod`
 //! nodes worth replacing by a magic-multiply whose `(M, shift)` is computed once
 //! per loop.
 //!
@@ -111,8 +111,8 @@ impl HirVisit for AddrCollector {
 /// loops included): a local reassigned (`=` / `+=` / `++`) **or freshly
 /// declared** (`let` — a new value each iteration) counts.
 ///
-/// The caller unions in the loop-level writes `block` cannot see: a C-`for`'s
-/// `update` clause and a `for-of`'s pattern binding.
+/// The caller unions in the loop-level writes `block` cannot see: a loop's test,
+/// a C-`for`'s `update` clause and a `for-of`'s pattern binding.
 fn assigned_locals(block: &HirBlock) -> HashSet<LocalId> {
     let mut c = AssignCollector {
         locals: HashSet::new(),
@@ -180,13 +180,25 @@ impl HirVisit for Ctx<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         // On entering a loop, snapshot every local it modifies per iteration — the
         // body's writes (nested loops included) UNION the loop-level writes the body
-        // cannot see: a C-`for`'s `update` clause and a `for-of`'s pattern binding.
+        // cannot see: a loop's test (`while ((d = next()) != 0)`), a C-`for`'s
+        // `update` clause and a `for-of`'s pattern binding.
         // Missing one leaves a loop-*variant* divisor looking invariant and stamped.
         let modified = match &stmt.kind {
-            HirStmtKind::While(w) => Some(assigned_locals(&w.body)),
-            HirStmtKind::DoWhile(dw) => Some(assigned_locals(&dw.body)),
+            HirStmtKind::While(w) => {
+                let mut m = assigned_locals(&w.body);
+                m.extend(assigned_in_expr(&w.condition));
+                Some(m)
+            }
+            HirStmtKind::DoWhile(dw) => {
+                let mut m = assigned_locals(&dw.body);
+                m.extend(assigned_in_expr(&dw.condition));
+                Some(m)
+            }
             HirStmtKind::ForLoop(fl) => {
                 let mut m = assigned_locals(&fl.body);
+                if let Some(condition) = &fl.condition {
+                    m.extend(assigned_in_expr(condition));
+                }
                 if let Some(update) = &fl.update {
                     m.extend(assigned_in_expr(update));
                 }
@@ -579,6 +591,22 @@ mod tests {
             expr_stmt(div(10, local_divisor(5))),
         ];
         let mut p = program_with(vec![while_body(body)]);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// `while ((d = 7) != 0) { 100 / d }`: the test runs every iteration, so a
+    /// write in it makes the divisor loop-variant just as a write in the body
+    /// does.
+    #[test]
+    fn test_loop_invariant_divisor_local_assigned_in_the_loop_test_is_not_stamped() {
+        let looped = stmt(HirStmtKind::While(HirWhileStmt {
+            condition: assign_local(5),
+            body: HirBlock::new(vec![expr_stmt(div(10, local_divisor(5)))], Span::dummy()),
+            bounds_prechecks: Vec::new(),
+            meta: HirLoopMeta::default(),
+        }));
+        let mut p = program_with(vec![looped]);
         run(&mut p);
         assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
     }

@@ -202,9 +202,9 @@ fn count_is_stable(count: &HirExpr, window: &[HirStmt]) -> bool {
 /// with a call-free initialiser, or a call-free store into another place. The
 /// count's own binding is refused with the rest — the guard reads the count at
 /// the allocation, where a local declared later is not bound yet. Every other
-/// statement
-/// is refused — control flow may call, and a release runs a destructor — which
-/// leaves the loop in place rather than read a count that moved.
+/// statement is refused — control flow may call, and a release runs a
+/// destructor — which leaves the loop in place rather than read a count that
+/// moved.
 fn leaves_place(st: &HirStmt, place: PlaceKey) -> bool {
     if let HirStmtKind::VariableDecl(d) = &st.kind {
         return PlaceKey::of_local(d.local) != place

@@ -22,9 +22,10 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
 use axle_hir::program::HirLoopGuardRanges;
 
 use axle_sema_facts::int::ty_range::fit_or_top;
+use axle_sema_kernel::dataflow::loop_jumps::LoopJumps;
 
 use super::callees::CalleeSummaries;
-use super::jumps::PendingJumps;
+use super::env::Env;
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 
 /// Whether an evaluation round may write verdicts onto the HIR and into the
@@ -111,7 +112,7 @@ pub(crate) struct RangeCtx {
     pub(super) callees: CalleeSummaries,
     /// The jump frames of the loop bodies (and `finally` blocks) enclosing the
     /// statement being interpreted, innermost last — see `jumps`.
-    pub(super) jump_frames: RefCell<Vec<PendingJumps>>,
+    pub(super) jump_frames: RefCell<LoopJumps<Env>>,
 }
 
 impl RangeCtx {
@@ -273,7 +274,7 @@ impl RangeCtx {
             ret_ranges: RefCell::new(HashMap::new()),
             loop_guards: RefCell::new(HashMap::new()),
             callees: CalleeSummaries::default(),
-            jump_frames: RefCell::new(Vec::new()),
+            jump_frames: RefCell::default(),
         }
     }
 }

@@ -20,10 +20,13 @@
 //!
 //! # Which way it errs
 //!
-//! It only ever writes [`ArrayCountCheck::None`] and a [`CountCeiling::AtMost`],
-//! so an un-run pass leaves every guard standing, and an unproven count keeps its
-//! own. The proof is `range`'s recorded interval for the count node — never the
-//! expression's shape.
+//! The sign guard is only ever dropped, to [`ArrayCountCheck::None`], on a proof:
+//! an un-run pass leaves every guard standing, and an unproven count keeps its
+//! own. The ceiling is rewritten from `range`'s interval each time — a
+//! [`CountCeiling::AtMost`] when the interval has an upper bound the size
+//! arithmetic can rely on, [`CountCeiling::Unproven`] otherwise — so it too
+//! claims nothing `range` did not record. The proof is `range`'s interval for
+//! the count node, never the expression's shape.
 //!
 //! The two facts are separate on purpose. A negative count that reached the size
 //! computation is read **unsigned** there (`-1` becomes ~1.8·10¹⁹), so the

@@ -114,23 +114,23 @@ impl TailMarker {
     fn mark_stmt(&self, stmt: &mut HirStmt) {
         match &mut stmt.kind {
             HirStmtKind::Return(Some(expr)) => self.mark_returned(expr),
-            HirStmtKind::If(stmt) => {
-                self.mark_block(&mut stmt.then_block);
-                match &mut stmt.else_arm {
+            HirStmtKind::If(branch) => {
+                self.mark_block(&mut branch.then_block);
+                match &mut branch.else_arm {
                     Some(HirElse::Block(else_block)) => self.mark_block(else_block),
                     Some(HirElse::ElseIf(else_if)) => self.mark_stmt(else_if),
                     None => {}
                 }
             }
-            HirStmtKind::While(stmt) => self.mark_block(&mut stmt.body),
-            HirStmtKind::DoWhile(stmt) => self.mark_block(&mut stmt.body),
-            HirStmtKind::ForOf(stmt) => self.mark_block(&mut stmt.body),
-            HirStmtKind::TryCatch(stmt) => {
-                self.mark_block(&mut stmt.try_block);
-                for c in &mut stmt.catches {
+            HirStmtKind::While(looped) => self.mark_block(&mut looped.body),
+            HirStmtKind::DoWhile(looped) => self.mark_block(&mut looped.body),
+            HirStmtKind::ForOf(looped) => self.mark_block(&mut looped.body),
+            HirStmtKind::TryCatch(attempt) => {
+                self.mark_block(&mut attempt.try_block);
+                for c in &mut attempt.catches {
                     self.mark_block(&mut c.body);
                 }
-                if let Some(fb) = &mut stmt.finally_block {
+                if let Some(fb) = &mut attempt.finally_block {
                     self.mark_block(fb);
                 }
             }

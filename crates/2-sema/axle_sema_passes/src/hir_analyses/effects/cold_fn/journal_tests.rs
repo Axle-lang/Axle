@@ -136,7 +136,11 @@ fn test_journal_function_that_throws_then_returns_names_the_normal_exit() {
         line.outcome,
         Outcome::Declined(Blocker::SomePathLeavesNormally)
     );
-    assert!(line.detail.contains("returns normally"), "{}", line.detail);
+    assert!(
+        line.detail.contains("`return`, `break` or `continue`"),
+        "{}",
+        line.detail
+    );
 }
 
 #[test]

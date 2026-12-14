@@ -153,7 +153,7 @@ pub(super) fn interpret_function(
         ret_ranges: RefCell::new(HashMap::new()),
         loop_guards: RefCell::new(HashMap::new()),
         callees,
-        jump_frames: RefCell::new(Vec::new()),
+        jump_frames: RefCell::default(),
     };
     // Computed against the context it joins, so the first evaluation of a stored
     // value sees no table intervals at all.

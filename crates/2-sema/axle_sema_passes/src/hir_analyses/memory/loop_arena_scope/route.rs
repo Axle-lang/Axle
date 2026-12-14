@@ -42,7 +42,9 @@ impl EscapeRoute {
             EscapeRoute::KeptByCall => {
                 "it is passed to a call that keeps it, or whose result may name it"
             }
-            EscapeRoute::Launched => "it is handed to a launched task, which runs past the iteration",
+            EscapeRoute::Launched => {
+                "it is handed to a launched task, which runs past the iteration"
+            }
             EscapeRoute::CoroutineArgument => "it is moved into a coroutine frame",
             EscapeRoute::ReadByAsyncBlock => {
                 "an `async` block runs on a frame after the iteration may have rewound"

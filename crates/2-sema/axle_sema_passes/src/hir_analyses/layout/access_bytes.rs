@@ -141,6 +141,15 @@ fn index_verdict(receiver: &HirExpr, aligns: &AlignedBases) -> AccessBytes {
     )
 }
 
+/// Whether a stamped verdict says its bytes were reached through a raw
+/// pointer: a proven alignment refines that verdict and does not lift it.
+fn states_nothing_about_bytes(bytes: AccessBytes) -> bool {
+    match bytes {
+        AccessBytes::Declared => false,
+        AccessBytes::Reinterpreted | AccessBytes::ReinterpretedAligned(_) => true,
+    }
+}
+
 /// Does `place` name bytes a raw pointer reached?
 ///
 /// Only the addressing chain continues the question, and a projection in it
@@ -156,8 +165,8 @@ fn reaches_raw_bytes(place: &HirExpr) -> bool {
         // `*p` — the operand is the pointer, so its type is the verdict: a
         // dereferenced borrow keeps its promises.
         HirExprKind::Deref(inner) => inner.ty.is_raw_pointer(),
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.bytes == AccessBytes::Reinterpreted,
-        HirExprKind::Index(i) => i.bytes == AccessBytes::Reinterpreted,
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => states_nothing_about_bytes(f.bytes),
+        HirExprKind::Index(i) => states_nothing_about_bytes(i.bytes),
         HirExprKind::TupleAccess { base, .. } => reaches_raw_bytes(base),
         HirExprKind::Local(_)
         | HirExprKind::Param(_)
@@ -560,6 +569,41 @@ mod tests {
             stamped_index_in(&mut body),
             AccessBytes::ReinterpretedAligned(ProvenAlign::Eight)
         );
+    }
+
+    /// `view[k].f` where `view[k]` carries a proven alignment: the field sits
+    /// in bytes a raw pointer reached, so it keeps the unstated verdict and
+    /// never becomes `Declared`.
+    #[test]
+    fn test_access_bytes_field_of_an_aligned_raw_index_is_reinterpreted() {
+        let aligned_index = index_of(local_read(2, ptr_to_i64()), HirType::I64);
+        let mut body = HirBlock::new(
+            vec![
+                decl(1, HirType::I64, leaf(HirType::I64)),
+                decl(2, ptr_to_i64(), view_from_slot_addr(1)),
+                stmt(field(aligned_index)),
+            ],
+            Span::dummy(),
+        );
+        assert_eq!(
+            stamped_index_in(&mut body),
+            AccessBytes::ReinterpretedAligned(ProvenAlign::Eight),
+            "the receiver index is the aligned access the field projects out of"
+        );
+        struct FirstField(Option<AccessBytes>);
+        impl HirVisit for FirstField {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::Field(f) = &e.kind {
+                    if self.0.is_none() {
+                        self.0 = Some(f.bytes);
+                    }
+                }
+                axle_hir::visitor::walk_hir_expr(self, e);
+            }
+        }
+        let mut probe = FirstField(None);
+        axle_hir::visitor::walk_hir_block(&mut probe, &body);
+        assert_eq!(probe.0, Some(AccessBytes::Reinterpreted));
     }
 
     /// The malloc-backed twin: a `ptr<u32>` decayed from a buffer this function

@@ -18,18 +18,18 @@ use axle_hir_core::verdict::{
 };
 
 use axle_hir::expr::{
-    HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr,
-    HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
+    HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
+    HirFieldExpr, HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
 };
-use axle_hir::program::HirTypeDef;
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::stmt::{
-    HirArrayCopyStmt, HirBoundsPrecheck, HirForOfStmt, HirForPattern, HirLoopMeta, HirVariableDecl,
-    HirWhileStmt,
+    HirArrayCopyStmt, HirBlock, HirBoundsPrecheck, HirForOfStmt, HirForPattern, HirLoopMeta,
+    HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
 };
 
 use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
-use super::*;
+use super::rewrite::{rewrite_block, run};
 
 fn sp() -> Span {
     Span::new(0, 1)

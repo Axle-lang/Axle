@@ -60,7 +60,8 @@ impl NormalExit {
     fn words(self) -> String {
         match self {
             NormalExit::Returns => {
-                "the body throws on some path, but another path returns normally".to_string()
+                "the body throws on some path, but another path leaves by `return`, `break` or `continue`"
+                    .to_string()
             }
             NormalExit::FallsThrough => {
                 "the body throws on some path, but control can reach its end without throwing"

@@ -12,7 +12,7 @@ use axle_interval::{Interval, NEG_INF, POS_INF};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
-use super::divisor::DivisorRefusal;
+use super::divisor::{DivisorRefusal, MIN_MERSENNE_SHIFT};
 use super::verdict::{Admission, Refusal};
 
 const PASS: &str = "mersenne_modulo";
@@ -51,7 +51,7 @@ impl Refusal {
                 ),
                 DivisorRefusal::ShiftBelowMinimum { shift } => (
                     Blocker::DivisorNotMersenne,
-                    format!("the divisor {literal} is 2^{shift} - 1, below the smallest worth folding, 2^2 - 1"),
+                    format!("the divisor {literal} is 2^{shift} - 1, below the smallest worth folding, 2^{MIN_MERSENNE_SHIFT} - 1"),
                 ),
                 DivisorRefusal::ShiftOutsideWidth { shift } => (
                     Blocker::DivisorShiftOutsideWidth,

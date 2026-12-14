@@ -7,8 +7,6 @@
 
 use std::mem;
 
-use axle_diagnostics::Span;
-
 use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind};
@@ -74,13 +72,15 @@ impl HirStmtRewrite for Licm<'_> {
 }
 
 impl Licm<'_> {
-    /// Pull invariant `let`s out of a loop body into the pre-header. The
-    /// two **iterating** loops handled here carry an induction (`for-of`)
-    /// or header slots (C-style `for`) that constrain invariance; the two
-    /// **condition** loops (`while` / `do-while`) and every non-loop
-    /// statement route on to [`Self::hoist_condition_loop`]. Descent is
-    /// the walker's job, so any non-loop statement is left un-hoisted,
-    /// never mis-descended.
+    /// Pull invariant `let`s out of a loop body into the pre-header.
+    ///
+    /// The two **iterating** loops carry an induction (`for-of`) or header
+    /// slots (C-style `for`) that constrain invariance. The two **condition**
+    /// loops (`while` / `do-while`) have neither, so the whole-body
+    /// `pull_invariants` with no pattern applies to both; a `do-while` body
+    /// runs at least once, so it alone may carry a trap out ahead of itself
+    /// ([`LoopEntry::AlwaysRuns`]). Descent is the walker's job, so every other
+    /// statement is left un-hoisted, never mis-descended.
     fn hoist(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         let span = stmt.span;
 
@@ -97,18 +97,6 @@ impl Licm<'_> {
                 out.extend(hoisted);
                 out.push(HirStmt::new(HirStmtKind::ForLoop(fl), span));
             }
-            other => self.hoist_condition_loop(other, span, out),
-        }
-    }
-
-    /// Hoist out of a **condition loop** (`while` / `do-while`) — neither
-    /// has an induction or header slots, so the whole-body `pull_invariants`
-    /// with no pattern applies to both. A `do-while` body runs at least
-    /// once, so it is the one condition loop that may carry a trap out ahead
-    /// of itself ([`LoopEntry::AlwaysRuns`]). Any non-loop statement passes
-    /// through unchanged.
-    fn hoist_condition_loop(&mut self, kind: HirStmtKind, span: Span, out: &mut Vec<HirStmt>) {
-        match kind {
             HirStmtKind::While(mut w) => {
                 let hoisted = self.pull_invariants(
                     &mut w.body,
@@ -129,7 +117,36 @@ impl Licm<'_> {
                 out.extend(hoisted);
                 out.push(HirStmt::new(HirStmtKind::DoWhile(dw), span));
             }
-            other => out.push(HirStmt::new(other, span)),
+            kind @ (HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error) => out.push(HirStmt::new(kind, span)),
         }
     }
 

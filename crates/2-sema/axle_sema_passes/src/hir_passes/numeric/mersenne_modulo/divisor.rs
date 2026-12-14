@@ -11,7 +11,7 @@ use axle_interval::Interval;
 
 /// Smallest `k` worth folding. `M = 1` (`k = 1`) is a remainder by one, which is
 /// zero for every dividend and has no reduction to speed up.
-const MIN_MERSENNE_SHIFT: u32 = 2;
+pub(super) const MIN_MERSENNE_SHIFT: u32 = 2;
 
 /// The widest `2k` whose power of two still fits the `i128` the bounds are
 /// computed in. A window needing more is wider than any dividend a machine
@@ -54,7 +54,7 @@ impl MersenneDivisor {
         if shift < MIN_MERSENNE_SHIFT {
             return Err(DivisorRefusal::ShiftBelowMinimum { shift });
         }
-        if shift >= kind.bits() || literal > kind.max() {
+        if shift >= kind.bits() {
             return Err(DivisorRefusal::ShiftOutsideWidth { shift });
         }
         Ok(MersenneDivisor {

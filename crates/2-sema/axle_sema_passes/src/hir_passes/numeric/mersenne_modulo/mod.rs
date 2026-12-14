@@ -79,17 +79,21 @@ impl MersenneFolder<'_> {
             }
             Verdict::Admitted(admission) => admission,
         };
-        let HirExprKind::ArithBinary(binary) = mem::replace(&mut expr.kind, HirExprKind::Error)
-        else {
+        // The node is only borrowed until the decision holds: a site that is
+        // not a binary keeps its kind, and the dividend alone is moved out,
+        // leaving a placeholder the whole-node replacement below discards.
+        let HirExprKind::ArithBinary(binary) = &mut expr.kind else {
             return;
         };
+        let spent = HirExpr::new(expr.id, expr.span, expr.ty.clone(), HirExprKind::Error);
+        let dividend = mem::replace(&mut *binary.lhs, spent);
         let mut fold = MersenneFold {
             ids: self.ids,
             span: Span::inherited_from(expr.span, SyntheticReason::StrengthReduce),
             ty: expr.ty.clone(),
             divisor: admission.divisor,
         };
-        let mut folded = fold.build(*binary.lhs);
+        let mut folded = fold.build(dividend);
         // The node keeps its id: a fact recorded against the remainder's result
         // (a call argument's interval) is about the same value.
         folded.id = expr.id;

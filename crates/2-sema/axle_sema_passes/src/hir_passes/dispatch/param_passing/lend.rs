@@ -2,6 +2,7 @@
 //! by address.
 
 use std::collections::HashMap;
+use std::mem;
 
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
@@ -157,7 +158,9 @@ impl HirVisitMut for Lender<'_> {
 
         for (arg, passing) in call.args.iter_mut().zip(passing) {
             if passing == ParamPassing::ByAddress {
-                *arg = self.lend(arg.clone());
+                let spent = HirExpr::new(arg.id, arg.span, arg.ty.clone(), HirExprKind::Error);
+                let place = mem::replace(arg, spent);
+                *arg = self.lend(place);
             }
         }
     }

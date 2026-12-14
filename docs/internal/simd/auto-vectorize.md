@@ -159,13 +159,16 @@ before it.
 
 ### Float semantics
 
-A float result changes only where the function opted in. Under the default
-`FpMode::Contract` and under `Strict` a vectorised loop computes **the bits the
-scalar loop computes**: element-wise operations are lane-for-lane identical, a
-float reduction is refused (it would reassociate), and `a * b + c` fuses only when
-the target has an FMA unit. Under `@float(fast)` (`FpMode::Fast`) float
-`+ * min max` reductions split into per-lane partials. Integer `+ * & | ^ min max`
-are exact in any order, so an integer reduction vectorises under every contract.
+A float result changes only where the function's contract allows it. Element-wise
+operations are lane-for-lane identical to the scalar loop under every contract, and
+a float reduction is refused unless the function is `@float(fast)`
+(`FpMode::Fast`), because splitting it would reassociate. Under `Fast` float
+`+ * min max` reductions split into per-lane partials. A float `a * b + c` fuses
+into one `Fma` when the target has an FMA unit and the function is not
+`FpMode::Strict`: the default `FpMode::Contract` permits the fusion (the scalar
+loop may contract too), and `Strict` keeps the multiply and the add apart.
+Integer `+ * & | ^ min max` are exact in any order, so an integer reduction
+vectorises under every contract.
 
 ## Remainder, accumulators and lane planning
 

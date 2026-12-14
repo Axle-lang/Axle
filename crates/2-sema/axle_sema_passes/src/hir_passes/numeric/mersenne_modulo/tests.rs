@@ -475,6 +475,8 @@ fn test_journal_divisor_below_the_smallest_shift_names_the_shift() {
     let line = the_line(journalled(&mut site));
     declined(&line, Blocker::DivisorNotMersenne);
     assert!(line.detail.contains("smallest"), "{}", line.detail);
+    let smallest = format!("2^{} - 1", super::divisor::MIN_MERSENNE_SHIFT);
+    assert!(line.detail.contains(&smallest), "{}", line.detail);
 }
 
 #[test]
