@@ -1,0 +1,114 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorised COMPOUND assignment into an element (`d[i] += s[i]`,
+// `d[i] -= …`, `d[i] *= k`, `d[i] ^= …`) × trip counts that are not a multiple of
+// the lane width — CROSS-CHECKED against twins the rewrite is told to leave
+// scalar.
+//
+// `d[i] op= v` is the read of `d[i]`, the operator, and the store back at the
+// same index. A rewrite that read the element at another offset, stored the
+// value without the element, or dropped the scalar remainder's update shows as
+// an element that differs from the twin's.
+//
+// exit codes: 10·(k+1) + the form, k the index of the size that failed
+//  1 — `+=` over f32   2 — `-=` over i32   3 — `*=` by an invariant   4 — `^=`
+
+fn add_into(mut d : f32[], s : f32[], n : i32) : void {
+    for (i of 0..n) {
+        d[i] += s[i];
+    }
+}
+
+fn sub_into(mut d : i32[], s : i32[], n : i32) : void {
+    for (i of 0..n) {
+        d[i] -= s[i] * 2;
+    }
+}
+
+fn scale_into(mut d : f32[], k : f32, n : i32) : void {
+    for (i of 0..n) {
+        d[i] *= k;
+    }
+}
+
+fn mix_into(mut d : i32[], s : i32[], n : i32) : void {
+    for (i of 0..n) {
+        d[i] ^= s[i];
+    }
+}
+
+fn add_scalar(mut d : f32[], s : f32[], n : i32) : void {
+    @vectorize(disable)
+    for (i of 0..n) {
+        d[i] = d[i] + s[i];
+    }
+}
+
+fn sub_scalar(mut d : i32[], s : i32[], n : i32) : void {
+    @vectorize(disable)
+    for (i of 0..n) {
+        d[i] = d[i] - s[i] * 2;
+    }
+}
+
+fn scale_scalar(mut d : f32[], k : f32, n : i32) : void {
+    @vectorize(disable)
+    for (i of 0..n) {
+        d[i] = d[i] * k;
+    }
+}
+
+fn mix_scalar(mut d : i32[], s : i32[], n : i32) : void {
+    @vectorize(disable)
+    for (i of 0..n) {
+        d[i] = d[i] ^ s[i];
+    }
+}
+
+fn check(n : i32) : i32 {
+    var fa : f32[] = new f32[64];
+    var fb : f32[] = new f32[64];
+    var fs : f32[] = new f32[64];
+    var ia : i32[] = new i32[64];
+    var ib : i32[] = new i32[64];
+    var src_i : i32[] = new i32[64];
+    for (i of 0..64) {
+        fa[i] = (i as f32) * (0.5 as f32);
+        fb[i] = fa[i];
+        fs[i] = (64 - i) as f32;
+        ia[i] = i * 7 - 100;
+        ib[i] = ia[i];
+        src_i[i] = i * 13 + 5;
+    }
+    add_into(mut fa, fs, n);
+    add_scalar(mut fb, fs, n);
+    for (i of 0..64) {
+        if (fa[i] != fb[i]) { return 1; }
+    }
+    sub_into(mut ia, src_i, n);
+    sub_scalar(mut ib, src_i, n);
+    for (i of 0..64) {
+        if (ia[i] != ib[i]) { return 2; }
+    }
+    scale_into(mut fa, 1.5 as f32, n);
+    scale_scalar(mut fb, 1.5 as f32, n);
+    for (i of 0..64) {
+        if (fa[i] != fb[i]) { return 3; }
+    }
+    mix_into(mut ia, src_i, n);
+    mix_scalar(mut ib, src_i, n);
+    for (i of 0..64) {
+        if (ia[i] != ib[i]) { return 4; }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let sizes : i32[] = [0, 1, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 33, 64];
+    for (k of 0..sizes.length) {
+        let failed : i32 = check(sizes[k]);
+        if (failed != 0) {
+            return 10 * ((k as i32) + 1) + failed;
+        }
+    }
+    return 0;
+}

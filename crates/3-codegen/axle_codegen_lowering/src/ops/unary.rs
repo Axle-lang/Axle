@@ -5,6 +5,7 @@
 
 use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::vector::VectorShape;
 use axle_hir_core::verdict::OverflowSafety;
 
 use axle_hir::expr::HirUnaryExpr;
@@ -14,9 +15,8 @@ use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Int, Value};
 
 use super::{complement_vector, overflow, CheckedOp, IntOperands, OverflowPlan};
-use crate::error::CodegenError;
-use crate::labels;
-use crate::{optimization, ProgramCodegen};
+use crate::error::{msg, CodegenError};
+use crate::{labels, optimization, ProgramCodegen};
 
 /// Lowers `-x`, `!x` and `~x`.
 pub(crate) fn unary<'ctx, 'hir>(
@@ -48,6 +48,10 @@ fn lower_neg<'ctx, 'hir>(
     result_ty: &HirType,
     exactness: OverflowSafety,
 ) -> Result<Value<'ctx>, CodegenError> {
+    if let Some(shape) = VectorShape::from_vec_type(result_ty) {
+        return lower_vector_neg(cg, v, shape);
+    }
+
     if result_ty.is_float() {
         let fneg = cg.ir().float_neg(
             downcast::expect_float(v, "float negation operand is a float")?,
@@ -73,6 +77,26 @@ fn lower_neg<'ctx, 'hir>(
     };
 
     Ok(overflow::lower_int(cg, plan, negated)?.into())
+}
+
+/// `-v` on a vector, lane by lane: `fneg` on float lanes (the sign bit flipped,
+/// so `-(+0.0)` is `-0.0`, as the scalar `-x` is), a wrapping `0 - x` on
+/// signed integer lanes. Sema refuses unsigned lanes, as it does a scalar.
+fn lower_vector_neg<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: Value<'ctx>,
+    shape: VectorShape,
+) -> Result<Value<'ctx>, CodegenError> {
+    let lanes = downcast::expect_vector(v, msg::VECTOR_NEGATION_OPERAND_IS_A_VECTOR)?;
+
+    match shape.elem.is_float() {
+        true => {
+            let negated = cg.ir().float_neg(lanes, labels::LL_FNEG)?;
+            optimization::fast_math::apply_to_value(negated.into(), cg.current_fp_mode());
+            Ok(negated.into())
+        }
+        false => Ok(cg.ir().int_neg(lanes, labels::LL_NEG)?.into()),
+    }
 }
 
 /// `!x` on a bool. Peephole: `!(trunc i8 → i1)`, the shape indexing a `bool[N]`

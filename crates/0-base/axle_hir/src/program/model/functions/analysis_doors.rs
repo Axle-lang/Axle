@@ -26,9 +26,8 @@ use crate::expr::{
     HirAllocation, HirArenaAllocation, HirArrayLen, HirExprKind, HirIndexExpr, HirLValue,
     HirNewArray,
 };
-use crate::program::AnalysesRun;
-use crate::program::{HirFunction, HirLocal, HirProgram};
-use crate::stmt::{HirForOfStmt, HirLoopMeta, InclusiveStep};
+use crate::program::{AnalysesRun, HirFunction, HirLocal, HirProgram};
+use crate::stmt::{HirForOfStmt, HirLoopMeta, InclusiveStep, LoopRole};
 
 /// Whether an array-form write door found the form it writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,6 +177,12 @@ impl HirLoopMeta {
     /// concludes it, beside [`Self::trip_count`].
     pub fn set_inclusive_step(&mut self, inclusive_step: InclusiveStep) {
         self.inclusive_step = inclusive_step;
+    }
+
+    /// Stamp [`Self::role`]; `hir_passes::loops::auto_vectorize` alone
+    /// concludes it, on the loops it emits.
+    pub fn set_role(&mut self, role: LoopRole) {
+        self.role = role;
     }
 
     /// Stamp [`Self::unroll_directive`] from the heuristics; the one other

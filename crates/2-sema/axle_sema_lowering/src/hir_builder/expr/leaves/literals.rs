@@ -138,6 +138,20 @@ pub(crate) fn float_literal_with_target(
     ctx.make_expr(span, ty, HirExprKind::FloatLiteral(value))
 }
 
+/// Give an already-lowered float literal the width of the `f32` slot it flows
+/// into — the rule [`float_literal_with_target`] applies when the slot is
+/// known at lowering. Answers whether it did; any other expression, and any
+/// other target, is left as it is.
+pub(crate) fn adopt_float_literal_width(e: &mut HirExpr, target: &HirType) -> bool {
+    let is_float_literal = matches!(e.kind, HirExprKind::FloatLiteral(_));
+
+    if !is_float_literal || *target != HirType::F32 || e.ty == HirType::F32 {
+        return false;
+    }
+    e.ty = HirType::F32;
+    true
+}
+
 /// Lower a float literal with no target context — defaults to `f64`.
 /// Call sites that know the declared slot type call
 /// [`float_literal_with_target`] directly.

@@ -75,6 +75,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         expanded_size,
         return_nullability,
         split_from,
+        entry_buffer_counts,
         reach,
         heat,
         inline_request,
@@ -147,6 +148,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(expanded_size, h);
     debug_hash(return_nullability, h);
     debug_hash(split_from, h);
+    debug_hash(entry_buffer_counts, h);
     debug_hash(reach, h);
     debug_hash(heat, h);
     debug_hash(inline_request, h);

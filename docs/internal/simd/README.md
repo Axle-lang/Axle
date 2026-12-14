@@ -9,17 +9,23 @@
 Axle exposes a fully-typed SIMD surface (`f32x8.splat(0.0)`,
 `a.fma(b, c)`, `v.sum()`, `v[k]`, `v.withLane(k, x)`, `f32x8(1.0, …)`,
 vector arithmetic `a + b`) lowered through one HIR variant
-([`HirCallTarget::VectorBuiltin`]) to inline LLVM vector IR or, for
-the four wired float shapes, to multi-versioned runtime kernels
-selected at process startup from `cpuid` plus the `XCR0` state the OS
-saves (`cpu_features::detect`). For ordinary scalar loops,
+([`HirCallTarget::VectorBuiltin`]) to inline LLVM vector IR or, for the
+`fma` of the four wired float shapes on a target without FMA, to a
+multi-versioned runtime kernel selected at process startup from `cpuid`
+plus the `XCR0` state the OS saves (`cpu_features::detect_host`).
+
+A float reduction is always inline: the halving tree the language defines its
+order by.
+
+For ordinary scalar loops,
 Axle vectorises along two complementary paths: (1) a **sema-side
-rewrite** (`hir_passes::loops::auto_vectorize`) that turns an affine same-index
-element-wise `for i of lo..hi { d[i] = <expr over s_k[i]> }` into a
-vector main loop (the widest lane count the trip count fills, never
-narrower than the 128-bit `SIMD_BASELINE_LANE_BITS`) plus a scalar tail,
-emitted through the existing `VectorBuiltin` / Vec-typed `ArithBinary`
-path; and (2) `@vectorize` / `@unroll` loop hints stamped as
+rewrite** (`hir_passes::loops::auto_vectorize`) that describes a counted
+`for i of lo..hi` to the vectorisation engine
+([`../overview/kernels/vectorize.md`](../overview/kernels/vectorize.md)) and, on its
+plan, rebuilds it as a vector main loop (the widest lane count the trip count
+fills, never narrower than the 128-bit `SIMD_BASELINE_LANE_BITS`) plus a
+remainder, emitted through the existing `VectorBuiltin` / Vec-typed
+`ArithBinary` path; and (2) `@vectorize` / `@unroll` loop hints stamped as
 `!llvm.loop.*` metadata (the `loop_unroll` pass), delegating the rest to
 LLVM's loop pipeline. See [`auto-vectorize.md`](auto-vectorize.md).
 
@@ -65,14 +71,19 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 > **STATUS** : the typed SIMD surface (types, builtins, arithmetic, CPU
 > dispatch, `@vectorize`/`@unroll` hints) is **shipped**. The **sema-side
 > auto-vectoriser** (`hir_passes::loops::auto_vectorize`) is **PARTIAL**: it
-> rewrites affine same-index element-wise loops (map / zip-map / AXPY
-> over `+ - *`, integer negation, and a non-trapping `/`: a float one, or an
-> integer one by a safe literal) **and** additive accumulator reductions (`acc = acc + <expr over
-> s[i]>` — integer unconditionally, float under `FpMode::Fast`). It does
-> **not** cover non-additive `min`/`max` reductions, shifted-index
-> stencils, widening maps, or float negation — those loops fall back to
-> the LLVM-delegated hint path. See [`auto-vectorize.md`](auto-vectorize.md),
-> its Limits section.
+> rewrites element-wise stores over `+ - * & | ^ ~`, integer negation,
+> a non-trapping `/` and integer conversions; `let` temporaries; conditional
+> values (`c ? a : b`, `if … else` stores, a `match` over an integer key) as lane
+> selects; a record read at a constant stride (`s[3 * i + k]`, every member read,
+> the buffer proven apart from every stored one); and reductions
+> (`+ * & | ^ min max`, interleaved across independent accumulators; integer
+> unconditionally, float only under `FpMode::Fast`). A reduction-free store whose
+> destination is provably distinct from every source ends in one overlapping
+> vector instead of a scalar tail. A `while` that steps a counter by one is read
+> as the range the counter walks. It does **not** cover shifts, float negation,
+> interleaved stores, or shifted-index stencils over buffers
+> that may alias — those loops fall back to the LLVM-delegated hint path. See
+> [`auto-vectorize.md`](auto-vectorize.md), its Limits section.
 
 ## Navigation
 
@@ -120,5 +131,5 @@ The gain is largest where a kernel is dominated by lane-wise work that the wired
 
 | item | state | where it would plug in |
 |---|---|---|
-| Sema-side auto-vectorisation of non-additive `min` / `max` reductions, shifted-index stencils, widening maps and float negation | not covered; those loops fall back to the LLVM-delegated hint path | the affine-loop matcher in `hir_passes::loops::auto_vectorize` (see the Limits section of auto-vectorize.md) |
-| Runtime multi-version kernels for shapes beyond FMA and `sum` / `max` / `min` on `f32x4`, `f32x8`, `f64x2`, `f64x4` | not wired | the `axle_runtime::simd_dispatch` kernel table and its install step |
+| Sema-side auto-vectorisation of shifts, float negation, interleaved stores, `match` over an enum and stencils over buffers that may alias | not covered; those loops fall back to the LLVM-delegated hint path | the entry door in `hir_passes::loops::auto_vectorize::enter` (see the Limits section of auto-vectorize.md) |
+| Runtime multi-version kernels for an op other than FMA, or for shapes beyond `f32x4`, `f32x8`, `f64x2`, `f64x4` | not wired | the `axle_runtime::simd_dispatch` kernel table and its install step |

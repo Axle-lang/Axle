@@ -13,6 +13,10 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [may-throw](may-throw.md
 Computes a per-function **memory effect** summary plus side-effect
 flags. Stored on `HirProgram::purity: HashMap<FunctionId, PurityInfo>`.
 
+`purity/patterns.rs` is a subordinate module of the same classifier: it holds
+the arms and patterns of a `match`. The `if`, ternary and early-return walk is
+in `purity.rs` itself.
+
 ```rust
 pub enum MemoryEffect {
     None,            // memory(none)         — pure, no reads / writes
@@ -74,7 +78,7 @@ The table is iterated to its fixed point from "nothing is known", so `top`
 calling only a `memory(none)` `mid` reaches `memory(none)` itself, and a call
 cycle is never classified.
 
-A **value-position `if`** is the second. It lowers to `HirExprKind::Ternary` (a condition plus two equal-typed branches), which
+A **value-position `if`** is the third. It lowers to `HirExprKind::Ternary` (a condition plus two equal-typed branches), which
 is on neither `is_pure_arith_leaf`'s nor `is_read_only_expr`'s whitelist;
 rather than let that default every ternary body to `Unknown`, the walker
 intercepts the node itself and visits `cond` / `then_expr` / `else_expr`

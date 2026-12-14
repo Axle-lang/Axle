@@ -99,7 +99,12 @@ impl HirProgram {
             .bound_value_arguments(call)
             .filter(|(param, _)| param.ownership == OwnershipKind::Mutable)
             .map(|(_, argument)| argument);
-        lent_receiver.into_iter().chain(lent_values).collect()
+        let written_buffer = call.written_argument();
+        lent_receiver
+            .into_iter()
+            .chain(lent_values)
+            .chain(written_buffer)
+            .collect()
     }
 
     /// Each value argument of `call` beside the parameter it is bound to, the

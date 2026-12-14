@@ -3,8 +3,9 @@
 //! user struct types ([`crate::decl_types`]).
 
 use axle_common::abi::runtime_fn::def_for_symbol;
+use axle_common::target::features;
 
-use axle_hir::program::{HirFunction, HirParameter};
+use axle_hir::program::{HirFunction, HirParameter, TargetTier};
 
 use axle_codegen_llvm_kernel::annotate::{AttrKind, FnAttrPlan};
 use axle_codegen_llvm_kernel::calls::CallShape;
@@ -116,7 +117,7 @@ pub(crate) fn declare<'ctx, 'hir>(
     // One plan, screened whole before its first attribute lands (all-or-nothing),
     // so a test compares the positions as values.
     let plan = FnAttrPlan::default()
-        .with_target(cg)
+        .with_target(cg, f)
         .with_inline_hint(cg, f, role)
         .with_unwind()
         .with_purity(cg, f)
@@ -191,7 +192,13 @@ trait DeclaredAttrs {
     /// `-O0`. The stack probe is stamped once on the finished module
     /// (`post_link::stamp_stack_probes`), since it covers bodies no declaration
     /// plan sees.
-    fn with_target(self, cg: &ProgramCodegen<'_, '_>) -> Self;
+    ///
+    /// A body sema stamped [`TargetTier::X86V3`] or [`TargetTier::X86V4`] is
+    /// compiled for that CPU and for what the build switches on: a feature the
+    /// build disables describes the level below the copy, so carrying it over
+    /// would take back what the copy was made for. The list is stamped even
+    /// when empty, because a function without one inherits the build's.
+    fn with_target(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self;
 
     /// The inlining attribute sema's stamp earns at the level being built, if any.
     fn with_inline_hint(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction, role: BodyRole)
@@ -259,7 +266,27 @@ trait DeclaredAttrs {
 }
 
 impl DeclaredAttrs for FnAttrPlan {
-    fn with_target(mut self, cg: &ProgramCodegen<'_, '_>) -> Self {
+    fn with_target(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self {
+        let copy_cpu = match read::function::target_tier(cg, f) {
+            TargetTier::X86V4 => Some(features::X86_V4_CPU),
+            TargetTier::X86V3 => Some(features::X86_V3_CPU),
+            TargetTier::Build => None,
+        };
+
+        if let Some(cpu) = copy_cpu {
+            let enabled = cg
+                .opts
+                .target_features
+                .as_deref()
+                .map(features::enabled_features)
+                .unwrap_or_default();
+            self.strings
+                .push((module::LL_ATTR_TARGET_CPU.to_string(), cpu.to_string()));
+            self.strings
+                .push((module::LL_ATTR_TARGET_FEATURES.to_string(), enabled));
+            return self;
+        }
+
         for (key, value) in [
             (module::LL_ATTR_TARGET_CPU, &cg.opts.target_cpu),
             (module::LL_ATTR_TARGET_FEATURES, &cg.opts.target_features),
@@ -523,6 +550,47 @@ mod tests {
             !ir.contains(&format!("\"{}\"", module::LL_ATTR_TARGET_CPU)),
             "IR was:\n{ir}",
         );
+    }
+
+    /// A copy sema stamped with a tier is compiled for that tier's CPU, whatever
+    /// the build names; a body of no tier keeps the build's.
+    #[test]
+    fn test_tiered_copies_are_stamped_with_their_own_cpu_not_the_builds() {
+        const BUILD_CPU: &str = "x86-64-v2";
+        let mut hir = HirProgram::new();
+        hir.push_function(user_fn("probe", HirType::I32));
+        let v3 = hir.push_function(user_fn("probe$v3", HirType::I32));
+        let v4 = hir.push_function(user_fn("probe$v4", HirType::I32));
+        hir.set_x86_v3_copies([v3].into_iter().collect());
+        hir.set_x86_v4_copies([v4].into_iter().collect());
+        let opts = CodegenOptions {
+            target_cpu: Some(BUILD_CPU.into()),
+            ..Default::default()
+        };
+        let ir = lower_under(&hir, opts).expect("must compile");
+        for cpu in [BUILD_CPU, "x86-64-v3", "x86-64-v4"] {
+            let attribute = format!("\"{}\"=\"{cpu}\"", module::LL_ATTR_TARGET_CPU);
+            assert!(ir.contains(&attribute), "no {attribute} in:\n{ir}");
+        }
+    }
+
+    /// A copy keeps what the build switches on and drops what it switches off:
+    /// a disabled feature would be inherited and undo the copy.
+    #[test]
+    fn test_tiered_copy_keeps_enabled_build_features_and_drops_disabled_ones() {
+        let mut hir = HirProgram::new();
+        hir.push_function(user_fn("probe", HirType::I32));
+        let v3 = hir.push_function(user_fn("probe$v3", HirType::I32));
+        hir.set_x86_v3_copies([v3].into_iter().collect());
+        let opts = CodegenOptions {
+            target_features: Some("+aes,-avx2".into()),
+            ..Default::default()
+        };
+        let ir = lower_under(&hir, opts).expect("must compile");
+        let copy = format!("\"{}\"=\"+aes\"", module::LL_ATTR_TARGET_FEATURES);
+        let build = format!("\"{}\"=\"+aes,-avx2\"", module::LL_ATTR_TARGET_FEATURES);
+        assert!(ir.contains(&copy), "no {copy} in:\n{ir}");
+        assert!(ir.contains(&build), "no {build} in:\n{ir}");
     }
 
     /// Under the internal-linkage default a function sema granted

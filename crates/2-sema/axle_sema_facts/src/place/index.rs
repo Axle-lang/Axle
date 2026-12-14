@@ -201,6 +201,8 @@ impl IndexClass {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::expr::{HirAssignExpr, HirLValue};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
     use axle_hir_core::stamp::Stamped;

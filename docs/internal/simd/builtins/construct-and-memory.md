@@ -1,6 +1,6 @@
 # Construct and memory operations
 
-**What.** The five operations that build a vector from scalars or move it to and from memory: `Splat`, `LiteralConstruct`, `Load`, `Store`, `StoreCompressed`.
+**What.** The operations that build a vector from scalars or move it to and from memory: `Splat`, `LiteralConstruct`, `Load`, `Store`, `StoreCompressed`, `Gather` and `GatherAddresses`, which sema makes of a `LiteralConstruct` whose lanes read one buffer, or read through raw addresses.
 
 **Why.** A load or store on a lane group must state its alignment and its alias class exactly, or the optimiser reorders accesses that touch the same bytes.
 
@@ -13,6 +13,8 @@
 | `Load` | `Tx<L>.load(buf, i)` | type name | `buf : elem[] \| elem[N]`, `i : integer` | `Tx<L>` | `load <L x elem>` |
 | `Store` | `v.store(buf, i)` | instance | `buf`, `i` as `Load` | `Unit` | `store <L x elem>` |
 | `StoreCompressed` | `v.storeCompressed(buf, i, mask)` | instance | `buf`, `i`, `mask` | `Unit` | `llvm.masked.compressstore` |
+| `Gather` | none: built by `gather_literal` | none | `buf`, one index per lane | `Tx<L>` | `llvm.masked.gather`, or a load and `insertelement` per lane |
+| `GatherAddresses` | none: built by `gather_addresses` | none | one `i64` address per lane | `Tx<L>` | `llvm.masked.gather` over `inttoptr` pointers, or an unaligned load and `insertelement` per lane |
 
 Every argument mismatch is **E0716**; a wrong argument count is **E0715**
 (`vector_method_arity`), except `LiteralConstruct`'s **E0717**.
@@ -24,11 +26,16 @@ Broadcast one scalar to every lane.
 - **Args**: `v : elem`, checked by `type_matches_scalar` — exact, signedness
   included. A bare integer literal adopts the lane type when it fits
   (`adopt_lane_literal`); one that does not fit is reported against the lane
-  type, not truncated.
+  type, not truncated. A bare float literal adopts an `f32` lane the way an
+  `f32` binding adopts it (`literals::adopt_float_literal_width`), so
+  `f32x8.splat(0.5)` needs no cast; a value computed as an `f64` is still
+  refused. The literal constructor and `withLane` share the rule.
 - **Sema**: `vector_builtins/splat.rs::build_splat`.
 - **Codegen**: `vector_builtins/splat.rs::lower_splat`:
-  1. `insertelement undef, v, i32 0` into a scratch vector;
-  2. `shufflevector scratch, undef, zeroinitializer` — the broadcast.
+  1. `insertelement poison, v, i32 0` into a scratch vector;
+  2. `shufflevector scratch, poison, zeroinitializer` — the broadcast. The
+     unread lanes are `poison`, LLVM's canonical spelling, rather than `undef`,
+     which still names "some value" and keeps it alive through folds.
 - LLVM selects the host's broadcast instruction from the shuffle
   (`vbroadcastss` on AVX, `dup` on NEON, `pshufd` on SSE2, …).
 
@@ -43,8 +50,104 @@ A bare type-name constructor, not a method.
 - **Sema**: `vector_builtins/splat.rs::build_literal_construct`, reached from
   `try_vector_construct`.
 - **Codegen**: `vector_builtins/splat.rs::lower_literal_construct` — chained
-  `insertelement undef, v_i, i32 i`, one per lane. Over literal operands the
+  `insertelement poison, v_i, i32 i`, one per lane, named `vec.literal`. Over literal operands the
   chain folds to a constant vector, which is how `shuffle` gets its mask.
+
+## `Gather` — a literal list that reads one buffer
+
+No source spelling: the pass `hir_passes::idioms::gather_literal` rewrites a
+`LiteralConstruct` into `Gather` when every lane is `buf[i_k]`
+(`HirExpr::gather_lanes`, `axle_hir::query::gather_lanes`). It runs in the
+post-check half, after `inline_trivial`, on the `peephole` toggle, and is
+`Optimise`: left out, the list evaluates the same reads lane by lane.
+
+```text
+Tx<L>(t[a], t[b + 1], …, t[z])         one binding, one element type, L lanes
+        │  gather_lanes accepts
+        ▼
+Gather(t, a, b + 1, …, z)              args [buf, i0, …, i{L-1}]
+        buffer_len = N                 seeded by the pass, always a constant
+```
+
+| A lane qualifies when | Why the gate reads towards declining |
+|---|---|
+| it is `Index` over the same `Local` or `Param` as the others | any other receiver may name another buffer each time it is evaluated |
+| the buffer's count is a constant (`T[N]`) | the call stores a constant count, not a header read |
+| its guard is `Checked` or `Elided`, never `Waived` | a gather would trap where an `unsafe` read did not |
+| its index is a signed integer, pure arithmetic over bindings and literals that cannot trap (`HirExpr::can_be_discarded`) | reads no memory and calls nothing, so no lane's evaluation changes what another reads; a division that may trap would be evaluated ahead of the guards of the lanes before it |
+| the element type is the lane's own | no conversion hides between the read and the lane |
+
+- **Guards**: every lane is checked against the stamped count, in lane order, by
+  the helper a scalar `buf[i]` uses (`compute_index_gep`, policy `Checked`),
+  before any element is read. A lane whose original guard sema had elided is
+  checked anyway, which only adds a compare; a lane out of range traps first,
+  as the list written lane by lane did.
+- **Codegen**: `vector_builtins/gather.rs::lower_gather` reads the function's tier
+  (`TargetTier::X86V3` / `X86V4`, or a build whose target has AVX2):
+
+  | Tier | Lowers to |
+  |---|---|
+  | `X86V3`, `X86V4`, build with AVX2 | `llvm.masked.gather.v<L><t>.v<L>p0` over the vector of lane addresses, every lane enabled |
+  | otherwise | one element load (element-aligned, alias-tagged) and one `insertelement` per lane |
+
+- **Alias class**: `access_bytes` stamps the call as it does a `load` (the op
+  `addresses_buffer`); the intrinsic carries no `!tbaa`, the per-lane loads do.
+
+Not reached: a buffer whose count lives only in its header (`T[]`), a lane that
+calls a function the trivial inliner does not open, and a lane that
+dereferences a raw address, which has no buffer to name. Those lists stay the
+`insertelement` chain, except the raw-address case below.
+
+Samples: `tests/samples/compile_pass/simd/gather_literal_agrees.axle` (lanes out
+of order against the scalar loop), `gather_literal_out_of_bounds_traps.axle` (a
+lane past the table traps). The IR guard is
+`crates/6-tools/axle_cli/tests/integration/gather_literal_ir.rs`.
+
+## `GatherAddresses` — a literal list of raw reads
+
+No source spelling: the pass `hir_passes::idioms::gather_addresses` rewrites a
+`LiteralConstruct` into `GatherAddresses` when every lane is a call to a *raw
+reader*: a function whose whole body is one read of a scalar through its only
+`i64` argument (`fn readWord(addr : i64) : u32 { unsafe { let mut p : ptr<u32> =
+addr as ptr<u32>; return *p; } }`). The reader is not opened by `inline_trivial`
+(a `let` and a block are not one return expression), so the call is what the pass
+sees.
+
+```text
+Tx<L>(read(a), read(b + 4), …, read(z))     one reader element, L lanes
+        │  raw_gather_addresses accepts
+        ▼
+GatherAddresses(a, b + 4, …, z)             args [a0, …, a{L-1}], each i64
+```
+
+The shape is classified by `axle_hir::query::raw_reader` and
+`axle_hir::query::raw_gather`:
+`HirFunction::raw_read_element` recognises the reader (the `RawReaders` table
+holds every one of the program), and `HirExpr::raw_gather_addresses` the list.
+There is no stamped field: the pass derives the table from the bodies it is about
+to rewrite, and codegen reads only the op.
+
+| A lane qualifies when | Why the gate reads towards declining |
+|---|---|
+| it calls a reader whose element is the shape's element | any other callee may do more than read |
+| its address is an `i64` that reads no memory, calls nothing and cannot trap | no lane's address depends on what an earlier lane read, and computing every address first changes no fault |
+
+- **No guard**: a raw read has none, so the op has none. A lane's address is the
+  program's claim; the gather neither checks nor widens it.
+- **Codegen**: `vector_builtins/gather_raw.rs::lower_gather_addresses` evaluates
+  every address, `inttoptr`s each, and reads on the tier `Gather` reads on:
+
+  | Tier | Lowers to |
+  |---|---|
+  | `X86V3`, `X86V4`, build with AVX2 | `llvm.masked.gather.v<L><t>.v<L>p0` over the vector of lane pointers, alignment operand 1 |
+  | otherwise | one unaligned element load (no alias tag) and one `insertelement` per lane |
+
+- **Tier**: `Optimise`, own toggle (`Transform::GatherAddresses`); left out, the
+  list calls the reader once per lane.
+
+Sample: `tests/samples/compile_pass/simd/gather_addresses_agrees.axle` (lanes out
+of order against the scalar loop, the last lane on the table's final word). The IR
+guard is `crates/6-tools/axle_cli/tests/integration/gather_addresses_ir.rs`.
 
 ## `Load` — `Tx<L>.load(buf, i)`
 

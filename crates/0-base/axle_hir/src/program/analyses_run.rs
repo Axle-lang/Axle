@@ -137,5 +137,14 @@ analyses_run! {
         /// which no pass renumbers — so the bit records only that the derivation
         /// ran.
         class_invariants,
+        /// The template, arena and raise-set stamps of every function describe
+        /// the bodies as they now stand, so a reader may take them without
+        /// deriving them again.
+        ///
+        /// Cleared by every rewrite that does not declare it keeps them, and by
+        /// the table doors that add or replace a function; set only by
+        /// `hir_analyses::effects::body_stamps`. A clear bit is the safe answer:
+        /// the reader derives the stamps again.
+        body_stamps,
     }
 }

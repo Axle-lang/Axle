@@ -8,8 +8,13 @@
 //!
 //! Each conversion states the one width relation it rests on, and refuses the
 //! others: `convert` keeps the lane count, `saturate` keeps it and narrows the
-//! lane, `reinterpret` keeps every bit. `convert` and `saturate` are defined on
-//! integer lanes only.
+//! lane, `reinterpret` keeps every bit.
+//!
+//! `convert` is the scalar `as`, lane by lane, between any two lane kinds: an
+//! integer to a float rounds to nearest, a float to an integer truncates
+//! toward zero and saturates (`NaN` answers `0`), `f32` and `f64` widen and
+//! narrow. `saturate` clamps an integer into a narrower one, so it is defined
+//! on integer lanes only.
 
 use axle_diagnostics::Span;
 use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
@@ -67,6 +72,7 @@ pub(super) fn build_conversion(
     span: Span,
 ) -> HirExpr {
     let method = conv.method_name();
+
     if args.len() != 1 {
         ctx.err(SemanticError::vector_method_arity(
             &to.name(),
@@ -78,9 +84,11 @@ pub(super) fn build_conversion(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, to.vec());
     }
+
     let [arg] = args else {
         return ctx.make_error(span, to.vec());
     };
+
     let arg = expr::convert_expression(ctx, arg);
     let Some(from) = vec_shape(&arg.ty) else {
         ctx.err(SemanticError::vector_method_arg_type(
@@ -92,6 +100,7 @@ pub(super) fn build_conversion(
         ));
         return ctx.make_error(span, to.vec());
     };
+
     if !admissible(ctx, from, to, conv, span) {
         return ctx.make_error(span, to.vec());
     }
@@ -108,6 +117,7 @@ fn admissible(
     span: Span,
 ) -> bool {
     let method = conv.method_name();
+
     if conv == Conversion::Reinterpret {
         let (from_bits, to_bits) = (from.bits(), to.bits());
         if from_bits.is_some() && from_bits == to_bits {
@@ -122,8 +132,9 @@ fn admissible(
         ));
         return false;
     }
+
     for side in [from, to] {
-        if side.elem.is_float() {
+        if conv == Conversion::Saturate && side.elem.is_float() {
             ctx.err(SemanticError::vector_lane_op_requires_integer(
                 &side.name(),
                 method,
@@ -132,6 +143,7 @@ fn admissible(
             return false;
         }
     }
+
     if from.lanes != to.lanes {
         ctx.err(SemanticError::vector_convert_lane_count(
             &to.name(),
@@ -143,6 +155,7 @@ fn admissible(
         ));
         return false;
     }
+
     if conv == Conversion::Saturate && from.elem.bits() <= to.elem.bits() {
         ctx.err(SemanticError::vector_saturate_not_narrowing(
             &to.name(),

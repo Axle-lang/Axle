@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A large function's float loops move into functions of their own, which take
+// the `x86-64-v3` copy, while the function itself is compiled once. The moved
+// loop answers what the loop in place answered: an array written through, with
+// the same rounding at both levels. The integer reduction gains only width at
+// v3 and stays in place.
+//
+// The integration test runs this binary as the host allows and under
+// `AXLE_SIMD_LEVEL=1`; both must exit 0.
+
+fn main() : i32 {
+    let n : i32 = 1000;
+    let three : f32 = 3.0 as f32;
+    let one : f32 = 1.0 as f32;
+    var counts : i32[] = new i32[1000];
+    var xs : f32[] = new f32[1000];
+    var ys : f32[] = new f32[1000];
+    for (i of 0..1000) {
+        counts[i] = (i * 7919) % 101 - 50;
+        xs[i] = counts[i] as f32 * (0.37 as f32);
+    }
+
+    var total : i32 = 3;
+    for (i of 0..n) {
+        total = total + counts[i];
+    }
+    for (i of 0..n) {
+        ys[i] = xs[i] * three + one;
+    }
+
+    var want_total : i32 = 3;
+    var k : i32 = 0;
+    while (k < n) {
+        want_total = want_total + counts[k];
+        if (ys[k] != xs[k] * three + one) { return 2; }
+        k = k + 1;
+    }
+    if (total != want_total) { return 1; }
+    return 0;
+}

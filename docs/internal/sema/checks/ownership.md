@@ -84,7 +84,11 @@ borrows the value read-only, so the body may read it but may not, *through the
 parameter*:
 
 - **write a field or an element** — `self.field = v` (`receiver_readonly_write`),
-  `p.field = v` (`param_readonly_write`), nor
+  `p.field = v` (`param_readonly_write`) — including through a store with no
+  body: `v.store(p, i)`, `v.storeCompressed(p, i, m)`, `setU32BE(p, …)` write
+  `p`'s buffer, read through the same `HirCallTarget::written_argument` E0281
+  counts (`compile_fail/ownership/readonly_array_param_vector_store.axle`,
+  `readonly_array_param_word_store.axle`), nor
 - **call a `mut self` / `own self` method** on it
   (`receiver_readonly_call`, `param_readonly_call`) — that would mutate it transitively. The callee
   is found for every call shape: a free or struct function (`Function`), a

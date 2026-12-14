@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// A default x86-64 build carries up to three bodies of a function that holds a
+// 512-bit vector: the build's own, an `x86-64-v3` copy and an `x86-64-v4`
+// copy, and every one answers the same, exactly.
+//
+// `add_rounds` holds a `u32x16` and takes only buffers and scalars, so a switch
+// can open it: the v4 test first, then the v3 one. `step` takes and returns
+// `u32x16` by value, which a v4 body passes in one `zmm`, a v3 body in two `ymm`
+// and a build-level body in four `xmm`. No switch opens it: it has an inner
+// copy per level, and each body of `add_rounds` calls the `step` of its own
+// level. A call that crossed levels would read registers the other side never
+// wrote, and a lane would come back wrong.
+//
+// `fused` holds an `f32x8` and an exact `fma`: a 256-bit vector is one `ymm` at
+// v3 and v4 alike, so it takes the v3 copy and no v4 one. `2x + 1` is exact on
+// small integers, so a copy that rounded differently from the original would
+// still be caught by the comparison.
+//
+// The integration test runs this binary under three levels: as the host allows,
+// under `AXLE_SIMD_LEVEL=2` (an AVX-512 host takes the v3 copies) and under
+// `AXLE_SIMD_LEVEL=1` (the build-level bodies); all three must exit 0.
+
+// Kept out of line: a one-statement body would be folded into its caller,
+// and the wide signature this sample exists to cross would vanish.
+@inline(never)
+fn step(a : u32x16, b : u32x16) : u32x16 {
+    return a + b;
+}
+
+fn add_rounds(src : u32[], mut dst : u32[], rounds : i32) : void {
+    var a : u32x16 = u32x16.load(src, 0);
+    let b : u32x16 = u32x16.splat(3 as u32);
+    for (i of 0..rounds) {
+        a = step(a, b);
+    }
+    a.store(dst, 0);
+}
+
+fn fused(src : f32[], mut dst : f32[]) : void {
+    let two : f32x8 = f32x8.splat(2.0);
+    let one : f32x8 = f32x8.splat(1.0);
+    f32x8.load(src, 0).fma(two, one).store(dst, 0);
+}
+
+fn main() : i32 {
+    var src : u32[] = new u32[16];
+    for (i of 0..16) {
+        src[i] = i as u32;
+    }
+    var dst : u32[] = new u32[16];
+    add_rounds(src, mut dst, 5);
+    // Five rounds of `+ 3` over the lane index.
+    for (i of 0..16) {
+        if (dst[i] != (i + 15) as u32) { return 1; }
+    }
+    var xs : f32[] = new f32[8];
+    for (i of 0..8) {
+        xs[i] = i as f32;
+    }
+    var ys : f32[] = new f32[8];
+    fused(xs, mut ys);
+    for (i of 0..8) {
+        if (ys[i] != (i as f32) * 2.0 + 1.0) { return 2; }
+    }
+    return 0;
+}

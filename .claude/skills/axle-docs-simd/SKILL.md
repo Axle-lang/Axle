@@ -35,7 +35,7 @@ lexer → sema → HIR → codegen → runtime for the whole subsystem.
 
 ## Dispatch and target features
 
-- @docs/internal/simd/cpu-dispatch.md — the runtime that gives one binary the best implementation of FMA and the horizontal reductions, selected at process startup.
+- @docs/internal/simd/cpu-dispatch.md — the runtime that probes the host once at startup (`CpuLevel`, the `AXLE_SIMD_LEVEL` cap) and gives one binary the exact FMA kernel for it; the horizontal reductions are emitted inline and not dispatched.
 - @docs/internal/simd/target-features.md — `SimdCapabilities` and `host_simd_capabilities`: the coarse lane-width snapshot derived from the host feature string.
 
 ## Related

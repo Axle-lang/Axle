@@ -5,8 +5,7 @@
 //! so the sites stay a single `args::lower_args(...)?` call and the
 //! per-argument bounds sema proved are announced from one place.
 
-use axle_hir_core::ids::ParamId;
-use axle_hir_core::verdict::{ParamPassing, ProvenRange, ReadOnlyArgSource};
+use axle_hir_core::verdict::{ParamPassing, ProvenRange};
 
 use axle_hir::expr::{CallEffect, HirExpr, HirExprKind};
 use axle_hir::program::HirParameter;
@@ -18,7 +17,7 @@ use axle_codegen_llvm_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::ctx::resolve::ctx_hint;
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::optimization::intrinsics::assume;
 use crate::{labels, read, slot};
 
@@ -120,14 +119,7 @@ fn lower_arg_values_to<'ctx>(
         let passing = params
             .get(index)
             .map_or(ParamPassing::ByValue, read::parameter::passing);
-        let source = proofs.read_only_source(index);
-        values.push(lower_arg_passed(
-            cg,
-            arg,
-            proofs.at(index),
-            passing,
-            source,
-        )?);
+        values.push(lower_arg_passed(cg, arg, proofs.at(index), passing)?);
     }
 
     Ok(values)
@@ -139,62 +131,12 @@ fn lower_arg_passed<'ctx>(
     arg: &HirExpr,
     range: ProvenRange,
     passing: ParamPassing,
-    source: ReadOnlyArgSource,
 ) -> Result<Value<'ctx>, CodegenError> {
     match passing {
         // A by-address argument is the `&place` sema lent: an ordinary pointer.
         ParamPassing::ByValue | ParamPassing::ByAddress => lower_arg(cg, arg, range),
-        ParamPassing::ByReadOnlyAddress => lower_read_only(cg, arg, source),
+        ParamPassing::ByReadOnlyAddress => lower_private_copy(cg, arg),
     }
-}
-
-/// The address a read-only parameter receives: the storage the caller's own
-/// parameter was handed when sema stamped the call so, else a copy made here.
-///
-/// The stamp is positional and travels with its call through rewrites that may
-/// replace an argument, so it is held against the argument in hand first: a
-/// stamp that does not describe it is a copy, which is always correct.
-fn lower_read_only<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    arg: &HirExpr,
-    stamped: ReadOnlyArgSource,
-) -> Result<Value<'ctx>, CodegenError> {
-    let source = match stamped {
-        ReadOnlyArgSource::FreshCopy => ReadOnlyArgSource::FreshCopy,
-        ReadOnlyArgSource::CallersIncomingCopy(named) => {
-            let reads_the_named_parameter = read::place::param_read(arg) == Some(named);
-            let takes_it_read_only = cg
-                .current_fn()
-                .is_some_and(|f| read::parameter::is_read_only_address(f, named));
-            match reads_the_named_parameter && takes_it_read_only {
-                true => stamped,
-                false => ReadOnlyArgSource::FreshCopy,
-            }
-        }
-    };
-
-    match source {
-        ReadOnlyArgSource::FreshCopy => lower_private_copy(cg, arg),
-        ReadOnlyArgSource::CallersIncomingCopy(param) => incoming_storage(cg, param),
-    }
-}
-
-/// The storage the enclosing function's read-only parameter `param` was handed.
-///
-/// A parameter the function does not take behind a read-only address is a stamp
-/// that contradicts the signature, and is refused rather than read as storage.
-fn incoming_storage<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    param: ParamId,
-) -> Result<Value<'ctx>, CodegenError> {
-    let read_only = cg
-        .current_fn()
-        .is_some_and(|f| read::parameter::is_read_only_address(f, param));
-    if !read_only {
-        return Err(internal_err(msg::FORWARDED_ARG_NOT_READ_ONLY_PARAM));
-    }
-    let storage = cg.resolve_param(param, ctx_hint::FORWARDED_READ_ONLY_ARG)?;
-    Ok(storage.as_alloca()?.ptr().into())
 }
 
 /// The address of a copy of the argument, made for this call alone.

@@ -11,9 +11,12 @@
 //! the call-target enum, and the sema `vector_builtins` dispatch
 //! module for the surface-syntax → variant rules.
 
-use crate::ty::HirType;
-
 use super::shape::{VectorElem, VectorShape};
+
+/// The argument position of the buffer a buffer-addressing op reads or writes
+/// (`T.load(buf, i)`, `v.store(buf, i)`, `v.storeCompressed(buf, i, mask)`):
+/// sema assembles every one of them buffer first.
+pub const BUFFER_ARGUMENT: usize = 0;
 
 /// SIMD builtin operation. Each variant has a fixed arity and a
 /// fixed result shape derived from `(elem, lanes)` at the call site:
@@ -43,6 +46,9 @@ use super::shape::{VectorElem, VectorShape};
 /// | `Abs` / `LeadingZeros` / `PopCount` | `(v: Vec<elem, lanes>)` | `Vec<elem, lanes>` |
 /// | `DotPairs` | `(a, b: Vec<elem, lanes>)` | [`VectorShape::pair_sums`] |
 /// | `StoreCompressed` | `(buf: elem[], idx, mask: integer-mask vector, v)` | `Unit` |
+/// | `Gather` | `(buf: elem[N], i0, …, i{lanes-1})` | `Vec<elem, lanes>`, each lane guarded |
+/// | `LoadInterleaved { stride, member }` | `(buf: elem[], idx: i64)` | `Vec<elem, lanes>`, lane `j` = `buf[idx + stride * j + member]` |
+/// | `GatherAddresses` | `(a0, …, a{lanes-1}: i64)` | `Vec<elem, lanes>`, each lane a raw read at its address |
 ///
 /// `shape` is always the **operand** shape. An op whose result has another
 /// shape carries what it needs to name that shape (`Convert { to }`,
@@ -135,13 +141,16 @@ pub enum VectorOp {
     /// the result's lane count, `lanes`. Args `[a, mask]` or `[a, b, mask]`,
     /// the mask a constant `Vec<i32, lanes>`.
     Permute { lanes: u32 },
-    /// `a.laneMin(b)` — the smaller of each lane pair, by the lane's
-    /// signedness. Integer lanes.
+    /// `a.laneMin(b)` — the smaller of each lane pair: by the lane's
+    /// signedness on integer lanes, `a < b ? a : b` on float lanes (the scalar
+    /// `min`, so `b` when either is `NaN`).
     LaneMin,
-    /// `a.laneMax(b)` — the larger of each lane pair. Integer lanes.
+    /// `a.laneMax(b)` — the larger of each lane pair; `a > b ? a : b` on float
+    /// lanes.
     LaneMax,
-    /// `v.abs()` — absolute value per lane, `INT_MIN` staying `INT_MIN`.
-    /// Signed integer lanes.
+    /// `v.abs()` — absolute value per lane: `INT_MIN` staying `INT_MIN` on
+    /// signed integer lanes, the sign bit cleared on float lanes (so `-0.0`
+    /// answers `+0.0` and a `NaN` stays a `NaN`).
     Abs,
     /// `a.addSaturating(b)` — lane sum clamped to the lane's range.
     AddSaturating,
@@ -163,13 +172,64 @@ pub enum VectorOp {
     /// non-zero, written consecutively from `&buf[i]` in lane order; nothing
     /// else is written. Unchecked, like `store`.
     StoreCompressed,
+    /// `v.sqrt()` — the correctly rounded square root per lane, `NaN` for a
+    /// negative lane. Float lanes.
+    Sqrt,
+    /// `v.floor()` — the largest integral value not above each lane.
+    Floor,
+    /// `v.ceil()` — the smallest integral value not below each lane.
+    Ceil,
+    /// `v.trunc()` — each lane's integral part, toward zero.
+    Trunc,
+    /// `v.round()` — each lane rounded to the nearest integral value, half
+    /// away from zero, kept in the lane's float type (the scalar `round` goes
+    /// on to an `i64`; a vector keeps its shape).
+    Round,
+    /// The lanes `buf[i0]`, `buf[i1]`, … of one fixed-size buffer, read in lane
+    /// order and each guarded against the buffer's constant element count.
+    /// Args `[buf, i0, …, i{L-1}]`; not spellable in source — the pass
+    /// `hir_passes::idioms::gather_literal` builds it from a literal list whose
+    /// every lane is such a read.
+    ///
+    /// The count the guards compare against is the one stamped on the call
+    /// (`CallEffect::buffer_len`, always a constant: a buffer whose count is only
+    /// in its header is never rewritten into this op).
+    Gather,
+    /// The lanes read through `L` independent raw addresses: lane `k` is the
+    /// element `args[k]` addresses, each `args[k]` an `i64`. Args
+    /// `[a0, …, a{L-1}]`; not spellable in source — the pass
+    /// `hir_passes::idioms::gather_addresses` builds it from a literal list
+    /// whose every lane is a call to a function whose whole body is one read
+    /// through its address argument.
+    ///
+    /// Unguarded and unaligned, as the raw read each lane stands for: an address
+    /// is the program's claim, and the op neither checks nor widens it.
+    GatherAddresses,
+    /// One member of each of `lanes` consecutive records of `stride` elements:
+    /// lane `j` is `buf[i + stride * j + member]`, read with one wide load of
+    /// the `stride * lanes` elements at `i` and a permutation that keeps the
+    /// members. Args `[buf, i]`; unchecked, like `load`, and never spelled in
+    /// source: `hir_passes::loops::auto_vectorize` builds it for a loop that
+    /// reads every member of a record.
+    ///
+    /// The wide load touches the elements of the members the other lanes of
+    /// the loop read, so the rewrite builds the op only for a record whose
+    /// members the body reads all.
+    LoadInterleaved {
+        /// Elements in one record, at least two. A byte: the engine bounds a
+        /// record to a few elements, and a wider field would make every
+        /// expression node of the HIR larger.
+        stride: u8,
+        /// Which element of the record the lanes take, below `stride`.
+        member: u8,
+    },
 }
 
 /// The operations a method call can select by name. The others are reached
 /// another way: the literal constructor has no method, a conversion is
 /// resolved against its target type, and a fused or permuting form is built by
 /// a pass.
-const METHOD_SELECTABLE: [VectorOp; 25] = [
+pub(super) const METHOD_SELECTABLE: [VectorOp; 30] = [
     VectorOp::Splat,
     VectorOp::Fma,
     VectorOp::Load,
@@ -195,16 +255,28 @@ const METHOD_SELECTABLE: [VectorOp; 25] = [
     VectorOp::LeadingZeros,
     VectorOp::PopCount,
     VectorOp::StoreCompressed,
+    VectorOp::Sqrt,
+    VectorOp::Floor,
+    VectorOp::Ceil,
+    VectorOp::Trunc,
+    VectorOp::Round,
 ];
 
 impl VectorOp {
     /// The vector operands a lane-wise op takes, its receiver included — one
-    /// for `abs`, `leadingZeros` and `popcount`, two for the rest — or `None`
+    /// for the unary ops, two for the rest — or `None`
     /// for an op that is not lane-wise. Sema checks a call's arity and codegen
     /// its lowering against this one answer.
     pub fn lanewise_operands(self) -> Option<usize> {
         match self {
-            VectorOp::Abs | VectorOp::LeadingZeros | VectorOp::PopCount => Some(1),
+            VectorOp::Abs
+            | VectorOp::LeadingZeros
+            | VectorOp::PopCount
+            | VectorOp::Sqrt
+            | VectorOp::Floor
+            | VectorOp::Ceil
+            | VectorOp::Trunc
+            | VectorOp::Round => Some(1),
             VectorOp::LaneMin
             | VectorOp::LaneMax
             | VectorOp::AddSaturating
@@ -232,7 +304,10 @@ impl VectorOp {
             | VectorOp::Saturate { .. }
             | VectorOp::Reinterpret { .. }
             | VectorOp::Permute { .. }
-            | VectorOp::StoreCompressed => None,
+            | VectorOp::StoreCompressed
+            | VectorOp::Gather
+            | VectorOp::GatherAddresses
+            | VectorOp::LoadInterleaved { .. } => None,
         }
     }
 
@@ -242,8 +317,19 @@ impl VectorOp {
     pub fn addresses_buffer(self) -> bool {
         matches!(
             self,
-            VectorOp::Load | VectorOp::Store | VectorOp::StoreCompressed
+            VectorOp::Load
+                | VectorOp::Store
+                | VectorOp::StoreCompressed
+                | VectorOp::Gather
+                | VectorOp::LoadInterleaved { .. }
         )
+    }
+
+    /// `true` when each lane is guarded against the buffer's element count, so
+    /// the count stamped on the call is a bound the access must honour rather
+    /// than a shape hint.
+    pub fn guards_each_lane(self) -> bool {
+        matches!(self, VectorOp::Gather)
     }
 
     /// `true` when the op writes to memory (codegen must NOT treat
@@ -252,89 +338,47 @@ impl VectorOp {
         matches!(self, VectorOp::Store | VectorOp::StoreCompressed)
     }
 
-    /// `true` when the op is restricted to floating-point lanes
-    /// (`Fma`).
-    pub fn requires_float(self) -> bool {
-        matches!(self, VectorOp::Fma)
-    }
-
-    /// User-facing method name — the spelling that appears after
-    /// the receiver dot (`f32x8.<name>(…)`). Centralises the
-    /// `"splat"` / `"fma"` / `"load"` / … literals that sema's
-    /// dispatcher and diagnostics would otherwise duplicate.
+    /// The position of the argument whose buffer the op writes its lanes into,
+    /// or `None` for an op that writes no memory. Every writing op is a
+    /// buffer-addressing one, so the buffer is [`BUFFER_ARGUMENT`].
     ///
-    /// `LiteralConstruct` returns `"literal"` — there's no method
-    /// for it (it's the bare `f32x8(…)` constructor) but the name
-    /// keeps diagnostics readable.
-    pub fn method_name(self) -> &'static str {
-        match self {
-            VectorOp::Splat => "splat",
-            VectorOp::Load => "load",
-            VectorOp::Store => "store",
-            VectorOp::Fma => "fma",
-            VectorOp::Sum => "sum",
-            VectorOp::Max => "max",
-            VectorOp::Min => "min",
-            VectorOp::Select => "select",
-            VectorOp::Shuffle => "shuffle",
-            VectorOp::LiteralConstruct => "literal",
-            VectorOp::Eq => "eq",
-            VectorOp::Movemask => "movemask",
-            // Never parsed from source — the pass builds it. The name is
-            // the composition it stands for, so a diagnostic or an
-            // `--emit=hir` dump reads as the code the user wrote.
-            VectorOp::EqMovemask => "eq.movemask",
-            VectorOp::Extract => "lane",
-            VectorOp::Insert => "withLane",
-            VectorOp::Lt => "lt",
-            VectorOp::Gt => "gt",
-            VectorOp::Convert { .. } => "convert",
-            VectorOp::Saturate { .. } => "saturate",
-            VectorOp::Reinterpret { .. } => "reinterpret",
-            VectorOp::Permute { .. } => "shuffle",
-            VectorOp::LaneMin => "laneMin",
-            VectorOp::LaneMax => "laneMax",
-            VectorOp::Abs => "abs",
-            VectorOp::AddSaturating => "addSaturating",
-            VectorOp::SubSaturating => "subSaturating",
-            VectorOp::MulHigh => "mulHigh",
-            VectorOp::DotPairs => "dotPairs",
-            VectorOp::LeadingZeros => "leadingZeros",
-            VectorOp::PopCount => "popcount",
-            VectorOp::StoreCompressed => "storeCompressed",
+    /// What the ownership checks read to see a `v.store(buf, i)` as a write
+    /// through `buf`: a vector op names no body whose `mut` parameters would
+    /// say so.
+    pub fn written_buffer_argument(self) -> Option<usize> {
+        match self.has_side_effect() {
+            true => Some(BUFFER_ARGUMENT),
+            false => None,
         }
     }
 
-    /// The operation a method name written after a vector receiver selects
-    /// (`v.<name>(…)`, `f32x8.<name>(…)`), or `None` for a name that selects
-    /// none.
-    ///
-    /// Derived from [`Self::method_name`] over [`METHOD_SELECTABLE`], so the two
-    /// directions cannot disagree on a spelling: a name is written once.
-    pub fn from_method_name(name: &str) -> Option<VectorOp> {
-        METHOD_SELECTABLE
-            .iter()
-            .copied()
-            .find(|op| op.method_name() == name)
+    /// `true` when the op is restricted to floating-point lanes: `fma` and
+    /// the rounding family, which have no integer meaning.
+    pub fn requires_float(self) -> bool {
+        matches!(
+            self,
+            VectorOp::Fma
+                | VectorOp::Sqrt
+                | VectorOp::Floor
+                | VectorOp::Ceil
+                | VectorOp::Trunc
+                | VectorOp::Round
+        )
     }
 
-    /// Runtime-symbol "op tag" for ops that have a multi-versioned
-    /// kernel in `axle_runtime::simd_dispatch`. `Sum` → `"fadd"`,
-    /// `Max` → `"fmax"`, `Min` → `"fmin"`; everything else returns
-    /// `None` (those either inline LLVM or have no runtime
-    /// trampoline).
-    pub fn reduce_op_tag(self) -> Option<&'static str> {
+    /// Whether the op builds its vector from scalar operands alone: no buffer,
+    /// no other vector.
+    pub fn builds_from_scalars(self) -> bool {
         match self {
-            VectorOp::Sum => Some("fadd"),
-            VectorOp::Max => Some("fmax"),
-            VectorOp::Min => Some("fmin"),
-            VectorOp::Splat
-            | VectorOp::Load
+            VectorOp::Splat | VectorOp::LiteralConstruct => true,
+            VectorOp::Load
             | VectorOp::Store
             | VectorOp::Fma
+            | VectorOp::Sum
+            | VectorOp::Max
+            | VectorOp::Min
             | VectorOp::Select
             | VectorOp::Shuffle
-            | VectorOp::LiteralConstruct
             | VectorOp::Eq
             | VectorOp::Movemask
             | VectorOp::EqMovemask
@@ -355,56 +399,15 @@ impl VectorOp {
             | VectorOp::DotPairs
             | VectorOp::LeadingZeros
             | VectorOp::PopCount
-            | VectorOp::StoreCompressed => None,
-        }
-    }
-
-    /// The type a call to this builtin over `shape` evaluates to.
-    ///
-    /// The one table of per-op result shape: lowering stamps the call type
-    /// from it and the auto-vectoriser types the nodes it builds from it, so
-    /// the stamped type and the emitted instruction cannot come apart.
-    ///
-    /// A lane-wise comparison answers the integer-mask shape — for float
-    /// lanes the bit-equivalent integer vector (`f32xN` → `i32xN`) — because a
-    /// `sext` into a float vector is illegal IR.
-    pub fn result_type(self, shape: VectorShape) -> HirType {
-        match self {
-            VectorOp::Splat
-            | VectorOp::Load
-            | VectorOp::Fma
-            | VectorOp::Select
-            | VectorOp::Shuffle
-            | VectorOp::LiteralConstruct
-            | VectorOp::Insert => shape.vec(),
-            VectorOp::Eq | VectorOp::Lt | VectorOp::Gt => shape.integer_mask().vec(),
-            VectorOp::Sum | VectorOp::Max | VectorOp::Min | VectorOp::Extract => {
-                shape.elem.to_hir_type()
-            }
-            VectorOp::LaneMin
-            | VectorOp::LaneMax
-            | VectorOp::Abs
-            | VectorOp::AddSaturating
-            | VectorOp::SubSaturating
-            | VectorOp::MulHigh
-            | VectorOp::LeadingZeros
-            | VectorOp::PopCount => shape.vec(),
-            VectorOp::Convert { to } | VectorOp::Saturate { to } => {
-                VectorShape::new(to, shape.lanes).vec()
-            }
-            VectorOp::Reinterpret { to } => to.vec(),
-            VectorOp::Permute { lanes } => VectorShape::new(shape.elem, lanes).vec(),
-            // A shape with no pair sums never passes sema's `dotPairs` check; the
-            // operand shape stands in so a recovery node still has a type.
-            VectorOp::DotPairs => shape.pair_sums().unwrap_or(shape).vec(),
-            VectorOp::Store | VectorOp::StoreCompressed => HirType::Unit,
-            VectorOp::Movemask | VectorOp::EqMovemask => {
-                if shape.mask_word_is_wide() {
-                    HirType::I64
-                } else {
-                    HirType::I32
-                }
-            }
+            | VectorOp::StoreCompressed
+            | VectorOp::Sqrt
+            | VectorOp::Floor
+            | VectorOp::Ceil
+            | VectorOp::Trunc
+            | VectorOp::Round
+            | VectorOp::Gather
+            | VectorOp::GatherAddresses
+            | VectorOp::LoadInterleaved { .. } => false,
         }
     }
 }
@@ -412,6 +415,7 @@ impl VectorOp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ty::HirType;
 
     /// Every operation a method can select is found again from the name it
     /// prints as, and two of them never share a name: a lookup that answered
@@ -549,31 +553,51 @@ mod tests {
         );
         assert_eq!(index(VectorOp::Permute { lanes: 8 }), 20);
         assert_eq!(index(VectorOp::StoreCompressed), 30);
+        assert_eq!(index(VectorOp::Round), 35);
+        assert_eq!(index(VectorOp::Gather), 36);
+        assert_eq!(index(VectorOp::GatherAddresses), 37);
+        assert_eq!(
+            index(VectorOp::LoadInterleaved {
+                stride: 3,
+                member: 1
+            }),
+            38
+        );
     }
 
+    /// The record read addresses a buffer like a load, checks no lane of its
+    /// own (the rewrite restates the scalar guards) and writes nothing.
     #[test]
-    fn op_reduce_tag_only_for_reductions() {
-        assert_eq!(VectorOp::Sum.reduce_op_tag(), Some("fadd"));
-        assert_eq!(VectorOp::Max.reduce_op_tag(), Some("fmax"));
-        assert_eq!(VectorOp::Min.reduce_op_tag(), Some("fmin"));
-        for op in [
-            VectorOp::Splat,
-            VectorOp::Load,
-            VectorOp::Store,
-            VectorOp::Fma,
-            VectorOp::Select,
-            VectorOp::Shuffle,
-            VectorOp::LiteralConstruct,
-            VectorOp::Eq,
-            VectorOp::Movemask,
-            VectorOp::EqMovemask,
-            VectorOp::Extract,
-            VectorOp::Insert,
-            VectorOp::Lt,
-            VectorOp::Gt,
-        ] {
-            assert_eq!(op.reduce_op_tag(), None, "{:?}", op);
-        }
+    fn test_load_interleaved_addresses_a_buffer_and_writes_none() {
+        let op = VectorOp::LoadInterleaved {
+            stride: 3,
+            member: 0,
+        };
+        assert!(op.addresses_buffer());
+        assert!(!op.guards_each_lane());
+        assert!(!op.has_side_effect());
+        assert_eq!(op.lanewise_operands(), None);
+        assert_eq!(VectorOp::from_method_name("loadInterleaved"), None);
+    }
+
+    /// The raw-address gather reads no buffer and checks no lane: it is neither
+    /// buffer-addressing nor guarded, and it writes nothing.
+    #[test]
+    fn test_gather_addresses_addresses_no_buffer_and_guards_no_lane() {
+        assert!(!VectorOp::GatherAddresses.addresses_buffer());
+        assert!(!VectorOp::GatherAddresses.guards_each_lane());
+        assert!(!VectorOp::GatherAddresses.has_side_effect());
+        assert_eq!(VectorOp::from_method_name("gatherAddresses"), None);
+    }
+
+    /// Only the gather bounds every lane, and it addresses a buffer like a load.
+    #[test]
+    fn test_gather_addresses_a_buffer_and_guards_each_lane() {
+        assert!(VectorOp::Gather.addresses_buffer());
+        assert!(VectorOp::Gather.guards_each_lane());
+        assert!(!VectorOp::Gather.has_side_effect());
+        assert!(!VectorOp::Load.guards_each_lane());
+        assert_eq!(VectorOp::from_method_name("gather"), None);
     }
 
     #[test]

@@ -427,8 +427,20 @@ The readers:
 | `hir_passes::loops::auto_vectorize` | `BufferCounts::trusted`, the `Trusted` map | keeps the bounds precheck the vector lanes owe |
 | `hir_passes::idioms::array_idioms` | `BufferCounts::trusted` | settles no fill, copy or same-array move on the count |
 
-`len_source` reads the field plus the frame-resident and array-literal counts it
-reads off the declarations.
+### A parameter's count
+
+`BufferCounts::of_function` adds the count a split-off function's one caller
+passes for an array parameter (`HirFunction::entry_buffer_counts`, written by
+`simd_multiversion::outline` when it moves a loop out; see
+[`../../../simd/multiversion.md`](../../../simd/multiversion.md)). The door
+answers it through `receiver_count` for a `Local` or a `Param` read alike, with
+the same two answers and the same refusal: the count is the argument at entry, so
+a body that re-binds the parameter or takes its address answers `Rebound`.
+
+| Reader | Does with a granted `Param` receiver |
+|---|---|
+| `len_source` | stamps `Const(n)`, as for a local with a declaring count; a `Rebound` parameter keeps the `Header` its type gave it |
+| `hir_passes::loops::auto_vectorize` | a literal span inside the count owes no precheck |
 
 The door answers the same at every point of the pipeline. A transform running
 before every analysis and an analysis running after it read one answer, and no
@@ -462,14 +474,6 @@ count is the span itself, so the weight derived from it is exact too.
   disagree about which loops are short.
 - An empty or reversed range (`5..0`) stamps `AtMost(1)`: the header is still
   visited once and leaves by the exit edge.
-
-### Bounded — a bound read from a bounded slot
-
-The same range where a bound is a read of a bounded slot: `for x of 0..d` with
-`d : i32<0..9>`. The slot's declared window gives a ceiling, never a count, so
-the stamp is an upper bound and an empty range clamps to one header visit. Only
-the window is read, never a flow fact, so the answer holds wherever a transform
-moves the loop.
 
 ### Additive counter — a `while` stepped by a literal
 

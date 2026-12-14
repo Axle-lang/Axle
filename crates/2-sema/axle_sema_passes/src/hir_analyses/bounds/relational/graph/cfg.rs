@@ -43,6 +43,7 @@ mod access_fact;
 mod assign_facts;
 pub(crate) mod expr;
 mod extremum;
+mod loops;
 mod queries;
 pub(crate) mod shape;
 pub(crate) mod stmt;

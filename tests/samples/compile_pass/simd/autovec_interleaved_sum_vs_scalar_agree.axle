@@ -1,0 +1,92 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorised sums split across independent accumulators × every
+// length from empty to past two interleaved chunks — CROSS-CHECKED against a
+// `while` twin, for integers and for floats.
+//
+// A reduction runs on several vector partials at once, then a single-vector
+// cleanup loop, then the scalar remainder. A length that leaves whole vectors for
+// the cleanup, one that leaves only a remainder and one that fills the chunks
+// exactly each take a different path, so every length from 0 to 130 is checked.
+// The float sum is `@float(fast)`, so the rewrite may reassociate; the data are
+// small integers, whose partial sums are exact in `f64` in any order, so the
+// answer is still the scalar one.
+//
+// exit codes: 1 — an integer sum differs; 2 — a float sum differs;
+//             3 — a default-contract float sum was reassociated
+
+fn sum_ints(a : i32[], n : i32) : i32 {
+    var total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[i];
+    }
+    return total;
+}
+
+fn twin_ints(a : i32[], n : i32) : i32 {
+    var total : i32 = 0;
+    var i : i32 = 0;
+    while (i < n) {
+        total = total + a[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+@float(fast)
+fn sum_floats(a : f64[], n : i32) : f64 {
+    var total : f64 = 0.0;
+    for (i of 0..n) {
+        total = total + a[i];
+    }
+    return total;
+}
+
+fn twin_floats(a : f64[], n : i32) : f64 {
+    var total : f64 = 0.0;
+    var i : i32 = 0;
+    while (i < n) {
+        total = total + a[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+// No `@float(fast)`: the sum must keep the scalar order, so this loop stays scalar.
+// The data cancel only when added left to right.
+fn ordered_sum(a : f64[], n : i32) : f64 {
+    var total : f64 = 0.0;
+    for (i of 0..n) {
+        total = total + a[i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    var ints : i32[] = new i32[130];
+    var floats : f64[] = new f64[130];
+    var seed : i32 = 4242;
+    for (i of 0..130) {
+        seed = seed * 1664525 + 1013904223;
+        ints[i] = seed;
+        floats[i] = ((i * 7) % 11 - 5) as f64;
+    }
+
+    for (n of 0..131) {
+        if (sum_ints(ints, n) != twin_ints(ints, n)) { return 1; }
+        if (sum_floats(floats, n) != twin_floats(floats, n)) { return 2; }
+    }
+
+    // [1e16, 1, -1e16, 1] repeated. Left to right, `t + 1e16` absorbs the running 1
+    // (the spacing of doubles at 1e16 is 2, and the tie rounds to even), so every
+    // group ends where the first one did: the total is 1. Four lane partials would
+    // hold 16e16, 16, -16e16 and 16, and any regrouping of them answers 32.
+    var tricky : f64[] = new f64[64];
+    for (g of 0..16) {
+        tricky[g * 4] = 10000000000000000.0;
+        tricky[g * 4 + 1] = 1.0;
+        tricky[g * 4 + 2] = -10000000000000000.0;
+        tricky[g * 4 + 3] = 1.0;
+    }
+    if (ordered_sum(tricky, 64) != 1.0) { return 3; }
+    return 0;
+}

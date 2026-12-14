@@ -265,7 +265,12 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     // `Vec` and the scalar extractions refuse a lane bundle, so this comes first.
     if let HirType::Vec { elem, .. } = result_ty {
         let operands = ops::ArithOperands { op, lhs, rhs };
-        return ops::arith_vector(cg, operands, elem.scalar_signedness());
+        let plan = DivPlan {
+            clauses: DivGuardClauses::Full,
+            signedness: elem.scalar_signedness(),
+        };
+
+        return ops::arith_vector(cg, operands, plan);
     }
 
     let lhs = coerce_numeric(cg, lhs, result_ty, result_ty)?;

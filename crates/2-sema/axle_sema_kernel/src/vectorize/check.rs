@@ -1,0 +1,248 @@
+//! The legality half of the vectoriser: every reason a described loop must stay
+//! scalar, and the facts the plan is then built from.
+//!
+//! Entry: a [`Loop`] and the [`Target`]'s float contract. Exit: [`Facts`], or the
+//! first [`Refusal`]. Nothing here is lenient about the description's own
+//! consistency — an id that names nothing is a refusal, not a panic — and no
+//! check reads a name the caller chose.
+
+use super::description::{
+    BinaryOp, Bounds, BufferId, Expr, ExprId, Loop, Node, Stmt, TrapRisk, UnaryOp,
+};
+use super::plan::{Contraction, FusedMultiplyAdd, OwedAccess, Target};
+use super::refusal::Refusal;
+use super::statements;
+
+/// What the checks learned that the plan needs.
+#[derive(Debug, Default)]
+pub(super) struct Facts {
+    /// The widest lane in the loop, in bits: it fills the register.
+    pub widest_lane_bits: u32,
+    /// Buffers the body stores into.
+    pub stored: Vec<BufferId>,
+    /// Buffers the body loads from.
+    pub loaded: Vec<BufferId>,
+    /// Whether the body reduces.
+    pub reduces: bool,
+    /// Guarded accesses, each once.
+    pub owed: Vec<OwedAccess>,
+    /// Plain-element accesses whose index range a guard or a literal span covers.
+    pub covered: Vec<CoveredAccess>,
+    /// Additions that fuse.
+    pub fused: Vec<FusedMultiplyAdd>,
+}
+
+/// A plain-element access whose whole index range is known to lie in its buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CoveredAccess {
+    /// The buffer.
+    pub buffer: BufferId,
+    /// The access's offset from the induction.
+    pub offset: i64,
+}
+
+/// Check `loop_` against everything that keeps a loop scalar.
+pub(super) fn check(loop_: &Loop, target: &Target) -> Result<Facts, Refusal> {
+    match loop_.bounds {
+        Bounds::Stable => {}
+        Bounds::WrittenByLoop => return Err(Refusal::BoundWrittenByLoop),
+        Bounds::NotDuplicable => return Err(Refusal::BoundNotDuplicable),
+    }
+
+    for (index, node) in loop_.nodes.iter().enumerate() {
+        loop_.check_node(index, node)?;
+    }
+    loop_.check_masks_only_select()?;
+
+    let mut facts = Facts {
+        widest_lane_bits: loop_.nodes.iter().map(|n| n.lane.bits).max().unwrap_or(0),
+        ..Facts::default()
+    };
+
+    if target.contraction == Contraction::Fuse {
+        facts.fused = loop_.fused_multiply_adds();
+    }
+    statements::check_statements(loop_, target, &mut facts)?;
+    Ok(facts)
+}
+
+impl Loop {
+    /// The node `id` names, when it is defined before position `before`.
+    fn earlier(&self, before: usize, id: ExprId) -> Result<&Node, Refusal> {
+        let at = usize::try_from(id.0).map_err(|_| Refusal::MalformedDescription)?;
+        match at < before {
+            true => self.nodes.get(at).ok_or(Refusal::MalformedDescription),
+            false => Err(Refusal::MalformedDescription),
+        }
+    }
+
+    fn check_node(&self, index: usize, node: &Node) -> Result<(), Refusal> {
+        match &node.expr {
+            Expr::Opaque(why) => return Err(Refusal::Unsupported(*why)),
+            Expr::Induction => return Err(Refusal::InductionUsedAsValue),
+            Expr::Accumulator(_) => return Err(Refusal::AccumulatorRead),
+            Expr::Load(access) => {
+                access.shape()?;
+            }
+            Expr::Invariant | Expr::Temp(_) => {}
+            Expr::Unary { op, operand } => {
+                let operand = self.earlier(index, *operand)?;
+
+                if operand.lane != node.lane {
+                    return Err(Refusal::MixedLanes);
+                }
+
+                match (op, node.lane.is_float()) {
+                    (UnaryOp::Negate, true) => return Err(Refusal::FloatNegation),
+                    (UnaryOp::Complement, true) => return Err(Refusal::BitwiseOnFloat),
+                    (UnaryOp::Negate | UnaryOp::Complement, false) => {}
+                }
+            }
+            Expr::Binary { op, lhs, rhs, trap } => {
+                let lhs = self.earlier(index, *lhs)?;
+                let rhs = self.earlier(index, *rhs)?;
+
+                if lhs.lane != node.lane || rhs.lane != node.lane {
+                    return Err(Refusal::MixedLanes);
+                }
+
+                if *trap == TrapRisk::May {
+                    return Err(Refusal::MayTrap);
+                }
+
+                let bitwise = matches!(op, BinaryOp::And | BinaryOp::Or | BinaryOp::Xor);
+                if bitwise && node.lane.is_float() {
+                    return Err(Refusal::BitwiseOnFloat);
+                }
+            }
+            Expr::Compare { lhs, rhs, .. } => {
+                let lhs = self.earlier(index, *lhs)?;
+                let rhs = self.earlier(index, *rhs)?;
+
+                if lhs.lane != rhs.lane || lhs.lane != node.lane {
+                    return Err(Refusal::MixedLanes);
+                }
+            }
+            Expr::Select {
+                condition,
+                taken,
+                otherwise,
+            } => {
+                let condition = self.earlier(index, *condition)?;
+                let taken = self.earlier(index, *taken)?;
+                let otherwise = self.earlier(index, *otherwise)?;
+
+                if !matches!(condition.expr, Expr::Compare { .. }) {
+                    return Err(Refusal::SelectConditionNotAComparison);
+                }
+
+                if taken.lane != node.lane || otherwise.lane != node.lane {
+                    return Err(Refusal::MixedLanes);
+                }
+
+                if condition.lane.bits != node.lane.bits {
+                    return Err(Refusal::MaskWidthMismatch);
+                }
+            }
+            Expr::Convert { operand } => {
+                let operand = self.earlier(index, *operand)?;
+
+                if operand.lane.is_float() || node.lane.is_float() {
+                    return Err(Refusal::FloatConversion);
+                }
+            }
+        }
+
+        match node.lane.is_vectorisable() {
+            true => Ok(()),
+            false => Err(Refusal::LaneNotVectorisable),
+        }
+    }
+
+    /// A comparison produces a mask, and only a select consumes one.
+    fn check_masks_only_select(&self) -> Result<(), Refusal> {
+        let is_mask = |id: ExprId| {
+            self.node(id)
+                .is_some_and(|node| matches!(node.expr, Expr::Compare { .. }))
+        };
+
+        for node in &self.nodes {
+            let consumed = match &node.expr {
+                Expr::Select {
+                    taken, otherwise, ..
+                } => vec![*taken, *otherwise],
+                other => other.operands(),
+            };
+
+            if consumed.into_iter().any(is_mask) {
+                return Err(Refusal::MaskUsedAsValue);
+            }
+        }
+
+        for stmt in &self.stmts {
+            let root = match stmt {
+                Stmt::Let { value, .. } | Stmt::Store { value, .. } => Some(*value),
+                Stmt::Reduce { operand, .. } => Some(*operand),
+                Stmt::Unsupported(_) => None,
+            };
+
+            if root.is_some_and(is_mask) {
+                return Err(Refusal::MaskUsedAsValue);
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Every float addition with a product operand, when the contract fuses.
+    fn fused_multiply_adds(&self) -> Vec<FusedMultiplyAdd> {
+        let is_product = |id: ExprId| {
+            self.node(id).is_some_and(|node| {
+                matches!(
+                    node.expr,
+                    Expr::Binary {
+                        op: BinaryOp::Mul,
+                        ..
+                    }
+                )
+            })
+        };
+
+        let mut fused = Vec::new();
+        for (index, node) in self.nodes.iter().enumerate() {
+            let Expr::Binary {
+                op: BinaryOp::Add,
+                lhs,
+                rhs,
+                ..
+            } = &node.expr
+            else {
+                continue;
+            };
+
+            if !node.lane.is_float() {
+                continue;
+            }
+
+            let Ok(position) = u32::try_from(index) else {
+                continue;
+            };
+
+            let add = ExprId(position);
+            match (is_product(*lhs), is_product(*rhs)) {
+                (true, _) => fused.push(FusedMultiplyAdd {
+                    add,
+                    product: *lhs,
+                    addend: *rhs,
+                }),
+                (false, true) => fused.push(FusedMultiplyAdd {
+                    add,
+                    product: *rhs,
+                    addend: *lhs,
+                }),
+                (false, false) => {}
+            }
+        }
+        fused
+    }
+}

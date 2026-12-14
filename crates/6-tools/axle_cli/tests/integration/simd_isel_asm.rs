@@ -19,6 +19,7 @@
 
 use axle_codegen::OptLevel;
 
+use super::simd_multiversion_ir::{COPY_SUFFIX, V4_COPY_SUFFIX};
 use super::support::{emit_asm_for_cpu, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/simd/integer_kernel_isel.axle";
@@ -101,14 +102,71 @@ fn test_simd_isel_avx2_selects_the_integer_kernel_instructions_and_no_avx512() {
     );
 }
 
+/// The function a column-zero label names, or `None` for any other line and
+/// for a local label (`.LBB0_1`, `LBB0_1`), which stays inside its function.
+fn function_label(line: &str) -> Option<&str> {
+    const LOCAL_PREFIXES: [&str; 5] = [".", "LBB", "LCPI", "Ltmp", "Lfunc"];
+    let label = line.split('#').next()?.trim_end().strip_suffix(':')?;
+    let local = LOCAL_PREFIXES
+        .iter()
+        .any(|prefix| label.starts_with(prefix));
+    let named = !label.is_empty() && !label.starts_with(char::is_whitespace);
+    (named && !local).then_some(label)
+}
+
+/// The assembly of every function but the `x86-64-v3` and `x86-64-v4` copies:
+/// the bodies a host below v3 runs, and the only ones compiled for the build's
+/// own CPU.
+fn original_asm(asm: &str) -> String {
+    let mut kept = String::new();
+    let mut in_copy = false;
+    for line in asm.lines() {
+        if let Some(label) = function_label(line) {
+            in_copy = [COPY_SUFFIX, V4_COPY_SUFFIX]
+                .iter()
+                .any(|suffix| label.contains(suffix));
+        }
+        if !in_copy {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    kept
+}
+
+/// A baseline build keeps `ymm` and `zmm` out of every function that is not an
+/// `x86-64-v3` copy: the copies are compiled for AVX2 on purpose and only a v3
+/// host enters them.
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn test_simd_isel_baseline_x86_64_uses_no_avx_register() {
     let asm = asm_for("x86-64");
+    let originals = original_asm(&asm);
+
+    assert!(
+        originals.contains("%xmm"),
+        "x86-64: the originals hold no vector code — this guard would ask nothing"
+    );
+
     for wide in ["%ymm", "%zmm"] {
         assert!(
-            !asm.contains(wide),
-            "x86-64: a `{wide}` register — the build did not honour `--target-cpu`"
+            !originals.contains(wide),
+            "x86-64: a `{wide}` register outside the `{COPY_SUFFIX}` copies — the build did not honour `--target-cpu`"
         );
     }
+}
+
+/// The control for the scoping: the copies are the only place `ymm` appears, so
+/// excluding them is what keeps the test above from failing for the wrong reason.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn test_simd_isel_baseline_x86_64_confines_avx_registers_to_the_v3_copies() {
+    let asm = asm_for("x86-64");
+    let all_ymm = asm.matches("%ymm").count();
+    let original_ymm = original_asm(&asm).matches("%ymm").count();
+
+    assert!(
+        all_ymm > original_ymm,
+        "no `ymm` in any `{COPY_SUFFIX}` copy: the sample no longer reaches a copy, so the scoping above is vacuous"
+    );
 }

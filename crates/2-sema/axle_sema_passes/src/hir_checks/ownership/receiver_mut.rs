@@ -135,6 +135,15 @@ impl HirVisit for ReadOnlyChecker<'_> {
                 if self.lends_param_to_a_mut_parameter(call) {
                     self.report_lend(expr);
                 }
+
+                // A vector or word store writes the buffer it is handed, as
+                // `p[i] = x` would.
+                if call
+                    .written_argument()
+                    .is_some_and(|buffer| self.expr_roots_at_param(buffer))
+                {
+                    self.report_write(expr);
+                }
             }
             _ => {}
         }

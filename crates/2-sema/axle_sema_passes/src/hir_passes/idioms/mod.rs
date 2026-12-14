@@ -3,5 +3,7 @@
 //! update.
 
 pub mod array_idioms;
+pub mod gather_addresses;
+pub mod gather_literal;
 pub mod realloc_idiom;
 pub mod upsert_idiom;

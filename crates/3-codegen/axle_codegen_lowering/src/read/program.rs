@@ -16,9 +16,10 @@ use crate::ProgramCodegen;
 /// copy switch), so `main` must resolve the CPU's SIMD level before any user
 /// statement runs.
 ///
-/// Stamped by sema's `vector_builtins::make_vec_call`. A wrong `false` leaves
-/// every multi-versioned kernel pointer unset; a needless `true` costs one
-/// `cpuid` probe, so the flag errs towards `true`.
+/// Stamped by sema's `vector_builtins::make_vec_call` and by
+/// `hir_passes::simd_multiversion`. A wrong `false` leaves every
+/// multi-versioned kernel pointer and the level byte unset; a needless `true`
+/// costs one `cpuid` probe, so the flag errs towards `true`.
 pub(crate) fn needs_simd_init(cg: &ProgramCodegen<'_, '_>) -> bool {
     cg.hir.uses_simd
 }

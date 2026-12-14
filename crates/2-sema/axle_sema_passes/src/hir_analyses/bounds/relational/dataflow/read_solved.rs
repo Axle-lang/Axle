@@ -150,8 +150,16 @@ impl SolvedUnit<'_> {
             };
 
             let v = self.verdict(&obligation, &d);
-            let discharged = v.proven();
-            let outcome = outcome_of(v);
+            let discharged = match rec.halves {
+                Halves::Both => v.proven(),
+                Halves::UpperOnly => v.upper,
+            };
+
+            let outcome = match (rec.halves, discharged) {
+                (Halves::UpperOnly, true) => Outcome::Applied(Reason::RelationalUpperAndLower),
+                (Halves::UpperOnly, false) => Outcome::Declined(Blocker::NoUpperRelation),
+                (Halves::Both, _) => outcome_of(v),
+            };
             journal(rec.hir_node, Subject::BoundsCheck, outcome, || {
                 decision_detail(rec.seq, &obligation, v)
             });

@@ -56,6 +56,7 @@ use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::int::ty_range::int_type_range;
 use axle_sema_facts::loops::counted::{step_delta, trailing_step, writes_in_expr, writes_to};
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
+use axle_sema_kernel::vectorize::TripEvidence;
 
 /// Walk every function body and refine each counting `while` the guard
 /// intervals bound below the vector floor.
@@ -103,7 +104,8 @@ impl ShortLoopRefiner<'_> {
         let Some(ceiling) = trip_ceiling(w, ranges, &self.address_taken) else {
             return;
         };
-        if ceiling > AUTOVEC_MIN_TRIP_COUNT {
+
+        if !TripEvidence::Ceiling(ceiling).is_below_floor(AUTOVEC_MIN_TRIP_COUNT) {
             return;
         }
 

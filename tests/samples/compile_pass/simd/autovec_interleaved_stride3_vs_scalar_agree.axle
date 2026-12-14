@@ -1,0 +1,73 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorisation × a record read at a stride (three bytes per
+// pixel) × three stores into three planes × integer lane conversions —
+// CROSS-CHECKED against `@vectorize(disable)` twins.
+//
+// The image holds `r g b` records, so pixel `i` reads elements `3 * i`,
+// `3 * i + 1` and `3 * i + 2`: one group, covering the whole record. The three
+// planes and the image are buffers declared in the function, so nothing makes
+// them one allocation and the vector loop reads whole records ahead of its
+// stores. Every width from one to sixty-nine pixels runs, so the vector loops,
+// the overlapping final vector, the scalar remainder and a range shorter than
+// one vector are each the whole answer for some width. The image carries the
+// byte extremes at both ends, where a wide read that strayed one record off
+// would read outside the buffer or the wrong pixel.
+//
+// exit codes:
+//  1 — the luma plane differs from the twin
+//  2 — the blue-difference plane differs from the twin
+//  3 — the red-difference plane differs from the twin
+
+fn convert(width : i32) : i32 {
+    var image : u8[] = new u8[width * 3];
+    var luma : u8[] = new u8[width];
+    var blue : u8[] = new u8[width];
+    var red : u8[] = new u8[width];
+    var luma_twin : u8[] = new u8[width];
+    var blue_twin : u8[] = new u8[width];
+    var red_twin : u8[] = new u8[width];
+
+    for (k of 0..(width * 3)) {
+        image[k] = ((k * 37 + 11) % 256) as u8;
+    }
+    image[0] = 255 as u8;
+    image[1] = 0 as u8;
+    image[2] = 255 as u8;
+    image[width * 3 - 3] = 0 as u8;
+    image[width * 3 - 2] = 255 as u8;
+    image[width * 3 - 1] = 0 as u8;
+
+    for (i of 0..width) {
+        let r : i32 = image[3 * i] as i32;
+        let g : i32 = image[3 * i + 1] as i32;
+        let b : i32 = image[3 * i + 2] as i32;
+        luma[i] = (77 * r + 150 * g + 29 * b) as u8;
+        blue[i] = (128 * b - 43 * r - 85 * g + 128) as u8;
+        red[i] = (128 * r - 107 * g - 21 * b + 128) as u8;
+    }
+
+    @vectorize(disable)
+    for (i of 0..width) {
+        let r : i32 = image[3 * i] as i32;
+        let g : i32 = image[3 * i + 1] as i32;
+        let b : i32 = image[3 * i + 2] as i32;
+        luma_twin[i] = (77 * r + 150 * g + 29 * b) as u8;
+        blue_twin[i] = (128 * b - 43 * r - 85 * g + 128) as u8;
+        red_twin[i] = (128 * r - 107 * g - 21 * b + 128) as u8;
+    }
+
+    for (i of 0..width) {
+        if (luma[i] != luma_twin[i]) { return 1; }
+        if (blue[i] != blue_twin[i]) { return 2; }
+        if (red[i] != red_twin[i]) { return 3; }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    for (width of 1..70) {
+        let code : i32 = convert(width);
+        if (code != 0) { return code; }
+    }
+    return 0;
+}

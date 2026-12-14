@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// A float `sum` / `max` / `min` is the halving tree the language defines it by:
+// the low half meets the high half lane by lane, then again, to one lane. The
+// answer is the same on every machine and at every optimisation level.
+//
+// `sum` of [1e8, 1, 1, 1, -1e8, 1, 1, 1] is 6 by the tree
+// ((x0+x4) + (x2+x6)) + ((x1+x5) + (x3+x7)), and 3 added in order, where the
+// three ones are absorbed by 1e8. Each pair of `max` is `a > b ? a : b`, the
+// scalar rule, so a NaN in the low half loses to its partner and one in the
+// last lane of the high half is carried to the answer.
+
+fn main() : i32 {
+    let big : f32 = 100000000.0;
+    let sum_lanes : f32x8 = f32x8(big, 1.0, 1.0, 1.0, -big, 1.0, 1.0, 1.0);
+    let expected_sum : f32 = 6.0;
+    if (sum_lanes.sum() != expected_sum) { return 1; }
+
+    let zero : f32 = 0.0;
+    let negative_zero : f32 = -zero;
+    let zeros : f32x4 = f32x4.splat(negative_zero);
+    let one : f32 = 1.0;
+    // The sum of negative zeros is a negative zero: 1 / it is -infinity.
+    if (one / zeros.sum() >= zero) { return 2; }
+
+    let nan : f32 = zero / zero;
+    let low_nan : f32x4 = f32x4(nan, 1.0, 2.0, 3.0);
+    let expected_max : f32 = 3.0;
+    if (low_nan.max() != expected_max) { return 3; }
+    let last_nan : f32x4 = f32x4(1.0, 2.0, 3.0, nan);
+    let carried : f32 = last_nan.max();
+    if (carried == carried) { return 4; }
+
+    let mixed : f64x4 = f64x4(4.0, -2.0, 7.0, 0.5);
+    if (mixed.min() != -2.0 || mixed.max() != 7.0) { return 5; }
+    if (mixed.sum() != 9.5) { return 6; }
+    return 0;
+}

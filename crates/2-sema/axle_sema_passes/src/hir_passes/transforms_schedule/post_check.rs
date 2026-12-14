@@ -98,6 +98,33 @@ pub(super) fn post_check_schedule(
             body: RowBody::Rewrite(div_guard::compute),
         }
         .into_entry(),
+        // A literal vector list over one fixed-size buffer becomes a gather. After
+        // `inline_trivial`, so a lane reading through an accessor the inliner
+        // opened is seen as the read it is; before the analyses that stamp the
+        // buffer's alias class and the reads' guards, which then see the new
+        // call. Optional: the list left as written evaluates the same reads.
+        Row {
+            label: "gather_literal",
+            tier: PassTier::Optimise,
+            destroys: FactSet::NONE,
+            requires: &["peephole_cleanup"],
+            gate: |t, _| t.gather_literal,
+            body: RowBody::Rewrite(gather_literal::run),
+        }
+        .into_entry(),
+        // A literal vector list of raw reads becomes a gather over their
+        // addresses. Same position as `gather_literal`, for the same reason: the
+        // wide copy `simd_multiversion` makes must inherit the rewritten list.
+        // Optional: the list left as written evaluates the same reads.
+        Row {
+            label: "gather_addresses",
+            tier: PassTier::Optimise,
+            destroys: FactSet::NONE,
+            requires: &["peephole_cleanup"],
+            gate: |t, _| t.gather_addresses,
+            body: RowBody::Rewrite(gather_addresses::run),
+        }
+        .into_entry(),
         // Hoists the canonical shape the cleanup leaves.
         Row {
             label: "licm",
@@ -163,6 +190,20 @@ pub(super) fn post_check_schedule(
             requires: &["inline_trivial", "dce"],
             gate: |t, _| t.monotonic_break,
             body: RowBody::Rewrite(monotonic_break::run),
+        }
+        .into_entry(),
+        // After the rows that restructure a body (`branch_outline`, `dce`,
+        // `monotonic_break`) and before `auto_vectorize`: the copy exists
+        // first, so the rewrite plans each body for the level it runs at, the
+        // copy's 256-bit registers and the build's own. Before the analyses,
+        // which then stamp the copy as any other function.
+        Row {
+            label: "simd_multiversion",
+            tier: PassTier::Optimise,
+            destroys: FactSet::NONE,
+            requires: &["dce", "monotonic_break"],
+            gate: |t, _| t.simd_multiversion,
+            body: RowBody::WithInputs(|p, x| crate::hir_passes::simd_multiversion::run(p, x.simd)),
         }
         .into_entry(),
         // After the restructuring passes, so it sees the final loop shapes.

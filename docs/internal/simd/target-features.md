@@ -36,17 +36,36 @@ pub struct SimdCapabilities {
     pub has_avx512f: bool,
     /// FMA — fused multiply-add (`vfmadd*` family).
     pub has_fma: bool,
+    /// A wider level the build can switch to at run time.
+    pub runtime_upgrade: RuntimeUpgrade,
+}
+
+pub enum RuntimeUpgrade {
+    /// Nothing to switch to: the build is v3 already, names AVX2 and FMA, or
+    /// is not x86-64.
+    None,
+    /// The x86-64 build is below v3; vector functions get an `x86-64-v3` copy,
+    /// and a function holding a 512-bit vector an `x86-64-v4` one above it.
+    X86V3,
 }
 ```
+
+`from_target` sets `runtime_upgrade` to `X86V3` on an x86-64 target whose code
+does not enable both AVX2 and FMA, which is the default build. `baseline()`
+leaves it at `None`, so a path that never asked for capabilities (tests, the
+editor) gets no copy. What the copies are and who reads the field is in
+[`multiversion.md`](multiversion.md).
 
 | Member | Meaning |
 |---|---|
 | `baseline()` | the permissive default: `has_sse2_or_neon` set, nothing wider |
 | `from_target(arch, cpu, features)` | the capabilities of the code emitted for a CPU name plus feature string |
-| `from_feature_string("+avx2,+fma")` | parses a bare LLVM feature string, starting from the baseline: only `-sse`, `-sse2` or `-neon` switches the 128-bit lanes off, `-sse4.2` does not |
-| `max_lane_bits()` | the widest register: 128, 256 or 512 |
+| `from_feature_string("+avx2,+fma")` | parses a bare LLVM feature string |
+| `max_lane_bits()` | the widest register the build executes: 128, 256 or 512 |
+| `upgraded()` | what the body of the runtime upgrade executes: the `x86-64-v3` copy's capabilities (256 bits, FMA) when `runtime_upgrade` is `X86V3`, the build's own otherwise; `auto_vectorize` plans a v3 copy's loops with it ([`multiversion.md`](multiversion.md)) |
+| `upgraded_v4()` | the same for the `x86-64-v4` copy (`X86_V4_CPU`): AVX-512F, 512 bits, FMA when `runtime_upgrade` is `X86V3`, the build's own otherwise |
 | `max_f32_lanes()` | the widest `f32` lane count: 4, 8 or 16 |
-| `supports_lane_width(n)` | the test sema applies to `@vectorize(width: N)` |
+| `supports_lane_width(n)` | `n <= max_f32_lanes()`. Sema's `@vectorize(width: N)` check compares `N` with `max_f32_lanes()` itself (`validate_vectorize_hint`) |
 
 Who reads `has_fma`:
 
@@ -155,7 +174,10 @@ off faults with `#UD` (see
 
 The two views are decoupled on purpose. A binary compiled for the baseline and
 run on a V3 host still picks the V3 kernels through the runtime dispatch table,
-without recompilation.
+without recompilation. It also enters the `x86-64-v3` copy of each vector
+function, and on an AVX-512 host the `x86-64-v4` copy of each function holding a
+512-bit vector, through the CPU-level byte the probe writes
+([`multiversion.md`](multiversion.md)).
 
 > **Unverified:** that LLVM's host feature query performs its own OS-state
 > check before advertising AVX. This page does not depend on it: the runtime

@@ -58,7 +58,8 @@ The probe runs once, at startup. SSE2 is mandated by x86-64 itself, so
 `Baseline` is reached without probing. The V2 path requires
 `SSSE3 + SSE4.1 + SSE4.2 + POPCNT` (SSE3 is not probed: every x86-64 CPU
 since Prescott has it, so the probe assumes it); V3 additionally requires
-`AVX + FMA + AVX2 + BMI1 + BMI2` with the OS saving YMM state; V4
+`AVX + FMA + AVX2 + BMI1 + BMI2 + F16C + LZCNT + MOVBE` with the OS saving YMM
+state; V4
 additionally requires the five AVX-512 bits above with the OS saving ZMM state.
 
 On every non-x86_64 architecture `detect()` is a hard-coded
@@ -75,6 +76,27 @@ pub extern "C" fn __axle_simd_init() {
     reduce::install(level);
 }
 ```
+
+- The byte `__axle_simd_cpu_level` holds `CpuLevel::ordinal` (`0` baseline …
+  `3` v4). It is the answer the switches into a function's `x86-64-v3` and
+  `x86-64-v4` copies read ([`multiversion.md`](multiversion.md)). It stays `0`
+  until the probe runs, so an early read takes the body every host runs.
+- Each switch compares the byte with a threshold in `axle_common::limits`, the
+  v4 test ahead of the v3 one, and the runtime holds both to its ordinals by a
+  test:
+
+  | Switch | Taken when the byte is at least | Host levels that take it |
+  |---|---|---|
+  | `simd_host_runs_v4()` | `SIMD_CPU_LEVEL_V4` (`3`) | `V4` |
+  | `simd_host_runs_v3()` | `SIMD_CPU_LEVEL_V3` (`2`) | `V3`, `V4` |
+  | neither | | `Baseline`, `V2`: the build's own body |
+- `HostSimd::capped` holds the host to `AXLE_SIMD_LEVEL`
+  (`runtime_env::SIMD_LEVEL_ENV`) when that is set, before either half reads
+  it. The cap only lowers the level, never raises it past the host's. A host
+  held below `V3` also loses its FMA unit, since that level promises none, so
+  a capped run takes both the copies and the kernels of the lower level: that
+  is what lets a `V3` machine run the portable kernels under test. `2` holds an
+  AVX-512 host to the v3 copies, `1` to the build-level bodies.
 
 - Codegen emits one call to `__axle_simd_init` as the **first
   prologue statement of `main`** — but only when
@@ -440,12 +462,21 @@ same job, but:
 
 - Verify each baseline kernel against a naive scalar reference
   (independent of `install`).
-- Verify each runtime-installed trampoline (after
-  `__axle_simd_init()`) returns the baseline's result: exactly for FMA, `max`
-  and `min`, within a tolerance for `sum`.
-- Verify `__axle_simd_init` is idempotent
+- Hold `fused_f32::through_f64` and its SSE2 step `fused_f32::lanes` to the
+  platform's `f32::mul_add`, bit for bit, over every triple of the adversarial
+  operands and their scaled copies (zeros' signs, subnormals, overflow), and to
+  the midpoint case that rounding the `f64` sum to nearest gets wrong; a block
+  with a tail runs the step and the lane-by-lane remainder.
+- Holds each `_fused` kernel to its baseline, bit for bit, where the host has an
+  FMA unit.
+- Holds `fma_unit_of` and `HostSimd::capped` to the table above on register
+  values: an FMA3 CPU without AVX2 is fused at `V2`, a cap below `V3` drops the
+  unit, and a cap never raises.
+- Verifies each runtime-installed trampoline (after
+  `__axle_simd_init()`) returns exactly the baseline's result.
+- Verifies `__axle_simd_init` is idempotent
   (`cpu_features::tests::detect_is_idempotent`).
-- Verify the `CpuLevel` ordering matches the published hierarchy
+- Verifies the `CpuLevel` ordering matches the published hierarchy
   (`Baseline < V2 < V3 < V4`).
 
 End to end, `tests/samples/compile_pass/simd/splat_fma_sum.axle` calls the

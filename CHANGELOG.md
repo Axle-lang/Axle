@@ -13,6 +13,12 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- **A program built for a baseline x86-64 processor runs its vector code at the level of the machine it starts on.** A function that works on vectors is compiled a second time for AVX2 and FMA (`x86-64-v3`), and a third time for AVX-512 (`x86-64-v4`) when it holds a 512-bit vector; the program reads the processor once at start and each call enters the widest copy the machine runs. Every copy answers the same bits. A build that already targets AVX2 and FMA carries no copy, and the `AXLE_SIMD_LEVEL` environment variable caps the level, to test the other copies on one machine.
+- **Automatic vectorisation covers more loops**: a `while` that steps a counter by one, temporaries inside the body, a store under an `if`/`else`, and reductions into a scalar local. A vector built from a literal list of reads of one buffer is loaded as one gather.
+- `convert`, `laneMin` and `laneMax` accept float lanes.
+
 ### Breaking
 
 - **`--target-cpu` takes a processor, not a feature.** A CPU feature (`avx512`, `+avx2`), an empty value, or a value holding spaces or commas is refused with a diagnostic. Migration: pass features to `--target-features`.
@@ -23,8 +29,10 @@ under **Breaking**.
 
 ### Fixed
 
-- A value computed in a loop from a variable the loop's own test changes (`while (i++ < n) { let k = i * 2; … }`) is computed on every pass again. It was moved ahead of the loop and kept its first value.
-- **`MIN % -1` stops the program at every optimisation level.** The minimum of an integer type taken modulo `-1` has no quotient, so the program stops with "integer division: divisor is zero, or MIN / -1 overflows"; an optimised build used to fold a constant one to `0` and carry on, so the outcome changed with `-O`.
+- A program that carries `x86-64-v3` copies of its vector functions answers the same bits at every level. A scalar callee inlined into a copy fused its `a * b + c` under the copy's FMA unit while the build-level body rounded twice, so a ray batch against a plane disagreed with the scalar query on a v3 host and not under `AXLE_SIMD_LEVEL=1`. Such a program gives up the licence to fuse; write `.fma()` for the fused answer.
+- A misspelled `--target-cpu` (`haswel`) or a processor with no 64-bit mode (`pentium4`) is now refused with a diagnostic that names the closest processor. It ended the compiler with an LLVM error.
+- A loop that reduces a buffer and then writes the same elements (`total = total + a[i]; a[i] = 0;`) now reads the value the source read, not the one the same iteration stored.
+- A record read at a stride (`s[3 * i + m]`) now guards the whole record range its vector load covers, not only the member the source names: a buffer one element short is refused or calls the source loop.
 - A struct parameter passed by address (`mut` or read-only) is no longer attributed `memory(none)`, so the optimiser cannot drop the store that fills the caller's storage or the private copy.
 - A misspelled `--target-cpu` (`haswel`) or a processor with no 64-bit mode (`pentium4`) is now refused with a diagnostic that names the closest processor. It ended the compiler with an LLVM error.
 

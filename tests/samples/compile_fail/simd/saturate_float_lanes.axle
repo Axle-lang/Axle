@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0718
+// `saturate` clamps an integer into a narrower integer range; a float lane has
+// no range to clamp from. `convert` moves between float and integer lanes the
+// way the scalar `as` does, saturating already.
+
+fn main() : i32 {
+    let a : f32x4 = f32x4.splat(1.0);
+    let b : i16x4 = i16x4.saturate(a);
+    return 0;
+}

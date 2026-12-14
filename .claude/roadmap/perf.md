@@ -28,6 +28,8 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 322 | TBAA: an array element and a field of the same type share a leaf | 🟡 | codegen metadata |
 | 323 | The default level `-O1` leaves 1.1× to 2.7× on numeric code | 🟡 | LLVM pipeline |
 | 324 | `f64x8.fma` becomes eight `fma` calls from libm at the baseline target | 🟡 | simd + runtime |
+| 1108 | A bounds precheck on a `While`/`DoWhile`/`ForOf` is never discharged relationally | 🟢 | sema bounds |
+| 1109 | The lane indices of `gather(buf, i0, …)` carry no bounds or signedness verdict, so every lane is checked | 🟢 | sema bounds |
 | 325 | `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured | 🟢 | stdlib + sema |
 | 328 | A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | 🟢 | sema + codegen |
 | 330 | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | 🟡 | runtime + codegen |
@@ -133,7 +135,6 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 959 | A new `HashMap` allocates three arrays at construction, even when it stays empty | 🟢 | Open items consolidated from the audits |
 | 960 | The SIMD probe loop is copied in seven methods of the map; a shared helper is blocked by a memory-ownership rule | 🟢 | Open items consolidated from the audits |
 | 973 | Design targets without a measurement: per-task memory ceiling, carrier local queues | 🟢 | Open items consolidated from the audits |
-| 985 | A read-only struct parameter is passed by value, with no inferred address-passing | 🟡 | Open items consolidated from the audits |
 
 ---
 
@@ -3329,13 +3330,22 @@ Repro: none; the cost is the copies themselves.
 - **Size**: M.
 - **Source**: `.claude/audit/proposals/concurrency/axle-concurrence-spec.md` §15.2, §18 c.
 
-### §985 — A read-only struct parameter is passed by value, with no inferred address-passing 🟡
+### §1108 — A bounds precheck on a `While`/`DoWhile`/`ForOf` is never discharged relationally 🟢
 
-A struct parameter that the function only reads, never writes or stores, is passed as an aggregate. The address-passing that the ABI could use is not inferred, so a big struct is copied at every call. The only written ways out today are `mut` (which allows writes) or a `class`.
+`note_prechecks` and `drop_discharged_prechecks` run only in the `ForLoop` arm of the relational graph builder (`bounds/relational/graph/cfg/stmt.rs`). A precheck stamped on a `while`, a `do-while` or a `for-of` is neither recorded nor removed, so a dominating relation (`n <= a.length`) cannot prove it away and the guard is paid at every entry. No miscompile: the check is simply kept.
 
-MISSING FACT: a stamp "read-only and not stored" on the parameter, read by the parameter ABI.
+**Repro**: a `while (i < n)` reading `a[i]` with `n <= a.length` keeps the precheck where the `for` twin drops it.
+**Guard**: a pipeline test that stamps the precheck on the `while` form and asserts the relational tier removes it.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/graph/cfg/stmt.rs`
+**Size**: S
 
-**Guard**: an IR floor sample whose parameter is a pointer, and the same output with the sample run.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/` (`param_abi_attrs.rs`, `param_ref_attrs.rs`).
+### §1109 — The lane indices of `gather(buf, i0, …)` carry no bounds or signedness verdict, so every lane is checked 🟢
+
+A lane index is an argument of the vector builtin, not an `Index` node, so no analysis stamps it. The lowering therefore applies the verdict of an index nothing proved to every lane: sign-extended, and compared against the buffer's count. An index the range or relational tiers can prove inside the buffer still pays its check, once per lane. No miscompile: the checks are simply kept.
+
+The fix is a stamp, not a codegen shortcut: a per-lane verdict on the call (a serialised field, so a schema version), written by the bounds analyses that already conclude it for `a[i]`, and read by `lower_gather`.
+
+**Repro**: `gather(table, 0, 1, 2, 3)` over a buffer of constant count 16 emits four bounds comparisons under `axle build --emit=llvm`, where `table[0]` … `table[3]` emit none.
+**Guard**: an IR test next to the gather tests of `axle_cli` asserting no comparison survives for literal in-range lanes, and one asserting an unproven lane keeps its check.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/vector_builtins/gather.rs` (`lower_gather`); `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/`.
 **Size**: M
-**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§5, §7 item 4)

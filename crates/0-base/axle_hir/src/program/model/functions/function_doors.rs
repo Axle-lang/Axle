@@ -5,8 +5,9 @@
 //! the door is what names its writer: `git grep set_<fact>` lists every pass
 //! that concludes it.
 
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::stamp::Stamped;
+use std::collections::BTreeMap;
+
+use axle_hir_core::ids::ParamId;
 use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
@@ -47,28 +48,18 @@ impl HirFunction {
         self.accessor = accessor;
     }
 
-    /// Stamp [`Self::returns_fresh_alloc`] with a verdict read off the return
-    /// paths — the fact's concluding door.
+    /// Stamp [`Self::returns_fresh_alloc`] — the fact's one write door.
     ///
-    /// Two writers conclude it, never on the same body: `hir_passes::drop_insertion`
-    /// from the return paths of a function with a body (it leaves a native alone),
-    /// and the stdlib synthesis that restates the stamp a bodiless declaration's
-    /// own compilation proved, through
-    /// `axle_hir_exports::schema::HirFunctionExport::returns_fresh_alloc_stamp`.
-    /// Each writes whole and unconditionally. The one writer that revisits a
-    /// stamp is [`Self::withdraw_returns_fresh_alloc`], and it runs after
-    /// `drop_insertion` by the schedule.
-    pub fn set_returns_fresh_alloc(&mut self, returns_fresh_alloc: Stamped<bool>) {
+    /// Three passes conclude it: `hir_passes::drop_insertion` from the return
+    /// paths, `hir_passes::async_lowering` when it replaces the declared return
+    /// with a resume code, and the stdlib synthesis that re-states an extern's
+    /// stamp. Several writers on one fact is the case CONV-040 names a door
+    /// for, so `git grep set_returns_fresh_alloc` states who concluded it.
+    pub fn set_returns_fresh_alloc(
+        &mut self,
+        returns_fresh_alloc: axle_hir_core::stamp::Stamped<bool>,
+    ) {
         self.returns_fresh_alloc = returns_fresh_alloc;
-    }
-
-    /// Take back the freshness proof: the declared return it was about is gone.
-    /// `hir_passes::async_lowering` alone calls it, when the resume function
-    /// returns a code in place of the declared type. The stamp left is the
-    /// conservative `false`: `drop_insertion` has already run, and a proof it
-    /// made is never made again about a body that no longer returns the object.
-    pub fn withdraw_returns_fresh_alloc(&mut self) {
-        self.returns_fresh_alloc = Stamped::conservative(false);
     }
 
     /// Stamp [`Self::atomic_lowering`] — the fact's one write door.
@@ -144,25 +135,11 @@ impl HirFunction {
     pub fn set_return_pointer_claim(&mut self, claim: ReturnPointerClaim) {
         self.return_pointer_claim = claim;
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use axle_hir_core::stamp::{PassId, Reason};
-
-    use super::*;
-
-    /// Reddens when the withdrawal leaves the proof (or its provenance) on a
-    /// body whose declared return is gone: `noalias` would land on a resume code.
-    #[test]
-    fn test_withdraw_returns_fresh_alloc_puts_back_the_conservative_stamp() {
-        let mut function = HirFunction::default();
-        function.set_returns_fresh_alloc(Stamped::new(
-            true,
-            PassId::DropInsertion,
-            Reason::EveryReturnPathFreshAlloc,
-        ));
-        function.withdraw_returns_fresh_alloc();
-        assert_eq!(function.returns_fresh_alloc, Stamped::conservative(false));
+    /// Stamp [`Self::entry_buffer_counts`] — the fact's one write door.
+    /// `hir_passes::loops::simd_multiversion::outline` is the single pass that
+    /// concludes it, on the function it splits off.
+    pub fn set_entry_buffer_counts(&mut self, counts: BTreeMap<ParamId, u64>) {
+        self.entry_buffer_counts = counts;
     }
 }

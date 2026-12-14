@@ -78,9 +78,7 @@ pub(crate) use types::{array_storage, decl_types, nullable};
 
 // Carrier and side-table types are re-exported so sub-modules write
 // `use super::ProgramCodegen` and a reorganised `ctx/` costs no call site.
-pub(crate) use ctx::{
-    ArenaGlobals, ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
-};
+pub(crate) use ctx::{ArenaGlobals, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen};
 
 pub use opt_level::OptLevel;
 pub use optimization::attrs::names::FN_ALLOC_FAMILY;

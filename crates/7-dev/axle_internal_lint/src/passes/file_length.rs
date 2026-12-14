@@ -56,8 +56,12 @@ struct Oversized {
 /// The allowlist.
 const ORGANIC: &[Oversized] = &[
     Oversized {
-        path: "crates/2-sema/axle_sema_decisions/src/blocker/kind.rs",
-        why: "the one enumeration of every premise a pass can lack, each variant a documented row naming the missing premise: a flat declaration with no behaviour to cut at, whose texts live in `repair.rs`",
+        path: "crates/0-base/axle_hir/src/program/hir_program.rs",
+        why: "the one struct that carries every program-wide fact and table sema and lowering keep, each field a documented row: a flat declaration with no behaviour to cut at (its methods already live in the neighbouring files)",
+    },
+    Oversized {
+        path: "crates/0-base/axle_hir/src/program/model/functions/function.rs",
+        why: "the one struct that carries every fact sema stamps on a function, each field a documented row: a flat declaration with no behaviour to cut at (its methods already live in function_methods.rs)",
     },
     Oversized {
         path: "crates/0-base/axle_common/src/abi/symbol.rs",

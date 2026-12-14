@@ -12,7 +12,7 @@ struct Planes {
 }
 
 /** Doubles the first lanes of each buffer into the lanes after them. */
-fn declaredLanes(bytes : u8[], words : i16[]) : void {
+fn declaredLanes(mut bytes : u8[], mut words : i16[]) : void {
     let b : u8x32 = u8x32.load(bytes, 0);
     (b + b).store(bytes, 32);
     let w : i16x16 = i16x16.load(words, 0);
@@ -33,7 +33,7 @@ fn main() : i32 {
         planes.bytes[i] = i as u8;
         planes.words[i] = (i * 100) as i16;
     }
-    declaredLanes(planes.bytes, planes.words);
+    declaredLanes(mut planes.bytes, mut planes.words);
     for (i of 0..32) {
         if (planes.bytes[32 + i] != (2 * i) as u8) {
             return 1;

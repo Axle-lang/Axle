@@ -16,7 +16,7 @@ use axle_hir::stmt::{HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
-use super::interp::{exec_block, exec_stmt};
+use super::interp::{exec_block, exec_stmt, WIDEN_ROUND_LIMIT};
 use crate::hir_analyses::range::counter::{
     counter_pins, stamp_trip_ceiling, trip_ceiling, CounterPin,
 };
@@ -26,12 +26,6 @@ use crate::hir_analyses::range::eval_pure::eval_pure;
 use crate::hir_analyses::range::jumps::{exec_loop_body, BodyExit};
 use crate::hir_analyses::range::narrow::{condition_is_write_free, narrow_true};
 use crate::hir_analyses::range::{loop_guard, RangeCtx, RangeMode};
-
-/// Fixpoint round cap. Under the 0-threshold widening each tracked
-/// endpoint moves at most a few times, so a real loop converges well
-/// within this bound; exhausting it falls back to the ⊤ environment
-/// (every index stays `Checked` — sound, just unoptimised).
-const WIDEN_ROUND_LIMIT: u32 = 32;
 
 /// `while (cond) { body }`: the guard is tested before every iteration, and the
 /// intervals of its operands are filed for `short_trip` on the stamping round.
@@ -259,162 +253,5 @@ pub(super) fn induction_seed(
             Some((*v, Interval::range(a, b)))
         }
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LocalId};
-    use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::RangeSignedness;
-    use axle_interval::{NEG_INF, POS_INF};
-
-    use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
-    use axle_hir::stmt::HirForPattern;
-
-    use super::*;
-    use crate::hir_analyses::range::env::env_get;
-    use crate::hir_analyses::range::jumps::BodyExit;
-
-    fn ctx() -> RangeCtx {
-        RangeCtx::for_test(Default::default())
-    }
-
-    /// A `RangeCtx` carrying an explicit widening threshold ladder — the input
-    /// `run_loop`'s kernel-fixpoint step reads via `ctx.widen_thresholds()`.
-    /// The field is `pub(super)`, so a descendant of `range` sets it on the one
-    /// test constructor rather than through a constructor of its own.
-    fn ctx_with_thresholds(widen_thresholds: Vec<i128>) -> RangeCtx {
-        RangeCtx {
-            widen_thresholds,
-            ..RangeCtx::for_test(HashSet::new())
-        }
-    }
-
-    fn int_lit(n: i128) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I64,
-            HirExprKind::IntLiteral(n),
-        )
-    }
-
-    fn range(lo: HirExpr, hi: HirExpr, inclusive: bool) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::Range(Box::new(HirType::I64)),
-            HirExprKind::RangeBinary(HirRangeBinary {
-                inclusive,
-                lo: Box::new(lo),
-                hi: Box::new(hi),
-                signedness: RangeSignedness::MixedSigned,
-            }),
-        )
-    }
-
-    #[test]
-    fn test_induction_seed_exclusive_range_binds_lo_to_hi_minus_one() {
-        // `for i of 0..8` binds i ∈ [0, 7].
-        let ctx = ctx();
-        let env = Env::new();
-        let written = HashSet::new();
-        let iterable = range(int_lit(0), int_lit(8), false);
-        let seed = induction_seed(
-            &ctx,
-            &env,
-            &HirForPattern::Identifier(LocalId::new(0)),
-            &iterable,
-            &written,
-        );
-        assert_eq!(seed, Some((LocalId::new(0), Interval::range(0, 7))));
-    }
-
-    #[test]
-    fn test_induction_seed_written_var_is_not_seeded() {
-        // A body reassignment of the induction var forbids the range seed.
-        let ctx = ctx();
-        let env = Env::new();
-        let mut written = HashSet::new();
-        written.insert(LocalId::new(0));
-        let iterable = range(int_lit(0), int_lit(8), false);
-        let seed = induction_seed(
-            &ctx,
-            &env,
-            &HirForPattern::Identifier(LocalId::new(0)),
-            &iterable,
-            &written,
-        );
-        assert_eq!(seed, None);
-    }
-
-    #[test]
-    fn test_run_loop_lcg_style_transfer_converges_and_proves_nonneg() {
-        // `seed = (seed * 1103515245) % 2147483647`, entered at 12345 — the LCG
-        // shape `mod.rs`'s end-to-end test exercises through `HirStmtKind::While`,
-        // pinned here at the `run_loop` fixpoint: the modulus threshold in the ladder
-        // keeps the widened bound at `M-1` instead of losing it to `+inf`.
-        let ctx = ctx_with_thresholds(vec![2147483646]);
-        let mut entry = Env::new();
-        env_set(&mut entry, &ctx, LocalId::new(0), Interval::constant(12345));
-        let result = run_loop(
-            &ctx,
-            entry,
-            LoopSeeds::none(),
-            RangeMode::Stamp,
-            |c, e, _mode| {
-                let mut e = e;
-                let seed = env_get(&e, c, LocalId::new(0));
-                let next = seed
-                    .mul(Interval::constant(1103515245))
-                    .rem_const(2147483647);
-                env_set(&mut e, c, LocalId::new(0), next);
-                BodyExit {
-                    next_step: e,
-                    broken: None,
-                }
-            },
-        );
-        let proven = env_get(&result, &ctx, LocalId::new(0));
-        assert!(proven.is_nonneg(), "the LCG seed must stay provably >= 0");
-        assert_eq!(proven, Interval::range(0, 2147483646));
-    }
-
-    #[test]
-    fn test_run_loop_ungrounded_growth_exhausts_cap_and_falls_back_to_top() {
-        // A transfer growing the bound by exactly 1 each round, over a threshold
-        // ladder dense enough to snap to that value every round (never jumping to
-        // +inf early) — the shape that exhausts `WIDEN_ROUND_LIMIT` without two
-        // consecutive rounds agreeing, so the head collapses to all-⊤ before the
-        // final transfer and the bound is lost rather than stamped stale.
-        let ctx = ctx_with_thresholds((1..=64).collect());
-        let mut entry = Env::new();
-        env_set(&mut entry, &ctx, LocalId::new(0), Interval::constant(0));
-        let result = run_loop(
-            &ctx,
-            entry,
-            LoopSeeds::none(),
-            RangeMode::Stamp,
-            |c, e, _mode| {
-                let mut e = e;
-                let cur = env_get(&e, c, LocalId::new(0));
-                let next = match cur {
-                    Interval::Range { hi, .. } if hi != NEG_INF && hi != POS_INF => {
-                        Interval::range(0, hi + 1)
-                    }
-                    _ => Interval::top(),
-                };
-                env_set(&mut e, c, LocalId::new(0), next);
-                BodyExit {
-                    next_step: e,
-                    broken: None,
-                }
-            },
-        );
-        assert_eq!(env_get(&result, &ctx, LocalId::new(0)), Interval::top());
     }
 }

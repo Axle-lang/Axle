@@ -1,0 +1,73 @@
+// EXPECTED_EXIT: 0
+// CROSSING: v3 multi-versioning × a hot loop moved out of a throwing function ×
+// a store through a `mut f32[]` PARAMETER — CROSS-CHECKED against a twin the
+// vectoriser is told to leave scalar.
+//
+// A body that can throw is not copied whole; only its float loop moves out, into
+// a function of its own with a v3 copy. The loop writes through `dst`, a
+// parameter: the moved function receives the address of the same elements, so
+// every store must land in the caller's buffer. A move that handed it a copy, or
+// refused nothing and lost the write, shows as an element the twin wrote and
+// this one did not.
+//
+// exit codes: 10·(k+1) + 1 for size k when an element differs, 2 when the throw
+// is not caught where it was raised.
+
+exception Bad {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+fn post(src : f32[], mut dst : f32[], n : i32, k : f32) : void ! Bad {
+    if (n < 0) { throw Bad("negative"); }
+    for (i of 0..n) {
+        dst[i] = src[i] * k + (0.25 as f32);
+    }
+}
+
+fn post_scalar(src : f32[], mut dst : f32[], n : i32, k : f32) : void {
+    @vectorize(disable)
+    for (i of 0..n) {
+        dst[i] = src[i] * k + (0.25 as f32);
+    }
+}
+
+fn check(n : i32) : i32 {
+    var src : f32[] = new f32[64];
+    var got : f32[] = new f32[64];
+    var want : f32[] = new f32[64];
+    for (i of 0..64) {
+        src[i] = (i as f32) * (0.75 as f32) - (3.0 as f32);
+    }
+    try {
+        post(src, mut got, n, 1.5 as f32);
+    } catch e : Bad {
+        return 2;
+    }
+    post_scalar(src, mut want, n, 1.5 as f32);
+    for (i of 0..64) {
+        if (got[i] != want[i]) { return 1; }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let sizes : i32[] = [0, 1, 7, 8, 9, 31, 32, 33, 64];
+    for (k of 0..sizes.length) {
+        let failed : i32 = check(sizes[k]);
+        if (failed != 0) {
+            return 10 * ((k as i32) + 1) + failed;
+        }
+    }
+    var thrown : i32 = 0;
+    let src : f32[] = new f32[4];
+    var dst : f32[] = new f32[4];
+    try {
+        post(src, mut dst, -1, 1.0 as f32);
+    } catch e : Bad {
+        thrown = 1;
+    }
+    if (thrown != 1) { return 2; }
+    return 0;
+}

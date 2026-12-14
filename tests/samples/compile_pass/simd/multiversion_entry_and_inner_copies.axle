@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// The program entry and a function with a 256-bit signature both get an
+// `x86-64-v3` copy on a default x86-64 build, and every body answers the same.
+//
+// `main` holds the hot loop, so it is copied like any function. The original
+// keeps the entry role: its prologue runs first, then the switch, and its exit
+// returns what the copy answered.
+//
+// `square` takes and returns an `f32x8` by value. A v3 body passes that vector
+// in one register and a build-level body in two, so no switch opens `square`:
+// its copy is an inner copy, called only from `main`'s copy, and the original
+// stays for the original `main`. Each call that carries the vector is v3 to v3
+// or build level to build level.
+//
+// The integration test runs this binary as the host allows and under
+// `AXLE_SIMD_LEVEL=1`; both must exit 0.
+
+fn square(v : f32x8) : f32x8 {
+    let doubled : f32x8 = v + v;
+    return doubled * v;
+}
+
+fn main() : i32 {
+    var xs : f32[] = new f32[64];
+    for (i of 0..64) {
+        xs[i] = (i % 5) as f32;
+    }
+    var acc : f32x8 = f32x8.splat(0.0);
+    for (i of 0..8) {
+        let at : i32 = i * 8;
+        acc = acc + square(f32x8.load(xs, at));
+    }
+    // Every lane sums 2 * x^2 over eight values of `i % 5`: lane `k` sees
+    // x = (k + 8j) % 5 for j in 0..8.
+    let two : f32 = 2.0;
+    var want : f32 = 0.0;
+    for (i of 0..64) {
+        let x : f32 = (i % 5) as f32;
+        want = want + two * x * x;
+    }
+    if (acc.sum() != want) { return 1; }
+    let fused : f32x8 = f32x8.splat(3.0).fma(f32x8.splat(2.0), f32x8.splat(1.0));
+    if (fused.sum() != 56.0) { return 2; }
+    return 0;
+}

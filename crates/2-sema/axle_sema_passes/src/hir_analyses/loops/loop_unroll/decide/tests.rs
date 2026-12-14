@@ -137,6 +137,13 @@ fn vector_main_body() -> HirBlock {
     )
 }
 
+/// The meta of a loop `auto_vectorize` emitted over whole vectors.
+fn vector_main(source: Option<VectorizeHint>) -> HirLoopMeta {
+    let mut stamped = meta(source, HirTripCount::Unknown);
+    stamped.set_role(axle_hir::stmt::LoopRole::VectorMain);
+    stamped
+}
+
 fn meta(source: Option<VectorizeHint>, trip_count: HirTripCount) -> HirLoopMeta {
     HirLoopMeta {
         vectorize_hint: source,
@@ -327,7 +334,7 @@ fn test_decide_no_induction_short_trip_count_is_not_vectorised() {
 /// iteration; it gets the interleave boost.
 #[test]
 fn test_decide_no_induction_boosts_the_vector_main_loop() {
-    let v = decide_no_induction(&meta(None, HirTripCount::Unknown), &vector_main_body());
+    let v = decide_no_induction(&vector_main(None), &empty_body());
     assert_eq!(
         v.directive,
         LoopUnrollDirective::Boost(AUTOVEC_INTERLEAVE_FACTOR_NONZERO)
@@ -338,10 +345,7 @@ fn test_decide_no_induction_boosts_the_vector_main_loop() {
 /// A source `@vectorize` still outranks the interleave boost.
 #[test]
 fn test_decide_no_induction_source_hint_wins_over_vector_main_boost() {
-    let v = decide_no_induction(
-        &meta(Some(VectorizeHint::Disable), HirTripCount::Unknown),
-        &vector_main_body(),
-    );
+    let v = decide_no_induction(&vector_main(Some(VectorizeHint::Disable)), &empty_body());
     assert_eq!(
         v.directive,
         LoopUnrollDirective::Source(VectorizeHint::Disable)

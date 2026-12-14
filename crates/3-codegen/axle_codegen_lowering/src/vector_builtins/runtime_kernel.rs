@@ -1,6 +1,6 @@
-//! The vector shapes whose fused multiply-add and horizontal reductions run in
-//! a CPU-dispatched runtime kernel (`axle_runtime::simd_dispatch`) rather than
-//! as an inline LLVM intrinsic.
+//! The vector shapes whose fused multiply-add runs in a CPU-dispatched runtime
+//! kernel (`axle_runtime::simd_dispatch`) rather than as an inline LLVM
+//! intrinsic, on a target compiled without FMA.
 //!
 //! The set is typed here and must stay equal to
 //! `axle_common::limits::SIMD_DISPATCH_SHAPES`, the list the runtime registers
@@ -10,7 +10,9 @@
 
 use axle_hir_core::vector::{VectorElem, VectorShape};
 
-use crate::ProgramCodegen;
+use axle_hir::program::TargetTier;
+
+use crate::{read, ProgramCodegen};
 
 /// A shape the runtime holds a kernel for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,11 +33,19 @@ impl RuntimeKernel {
 
     /// The kernel a fused multiply-add on `shape` calls.
     ///
-    /// Only when the target lacks FMA: with it, `llvm.fma` is one instruction
-    /// per vector and the kernel would add a spill of three operands, an
-    /// indirect call and a reload for the same single-rounded answer.
+    /// Only when the body is compiled without FMA: with it, `llvm.fma` is one
+    /// instruction per vector and the kernel would add a spill of three
+    /// operands, an indirect call and a reload for the same single-rounded
+    /// answer. A body sema stamped [`TargetTier::X86V3`] or
+    /// [`TargetTier::X86V4`] has FMA whatever the build's own level, since only
+    /// a host of that level ever enters it.
     pub(super) fn for_fma(cg: &ProgramCodegen<'_, '_>, shape: VectorShape) -> Option<Self> {
-        Self::of(shape).filter(|_| !cg.opts.simd.has_fma)
+        let tier = cg.current_fn().map(|f| read::function::target_tier(cg, f));
+        let body_has_fma = match tier {
+            Some(TargetTier::X86V3 | TargetTier::X86V4) => true,
+            Some(TargetTier::Build) | None => cg.opts.simd.has_fma,
+        };
+        Self::of(shape).filter(|_| !body_has_fma)
     }
 
     fn shape(self) -> VectorShape {

@@ -7,8 +7,8 @@
 //! written.
 //!
 //! [`find`] takes the first region of a function that may leave it and reports
-//! where it sat ([`RegionAt`]) and what it reads from outside ([`Capture`], in the
-//! order the outlined function takes it). A `Tail` is admitted only behind a
+//! where it sat ([`RegionAt`]) and what it reads from outside (a `Capture`, in the
+//! order the outlined function takes it), from the shared `outlining::scan`. A `Tail` is admitted only behind a
 //! `{ return; }` guard whose other side is the rest of the body
 //! ([`returns_at_once`]); the `if`'s two blocks are asked directly.
 //!
@@ -22,14 +22,16 @@
 use std::collections::{BTreeSet, HashSet};
 
 use axle_common::OwnershipKind;
-use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::SelfAbiKind;
 
-use axle_hir::expr::{ExprWrite, HirCallTarget, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::{HirBlock, HirElse, HirForPattern, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
+use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
+use axle_hir::visitor::HirVisit;
+
+use crate::hir_passes::outlining::scan::{owns_nothing, Capture, Scan};
 
 /// Where the region sits in the body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,18 +43,6 @@ pub(super) enum RegionAt {
     Then { stmt: usize },
     /// The terminal `else` block of the `if` at top-level statement `stmt`.
     Else { stmt: usize },
-}
-
-/// What the region reads from outside itself, in the order the new function
-/// takes it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) enum Capture {
-    /// The caller's receiver.
-    SelfValue,
-    /// A caller parameter.
-    Param(ParamId),
-    /// A caller local declared before the region.
-    Local(LocalId),
 }
 
 /// An admitted region.
@@ -121,21 +111,8 @@ fn admit(
     result: Option<&HirExpr>,
     at: RegionAt,
 ) -> Option<Region> {
-    let mut scan = Scan {
-        program,
-        receiver: f.receiver_param(),
-        refused: false,
-        heavy: false,
-        declared: HashSet::new(),
-        read_locals: BTreeSet::new(),
-        written_locals: HashSet::new(),
-        read_params: BTreeSet::new(),
-        reads_self: false,
-        direct_locals: HashSet::new(),
-    };
-    for stmt in stmts {
-        scan.visit_stmt(stmt);
-    }
+    let mut scan = Scan::of(program, f, stmts);
+
     if let Some(result) = result {
         scan.visit_expr(result);
     }
@@ -155,20 +132,19 @@ fn admit(
         .collect();
 
     let admitted_locals = outer.iter().all(|l| {
+        let local = f.locals.iter().find(|local| local.id == *l);
         !scan.written_locals.contains(l)
-            && f.locals
-                .iter()
-                .find(|local| local.id == *l)
-                .is_some_and(|local| owns_nothing(program, &local.ty))
+            && local.is_some_and(|local| owns_nothing(program, &local.ty))
     });
-    let admitted_params = scan.read_params.iter().all(|p| {
-        f.params
-            .iter()
-            .find(|param| param.id == *p)
-            .is_some_and(|param| {
+
+    // A moved branch reads its parameters, as it reads its locals.
+    let admitted_params = scan.written_params.is_empty()
+        && scan.read_params.iter().all(|p| {
+            let param = f.params.iter().find(|param| param.id == *p);
+            param.is_some_and(|param| {
                 param.ownership != OwnershipKind::Owned || owns_nothing(program, &param.ty)
             })
-    });
+        });
 
     let admitted_self = !scan.reads_self || f.self_abi == SelfAbiKind::Pointer;
     let cleanups_inner = scan.direct_locals.iter().all(|l| scan.declared.contains(l));
@@ -188,221 +164,4 @@ fn admit(
         captures,
         declared: scan.declared,
     })
-}
-
-/// A value that has no teardown: copying it into a parameter duplicates
-/// nothing anyone must release.
-fn owns_nothing(program: &HirProgram, ty: &HirType) -> bool {
-    ty.is_value_primitive() || program.is_inert_value_ty(ty)
-}
-
-struct Scan<'p> {
-    program: &'p HirProgram,
-    /// The caller's receiver parameter, read as the receiver however it is
-    /// spelled.
-    receiver: Option<ParamId>,
-    refused: bool,
-    heavy: bool,
-    declared: HashSet<LocalId>,
-    read_locals: BTreeSet<LocalId>,
-    written_locals: HashSet<LocalId>,
-    read_params: BTreeSet<ParamId>,
-    reads_self: bool,
-    /// Locals a cleanup statement names directly rather than through an
-    /// expression.
-    direct_locals: HashSet<LocalId>,
-}
-
-impl Scan<'_> {
-    /// Whether a call through `target` may throw — a callee this pass cannot
-    /// resolve may.
-    fn may_throw(&self, target: &HirCallTarget) -> bool {
-        match target {
-            HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => false,
-            HirCallTarget::Function(_) | HirCallTarget::Method { .. } => self
-                .program
-                .resolve_call_fid(target)
-                .and_then(|fid| self.program.try_function(fid))
-                .is_none_or(HirFunction::may_throw),
-            HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Constructor(_)
-            | HirCallTarget::Indirect(_)
-            | HirCallTarget::Import(_) => true,
-        }
-    }
-}
-
-impl HirVisit for Scan<'_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::VariableDecl(decl) => {
-                self.declared.insert(decl.local);
-            }
-            HirStmtKind::ForOf(for_of) => match &for_of.pattern {
-                HirForPattern::Identifier(local) => {
-                    self.declared.insert(*local);
-                }
-                HirForPattern::Destructure(locals) => self.declared.extend(locals.iter().copied()),
-            },
-            HirStmtKind::DropEnumPayload { local, .. } => {
-                self.direct_locals.insert(*local);
-            }
-            HirStmtKind::DropClosureEnv { env_local, .. } => {
-                self.direct_locals.insert(*env_local);
-            }
-            // A statement that leaves the region, unwinds from it, or names
-            // something the new function would not have.
-            HirStmtKind::Return(_)
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::TryCatch(_)
-            | HirStmtKind::Synchronized(_)
-            | HirStmtKind::Defer(_)
-            | HirStmtKind::SuperCall(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::Error => self.refused = true,
-            // A `break` / `continue` in a top-level region targets a loop the
-            // region holds: the body's top level is inside none.
-            HirStmtKind::Expression(_)
-            | HirStmtKind::If(_)
-            | HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::Free(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropTraitObject { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::Block(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_) => {}
-        }
-        walk_hir_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        match expr.kind.write() {
-            // A store into a field or an element of a binding writes that
-            // binding: an outer value is handed to the new function by value,
-            // so a write through it would land in the copy.
-            Some(ExprWrite::Place(lvalue)) => match lvalue.root_binding() {
-                Some(RootBinding::Local(local)) => {
-                    self.written_locals.insert(local);
-                }
-                Some(RootBinding::Param(_)) => self.refused = true,
-                None => {}
-            },
-            Some(ExprWrite::AddrOf(inner)) => {
-                if matches!(
-                    inner.kind,
-                    HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
-                ) {
-                    self.refused = true;
-                }
-            }
-            None => {}
-        }
-        match &expr.kind {
-            HirExprKind::Local(local) => {
-                self.read_locals.insert(*local);
-            }
-            HirExprKind::Param(param) if Some(*param) == self.receiver => self.reads_self = true,
-            HirExprKind::Param(param) => {
-                self.read_params.insert(*param);
-            }
-            HirExprKind::SelfExpr => self.reads_self = true,
-            HirExprKind::Call(call) => {
-                if self.may_throw(&call.target) {
-                    self.refused = true;
-                }
-            }
-            HirExprKind::StackAlloc(a)
-            | HirExprKind::HeapAlloc(a)
-            | HirExprKind::SharedAlloc(a) => {
-                self.heavy = true;
-                if a.ctor.emits_call() {
-                    self.refused = true;
-                }
-            }
-            HirExprKind::NewArray(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::ArrayConcat { .. } => self.heavy = true,
-            // Captures the frame, suspends, or binds through a pattern.
-            HirExprKind::ArenaAlloc(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Error => self.refused = true,
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Unary(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::Prefetch(_) => {}
-        }
-        walk_hir_expr(self, expr);
-    }
-
-    /// A write target is not a read: `visit_expr` records it in
-    /// `written_locals`, and `admit` unions that set with the reads.
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        walk_hir_lvalue(self, lvalue);
-    }
 }

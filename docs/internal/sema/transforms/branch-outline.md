@@ -6,8 +6,10 @@ is paid for once.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/branch_outline/` — `mod.rs`
 (the module contract and the candidate filter), `pass.rs` (the driver loop),
-`region.rs` (which region may leave, and what it captures), `extract.rs` (the
-move). It runs post-check, right after `dce`. Tier `Optimise`.
+`region.rs` (which region may leave), `extract.rs` (the move). What a region
+reads, writes and declares is asked of the shared `hir_passes/outlining/scan.rs`,
+and its captures cross the call by `outlining/capture.rs`. It runs post-check,
+right after `dce`. Tier `Optimise`.
 
 ## The shape it answers
 
@@ -43,24 +45,24 @@ reserve:                             reserve:
 
 ## Candidates
 
-A body is a candidate when `inline_decision` would fold it: it is no larger than
-`limits::INLINE_HINT_STMT_THRESHOLD` statements, or it is declared
-`@inline(always)`. The frame of a candidate must also be one that a call can
-reproduce. A candidate is therefore not native, not async (and not an async
-frame), not a generic template or a carried body, and not arena-scoped, because
-folding and splitting both move arena scopes. It must not be a body that may throw,
-because the new call would need an unwind poll the caller does not have. A body
-that was already split out is never split again. Bodies that `inline_decision`
-keeps out of line (a cold heat, or `@inline(never)`) are skipped for the same
-reason: splitting them would move no cost off a caller that folds them.
+A body is a candidate when `inline_decision` would fold it. That means it is no larger
+than `limits::INLINE_HINT_STMT_THRESHOLD` statements, or it is declared `@inline(always)`.
 
 Those three verdicts (`is_template_body`, `uses_arena`, `may_throw()` — the
 error mask's answer) are official
 stamps of `run_analyses`, which runs after this pass. The pass computes them on
 entry from the same analyses (`template_body`, `arena_usage`, `may_throw`), as
-`licm` does for `may_throw`. It stays `Optimise`, declares no inter-phase
-`requires`, and does not depend on which earlier transform computed them. The final
-stamps supersede the entry ones for every later reader.
+`licm` does for `may_throw`, through `hir_analyses::effects::body_stamps`. It stays
+`Optimise`, declares no inter-phase `requires`, and does not depend on which earlier
+transform computed them. The final stamps supersede the entry ones for every later
+reader.
+
+It also records them as current (`AnalysesRun::body_stamps`) and its row keeps them,
+so the next reader (`simd_multiversion`) does not derive them again. That holds after
+a split because of the candidate gate: what leaves is a piece of a body that uses no
+arena, raises nothing and is no template, so the new function carries exactly the
+default stamps and the caller lost only code. A `branch_outline` test holds the
+stamps it leaves to a fresh derivation over a program that splits.
 
 ## The region
 

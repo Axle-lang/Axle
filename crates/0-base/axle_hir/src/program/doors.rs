@@ -39,6 +39,7 @@ impl HirProgram {
         let id = FunctionId::new(table_id(self.functions.len()));
         f.id = id;
         self.functions.push(f);
+        self.forget_body_stamps();
         id
     }
 
@@ -52,6 +53,7 @@ impl HirProgram {
             .functions
             .get_mut(id.0 as usize)
             .expect("set_function id must address a slot pre-reserved by push_function") = hf;
+        self.forget_body_stamps();
     }
 
     /// Add a type definition and return its [`TypeId`], minted here and nowhere

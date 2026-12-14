@@ -3472,6 +3472,10 @@ const PRIMED_READERS: &[(&str, &str)] = &[
         CPU_COUNT,
         include_str!("../../../4-runtime/axle_runtime/src/host/cpu_count.rs"),
     ),
+    (
+        "crates/4-runtime/axle_runtime/src/simd_dispatch/level_cap.rs",
+        include_str!("../../../4-runtime/axle_runtime/src/simd_dispatch/level_cap.rs"),
+    ),
 ];
 
 const ENV_SEAM: &str = "crates/4-runtime/axle_runtime/src/ffi/os_env.rs";

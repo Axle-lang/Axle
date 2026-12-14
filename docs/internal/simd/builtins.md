@@ -1,18 +1,18 @@
 # SIMD builtins — every `VectorOp` variant end-to-end
 
-**What.** The 31 vector operations (`splat`, `load`, `fma`, `sum`, `shuffle`, the conversions, the lane-wise integer ops, …), each with its surface form, its sema check, its LLVM lowering and its error codes.
+**What.** The 37 vector operations (`splat`, `load`, `fma`, `sum`, `shuffle`, the conversions, the lane-wise integer ops, …), each with its surface form, its sema check, its LLVM lowering and its error codes.
 
 **Why.** Each builtin has a surface spelling, a shape rule and an LLVM target. Keeping them in one table lets a reader find which check and which emission belong to a given spelling.
 
 **How.** Every surface form becomes one `VectorBuiltin` HIR call. Sema checks it and codegen lowers it, one arm per operation.
 
-The 31 [`axle_hir_core::vector::VectorOp`] variants are organized into six pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
+The 37 [`axle_hir_core::vector::VectorOp`] variants are organized into six pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
 
 `HirCallTarget::VectorBuiltin { shape: VectorShape, op: VectorOp }` is
 the single HIR variant covering every SIMD op (sema's `make_vec_call`
 builds it, codegen's `vector_builtins::lower` consumes it).
 
-## Master matrix — all 31 operations
+## Master matrix — all 37 operations
 
 | Op | Surface form | Arity | Sema check | LLVM / Runtime | Result | Errors |
 |---|---|---|---|---|---|---|
@@ -20,10 +20,10 @@ builds it, codegen's `vector_builtins::lower` consumes it).
 | **LiteralConstruct** | `Tx<L>(v₀,…,v_{L-1})` | L | exact arity E0717, per-arg E0716 | chained `insertelement` | `Vec<elem,L>` | E0716, E0717 |
 | **Load** | `Tx<L>.load(buf, i)` | 2 | `check_array_buf_arg` E0716, `check_integer_index_arg` | `compute_index_gep` + `load <L x elem>` + alignment | `Vec<elem,L>` | E0716 |
 | **Store** | `v.store(buf, i)` | 3 | buf/idx as Load, `shape.matches_vec` E0716 | `compute_index_gep` + `store <L x elem>` + alignment | `Unit` | E0716 |
-| **Fma** | `a.fma(b, c)` | 3 | float-only E0718, per-arg shape E0716 | runtime kernel OR `llvm.fma.v<L>f<bits>` | `Vec<elem,L>` | E0716, E0718 |
-| **Sum** | `v.sum()` | 1 | receiver shape only | runtime kernel OR `llvm.vector.reduce.fadd` / `.add` | `elem` | none |
-| **Max** | `v.max()` | 1 | receiver shape only | runtime kernel OR `llvm.vector.reduce.fmax` / `{s,u}max` | `elem` | none |
-| **Min** | `v.min()` | 1 | receiver shape only | runtime kernel OR `llvm.vector.reduce.fmin` / `{s,u}min` | `elem` | none |
+| **Fma** | `a.fma(b, c)` | 3 | float-only E0718, per-arg shape E0716 | `llvm.fma.v<L>f<bits>`, or the runtime kernel on a target without FMA | `Vec<elem,L>` | E0716, E0718 |
+| **Sum** | `v.sum()` | 1 | receiver shape only | float: the halving tree of `fadd`; integer: `llvm.vector.reduce.add` | `elem` | none |
+| **Max** | `v.max()` | 1 | receiver shape only | float: the halving tree of `a > b ? a : b`; integer: `llvm.vector.reduce.{s,u}max` | `elem` | none |
+| **Min** | `v.min()` | 1 | receiver shape only | float: the halving tree of `a < b ? a : b`; integer: `llvm.vector.reduce.{s,u}min` | `elem` | none |
 | **Eq** | `a.eq(b)` | 2 | per-arg shape E0716 | `{i,f}cmp` + `sext` to integer-mask | `Vec<int_elem,L>` | E0716 |
 | **Lt** / **Gt** | `a.lt(b)` / `a.gt(b)` | 2 | per-arg shape E0716 (signedness included) | `icmp {s,u}lt` / `{s,u}gt` by lane signedness, or ordered `fcmp olt` / `ogt`, + `sext` to integer-mask | `Vec<int_elem,L>` | E0714, E0715, E0716 |
 | **Movemask** | `v.movemask()` | 0 | integer-only E0718 | `icmp slt` + `bitcast` + `zext` to the mask word | `i32`, `i64` above 32 lanes | E0718 |
@@ -34,25 +34,28 @@ builds it, codegen's `vector_builtins::lower` consumes it).
 | **Insert** | `v.withLane(k, x)` | 2 | Extract's `k` checks, `type_matches_scalar` E0716 | `insertelement <L x elem>` | `Vec<elem,L>` | E0716 |
 | **Permute** | `a.shuffle(b, idx)` / `v.shuffle(idx)` of another length | 2–3 | indices literal-only, below `lanes` or `2·lanes` E0716, result shape nameable E0716 | two-source `shufflevector` | `Vec<elem,n>` | E0715, E0716 |
 | **StoreCompressed** | `v.storeCompressed(buf, i, mask)` | 4 | buf/idx as Store, mask = integer-mask shape E0716 | `llvm.masked.compressstore` | `Unit` | E0716 |
-| **Convert** | `T.convert(v)` | 1 | same lanes E0716, integer lanes E0718 | `sext` / `zext` / `trunc` | `Vec<to,L>` | E0714–E0718 |
-| **Saturate** | `T.saturate(v)` | 1 | as Convert, and narrowing E0716 | `{s,u}max` + `{s,u}min` + `trunc` | `Vec<to,L>` | E0714–E0718 |
+| **Convert** | `T.convert(v)` | 1 | same lanes E0716 | integers: `sext` / `zext` / `trunc`; with floats, the scalar `as`: `sitofp` / `uitofp`, `fptosi.sat` / `fptoui.sat`, `fpext` / `fptrunc` | `Vec<to,L>` | E0714–E0716 |
+| **Saturate** | `T.saturate(v)` | 1 | as Convert, integer lanes E0718, and narrowing E0716 | `{s,u}max` + `{s,u}min` + `trunc` | `Vec<to,L>` | E0714–E0718 |
 | **Reinterpret** | `T.reinterpret(v)` | 1 | same whole width E0716 | `bitcast` | `T` | E0714–E0716 |
-| **LaneMin** / **LaneMax** | `a.laneMin(b)` / `a.laneMax(b)` | 2 | integer lanes E0718, shape E0716 | `llvm.{s,u}{min,max}` | `Vec<elem,L>` | E0715, E0716, E0718 |
-| **Abs** | `v.abs()` | 1 | signed lanes E0718 | `llvm.abs` | `Vec<elem,L>` | E0715, E0718 |
+| **LaneMin** / **LaneMax** | `a.laneMin(b)` / `a.laneMax(b)` | 2 | shape E0716 | integers: `llvm.{s,u}{min,max}`; floats: `fcmp olt` / `ogt` + `select` (`combine_lanes`) | `Vec<elem,L>` | E0715, E0716 |
+| **Abs** | `v.abs()` | 1 | signed or float lanes E0718 | integers: `llvm.abs`; floats: `llvm.fabs` | `Vec<elem,L>` | E0715, E0718 |
 | **AddSaturating** / **SubSaturating** | `a.addSaturating(b)` / `a.subSaturating(b)` | 2 | integer lanes E0718, shape E0716 | `llvm.{s,u}{add,sub}.sat` | `Vec<elem,L>` | E0715, E0716, E0718 |
 | **MulHigh** | `a.mulHigh(b)` | 2 | integer lanes E0718, shape E0716 | ext + `mul` + `lshr` + `trunc` | `Vec<elem,L>` | E0715, E0716, E0718 |
 | **DotPairs** | `a.dotPairs(b)` | 2 | signed 8/16/32-bit lanes E0718, shape E0716 | `sext` + `mul` + even/odd `shufflevector` + `add` | `pair_sums` | E0715, E0716, E0718 |
 | **LeadingZeros** / **PopCount** | `v.leadingZeros()` / `v.popcount()` | 1 | integer lanes E0718 | `llvm.ctlz` / `llvm.ctpop` | `Vec<elem,L>` | E0715, E0718 |
+| **Sqrt** / **Floor** / **Ceil** / **Trunc** / **Round** | `v.sqrt()` / `v.floor()` / `v.ceil()` / `v.trunc()` / `v.round()` | 1 | float lanes E0718 | `llvm.sqrt` / `floor` / `ceil` / `trunc` / `round` | `Vec<elem,L>` | E0715, E0718 |
+| **Gather** | none: built by `hir_passes::idioms::gather_literal` from a literal list whose lanes all read one fixed-size buffer | 1 + L | none: the pass builds it, no surface form reaches sema | `llvm.masked.gather`, or a load and `insertelement` per lane, each lane guarded | `Vec<elem,L>` | none |
+| **GatherAddresses** | none: built by `hir_passes::idioms::gather_addresses` from a literal list whose lanes each call a function that is one raw read | L | none: the pass builds it, no surface form reaches sema | `llvm.masked.gather` over `inttoptr` pointers, or an unaligned load and `insertelement` per lane, no guard | `Vec<elem,L>` | none |
 
 ## Pages by operation family
 
 | Page | Covers |
 |---|---|
-| [`builtins/construct-and-memory.md`](builtins/construct-and-memory.md) | **Splat**, **LiteralConstruct**, **Load**, **Store**, **StoreCompressed** — vector construction and memory I/O |
+| [`builtins/construct-and-memory.md`](builtins/construct-and-memory.md) | **Splat**, **LiteralConstruct**, **Load**, **Store**, **StoreCompressed**, **Gather** (sema's form of a literal list that reads one buffer), **GatherAddresses** (the same for a list of raw reads) — vector construction and memory I/O |
 | [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md) | **Fma**, **Sum**, **Max**, **Min** — arithmetic and horizontal reductions |
 | [`builtins/compare-and-mask.md`](builtins/compare-and-mask.md) | **Eq**, **Lt**, **Gt**, **Movemask**, **EqMovemask**, **Select**, **Shuffle**, **Permute** — comparison, masking, and permutation |
 | [`builtins/convert.md`](builtins/convert.md) | **Convert**, **Saturate**, **Reinterpret** — lane-type changes: widen, narrow, pack |
-| [`builtins/lanewise.md`](builtins/lanewise.md) | **LaneMin**, **LaneMax**, **Abs**, **AddSaturating**, **SubSaturating**, **MulHigh**, **DotPairs**, **LeadingZeros**, **PopCount** — lane-by-lane integer arithmetic |
+| [`builtins/lanewise.md`](builtins/lanewise.md) | **LaneMin**, **LaneMax**, **Abs**, **Sqrt**, **Floor**, **Ceil**, **Trunc**, **Round**, **AddSaturating**, **SubSaturating**, **MulHigh**, **DotPairs**, **LeadingZeros**, **PopCount** — lane-by-lane arithmetic, float and integer |
 | [`builtins/lanes.md`](builtins/lanes.md) | **Extract**, **Insert** — lane read / write |
 
 ## Dispatch model
@@ -167,8 +170,6 @@ codegen surfaces the breach through one of:
   means the load or store the override was aimed at is not one.
 - `VECTOR_BUILTIN_NO_BASIC_VALUE` — the intrinsic call site produced no value,
   which means the intrinsic was declared returning `void`.
-- `VECTOR_BUILTIN_UNSUPPORTED_OP` — `reduce_op_tag()` returned `None`
-  for a reducer that reached `emit_runtime_reduce`.
 
 These are `internal_err` markers — they raise `CodegenError::Internal`
 and fail-loud during testing.
@@ -180,7 +181,7 @@ and fail-loud during testing.
   rejects any hand-typed `"vec.…"` string.
 - LLVM intrinsic names go through `labels::ll_*_intrinsic` factories.
 - Runtime trampoline symbol names go through
-  `axle_common::abi::symbol::{SIMD_INIT, simd_fma_symbol, simd_reduce_symbol}`.
+  `axle_common::abi::symbol::{SIMD_INIT, simd_fma_symbol}`.
   The same rule rejects any hand-typed `"__axle_simd_*"` string in compiler crates.
 - Lane scalar name (`"f32"`, `"i64"`, …) is always read from
   `VectorElem::name()` — never re-derived locally in either sema or

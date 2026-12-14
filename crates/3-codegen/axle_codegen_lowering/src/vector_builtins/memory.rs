@@ -62,7 +62,7 @@ fn lane_align(
 
 /// Element-aligns a lane `access` and, when `bytes` lets it state their type,
 /// tags it with the element's alias class — the module `//!`'s two sections.
-fn settle_lane_access<'ctx>(
+pub(super) fn settle_lane_access<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     shape: VectorShape,
     access: Instruction<'ctx>,
@@ -71,11 +71,13 @@ fn settle_lane_access<'ctx>(
     if !access.set_alignment(lane_align(cg, shape)?) {
         return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
     }
+
     if AliasTag::of(bytes).states_the_bytes() {
         cg.mcg
             .tbaa
             .attach_lane_access(access, &shape.elem.to_hir_type())?;
     }
+
     Ok(())
 }
 
@@ -89,12 +91,15 @@ pub(super) fn lower_load<'ctx, 'hir>(
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
+
     let buf = &args[0];
     let idx = &args[1];
+
     // `load(buf, i)` reads L lanes from `i`: a single-element guard would be
     // wrong and the intrinsic is unchecked.
     let access = IndexAccess::unguarded(buf, idx, buffer.len_source);
     let plan = GepPlan::read(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
+
     // The bare pointer, and the type is restated on purpose: a lane load reads
     // `N` elements through an address that describes one. That reinterpretation
     // is the builtin's whole contract, so it is the one place a width other than
@@ -120,19 +125,24 @@ pub(super) fn lower_store<'ctx, 'hir>(
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
+
     let buf = &args[0];
     let idx = &args[1];
     let val_expr = &args[2];
+
     // Unchecked: `store(buf, i, v)` writes L lanes from `i` (see load).
     let access = IndexAccess::unguarded(buf, idx, buffer.len_source);
+
     // A store: the lanes must land in the buffer, not in a copy of it.
     let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
+
     // The bare pointer, for the reason the lane load takes one: `N` lanes are
     // written through an address that describes one element.
     let gep = compute_index_gep(cg, access, plan)?.ptr();
     let val = cg.lower_expr(val_expr)?;
     let inst = cg.ir().store(gep, val)?;
     settle_lane_access(cg, shape, inst, buffer.bytes)?;
+
     // Store returns `Unit`, so value-flow stays uniform with scalar statements.
     Ok(cg.unit_placeholder())
 }
@@ -150,6 +160,7 @@ pub(super) fn lower_store_compressed<'ctx, 'hir>(
     let [buf, idx, mask, val] = args else {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     };
+
     let access = IndexAccess::unguarded(buf, idx, buffer.len_source);
     let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
     let gep = compute_index_gep(cg, access, plan)?.ptr();

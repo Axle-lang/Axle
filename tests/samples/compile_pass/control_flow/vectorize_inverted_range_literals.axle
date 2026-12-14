@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// A counted range whose last value lies far below its first runs no iteration.
+// The distance `hi - lo` between two literals overflows the counter's width
+// here, so the vectorised form must test the order of the bounds before it
+// trusts that distance; a loop that ran would write the sentinel into `b`.
+fn main() : i32 {
+    var a : i32[] = new i32[4096];
+    for (i of 0..4096) {
+        a[i] = 1;
+    }
+    var b : i32[] = new i32[4096];
+    for (i of 1..-2147483648) {
+        b[i] = a[i] + 1;
+    }
+    return b[7];
+}

@@ -14,8 +14,7 @@ use axle_codegen_llvm_kernel::ir::{FnBuilder, Int, Value};
 
 use super::{bit_vector, VectorBitOperands};
 use crate::error::CodegenError;
-use crate::labels;
-use crate::ProgramCodegen;
+use crate::{labels, ProgramCodegen};
 
 /// The two integer operands of a bitwise op.
 #[derive(Clone, Copy)]

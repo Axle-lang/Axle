@@ -440,15 +440,20 @@ hint described below, which only *asks* LLVM to try.
 
 ### What the rewrite covers
 
-The rewrite recognises two loop forms. Both use a `for (i of lo..hi)` loop over
-a range whose bounds are pure: a local, a parameter or a literal.
+The rewrite recognises a `for (i of lo..hi)` loop over a range whose bounds are
+pure: a local, a parameter or a literal the body never writes. The body is any run
+of the statements below. The compiler first describes what the loop *computes*,
+then decides from that description, so a spelling that means the same thing is
+treated the same.
 
-**The element-wise store.** The body is one statement, `d[i] = <expression>`.
-Every array read in the expression is `s[i]` at the *same* index `i`. The index
-is used only to address arrays, never as a value. Same-index access means each
-lane touches only its own element, so the lanes are independent. That makes the
-rewrite sound even when `d` aliases a source, as in `d[i] = d[i] + s[i]`, and no
-alias analysis is needed.
+**Element-wise stores.** `d[i] = <expression>`. Every array read in the expression
+is `s[i]`, or `s[i + k]` / `s[i - k]` for a literal `k`. The index is used only to
+address arrays, never as a value. Same-index access means each lane touches only
+its own element, so the lanes are independent. That makes the rewrite sound even
+when `d` aliases a source, as in `d[i] = d[i] + s[i]`. A read ahead of the index
+(`s[i + 1]`) is also safe against an aliasing destination; a read behind it
+(`s[i - 1]`) is vectorised only when the compiler can prove `s` and `d` are
+different allocations, such as two arrays created in the same function.
 
 Inside that statement, these expressions vectorise:
 
@@ -497,10 +502,14 @@ target `d` is a dynamic `T[]`, or an owned or borrowed pointer. A fixed-size
 
 **Lane width.** The rewrite uses the widest register the target executes that
 the trip count can fill. That is 512 bits on AVX-512F, 256 on AVX2, and the
-128-bit baseline otherwise. When a constant trip count cannot fill the widest
-shape, the width halves until it fits. The lane count therefore depends on the
-machine you compile for, and a loop of twelve `i32` iterations fills eight lanes
-but not sixteen.
+128-bit baseline otherwise. A default x86-64 build plans 256-bit lanes too: it
+carries an AVX2 copy of its vector functions, chosen at startup on a host that
+has AVX2 and FMA, and on any other host the same lanes run as two 128-bit halves.
+When a constant trip count cannot fill the widest shape, the width halves until
+it fits. The lane count therefore depends on the machine you compile for, and a
+loop of twelve `i32` iterations fills eight lanes but not sixteen. A loop that
+mixes widths (a `u8` source widened to `i32`) sizes its lanes by the widest
+element.
 
 **Trip counts.**
 
@@ -528,17 +537,37 @@ at a non-negative literal. Otherwise the loop stays scalar.
 |---|---|
 | **Reductions with another operator**: `max`, `min`, `*`, `-` | the pass recognises one accumulator shape, `acc = acc + …`. Every other operator needs its own identity value and its own horizontal reduction. |
 | **Float reductions without `@float(fast)`** | splitting a float sum into lane partials changes its rounding |
-| **Stencils and shifted index**: `d[i] = a[i-1] + a[i+1]` | lane `i` would need a neighbour's input, so the lanes are not independent |
-| **`%` (modulo)** | no safe vector form is emitted, so it stays scalar with its per-element divisor check |
+| **A read of the previous result**: `d[i] = d[i-1] + a[i]` | each lane needs the lane before it, so the lanes are not independent |
+| **A shifted read behind the index of an array that may alias the destination**: `d[i] = a[i-1]` where `a` is a parameter | the compiler cannot prove `a` and `d` are different arrays, so it keeps the original order |
+| **`%` (modulo) and shifts** | no safe vector form is emitted, so they stay scalar with their per-element checks |
 | **Runtime or trapping `/`**: `d[i] = a[i] / x` | a vector divide guard would abort a whole chunk, changing which stores had already happened |
 | **Float negation**: `d[i] = -f[i]` on floats | `0.0 - x` differs from `-x` at `x = +0.0`, because IEEE keeps `+0.0` and `-0.0` distinct |
+| **An integer-to-float or float-to-integer conversion** | the lane conversion exists for integers only |
 | **Fixed-size `T[N]` destinations** | the array is the storage, and the loop stays scalar |
 | **Multi-statement bodies, conditional stores, computed indices** | outside the single-statement, same-index shape |
 | **A loop whose start is a runtime value, over a buffer of unknown length** | the bounds precheck covers the end of the range only, so it needs a literal start |
 
-A reduction like `for (i of 0..n) { sum = sum + a[i]; }` is common, and it is
-covered for integers. For a `max` or `min` reduction, write the manual form
-(`v.max()` over `f64x4` accumulators) when the loop is hot.
+A counted `while` is read as the range its counter walks, and is rewritten like
+the `for` over that range. The counter is declared on the line just above the
+loop, the test is `i < n` or `i <= n`, and the last statement of the body is
+`i = i + 1` (or `i += 1`, `i++`):
+
+```axle
+fn scaleInto(d : i32[], s : i32[], k : i32, n : i32) {
+    let mut i : i32 = 0;
+    while (i < n) {
+        d[i] = s[i] * k;
+        i = i + 1;
+    }
+}
+```
+
+Code after the loop reads the same counter the scalar loop leaves. A `while`
+that steps by another amount, writes its counter anywhere else, uses `break` or
+`continue`, or changes a name its test reads stays scalar. Loops over a range
+that the body itself changes stay scalar too. For a reduction the rewrite does
+not cover, write the manual form (`v.max()` over `f64x4` accumulators) when the
+loop is hot.
 
 ### Steering the rest with annotations
 
@@ -634,11 +663,15 @@ Sets the unroll factor to `N`. `N` must be a positive integer literal.
   2010 Westmere CPU, a 2015 Haswell and a 2023 Zen 4.
 - Compile errors surface wrong-shape problems at the call site, as the typed
   codes **E0714** to **E0718**, never as a runtime crash.
-- The automatic rewrite covers same-index maps, zip-maps, AXPY, integer
-  reductions, and float reductions under `@float(fast)`. For these shapes the
-  vector form is guaranteed whenever the transform passes run, which is `-O1`
-  and above. At `-O0` the loop stays as written. Other reductions, stencils,
-  `%` and float negation are not auto-vectorised. Use the manual types for them.
+- The automatic rewrite covers same-index and constant-offset maps, zip-maps,
+  AXPY, temporaries, conditional values, integer conversions, integer
+  reductions (`+ * & | ^ min max`), and float reductions under `@float(fast)`.
+  For these shapes the vector form is guaranteed whenever the transform passes
+  run, which is `-O1` and above. At `-O0` the loop stays as written. `%`,
+  shifts and float negation are not auto-vectorised. Use the manual types for
+  them.
+- A vectorised float loop computes the bits the scalar loop computes, unless the
+  function is `@float(fast)`.
 - `@vectorize` and `@unroll` are honoured at every optimisation level above
   `-O0`.
 
@@ -650,7 +683,7 @@ Sets the unroll factor to `N`. `N` must be a positive integer literal.
 | No implicit lane-shape conversion | change a lane type with `convert`, `saturate` or `reinterpret`, and a lane count with `shuffle` |
 | A `f32` lane literal cannot be written directly | a bare `0.0` is an `f64`, and there is no `f32` suffix. Bind an annotated `let` first. |
 | A `shuffle` index array must sit inline at the call | LLVM's `shufflevector` needs the permutation as a constant operand |
-| The automatic rewrite is deliberately partial | reductions with another operator, stencils, `%`, float negation, fixed-size destinations, runtime loop starts over unknown-length buffers and multi-statement bodies stay scalar. Use the manual surface there. |
+| The automatic rewrite is deliberately partial | `while` loops that are not counted by a step of one, `match` arms, `%`, shifts, float negation, stencils over arrays that may alias, fixed-size destinations and runtime loop starts over unknown-length buffers stay scalar. Use the manual surface there. |
 | Float reductions need `@float(fast)` | splitting a float sum into lane partials changes its rounding |
 | A signed and an unsigned lane shape never mix | `u32x4 + i32x4` is rejected with **E0001** |
 | `dotPairs` and `abs` are signed-only | each violation is **E0718** |

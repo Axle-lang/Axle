@@ -10,7 +10,7 @@
 // an arbitrary `i`; a claim of 1 on the `f64x8` half asserts the address
 // may be odd, which a strict-align target has to legalise against.
 
-fn scaleF64(buf : f64[64], blocks : i64) : void {
+fn scaleF64(mut buf : f64[64], blocks : i64) : void {
     let two : f64x8 = f64x8.splat(2.0);
     let zero : f64x8 = f64x8.splat(0.0);
     var b : i64 = 0;
@@ -22,7 +22,7 @@ fn scaleF64(buf : f64[64], blocks : i64) : void {
     }
 }
 
-fn copyBytes(ctrl : i8[64], blocks : i64) : void {
+fn copyBytes(mut ctrl : i8[64], blocks : i64) : void {
     var b : i64 = 0;
     while (b < blocks) {
         let v : i8x16 = i8x16.load(ctrl, b * 16);
@@ -40,8 +40,8 @@ fn main() : i32 {
         c[i] = 7 as i8;
         i = i + 1;
     }
-    scaleF64(f, 8);
-    copyBytes(c, 4);
+    scaleF64(mut f, 8);
+    copyBytes(mut c, 4);
     if (f[0] != 2.0) { return 1; }
     if (c[0] != 7 as i8) { return 2; }
     return 0;

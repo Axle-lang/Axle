@@ -5,7 +5,9 @@
 //! `None` for a type that is no vector and a name that is no vector builtin.
 
 mod op;
+mod result;
 mod shape;
+mod spelling;
 
 pub use op::VectorOp;
 pub use shape::{VectorElem, VectorShape};

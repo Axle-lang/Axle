@@ -13,6 +13,7 @@ mod locals;
 mod lookup;
 mod memory;
 mod places;
+mod vectors;
 
 pub use classes::{exception_coverage, type_relations};
 pub use flow::{
@@ -22,12 +23,15 @@ pub use flow::{
 pub use inventory::{emitted_bodies, guard_sites, indexed_accesses};
 pub use locals::{binders, local_collect, local_mentions, param_copies};
 pub use lookup::{function_extent, indices, span_index};
-pub use memory::{array_fill, borrowed_return, memory_effects, window_checks};
+pub use memory::{array_fill, borrowed_return, memory_effects, recomputable, window_checks};
 pub use places::{field_chain, field_slot_writes, named_type, place_peel};
+pub use vectors::{gather_lanes, raw_gather, raw_reader, vector_lanes};
 
 pub use call_result::CallResult;
 pub use field_slot_writes::FieldSlotWrites;
+pub use gather_lanes::GatherLanes;
 pub use local_collect::{record_binding_write, value_escapes_block, BindingReads, BindingWrites};
 pub use memory_effects::MemoryEffects;
 pub use param_copies::ParamCopy;
+pub use raw_reader::RawReaders;
 pub use search::Probe;

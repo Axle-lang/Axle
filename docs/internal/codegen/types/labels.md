@@ -184,8 +184,8 @@ lowering site:
   width suffix and that the near-twins (`cttz`/`ctlz`, `fshl`/`fshr`) stay
   distinct.
 - **Vector-overloaded stems** — `ll_fma_intrinsic(lanes, scalar)` and the
-  horizontal reductions (`ll_reduce_fadd_intrinsic(lanes, scalar)` →
-  `llvm.vector.reduce.fadd.v8f32`; `ll_reduce_or_i1_intrinsic(lanes)` →
+  integer horizontal reductions (`ll_reduce_iadd_intrinsic(lanes, scalar)` →
+  `llvm.vector.reduce.add.v4i32`; `ll_reduce_or_i1_intrinsic(lanes)` →
   `llvm.vector.reduce.or.v4i1`, used by the vector div guard to fold the
   per-lane mask to one `i1`). The lane tag belongs to the call site, and the
   `.v<lanes><lane>` mangling lives once, in

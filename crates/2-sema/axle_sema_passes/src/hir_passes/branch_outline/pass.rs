@@ -6,7 +6,7 @@ use axle_hir_core::verdict::InlineRequest;
 
 use axle_hir::program::{HirFunction, HirProgram};
 
-use crate::hir_analyses::{arena_usage, may_throw, template_body};
+use crate::hir_analyses::effects::body_stamps;
 
 use super::{extract, region};
 
@@ -18,9 +18,7 @@ use super::{extract, region};
 /// do not depend on which earlier transform happened to compute them; the final
 /// stamps supersede these for every later reader.
 pub(crate) fn run(program: &mut HirProgram) {
-    template_body::run(program);
-    arena_usage::compute(program);
-    may_throw::compute(program);
+    body_stamps::recompute(program);
     let plans: Vec<_> = program
         .functions
         .iter()
@@ -37,6 +35,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         extract::split(program, *index, region, &mut ids);
     }
     program.restore_node_id_allocator(ids);
+    body_stamps::keep_through_outlining(program);
 }
 
 /// Whether `f` is a body worth splitting: one some inline tier may fold into

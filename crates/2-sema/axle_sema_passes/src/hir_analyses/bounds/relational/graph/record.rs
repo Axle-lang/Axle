@@ -181,3 +181,59 @@ pub(crate) fn build_rec(
         }),
     })
 }
+
+/// Build the record of the guard a vector loop restates before its first
+/// test, posed as the access at the last index the loop reaches.
+///
+/// The precheck must be one unit-step level over a literal start, with the
+/// buffer's length read from a stamped source and the loop's end an affine term
+/// of a bare binding; anything else is left unrecorded and keeps its guard.
+/// The last index is `limit - 1 + (base - first)`, so the obligation is
+/// `limit + offset - 1 < length`. The first index, `base`, is a literal and the
+/// walk ascends, so a non-negative `base` is the whole lower half — a precheck
+/// whose `base` is negative is left unrecorded and keeps its below-zero trap.
+pub(crate) fn build_precheck_rec(
+    keys: &mut KeyMap,
+    precheck: &HirBoundsPrecheck,
+    seq: usize,
+    recv: Option<ParamId>,
+) -> Option<PendingRec> {
+    let [level] = precheck.levels.as_slice() else {
+        return None;
+    };
+
+    let walks_one_element = level.step == 1
+        && level.stride == 1
+        && precheck.extent == 1
+        && precheck.window == HirPrecheckWindow::default()
+        && precheck.index_limit.is_none()
+        && precheck.len_source != HirLenSource::Unknown;
+    if !walks_one_element {
+        return None;
+    }
+
+    let first = level.first.as_int_literal()?;
+    let base = precheck.base.as_int_literal()?;
+    if base < 0 {
+        return None;
+    }
+
+    let (end_term, end_off) = affine_index(&level.limit, recv)?;
+    let len_term = len_term_of(&precheck.receiver, recv)?;
+    let off = end_off
+        .checked_add(base.checked_sub(first)?)?
+        .checked_sub(1)?;
+    let idx_key = keys.intern(end_term)?;
+    let len_key = keys.intern(len_term)?;
+
+    Some(PendingRec {
+        seq,
+        hir_node: precheck.receiver.id,
+        idx_key,
+        len_key,
+        off,
+        shift_key: None,
+        halves: Halves::UpperOnly,
+        established: None,
+    })
+}

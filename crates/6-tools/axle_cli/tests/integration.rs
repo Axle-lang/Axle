@@ -696,6 +696,15 @@ mod short_trip_vectorize_ir;
 #[path = "integration/fma_inline_on_fma_target_ir.rs"]
 mod fma_inline_on_fma_target_ir;
 
+#[path = "integration/simd_multiversion_ir.rs"]
+mod simd_multiversion_ir;
+
+#[path = "integration/gather_literal_ir.rs"]
+mod gather_literal_ir;
+
+#[path = "integration/gather_addresses_ir.rs"]
+mod gather_addresses_ir;
+
 #[path = "integration/payload_binder_move_ir.rs"]
 mod payload_binder_move_ir;
 

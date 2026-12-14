@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// A default x86-64 build gives each 256-bit vector function an `x86-64-v3` copy
+// and enters it on a v3 host. The copy answers what the original answers, also
+// for the scalar arithmetic of a callee it takes in.
+//
+// `mad` is no vector function, so it is not copied: the copy's call to it is
+// inlined by LLVM, and the callee's `a * b + c` would fuse under the copy's FMA
+// unit when it keeps the default float mode's licence to. With `e = 2^-27`,
+// `(1 + e)(1 - e) - 1` is `-e^2` rounded once and `0` rounded twice: the
+// original, which has no FMA, answers `0`, and the copy must answer it too.
+// The licence is given up by the whole program, not by the copy alone.
+//
+// The integration test runs this binary as the host allows and under
+// `AXLE_SIMD_LEVEL=1`, which keeps a v3 host on the original body.
+
+fn mad(a : f64, b : f64, c : f64) : f64 {
+    return a * b + c;
+}
+
+fn dot3(x : f64, y : f64, z : f64, u : f64, v : f64, w : f64) : f64 {
+    return x * u + y * v + z * w;
+}
+
+fn scale_and_mad(src : f32[], mut dst : f32[], k : f32, a : f64[], b : f64[], c : f64[], mut out : f64[]) : void {
+    let factor : f32x8 = f32x8.splat(k);
+    for (i of 0..2) {
+        let at : i32 = i * 8;
+        (f32x8.load(src, at) * factor).store(dst, at);
+    }
+    out[0] = mad(a[0], b[0], c[0]);
+    out[1] = dot3(a[0], b[0], c[0], 1.0, 1.0, 1.0);
+}
+
+fn main() : i32 {
+    var src : f32[] = new f32[16];
+    for (i of 0..16) {
+        src[i] = i as f32;
+    }
+    var dst : f32[] = new f32[16];
+    let e : f64 = 7.450580596923828125e-9;
+    let one : f64 = 1.0;
+    var a : f64[] = new f64[1];
+    var b : f64[] = new f64[1];
+    var c : f64[] = new f64[1];
+    a[0] = one + e;
+    b[0] = one - e;
+    c[0] = 0.0 - one;
+    var out : f64[] = new f64[2];
+    let k : f32 = 0.5;
+    scale_and_mad(src, mut dst, k, a, b, c, mut out);
+
+    let want : f64 = 0.0;
+    if (out[0] != want) { return 1; }
+    if (out[0] != mad(a[0], b[0], c[0])) { return 2; }
+    if (out[1] != dot3(a[0], b[0], c[0], 1.0, 1.0, 1.0)) { return 3; }
+    for (i of 0..16) {
+        if (dst[i] != (i as f32) * k) { return 4; }
+    }
+    return 0;
+}
