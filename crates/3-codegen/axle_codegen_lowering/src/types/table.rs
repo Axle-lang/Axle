@@ -217,7 +217,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // Sema stops before handing codegen an `Error` placeholder.
             HirType::Error => return Err(internal_err(msg::HIR_TYPE_ERROR_REACHED_CODEGEN)),
         };
-
         Ok(out)
     }
 
@@ -259,11 +258,9 @@ impl<'ctx> HirTypeMapper<'ctx> {
         if self.stdlib_handle_classes.contains(&id) {
             return Ok(self.types.int(IntBits::B64).into());
         }
-
         if self.trait_type_ids.contains(&id) {
             return Ok(self.pointer_type().into());
         }
-
         match self.user_types.get(&id) {
             Some(st) => Ok((*st).into()),
             None => Err(internal_err(msg::unresolved_user_type(id))),
@@ -300,7 +297,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// operation (`umax`/`smax`), not the vector type.
     fn vector_type(&self, elem: &HirType, lanes: u32) -> Result<Repr<'ctx>, CodegenError> {
         let lane = self.map(elem)?;
-
         if lane.as_int().is_none() && lane.as_float().is_none() {
             return Err(internal_err(msg::vec_non_scalar_elem(elem)));
         }
@@ -330,7 +326,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// shape.
     pub(crate) fn param_abi_type(&self, param: AbiParam<'_>) -> Result<Repr<'ctx>, CodegenError> {
         let AbiParam { ty, passing } = param;
-
         // An address, whatever the type: a struct written through is the caller's
         // storage, and a struct only read is a copy made for the call — neither is
         // an aggregate to spread over arguments.
@@ -340,11 +335,9 @@ impl<'ctx> HirTypeMapper<'ctx> {
             }
             ParamPassing::ByValue => {}
         }
-
         if ty.is_static_array() {
             return Ok(self.pointer_type().into());
         }
-
         // A class instance travels by its storage's address, matching the call
         // site and the stdlib's pointer receiver; by value would be invalid IR.
         if self.is_pointer_abi_param(ty) {

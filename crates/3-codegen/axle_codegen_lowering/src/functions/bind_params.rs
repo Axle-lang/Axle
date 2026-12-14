@@ -36,7 +36,6 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
     // slots `0..n` and only the total count grows by the env slot. The body
     // reads captures through it at slot `n`.
     let env_slots = usize::from(read::function::closure_env(f).is_some());
-
     // The failure record trails for the same reason and never
     // meets the env: a function this signature tags takes no environment.
     let fail_slots = usize::from(read::function::fail_shape(cg, f) == FailShape::Tagged);
@@ -48,7 +47,6 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
          trailing closure env and failure record slots; a divergence here means the \
          declaration and the body disagree about the receiver's ABI contract"
     );
-
     for (i, p) in abi_params.iter().enumerate() {
         let incoming = calls::nth_param(llvm_fn, i)?;
         let s = match (read::parameter::passing(p), p.slot_class) {
@@ -74,6 +72,5 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
         };
         cg.state.bindings.params.insert(p.id.0, s);
     }
-
     Ok(())
 }

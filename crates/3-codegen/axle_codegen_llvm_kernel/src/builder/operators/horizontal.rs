@@ -107,8 +107,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// `fold` applied lane by lane to `low` and `high`: one step of the tree,
-    /// and the whole of a lane-wise float `laneMin` / `laneMax`, which pair
-    /// two bundles by the same scalar rule the reduction does.
+    /// and the whole of a lane-wise float min or max, which pairs two bundles
+    /// by the same scalar rule the reduction does.
     ///
     /// Refuses an integer bundle, as [`Self::fold_lanes`] does: the pairing
     /// is the float `max` / `min` rule, and an integer lane has its own.
@@ -170,7 +170,12 @@ mod tests {
             let ir = module.ir_text();
             assert_eq!(count(&ir, "fadd <"), STEPS, "{ir}");
             assert_eq!(count(&ir, "shufflevector"), 2 * STEPS, "{ir}");
-            assert!(ir.contains("shufflevector <8 x float> %v, <8 x float> %v, <4 x i32> <i32 4, i32 5, i32 6, i32 7>"), "{ir}");
+            assert!(
+                ir.contains(
+                    "shufflevector <8 x float> %v, <8 x float> %v, <4 x i32> <i32 4, i32 5, i32 6, i32 7>"
+                ),
+                "{ir}"
+            );
             assert!(ir.contains("extractelement <1 x float>"), "{ir}");
             assert!(!ir.contains("llvm.vector.reduce"), "{ir}");
         });

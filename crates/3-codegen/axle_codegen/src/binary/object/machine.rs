@@ -75,7 +75,6 @@ fn build_for_module(
     emit: &ObjectEmit<'_>,
 ) -> Result<Machine, CodegenError> {
     let triple = module.triple();
-
     // When the caller asks for the host CPU, surface its name + feature string
     // to LLVM so tight loops light up AVX2 / SSE4 / etc. `Generic` keeps the
     // safe default for reproducible outputs (CI, stdlib bitcode, …).

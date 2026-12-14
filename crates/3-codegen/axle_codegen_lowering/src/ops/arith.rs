@@ -394,8 +394,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
-    use axle_hir_core::verdict::DivGuard;
-    use axle_hir_core::verdict::{ArithFit, ArithOverflow, FpMode, OverflowSafety, PlainOverflow};
+    use axle_hir_core::verdict::{
+        ArithFit, ArithOverflow, DivGuard, FpMode, OverflowSafety, PlainOverflow,
+    };
 
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirParameter, HirProgram};

@@ -34,7 +34,7 @@ fn first_argument<'a>(line: &'a str, function: &str) -> &'a str {
 }
 
 #[test]
-fn a_wide_struct_only_read_is_a_readonly_noalias_pointer_parameter() {
+fn test_param_readonly_struct_wide_struct_only_read_is_a_readonly_noalias_pointer() {
     for level in [OptLevel::O0, OptLevel::O2, OptLevel::O3] {
         let ir = raw_ir_at(SAMPLE, level);
         let (define, _) = definition_of(&ir, "shade");
@@ -57,7 +57,7 @@ fn a_wide_struct_only_read_is_a_readonly_noalias_pointer_parameter() {
 }
 
 #[test]
-fn the_callee_reads_fields_through_the_pointer_and_takes_no_aggregate_apart() {
+fn test_param_readonly_struct_callee_reads_fields_through_the_pointer() {
     let ir = raw_ir_at(SAMPLE, OptLevel::O2);
     let (_, body) = definition_of(&ir, "shade");
 
@@ -73,7 +73,7 @@ fn the_callee_reads_fields_through_the_pointer_and_takes_no_aggregate_apart() {
 }
 
 #[test]
-fn the_call_site_passes_the_address_of_a_copy_made_for_the_call() {
+fn test_param_readonly_struct_call_site_passes_the_address_of_a_copy() {
     let ir = raw_ir_at(SAMPLE, OptLevel::O2);
     let (_, body) = definition_of(&ir, "main");
     let call = body
