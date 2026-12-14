@@ -77,7 +77,6 @@ impl HirTypeDef {
     /// [`HirProgram::resolved_def`]: crate::program::HirProgram::resolved_def
     pub fn reserved(kind: DeclaredKind, name: &str, span: Span) -> Self {
         let name = name.to_string();
-
         match kind {
             DeclaredKind::Struct => HirTypeDef::Struct {
                 name,

@@ -217,7 +217,6 @@ impl HirVisit for BindingReads {
         if let HirExprKind::Local(id) = expr.kind {
             self.locals.insert(id);
         }
-
         if let HirExprKind::Param(id) = expr.kind {
             self.params.insert(id);
         }
@@ -256,7 +255,6 @@ impl HirBlock {
                 walk_hir_expr(self, expr);
             }
         }
-
         let mut w = Writes {
             locals: HashSet::new(),
         };
@@ -288,7 +286,6 @@ pub fn record_binding_write(
     let Some(write) = expr.kind.write() else {
         return;
     };
-
     match write.binding(WriteReach::Rebinding) {
         Some(RootBinding::Local(id)) => {
             locals.insert(id);

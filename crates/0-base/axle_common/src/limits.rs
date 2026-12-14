@@ -11,7 +11,6 @@ use crate::IntKind;
 /// so a constant built through it needs no runtime check at its readers.
 const fn non_zero(count: u32) -> NonZeroU32 {
     assert!(count != 0, "a limit declared non-zero is zero");
-
     // SAFETY: the assertion above settled `count != 0`, and it is evaluated at
     // compile time for every constant this builds.
     unsafe { NonZeroU32::new_unchecked(count) }
@@ -565,11 +564,12 @@ pub const AUTOVEC_INTERLEAVE_FACTOR: u32 = 4;
 /// carries.
 pub const AUTOVEC_INTERLEAVE_FACTOR_NONZERO: NonZeroU32 = non_zero(AUTOVEC_INTERLEAVE_FACTOR);
 
-/// The most independent vector accumulators `auto_vectorize` splits one
+/// The most independent vector accumulators the auto-vectoriser splits one
 /// reduction across. A reduction's loop-carried chain is one dependent vector
 /// operation per iteration, so the loop runs at that operation's latency rather
 /// than its throughput; several chains, each folding every Nth vector, hide the
-/// latency, and are combined once after the loop. Read by the engine's target.
+/// latency, and are combined once after the loop. Read by
+/// `hir_passes::auto_vectorize`.
 pub const AUTOVEC_REDUCTION_ACCUMULATORS: u32 = 4;
 
 /// Inclusive upper bound of the `0..K` window the loop-unroll
@@ -736,15 +736,6 @@ pub const CODEGEN_UNIT_MIN_WEIGHT: u64 = 10_000;
 /// unbounded number of threads.
 pub const CODEGEN_UNITS_MAX: usize = 8;
 
-const _: () = assert!(SIMD_AVX2_LANE_BITS.count_ones() == 1);
-const _: () = assert!(SIMD_AVX512_LANE_BITS.count_ones() == 1);
-const _: () = assert!(SIMD_BASELINE_LANE_BITS < SIMD_AVX2_LANE_BITS);
-const _: () = assert!(SIMD_AVX2_LANE_BITS < SIMD_AVX512_LANE_BITS);
-
-// Allocation tiers are ordered: stack-array budget ⊆ stack-alloc max ⊆
-// huge-page floor, and the huge-page floor sits on the 2 MiB boundary.
-const _: () = assert!(STACK_ARRAY_BYTES_THRESHOLD <= STACK_ALLOC_BYTES_MAX);
-const _: () = assert!(STACK_ALLOC_BYTES_MAX < HUGE_PAGE_MIN_BYTES);
 /// Largest expanded size, in statements, of a body that carries no inline stamp
 /// and that a split build still defines in every unit.
 ///
@@ -757,6 +748,15 @@ const _: () = assert!(STACK_ALLOC_BYTES_MAX < HUGE_PAGE_MIN_BYTES);
 /// owned by one unit, as a large function always was.
 pub const CODEGEN_UNIT_REPLICATE_MAX_STMTS: u32 = 64;
 
+const _: () = assert!(SIMD_AVX2_LANE_BITS.count_ones() == 1);
+const _: () = assert!(SIMD_AVX512_LANE_BITS.count_ones() == 1);
+const _: () = assert!(SIMD_BASELINE_LANE_BITS < SIMD_AVX2_LANE_BITS);
+const _: () = assert!(SIMD_AVX2_LANE_BITS < SIMD_AVX512_LANE_BITS);
+
+// Allocation tiers are ordered: stack-array budget ⊆ stack-alloc max ⊆
+// huge-page floor, and the huge-page floor sits on the 2 MiB boundary.
+const _: () = assert!(STACK_ARRAY_BYTES_THRESHOLD <= STACK_ALLOC_BYTES_MAX);
+const _: () = assert!(STACK_ALLOC_BYTES_MAX < HUGE_PAGE_MIN_BYTES);
 const _: () = assert!(HUGE_PAGE_MIN_BYTES == 2 * 1024 * 1024);
 
 // The unroll factors are non-zero: `non_zero` fails the build for the
@@ -775,6 +775,9 @@ const _: () = assert!(SMALL_TRIP_MAX > 0);
 // a zero floor would split every hello-world.
 const _: () = assert!(CODEGEN_UNITS_MAX > 0);
 const _: () = assert!(CODEGEN_UNIT_MIN_WEIGHT > 0);
+// A ceiling under the hint tier would replicate fewer bodies than the tier
+// already does and leave the rule it extends with nothing to add.
+const _: () = assert!(CODEGEN_UNIT_REPLICATE_MAX_STMTS as usize >= INLINE_HINT_STMT_THRESHOLD);
 
 /// Largest byte count a single `readAsync` may ask the reactor for, whatever
 /// the caller passed.
@@ -784,6 +787,3 @@ const _: () = assert!(CODEGEN_UNIT_MIN_WEIGHT > 0);
 /// hostile length becomes a short read instead of a megabyte-scale allocation
 /// per pending read. A caller wanting more issues a second read.
 pub const ASYNC_READ_MAX_BYTES: i32 = 1 << 20;
-// A ceiling under the hint tier would replicate fewer bodies than the tier
-// already does and leave the rule it extends with nothing to add.
-const _: () = assert!(CODEGEN_UNIT_REPLICATE_MAX_STMTS as usize >= INLINE_HINT_STMT_THRESHOLD);

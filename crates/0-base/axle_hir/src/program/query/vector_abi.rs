@@ -133,7 +133,10 @@ impl HirProgram {
             Some(HirTypeDef::Alias { target, .. }) => {
                 self.wide_vector_within(target, floor_bits, seen)
             }
-            _ => false,
+            Some(
+                HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } | HirTypeDef::Trait { .. },
+            )
+            | None => false,
         }
     }
 }

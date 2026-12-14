@@ -202,7 +202,6 @@ impl SimdCapabilities {
             },
             Arch::X86_64 => Self::of_x86_cpu(cpu),
         };
-
         if let Some(features) = features {
             caps.apply_feature_tokens(features);
         }
@@ -240,7 +239,6 @@ impl SimdCapabilities {
             if token.is_empty() {
                 continue;
             }
-
             let (enabled, name) = if let Some(rest) = token.strip_prefix('+') {
                 (true, rest)
             } else if let Some(rest) = token.strip_prefix('-') {
@@ -248,7 +246,6 @@ impl SimdCapabilities {
             } else {
                 (true, token)
             };
-
             match name {
                 // Everything wider is built on the baseline: switching it off
                 // switches off what requires it.
@@ -265,7 +262,6 @@ impl SimdCapabilities {
                 // what it is built on and disabling one disables what needs it.
                 "avx2" => {
                     self.has_avx2 = enabled;
-
                     match enabled {
                         true => self.has_sse2_or_neon = true,
                         false => self.has_avx512f = false,
@@ -273,7 +269,6 @@ impl SimdCapabilities {
                 }
                 "avx512f" => {
                     self.has_avx512f = enabled;
-
                     if enabled {
                         self.has_avx2 = true;
                         self.has_sse2_or_neon = true;
@@ -281,7 +276,6 @@ impl SimdCapabilities {
                 }
                 "fma" => {
                     self.has_fma = enabled;
-
                     if enabled {
                         self.has_sse2_or_neon = true;
                     }

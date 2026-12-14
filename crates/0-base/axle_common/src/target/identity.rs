@@ -286,7 +286,6 @@ impl Target {
             variable,
             value: value.to_string(),
         };
-
         Ok(Self {
             os: Platform::from_rust_target_os(&os)
                 .ok_or_else(|| unsupported(CARGO_TARGET_OS_VAR, &os))?,

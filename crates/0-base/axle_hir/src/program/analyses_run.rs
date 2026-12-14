@@ -141,7 +141,7 @@ analyses_run! {
         /// the bodies as they now stand, so a reader may take them without
         /// deriving them again.
         ///
-        /// Cleared by every rewrite that does not declare it keeps them, and by
+        /// Cleared by every rewrite that does not declare that it keeps them, and by
         /// the table doors that add or replace a function; set only by
         /// `hir_analyses::effects::body_stamps`. A clear bit is the safe answer:
         /// the reader derives the stamps again.

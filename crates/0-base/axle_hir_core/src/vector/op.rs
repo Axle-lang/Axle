@@ -601,8 +601,17 @@ mod tests {
     }
 
     #[test]
-    fn only_fma_requires_float() {
+    fn test_requires_float_marks_fma_and_the_rounding_family_only() {
         assert!(VectorOp::Fma.requires_float());
+        for op in [
+            VectorOp::Sqrt,
+            VectorOp::Floor,
+            VectorOp::Ceil,
+            VectorOp::Trunc,
+            VectorOp::Round,
+        ] {
+            assert!(op.requires_float(), "{:?}", op);
+        }
         for op in [
             VectorOp::Splat,
             VectorOp::Load,
