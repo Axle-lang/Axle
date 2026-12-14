@@ -4,94 +4,85 @@
 
 # Axle
 
-**Low-level control, high-level code.**<br/>
-Classes, generics and `match` in readable, statically typed source,<br/>
-compiled ahead of time through LLVM into one native binary.<br/>
+**A statically typed language, compiled to native code, with memory managed by the compiler.**<br/>
+Because a language is judged twice, on the source you write and on the code the machine runs,<br/>
+Axle works on both: a readable syntax, and a back end that places memory, removes proven checks and vectorises loops.<br/>
 **No garbage collector. No lifetime annotations. No virtual machine.**
 
 [![Get started](https://img.shields.io/badge/get%20started-5B4BE1?style=for-the-badge&labelColor=1b1b2b)](https://doc.axle-lang.dev/guide) [![Language tour](https://img.shields.io/badge/language%20tour-1D6FB8?style=for-the-badge&labelColor=1b1b2b)](https://doc.axle-lang.dev/language/tour) [![Benchmarks](https://img.shields.io/badge/benchmarks-FF7A45?style=for-the-badge&labelColor=1b1b2b)](https://axle-lang.dev/benchmarks) [![Changelog](https://img.shields.io/badge/changelog-2E9E6B?style=for-the-badge&labelColor=1b1b2b)](CHANGELOG.md)<br/>
-[![Version](https://img.shields.io/badge/version-0.24.0-informational.svg)](CHANGELOG.md) [![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](#roadmap) [![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/) [![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-lightgrey.svg)](#quick-start) [![Corpus](https://img.shields.io/badge/corpus-2500%2B%20sample%20programs-brightgreen.svg)](tests/samples/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)<br/>
-<sub>[Quick start](#quick-start) · [Why Axle](#why-axle) · [Memory](#memory-without-a-gc-and-without-lifetime-annotations) · [Performance](#performance-is-designed-in) · [Concurrency](#concurrency-one-handle-two-backings) · [Errors](#errors-typed-and-never-silent) · [Built with Axle](#built-with-axle) · [Roadmap](#roadmap) · [Docs](#documentation)</sub>
+[![Version](https://img.shields.io/badge/version-0.24.0-informational.svg)](CHANGELOG.md) [![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](#roadmap) [![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/) [![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-lightgrey.svg)](#build) [![Corpus](https://img.shields.io/badge/corpus-2500%2B%20sample%20programs-brightgreen.svg)](tests/samples/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)<br/>
+<sub>[Why Axle](#why-axle) · [Build](#build) · [A taste](#a-taste-of-axle) · [Built with Axle](#built-with-axle) · [Memory](#memory-without-a-gc-and-without-lifetime-annotations) · [Performance](#performance-is-designed-in) · [Concurrency](#concurrency-one-handle-two-backings) · [Tooling](#tooling) · [Roadmap](#roadmap) · [Docs](#documentation)</sub>
 
 </div>
 
 ---
 
-```rs
-class Point {
-    x : f64,
-    y : f64,
-    constructor(x : f64, y : f64) { self.x = x; self.y = y; }
-
-    pub fn dist(self, other : Point) : f64 {
-        let dx = self.x - other.x;
-        let dy = self.y - other.y;
-        return (dx * dx + dy * dy).sqrt();
-    }
-}
-
-fn main() : i32 {
-    let a = new Point(0.0, 0.0);   // proven non-escaping → a stack slot
-    let b = new Point(3.0, 4.0);   // no malloc, no free, no GC
-    println(a.dist(b));            // 5.0
-    return 0;
-}
-```
-
 ## Why Axle
+
+Axle has two halves. The language: classes, structs, generics, traits, `match`
+and typed errors. The compiler: it decides where every object lives, proves
+which safety checks are redundant, and rewrites loops onto vector registers.
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-**🧠 Memory the compiler places**<br/>
-Every `new T()` lands on the **stack**, in an **arena**, on the **heap** or behind a **refcount**: the cheapest tier the compiler can prove safe. You never annotate it; `Shared<T>` is the one explicit opt-in.
+**🧠 Memory placed by the compiler**<br/>
+Stack, arena, heap or refcount: each object goes to the cheapest place that is provably safe. Nothing to annotate, and nothing to free by hand.
 
 </td>
 <td width="50%" valign="top">
 
-**🛡️ Safe by construction**<br/>
-Use after move, double free and an escaping borrow are **compile errors**. A `Closeable` resource must be closed on every path, or the program does not compile.
+**🛡️ Memory errors are compile errors**<br/>
+Use after move, double free, a reference that outlives its owner, a file left open on one path: each is reported at compile time, with the line.
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-**⚠️ Failure is part of the type**<br/>
-`fn read() : string ! IOException` reads as *a string, or an IOException*. Every call site handles it or passes it on. Nothing throws behind your back.
+**⚡ Vectorisation at three levels**<br/>
+The compiler rewrites plain loops onto vector registers. Vector types such as `f64x4` and `f32x8` are primitive types. One binary selects its AVX2 or AVX-512 code at startup.
 
 </td>
 <td valign="top">
 
-**⚡ First-class SIMD**<br/>
-Real vector types (`f64x4`, `f32x8`), fused multiply-add, an auto-vectoriser and `@vectorize`. One binary probes the CPU at startup and runs the widest instructions it has.
+**🔍 Checks removed when proven**<br/>
+Every index, null and division is checked. A check is removed where the surrounding code already proves it, and kept otherwise.
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-**🔍 Checks it can prove away**<br/>
-Bounds checks, null unwraps and divide guards vanish when the surrounding code already proves them, and stay when it doesn't. *When in doubt, the check stays.*
+**⚠️ Errors in the signature**<br/>
+`fn read() : string ! IOException` returns a string or raises an `IOException`. A caller handles it or declares it.
 
 </td>
 <td valign="top">
 
-**🔋 Batteries included**<br/>
-Lists, maps, sets, JSON, regex, sockets, an HTTP client, tasks and async I/O, and a C FFI in both directions.
+**🧵 One `await`**<br/>
+A parallel task and a coroutine both return a `Future<T>`, and `await` collects either.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🔦 Decisions you can read**<br/>
+`--emit=decisions` lists what each optimisation decided at each site, and the fact a refusal lacked.
+
+</td>
+<td valign="top">
+
+**🔋 Standard library**<br/>
+Collections, files, sockets, HTTP, JSON, regex, threads and channels, and a C FFI in both directions. The standard library is written in Axle.
 
 </td>
 </tr>
 </table>
 
-Native code usually makes you choose: manage memory by hand, spell out
-ownership in annotations, or pay a garbage collector on every run. Axle's bet is that the
-choice is not forced. Ownership is **inferred**:
-the compiler runs the ownership and escape analyses and writes every release
-itself.
-
-## Quick start
+## Build
 
 ```bash
 # 1. Prerequisites: Rust (stable) + LLVM 21
@@ -120,16 +111,28 @@ axle check                    # semantics only, no code generation
 axle fmt                      # format in place (--check to verify)
 ```
 
-Every stage of the pipeline is one flag away, including the IR **exactly as
-codegen emits it**, before LLVM has had the chance to make it look better than it
-is, and the journal of what each optimisation decided and why:
-
-```bash
-axle build prog.axle --emit={ast,hir,llvm,llvm-raw,asm,object,bitcode,header,decisions,checks,binary}
-axle build prog.axle --target aarch64-apple-darwin --target-features +neon
-```
-
 ## A taste of Axle
+
+```rs
+class Point {
+    x : f64,
+    y : f64,
+    constructor(x : f64, y : f64) { self.x = x; self.y = y; }
+
+    pub fn dist(self, other : Point) : f64 {
+        let dx = self.x - other.x;
+        let dy = self.y - other.y;
+        return (dx * dx + dy * dy).sqrt();
+    }
+}
+
+fn main() : i32 {
+    let a = new Point(0.0, 0.0);   // proven non-escaping → a stack slot
+    let b = new Point(3.0, 4.0);   // no malloc, no free, no GC
+    println(a.dist(b));            // 5.0
+    return 0;
+}
+```
 
 <table>
 <tr>
@@ -163,6 +166,33 @@ cfg ??= defaultBox();   // only when null
 <tr>
 <td valign="top">
 
+**Errors in the type**
+
+```rs
+fn risky(id : i32) : i32 ! Boom {
+    defer println("cleanup");   // every exit path
+    if (id < 0) { throw Boom("bad id"); }
+    return id * 2;
+}
+```
+
+</td>
+<td valign="top">
+
+**Integers that carry their range**
+
+```rs
+var level : i32<0..10> = 4;
+if (n >= 0 && n < 10) {
+    level = n;      // proven by the guard
+}
+```
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
 **Methods on the values they are about**
 
 ```rs
@@ -173,7 +203,7 @@ println("root = ${r.toString()}");
 </td>
 <td valign="top">
 
-**SIMD that lowers to real vector instructions**
+**Vectors as primitive types**
 
 ```rs
 let a : f64x4 = f64x4.splat(2.0);
@@ -186,11 +216,15 @@ let c = a.fma(b, a);   // a*b + a, fused
 </table>
 
 Also: structs with value semantics, monomorphised generics, enums with payloads,
-inheritance and traits, `for … of` iteration, `defer` for LIFO cleanup,
-`unsafe { }` as a hard gate for raw-pointer work, `extern "C"` in both
-directions, and a `use std::…` module system. The reader-facing tour is
-[`docs/public/language/tour.md`](docs/public/language/tour.md); the specification
-is [`docs/internal/language.md`](docs/internal/language.md).
+inheritance and traits, `@derive`, `for … of` iteration, `unsafe { }` as a hard
+gate for raw-pointer work, `extern "C"` in both directions, and a `use std::…`
+module system. Integer arithmetic wraps; `checkedAdd` and `saturatingAdd` say so
+when you mean something else.
+
+An exception a function can raise is declared after `!` or caught: an
+undeclared `throw` does not compile, and `defer` runs on the raising path too.
+The tour is [`docs/public/language/tour.md`](docs/public/language/tour.md); the
+specification is [`docs/internal/language.md`](docs/internal/language.md).
 
 ## Built with Axle
 
@@ -255,202 +289,219 @@ Windows only; on Linux and macOS they are not compiled.
 
 ## Memory without a GC, and without lifetime annotations
 
-The flagship. **Sema decides where every allocation lives; codegen transcribes.**
+Memory management answers two questions: **where a value lives**, and **who
+frees it**. In Axle the compiler answers both at compile time.
 
-| Tier | Chosen when | Cleanup |
-|------|------------|---------|
-| **Stack** | Escape analysis proves the value stays local | Frame pop |
-| **Arena** | Scoped and short-lived | O(1) bulk reset |
-| **Owned heap** | Escapes its frame (returned, stored) | A release the compiler inserts at the owner's scope exit |
-| **Shared** | Aliased or crossing threads (`Shared<T>`) | Refcount, atomic only for a class that can reach another thread; `Weak<T>` for cycles |
+**Where it lives.** The same `new` gets a different home depending on what the
+code does with the object:
 
-Ownership is **three parameter keywords** — borrow (the default), `mut`, `own` —
-checked by a branch-aware flow analysis. Use after move, double free and an
-escaping borrow are **compile errors**. Destructors (`drop()`), `defer` blocks,
-element-wise array teardown and cleanup on an exception path are all inserted by
-the compiler.
+```rs
+fn local() : f64        { let p = new Point(3.0, 4.0); return p.dist(p); }   // never leaves → stack
+fn make()  : Point      { return new Point(3.0, 4.0); }                      // outlives the call → heap, owned by the caller
+fn pool()  : Shared<Point> { return share new Point(3.0, 4.0); }             // several owners, asked for → refcount
+```
 
-The guarantee is tested by *running*, not by inspection:
+| Home | The compiler picks it when | Freeing costs |
+|---|---|---|
+| **Inside its parent** | an object is owned by one field for its whole life | nothing: one allocation instead of two |
+| **Stack** | the object never leaves its function | nothing: the frame goes away |
+| **Arena** | a burst of objects dies together, at the end of a function or of a loop turn | one cursor reset, whatever the count |
+| **Heap** | the object outlives the call that made it | one release, inserted by the compiler where its owner ends |
+| **Refcount** | you wrote `Shared<T>`: the only tier you ask for | a counter, atomic only if the object can reach another thread |
 
-- the sample corpus is compiled **and executed**, with its exit code asserted, at
-  several optimisation levels;
-- every runnable sample is also built with an allocation counter and held to
-  **as many releases as allocations**; a sample that is known to leak has to say
-  so, with a reason, and that list is only allowed to shrink;
-- inside the compiler, one ledger grants at most one release per storage, and a
-  function that acquires storage and never decides its release is refused as a
-  compiler error.
+**Who frees it.** Every value has exactly one owner, and the owner's scope
+ending is the release. A function says what it does with an argument in one
+word:
 
-Deep dive: [`docs/internal/memory/`](docs/internal/memory/README.md).
+```rs
+fn read(p : Point)      : f64  { return p.dist(p); }   // borrows: the caller keeps it
+fn nudge(mut p : Point) : void { p.x = p.x + 1.0; }    // writes through: the caller keeps it
+fn keep(own p : Point)  : void { }                     // takes it: the caller cannot touch it again
+```
+
+From there the compiler follows every path of your function and writes each
+release itself: destructors (`drop()`), array elements, the cleanup of an
+exception path. `defer` adds your own cleanup to every exit, and a `Closeable`
+resource left open on any path is a compile error.
+
+What it refuses, with the line that caused it:
+
+| You wrote | You get |
+|---|---|
+| a read of a value after `own` took it | `E0501`, with the move and the read both pointed at |
+| a borrow stored somewhere that outlives the call | a compile error, not a dangling pointer |
+| a stream opened and not closed on one branch | `E0511` |
+| a borrowed object handed to a thread | `E0509`: give it away with `own`, or share it with `Shared<T>` |
+
+A cycle of `Shared<T>` is the one thing counting cannot free: break an edge with
+`Weak<T>`.
+
+The guarantee is tested by *running*, not by inspection. The whole sample corpus
+is compiled **and executed** at several optimisation levels, and every runnable
+sample is built with an allocation counter and held to **as many releases as
+allocations**. A sample known to leak has to say so, with a reason, and that
+list is only allowed to shrink.
+
+To inspect the result: `axle build file.axle --emit=hir` prints `stack`, `new`
+or `shared` in front of every allocation, and `--alloc-stats` counts the
+allocations of a run. Deep dive: [`docs/internal/memory/`](docs/internal/memory/README.md).
 
 ---
 
 ## Performance is designed in
 
-The discipline is always the same: **measure, read the emitted IR, and fix the
-missing fact in the front end** instead of patching the back end. Every semantic
-fact is stamped on the HIR, so the optimiser sees what the front end proved.
+The principle: **the front end proves facts and passes them to the optimiser.**
+The compiler knows who owns a buffer, how long it is and what range an index
+stays in, and LLVM receives each of those facts.
 
-- **Bounds-check elision** — when the range analysis proves an index in bounds,
-  no guard is emitted.
-- **Attributes and metadata from proofs** — aliasing, ranges, nullability and
-  call effects reach LLVM only where an analysis established them.
-- **SIMD** — explicit `f64x4` / `f32x8` types, an auto-vectoriser that rewrites
-  scalar loops, and runtime dispatch on the CPU's features.
-- **Four memory tiers** — an arena reset is O(1); a stack-resident value costs
-  nothing to reclaim.
-- **Ask the compiler why** — `--emit=decisions` lists what each optimisation
-  decided at each site, and what stopped the ones that refused.
+| Concept | What happens | What you save |
+|---|---|---|
+| **Facts travel to the optimiser** | Ownership says a fresh buffer has no other name; analyses bound a value, prove a pointer non-null, a field immutable. Each proof becomes an LLVM attribute or metadata | Reloads, aliasing doubts, branches that cannot be taken |
+| **Checks removed by proof** | Two analyses work together: one tracks the range of each value, the other the relations between variables (`i < n` and `n <= a.length`), across calls and through containers | The bounds check, the null check and the divide guard of a hot loop |
+| **Memory that costs nothing** | Stack and arena placement, children folded into their parent, fields reordered so padding disappears | `malloc`, `free`, cache misses |
+| **Counters only when needed** | A `Shared<T>` whose class never reaches another thread counts with a plain add, not an atomic | A locked instruction on every copy |
+| **No wall around the library** | The standard library ships as compiler IR and is merged into your program before optimisation; generics are compiled per type; a call on a class is direct | Calls the optimiser could not see through |
+| **Arithmetic rewritten** | A division by a constant becomes a multiply and a shift; a divisor that does not change inside a loop gets the same treatment, computed once before it | The slowest instruction of an integer loop |
+| **Loops recognised** | A fill becomes `memset`, a copy `memcpy`, an invariant computation leaves the loop, a repeated one is computed once | Work redone on every turn |
 
-The harness is built in, so numbers are reproducible on your machine, including a
-head-to-head with the C++ and Rust versions of the same program:
+### Vectorisation
+
+Vector registers are part of the language, at three levels.
+
+**1. Your loops, rewritten for you.** No annotation, no vector type:
+
+```rs
+fn axpy(out : f64[], a : f64[], b : f64[], x : f64, n : i32) {
+    for (i of 0..n) { out[i] = a[i] * x + b[i]; }     // becomes a vector loop, fused multiply-add included
+}
+```
+
+The compiler rewrites this itself, before LLVM runs, so the vector form is a
+guarantee and not a cost-model guess. It covers element-wise maps, a store
+chosen by a condition, and reductions (sums, running minimum and maximum). The
+bounds of the whole range are checked once, ahead of the loop.
+
+**2. Vectors as primitive types.** From 64 to 512 bits, signed, unsigned and
+floating: `i8x16`, `u32x8`, `f32x8`, `f64x4`, `f32x16`. They take the ordinary
+operators, and the operations real kernels need:
+
+```rs
+fn lanewiseMin(a : i32x8, b : i32x8) : i32x8 {
+    return i32x8.select(a.lt(b), a, b);     // branch-free: the smaller lane of each pair
+}
+```
+
+`splat`, `load` / `store`, `fma`, `select`, `shuffle`, `movemask`, compressed
+stores, saturating and widening arithmetic, horizontal `sum` / `min`
+/ `max`.
+
+**3. One binary, every CPU.** A function that gains from wider registers is
+compiled several times: the portable body, an AVX2 + FMA copy, an AVX-512 copy.
+The program asks the CPU once at startup and each call takes the widest copy the
+machine can run. You ship one file.
+
+Floating point: a multiply and an add may fuse, but a sum is reordered only
+under `@float(fast)`, so a result does not depend on the machine.
+
+### Ask the compiler why
 
 ```bash
-axle bench prog.axle                           # time it (optionally against C++ / Rust)
-axle profile prog.axle                         # flamegraph the hot paths (Linux + perf)
-axle build prog.axle --timings --alloc-stats   # per-phase compile time, then an allocation tally
+axle build prog.axle --emit=decisions    # what each optimisation decided at each site, and the fact a refusal lacked
+axle build prog.axle --emit=checks       # every index that kept its guard, with file and line
+axle build prog.axle --emit=llvm-raw     # the IR exactly as emitted, before LLVM improves it
+axle bench prog.axle                     # time it, optionally against another implementation of the same program
+axle profile prog.axle                   # flamegraph the hot paths (Linux + perf)
 ```
+
+A slow program is fixed the same way each time: measure, read the IR, find the
+missing fact, prove it in the front end. The full list, with what the compiler
+*cannot* prove, is [`docs/public/optimisations/`](docs/public/optimisations/README.md).
 
 ---
 
 ## Concurrency: one handle, two backings
 
-Tasks and coroutines share **one** handle type, `Future<T>`, so they compose and
-one verb consumes both.
+There are three ways to run work concurrently:
 
-**Tasks** — `spawn` any call, get a typed `Future<T>`, `await` it:
+| You write | You hold | What runs | Use it for |
+|---|---|---|---|
+| `spawn f(x)` | `Future<T>` | a **task**: its own small stack, on a pool of threads sized from the machine | CPU work across cores, thousands at a time |
+| `async fn` | `Future<T>` | a **coroutine**: a state machine on an event loop, suspended at each `await` | waiting on many sockets and timers from one thread |
+| `Thread::run(f, x)` | `Thread` | a real OS thread, collected with `.join()` | a call that blocks its thread |
 
-```rs
-fn main() : i32 {
-    let a : Future<i32> = spawn heavy(21);   // runs on a stack the runtime owns
-    let b : Future<i32> = spawn heavy(21);   // ...alongside the first
-    return await a + await b;                // 42
-}
-
-fn heavy(x : i32) : i32 { return x * 2; }
-```
-
-**Async** — `async fn` mints the same handle, driven by the built-in event loop;
-`await` suspends without blocking a thread:
+A task and a coroutine hand back **the same `Future<T>`**, and `await` collects
+either one. The call site never says which it is:
 
 ```rs
-async fn work(x : i32) : i32 {
-    await Async::sleep(1);         // suspends the coroutine, frees the thread
+fn crunch(x : i32) : i32 { return x * 2; }
+
+async fn fetch(x : i32) : i32 {
+    await Async::sleep(1);                    // suspends the coroutine, frees the thread
     return x * 2;
 }
 
 fn main() : i32 {
-    let t : Future<i32> = work(21);
-    return await t;                // 42
+    let a : Future<i32> = spawn crunch(21);   // runs now, on another core
+    let b : Future<i32> = fetch(21);          // runs when the loop is entered
+    return await a + await b;                 // 84
 }
 ```
 
-`await all` joins a set of futures into one. A `Thread` is the third handle and
-the only one with a blocking verb: `Thread::run(f, args…)` gives a `Thread` you
-consume with `.join()`. `synchronized` blocks, atomics, latches and channels round
-out the model.
+The compiler enforces four rules:
 
-Details: [`docs/internal/concurrency/`](docs/internal/concurrency/README.md).
+- **A task owns what it receives, or shares it.** An argument is a value the
+  caller gives up, or a `Shared<T>`; a borrowed object is refused. A refcount is
+  atomic only for the classes that cross this way.
+- **A wait does not block a thread.** Waiting on a channel, a lock, a latch or
+  another task parks the *task* and gives its thread to the next one.
+- **Shared state is explicit.** `synchronized (x) { … }` for a section, atomics for a
+  single value, channels to stream from one task to another.
+- **A handle is consumed once.** `await f`, `f.timeout(ms)` and `await all fs` each
+  consume it; `await all` turns an array of futures into one array of results,
+  in order.
 
----
-
-## Errors: typed, and never silent
-
-A function's exception contract is part of its type, after `!`:
-
-```rs
-exception Boom {
-    constructor(msg : string) { super(msg); }
-}
-
-fn risky(id : i32) : i32 ! Boom {
-    defer println("cleanup");              // LIFO — runs on every exit path
-    if (id < 0) { throw Boom("bad id"); }  // attested in the `! Boom` contract
-    return id * 2;
-}
-
-fn main() : i32 {
-    try {
-        return risky(-1);
-    } catch e : Boom {
-        return 0;                          // also catchable as `Exception`
-    }
-}
-```
-
-Every exception a function can raise is **attested** in the `! E` clause or
-caught: an unhandled, unattested `throw` does not compile. Catches follow the
-class hierarchy, and `defer` runs on every path, the raising one included.
-
-The compiler holds its own output to the same standard. Every diagnostic carries
-a span, a plain-language message and a hint you can act on:
-
-```text
-[E0501] Error: Use of 'buf' after it was consumed by an `own` argument earlier on this path
-   ╭─[ prog.axle:6:12 ]
-   │
- 6 │     return buf[0] as i32;
-   │            ─┬─
-   │             ╰─── Use of 'buf' after it was consumed by an `own` argument earlier on this path
-   │
-   │ Help: Move the read above the consuming call, or clone the value before passing it.
-───╯
-```
-
-The catalogue of `E0xxx` codes: [`docs/internal/errors/`](docs/internal/errors/README.md).
+Details: [`docs/public/concurrency/`](docs/public/concurrency/tasks-and-async.md) ·
+internals: [`docs/internal/concurrency/`](docs/internal/concurrency/README.md).
 
 ---
 
 ## Standard library
 
-Written in Axle itself, over a thin native layer:
-
-| Module | What's inside |
-|---|---|
-| `collections` | `ArrayList`, `HashMap`, `HashSet` |
-| `io` | files, paths, streams |
-| `net` | TCP sockets, DNS, an HTTP client with async verbs |
-| `text` | string building, formatting, regex, JSON, CSV, URL, UUID, encoding, hashing |
-| `time` | instants, durations, clocks |
-| `concurrent` | `Thread`, locks, channels, atomics, latches, semaphores |
-| `numeric` | numeric helpers, math |
-| `sys` | environment, process, CLI arguments, system info |
-| `system` | levelled logging (`std::system::log`) |
-| `ffi` | the single libc / libm binding surface |
-| `core` / `lang` | the prelude types and the exception hierarchy |
-
-```rs
-use std::collections::HashMap;
-
-fn scores() : i32 {
-    let m = new HashMap<string, i32>();   // type inferred from `new`
-    m.put("alice", 10);
-    m.put("bob", 20);
-    return (m.get("alice") ?? 0) + (m.get("bob") ?? 0);   // 30 — get() returns a nullable
-}
-```
-
-The API reference is generated from doc comments by [`axle_doc`](crates/7-dev/axle_doc/).
+Written in Axle, over a thin native layer, and compiled into your program like
+your own code: `collections` · `io` · `net` (TCP, DNS, HTTP) · `text` (regex,
+JSON, CSV, formatting, hashing) · `time` · `concurrent` · `numeric` · `sys` ·
+`ffi`. Reference: [`docs/public/stdlib/`](docs/public/stdlib/overview.md).
 
 ---
 
 ## Tooling
 
-| Tool | What it does |
+One binary, `axle`, plus a language server.
+
+| You want to | Use |
 |---|---|
-| **`axle`** | `new`, `build`, `run`, `check`, `fmt`, `bench`, `profile`, `ports`, `toolchain`: one binary |
-| **Language server** (`axle-lsp`) | Diagnostics as you type, completion, go-to and rename across files, inlay hints, semantic highlighting, and hover that shows the **memory behaviour** of a value: its tier and its ownership |
-| **VS Code extension** ([`editors/vscode/`](editors/vscode/)) | Grammar, themes, snippets, walkthrough |
-| **JetBrains plugin** ([`editors/jetbrains/`](editors/jetbrains/)) | Every IDE of the IntelliJ platform: the language server through LSP4IJ, syntax highlighting that works before the server starts, the same colour palette as VS Code |
-| **Formatter** ([`axle_fmt`](crates/6-tools/axle_fmt/)) | Width-aware pretty-printer behind `axle fmt` |
-| **Projects** | An `axle.toml` manifest, `use crate::…` imports, path dependencies, workspaces, native-library linking |
-| **Cross-compilation** | `--target`, `--target-cpu`, `--target-features` |
-| **Benchmarks and profiles** | `axle bench`, `axle profile` |
-| **MCP server** ([`axle_mcp`](crates/7-dev/axle_mcp/)) | Lets an AI assistant check a snippet, read one function's HIR or IR, and ask why an optimisation refused |
+| **Start and iterate** | `axle new`, `axle run`, `axle check`, `axle fmt` · an `axle.toml` manifest, workspaces, path dependencies, native-library linking |
+| **See what the compiler did** | `--emit={ast,hir,llvm,llvm-raw,asm,decisions,checks,…}`: every stage of the pipeline is one flag away |
+| **Measure** | `axle bench`, `axle profile`, `--timings` (per-phase compile time), `--alloc-stats` (allocations of a run) |
+| **Ship elsewhere** | `--target`, `--target-cpu`, `--target-features`; `axle toolchain` installs what a Windows machine needs to link |
+| **Edit** | A language server with diagnostics as you type, completion, rename across files, and a hover that shows a value's **memory tier and ownership** · extensions for [VS Code](editors/vscode/) and the [JetBrains IDEs](editors/jetbrains/) |
+| **Work with an AI assistant** | An MCP server ([`axle_mcp`](crates/7-dev/axle_mcp/)): check a snippet, read one function's IR, ask why an optimisation refused |
+
+Every diagnostic carries a span, a plain message and a hint you can act on:
+
+```text
+[E0501] Error: Use of 'buf' after it was consumed by an `own` argument earlier on this path
+   ╭─[ prog.axle:6:12 ]
+ 6 │     return buf[0] as i32;
+   │            ─┬─
+   │             ╰─── Use of 'buf' after it was consumed by an `own` argument earlier on this path
+   │ Help: Move the read above the consuming call, or clone the value before passing it.
+───╯
+```
 
 ---
 
-## How the compiler is built
+## Architecture
 
 ```
 .axle ──lexer──▶ tokens ──parser──▶ AST ──sema──▶ HIR ──codegen──▶ LLVM IR ──lld──▶ native binary
@@ -459,98 +510,53 @@ The API reference is generated from doc comments by [`axle_doc`](crates/7-dev/ax
                                             (every decision is stamped on the HIR)
 ```
 
-Thirty-nine Rust crates in a strictly layered workspace. The founding contract —
-**sema decides, codegen transcribes** — means the back end never re-derives a
-semantic fact, which is what keeps the memory model trustworthy. Four kernel
-crates underneath own the mechanisms that must not be written twice: the interval algebra, the pass scheduler,
-the fixpoint engines, the release ledger, and a guarded LLVM IR builder.
+- **Sema decides, codegen transcribes.** Every decision is a field on the HIR;
+  the back end reads it and never works it out again.
+- **Thirty-nine Rust crates, strictly layered**, over four kernel crates that own
+  what must be written once: intervals, the pass scheduler, the fixpoint
+  engines, the release ledger, a guarded IR builder.
+- **Invariants are checked mechanically.** A lint over the syntax tree, a script
+  per property of the tree, each with a fixture it must reject; every link and
+  code citation in the docs is resolved on every test run.
 
-The invariants are enforced, not hoped for. A property of the code is a rule of
-[`axle_internal_lint`](crates/7-dev/axle_internal_lint/), asked of the syntax
-tree; a property of the tree around it is a script under
-[`tools/watchdogs/`](tools/watchdogs/). Each gate ships with a fixture it must
-reject — a gate nobody has seen fail is not a gate. Documentation is held the
-same way: [`axle_doccheck`](crates/7-dev/axle_doccheck/) resolves every link,
-path and code citation in both documentation trees and in every Rust comment, on
-every test run.
-
-The walk-through is **[ARCHITECTURE.md](ARCHITECTURE.md)**; the internals, written
-to be read *before* the code, are under [`docs/internal/`](docs/internal/README.md).
+The walk-through is **[ARCHITECTURE.md](ARCHITECTURE.md)**; the internals are
+under [`docs/internal/`](docs/internal/README.md).
 
 ---
 
 ## Roadmap
 
-Axle is **pre-1.0**. The language and the standard library still change between
-minor versions; every breaking change is listed, with its migration, in the
-[CHANGELOG](CHANGELOG.md).
+Axle is **pre-1.0**: the language and the library still change between minor
+versions, and every breaking change is in the [CHANGELOG](CHANGELOG.md) with
+its migration.
 
-**Shipped**
-
-- [x] Native compilation on Windows, Linux and macOS, to one self-contained binary
-- [x] A standard library written in Axle itself, over libc: files, network,
-      collections, text, JSON, time, concurrency
-- [x] A benchmark harness in the compiler (`axle bench`) and flamegraphs
-      (`axle profile`, alpha)
-- [x] Bounded integer types (`i32<0..28>`): the range is part of the type and
-      proven at compile time
-- [x] Declaration annotations (`@layout`, `@link`, `@float`, `@vectorize`, …)
-- [x] Projects, workspaces and path dependencies; `axle toolchain` installs what
-      a Windows machine needs to link
-- [x] The language documentation, the public site, and editor support for
-      VS Code and the JetBrains IDEs
-
-**In progress**
-
-- [ ] Performance: the auto-vectoriser and CPU-level dispatch reach more loop
-      shapes, and each remaining gap in the benchmark suite is closed by a fact
-      the front end proves
-- [ ] One language server behind both editors, with the same features in each
-- [ ] ARM64 as a tested, first-class target
-
-**Planned**
-
-| Area | What |
+| | |
 |---|---|
-| **Language** | Macros · multi-dimensional `for` loops over several ranges, bounds-proven and vectorised · inline LLVM IR, read and injected by codegen |
-| **Compute** | GPU kernels (`@gpu`), with the same native support SIMD has: the specification exists under [`docs/internal/gpu/`](docs/internal/gpu/README.md), the code does not |
-| **Tooling** | A unit-test framework · a package manager that resolves dependencies from git repositories · a debugger · a profiler beyond flamegraphs |
-| **Targets** | WebAssembly (a limited mode first), and with it a playground in the browser · Android |
-| **Runtime** | Loading `.axle` modules while the program runs |
-| **Documentation** | Versioned docs, shipped as Markdown that tools and agents can read, and available from the compiler itself · release notes on the site |
+| **Shipped** | Native binaries on Windows, Linux and macOS · the standard library · `axle bench` and `axle profile` · bounded integers (`i32<0..28>`) · annotations (`@layout`, `@float`, `@vectorize`, …) · projects and workspaces · VS Code and JetBrains support |
+| **In progress** | The vectoriser and CPU dispatch on more loop shapes · one language server behind both editors · ARM64 as a tested target |
+| **Planned** | Macros · GPU kernels (`@gpu`, [specified](docs/internal/gpu/README.md), not coded) · a unit-test framework, a package manager, a debugger · WebAssembly and a browser playground · Android |
+| **Not planned** | A garbage collector · lifetime annotations |
 
-**Not planned**: a garbage collector; lifetime annotations.
-
-Known gaps — bugs and leaks included — are listed openly, each with a
-reproduction, in the ledger under [`.claude/roadmap/`](.claude/roadmap/README.md).
+Known gaps, bugs and leaks included, are listed openly with a reproduction in
+[`.claude/roadmap/`](.claude/roadmap/README.md).
 
 ---
 
 ## Documentation
 
-| | |
-|---|---|
-| **User documentation** (tour, recipes, stdlib, interop) | [`docs/public/`](docs/public/SUMMARY.md) |
-| **Architecture** (pipeline, crates, layering) | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| **Language specification** | [`docs/internal/language.md`](docs/internal/language.md) |
-| **Compiler internals** (sema, codegen, memory, concurrency, LSP…) | [`docs/internal/`](docs/internal/README.md) |
-| **Coding constitution** | [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) |
-| **Release notes** | [CHANGELOG.md](CHANGELOG.md) |
-| **Open work** | [`.claude/roadmap/`](.claude/roadmap/README.md) |
-| **Windows setup** | [Build on Windows](docs/public/getting-started/build-windows.md) |
-
----
+[User docs](docs/public/SUMMARY.md) · [Architecture](ARCHITECTURE.md) ·
+[Language specification](docs/internal/language.md) ·
+[Compiler internals](docs/internal/README.md) ·
+[Coding rules](.claude/rules/CONVENTIONS.md) · [Changelog](CHANGELOG.md) ·
+[Build on Windows](docs/public/getting-started/build-windows.md)
 
 ## Contributing
 
-Axle is specification-first and heavily gated. In short: read the page for the
-area you touch, keep errors as typed data (no `panic!` or `unwrap` in
-production), update the page in the *same* commit as the behaviour it describes,
-and bring a test that fails without your change.
-
-The workflow, the commands and the definition of done are in
-**[CONTRIBUTING.md](CONTRIBUTING.md)**. Please read the
-[Code of Conduct](CODE_OF_CONDUCT.md). Security issues: [SECURITY.md](SECURITY.md).
+Read the page of the area you touch, keep errors as typed data, update the page
+in the same commit as the behaviour, and bring a test that fails without your
+change. The rest is in **[CONTRIBUTING.md](CONTRIBUTING.md)**. Please read the
+[Code of Conduct](CODE_OF_CONDUCT.md); security issues go to
+[SECURITY.md](SECURITY.md).
 
 ---
 
