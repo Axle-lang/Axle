@@ -68,6 +68,21 @@ the last index checked is `s · (end − 1) + member`. A load under a select arm
 reached only when the same `(buffer, shape)` is read unconditionally, the members
 of a record included.
 
+`OwedAccess::elements_read` answers how far a restated guard must reach from the
+index it names: `stride - member` for a member inside its record, the whole record
+for a member outside it (below the record, at its end, or at an extreme offset), so
+the arithmetic never leaves the record width and cannot overflow.
+
+## Bounded walks
+
+Every walk over the description's expression tree stops at one visit budget,
+`EXPANSION_LIMIT` (`crates/2-sema/axle_sema_kernel/src/vectorize/loads.rs`), and
+answers `Refusal::TooLarge` past it: the load walk of a statement and the
+uniformity walk of a shift count (`check.rs::is_uniform`). A shared operand is
+visited once per path to it, so a description built as layered sharing is
+exponential in its depth; the budget makes the cost and the stack independent of
+the description.
+
 ## The claim about a lane index
 
 The index of a lane access is `counter + base + offset`, a sum the exit door

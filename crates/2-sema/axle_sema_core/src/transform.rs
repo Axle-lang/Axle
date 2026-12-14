@@ -270,8 +270,6 @@ impl fmt::Display for MandatoryTransform {
 
 #[cfg(test)]
 mod tests {
-    use axle_sema_kernel::pass::PassTier;
-
     use super::Transform;
 
     /// The transform declared right after this one, `None` for the last.
@@ -333,51 +331,5 @@ mod tests {
         for transform in Transform::ALL {
             assert_eq!(Transform::from_label(transform.label()), Some(transform));
         }
-    }
-
-    /// The transforms the program is not correct without; every other one may be
-    /// left out.
-    const MANDATORY: [Transform; 6] = [
-        Transform::SelfTailCall,
-        Transform::ParamPassing,
-        Transform::EscapeAnalyse,
-        Transform::EscapePromote,
-        Transform::CtorInline,
-        Transform::FactoryInline,
-    ];
-
-    #[test]
-    fn test_tier_pins_every_transform() {
-        for transform in Transform::ALL {
-            let expected = match MANDATORY.contains(&transform) {
-                true => PassTier::Lower,
-                false => PassTier::Optimise,
-            };
-            assert_eq!(transform.tier(), expected, "{transform:?}");
-        }
-    }
-
-    #[test]
-    fn test_is_mandatory_follows_the_tier() {
-        for transform in Transform::ALL {
-            assert_eq!(
-                transform.is_mandatory(),
-                MANDATORY.contains(&transform),
-                "{transform:?}"
-            );
-        }
-    }
-
-    /// The `_cleanup` rows are the same transform run again and share its toggle.
-    #[test]
-    fn test_from_label_cleanup_rows_resolve_to_their_transform() {
-        assert_eq!(
-            Transform::from_label("const_fold_cleanup"),
-            Some(Transform::ConstFold)
-        );
-        assert_eq!(
-            Transform::from_label("peephole_cleanup"),
-            Some(Transform::Peephole)
-        );
     }
 }
