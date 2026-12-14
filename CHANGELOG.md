@@ -54,6 +54,7 @@ under **Breaking**.
 
 ### Fixed
 
+- A program that carries `x86-64-v3` copies of its vector functions answers the same bits at every level. A scalar callee inlined into a copy fused its `a * b + c` under the copy's FMA unit while the build-level body rounded twice, so a ray batch against a plane disagreed with the scalar query on a v3 host and not under `AXLE_SIMD_LEVEL=1`. Such a program gives up the licence to fuse; write `.fma()` for the fused answer.
 - A misspelled `--target-cpu` (`haswel`) or a processor with no 64-bit mode (`pentium4`) is now refused with a diagnostic that names the closest processor. It ended the compiler with an LLVM error.
 - A loop that reduces a buffer and then writes the same elements (`total = total + a[i]; a[i] = 0;`) now reads the value the source read, not the one the same iteration stored.
 - A record read at a stride (`s[3 * i + m]`) now guards the whole record range its vector load covers, not only the member the source names: a buffer one element short is refused or calls the source loop.

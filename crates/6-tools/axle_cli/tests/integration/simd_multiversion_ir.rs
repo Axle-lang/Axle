@@ -45,6 +45,11 @@ const REMATERIALISED_SPLAT: &str =
 /// the three levels' bodies answering alike.
 const V4_TIER: &str = "tests/samples/compile_pass/simd/multiversion_v4_tier_agrees.axle";
 
+/// A copy that calls a scalar callee which is itself no copy: the callee's
+/// arithmetic is inlined into a body compiled with an FMA unit.
+const INLINED_CALLEE: &str =
+    "tests/samples/compile_pass/simd/multiversion_inlined_callee_agrees.axle";
+
 /// The suffix an `x86-64-v3` copy's name carries (`naming::x86_v3_copy`).
 pub(crate) const COPY_SUFFIX: &str = "$v3";
 
@@ -187,6 +192,42 @@ fn test_simd_multiversion_loop_over_outer_splats_moves_out_and_takes_the_copy() 
     );
 }
 
+/// A build with copies gives up the licence to fuse in every function: an
+/// instruction that carries it would be fused by the copy's FMA unit once its
+/// function is inlined there, and the original, which rounds twice, would
+/// answer otherwise. The build at v3 has its own FMA unit, no copy, and keeps
+/// the licence: the control that keeps the first assertion from passing on a
+/// module that never carried one.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn test_simd_multiversion_a_build_with_copies_carries_no_fusing_licence() {
+    let path = workspace_root().join(INLINED_CALLEE);
+    let with_copies =
+        emit_ir_raw_for_cpu(&path, OptLevel::O2, None).expect("the sample must compile");
+    let at_v3 = emit_ir_raw_for_cpu(&path, OptLevel::O2, Some("x86-64-v3"))
+        .expect("the sample must compile");
+
+    assert!(
+        definition(&with_copies, &format!("scale_and_mad{COPY_SUFFIX}")).is_some(),
+        "the sample must carry a copy:\n{with_copies}"
+    );
+    for line in with_copies
+        .lines()
+        .filter(|l| l.contains("fmul") || l.contains("fadd"))
+    {
+        assert!(
+            !line.contains(" contract "),
+            "a fusing licence survived: {line}"
+        );
+    }
+    assert!(
+        at_v3
+            .lines()
+            .any(|l| l.contains("fmul contract") || l.contains("fadd contract")),
+        "a build with its own FMA keeps the licence:\n{at_v3}"
+    );
+}
+
 fn run_sample(sample: &str, name: &str, envs: &[(&str, &str)]) -> Option<i32> {
     let path = workspace_root().join(sample);
     let source = fs::read_to_string(&path).expect("read the sample");
@@ -215,6 +256,7 @@ fn test_simd_multiversion_both_bodies_answer_the_sample() {
         (METHOD_AND_LOOP, "multiversion_method"),
         (REMATERIALISED_SPLAT, "multiversion_remat"),
         (V4_TIER, "multiversion_v4_tier"),
+        (INLINED_CALLEE, "multiversion_inlined_callee"),
     ] {
         let levels: [(&str, &[(&str, &str)]); 3] = [
             ("host_level", &[]),

@@ -64,7 +64,7 @@ use axle_sema_kernel::pass::Changed;
 
 use crate::hir_analyses::effects::body_stamps;
 use candidate::{Selection, TierSelection};
-use copy::CopySwitch;
+use copy::{Contraction, CopySwitch};
 use gaining::GainingLoops;
 
 /// Give every vector function a v3 copy, and every function holding a 512-bit
@@ -88,6 +88,12 @@ pub(crate) fn run(program: &mut HirProgram, simd: SimdCapabilities) -> Changed {
         return outlined;
     }
     install_copies(program, &selection, host);
+
+    // A build with its own FMA unit fuses in the original too, so the copy
+    // fusing is the same answer.
+    if !simd.has_fma {
+        Contraction::forbid_in(program);
+    }
     Changed::Yes
 }
 

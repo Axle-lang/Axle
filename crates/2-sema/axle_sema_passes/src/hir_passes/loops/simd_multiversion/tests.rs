@@ -398,10 +398,11 @@ fn main() : i32 {
 }
 
 /// The default contract lets an `a * b + c` fuse, which the copy's FMA unit
-/// would do and the original, compiled without one, cannot: the copy is held
-/// to one rounding per operation so both answer the same bits.
+/// would do and the original, compiled without one, cannot: every function is
+/// held to one rounding per operation, a callee the copy inlines included, so
+/// both answer the same bits.
 #[test]
-fn test_simd_multiversion_copy_of_a_contract_body_is_strict() {
+fn test_simd_multiversion_contract_bodies_are_strict_everywhere() {
     let mut program = analysed(WIDE);
     let original_mode = function(&program, "scale")
         .expect("scale is lowered")
@@ -410,6 +411,12 @@ fn test_simd_multiversion_copy_of_a_contract_body_is_strict() {
     let _ = run(&mut program, portable_x86());
     let copy = function(&program, &copy_name("scale")).expect("the copy exists");
     assert_eq!(copy.fp_mode, FpMode::Strict);
+    assert_eq!(
+        function(&program, "scale")
+            .expect("scale is lowered")
+            .fp_mode,
+        FpMode::Strict
+    );
 }
 
 /// A body that may throw carries an unwind protocol the switch would have to

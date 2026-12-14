@@ -271,13 +271,17 @@ the machine it runs on.
 |---|---|---|---|
 | `a.fma(b, c)` | runtime kernel, one rounding | `vfmadd`, one rounding | yes |
 | `v.sum()` / `max` / `min` on floats | halving tree | the same tree | yes |
-| `a * b + c` under the default `FpMode::Contract` | two roundings (no FMA unit) | **would** fuse to one | made yes: the copy is `FpMode::Strict` |
+| `a * b + c` under the default `FpMode::Contract` | two roundings (no FMA unit) | **would** fuse to one | made yes: every function of the program is `FpMode::Strict` |
 | any float op under `@float(fast)` | the program accepted a host-dependent answer | | not required |
 
-The `Contract → Strict` step is the one cost a copy pays for agreement.
-Fusing `a * b + c` in the copy would be faster, but it would round
-differently from the original. Code that wants the fused answer writes
-`.fma()`, which is exact at every level and fast at v3 and v4.
+The `Contract → Strict` step is the one cost a copy pays for agreement, and
+it is taken by **every** function of a program that has a copy, not by the
+copy alone: a callee the copy inlines keeps its own mode, and its `a * b + c`
+would fuse under the copy's FMA unit while the original rounds twice. The
+original has no FMA unit, so the step changes none of its bits. A build with
+its own FMA unit fuses in the original too and keeps `Contract`. Code that
+wants the fused answer writes `.fma()`, which is exact at every level and fast
+at v3 and v4.
 
 ## The switches
 
@@ -335,7 +339,7 @@ branch stays one load and one predicted jump per entry and level.
 
 | Guard | Holds |
 |---|---|
-| `simd_multiversion::tests` | the copy and its tier, the switch, the entry copied and still the one entry, an inner copy for a wide signature with no switch, a wide call into an uncopyable body refusing its caller, the `Strict` step, copies calling copies, no copy without an upgrade, a method's free copy over its receiver, the hot loops of a large `main` and the `while` loop of a throwing body moved out and copied, a loop reading an outer 256-bit `splat` moved with the declaration copied, and left in place when the operand is mutable or the vector is loaded, a struct of numbers returned by a copy, wide state threaded through a struct counted as gain; a `u32x16` function with a v3 copy and a v4 copy each in its tier and the v4 test ahead of the v3 one, an `f32x8` function with no v4 copy, a 512-bit signature called only from bodies of its own level, a v4 body calling the v3 copy of a 256-bit callee |
+| `simd_multiversion::tests` | the copy and its tier, the switch, the entry copied and still the one entry, an inner copy for a wide signature with no switch, a wide call into an uncopyable body refusing its caller, the `Strict` step taken by every function (and left alone by a build with FMA), copies calling copies, no copy without an upgrade, a method's free copy over its receiver, the hot loops of a large `main` and the `while` loop of a throwing body moved out and copied, a loop reading an outer 256-bit `splat` moved with the declaration copied, and left in place when the operand is mutable or the vector is loaded, a struct of numbers returned by a copy, wide state threaded through a struct counted as gain; a `u32x16` function with a v3 copy and a v4 copy each in its tier and the v4 test ahead of the v3 one, an `f32x8` function with no v4 copy, a 512-bit signature called only from bodies of its own level, a v4 body calling the v3 copy of a 256-bit callee |
 | `simd_multiversion::tests` (`moved_loop_knows_the_count…`, `moved_counted_while_starts_at_the_callers_literal`) | a throwing function's float loop over a `new f32[64]` local moves with the count `64` on its parameter, and with none when the caller re-binds the local; a moved counted `while` is still a loop the vectoriser accepts |
 | `axle_hir_facts` `counts` tests, `len_source` tests, `auto_vectorize::bounds` and `auto_vectorize::tests` (`granted_param…`) | the door answers a granted parameter and refuses a re-bound one; `len_source` reads `Const(n)` through a granted `Param`; a literal span inside the grant owes no precheck and a span one element past it still does |
 | `axle_hir` `query::recomputable` tests | which expressions are recomputable: constructors over literals, reads and scalar conversions; never a load, a call, a field or a trapping cast |

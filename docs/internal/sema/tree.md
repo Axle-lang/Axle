@@ -1231,7 +1231,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              72498  (418 files)
+  hir_passes/                              72521  (418 files)
     config.rs                                283
     mod.rs                                    63
     temp_local.rs                            140
@@ -1312,7 +1312,7 @@ src/
         shape.rs                             172
         slot_preserving.rs                   327
         tests.rs                            1195  [test]
-    loops/                                 10709  (59 files)
+    loops/                                 10732  (59 files)
       for_of_range_end.rs                    288
       for_of_range_end_tests.rs              588
       mod.rs                                  11
@@ -1368,12 +1368,12 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-      simd_multiversion/                    1988  (11 files)
+      simd_multiversion/                    2011  (11 files)
         candidate.rs                         379
-        copy.rs                              174
+        copy.rs                              191
         gaining.rs                            52
-        mod.rs                               216
-        tests.rs                            1257  [test]
+        mod.rs                               222
+        tests.rs                            1264  [test]
         outline/                            1167  (6 files)
           apply.rs                           267
           mod.rs                              64

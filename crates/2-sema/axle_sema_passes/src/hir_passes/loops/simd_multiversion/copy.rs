@@ -9,7 +9,7 @@ use axle_hir_core::verdict::{FpMode, HirFunctionKind};
 
 use axle_hir::build::id_refresh::refresh_block_ids;
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, NodeIdAllocator};
+use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
@@ -21,12 +21,9 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 /// id-keyed table answering one with another's stamp would be a fact taken for
 /// a node it was never proven of.
 ///
-/// The copy answers what the original answers, bit for bit, on every host. Its
-/// FMA unit would otherwise fuse the `a * b + c` the default
-/// [`FpMode::Contract`] licenses, which the original, compiled without one,
-/// rounds twice: the copy is held to [`FpMode::Strict`] instead. An explicit
-/// `fma` is exact at every level and `@float(fast)` has accepted a
-/// host-dependent answer, so neither is touched.
+/// The copy answers what the original answers, bit for bit, on every host: see
+/// [`Contraction`] for what keeps its FMA unit from fusing what the original
+/// rounds twice.
 ///
 /// A method's copy is a free function under the same receiver ABI: no method
 /// table or vtable names it, only the switch and the other copies call it, and
@@ -45,12 +42,32 @@ pub(super) fn tier_copy(
     }
     duplicate.name = name_of(&original.name);
     duplicate.link_symbol = original.link_symbol.as_deref().map(name_of);
-    duplicate.fp_mode = match original.fp_mode {
-        FpMode::Contract | FpMode::Strict => FpMode::Strict,
-        FpMode::Fast => FpMode::Fast,
-    };
     refresh_block_ids(&mut duplicate.body, ids);
     duplicate
+}
+
+/// Whether an `a * b + c` may be fused into one rounding.
+///
+/// The default [`FpMode::Contract`] licenses it, and an FMA unit takes the
+/// licence: a build compiled without one rounds twice, its `x86-64-v3` copy
+/// once. The licence is not the copy's alone, because a callee the copy inlines
+/// keeps its own mode, so the whole program gives it up: a build that cannot
+/// fuse loses nothing, and every level answers the same bits. An explicit `fma`
+/// is exact at every level and `@float(fast)` has accepted a host-dependent
+/// answer, so neither is touched.
+pub(super) struct Contraction;
+
+impl Contraction {
+    /// Hold every function of `program` that licenses a fusion to one rounding
+    /// per operation.
+    pub(super) fn forbid_in(program: &mut HirProgram) {
+        for function in &mut program.functions {
+            function.fp_mode = match function.fp_mode {
+                FpMode::Contract | FpMode::Strict => FpMode::Strict,
+                FpMode::Fast => FpMode::Fast,
+            };
+        }
+    }
 }
 
 /// Every `self` read as the receiver parameter it is.
