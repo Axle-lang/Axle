@@ -418,7 +418,7 @@ src/
     fused_f32.rs                             152
     level_cap.rs                              38
     mod.rs                                   109
-    operands_tests.rs                         72  [test]
+    operands_tests.rs                         76  [test]
     vmath.rs                                 254
   stress/                                    587  (5 files)  [test]
     arena_reentrance_tests.rs                166
