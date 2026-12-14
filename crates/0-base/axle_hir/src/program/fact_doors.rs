@@ -165,7 +165,7 @@ impl HirProgram {
         self.analyses_run.body_stamps = true;
     }
 
-    /// Record that the stamps of [`Self::record_body_stamps_fresh`] may no longer
+    /// Record that the stamps of [`Self::record_body_stamps_fresh`] may not
     /// describe the bodies. Called by the table doors that add or replace a
     /// function and by the pass driver after a rewrite that does not keep them.
     pub fn forget_body_stamps(&mut self) {

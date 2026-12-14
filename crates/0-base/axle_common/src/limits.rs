@@ -564,6 +564,14 @@ pub const AUTOVEC_INTERLEAVE_FACTOR: u32 = 4;
 /// carries.
 pub const AUTOVEC_INTERLEAVE_FACTOR_NONZERO: NonZeroU32 = non_zero(AUTOVEC_INTERLEAVE_FACTOR);
 
+/// The most independent vector accumulators the auto-vectoriser splits one
+/// reduction across. A reduction's loop-carried chain is one dependent vector
+/// operation per iteration, so the loop runs at that operation's latency rather
+/// than its throughput; several chains, each folding every Nth vector, hide the
+/// latency, and are combined once after the loop. Read by
+/// `hir_passes::auto_vectorize`.
+pub const AUTOVEC_REDUCTION_ACCUMULATORS: u32 = 4;
+
 /// Inclusive upper bound of the `0..K` window the loop-unroll
 /// suppression detector treats as "small-trip" (its unroll is capped
 /// when the body also holds a heavy inner loop). Read by

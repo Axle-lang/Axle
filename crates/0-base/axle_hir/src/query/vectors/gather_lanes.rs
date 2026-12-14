@@ -158,7 +158,7 @@ mod tests {
 
     use super::*;
     use crate::expr::{HirArithBinary, HirCallExpr};
-    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::ArraySize;
@@ -259,7 +259,7 @@ mod tests {
         let effectful = expr(
             HirType::I32,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(axle_hir_core::ids::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: Span::dummy(),
                 effect: Default::default(),

@@ -197,7 +197,6 @@ impl SimdCapabilities {
             } else {
                 (true, token)
             };
-
             match name {
                 // Everything wider is built on the baseline: switching it off
                 // switches off what requires it.
