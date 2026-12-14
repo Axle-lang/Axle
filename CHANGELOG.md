@@ -18,6 +18,7 @@ under **Breaking**.
 - **A program built for a baseline x86-64 processor runs its vector code at the level of the machine it starts on.** A function that works on vectors is compiled a second time for AVX2 and FMA (`x86-64-v3`), and a third time for AVX-512 (`x86-64-v4`) when it holds a 512-bit vector; the program reads the processor once at start and each call enters the widest copy the machine runs. Every copy answers the same bits. A build that already targets AVX2 and FMA carries no copy, and the `AXLE_SIMD_LEVEL` environment variable caps the level, to test the other copies on one machine.
 - **Automatic vectorisation covers more loops**: a `while` that steps a counter by one, temporaries inside the body, a store under an `if`/`else`, and reductions into a scalar local. A vector built from a literal list of reads of one buffer is loaded as one gather.
 - `convert`, `laneMin` and `laneMax` accept float lanes.
+- **The automatic vectorisation covers shifts and float negation.** A loop that shifts every element by a literal, or by a count the loop never changes (`d[i] = s[i] >> 2`, a rotation by a parameter), and a loop that negates floats (`d[i] = -s[i]`, which keeps `-0.0` and `+0.0` apart) now run on whole vectors, including at `-O1`. A shift by a count read from a buffer stays scalar.
 
 ### Breaking
 

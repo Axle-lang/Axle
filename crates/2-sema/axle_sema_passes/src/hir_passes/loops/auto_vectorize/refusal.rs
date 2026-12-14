@@ -153,10 +153,11 @@ impl Refusal {
             Reason::MayTrap => Self::shape(
                 "an integer division by something other than a safe literal could trap on a lane the scalar loop skips",
             ),
-            Reason::FloatNegation => {
-                Self::shape("a float negation has no exact vector form (it differs at +0.0)")
-            }
             Reason::BitwiseOnFloat => Self::shape("a bitwise operator over float lanes"),
+            Reason::ShiftCountVaries => Self::shape(
+                "a shift's count is not the same in every lane, and a per-lane shift has no \
+                 cheap vector form on every target",
+            ),
             Reason::FloatConversion => {
                 Self::shape("a conversion with a float lane on either side has no lane form")
             }

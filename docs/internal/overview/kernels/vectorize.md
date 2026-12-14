@@ -109,7 +109,8 @@ would not. A `Binary` flagged `TrapRisk::May` is refused anywhere.
 ## Float contract
 
 A float reduction is refused unless `Target::reassociation` is `Allowed`; a bitwise
-reduction over floats always; a float negation and a float conversion always.
+reduction over floats always, and a float conversion always. A float negation flips
+the sign bit of every lane, so it is lane-for-lane the scalar one.
 Element-wise float operations are lane-for-lane identical to the scalar ones.
 
 ## Consumers
@@ -130,7 +131,7 @@ Element-wise float operations are lane-for-lane identical to the scalar ones.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Shifts and `%` | not in the vocabulary | a `Shift` operator carrying the count's width semantics |
-| A float negation or float conversion | refused | a vector unary negation / float `Convert` in `VectorOp`, then a lane rule here |
+| `%`, and a shift whose count differs per lane | not in the vocabulary / refused (`ShiftCountVaries`) | a remainder operator; a per-lane count rule in `check.rs::is_uniform` |
+| A float conversion | refused | a float `Convert` in `VectorOp`, then a lane rule here |
 | A store at an offset from the induction | refused (`StoreNotAtInduction`) | an offset on `Stmt::Store` and the matching dependence rows |
 | Loops with more than one induction level | not describable (one `INDUCTION_LEVEL`) | a nest description over the `Recurrence`'s other levels |

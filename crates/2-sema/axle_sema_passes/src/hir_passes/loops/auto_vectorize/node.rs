@@ -120,6 +120,21 @@ impl Vectorizer<'_> {
         )
     }
 
+    /// `-operand` on every lane: the sign bit flipped on a float lane (`-0.0`
+    /// stays distinct from `+0.0`), wrapping on an integer one. A subtraction
+    /// from zero would answer `+0.0` for a `+0.0` lane.
+    pub(super) fn negate(&mut self, operand: HirExpr, ty: &HirType, span: Span) -> HirExpr {
+        self.build_expr(
+            span,
+            ty.clone(),
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(operand),
+                exactness: OverflowSafety::of(ArithOverflow::Wrapping),
+            }),
+        )
+    }
+
     /// `~operand`, every bit of every lane flipped.
     pub(super) fn bit_not(&mut self, operand: HirExpr, ty: &HirType, span: Span) -> HirExpr {
         self.build_expr(

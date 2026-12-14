@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axle_common::{DataInit, Mutability, SimdCapabilities, VectorizeHint};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
-use axle_hir_core::ops::{ArithOp, CmpOp, UnaryOp};
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, UnaryOp};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
 use axle_hir_core::vector::VectorOp;
@@ -20,9 +20,9 @@ use axle_hir_core::verdict::{
 };
 
 use axle_hir::expr::{
-    HirArithBinary, HirAssignExpr, HirCallTarget, HirCmpBinary, HirConditional, HirExpr,
-    HirExprKind, HirIndexExpr, HirLValue, HirMatch, HirMatchArm, HirNewArray, HirRangeBinary,
-    HirUnaryExpr,
+    HirArithBinary, HirAssignExpr, HirBitBinary, HirCallTarget, HirCmpBinary, HirConditional,
+    HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirMatch, HirMatchArm, HirNewArray,
+    HirRangeBinary, HirUnaryExpr,
 };
 use axle_hir::pattern::HirPattern;
 use axle_hir::program::{HirFunction, HirProgram};
@@ -507,7 +507,7 @@ fn negate(operand: HirExpr, ty: HirType) -> HirExpr {
 }
 
 #[test]
-fn test_run_vectorises_integer_negation_and_not_float_negation() {
+fn test_run_vectorises_integer_and_float_negation() {
     let integer = vec![counted(
         local(BOUND, HirType::I32),
         vec![store(
@@ -525,7 +525,57 @@ fn test_run_vectorises_integer_negation_and_not_float_negation() {
             negate(load(SOURCE, HirType::F32), HirType::F32),
         )],
     )];
-    assert!(!vectorised(&rewrite(float, FpMode::default())));
+    assert!(vectorised(&rewrite(float, FpMode::default())));
+}
+
+fn shift(op: BitOp, lhs: HirExpr, count: HirExpr, ty: HirType) -> HirExpr {
+    node(
+        ty,
+        HirExprKind::BitBinary(HirBitBinary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(count),
+            signedness: ScalarSignedness::default(),
+        }),
+    )
+}
+
+fn shifted_store(op: BitOp, count: HirExpr) -> Vec<HirStmt> {
+    vec![counted(
+        local(BOUND, HirType::I32),
+        vec![store(
+            DESTINATION,
+            HirType::I32,
+            shift(op, load(SOURCE, HirType::I32), count, HirType::I32),
+        )],
+    )]
+}
+
+#[test]
+fn test_run_vectorises_every_shift_by_a_literal_count() {
+    for op in [BitOp::Shl, BitOp::Shr, BitOp::Ushr] {
+        let outcome = rewrite(shifted_store(op, int(3)), FpMode::default());
+        assert!(vectorised(&outcome), "{op:?} by a literal must vectorise");
+    }
+}
+
+#[test]
+fn test_run_vectorises_a_shift_by_a_loop_invariant_count() {
+    let outcome = rewrite(
+        shifted_store(BitOp::Shr, local(ACCUMULATOR, HirType::I32)),
+        FpMode::default(),
+    );
+    assert!(vectorised(&outcome));
+}
+
+#[test]
+fn test_run_leaves_a_shift_by_a_loaded_count_scalar() {
+    let outcome = rewrite(
+        shifted_store(BitOp::Shl, load(OTHER_SOURCE, HirType::I32)),
+        FpMode::default(),
+    );
+    assert!(!vectorised(&outcome));
+    assert_eq!(declined(&outcome).0, Blocker::LoopShapeNotVectorisable);
 }
 
 // ── temporaries and selects ───────────────────────────────────────────────

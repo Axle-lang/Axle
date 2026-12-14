@@ -1,0 +1,110 @@
+// EXPECTED_EXIT: 0
+// A loop that shifts every element by one count is rewritten into vectors. The
+// right shift is arithmetic on a signed lane and logical on an unsigned one,
+// `>>>` is logical on both, and a count the loop does not change is the same in
+// every lane. Each vector loop is compared with a scalar twin carrying
+// `@vectorize(disable)`, over negative values, the lane's extremes and the
+// counts at both ends of the lane width.
+
+fn shiftRightVector(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 2; }
+}
+
+fn shiftRightScalar(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 2; }
+}
+
+fn shiftRightLogicalVector(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >>> 3; }
+}
+
+fn shiftRightLogicalScalar(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >>> 3; }
+}
+
+fn shiftLeftVector(mut d : u32[], s : u32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 5; }
+}
+
+fn shiftLeftScalar(mut d : u32[], s : u32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 5; }
+}
+
+fn shiftUnsignedVector(mut d : u32[], s : u32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 31; }
+}
+
+fn shiftUnsignedScalar(mut d : u32[], s : u32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 31; }
+}
+
+fn shiftByCountVector(mut d : u32[], s : u32[], count : u32, n : i32) {
+    for (i of 0..n) { d[i] = (s[i] << count) | (s[i] >> (32 - count)); }
+}
+
+fn shiftByCountScalar(mut d : u32[], s : u32[], count : u32, n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] << count) | (s[i] >> (32 - count)); }
+}
+
+fn shiftThenAddVector(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] >> 1) + (s[i] << 1); }
+}
+
+fn shiftThenAddScalar(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] >> 1) + (s[i] << 1); }
+}
+
+fn main() : i32 {
+    let count : i32 = 19;
+    var signed : i32[] = new i32[19];
+    var unsigned : u32[] = new u32[19];
+    for (k of 0..19) {
+        signed[k] = k * 100003 - 900000;
+        unsigned[k] = (k * 2654435761) as u32;
+    }
+    signed[0] = -2147483647 - 1;
+    signed[1] = 2147483647;
+    signed[2] = -1;
+    signed[3] = 0;
+    unsigned[0] = 0;
+    unsigned[1] = 4294967295;
+    unsigned[2] = 2147483648;
+
+    var signedVector : i32[] = new i32[19];
+    var signedScalar : i32[] = new i32[19];
+    var unsignedVector : u32[] = new u32[19];
+    var unsignedScalar : u32[] = new u32[19];
+
+    shiftRightVector(mut signedVector, signed, count);
+    shiftRightScalar(mut signedScalar, signed, count);
+    for (k of 0..19) { if (signedVector[k] != signedScalar[k]) { return 1; } }
+
+    shiftRightLogicalVector(mut signedVector, signed, count);
+    shiftRightLogicalScalar(mut signedScalar, signed, count);
+    for (k of 0..19) { if (signedVector[k] != signedScalar[k]) { return 2; } }
+
+    shiftLeftVector(mut unsignedVector, unsigned, count);
+    shiftLeftScalar(mut unsignedScalar, unsigned, count);
+    for (k of 0..19) { if (unsignedVector[k] != unsignedScalar[k]) { return 3; } }
+
+    shiftUnsignedVector(mut unsignedVector, unsigned, count);
+    shiftUnsignedScalar(mut unsignedScalar, unsigned, count);
+    for (k of 0..19) { if (unsignedVector[k] != unsignedScalar[k]) { return 4; } }
+
+    for (rotation of 1..32) {
+        shiftByCountVector(mut unsignedVector, unsigned, rotation as u32, count);
+        shiftByCountScalar(mut unsignedScalar, unsigned, rotation as u32, count);
+        for (k of 0..19) { if (unsignedVector[k] != unsignedScalar[k]) { return 5; } }
+    }
+
+    shiftThenAddVector(mut signedVector, signed, count);
+    shiftThenAddScalar(mut signedScalar, signed, count);
+    for (k of 0..19) { if (signedVector[k] != signedScalar[k]) { return 6; } }
+    return 0;
+}

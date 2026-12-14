@@ -153,6 +153,35 @@ pub enum BinaryOp {
     Or,
     /// `^`.
     Xor,
+    /// `<<`: the right operand is the count, the same for every lane.
+    ShiftLeft,
+    /// `>>`: arithmetic on a signed lane, logical on an unsigned one.
+    ShiftRight,
+    /// `>>>`: logical on every lane.
+    ShiftRightLogical,
+}
+
+impl BinaryOp {
+    /// `true` for the operators that treat a lane as bits and have no float form.
+    pub fn is_bitwise(self) -> bool {
+        match self {
+            BinaryOp::And
+            | BinaryOp::Or
+            | BinaryOp::Xor
+            | BinaryOp::ShiftLeft
+            | BinaryOp::ShiftRight
+            | BinaryOp::ShiftRightLogical => true,
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => false,
+        }
+    }
+
+    /// `true` for the operators whose right operand counts bits.
+    pub fn is_shift(self) -> bool {
+        matches!(
+            self,
+            BinaryOp::ShiftLeft | BinaryOp::ShiftRight | BinaryOp::ShiftRightLogical
+        )
+    }
 }
 
 /// A lane-wise comparison, producing a mask.

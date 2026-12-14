@@ -38,10 +38,10 @@ pub enum Refusal {
     StoreNotAtInduction,
     /// A lane the scalar loop would skip could trap (an integer division).
     MayTrap,
-    /// A float negation has no exact vector form.
-    FloatNegation,
     /// A bitwise operator over float lanes.
     BitwiseOnFloat,
+    /// A shift whose count differs from one lane to the next.
+    ShiftCountVaries,
     /// A conversion with a float on either side.
     FloatConversion,
     /// The two operands of an operation are in different lanes.

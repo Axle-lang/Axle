@@ -71,7 +71,8 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 > **STATUS** : the typed SIMD surface (types, builtins, arithmetic, CPU
 > dispatch, `@vectorize`/`@unroll` hints) is **shipped**. The **sema-side
 > auto-vectoriser** (`hir_passes::loops::auto_vectorize`) is **PARTIAL**: it
-> rewrites element-wise stores over `+ - * & | ^ ~`, integer negation,
+> rewrites element-wise stores over `+ - * & | ^ ~`, negation, shifts by a count
+> every lane shares,
 > a non-trapping `/` and integer conversions; `let` temporaries; conditional
 > values (`c ? a : b`, `if … else` stores, a `match` over an integer key) as lane
 > selects; a record read at a constant stride (`s[3 * i + k]`, every member read,
@@ -80,7 +81,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 > unconditionally, float only under `FpMode::Fast`). A reduction-free store whose
 > destination is provably distinct from every source ends in one overlapping
 > vector instead of a scalar tail. A `while` that steps a counter by one is read
-> as the range the counter walks. It does **not** cover shifts, float negation,
+> as the range the counter walks. It does **not** cover shifts by a count that differs per lane,
 > interleaved stores, or shifted-index stencils over buffers
 > that may alias — those loops fall back to the LLVM-delegated hint path. See
 > [`auto-vectorize.md`](auto-vectorize.md), its Limits section.
@@ -131,5 +132,5 @@ The gain is largest where a kernel is dominated by lane-wise work that the wired
 
 | item | state | where it would plug in |
 |---|---|---|
-| Sema-side auto-vectorisation of shifts, float negation, interleaved stores, `match` over an enum and stencils over buffers that may alias | not covered; those loops fall back to the LLVM-delegated hint path | the entry door in `hir_passes::loops::auto_vectorize::enter` (see the Limits section of auto-vectorize.md) |
+| Sema-side auto-vectorisation of a shift by a per-lane count, interleaved stores, `match` over an enum and stencils over buffers that may alias | not covered; those loops fall back to the LLVM-delegated hint path | the entry door in `hir_passes::loops::auto_vectorize::enter` (see the Limits section of auto-vectorize.md) |
 | Runtime multi-version kernels for an op other than FMA, or for shapes beyond `f32x4`, `f32x8`, `f64x2`, `f64x4` | not wired | the `axle_runtime::simd_dispatch` kernel table and its install step |
