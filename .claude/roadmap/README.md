@@ -669,6 +669,9 @@ The table below says where each id lives today. It is the only place to update w
 | `§1112` | An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it | [`perf.md`](perf.md) |
 | `§1113` | `getUnchecked` has no switch that makes it checked again, and no expression form | [`features.md`](features.md) |
 | `§1114` | A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element | [`perf.md`](perf.md) |
+| `§1115` | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | [`perf.md`](perf.md) |
+| `§1116` | The journal files the machine-demanded inlining of a looped copy as `AuthoredInlineAlways` | [`tooling.md`](tooling.md) |
+| `§1117` | The decision that makes every body strict floating point is not in the journal | [`tooling.md`](tooling.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

@@ -34,6 +34,7 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 1111 | A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it | 🟢 | sema bounds |
 | 1112 | An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it | 🟢 | sema bounds |
 | 1114 | A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element | 🟡 | sema bounds |
+| 1115 | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | 🔴 | sema multiversion |
 | 325 | `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured | 🟢 | stdlib + sema |
 | 328 | A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | 🟢 | sema + codegen |
 | 330 | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | 🟡 | runtime + codegen |
@@ -3421,3 +3422,14 @@ Consumer: `calx`, a constant-size table for the sRGB kernels (`§1110`). It appl
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` (`field_len`, the constant-count collection per field after monomorphisation).
 **Size**: S
 > **To reconfirm:** whether the constant count is lost before monomorphisation (the field is analysed once, at its generic type) or after (one count per instantiation that the whole-program rule refuses to merge).
+
+### §1115 — A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass 🔴
+
+`Uncopyable::ResultNeedsRelease` refuses the copy of any function whose result owns storage. A caller such as `Cholesky.factor` (returns `Cholesky | null`) therefore stays whole and calls `Blas64.dotAt$v3` once per inner iteration: a byte load, a compare and a call the inliner cannot see through, where the build without multiversioning folded `dotAt` in. Its hot loop cannot be moved out either (`return null` leaves the function, and the wide accumulators are mutable locals read outside the loop). `hot loop move` lines in the journal now name both refusals.
+
+**Repro**: the calx mini bench, `Cholesky.factor` at 24×24 (about ×1.7 slower than the installed 0.24.0, which has no multiversion pass), 48×48 (×1.4); equal at 100×100, faster from 200×200. A micro `dotAt` loop at n=4 is about ×1.3 slower, equal at n=15, faster from n≥200. `axle why --function dotAt` and `axle why --function factor` give the verdicts.
+
+**Fix to study**: lift `ResultNeedsRelease` for an entry whose copy is called as `return copy(args)`, after reading `runtime/destructors.md` and the drop insertion for a returned owned value; the alternative placements (a switch at the first certain wide branch, counting wide work only when every path reaches it) are weaker.
+**Guard.** `--alloc-stats` balance on a sample returning an owned value through a copy, the `alloc_balanced` sweep, and a bench row where dev is not slower than 0.24.0 at 24×24 and 48×48. The commit that brings it runs `cargo test --workspace` and `cargo test -p axle_cli --test integration` with their `--ignored` sweeps, which the journal commit did not.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/copyable.rs` (`Uncopyable::ResultNeedsRelease`), `copy.rs` (`open_with_switches`).
+**Size**: M
