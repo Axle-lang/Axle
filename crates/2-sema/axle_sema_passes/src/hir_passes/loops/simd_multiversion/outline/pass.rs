@@ -1,6 +1,9 @@
 //! The pass over the program: each function that may host a moved loop, its
 //! admitted moves in body order, each applied in turn.
 
+use std::collections::HashSet;
+
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
@@ -10,16 +13,21 @@ use super::select::{leaves_enough_around, outermost_loop_sizes, statements_in, H
 use crate::hir_passes::loops::simd_multiversion::gaining::GainingLoops;
 
 /// Move every qualifying hot loop of the program into a function of its own.
+/// `entered` are the functions a switch enters, which a loop calling one makes
+/// hot; it is empty on the first round, before any is chosen.
 pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
     program: &mut HirProgram,
     gaining: &mut GainingLoops,
+    entered: &HashSet<FunctionId>,
     ids: &mut NodeIdAllocator,
 ) {
     let existing = program.functions.len();
 
     for index in 0..existing {
         let (moves, id) = match program.functions.get(index) {
-            Some(f) if LoopMove::may_leave(f) => (LoopMove::all_of(program, f, gaining), f.id),
+            Some(f) if LoopMove::may_leave(f) => {
+                (LoopMove::all_of(program, f, gaining, entered), f.id)
+            }
             _ => continue,
         };
 
@@ -79,4 +87,19 @@ impl GainingLoops {
             .sum();
         loops > 0 && !leaves_enough_around(total, loops)
     }
+}
+
+/// Whether `f` is little more than the loops that call one of `entered`: copied
+/// whole it costs about what those loops alone would, and spares the call a
+/// moved loop would add.
+pub(in crate::hir_passes::loops::simd_multiversion) fn is_little_more_than_loops_calling(
+    program: &HirProgram,
+    f: &HirFunction,
+    entered: &HashSet<FunctionId>,
+) -> bool {
+    let loops: usize = HotLoops::of(program, f, &[], entered)
+        .iter()
+        .map(|(_, stmt)| statements_in(stmt))
+        .sum();
+    loops > 0 && !leaves_enough_around(f.body.stmt_count(), loops)
 }

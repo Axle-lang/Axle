@@ -612,6 +612,15 @@ pub const SIMD_CPU_LEVEL_V4: u8 = 3;
 /// keeps its one compiled-level version.
 pub const SIMD_MULTIVERSION_MAX_STMTS: usize = 400;
 
+/// The fewest statements a loop-free body holding only wide vector work must
+/// have to be given a copy. A copy is entered through a call no caller of the
+/// build's level can inline, plus the switch: a body that runs its few wide
+/// operations once per call pays that fixed cost without a loop to spread it
+/// over, and costs more than the narrower registers of the build's level.
+/// Exact `fma` is exempt: at the build's level it is a call into a
+/// CPU-selected kernel, not instructions.
+pub const SIMD_MULTIVERSION_MIN_LOOP_FREE_STMTS: usize = 16;
+
 /// The fewest statements a function must hold outside a hot loop for that
 /// loop to move into a function of its own and take the `x86-64-v3` copy
 /// alone. Below it the function is little more than the loop, and copying

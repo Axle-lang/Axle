@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use axle_common::OwnershipKind;
-use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ParamPassing, SelfAbiKind};
 
@@ -16,7 +16,7 @@ use axle_sema_facts::place::counts::{BufferCount, BufferCounts};
 
 use super::remat::Rematerialisation;
 use super::select::{leaves_enough_around, outermost_loop_sizes, statements_in, HotLoops};
-use crate::hir_passes::loops::simd_multiversion::candidate::Candidate;
+use crate::hir_passes::loops::simd_multiversion::copyable::Candidate;
 use crate::hir_passes::loops::simd_multiversion::gaining::GainingLoops;
 use crate::hir_passes::outlining::capture::{Captured, Written};
 use crate::hir_passes::outlining::scan::{owns_nothing, Capture, Scan};
@@ -54,6 +54,7 @@ impl LoopMove {
         program: &HirProgram,
         f: &HirFunction,
         gaining: &mut GainingLoops,
+        entered: &HashSet<FunctionId>,
     ) -> Vec<Self> {
         let total = f.body.stmt_count();
         let whole_copy = (Candidate { program, f }).is_copyable();
@@ -69,7 +70,7 @@ impl LoopMove {
             return Vec::new();
         }
 
-        let hot = HotLoops::of(program, f, gaining.of(f));
+        let hot = HotLoops::of(program, f, gaining.of(f), entered);
         if hot.is_empty() {
             return Vec::new();
         }
@@ -328,7 +329,7 @@ impl Admission<'_> {
                     true => Err(NotMovable),
                     false => Ok(Captured {
                         capture: Capture::Param(id),
-                        written: written_when(self.scan.written_params.contains(&id)),
+                        written: Written::from(self.scan.written_params.contains(&id)),
                     }),
                 }
             })
@@ -347,7 +348,7 @@ impl Admission<'_> {
             .filter(|l| self.is_outer(*l) && Some(*l) != result)
             .map(|l| {
                 let ty = &self.f.local(l).ok_or(NotMovable)?.ty;
-                let written = written_when(scan.written_locals.contains(&l));
+                let written = Written::from(scan.written_locals.contains(&l));
                 let by_value =
                     written == Written::No && owns_nothing(self.program, ty) && self.is_narrow(ty);
                 match ty.is_dynamic_array() || by_value {
@@ -367,12 +368,5 @@ impl Admission<'_> {
             .iter()
             .find(|param| param.id == id)
             .ok_or(NotMovable)
-    }
-}
-
-fn written_when(written: bool) -> Written {
-    match written {
-        true => Written::Yes,
-        false => Written::No,
     }
 }

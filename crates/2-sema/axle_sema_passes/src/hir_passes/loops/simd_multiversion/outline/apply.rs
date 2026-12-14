@@ -26,9 +26,9 @@ use crate::hir_passes::outlining::scan::Capture;
 
 impl LoopMove {
     /// Move the loop out of the function at `index` into
-    /// `<name>$loop<ordinal>`, and leave the call in its place. The new
-    /// function's id, or `None` when the loop is not there to move, which
-    /// changes nothing.
+    /// `<name>$loop<ordinal>`, and leave the call in its place. Returns the new
+    /// function's id, or `None` when the loop is not there to move; then nothing
+    /// changes.
     #[must_use]
     pub(super) fn apply(
         self,
@@ -245,8 +245,8 @@ fn return_of(local: &HirLocal, span: Span, ids: &mut NodeIdAllocator) -> HirStmt
 /// `let mut <local> = <start>;` — the carried accumulator, declared in the
 /// outlined function under the caller's id. `start` is the parameter that
 /// carries the value in, or the literal the caller declared it with when
-/// nothing ran between that declaration and the loop: a counter the
-/// vectoriser reads the start of keeps a literal one.
+/// nothing ran between that declaration and the loop: a counter whose start
+/// the vectoriser reads keeps the literal.
 fn declare_carried(
     local: &HirLocal,
     start: HirExprKind,

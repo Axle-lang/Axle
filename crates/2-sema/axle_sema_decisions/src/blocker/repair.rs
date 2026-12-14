@@ -255,6 +255,18 @@ impl Blocker {
             Blocker::StructFitsInArgumentRegisters => {
                 "nothing — a struct this small is cheaper in registers than behind a pointer"
             }
+            Blocker::WideWorkBelowTheCallCost => {
+                "run the work inside a loop, or accept the build's level for a body this short"
+            }
+            Blocker::BodyCannotBeCopied => {
+                "remove the clause the detail names (an owned parameter, a throw, an arena frame), or accept the build's level"
+            }
+            Blocker::WideCalleeCannotBeCopied => {
+                "make the callee a free function a copy can stand for, or pass it nothing wider than 128 bits"
+            }
+            Blocker::NoCopiedCallerEntersIt => {
+                "call it only from functions that are themselves copied, or narrow its signature to 128-bit vectors"
+            }
         }
     }
 }

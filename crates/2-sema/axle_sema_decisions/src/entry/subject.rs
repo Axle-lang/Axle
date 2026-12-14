@@ -66,6 +66,9 @@ pub enum Subject {
     /// or not anyone instrumented it. Consumers separate the two tiers on this
     /// variant, so it is the one that most needs not to be a literal.
     PassEffect,
+    /// Whether a function gets a copy compiled for a wider CPU level, entered
+    /// by a switch on the host's level.
+    CpuLevelCopy,
 }
 
 impl Subject {
@@ -93,11 +96,12 @@ impl Subject {
             Subject::AliasRefcountPair => "alias refcount pair",
             Subject::CalleeWrites => "callee writes",
             Subject::PassEffect => "pass effect",
+            Subject::CpuLevelCopy => "cpu level copy",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 21] = [
+    pub const ALL: [Subject; 22] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -119,6 +123,7 @@ impl Subject {
         Subject::AliasRefcountPair,
         Subject::CalleeWrites,
         Subject::PassEffect,
+        Subject::CpuLevelCopy,
     ];
 }
 
@@ -141,7 +146,7 @@ mod tests {
     /// from it is a question nobody can discover.
     #[test]
     fn test_all_holds_every_variant() {
-        assert_eq!(Subject::ALL.len(), 21);
+        assert_eq!(Subject::ALL.len(), 22);
         assert!(Subject::ALL.contains(&Subject::PassEffect));
     }
 }

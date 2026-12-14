@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::ids::{BuiltinId, FunctionId, ParamId};
+use axle_hir_core::ids::{BuiltinId, FunctionId, MethodId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FpMode, HirFunctionKind};
 
@@ -90,25 +90,38 @@ impl HirVisitMut for ReceiverAsParam {
 /// call into, highest level first: a v4 body takes a callee's v4 copy and,
 /// where it has none, its v3 one, which a 256-bit vector reaches in the same
 /// register; a v3 body is given the v3 table alone.
+///
+/// A method call is pointed at the callee's copy too: the copy is a free
+/// function over the same receiver, and the call already holds the receiver
+/// first, as the switch forwards it. `methods` resolves a `(class, method)`
+/// pair to its body.
 pub(super) fn call_copies(
     duplicate: &mut HirFunction,
     ladder: &[&HashMap<FunctionId, FunctionId>],
+    methods: &MethodBodies,
 ) {
-    let mut retarget = Retarget { ladder };
+    let mut retarget = Retarget { ladder, methods };
     retarget.visit_block(&mut duplicate.body);
 }
 
+/// The body each `(class, method)` pair of the program names.
+pub(super) type MethodBodies = HashMap<(TypeId, MethodId), FunctionId>;
+
 struct Retarget<'a> {
     ladder: &'a [&'a HashMap<FunctionId, FunctionId>],
+    methods: &'a MethodBodies,
 }
 
 impl HirVisitMut for Retarget<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Call(call) = &mut expr.kind {
-            if let HirCallTarget::Function(callee) = &mut call.target {
-                if let Some(copied) = self.ladder.iter().find_map(|copies| copies.get(callee)) {
-                    *callee = *copied;
-                }
+            let named = call
+                .target
+                .named_function(|class, method| self.methods.get(&(class, method)).copied());
+            let copied =
+                named.and_then(|callee| self.ladder.iter().find_map(|copies| copies.get(&callee)));
+            if let Some(copied) = copied {
+                call.target = HirCallTarget::Function(*copied);
             }
         }
         walk_hir_expr_mut(self, expr);

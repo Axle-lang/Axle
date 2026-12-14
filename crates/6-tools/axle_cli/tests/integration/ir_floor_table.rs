@@ -138,7 +138,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "mandelbrot", o1: Level { traps: 1, instructions: 234 }, o2: Level { traps: 1, instructions: 259 } },
     Budget { bench: "mat4_chain", o1: Level { traps: 0, instructions: 735 }, o2: Level { traps: 0, instructions: 609 } },
     Budget { bench: "math_intensive", o1: Level { traps: 0, instructions: 118 }, o2: Level { traps: 0, instructions: 110 } },
-    Budget { bench: "nbody_f64", o1: Level { traps: 0, instructions: 447 }, o2: Level { traps: 0, instructions: 647 } },
+    Budget { bench: "nbody_f64", o1: Level { traps: 0, instructions: 523 }, o2: Level { traps: 0, instructions: 721 } },
     Budget { bench: "nucleotides", o1: Level { traps: 0, instructions: 401 }, o2: Level { traps: 0, instructions: 950 } },
     Budget { bench: "particles_grid", o1: Level { traps: 7, instructions: 746 }, o2: Level { traps: 6, instructions: 1298 } },
     Budget { bench: "pcg_montecarlo", o1: Level { traps: 0, instructions: 167 }, o2: Level { traps: 0, instructions: 142 } },

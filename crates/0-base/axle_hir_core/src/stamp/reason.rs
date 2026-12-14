@@ -214,4 +214,41 @@ pub enum Reason {
     ///
     /// Appended, not placed by family: the metadata blob tags reasons by index.
     SynthesisedInRange,
+
+    /// The body holds a vector of 256 bits or more and loops or runs enough
+    /// statements per call to repay the call into its copy for a wider CPU level.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    CopyRepaysItsCall,
+
+    /// The body holds an exact `fma`, a call into a CPU-selected kernel at the
+    /// build's level and one instruction in the copy.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    CopyExecutesFusedMultiplyAdd,
+
+    /// Loops the vectoriser rewrites on float lanes at the copy's level make up
+    /// most of the body.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    CopyHoldsFloatLoops,
+
+    /// A copied function hands this one a wide vector, so the call stays
+    /// within one level only if this one is copied too.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    CopyCalledWithAWideVector,
+
+    /// The body holds a vector of 512 bits or more, one register at the
+    /// `x86-64-v4` level where a v3 body uses two.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    CopyHoldsAvx512Vectors,
+
+    /// A loop of the body calls a copied function once per iteration, so the
+    /// body is entered once, and its copy calls the callee's copy, where the
+    /// call can be inlined.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    CopyCallsACopyInALoop,
 }

@@ -1,4 +1,6 @@
-//! Direct-call graph + recursion detection for the inline decision.
+//! Direct-call graph + recursion detection, for every pass that asks for
+//! `alwaysinline`: the inline decision, and the CPU-level copies that demand a
+//! fold into a loop.
 //!
 //! Entry: a whole [`HirProgram`]. Exit: the set of functions that lie on
 //! a **direct-call cycle** (self-recursive, or mutually recursive through
@@ -34,7 +36,7 @@ use axle_sema_kernel::dataflow;
 /// mechanism, delegated to [`dataflow::nodes_on_cycle`] — codegen's
 /// recursion guard is expressed as "which nodes lie on a cycle", not
 /// re-rolled here.
-pub(in crate::hir_analyses) fn recursive_functions(program: &HirProgram) -> HashSet<FunctionId> {
+pub(crate) fn recursive_functions(program: &HirProgram) -> HashSet<FunctionId> {
     // The graph is the kernel's: it mints every node, validates every id that
     // enters an edge, and refuses a bad one without modifying itself. What is
     // written here is only the translation R-09 keeps on the Axle side.
