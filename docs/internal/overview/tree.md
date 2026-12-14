@@ -414,8 +414,8 @@ src/
   stamp/                                     454  (3 files)
     mod.rs                                   107
     pass.rs                                   87
-    reason.rs                                260
-  tables/                                   1598  (10 files)
+    reason.rs                                363
+  tables/                                   1601  (11 files)
     atomics.rs                               144
     builtin_properties.rs                    120
     integer_intents.rs                       127
@@ -423,10 +423,11 @@ src/
     mod.rs                                    16
     primitive_methods.rs                     430
     vector_math.rs                           125
-    builtins/                                512  (3 files)
-      mod.rs                                  16
-      query.rs                               129
-      table.rs                               367
+    builtins/                                560  (4 files)
+      mod.rs                                  18
+      query.rs                               141
+      table.rs                               401
+      tests.rs                               189  [test]
   ty/                                       4458  (34 files)
     mod.rs                                   319
     render.rs                                 83
@@ -474,7 +475,7 @@ src/
     result.rs                                 64
     shape.rs                                 319
     spelling.rs                               77
-  verdict/                                  4813  (74 files)
+  verdict/                                  4883  (74 files)
     mod.rs                                   107
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -495,9 +496,9 @@ src/
       len_source.rs                           68
       mod.rs                                  20
       precheck_window.rs                      14
-    arithmetic/                              579  (6 files)
-      arith.rs                               212
-      div.rs                                 161
+    arithmetic/                              594  (6 files)
+      arith.rs                               223
+      div.rs                                 165
       int_extremum.rs                         42
       mod.rs                                  14
       range.rs                               100
@@ -582,7 +583,7 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1172  [test]
-  expr/                                     7565  (54 files)
+  expr/                                     7620  (54 files)
     kind.rs                                  478
     mod.rs                                    76
     node.rs                                   64
@@ -630,14 +631,14 @@ src/
       projection_root.rs                      64
       store_shape.rs                          83
       writes.rs                              251
-    values/                                 1482  (11 files)
+    values/                                 1529  (11 files)
       branching.rs                            40
       effect.rs                              148
       evaluation.rs                          266
       float_width.rs                          91
       mod.rs                                  15
       operand_nullability.rs                 241
-      pure_leaf.rs                           104
+      pure_leaf.rs                           113
       roundtrip.rs                            71
       runs_apart.rs                           93
       trivial_leaf.rs                        201
@@ -734,7 +735,7 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     113
         trait_slot.rs                        113
-  query/                                    4005  (44 files)
+  query/                                    4006  (44 files)
     mod.rs                                    37
     classes/                                 268  (3 files)
       exception_coverage.rs                  118
@@ -769,12 +770,12 @@ src/
       indices.rs                             161
       mod.rs                                   6
       span_index.rs                          138
-    memory/                                  478  (6 files)
+    memory/                                  479  (6 files)
       array_fill.rs                           89
       borrowed_return.rs                      68
       memory_effects.rs                      129
       mod.rs                                  10
-      recomputable.rs                        122
+      recomputable.rs                        123
       window_checks.rs                        60
     places/                                  300  (5 files)
       field_chain.rs                          49
@@ -963,9 +964,9 @@ src/
       row.rs                                  53
       tests.rs                               320  [test]
       walk.rs                                107
-  vectorize/                                2049  (13 files)
+  vectorize/                                2076  (13 files)
     access.rs                                122
-    check.rs                                 277
+    check.rs                                 297
     description.rs                           434
     exact.rs                                  71
     floor.rs                                  33
@@ -973,10 +974,10 @@ src/
     lane.rs                                  101
     loads.rs                                 107
     mod.rs                                    77
-    plan.rs                                  382
+    plan.rs                                  389
     refusal.rs                                90
     statements.rs                            277
-    tests.rs                                1535  [test]
+    tests.rs                                1642  [test]
 ```
 
 `axle_codegen_kernel`:
