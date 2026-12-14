@@ -9,7 +9,8 @@
 #
 #   1. the tag has the `vX.Y.Z` shape;
 #   2. `[workspace.package].version` in the root Cargo.toml is X.Y.Z;
-#   3. CHANGELOG.md has a `## [X.Y.Z]` section that is not empty;
+#   3. CHANGELOG.md has a `## [X.Y.Z] - DATE — Name` section that is not
+#      empty: every release carries a name (docs/internal/overview/releases.md);
 #   4. the version badge in README.md names X.Y.Z (nothing derives it);
 #   5. the commit is on the default branch, so a tag cut on a stray branch
 #      never ships.
@@ -51,6 +52,12 @@ else
     in_section && NF  { print }
   ' CHANGELOG.md)
   [ -n "$body" ] || fail "the CHANGELOG.md section for $version is empty"
+  heading=$(grep -m1 "^## \[$version\]" CHANGELOG.md)
+  name=""
+  case "$heading" in
+    *" — "*) name=${heading#*" — "} ;;
+  esac
+  [ -n "${name// /}" ] || fail "the CHANGELOG.md heading of $version has no release name: '## [$version] - DATE — Name'"
 fi
 
 if ! grep -q "badge/version-$version-" README.md; then

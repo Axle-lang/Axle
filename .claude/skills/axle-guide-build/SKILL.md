@@ -71,7 +71,9 @@ it is true only because the bump carries it.
 
 The CHANGELOG is written for people who *use* the language, under Keep a
 Changelog headings: **Added**, **Breaking**, **Changed**, **Fixed**. Internal
-refactors, kernel plumbing, CI and test churn stay out — the tag annotation may
-carry that detail.
+refactors, kernel plumbing, CI and test churn stay out of every release text.
+Each heading carries the release name (`## [X.Y.Z] - DATE — Name`), repeated on
+the first line of the tag message.
 
+- @docs/internal/overview/releases.md — the tag shape, the release name every changelog heading carries, and the tag message template.
 - @.claude/roadmap/README.md — where release-adjacent open work is recorded.

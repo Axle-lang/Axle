@@ -390,7 +390,26 @@ manifest, so it is true only because the bump carries it. Written for people who
 - **Fixed** — correctness fixes that can change a program's behaviour.
 
 Leave **out**: internal refactors, kernel plumbing, CI/test churn, benchmark
-renames, test counts. The git tag annotation may carry that detail.
+renames, test counts. They belong in no release text: the tag message is read by
+users on GitHub too.
+
+**Every release has a name**, written once in the changelog heading and derived
+elsewhere. A minor (`0.N.0`) names its headline changes, a patch names the one
+change that stands out or says `Minor fixes`. The name says what changed, in the
+words a user would use; it weighs the breaking and the added, never a trivial
+fix. [`releases.md`](docs/internal/overview/releases.md) holds the rule and the
+message template; `tools/scripts/check-release-tag.sh` refuses a heading without
+a name.
+
+| Where | Form | Written by |
+|---|---|---|
+| `CHANGELOG.md` | `## [0.25.0] - 2026-12-14 — A new license, a JetBrains plugin and a round of security fixes` | the release author |
+| The tag message, first line | `v0.25.0 — A new license, a JetBrains plugin and a round of security fixes` | the release author |
+| The GitHub release title | `Axle v0.25.0 — A new license, a JetBrains plugin and a round of security fixes` | `.github/workflows/release.yml`, from the heading |
+
+The tag itself stays a bare `vX.Y.Z`, annotated: a tool parses it. The tag
+message is plain language for a reader (what is new, breaking changes with their
+migration, fixes by theme), not a commit log.
 
 ---
 

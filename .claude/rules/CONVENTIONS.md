@@ -1001,7 +1001,12 @@ change — nothing derives that badge from the manifest. The entry is written fo
 people who *use* the language; the per-heading contract is in
 [`CLAUDE.md`](/CLAUDE.md) §"The ledger and the CHANGELOG".
 
-**Enforcement**: `reviewer`.
+The heading carries the release name, `## [X.Y.Z] - DATE — Name`, and the
+first line of the tag message repeats it as `vX.Y.Z — Name`; the rule is in
+[`releases.md`](/docs/internal/overview/releases.md).
+
+**Enforcement**: `tools/scripts/check-release-tag.sh` for the name in the heading
+(run by the release workflow before the tag exists); `reviewer` for the rest.
 
 ---
 

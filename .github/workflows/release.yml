@@ -331,8 +331,10 @@ jobs:
           NOTES
           (cd dist && sha256sum -- * > SHA256SUMS)
           ls -lh dist
+          # The release is titled with the name its changelog heading carries.
+          NAME=$(grep -m1 "^## \[${VERSION}\]" CHANGELOG.md | sed 's/^.* — //')
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
-            --title "Axle $TAG" --notes-file notes.md --verify-tag \
+            --title "Axle $TAG — $NAME" --notes-file notes.md --verify-tag \
             --latest="${{ needs.resolve.outputs.latest }}"
 
   release-r2:
