@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use axle_common::limits;
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::VectorOp;
@@ -17,8 +18,6 @@ use axle_hir::pretty::pretty_type;
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-
-use axle_common::limits;
 
 use super::copyable::Candidate;
 use super::journal::{CopyRefusal, CopyRule};
@@ -83,44 +82,6 @@ pub(super) struct BodyScan<'a> {
     pub(super) looped_callees: Vec<FunctionId>,
 }
 
-/// Whether `f`'s body holds wide work anywhere: what makes a function a
-/// candidate before any loop is asked about.
-pub(super) fn body_holds_wide_work(program: &HirProgram, f: &HirFunction) -> bool {
-    BodyScan::of(f, program).gains
-}
-
-/// Whether `stmt` holds work a v3 body runs faster: a vector of 256 bits or
-/// more, or an exact `fma`. The one definition of gain the selection and the
-/// loop outlining share.
-pub(super) fn holds_wide_work(program: &HirProgram, stmt: &HirStmt) -> bool {
-    let mut scan = BodyScan::empty(program);
-    scan.visit_stmt(stmt);
-    scan.gains
-}
-
-/// The bodies `f` calls from inside a loop, a method call resolved to the body
-/// it names, ids ascending.
-pub(super) fn looped_callees(program: &HirProgram, f: &HirFunction) -> Vec<FunctionId> {
-    BodyScan::of(f, program).looped_callees
-}
-
-/// The first of `entered` that a loop in `stmt` calls on every iteration, ids
-/// ascending. Entered from inside the loop, such a callee pays its switch and
-/// its call each pass, so the loop is worth a copy of its own whatever else it
-/// holds.
-pub(super) fn entered_in_a_loop(
-    program: &HirProgram,
-    stmt: &HirStmt,
-    entered: &HashSet<FunctionId>,
-) -> Option<FunctionId> {
-    let mut scan = BodyScan::empty(program);
-    scan.visit_stmt(stmt);
-    scan.looped_callees
-        .into_iter()
-        .filter(|callee| entered.contains(callee))
-        .min_by_key(|callee| callee.0)
-}
-
 impl<'a> BodyScan<'a> {
     /// A scan that has seen nothing yet.
     fn empty(program: &'a HirProgram) -> Self {
@@ -136,6 +97,30 @@ impl<'a> BodyScan<'a> {
             loops_open: 0,
             looped_callees: Vec::new(),
         }
+    }
+
+    /// The scan of one statement alone: what `gains` says of it is the one
+    /// definition of gain, work a v3 body runs faster (a vector of 256 bits or
+    /// more, or an exact `fma`), that the selection and the loop outlining share.
+    pub(super) fn of_stmt(stmt: &HirStmt, program: &'a HirProgram) -> Self {
+        let mut scan = Self::empty(program);
+        scan.visit_stmt(stmt);
+        scan
+    }
+
+    /// The first of `entered` that a loop the scan saw calls on every
+    /// iteration, ids ascending. Entered from inside the loop, such a callee
+    /// pays its switch and its call each pass, so the loop is worth a copy of
+    /// its own whatever else it holds.
+    pub(super) fn first_entered_in_a_loop(
+        &self,
+        entered: &HashSet<FunctionId>,
+    ) -> Option<FunctionId> {
+        self.looped_callees
+            .iter()
+            .copied()
+            .filter(|callee| entered.contains(callee))
+            .min_by_key(|callee| callee.0)
     }
 
     pub(super) fn of(f: &HirFunction, program: &'a HirProgram) -> Self {

@@ -18,128 +18,112 @@ use axle_hir_core::verdict::SelfAbiKind;
 
 use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, NodeIdAllocator};
-use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::HirVisitMut;
 
 use super::region::{Region, RegionAt};
 use crate::hir_passes::outlining::capture::{self, Bound, CaptureMap, Captured, Written};
 use crate::hir_passes::outlining::scan::Capture;
 
-/// Move `region` out of the function at `index` into a new function, and
-/// leave a call to it in its place.
-pub(super) fn split(
-    program: &mut HirProgram,
-    index: usize,
-    region: &Region,
-    ids: &mut NodeIdAllocator,
-) {
-    let Some(bound) = program.functions.get(index).and_then(|caller| {
-        let captures = region.captures.iter().map(|capture| Captured {
-            capture: *capture,
-            written: Written::No,
-        });
-        captures
-            .map(|captured| captured.bind(caller))
-            .collect::<Option<Vec<_>>>()
-    }) else {
-        return;
-    };
+impl Region {
+    /// Move the region out of the function at `index` into a new function, and
+    /// leave a call to it in its place.
+    pub(super) fn split_out(
+        &self,
+        program: &mut HirProgram,
+        index: usize,
+        ids: &mut NodeIdAllocator,
+    ) {
+        let Some(bound) = program.functions.get(index).and_then(|caller| {
+            let captures = self.captures.iter().map(|capture| Captured {
+                capture: *capture,
+                written: Written::No,
+            });
+            captures
+                .map(|captured| captured.bind(caller))
+                .collect::<Option<Vec<_>>>()
+        }) else {
+            return;
+        };
 
-    let Some(caller) = program.functions.get_mut(index) else {
-        return;
-    };
+        let Some(caller) = program.functions.get_mut(index) else {
+            return;
+        };
 
-    let parent = caller.id;
-    let Some(stmts) = take_region(caller, region.at) else {
-        return;
-    };
+        let parent = caller.id;
+        let Some(stmts) = self.take_from(caller) else {
+            return;
+        };
 
-    let span = stmts.first().map_or(caller.span, |s| s.span);
-    let (moved, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut caller.locals)
-        .into_iter()
-        .partition(|l| region.declared.contains(&l.id));
-    caller.locals = kept;
+        let span = stmts.first().map_or(caller.span, |s| s.span);
+        let (moved, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut caller.locals)
+            .into_iter()
+            .partition(|l| self.declared.contains(&l.id));
+        caller.locals = kept;
 
-    let mut params = Vec::with_capacity(bound.len());
-    let mut args = Vec::with_capacity(bound.len());
-    let mut taken = HashMap::new();
-    for (id, (capture, Bound { param, arg })) in (0u32..)
-        .map(ParamId::new)
-        .zip(region.captures.iter().zip(bound))
-    {
-        taken.insert(*capture, id);
-        args.push(HirExpr::new(ids.fresh(), span, param.ty.clone(), arg));
-        params.push(HirParameter { id, ..param });
+        let mut params = Vec::with_capacity(bound.len());
+        let mut args = Vec::with_capacity(bound.len());
+        let mut taken = HashMap::new();
+        for (id, (capture, Bound { param, arg })) in (0u32..)
+            .map(ParamId::new)
+            .zip(self.captures.iter().zip(bound))
+        {
+            taken.insert(*capture, id);
+            args.push(HirExpr::new(ids.fresh(), span, param.ty.clone(), arg));
+            params.push(HirParameter { id, ..param });
+        }
+
+        let mut body = HirBlock::new(stmts, span);
+        CaptureMap::new(caller.receiver_param(), taken).visit_block(&mut body);
+
+        let outlined = HirFunction {
+            name: naming::outlined_tail(&caller.name),
+            crate_id: caller.crate_id,
+            params,
+            body,
+            locals: moved,
+            next_local_id: caller.next_local_id,
+            span: caller.span,
+            fp_mode: caller.fp_mode,
+            self_abi: if self.captures.first() == Some(&Capture::SelfValue) {
+                caller.self_abi
+            } else {
+                SelfAbiKind::None
+            },
+            split_from: Some(parent),
+            ..Default::default()
+        };
+
+        let callee = program.push_function(outlined);
+        let call = expression_stmt(capture::call(callee, args, HirType::Unit, span, ids));
+
+        // The push appends, so the caller's index still names it.
+        if let Some(caller) = program.functions.get_mut(index) {
+            self.put_back(caller, call);
+        }
     }
 
-    let mut body = HirBlock::new(stmts, span);
-    CaptureMap::new(caller.receiver_param(), taken).visit_block(&mut body);
+    /// Take the region's statements out of `caller`, leaving the place they held
+    /// empty. The block's parked result closes the region as the statement it was
+    /// written as: nobody reads its value, the function returning nothing or the
+    /// block belonging to an `if` statement.
+    fn take_from(&self, caller: &mut HirFunction) -> Option<Vec<HirStmt>> {
+        let block = self.at.block_in(caller)?;
+        let start = match self.at {
+            RegionAt::Tail { start } => start,
+            RegionAt::Then { .. } | RegionAt::Else { .. } => 0,
+        };
 
-    let outlined = HirFunction {
-        name: naming::outlined_tail(&caller.name),
-        crate_id: caller.crate_id,
-        params,
-        body,
-        locals: moved,
-        next_local_id: caller.next_local_id,
-        span: caller.span,
-        fp_mode: caller.fp_mode,
-        self_abi: if region.captures.first() == Some(&Capture::SelfValue) {
-            caller.self_abi
-        } else {
-            SelfAbiKind::None
-        },
-        split_from: Some(parent),
-        ..Default::default()
-    };
-
-    let callee = program.push_function(outlined);
-    let call = expression_stmt(capture::call(callee, args, HirType::Unit, span, ids));
-
-    // The push appends, so the caller's index still names it.
-    if let Some(caller) = program.functions.get_mut(index) {
-        put_back(caller, region.at, call);
+        let mut stmts = block.stmts.split_off(start);
+        stmts.extend(block.result.take().map(|r| expression_stmt(*r)));
+        Some(stmts)
     }
-}
 
-/// Take the region's statements out of `caller`, leaving the place they held
-/// empty. The block's parked result closes the region as the statement it was
-/// written as: nobody reads its value, the function returning nothing or the
-/// block belonging to an `if` statement.
-fn take_region(caller: &mut HirFunction, at: RegionAt) -> Option<Vec<HirStmt>> {
-    let block = block_at(caller, at)?;
-    let start = match at {
-        RegionAt::Tail { start } => start,
-        RegionAt::Then { .. } | RegionAt::Else { .. } => 0,
-    };
-
-    let mut stmts = block.stmts.split_off(start);
-    stmts.extend(block.result.take().map(|r| expression_stmt(*r)));
-    Some(stmts)
-}
-
-/// Put `call` where the region was.
-fn put_back(caller: &mut HirFunction, at: RegionAt, call: HirStmt) {
-    if let Some(block) = block_at(caller, at) {
-        block.stmts.push(call);
-    }
-}
-
-/// The block the region ends: the body for a tail, the branch for a block.
-fn block_at(caller: &mut HirFunction, at: RegionAt) -> Option<&mut HirBlock> {
-    let stmt = match at {
-        RegionAt::Tail { .. } => return Some(&mut caller.body),
-        RegionAt::Then { stmt } | RegionAt::Else { stmt } => stmt,
-    };
-
-    let HirStmtKind::If(branch) = &mut caller.body.stmts.get_mut(stmt)?.kind else {
-        return None;
-    };
-
-    match (at, &mut branch.else_arm) {
-        (RegionAt::Then { .. }, _) => Some(&mut branch.then_block),
-        (_, Some(HirElse::Block(block))) => Some(block),
-        (_, Some(HirElse::ElseIf(_)) | None) => None,
+    /// Put `call` where the region was.
+    fn put_back(&self, caller: &mut HirFunction, call: HirStmt) {
+        if let Some(block) = self.at.block_in(caller) {
+            block.stmts.push(call);
+        }
     }
 }
 

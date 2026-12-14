@@ -14,6 +14,7 @@ use axle_hir_core::ids::{FunctionId, HirNodeId};
 
 use axle_hir::program::HirFunction;
 
+use super::outline::{leaves_enough_around, outermost_loop_sizes, statements_in, HotLoops};
 use crate::hir_passes::loops::auto_vectorize::{self, LaneKind};
 
 /// The anchors of every function's gaining loops, by function.
@@ -43,6 +44,27 @@ impl GainingLoops {
                 .map(|accepted| accepted.anchor)
                 .collect()
         })
+    }
+
+    /// Whether `f` is little more than the loops the vectoriser rewrites on float
+    /// lanes in it: copied whole, it then costs about what its loops alone would.
+    /// A larger function gains through its loops only once they have moved out.
+    pub(super) fn make_up_most_of(&mut self, f: &HirFunction) -> bool {
+        // An upper bound first, from the shape alone: if the function holds enough
+        // besides all of its loops, it holds enough besides the gaining ones, and
+        // the vectoriser need not be asked.
+        let all_loops: usize = outermost_loop_sizes(&f.body).into_iter().sum();
+        let total = f.body.stmt_count();
+
+        if all_loops == 0 || leaves_enough_around(total, all_loops) {
+            return false;
+        }
+
+        let loops: usize = HotLoops::accepted(f, self.of(f))
+            .iter()
+            .map(|(_, stmt)| statements_in(stmt))
+            .sum();
+        loops > 0 && !leaves_enough_around(total, loops)
     }
 
     /// Drop the answer for a function whose body changed.

@@ -49,7 +49,9 @@ pub(super) fn file_applied(
     because: HotBecause,
     moved_into: Option<FunctionId>,
 ) {
-    let f = &program.functions[index];
+    let Some(f) = program.functions.get(index) else {
+        return;
+    };
     match moved_into {
         Some(callee) => file_moved(
             program,

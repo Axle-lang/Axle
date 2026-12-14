@@ -6,18 +6,18 @@
 
 use std::collections::HashSet;
 
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::SelfAbiKind;
 
-use axle_common::Mutability;
 use axle_hir::build::refresh_stmt_ids;
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirLocal, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::HirVisitMut;
-use axle_hir_core::naming;
 
 use super::plan::{LoopMove, Signature};
 use super::select::LoopFinder;
@@ -25,6 +25,19 @@ use crate::hir_passes::outlining::capture::{self, CaptureMap};
 use crate::hir_passes::outlining::scan::Capture;
 
 impl LoopMove {
+    /// The first ordinal under which no function named for a loop of `parent`
+    /// exists yet.
+    ///
+    /// A function may be asked for its moves in more than one round, and a name
+    /// is what a function is found by: restarting the count would mint a second
+    /// `<parent>$loop0` beside the one an earlier round made.
+    pub(super) fn first_free_ordinal(program: &HirProgram, parent: &str) -> usize {
+        let taken: HashSet<&str> = program.functions.iter().map(|f| f.name.as_str()).collect();
+        (0..)
+            .find(|ordinal| !taken.contains(naming::outlined_loop(parent, *ordinal).as_str()))
+            .unwrap_or(program.functions.len())
+    }
+
     /// Move the loop out of the function at `index` into
     /// `<name>$loop<ordinal>`, and leave the call in its place. Returns the new
     /// function's id, or `None` when the loop is not there to move; then nothing

@@ -7,12 +7,19 @@
 //! holds no wide work is no candidate and files nothing: reporting one for
 //! every function in the program would bury the refusals someone asked for.
 
+use std::collections::HashSet;
+
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::stamp::Reason;
 
+use axle_hir::program::{HirFunction, HirProgram};
+
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
+use super::body_scan::{BodyScan, CalleeWidth};
+use super::candidate::{Selection, TierSelection};
 use super::copyable::Uncopyable;
+use super::gaining::GainingLoops;
 
 /// The CPU level a copy is compiled for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,13 +166,180 @@ impl CopyVerdict {
     }
 }
 
+/// The functions one level's selection copied, entries and inner copies apart.
+struct TierMembers {
+    entries: HashSet<FunctionId>,
+    inner: HashSet<FunctionId>,
+}
+
+impl TierMembers {
+    fn of(tier: &TierSelection) -> Self {
+        Self {
+            entries: tier.entries.iter().copied().collect(),
+            inner: tier.inner.iter().copied().collect(),
+        }
+    }
+
+    fn is_copied(&self, f: FunctionId) -> bool {
+        self.entries.contains(&f) || self.inner.contains(&f)
+    }
+}
+
+/// The journal of one selection: what it concluded for each function, filed
+/// once per level.
+///
+/// Every line is filed under the rule that earned the copy at that level, so a
+/// level never borrows the other's reason: a v4 inner copy is reached by a
+/// copy, a v4 entry that holds no 512-bit vector is entered for the loop that
+/// calls a copy.
+pub(super) struct SelectionJournal<'s, 'p, H: Fn(usize) -> bool> {
+    /// What was selected.
+    pub(super) selection: &'s Selection,
+    /// The program the selection was made over.
+    pub(super) program: &'p HirProgram,
+    /// The scan of each function, by function index.
+    pub(super) scans: &'s [BodyScan<'p>],
+    /// Whether the function at an index can be copied and everything it hands a
+    /// wide vector to can be too.
+    pub(super) holds: &'s H,
+}
+
+impl<H: Fn(usize) -> bool> SelectionJournal<'_, '_, H> {
+    /// One line per function holding wide work, and one per function a copy
+    /// exists for, at each level: the verdict the selection reached and the
+    /// premise behind it.
+    ///
+    /// A function with no wide work and no gaining loop is no candidate and
+    /// files nothing, so a question about a vector function is answered and a
+    /// scalar program's journal stays free of it.
+    pub(super) fn file(&self, gaining: &mut GainingLoops) {
+        let v3 = TierMembers::of(&self.selection.v3);
+        let v4 = TierMembers::of(&self.selection.v4);
+
+        for (index, (f, scan)) in self.program.functions.iter().zip(self.scans).enumerate() {
+            let evidence = scan.evidence(self.program, f);
+
+            if let Some(verdict) = self.v4_verdict(index, f, scan, &v4) {
+                let cited = evidence.clone();
+                let evidence = self.evidence_of(verdict, &v4, CalleeWidth::Avx512, f, cited);
+                verdict.file(f.id, CopyLevel::V4, evidence);
+            }
+            if let Some(verdict) = self.v3_verdict(index, f, scan, &v3, gaining) {
+                let width = CalleeWidth::AboveBaseline;
+                let evidence = self.evidence_of(verdict, &v3, width, f, evidence);
+                verdict.file(f.id, CopyLevel::V3, evidence);
+            }
+        }
+    }
+
+    /// The verdict at `x86-64-v4`: none for a function holding no 512-bit
+    /// vector that no copy reaches.
+    fn v4_verdict(
+        &self,
+        index: usize,
+        f: &HirFunction,
+        scan: &BodyScan<'_>,
+        members: &TierMembers,
+    ) -> Option<CopyVerdict> {
+        match (
+            members.entries.contains(&f.id),
+            members.inner.contains(&f.id),
+        ) {
+            (true, _) => Some(CopyVerdict::Copied(match scan.gains_v4(f) {
+                true => CopyRule::Avx512Vectors,
+                false => CopyRule::CallsACopyInALoop,
+            })),
+            (false, true) => Some(CopyVerdict::Copied(CopyRule::ReachedByACopy)),
+            (false, false) => match scan.gains_avx512 {
+                true => Some(CopyVerdict::Refused(scan.refusal_of(
+                    self.program,
+                    f,
+                    (self.holds)(index),
+                ))),
+                false => None,
+            },
+        }
+    }
+
+    /// The verdict at `x86-64-v3`: none for a function that is no candidate.
+    fn v3_verdict(
+        &self,
+        index: usize,
+        f: &HirFunction,
+        scan: &BodyScan<'_>,
+        members: &TierMembers,
+        gaining: &mut GainingLoops,
+    ) -> Option<CopyVerdict> {
+        match (
+            members.entries.contains(&f.id),
+            members.inner.contains(&f.id),
+        ) {
+            (true, _) => {
+                let gains_itself = scan.gains_v3(f) || gaining.make_up_most_of(f);
+                Some(CopyVerdict::Copied(match gains_itself {
+                    true => scan.rule_of_entry(f),
+                    false => CopyRule::CallsACopyInALoop,
+                }))
+            }
+            (false, true) => Some(CopyVerdict::Copied(CopyRule::ReachedByACopy)),
+            (false, false) => match scan.gains || gaining.make_up_most_of(f) {
+                true => Some(CopyVerdict::Refused(scan.refusal_of(
+                    self.program,
+                    f,
+                    (self.holds)(index),
+                ))),
+                false => None,
+            },
+        }
+    }
+
+    /// What `verdict` rests on: the body's own evidence, and for an inner copy
+    /// the copy that hands it a wide vector.
+    fn evidence_of(
+        &self,
+        verdict: CopyVerdict,
+        members: &TierMembers,
+        width: CalleeWidth,
+        f: &HirFunction,
+        body_evidence: String,
+    ) -> String {
+        match verdict {
+            CopyVerdict::Copied(CopyRule::ReachedByACopy) => {
+                self.caller_of_an_inner_copy(members, width, f)
+            }
+            CopyVerdict::Copied(_) | CopyVerdict::Refused(_) => body_evidence,
+        }
+    }
+
+    /// The copied function that hands `f` a vector of `width`, by name: what
+    /// makes `f` an inner copy.
+    fn caller_of_an_inner_copy(
+        &self,
+        members: &TierMembers,
+        width: CalleeWidth,
+        f: &HirFunction,
+    ) -> String {
+        let caller = self
+            .program
+            .functions
+            .iter()
+            .zip(self.scans)
+            .find(|(g, scan)| members.is_copied(g.id) && width.callees(scan).contains(&f.id))
+            .map(|(g, _)| g.name.as_str());
+        match caller {
+            Some(name) => format!("handed a wide vector by the copied `{name}`"),
+            None => "handed a wide vector by a copied function".to_string(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axle_sema_decisions::recorder;
 
     use super::*;
     use crate::hir_passes::loops::simd_multiversion::tests::{
-        function, journalled, AVX512_BODY, WIDE,
+        function, journalled, AVX512_BODY, AVX512_LOOP_CALLER, AVX512_SIGNATURE_CHAIN, WIDE,
     };
 
     const FUNCTION: FunctionId = FunctionId(7);
@@ -343,7 +517,12 @@ fn main() : i32 {
     /// what is stamped are one set.
     #[test]
     fn test_file_copied_verdicts_and_stamped_copies_are_one_set() {
-        for src in [WIDE, AVX512_BODY] {
+        for src in [
+            WIDE,
+            AVX512_BODY,
+            AVX512_SIGNATURE_CHAIN,
+            AVX512_LOOP_CALLER,
+        ] {
             let (program, log) = journalled(src);
             let filed = |level: &str| -> Vec<String> {
                 let mut names: Vec<String> = log

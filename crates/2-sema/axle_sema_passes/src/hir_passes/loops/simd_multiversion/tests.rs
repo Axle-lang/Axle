@@ -10,21 +10,19 @@ use axle_common::target::features as target_features;
 use axle_common::target::Arch;
 use axle_common::SimdCapabilities;
 use axle_hir_core::ids::{BuiltinId, FunctionId};
-use axle_hir_core::stamp::Reason;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{FpMode, HirFunctionKind, InlineHint, InlineRequest};
+use axle_hir_core::verdict::{FpMode, HirFunctionKind};
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram, TargetTier};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
+use axle_sema_decisions::{recorder, Decision, Outcome, Subject};
 use axle_sema_facts::place::counts::{BufferCount, BufferCounts};
 use axle_sema_kernel::pass::Changed;
 
-use super::copyable::{Candidate, Uncopyable};
 use super::run;
 use crate::hir_passes::loops::auto_vectorize::{self, LaneKind};
 use crate::hir_passes::transform::Transform;
@@ -45,7 +43,7 @@ pub(super) fn function<'a>(program: &'a HirProgram, name: &str) -> Option<&'a Hi
 }
 
 /// The suffix a copy's name carries (`naming::x86_v3_copy`).
-const COPY_SUFFIX: &str = "$v3";
+pub(super) const COPY_SUFFIX: &str = "$v3";
 
 /// The suffix the `x86-64-v4` copy's name carries (`naming::x86_v4_copy`).
 const V4_COPY_SUFFIX: &str = "$v4";
@@ -70,7 +68,7 @@ fn switch_builtin(condition: &HirExpr) -> Option<BuiltinId> {
 }
 
 /// The builtins the `if` statements opening `f` call, in order: the switches.
-fn leading_switches(f: &HirFunction) -> Vec<BuiltinId> {
+pub(super) fn leading_switches(f: &HirFunction) -> Vec<BuiltinId> {
     f.body
         .stmts
         .iter()
@@ -428,7 +426,7 @@ fn test_simd_multiversion_contract_bodies_are_strict_everywhere() {
         .expect("scale is lowered")
         .fp_mode;
     assert_eq!(original_mode, FpMode::Contract);
-    let _ = run(&mut program, portable_x86());
+    assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
     let copy = function(&program, &copy_name("scale")).expect("the copy exists");
     assert_eq!(copy.fp_mode, FpMode::Strict);
     assert_eq!(
@@ -443,32 +441,9 @@ fn test_simd_multiversion_contract_bodies_are_strict_everywhere() {
 /// share with the copy: it is left alone.
 #[test]
 fn test_simd_multiversion_throwing_body_is_not_copied() {
-    let src = "
-exception Bad {
-    constructor(message : string) {
-        super(message);
-    }
-}
-
-fn risky(src : f32[], k : i32) : f32 ! Bad {
-    if (k < 0) { throw Bad(\"negative\"); }
-    let v : f32x8 = f32x8.load(src, 0);
-    return (v * v).sum();
-}
-
-fn main() : i32 {
-    let src : f32[] = new f32[8];
-    var result : i32 = 1;
-    try {
-        if (risky(src, 1) == 0.0) { result = 0; }
-    } catch e : Bad {
-        result = 2;
-    }
-    return result;
-}
-";
+    let src = RISKY;
     let mut program = analysed(src);
-    let _ = run(&mut program, portable_x86());
+    assert_eq!(run(&mut program, portable_x86()), Changed::No);
     assert!(function(&program, &copy_name("risky")).is_none());
 }
 
@@ -730,7 +705,7 @@ fn main() : i32 {
 }
 ";
     let mut program = analysed(src);
-    let _ = run(&mut program, portable_x86());
+    assert_eq!(run(&mut program, portable_x86()), Changed::No);
     assert!(
         !program.functions.iter().any(|f| f.name.contains("$loop")),
         "a constructor keeps its loops"
@@ -871,7 +846,7 @@ fn with_scale_loop_moved(rebind: &str) -> HirProgram {
     let src = KNOWN_COUNT_TEMPLATE.replace("REBIND", rebind);
     let mut program = analyze_code_without_transforms(&src, &[Transform::AutoVectorize])
         .expect("the fixture compiles");
-    let _ = run(&mut program, portable_x86());
+    assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
     program
 }
 
@@ -945,7 +920,7 @@ fn test_simd_multiversion_moved_counted_while_starts_at_the_callers_literal() {
     let mut program =
         analyze_code_without_transforms(COUNTED_WHILE_SOURCE, &[Transform::AutoVectorize])
             .expect("the fixture compiles");
-    let _ = run(&mut program, portable_x86());
+    assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
     let moved = function(&program, "post$loop0").expect("the counted while moved out");
     let accepted = auto_vectorize::accepted_loops(moved, portable_x86().upgraded());
     let lanes: Vec<LaneKind> = accepted.iter().map(|looped| looped.lanes).collect();
@@ -999,7 +974,7 @@ fn test_simd_multiversion_carried_counter_init_names_its_own_parameter() {
     let mut program =
         analyze_code_without_transforms(COUNTER_FROM_PARAM, &[Transform::AutoVectorize])
             .expect("the fixture compiles");
-    let _ = run(&mut program, portable_x86());
+    assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
     let moved = function(&program, "post$loop0").expect("the wide loop moved out");
     let counter = moved
         .body
@@ -1058,7 +1033,13 @@ fn main() : i32 {
 
 fn with_outer_vector(setup: &str) -> HirProgram {
     let mut program = analysed(&OUTER_VECTOR_TEMPLATE.replace("SETUP", setup));
-    let _ = run(&mut program, portable_x86());
+    let functions_before = program.functions.len();
+    let changed = run(&mut program, portable_x86());
+    assert_eq!(
+        changed == Changed::Yes,
+        program.functions.len() > functions_before,
+        "the pass reports a change exactly when it added a function"
+    );
     program
 }
 
@@ -1187,29 +1168,7 @@ fn test_simd_multiversion_256_bit_function_gets_no_v4_copy() {
 /// entry alone, the v3 ones by the v3 entry, and nothing else names a v4 copy.
 #[test]
 fn test_simd_multiversion_avx512_signature_is_called_only_from_its_own_level() {
-    let src = "
-fn takes(a : u32x16) : u32 {
-    let doubled : u32x16 = a + a;
-    return doubled.max();
-}
-
-fn gives(k : u32) : u32x16 {
-    return u32x16.splat(k);
-}
-
-fn drive(k : u32) : u32 {
-    var total : u32 = 0 as u32;
-    for (i of 0..2) {
-        total = takes(gives(k));
-    }
-    return total;
-}
-
-fn main() : i32 {
-    if (drive(1 as u32) == 2 as u32) { return 0; }
-    return 1;
-}
-";
+    let src = AVX512_SIGNATURE_CHAIN;
     let mut program = analysed(src);
     assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
 
@@ -1295,21 +1254,7 @@ fn main() : i32 {
 /// cost for so little work. Left whole, it stays inlinable.
 #[test]
 fn test_simd_multiversion_loop_free_wide_body_under_the_floor_is_not_copied() {
-    let src = "
-fn faces(a : u32[], b : u32[], mut out : u32[]) : void {
-    let x : u32x16 = u32x16.load(a, 0);
-    let y : u32x16 = u32x16.load(b, 0);
-    ((x & u32x16.splat(65535 as u32)) & (y ^ u32x16.splat(1 as u32))).store(out, 0);
-}
-
-fn main() : i32 {
-    let a : u32[] = new u32[32];
-    let b : u32[] = new u32[32];
-    var out : u32[] = new u32[32];
-    faces(a, b, mut out);
-    return out[0] as i32;
-}
-";
+    let src = FACES;
     let mut program = analysed(src);
     assert_eq!(run(&mut program, portable_x86()), Changed::No);
     assert!(function(&program, &copy_name("faces")).is_none());
@@ -1418,12 +1363,18 @@ fn reads_self(f: &HirFunction) -> bool {
 pub(super) fn journalled(src: &str) -> (HirProgram, Vec<Decision>) {
     let mut program = analysed(src);
     let recording = recorder().expect("a fresh thread is not recording");
-    let _ = run(&mut program, portable_x86());
+    let functions_before = program.functions.len();
+    let changed = run(&mut program, portable_x86());
+    assert_eq!(
+        changed == Changed::Yes,
+        program.functions.len() > functions_before,
+        "the pass reports a change exactly when it added a function"
+    );
     (program, recording.take())
 }
 
 /// The outcome filed for the v3 copy of `name`, which must be the only line.
-fn verdict_of(program: &HirProgram, log: &[Decision], name: &str) -> Outcome {
+pub(super) fn verdict_of(program: &HirProgram, log: &[Decision], name: &str) -> Outcome {
     let id = function(program, name)
         .unwrap_or_else(|| panic!("`{name}` is in the fixture"))
         .id;
@@ -1436,18 +1387,34 @@ fn verdict_of(program: &HirProgram, log: &[Decision], name: &str) -> Outcome {
     lines[0].outcome
 }
 
-#[test]
-fn test_simd_multiversion_journal_copied_function_files_the_rule_it_earned() {
-    let (program, log) = journalled(WIDE);
-    assert_eq!(
-        verdict_of(&program, &log, "scale"),
-        Outcome::Applied(Reason::CopyRepaysItsCall)
-    );
+/// A function holding a wide vector that may throw: no copy can stand for it.
+pub(super) const RISKY: &str = "
+exception Bad {
+    constructor(message : string) {
+        super(message);
+    }
 }
 
-#[test]
-fn test_simd_multiversion_journal_loop_free_wide_body_files_the_call_cost() {
-    let src = "
+fn risky(src : f32[], k : i32) : f32 ! Bad {
+    if (k < 0) { throw Bad(\"negative\"); }
+    let v : f32x8 = f32x8.load(src, 0);
+    return (v * v).sum();
+}
+
+fn main() : i32 {
+    let src : f32[] = new f32[8];
+    var result : i32 = 1;
+    try {
+        if (risky(src, 1) == 0.0) { result = 0; }
+    } catch e : Bad {
+        result = 2;
+    }
+    return result;
+}
+";
+
+/// A loop-free 512-bit body under the statement floor.
+pub(super) const FACES: &str = "
 fn faces(a : u32[], b : u32[], mut out : u32[]) : void {
     let x : u32x16 = u32x16.load(a, 0);
     let y : u32x16 = u32x16.load(b, 0);
@@ -1462,289 +1429,10 @@ fn main() : i32 {
     return out[0] as i32;
 }
 ";
-    let (program, log) = journalled(src);
-    assert_eq!(
-        verdict_of(&program, &log, "faces"),
-        Outcome::Declined(Blocker::WideWorkBelowTheCallCost)
-    );
-}
-
-#[test]
-fn test_simd_multiversion_journal_throwing_body_files_its_clause() {
-    let src = "
-exception Bad {
-    constructor(message : string) {
-        super(message);
-    }
-}
-
-fn risky(src : f32[], k : i32) : f32 ! Bad {
-    if (k < 0) { throw Bad(\"negative\"); }
-    let v : f32x8 = f32x8.load(src, 0);
-    return (v * v).sum();
-}
-
-fn main() : i32 {
-    let src : f32[] = new f32[8];
-    var result : i32 = 1;
-    try {
-        if (risky(src, 1) == 0.0) { result = 0; }
-    } catch e : Bad {
-        result = 2;
-    }
-    return result;
-}
-";
-    let (program, log) = journalled(src);
-    assert_eq!(
-        verdict_of(&program, &log, "risky"),
-        Outcome::Declined(Blocker::BodyCannotBeCopied)
-    );
-    let risky = function(&program, "risky")
-        .expect("the fixture defines it")
-        .id;
-    let line = log
-        .iter()
-        .find(|d| d.function == Some(risky))
-        .expect("the verdict was filed");
-    assert!(line.detail.contains("may throw"), "{}", line.detail);
-}
-
-/// `drive` breaks no clause of its own: it is refused because the body it
-/// hands a wide vector to has no copy, which the line must say apart from a
-/// clause of `drive` itself.
-#[test]
-fn test_simd_multiversion_journal_wide_call_into_an_uncopyable_body_files_the_callee() {
-    let src = "
-exception Bad {
-    constructor(message : string) {
-        super(message);
-    }
-}
-
-fn reduce(a : f32x8, k : i32) : f32 ! Bad {
-    if (k < 0) { throw Bad(\"negative\"); }
-    let squared : f32x8 = a * a;
-    return squared.sum();
-}
-
-fn drive(src : f32[]) : f32 {
-    var answer : f32 = 0.0;
-    for (i of 0..2) {
-        let v : f32x8 = f32x8.load(src, i * 8);
-        try {
-            answer = reduce(v + v, 1);
-        } catch e : Bad {
-            answer = 1.0;
-        }
-    }
-    return answer;
-}
-
-fn main() : i32 {
-    let src : f32[] = new f32[16];
-    if (drive(src) == 0.0) { return 0; }
-    return 1;
-}
-";
-    let (program, log) = journalled(src);
-    assert_eq!(
-        verdict_of(&program, &log, "drive"),
-        Outcome::Declined(Blocker::WideCalleeCannotBeCopied)
-    );
-}
-
-/// A program with no wide work has no candidate, so the pass files nothing:
-/// a scalar program's journal does not fill with refusals nobody asked for.
-#[test]
-fn test_simd_multiversion_journal_scalar_program_files_nothing() {
-    let (_, log) = journalled("fn main() : i32 { return 0; }");
-    assert!(log.is_empty(), "{log:?}");
-}
-
-/// The first clause a function breaks, asked of the candidate itself.
-fn refusal_of(program: &HirProgram, f: &HirFunction) -> Option<Uncopyable> {
-    Candidate { program, f }.refusal()
-}
-
-#[test]
-fn test_candidate_refusal_a_plain_wide_function_has_none() {
-    let program = analysed(WIDE);
-    let scale = function(&program, "scale").expect("the fixture defines it");
-    assert_eq!(refusal_of(&program, scale), None);
-}
-
-#[test]
-fn test_candidate_refusal_a_throwing_body_names_may_throw() {
-    let src = "
-exception Bad {
-    constructor(message : string) {
-        super(message);
-    }
-}
-
-fn risky(src : f32[], k : i32) : f32 ! Bad {
-    if (k < 0) { throw Bad(\"negative\"); }
-    let v : f32x8 = f32x8.load(src, 0);
-    return (v * v).sum();
-}
-
-fn main() : i32 {
-    let src : f32[] = new f32[8];
-    var result : i32 = 1;
-    try {
-        if (risky(src, 1) == 0.0) { result = 0; }
-    } catch e : Bad {
-        result = 2;
-    }
-    return result;
-}
-";
-    let program = analysed(src);
-    let risky = function(&program, "risky").expect("the fixture defines it");
-    assert_eq!(refusal_of(&program, risky), Some(Uncopyable::MayThrow));
-}
-
-#[test]
-fn test_candidate_refusal_a_constructor_names_its_lifecycle() {
-    let src = "
-class Table {
-    values : f32[];
-
-    constructor(n : i32) {
-        self.values = new f32[n];
-    }
-}
-
-fn main() : i32 {
-    let t : Table = new Table(16);
-    return 0;
-}
-";
-    let program = analysed(src);
-    let constructor = program
-        .functions
-        .iter()
-        .find(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }) && f.name.contains("Table"))
-        .expect("the fixture declares a constructor");
-    assert_eq!(
-        refusal_of(&program, constructor),
-        Some(Uncopyable::Lifecycle)
-    );
-}
-
-#[test]
-fn test_candidate_refusal_an_owned_parameter_is_named() {
-    let src = "
-fn consume(own x : i32[3]) : i32 { return x[0]; }
-
-fn main() : i32 {
-    let a : i32[3] = [1, 2, 3];
-    return consume(a) - 1;
-}
-";
-    let program = analysed(src);
-    let consume = function(&program, "consume").expect("the fixture defines it");
-    assert_eq!(
-        refusal_of(&program, consume),
-        Some(Uncopyable::OwnedParameter)
-    );
-}
-
-/// A scalar function of exactly `statements` statements: the declaration and
-/// the return are two, each step one.
-fn scalar_source(statements: usize) -> String {
-    let steps: String = (0..statements - 2)
-        .map(|i| format!("    t = t + {i}.0;\n"))
-        .collect();
-    format!(
-        "
-fn big(k : f32) : f32 {{
-    var t : f32 = k;
-{steps}    return t;
-}}
-
-fn main() : i32 {{
-    if (big(1.0) == 0.0) {{ return 1; }}
-    return 0;
-}}
-"
-    )
-}
-
-/// The size cap is inclusive: a body of exactly the cap can be copied, and one
-/// statement more cannot. The clause is asked last, so a body that breaks no
-/// other clause is refused by it alone.
-#[test]
-fn test_candidate_refusal_size_cap_is_inclusive() {
-    let cap = limits::SIMD_MULTIVERSION_MAX_STMTS;
-
-    let at_cap = analysed(&scalar_source(cap));
-    let big = function(&at_cap, "big").expect("the fixture defines it");
-    assert_eq!(big.body.stmt_count(), cap, "the fixture sits on the cap");
-    assert_eq!(refusal_of(&at_cap, big), None);
-
-    let over = analysed(&scalar_source(cap + 1));
-    let big = function(&over, "big").expect("the fixture defines it");
-    assert_eq!(big.body.stmt_count(), cap + 1, "one past the cap");
-    assert_eq!(refusal_of(&over, big), Some(Uncopyable::TooLarge));
-}
-
-/// Every refusal has a sentence the journal can print, and no two clauses share
-/// one: the line names the premise to change, so two clauses reading alike
-/// would send the reader to the wrong one.
-#[test]
-fn test_uncopyable_describe_is_distinct_per_clause() {
-    let clauses = [
-        Uncopyable::Lifecycle,
-        Uncopyable::ReceiverNotFirst,
-        Uncopyable::Native,
-        Uncopyable::CExport,
-        Uncopyable::Async,
-        Uncopyable::Closure,
-        Uncopyable::TemplateBody,
-        Uncopyable::CarriedBody,
-        Uncopyable::ArenaFrame,
-        Uncopyable::MayThrow,
-        Uncopyable::OwnedParameter,
-        Uncopyable::AddressedParameter,
-        Uncopyable::ResultNeedsRelease,
-        Uncopyable::TooLarge,
-    ];
-    let mut seen = std::collections::HashSet::new();
-    for clause in clauses {
-        let text = clause.describe();
-        assert!(!text.is_empty(), "{clause:?}");
-        assert!(seen.insert(text), "{clause:?} repeats a sentence: {text}");
-    }
-}
-
-/// The functions `f` calls, a method call resolved to the body it names.
-fn resolved_callees(program: &HirProgram, f: &HirFunction) -> Vec<FunctionId> {
-    struct Calls<'p> {
-        program: &'p HirProgram,
-        found: Vec<FunctionId>,
-    }
-    impl HirVisit for Calls<'_> {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if let HirExprKind::Call(call) = &expr.kind {
-                self.found
-                    .extend(self.program.resolve_call_fid(&call.target));
-            }
-            walk_hir_expr(self, expr);
-        }
-    }
-    let mut calls = Calls {
-        program,
-        found: Vec::new(),
-    };
-    calls.visit_block(&f.body);
-    calls.found
-}
 
 /// A loop that adds the lanes of a 256-bit `fma`: the callee a caller's loop
 /// enters once per iteration.
-const ROW_BODY: &str = "
+pub(super) const ROW_BODY: &str = "
     var s : f32 = 0.0;
     var i : i32 = 0;
     while (i + 8 <= 16) {
@@ -1754,270 +1442,56 @@ const ROW_BODY: &str = "
     return s;
 ";
 
-/// A function whose loop calls an entry once per iteration would pay the
-/// switch and the call into the copy on every pass: it is entered once instead,
-/// and its copy calls the callee's copy, which LLVM inlines at the copy's level.
-#[test]
-fn test_simd_multiversion_loop_calling_an_entry_is_entered_once() {
-    let src = format!(
-        "
-fn row(src : f32[], at : i32) : f32 {{{ROW_BODY}}}
-
-fn sweep(src : f32[], mut dst : f32[]) : void {{
-    for (r of 0..4) {{
-        dst[r] = row(src, r);
-    }}
-}}
-
-fn main() : i32 {{
-    let src : f32[] = new f32[32];
-    var dst : f32[] = new f32[4];
-    sweep(src, mut dst);
-    if (dst[0] == 0.0) {{ return 0; }}
-    return 1;
-}}
-"
-    );
-    let mut program = analysed(&src);
-    assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
-
-    let sweep = function(&program, "sweep").expect("sweep stays");
-    assert_eq!(
-        leading_switches(sweep).len(),
-        1,
-        "the loop's function opens on the switch"
-    );
-    let sweep_copy = function(&program, &copy_name("sweep")).expect("the caller is copied");
-    let row = function(&program, "row").expect("row stays").id;
-    let row_copy = function(&program, &copy_name("row"))
-        .expect("row is copied")
-        .id;
-    let called = resolved_callees(&program, sweep_copy);
-    assert!(called.contains(&row_copy), "{called:?}");
-    assert!(!called.contains(&row), "{called:?}");
+/// A 512-bit vector handed from one function to another through signatures: the
+/// callees are inner copies at `x86-64-v4`, the caller their only entry.
+pub(super) const AVX512_SIGNATURE_CHAIN: &str = "
+fn takes(a : u32x16) : u32 {
+    let doubled : u32x16 = a + a;
+    return doubled.max();
 }
 
-/// The callee of that loop is a method: its call is pointed at the method's
-/// free copy, the receiver passed first as the switch passes it.
-#[test]
-fn test_simd_multiversion_copy_calls_the_copy_of_a_method() {
-    let src = format!(
-        "
-class Rows {{
-    k : f32;
-    constructor(k : f32) {{ self.k = k; }}
-
-    pub fn row(self, src : f32[], at : i32) : f32 {{{ROW_BODY}}}
-}}
-
-fn sweep(r : Rows, src : f32[], mut dst : f32[]) : void {{
-    for (i of 0..4) {{
-        dst[i] = r.row(src, i);
-    }}
-}}
-
-fn main() : i32 {{
-    let src : f32[] = new f32[32];
-    var dst : f32[] = new f32[4];
-    sweep(new Rows(1.0), src, mut dst);
-    return 0;
-}}
-"
-    );
-    let mut program = analysed(&src);
-    assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
-
-    let method = program
-        .functions
-        .iter()
-        .find(|f| f.kind.self_param().is_some() && f.name.ends_with("row"))
-        .expect("the method is lowered");
-    let method_copy = function(&program, &copy_name(&method.name))
-        .expect("the method is copied")
-        .id;
-    let sweep_copy = function(&program, &copy_name("sweep")).expect("the caller is copied");
-    let called = resolved_callees(&program, sweep_copy);
-    assert!(called.contains(&method_copy), "{called:?}");
-    assert!(!called.contains(&method.id), "{called:?}");
+fn gives(k : u32) : u32x16 {
+    return u32x16.splat(k);
 }
 
-/// A large function moves the loop that enters a copy out, as it moves a loop
-/// holding wide work: `main` is not doubled for one loop.
-#[test]
-fn test_simd_multiversion_loop_calling_an_entry_in_a_large_function_moves_out() {
-    let src = format!(
-        "
-fn row(src : f32[], at : i32) : f32 {{{ROW_BODY}}}
-
-fn main() : i32 {{
-    let src : f32[] = new f32[32];
-    var dst : f32[] = new f32[4];
-    var counts : i32[] = new i32[8];
-    for (i of 0..8) {{
-        counts[i] = i % 3;
-    }}
-    var total : i32 = 0;
-    for (i of 0..8) {{
-        total = total + counts[i];
-    }}
-    for (r of 0..4) {{
-        dst[r] = row(src, r);
-    }}
-    if (dst[0] == 0.0) {{ return total; }}
-    if (total < 0) {{ return 2; }}
-    return 1;
-}}
-"
-    );
-    let mut program = analyze_code_without_transforms(&src, &[Transform::AutoVectorize])
-        .expect("the fixture compiles");
-    assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
-    assert!(
-        function(&program, &copy_name("main")).is_none(),
-        "main is not copied whole"
-    );
-    let moved: Vec<&HirFunction> = program
-        .functions
-        .iter()
-        .filter(|f| f.name.starts_with("main$loop") && !f.name.ends_with(COPY_SUFFIX))
-        .collect();
-    let entering: Vec<&&HirFunction> = moved
-        .iter()
-        .filter(|f| {
-            resolved_callees(&program, f)
-                .iter()
-                .any(|id| function(&program, "row").is_some_and(|row| row.id == *id))
-        })
-        .collect();
-    assert_eq!(entering.len(), 1, "only the loop calling `row` moves");
-    assert!(
-        function(&program, &copy_name(&entering[0].name)).is_some(),
-        "the moved loop takes the copy"
-    );
-}
-
-/// A loop calling a function nobody copies is no reason to copy its function.
-#[test]
-fn test_simd_multiversion_loop_calling_an_uncopied_function_is_not_entered() {
-    let src = "
-fn plain(at : i32) : i32 {
-    return at * 3;
-}
-
-fn sweep(mut dst : i32[]) : void {
-    for (r of 0..4) {
-        dst[r] = plain(r);
+fn drive(k : u32) : u32 {
+    var total : u32 = 0 as u32;
+    for (i of 0..2) {
+        total = takes(gives(k));
     }
+    return total;
 }
 
 fn main() : i32 {
-    var dst : i32[] = new i32[4];
-    sweep(mut dst);
-    return dst[1];
+    if (drive(1 as u32) == 2 as u32) { return 0; }
+    return 1;
 }
 ";
-    let mut program = analysed(src);
-    assert_eq!(run(&mut program, portable_x86()), Changed::No);
-    assert!(function(&program, &copy_name("sweep")).is_none());
-}
 
-/// The journal names the rule: the function is entered once for its loop.
-#[test]
-fn test_simd_multiversion_journal_loop_calling_an_entry_files_its_rule() {
-    let src = format!(
-        "
-fn row(src : f32[], at : i32) : f32 {{{ROW_BODY}}}
-
-fn sweep(src : f32[], mut dst : f32[]) : void {{
-    for (r of 0..4) {{
-        dst[r] = row(src, r);
-    }}
-}}
-
-fn main() : i32 {{
-    let src : f32[] = new f32[32];
-    var dst : f32[] = new f32[4];
-    sweep(src, mut dst);
-    return 0;
-}}
-"
-    );
-    let (program, log) = journalled(&src);
-    assert_eq!(
-        verdict_of(&program, &log, "sweep"),
-        Outcome::Applied(Reason::CopyCallsACopyInALoop)
-    );
-}
-
-/// A loop of a copy that calls another copy on every iteration folds it: the
-/// cost model prices a body with several uses as if each fold paid for all of
-/// it, so only the demand keeps the call out of the loop.
-#[test]
-fn test_simd_multiversion_copy_called_from_a_copys_loop_is_demanded_inline() {
-    let src = format!(
-        "
-fn row(src : f32[], at : i32) : f32 {{{ROW_BODY}}}
-
-fn sweep(src : f32[], mut dst : f32[]) : void {{
-    for (r of 0..4) {{
-        dst[r] = row(src, r);
-    }}
-}}
-
-fn main() : i32 {{
-    let src : f32[] = new f32[32];
-    var dst : f32[] = new f32[4];
-    sweep(src, mut dst);
-    return 0;
-}}
-"
-    );
-    let mut program = analysed(&src);
-    assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
-    let row_copy = function(&program, &copy_name("row")).expect("row is copied");
-    assert_eq!(row_copy.inline_request, InlineRequest::Always);
-    assert_eq!(row_copy.inline_hint, InlineHint::Always);
-    let row = function(&program, "row").expect("row stays");
-    assert_ne!(
-        row.inline_request,
-        InlineRequest::Always,
-        "the original at the build's level is not demanded"
-    );
-}
-
-/// A copy on a call cycle is never demanded: `alwaysinline` there is an LLVM
-/// error.
-#[test]
-fn test_simd_multiversion_recursive_copy_is_not_demanded_inline() {
-    let src = "
-fn row(src : f32[], at : i32, depth : i32) : f32 {
-    var s : f32 = 0.0;
+/// A function that is little more than a loop calling an entry which holds a
+/// 512-bit vector: it is entered once itself, for the loop.
+pub(super) const AVX512_LOOP_CALLER: &str = "
+fn row(src : u32[], at : i32) : u32 {
+    var s : u32 = 0 as u32;
     var i : i32 = 0;
-    while (i + 8 <= 16) {
-        s = s + f32x8.load(src, at + i).fma(f32x8.splat(1.0), f32x8.splat(1.0)).sum();
-        i = i + 8;
-    }
-    if (depth > 0) {
-        s = s + row(src, at, depth - 1);
+    while (i + 16 <= 32) {
+        let v : u32x16 = u32x16.load(src, at + i);
+        s = s + (v + v).max();
+        i = i + 16;
     }
     return s;
 }
 
-fn sweep(src : f32[], mut dst : f32[]) : void {
+fn sweep(src : u32[], mut dst : u32[]) : void {
     for (r of 0..4) {
-        dst[r] = row(src, r, 2);
+        dst[r] = row(src, r);
     }
 }
 
 fn main() : i32 {
-    let src : f32[] = new f32[32];
-    var dst : f32[] = new f32[4];
+    let src : u32[] = new u32[64];
+    var dst : u32[] = new u32[4];
     sweep(src, mut dst);
-    return 0;
+    return dst[0] as i32;
 }
 ";
-    let mut program = analysed(src);
-    assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
-    let row_copy = function(&program, &copy_name("row")).expect("row is copied");
-    assert_ne!(row_copy.inline_request, InlineRequest::Always);
-}

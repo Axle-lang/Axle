@@ -315,7 +315,7 @@ impl Admission<'_> {
                     false => Err(LoopStays::CarriesAValueThatIsNotPlain(*only)),
                 }
             }
-            _ => Err(LoopStays::CarriesSeveralScalars(rebound)),
+            _ => Err(LoopStays::ReassignsSeveralOuterLocals(rebound)),
         }
     }
 

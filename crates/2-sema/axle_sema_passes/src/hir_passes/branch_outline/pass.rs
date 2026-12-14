@@ -8,7 +8,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 
 use crate::hir_analyses::effects::body_stamps;
 
-use super::{extract, region};
+use super::region::Region;
 
 /// Split every candidate's first admitted region out of it.
 ///
@@ -24,7 +24,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         .iter()
         .enumerate()
         .filter(|(_, f)| is_candidate(f))
-        .filter_map(|(index, f)| region::find(program, f).map(|r| (index, r)))
+        .filter_map(|(index, f)| Region::first_of(program, f).map(|r| (index, r)))
         .collect();
     if plans.is_empty() {
         return;
@@ -32,7 +32,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 
     let mut ids = program.take_node_id_allocator();
     for (index, region) in &plans {
-        extract::split(program, *index, region, &mut ids);
+        region.split_out(program, *index, &mut ids);
     }
     program.restore_node_id_allocator(ids);
     body_stamps::keep_through_outlining(program);

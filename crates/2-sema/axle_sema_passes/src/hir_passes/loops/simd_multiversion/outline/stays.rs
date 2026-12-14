@@ -25,8 +25,9 @@ pub(super) enum LoopStays {
     /// The loop reads a receiver passed by address: the call would have to lend
     /// the caller's storage.
     ReceiverByAddress,
-    /// The loop assigns several outer locals whole: a return carries one.
-    CarriesSeveralScalars(Vec<LocalId>),
+    /// The loop assigns several outer locals whole, of whatever type: a return
+    /// carries one.
+    ReassignsSeveralOuterLocals(Vec<LocalId>),
     /// The one outer local the loop assigns whole is not a plain value.
     CarriesAValueThatIsNotPlain(LocalId),
     /// The loop touches a parameter that owns something.
@@ -76,7 +77,7 @@ impl LoopStays {
             LoopStays::ReceiverByAddress => {
                 "it reads a receiver passed by address, which the call could not lend".to_string()
             }
-            LoopStays::CarriesSeveralScalars(carried) => {
+            LoopStays::ReassignsSeveralOuterLocals(carried) => {
                 let names: Vec<String> = carried.iter().map(local).collect();
                 format!(
                     "it assigns {} outer locals whole ({}), and a call returns one",

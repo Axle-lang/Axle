@@ -37,16 +37,15 @@ use axle_hir_core::ids::FunctionId;
 
 use axle_hir::program::{HirFunction, HirProgram};
 
+use axle_sema_decisions::recording;
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::dataflow::conjunctive::Requirements;
-
-use axle_sema_decisions::recording;
 
 use super::body_scan::{BodyScan, CalleeWidth};
 use super::copyable::Candidate;
 use super::gaining::GainingLoops;
-use super::journal::{CopyLevel, CopyRule, CopyVerdict};
-use super::outline;
+use super::journal::SelectionJournal;
+use super::outline::HotLoops;
 
 /// The functions to copy for one level, split by how their copy is entered.
 #[derive(Debug, Default)]
@@ -154,7 +153,13 @@ impl Selection {
         };
 
         if recording() {
-            selection.file_verdicts(program, &scans, &holds, gaining);
+            let journal = SelectionJournal {
+                selection: &selection,
+                program,
+                scans: &scans,
+                holds: &holds,
+            };
+            journal.file(gaining);
         }
         selection
     }
@@ -183,7 +188,7 @@ impl Selection {
                             .looped_callees
                             .iter()
                             .any(|callee| chosen.contains(callee))
-                        && outline::is_little_more_than_loops_calling(program, f, &chosen)
+                        && HotLoops::make_up_most_of(program, f, &chosen)
                 })
                 .map(|(_, (f, _))| f.id)
                 .collect();
@@ -195,92 +200,6 @@ impl Selection {
         let mut entries: Vec<FunctionId> = chosen.into_iter().collect();
         entries.sort_by_key(|id| id.0);
         entries
-    }
-
-    /// One journal line per function holding wide work, and one per function a
-    /// copy exists for: the verdict the selection reached and the premise
-    /// behind it.
-    ///
-    /// A function with no wide work and no gaining loop is no candidate and
-    /// files nothing, so a question about a vector function is answered and a
-    /// scalar program's journal stays free of it.
-    fn file_verdicts(
-        &self,
-        program: &HirProgram,
-        scans: &[BodyScan<'_>],
-        holds: &impl Fn(usize) -> bool,
-        gaining: &mut GainingLoops,
-    ) {
-        let v3_entries: HashSet<FunctionId> = self.v3.entries.iter().copied().collect();
-        let v3_inner: HashSet<FunctionId> = self.v3.inner.iter().copied().collect();
-        let v4_entries: HashSet<FunctionId> = self.v4.entries.iter().copied().collect();
-
-        for (index, (f, scan)) in program.functions.iter().zip(scans).enumerate() {
-            let evidence = scan.evidence(program, f);
-            let v4 = match (v4_entries.contains(&f.id), scan.gains_avx512) {
-                (true, _) => Some(CopyVerdict::Copied(CopyRule::Avx512Vectors)),
-                (false, true) => Some(CopyVerdict::Refused(scan.refusal_of(
-                    program,
-                    f,
-                    holds(index),
-                ))),
-                (false, false) => None,
-            };
-            if let Some(verdict) = v4 {
-                verdict.file(f.id, CopyLevel::V4, evidence.clone());
-            }
-
-            let verdict = match (v3_entries.contains(&f.id), v3_inner.contains(&f.id)) {
-                (true, _) => {
-                    let gains_itself = scan.gains_v3(f) || gaining.make_up_most_of(f);
-                    CopyVerdict::Copied(match gains_itself {
-                        true => scan.rule_of_entry(f),
-                        false => CopyRule::CallsACopyInALoop,
-                    })
-                }
-                (false, true) => CopyVerdict::Copied(CopyRule::ReachedByACopy),
-                (false, false) => {
-                    if !scan.gains && !gaining.make_up_most_of(f) {
-                        continue;
-                    }
-                    CopyVerdict::Refused(scan.refusal_of(program, f, holds(index)))
-                }
-            };
-            let evidence = match verdict {
-                CopyVerdict::Copied(CopyRule::ReachedByACopy) => {
-                    self.caller_of_an_inner_copy(program, scans, f)
-                }
-                CopyVerdict::Copied(_) | CopyVerdict::Refused(_) => evidence,
-            };
-            verdict.file(f.id, CopyLevel::V3, evidence);
-        }
-    }
-
-    /// The copied function that hands `f` a wide vector, by name: what makes `f`
-    /// an inner copy.
-    fn caller_of_an_inner_copy(
-        &self,
-        program: &HirProgram,
-        scans: &[BodyScan<'_>],
-        f: &HirFunction,
-    ) -> String {
-        let copied: HashSet<FunctionId> = self
-            .v3
-            .entries
-            .iter()
-            .chain(&self.v3.inner)
-            .copied()
-            .collect();
-        let caller = program
-            .functions
-            .iter()
-            .zip(scans)
-            .find(|(g, scan)| copied.contains(&g.id) && scan.wide_callees.contains(&f.id))
-            .map(|(g, _)| g.name.as_str());
-        match caller {
-            Some(name) => format!("handed a wide vector by the copied `{name}`"),
-            None => "handed a wide vector by a copied function".to_string(),
-        }
     }
 
     /// Whether nothing is copied. Every v4 copy has a v3 sibling, so the v3
