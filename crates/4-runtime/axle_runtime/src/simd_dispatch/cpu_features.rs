@@ -173,10 +173,9 @@ fn level_of(regs: ProbeRegisters) -> CpuLevel {
     }
 
     let os_saves_zmm = regs.xcr0 & XCR0_OPMASK_AND_ZMM == XCR0_OPMASK_AND_ZMM;
-    if regs.leaf7_ebx & V4_MASK == V4_MASK && os_saves_zmm {
-        CpuLevel::V4
-    } else {
-        CpuLevel::V3
+    match regs.leaf7_ebx & V4_MASK == V4_MASK && os_saves_zmm {
+        true => CpuLevel::V4,
+        false => CpuLevel::V3,
     }
 }
 
@@ -220,29 +219,32 @@ fn probe_registers() -> ProbeRegisters {
 
     /// Leaf 1, ECX: the OS has enabled `XSAVE`, so `xgetbv` may be executed.
     const ECX_OSXSAVE: u32 = 1 << 27;
+    /// The basic leaf that reports the structured extended features.
+    const LEAF_STRUCTURED_EXTENDED_FEATURES: u32 = 7;
+    /// The first extended leaf: its `eax` is the highest extended leaf answered.
+    const LEAF_EXTENDED_MAX: u32 = 0x8000_0000;
+    /// The extended leaf that reports `LZCNT` in `ecx`.
+    const LEAF_EXTENDED_FEATURES: u32 = 0x8000_0001;
 
     let (max_leaf, leaf1_ecx) = (__cpuid(0).eax, __cpuid(1).ecx);
 
     // Leaf 7 is read only when it is within the highest basic leaf the CPU answers.
-    let leaf7_ebx = if max_leaf >= 7 {
-        __cpuid_count(7, 0).ebx
-    } else {
-        0
+    let leaf7_ebx = match max_leaf >= LEAF_STRUCTURED_EXTENDED_FEATURES {
+        true => __cpuid_count(LEAF_STRUCTURED_EXTENDED_FEATURES, 0).ebx,
+        false => 0,
     };
 
-    let max_ext_leaf = __cpuid(0x8000_0000).eax;
-    let leaf_ext1_ecx = if max_ext_leaf >= 0x8000_0001 {
-        __cpuid(0x8000_0001).ecx
-    } else {
-        0
+    let max_ext_leaf = __cpuid(LEAF_EXTENDED_MAX).eax;
+    let leaf_ext1_ecx = match max_ext_leaf >= LEAF_EXTENDED_FEATURES {
+        true => __cpuid(LEAF_EXTENDED_FEATURES).ecx,
+        false => 0,
     };
 
-    let xcr0 = if leaf1_ecx & ECX_OSXSAVE != 0 {
+    let xcr0 = match leaf1_ecx & ECX_OSXSAVE != 0 {
         // SAFETY: `OSXSAVE` is set, so the OS has enabled `XSAVE` and `xgetbv`
         // does not fault; register 0 is `XCR0`.
-        unsafe { _xgetbv(0) }
-    } else {
-        0
+        true => unsafe { _xgetbv(0) },
+        false => 0,
     };
     ProbeRegisters {
         max_leaf,
