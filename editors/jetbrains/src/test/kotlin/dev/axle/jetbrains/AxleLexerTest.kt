@@ -24,7 +24,7 @@ class AxleLexerTest {
     @Test
     fun test_lex_declaration_with_primitive_and_simd_types() {
         assertEquals(
-            listOf("KEYWORD:fn", "IDENTIFIER:f", "LPAREN:(", "RPAREN:)", "OPERATOR::", "PRIMITIVE_TYPE:i32x4"),
+            listOf("KEYWORD:fn", "FUNCTION_NAME:f", "LPAREN:(", "RPAREN:)", "OPERATOR::", "PRIMITIVE_TYPE:i32x4"),
             lex("fn f() : i32x4"),
         )
     }
