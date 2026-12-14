@@ -1270,7 +1270,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              74190  (429 files)
+  hir_passes/                              76020  (430 files)
     config.rs                                283
     mod.rs                                    63
     temp_local.rs                            140
@@ -1724,9 +1724,10 @@ src/
       safe_field_narrow.rs                    72
       test_support.rs                         85  [test]
       value_needs.rs                         215
-    numeric/                                2917  (17 files)
+    numeric/                                4747  (18 files)
       abs_idiom.rs                           304
-      const_fold.rs                          398
+      const_fold.rs                          423
+      const_fold_tests.rs                   1805
       mod.rs                                  11
       peephole.rs                            416
       return_widening.rs                     136
@@ -1823,9 +1824,9 @@ src/
       tuple.rs                                55
       types.rs                               441
       unsupported.rs                         163
-  int_eval/                                  206  (2 files)
+  int_eval/                                  219  (2 files)
     limits.rs                                 27
-    mod.rs                                   179
+    mod.rs                                   192
 ```
 
 ### `axle_sema_decisions` — the decision journal

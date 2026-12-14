@@ -19,7 +19,7 @@ under **Breaking**.
 - **Automatic vectorisation covers more loops**: a `while` that steps a counter by one, temporaries inside the body, a store under an `if`/`else`, and reductions into a scalar local. A vector built from a literal list of reads of one buffer is loaded as one gather.
 - `convert`, `laneMin` and `laneMax` accept float lanes.
 - **The automatic vectorisation covers shifts and float negation.** A loop that shifts every element by a literal, or by a count the loop never changes (`d[i] = s[i] >> 2`, a rotation by a parameter), and a loop that negates floats (`d[i] = -s[i]`, which keeps `-0.0` and `+0.0` apart) now run on whole vectors, including at `-O1`. A shift by a count read from a buffer stays scalar.
-- **The automatic vectorisation also covers `%` by a literal, conversions that have a packed instruction, and comparisons against a literal.** `d[i] = s[i] % 8`, `d[i] = s[i] as f32` over signed integers of up to 32 bits and unsigned ones of up to 16, and `f32` with `f64` run on whole vectors, including at `-O1`. A conditional value that compares against a literal (`s[i] < 100 ? s[i] : k` over `i8`, `u16`, `i64` or `f32` lanes) does too, and an integer `<=` or `>=` costs one vector comparison instead of two. A float into an integer, a 64-bit integer into a float and a 32-bit unsigned integer into a float stay scalar: they have no packed instruction.
+- **The automatic vectorisation also covers `%` by a literal, conversions that have a packed instruction, and comparisons against a literal.** `d[i] = s[i] % 8`, `d[i] = s[i] as f32` over signed integers of up to 32 bits and unsigned ones of up to 16, and `f32` with `f64` run on whole vectors, including at `-O1`. A conditional value that compares against a literal (`s[i] < 100 ? s[i] : k` over `i8`, `u16`, `i64` or `f32` lanes) does too, and an integer `<=` or `>=` costs one vector comparison instead of two. A constant written `2.0 as f32` or `3 as f32` is the float constant, so scaling by one vectorises like scaling by `2.0`. A float into an integer, a 64-bit integer into a float and a 32-bit unsigned integer into a float stay scalar: they have no packed instruction.
 
 ### Breaking
 
@@ -39,6 +39,7 @@ under **Breaking**.
 
 ### Fixed
 
+- **`MIN % -1` stops the program at every optimisation level.** The minimum of an integer type taken modulo `-1` has no quotient, so the program stops with "integer division: divisor is zero, or MIN / -1 overflows"; an optimised build used to fold a constant one to `0` and carry on, so the outcome changed with `-O`.
 - A program that carries `x86-64-v3` copies of its vector functions answers the same bits at every level. A scalar callee inlined into a copy fused its `a * b + c` under the copy's FMA unit while the build-level body rounded twice, so a ray batch against a plane disagreed with the scalar query on a v3 host and not under `AXLE_SIMD_LEVEL=1`. Such a program gives up the licence to fuse; write `.fma()` for the fused answer.
 - A misspelled `--target-cpu` (`haswel`) or a processor with no 64-bit mode (`pentium4`) is now refused with a diagnostic that names the closest processor. It ended the compiler with an LLVM error.
 - A loop that reduces a buffer and then writes the same elements (`total = total + a[i]; a[i] = 0;`) now reads the value the source read, not the one the same iteration stored.

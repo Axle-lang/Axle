@@ -91,6 +91,14 @@ impl HirExpr {
         matches!(self.kind, HirExprKind::Local(read) if read == id)
     }
 
+    /// `true` when `self` is `&local`, the address of a variable's own storage.
+    pub fn is_address_of_local(&self) -> bool {
+        matches!(
+            &self.kind,
+            HirExprKind::AddrOf(inner) if matches!(inner.kind, HirExprKind::Local(_))
+        )
+    }
+
     /// `self` with every enclosing `NullableWrap` cast removed — the implicit
     /// `T` to `T?` lift sema inserts around a value stored in a nullable slot.
     /// Any other cast stops the peel.
@@ -461,6 +469,22 @@ mod tests {
                 effect: CallEffect::default(),
             }),
         )
+    }
+
+    #[test]
+    fn test_is_address_of_local_only_for_a_local_operand() {
+        let address_of = |operand: HirExpr| {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::AddrOf(Box::new(operand)),
+            )
+        };
+
+        assert!(address_of(local_read()).is_address_of_local());
+        assert!(!address_of(int_literal(LITERAL)).is_address_of_local());
+        assert!(!local_read().is_address_of_local());
     }
 
     #[test]

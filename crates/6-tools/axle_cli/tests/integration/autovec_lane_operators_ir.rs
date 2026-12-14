@@ -35,6 +35,10 @@ const REMAINDER_LITERALS: &str =
 const FLOAT_CONVERSIONS: &str =
     "tests/samples/compile_pass/simd/autovec_float_conversion_vs_scalar_agree.axle";
 
+/// Loops whose constants are written `lit as T`.
+const CONVERTED_LITERALS: &str =
+    "tests/samples/compile_pass/simd/autovec_converted_literal_vs_scalar_agree.axle";
+
 /// The CPU whose 128-bit registers fix the lane counts the guards read.
 const BASELINE_CPU: &str = "x86-64";
 
@@ -516,5 +520,25 @@ fn test_a_conversion_without_a_packed_form_stays_a_scalar_loop() {
                 "`{function}` has no packed conversion and must stay scalar, found `{marker}`:\n{body}"
             );
         }
+    }
+}
+
+/// `x * (2.0 as f32)` is `x * 2.0`: the conversion of a constant is a constant,
+/// so the loop runs on whole vectors with no conversion left in it.
+#[test]
+fn test_a_converted_constant_is_a_constant_in_a_vector_loop() {
+    let ir = raw_ir(CONVERTED_LITERALS);
+
+    for (function, vector) in [
+        ("scaleVector", "fmul <4 x float>"),
+        ("tenthVector", "fadd <4 x float>"),
+        ("offsetVector", "fsub <4 x float>"),
+        ("narrowVector", "fptrunc <"),
+    ] {
+        let body = function_body(&ir, function);
+        assert!(
+            body.contains(vector),
+            "`{function}` must run on whole vectors with `{vector}`:\n{body}"
+        );
     }
 }

@@ -1,0 +1,77 @@
+// EXPECTED_EXIT: 0
+// A constant converted with `as` is the constant at the target's width, so a
+// loop that scales by `(2.0 as f32)` is the same loop as one that scales by
+// `2.0`: it is rewritten into vectors and answers as its `@vectorize(disable)`
+// twin does, bit for bit. A constant `f32` cannot hold (`0.1`) is rounded once,
+// and an integer one holds exactly becomes a float constant.
+
+fn scaleVector(mut d : f32[], s : f32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] * (2.0 as f32); }
+}
+
+fn scaleScalar(mut d : f32[], s : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] * (2.0 as f32); }
+}
+
+fn tenthVector(mut d : f32[], s : f32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] + (0.1 as f32); }
+}
+
+fn tenthScalar(mut d : f32[], s : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] + (0.1 as f32); }
+}
+
+fn offsetVector(mut d : f32[], s : f32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] - (3 as f32); }
+}
+
+fn offsetScalar(mut d : f32[], s : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] - (3 as f32); }
+}
+
+fn narrowVector(mut d : f32[], s : f64[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] as f32) * (0.5 as f32); }
+}
+
+fn narrowScalar(mut d : f32[], s : f64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] as f32) * (0.5 as f32); }
+}
+
+fn main() : i32 {
+    let count : i32 = 23;
+    var s : f32[] = new f32[23];
+    var wide : f64[] = new f64[23];
+    var v : f32[] = new f32[23];
+    var t : f32[] = new f32[23];
+    for (k of 0..23) {
+        s[k] = (k as f32) * 1.5 - 9.0;
+        wide[k] = (k as f64) * 0.3 - 2.0;
+    }
+
+    scaleVector(mut v, s, count);
+    scaleScalar(mut t, s, count);
+    for (k of 0..23) { if (v[k] != t[k]) { return 1; } }
+
+    tenthVector(mut v, s, count);
+    tenthScalar(mut t, s, count);
+    for (k of 0..23) { if (v[k] != t[k]) { return 2; } }
+
+    offsetVector(mut v, s, count);
+    offsetScalar(mut t, s, count);
+    for (k of 0..23) { if (v[k] != t[k]) { return 3; } }
+
+    narrowVector(mut v, wide, count);
+    narrowScalar(mut t, wide, count);
+    for (k of 0..23) { if (v[k] != t[k]) { return 4; } }
+
+    // A width the program wrote is not an untyped constant: this sum is formed
+    // in `f32` and widened, not formed in `f64`.
+    let narrowSum : f64 = (0.1 as f32) + 0.2;
+    let reference : f64 = ((0.1 as f32) + (0.2 as f32)) as f64;
+    if (narrowSum != reference) { return 5; }
+    return 0;
+}

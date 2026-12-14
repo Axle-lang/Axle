@@ -581,11 +581,11 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1172  [test]
-  expr/                                     7565  (54 files)
+  expr/                                     7612  (54 files)
     kind.rs                                  478
     mod.rs                                    75
     node.rs                                   64
-    predicates.rs                            370
+    predicates.rs                            378
     project.rs                               390
     calls/                                  1428  (7 files)
       arg_mem.rs                             158
@@ -629,11 +629,11 @@ src/
       projection_root.rs                      64
       store_shape.rs                          83
       writes.rs                              251
-    values/                                 1482  (11 files)
+    values/                                 1521  (11 files)
       branching.rs                            40
       effect.rs                              148
       evaluation.rs                          266
-      float_width.rs                          91
+      float_width.rs                         130
       mod.rs                                  15
       operand_nullability.rs                 241
       pure_leaf.rs                           105
