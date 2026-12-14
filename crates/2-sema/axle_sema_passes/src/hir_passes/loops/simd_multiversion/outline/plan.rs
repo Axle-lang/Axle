@@ -14,8 +14,12 @@ use axle_hir::stmt::HirStmt;
 
 use axle_sema_facts::place::counts::{BufferCount, BufferCounts};
 
+use super::journal;
 use super::remat::Rematerialisation;
-use super::select::{leaves_enough_around, outermost_loop_sizes, statements_in, HotLoops};
+use super::select::{
+    leaves_enough_around, outermost_loop_sizes, statements_in, HotBecause, HotLoop, HotLoops,
+};
+use super::stays::LoopStays;
 use crate::hir_passes::loops::simd_multiversion::copyable::Candidate;
 use crate::hir_passes::loops::simd_multiversion::gaining::GainingLoops;
 use crate::hir_passes::outlining::capture::{Captured, Written};
@@ -29,6 +33,8 @@ pub(super) struct LoopMove {
     pub(super) captures: Vec<Captured>,
     /// The one outer scalar the loop assigns whole, carried in and out.
     pub(super) result: Option<LocalId>,
+    /// Why the loop is hot.
+    pub(super) because: HotBecause,
     /// The locals the loop declares, which move with it.
     pub(super) declared: HashSet<LocalId>,
     /// Declarations of wide vector locals the loop reads, which the caller
@@ -77,12 +83,18 @@ impl LoopMove {
 
         let remat = Rematerialisation::of(program, f);
         hot.into_iter()
-            .filter_map(|(anchor, stmt)| {
-                let inside = statements_in(&stmt);
+            .filter_map(|hot| {
+                let inside = statements_in(&hot.stmt);
                 let surrounded = leaves_enough_around(total, inside);
-                match surrounded || !whole_copy {
-                    true => Self::of(program, f, &remat, &stmt, anchor),
-                    false => None,
+                if !surrounded && whole_copy {
+                    return None;
+                }
+                match Self::of(program, f, &remat, &hot) {
+                    Ok(planned) => Some(planned),
+                    Err(stays) => {
+                        journal::file_stays(program, f, hot.anchor, hot.because, &stays);
+                        None
+                    }
                 }
             })
             .collect()
@@ -93,9 +105,13 @@ impl LoopMove {
         program: &HirProgram,
         f: &HirFunction,
         remat: &Rematerialisation,
-        stmt: &HirStmt,
-        anchor: HirNodeId,
-    ) -> Option<Self> {
+        hot: &HotLoop,
+    ) -> Result<Self, LoopStays> {
+        let HotLoop {
+            anchor,
+            stmt,
+            because,
+        } = hot;
         let alone = Scan::of(program, f, std::slice::from_ref(stmt));
         let copied = remat.copies_for(&alone);
         let scan = match copied.is_empty() {
@@ -104,15 +120,13 @@ impl LoopMove {
         };
 
         let admission = Admission { program, f, scan };
-        if !admission.stays_whole() {
-            return None;
-        }
+        admission.stays_whole()?;
 
-        let result = admission.carried_result().ok()?;
+        let result = admission.carried_result()?;
         let mut captures = Vec::new();
-        captures.extend(admission.receiver_capture().ok()?);
-        captures.extend(admission.param_captures().ok()?);
-        captures.extend(admission.local_captures(result).ok()?);
+        captures.extend(admission.receiver_capture()?);
+        captures.extend(admission.param_captures()?);
+        captures.extend(admission.local_captures(result)?);
         let copied_locals: HashSet<LocalId> = copied
             .iter()
             .filter_map(HirStmt::as_variable_decl)
@@ -124,8 +138,9 @@ impl LoopMove {
             .difference(&copied_locals)
             .copied()
             .collect();
-        Some(Self {
-            anchor,
+        Ok(Self {
+            anchor: *anchor,
+            because: *because,
             captures,
             result,
             declared,
@@ -234,9 +249,6 @@ impl LoopMove {
     }
 }
 
-/// A loop the move could not take whole.
-struct NotMovable;
-
 /// One loop of `f`, scanned, being asked what crosses the call.
 struct Admission<'p> {
     program: &'p HirProgram,
@@ -248,18 +260,28 @@ impl Admission<'_> {
     /// Whether the loop leaves nothing behind that the caller must finish: no
     /// refused construct, no cleanup of an outer local, and a receiver that is
     /// the caller's object.
-    fn stays_whole(&self) -> bool {
+    fn stays_whole(&self) -> Result<(), LoopStays> {
         let scan = &self.scan;
-        let cleanups_inside = scan.direct_locals.iter().all(|l| scan.declared.contains(l));
-        !scan.refused && cleanups_inside && self.receiver_moves()
+        if let Some(construct) = scan.refusal {
+            return Err(LoopStays::Construct(construct));
+        }
+        if !scan.direct_locals.iter().all(|l| scan.declared.contains(l)) {
+            return Err(LoopStays::CleansUpAnOuterLocal);
+        }
+        self.receiver_moves()
     }
 
     /// A receiver read through a pointer is the caller's object; one passed by
     /// value would be a copy, and a write through it would land there.
-    fn receiver_moves(&self) -> bool {
+    fn receiver_moves(&self) -> Result<(), LoopStays> {
         let f = self.f;
         let first_is_the_receiver = f.params.first().map(|p| p.id) == f.receiver_param();
-        !self.scan.reads_self || (f.self_abi == SelfAbiKind::Pointer && first_is_the_receiver)
+        let moves =
+            !self.scan.reads_self || (f.self_abi == SelfAbiKind::Pointer && first_is_the_receiver);
+        match moves {
+            true => Ok(()),
+            false => Err(LoopStays::ReceiverIsNotThePointerFirst),
+        }
     }
 
     fn is_outer(&self, local: LocalId) -> bool {
@@ -274,36 +296,41 @@ impl Admission<'_> {
 
     /// The one outer scalar the loop assigns whole, if any. A second one, or
     /// one that is not a plain value, cannot come back through a return.
-    fn carried_result(&self) -> Result<Option<LocalId>, NotMovable> {
-        let mut rebound = self
+    fn carried_result(&self) -> Result<Option<LocalId>, LoopStays> {
+        let mut rebound: Vec<LocalId> = self
             .scan
             .rebound_locals
             .iter()
             .copied()
-            .filter(|l| self.is_outer(*l));
-        let Some(only) = rebound.next() else {
-            return Ok(None);
-        };
+            .filter(|l| self.is_outer(*l))
+            .collect();
+        rebound.sort();
 
-        let local = self.f.local(only).ok_or(NotMovable)?;
-        match rebound.next().is_none() && local.ty.is_value_primitive() {
-            true => Ok(Some(only)),
-            false => Err(NotMovable),
+        match rebound.as_slice() {
+            [] => Ok(None),
+            [only] => {
+                let local = self.f.local(*only).ok_or(LoopStays::UnknownBinding)?;
+                match local.ty.is_value_primitive() {
+                    true => Ok(Some(*only)),
+                    false => Err(LoopStays::CarriesAValueThatIsNotPlain(*only)),
+                }
+            }
+            _ => Err(LoopStays::CarriesSeveralScalars(rebound)),
         }
     }
 
     /// The receiver, when the loop reads it. A by-address receiver is the
     /// caller's storage: the moved call would have to lend it, and
     /// `param_passing` has already run.
-    fn receiver_capture(&self) -> Result<Option<Captured>, NotMovable> {
+    fn receiver_capture(&self) -> Result<Option<Captured>, LoopStays> {
         if !self.scan.reads_self {
             return Ok(None);
         }
 
-        let receiver = self.f.receiver_param().ok_or(NotMovable)?;
+        let receiver = self.f.receiver_param().ok_or(LoopStays::UnknownBinding)?;
         let param = self.param(receiver)?;
         match param.passing == ParamPassing::ByAddress {
-            true => Err(NotMovable),
+            true => Err(LoopStays::ReceiverByAddress),
             false => Ok(Some(Captured {
                 capture: Capture::SelfValue,
                 written: Written::No,
@@ -315,7 +342,7 @@ impl Admission<'_> {
     /// the caller, and a by-address one is refused for the receiver's reason:
     /// the moved call forwards a bare parameter where the slot expects the
     /// caller's address.
-    fn param_captures(&self) -> Result<Vec<Captured>, NotMovable> {
+    fn param_captures(&self) -> Result<Vec<Captured>, LoopStays> {
         self.scan
             .touched_params()
             .into_iter()
@@ -325,13 +352,19 @@ impl Admission<'_> {
                     && !owns_nothing(self.program, &param.ty);
                 let by_address = param.passing == ParamPassing::ByAddress;
 
-                match owns_something || by_address || !self.is_narrow(&param.ty) {
-                    true => Err(NotMovable),
-                    false => Ok(Captured {
-                        capture: Capture::Param(id),
-                        written: Written::from(self.scan.written_params.contains(&id)),
-                    }),
+                if owns_something {
+                    return Err(LoopStays::OwnsAParameter(id));
                 }
+                if by_address {
+                    return Err(LoopStays::ReadsAParameterByAddress(id));
+                }
+                if !self.is_narrow(&param.ty) {
+                    return Err(LoopStays::TakesAWideParameter(id));
+                }
+                Ok(Captured {
+                    capture: Capture::Param(id),
+                    written: Written::from(self.scan.written_params.contains(&id)),
+                })
             })
             .collect()
     }
@@ -339,7 +372,7 @@ impl Admission<'_> {
     /// Every outer local the loop reaches, `result` aside: an array crosses as
     /// its pointer, anything else by value when the loop only reads it and a
     /// copy duplicates nothing.
-    fn local_captures(&self, result: Option<LocalId>) -> Result<Vec<Captured>, NotMovable> {
+    fn local_captures(&self, result: Option<LocalId>) -> Result<Vec<Captured>, LoopStays> {
         let scan = &self.scan;
         let mut reached: BTreeSet<LocalId> = scan.read_locals.clone();
         reached.extend(scan.written_locals.iter().copied());
@@ -347,26 +380,30 @@ impl Admission<'_> {
             .into_iter()
             .filter(|l| self.is_outer(*l) && Some(*l) != result)
             .map(|l| {
-                let ty = &self.f.local(l).ok_or(NotMovable)?.ty;
+                let ty = &self.f.local(l).ok_or(LoopStays::UnknownBinding)?.ty;
                 let written = Written::from(scan.written_locals.contains(&l));
                 let by_value =
                     written == Written::No && owns_nothing(self.program, ty) && self.is_narrow(ty);
-                match ty.is_dynamic_array() || by_value {
-                    true => Ok(Captured {
+                match (ty.is_dynamic_array() || by_value, written) {
+                    (true, _) => Ok(Captured {
                         capture: Capture::Local(l),
                         written,
                     }),
-                    false => Err(NotMovable),
+                    (false, Written::Yes) => Err(LoopStays::WritesAnOuterLocal(l)),
+                    (false, Written::No) if !self.is_narrow(ty) => {
+                        Err(LoopStays::ReadsAWideOuterLocal(l))
+                    }
+                    (false, Written::No) => Err(LoopStays::ReadsAnOuterLocalThatOwns(l)),
                 }
             })
             .collect()
     }
 
-    fn param(&self, id: ParamId) -> Result<&HirParameter, NotMovable> {
+    fn param(&self, id: ParamId) -> Result<&HirParameter, LoopStays> {
         self.f
             .params
             .iter()
             .find(|param| param.id == id)
-            .ok_or(NotMovable)
+            .ok_or(LoopStays::UnknownBinding)
     }
 }

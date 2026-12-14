@@ -663,6 +663,9 @@ The table below says where each id lives today. It is the only place to update w
 | `§1106` | Findings of the `main..dev` review that are not yet closed | [`refactor.md`](refactor.md) |
 | `§1108` | A bounds precheck on a `While`/`DoWhile`/`ForOf` is never discharged relationally | [`perf.md`](perf.md) |
 | `§1109` | The lane indices of `gather(buf, i0, …)` carry no bounds or signedness verdict, so every lane is checked | [`perf.md`](perf.md) |
+| `§1115` | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | [`perf.md`](perf.md) |
+| `§1116` | The journal files the machine-demanded inlining of a looped copy as `AuthoredInlineAlways` | [`tooling.md`](tooling.md) |
+| `§1117` | The decision that makes every body strict floating point is not in the journal | [`tooling.md`](tooling.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

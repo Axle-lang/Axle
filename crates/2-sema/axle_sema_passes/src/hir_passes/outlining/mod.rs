@@ -9,4 +9,5 @@
 //! passed.
 
 pub(in crate::hir_passes) mod capture;
+pub(in crate::hir_passes) mod refusal;
 pub(in crate::hir_passes) mod scan;

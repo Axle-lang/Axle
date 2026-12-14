@@ -13,6 +13,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::VectorOp;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::pretty::pretty_type;
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -56,12 +57,14 @@ impl CalleeWidth {
 pub(super) struct BodyScan<'a> {
     program: &'a HirProgram,
     pub(super) gains: bool,
+    /// The first wide type the walk met: the evidence a verdict cites.
+    first_wide: Option<HirType>,
     /// An exact `fma`: at the build's level a call into a CPU-selected kernel,
     /// which the copy turns into an instruction wherever the body runs it.
     fused: bool,
     /// A vector of 512 bits or more, bare or inside an aggregate: the one
     /// work a v4 copy exists for.
-    gains_avx512: bool,
+    pub(super) gains_avx512: bool,
     /// Free functions called with a vector wider than the baseline as an
     /// argument or result: a v3 copy can keep the call only if they are copied
     /// too.
@@ -101,19 +104,21 @@ pub(super) fn looped_callees(program: &HirProgram, f: &HirFunction) -> Vec<Funct
     BodyScan::of(f, program).looped_callees
 }
 
-/// Whether a loop in `stmt` calls one of `entered` on every iteration. Entered
-/// from inside the loop, such a callee pays its switch and its call each pass,
-/// so the loop is worth a copy of its own whatever else it holds.
-pub(super) fn calls_in_a_loop(
+/// The first of `entered` that a loop in `stmt` calls on every iteration, ids
+/// ascending. Entered from inside the loop, such a callee pays its switch and
+/// its call each pass, so the loop is worth a copy of its own whatever else it
+/// holds.
+pub(super) fn entered_in_a_loop(
     program: &HirProgram,
     stmt: &HirStmt,
     entered: &HashSet<FunctionId>,
-) -> bool {
+) -> Option<FunctionId> {
     let mut scan = BodyScan::empty(program);
     scan.visit_stmt(stmt);
     scan.looped_callees
-        .iter()
-        .any(|callee| entered.contains(callee))
+        .into_iter()
+        .filter(|callee| entered.contains(callee))
+        .min_by_key(|callee| callee.0)
 }
 
 impl<'a> BodyScan<'a> {
@@ -122,6 +127,7 @@ impl<'a> BodyScan<'a> {
         BodyScan {
             program,
             gains: false,
+            first_wide: None,
             fused: false,
             gains_avx512: false,
             wide_callees: Vec::new(),
@@ -163,6 +169,27 @@ impl<'a> BodyScan<'a> {
     /// cannot be inlined to pay for it.
     fn amortises_the_call(f: &HirFunction) -> bool {
         f.body.holds_loop() || f.body.stmt_count() >= limits::SIMD_MULTIVERSION_MIN_LOOP_FREE_STMTS
+    }
+
+    /// What a verdict on `f` rests on, in the program's own terms: the wide work
+    /// found and what pays for the call into a copy.
+    pub(super) fn evidence(&self, program: &HirProgram, f: &HirFunction) -> String {
+        let mut found = Vec::new();
+        if let Some(ty) = &self.first_wide {
+            found.push(format!("holds `{}`", pretty_type(&program.types, ty)));
+        }
+        if self.fused {
+            found.push("holds an exact `fma`".to_string());
+        }
+        found.push(match f.body.holds_loop() {
+            true => "it loops".to_string(),
+            false => format!(
+                "no loop, {} statements against a floor of {}",
+                f.body.stmt_count(),
+                limits::SIMD_MULTIVERSION_MIN_LOOP_FREE_STMTS
+            ),
+        });
+        found.join("; ")
     }
 
     /// The rule an entry was copied under, in the order the selection asks.
@@ -272,6 +299,9 @@ impl HirVisit for BodyScan<'_> {
             )
         );
         self.gains |= wide || fused;
+        if wide && self.first_wide.is_none() {
+            self.first_wide = Some(expr.ty.clone());
+        }
         self.fused |= fused;
         self.record_wide_call(expr);
         self.record_looped_call(expr);

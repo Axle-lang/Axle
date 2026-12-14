@@ -264,6 +264,9 @@ impl Blocker {
             Blocker::WideCalleeCannotBeCopied => {
                 "make the callee a free function a copy can stand for, or pass it nothing wider than 128 bits"
             }
+            Blocker::HotLoopCannotLeave => {
+                "remove the construct or capture the detail names, or move the loop into a function of its own by hand"
+            }
             Blocker::NoCopiedCallerEntersIt => {
                 "call it only from functions that are themselves copied, or narrow its signature to 128-bit vectors"
             }

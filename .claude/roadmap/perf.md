@@ -30,6 +30,7 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 324 | `f64x8.fma` becomes eight `fma` calls from libm at the baseline target | 🟡 | simd + runtime |
 | 1108 | A bounds precheck on a `While`/`DoWhile`/`ForOf` is never discharged relationally | 🟢 | sema bounds |
 | 1109 | The lane indices of `gather(buf, i0, …)` carry no bounds or signedness verdict, so every lane is checked | 🟢 | sema bounds |
+| 1115 | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | 🔴 | sema multiversion |
 | 325 | `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured | 🟢 | stdlib + sema |
 | 328 | A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | 🟢 | sema + codegen |
 | 330 | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | 🟡 | runtime + codegen |
@@ -3348,4 +3349,15 @@ The fix is a stamp, not a codegen shortcut: a per-lane verdict on the call (a se
 **Repro**: `gather(table, 0, 1, 2, 3)` over a buffer of constant count 16 emits four bounds comparisons under `axle build --emit=llvm`, where `table[0]` … `table[3]` emit none.
 **Guard**: an IR test next to the gather tests of `axle_cli` asserting no comparison survives for literal in-range lanes, and one asserting an unproven lane keeps its check.
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/vector_builtins/gather.rs` (`lower_gather`); `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/`.
+**Size**: M
+
+### §1115 — A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass 🔴
+
+`Uncopyable::ResultNeedsRelease` refuses the copy of any function whose result owns storage. A caller such as `Cholesky.factor` (returns `Cholesky | null`) therefore stays whole and calls `Blas64.dotAt$v3` once per inner iteration: a byte load, a compare and a call the inliner cannot see through, where the build without multiversioning folded `dotAt` in. Its hot loop cannot be moved out either (`return null` leaves the function, and the wide accumulators are mutable locals read outside the loop). `hot loop move` lines in the journal now name both refusals.
+
+**Repro**: the calx mini bench, `Cholesky.factor` at 24×24 (about ×1.7 slower than the installed 0.24.0, which has no multiversion pass), 48×48 (×1.4); equal at 100×100, faster from 200×200. A micro `dotAt` loop at n=4 is about ×1.3 slower, equal at n=15, faster from n≥200. `axle why --function dotAt` and `axle why --function factor` give the verdicts.
+
+**Fix to study**: lift `ResultNeedsRelease` for an entry whose copy is called as `return copy(args)`, after reading `runtime/destructors.md` and the drop insertion for a returned owned value; the alternative placements (a switch at the first certain wide branch, counting wide work only when every path reaches it) are weaker.
+**Guard.** `--alloc-stats` balance on a sample returning an owned value through a copy, the `alloc_balanced` sweep, and a bench row where dev is not slower than 0.24.0 at 24×24 and 48×48. The commit that brings it runs `cargo test --workspace` and `cargo test -p axle_cli --test integration` with their `--ignored` sweeps, which the journal commit did not.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/copyable.rs` (`Uncopyable::ResultNeedsRelease`), `copy.rs` (`open_with_switches`).
 **Size**: M

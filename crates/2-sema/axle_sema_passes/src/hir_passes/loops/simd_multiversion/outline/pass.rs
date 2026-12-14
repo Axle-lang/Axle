@@ -8,6 +8,7 @@ use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 
+use super::journal;
 use super::plan::LoopMove;
 use super::select::{leaves_enough_around, outermost_loop_sizes, statements_in, HotLoops};
 use crate::hir_passes::loops::simd_multiversion::gaining::GainingLoops;
@@ -34,7 +35,12 @@ pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
         let moved = moves
             .into_iter()
             .enumerate()
-            .filter_map(|(ordinal, planned)| planned.apply(program, index, ordinal, ids))
+            .filter_map(|(ordinal, planned)| {
+                let (anchor, because) = (planned.anchor, planned.because);
+                let moved_into = planned.apply(program, index, ordinal, ids);
+                journal::file_applied(program, index, anchor, because, moved_into);
+                moved_into
+            })
             .count();
         // The caller's loops moved out: what it gained was answered for a body
         // it does not have.
@@ -99,7 +105,7 @@ pub(in crate::hir_passes::loops::simd_multiversion) fn is_little_more_than_loops
 ) -> bool {
     let loops: usize = HotLoops::of(program, f, &[], entered)
         .iter()
-        .map(|(_, stmt)| statements_in(stmt))
+        .map(|hot| statements_in(&hot.stmt))
         .sum();
     loops > 0 && !leaves_enough_around(f.body.stmt_count(), loops)
 }

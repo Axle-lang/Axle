@@ -379,6 +379,10 @@ pub enum Blocker {
     /// The signature carries a wide vector, which a switch from the build's
     /// level cannot pass, and no copied function calls this one.
     NoCopiedCallerEntersIt,
+    /// A hot loop stays in its function: its `detail` names the construct, the
+    /// capture or the signature that keeps it, and why the whole function
+    /// cannot be copied instead.
+    HotLoopCannotLeave,
 }
 
 #[cfg(test)]

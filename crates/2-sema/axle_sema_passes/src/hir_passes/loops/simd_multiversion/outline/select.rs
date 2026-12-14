@@ -30,13 +30,32 @@ fn anchor_of(stmt: &HirStmt) -> Option<HirNodeId> {
     stmt.kind.as_loop().and_then(|l| l.anchor())
 }
 
+/// What makes a loop hot: the first of the three tests it passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HotBecause {
+    /// The vectoriser rewrites it on float lanes at the copy's level.
+    FloatLanes,
+    /// It holds a vector of 256 bits or more, or an exact `fma`.
+    WideWork,
+    /// It calls this function, which a switch enters, on every iteration.
+    CallsAnEntry(FunctionId),
+}
+
+/// One hot loop of a body.
+pub(super) struct HotLoop {
+    /// The node that names the loop in its function.
+    pub(super) anchor: HirNodeId,
+    pub(super) stmt: HirStmt,
+    pub(super) because: HotBecause,
+}
+
 /// The outermost hot loops of a body, each with its anchor.
 pub(super) struct HotLoops<'p> {
     program: &'p HirProgram,
     accepted: HashSet<HirNodeId>,
     entered: &'p HashSet<FunctionId>,
     trusted: HashSet<HirNodeId>,
-    found: Vec<(HirNodeId, HirStmt)>,
+    found: Vec<HotLoop>,
 }
 
 impl<'p> HotLoops<'p> {
@@ -47,7 +66,7 @@ impl<'p> HotLoops<'p> {
         f: &HirFunction,
         gaining: &[HirNodeId],
         entered: &'p HashSet<FunctionId>,
-    ) -> Vec<(HirNodeId, HirStmt)> {
+    ) -> Vec<HotLoop> {
         let mut hot = HotLoops {
             program,
             accepted: gaining.iter().copied().collect(),
@@ -75,11 +94,23 @@ impl<'p> HotLoops<'p> {
 impl HirVisit for HotLoops<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let Some(anchor) = anchor_of(stmt) {
-            let hot = self.accepted.contains(&anchor)
-                || body_scan::holds_wide_work(self.program, stmt)
-                || body_scan::calls_in_a_loop(self.program, stmt, self.entered);
-            if hot && self.trusted.contains(&anchor) {
-                self.found.push((anchor, stmt.clone()));
+            let because = self
+                .accepted
+                .contains(&anchor)
+                .then_some(HotBecause::FloatLanes)
+                .or_else(|| {
+                    body_scan::holds_wide_work(self.program, stmt).then_some(HotBecause::WideWork)
+                })
+                .or_else(|| {
+                    body_scan::entered_in_a_loop(self.program, stmt, self.entered)
+                        .map(HotBecause::CallsAnEntry)
+                });
+            if let (Some(because), true) = (because, self.trusted.contains(&anchor)) {
+                self.found.push(HotLoop {
+                    anchor,
+                    stmt: stmt.clone(),
+                    because,
+                });
                 return;
             }
         }

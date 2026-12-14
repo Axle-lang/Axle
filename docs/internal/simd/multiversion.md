@@ -319,6 +319,28 @@ The refusal is asked in that order: the function's own clauses, then what it
 hands on, then its signature, then the call cost, so the line names the first
 premise the reader has to change.
 
+Each line ends with the evidence it rests on, in the program's own terms: the
+first wide type found (`holds f32x8`), an exact `fma`, whether the body loops or
+how many statements it has against the floor, and for an inner copy the copied
+function that hands it the wide vector. A function holding a 512-bit vector
+files its v4 line too, refused or applied, because a refusal at one level is
+not the other's.
+
+A hot loop is journalled under its own subject, `hot loop move`, filed against
+the loop's anchor node:
+
+| Verdict | Filed when |
+|---|---|
+| applied, `HotLoopLeftForACopy` | the loop moved into `<name>$loop<k>`, which alone is entered by a switch |
+| declined, `HotLoopCannotLeave` | the loop stays; the detail names why it is hot (float lanes, wide work, or the entry it calls), the premise it broke down to the local or parameter, and why the whole function cannot be copied instead |
+
+The premises are `LoopStays` (`crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/outline/stays.rs`): a construct the new function
+cannot stand for (`RunRefusal`, named by the scan that refused it), a cleanup of
+an outer local, a receiver the call cannot lend, several outer scalars assigned
+whole (a call returns one), a carried value that is not plain, and a parameter
+or outer local that owns storage, is passed by address, is wider than 128 bits
+or is written. A loop that rides the whole copy of its function files nothing.
+
 ## What the pass costs the compiler
 
 The pass is built so a program pays for what it gets:
@@ -407,7 +429,7 @@ branch stays one load and one predicted jump per entry and level.
 
 | Guard | Holds |
 |---|---|
-| `simd_multiversion::tests` | the copy and its tier, the switch, the entry copied and still the one entry, an inner copy for a wide signature with no switch, a wide call into an uncopyable body refusing its caller, the `Strict` step taken by every function (and left alone by a build with FMA), copies calling copies, no copy without an upgrade, a method's free copy over its receiver, the hot loops of a large `main` and the `while` loop of a throwing body moved out and copied, a loop reading an outer 256-bit `splat` moved with the declaration copied, and left in place when the operand is mutable or the vector is loaded, a struct of numbers returned by a copy, wide state threaded through a struct counted as gain, a loop-free wide body under the statement floor left whole and the same body at the floor copied, a loop-free `fma` body copied whatever its size; a `u32x16` function with a v3 copy and a v4 copy each in its tier and the v4 test ahead of the v3 one, an `f32x8` function with no v4 copy, a 512-bit signature called only from bodies of its own level, a v4 body calling the v3 copy of a 256-bit callee; a function that is little more than a loop calling an entry entered itself, the same loop of a large function moved out, a method call pointed at the callee's copy, a loop calling an uncopied function leaving its function whole, the callee copy demanded inline and a recursive one left alone, the journal rule |
+| `simd_multiversion::tests` | the copy and its tier, the switch, the entry copied and still the one entry, an inner copy for a wide signature with no switch, a wide call into an uncopyable body refusing its caller, the `Strict` step taken by every function (and left alone by a build with FMA), copies calling copies, no copy without an upgrade, a method's free copy over its receiver, the hot loops of a large `main` and the `while` loop of a throwing body moved out and copied, a loop reading an outer 256-bit `splat` moved with the declaration copied, and left in place when the operand is mutable or the vector is loaded, a struct of numbers returned by a copy, wide state threaded through a struct counted as gain, a loop-free wide body under the statement floor left whole and the same body at the floor copied, a loop-free `fma` body copied whatever its size; a `u32x16` function with a v3 copy and a v4 copy each in its tier and the v4 test ahead of the v3 one, an `f32x8` function with no v4 copy, a 512-bit signature called only from bodies of its own level, a v4 body calling the v3 copy of a 256-bit callee; a function that is little more than a loop calling an entry entered itself, the same loop of a large function moved out, a method call pointed at the callee's copy, a loop calling an uncopied function leaving its function whole, the callee copy demanded inline and a recursive one left alone, the journal rule, the evidence each verdict cites, a v4 refusal filed, an inner copy naming its caller, the filed verdicts equal to the stamped copies, a hot loop that moves and one that stays with its premise named by binding |
 | `simd_multiversion::tests` (`moved_loop_knows_the_count…`, `moved_counted_while_starts_at_the_callers_literal`) | a throwing function's float loop over a `new f32[64]` local moves with the count `64` on its parameter, and with none when the caller re-binds the local; a moved counted `while` is still a loop the vectoriser accepts |
 | `axle_hir_facts` `counts` tests, `len_source` tests, `auto_vectorize::bounds` and `auto_vectorize::tests` (`granted_param…`) | the door answers a granted parameter and refuses a re-bound one; `len_source` reads `Const(n)` through a granted `Param`; a literal span inside the grant owes no precheck and a span one element past it still does |
 | `axle_hir` `query::recomputable` tests | which expressions are recomputable: constructors over literals, reads and scalar conversions; never a load, a call, a field or a trapping cast |

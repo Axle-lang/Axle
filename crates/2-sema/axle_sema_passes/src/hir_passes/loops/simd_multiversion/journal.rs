@@ -135,8 +135,9 @@ impl CopyRefusal {
 }
 
 impl CopyVerdict {
-    /// File the verdict for the copy of `function` at `level`.
-    pub(super) fn file(self, function: FunctionId, level: CopyLevel) {
+    /// File the verdict for the copy of `function` at `level`, with the
+    /// `evidence` it rests on.
+    pub(super) fn file(self, function: FunctionId, level: CopyLevel, evidence: String) {
         let (outcome, detail) = match self {
             CopyVerdict::Copied(rule) => {
                 let (reason, detail) = rule.reason();
@@ -153,7 +154,7 @@ impl CopyVerdict {
             node: None,
             subject: Subject::CpuLevelCopy,
             outcome,
-            detail: format!("{} copy: {detail}", level.label()),
+            detail: format!("{} copy: {detail} ({evidence})", level.label()),
         });
     }
 }
@@ -163,12 +164,16 @@ mod tests {
     use axle_sema_decisions::recorder;
 
     use super::*;
+    use crate::hir_passes::loops::simd_multiversion::tests::{
+        function, journalled, AVX512_BODY, WIDE,
+    };
 
     const FUNCTION: FunctionId = FunctionId(7);
+    const EVIDENCE: &str = "holds `f32x8`; it loops";
 
     fn filed(verdict: CopyVerdict) -> Decision {
         let recording = recorder().expect("a fresh thread is not recording");
-        verdict.file(FUNCTION, CopyLevel::V3);
+        verdict.file(FUNCTION, CopyLevel::V3, EVIDENCE.to_string());
         let mut log = recording.take();
         assert_eq!(log.len(), 1, "one verdict, one line");
         log.remove(0)
@@ -231,12 +236,151 @@ mod tests {
     #[test]
     fn test_file_detail_names_the_level_of_the_copy() {
         let recording = recorder().expect("a fresh thread is not recording");
-        CopyVerdict::Copied(CopyRule::Avx512Vectors).file(FUNCTION, CopyLevel::V4);
+        CopyVerdict::Copied(CopyRule::Avx512Vectors).file(
+            FUNCTION,
+            CopyLevel::V4,
+            EVIDENCE.to_string(),
+        );
         let log = recording.take();
         assert!(
             log[0].detail.starts_with("x86-64-v4 copy:"),
             "{}",
             log[0].detail
         );
+    }
+
+    /// The line cites what the verdict rests on, so a reader does not reopen
+    /// the body to learn which vector earned the copy.
+    #[test]
+    fn test_file_copied_function_cites_its_wide_type_and_its_loop() {
+        let (_, log) = journalled(WIDE);
+        let line = log
+            .iter()
+            .find(|d| d.subject == Subject::CpuLevelCopy && d.detail.starts_with("x86-64-v3 copy:"))
+            .expect("the copy is filed");
+        assert!(line.detail.contains("holds `f32x8`"), "{}", line.detail);
+        assert!(line.detail.contains("it loops"), "{}", line.detail);
+    }
+
+    /// A function that holds a 512-bit vector and is refused at the v4 level
+    /// says so, with the premise: a refusal at one level is not the other's.
+    #[test]
+    fn test_file_avx512_function_below_the_call_cost_is_refused_at_v4() {
+        let src = "
+fn mix(src : u32[], mut dst : u32[]) : void {
+    let a : u32x16 = u32x16.load(src, 0);
+    (a + a).store(dst, 0);
+}
+
+fn main() : i32 {
+    let src : u32[] = new u32[32];
+    var dst : u32[] = new u32[32];
+    mix(src, mut dst);
+    return dst[0] as i32;
+}
+";
+        let (_, log) = journalled(src);
+        let v4: Vec<&Decision> = log
+            .iter()
+            .filter(|d| {
+                d.subject == Subject::CpuLevelCopy && d.detail.starts_with("x86-64-v4 copy:")
+            })
+            .collect();
+        assert_eq!(v4.len(), 1, "{v4:?}");
+        assert_eq!(
+            v4[0].outcome,
+            Outcome::Declined(Blocker::WideWorkBelowTheCallCost)
+        );
+        assert!(v4[0].detail.contains("no loop"), "{}", v4[0].detail);
+    }
+
+    /// An inner copy names the copied function that hands it a wide vector.
+    #[test]
+    fn test_file_inner_copy_names_the_function_that_hands_it_a_wide_vector() {
+        let src = "
+fn takes(a : f32x8) : f32 {
+    let squared : f32x8 = a * a;
+    return squared.sum();
+}
+
+fn gives(k : f32) : f32x8 {
+    let v : f32x8 = f32x8.splat(k);
+    return v * v;
+}
+
+fn drive(k : f32) : f32 {
+    var total : f32 = 0.0;
+    for (i of 0..4) {
+        total += takes(gives(k));
+    }
+    return total;
+}
+
+fn main() : i32 {
+    if (drive(1.0) == 32.0) { return 0; }
+    return 1;
+}
+";
+        let (program, log) = journalled(src);
+        let id = function(&program, "takes").expect("fixture").id;
+        let line = log
+            .iter()
+            .find(|d| d.function == Some(id) && d.detail.starts_with("x86-64-v3 copy:"))
+            .expect("`takes` is filed");
+        assert_eq!(
+            line.outcome,
+            Outcome::Applied(Reason::CopyCalledWithAWideVector)
+        );
+        assert!(
+            line.detail.contains("by the copied `drive`"),
+            "{}",
+            line.detail
+        );
+    }
+
+    /// The journal never says "copied" of a function that has no copy, and
+    /// never lets a copy exist that no line accounts for: what is filed and
+    /// what is stamped are one set.
+    #[test]
+    fn test_file_copied_verdicts_and_stamped_copies_are_one_set() {
+        for src in [WIDE, AVX512_BODY] {
+            let (program, log) = journalled(src);
+            let filed = |level: &str| -> Vec<String> {
+                let mut names: Vec<String> = log
+                    .iter()
+                    .filter(|d| {
+                        d.subject == Subject::CpuLevelCopy
+                            && matches!(d.outcome, Outcome::Applied(_))
+                            && d.detail.starts_with(level)
+                    })
+                    .filter_map(|d| d.function)
+                    .map(|id| program.function(id).name.clone())
+                    .collect();
+                names.sort();
+                names
+            };
+            let stamped = |copies: &std::collections::HashSet<FunctionId>, suffix: &str| {
+                let mut names: Vec<String> = copies
+                    .iter()
+                    .map(|id| {
+                        program
+                            .function(*id)
+                            .name
+                            .trim_end_matches(suffix)
+                            .to_string()
+                    })
+                    .collect();
+                names.sort();
+                names
+            };
+            assert_eq!(
+                filed("x86-64-v3 copy:"),
+                stamped(&program.x86_v3_copies, "$v3")
+            );
+            assert_eq!(
+                filed("x86-64-v4 copy:"),
+                stamped(&program.x86_v4_copies, "$v4")
+            );
+        }
     }
 }

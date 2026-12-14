@@ -24,6 +24,8 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
+use super::refusal::RunRefusal;
+
 /// What a run reads from outside itself, in the order the new function takes
 /// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -49,7 +51,8 @@ pub(in crate::hir_passes) struct Scan<'p> {
     /// The caller's receiver parameter, read as the receiver however it is
     /// spelled.
     receiver: Option<ParamId>,
-    pub(in crate::hir_passes) refused: bool,
+    /// The first thing the run does that cannot leave its function, if any.
+    pub(in crate::hir_passes) refusal: Option<RunRefusal>,
     /// Whether the run allocates: what makes a region worth moving.
     pub(in crate::hir_passes) heavy: bool,
     pub(in crate::hir_passes) declared: HashSet<LocalId>,
@@ -83,7 +86,7 @@ impl<'p> Scan<'p> {
         let mut scan = Scan {
             program,
             receiver: f.receiver_param(),
-            refused: false,
+            refusal: None,
             heavy: false,
             declared: HashSet::new(),
             read_locals: BTreeSet::new(),
@@ -109,6 +112,17 @@ impl<'p> Scan<'p> {
 }
 
 impl Scan<'_> {
+    /// Whether the run does something that cannot leave its function.
+    pub(in crate::hir_passes) fn is_refused(&self) -> bool {
+        self.refusal.is_some()
+    }
+
+    /// Keep the first reason the run cannot move: the one read off the
+    /// statement a reader meets first.
+    fn refuse(&mut self, why: RunRefusal) {
+        self.refusal.get_or_insert(why);
+    }
+
     /// Every parameter the run reads, or writes through its elements.
     pub(in crate::hir_passes) fn touched_params(&self) -> BTreeSet<ParamId> {
         self.read_params
@@ -148,7 +162,7 @@ impl Scan<'_> {
                     true => {
                         self.written_params.insert(param);
                     }
-                    false => self.refused = true,
+                    false => self.refuse(RunRefusal::WritesAParameter),
                 }
             }
             None => {}
@@ -224,14 +238,15 @@ impl HirVisit for Scan<'_> {
             }
             // A statement that leaves the region, unwinds from it, or names
             // something the new function would not have.
-            HirStmtKind::Return(_)
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::TryCatch(_)
-            | HirStmtKind::Synchronized(_)
-            | HirStmtKind::Defer(_)
-            | HirStmtKind::SuperCall(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::Error => self.refused = true,
+            HirStmtKind::Return(_) | HirStmtKind::Throw(_) => {
+                self.refuse(RunRefusal::LeavesTheFunction)
+            }
+            HirStmtKind::TryCatch(_) | HirStmtKind::Synchronized(_) | HirStmtKind::Defer(_) => {
+                self.refuse(RunRefusal::BoundToTheFrame)
+            }
+            HirStmtKind::SuperCall(_) => self.refuse(RunRefusal::SuperCall),
+            HirStmtKind::NestedItem(_) => self.refuse(RunRefusal::NestedItem),
+            HirStmtKind::Error => self.refuse(RunRefusal::Malformed),
             // A `break` / `continue` in a top-level region targets a loop the
             // region holds: the body's top level is inside none.
             HirStmtKind::Expression(_)
@@ -302,7 +317,7 @@ impl<'p> Scan<'p> {
                     inner.kind,
                     HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
                 ) {
-                    self.refused = true;
+                    self.refuse(RunRefusal::TakesTheAddressOfABinding);
                 }
             }
             None => {}
@@ -323,7 +338,7 @@ impl<'p> Scan<'p> {
             HirExprKind::SelfExpr => self.reads_self = true,
             HirExprKind::Call(call) => {
                 if self.may_throw(&call.target) {
-                    self.refused = true;
+                    self.refuse(RunRefusal::CallMayThrow);
                 }
                 self.record_granted_arguments(call);
             }
@@ -333,7 +348,7 @@ impl<'p> Scan<'p> {
                 self.heavy = true;
 
                 if a.ctor.emits_call() {
-                    self.refused = true;
+                    self.refuse(RunRefusal::ConstructorCall);
                 }
             }
             HirExprKind::NewArray(_)
@@ -342,21 +357,22 @@ impl<'p> Scan<'p> {
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::ArrayConcat { .. } => self.heavy = true,
             // Captures the frame, suspends, or binds through a pattern.
-            HirExprKind::ArenaAlloc(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::Spawn(_)
+            HirExprKind::ArenaAlloc(_) => self.refuse(RunRefusal::ArenaFrame),
+            HirExprKind::Match(_) | HirExprKind::MatchType(_) => {
+                self.refuse(RunRefusal::BindsThroughAPattern)
+            }
+            HirExprKind::Spawn(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Error => self.refused = true,
+            | HirExprKind::JoinCreate(_) => self.refuse(RunRefusal::Suspends),
+            HirExprKind::Lambda(_) | HirExprKind::Closure(_) | HirExprKind::EnvCapture(_) => {
+                self.refuse(RunRefusal::CapturesAnEnvironment)
+            }
+            HirExprKind::Error => self.refuse(RunRefusal::Malformed),
             HirExprKind::IntLiteral(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
@@ -497,7 +513,7 @@ fn main() : i32 {
         let (seen, _) = buffer(f);
         assert!(scan.written_locals.contains(&seen));
         assert!(!scan.rebound_locals.contains(&seen));
-        assert!(!scan.refused);
+        assert!(scan.refusal.is_none());
     }
 
     /// The control: the declaration alone declares the buffer and writes
