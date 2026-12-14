@@ -277,3 +277,72 @@ impl fmt::Display for MandatoryTransform {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Transform;
+
+    /// The transform declared right after this one, `None` for the last.
+    ///
+    /// An exhaustive match with no wildcard: a variant added to the enum breaks
+    /// this build until it takes its place in the chain, which lets the test
+    /// below ask the enum for its own arity.
+    fn declared_after(transform: Transform) -> Option<Transform> {
+        match transform {
+            Transform::ConstFold => Some(Transform::Peephole),
+            Transform::Peephole => Some(Transform::EscapeAnalyse),
+            Transform::EscapeAnalyse => Some(Transform::EscapePromote),
+            Transform::EscapePromote => Some(Transform::InlineTrivial),
+            Transform::InlineTrivial => Some(Transform::CtorInline),
+            Transform::CtorInline => Some(Transform::FactoryInline),
+            Transform::FactoryInline => Some(Transform::Dce),
+            Transform::Dce => Some(Transform::StrengthReduce),
+            Transform::StrengthReduce => Some(Transform::Cse),
+            Transform::Cse => Some(Transform::Licm),
+            Transform::Licm => Some(Transform::SelfTailCall),
+            Transform::SelfTailCall => Some(Transform::SlotClass),
+            Transform::SlotClass => Some(Transform::UnzeroedAlloc),
+            Transform::UnzeroedAlloc => Some(Transform::AutoVectorize),
+            Transform::AutoVectorize => Some(Transform::MonotonicBreak),
+            Transform::MonotonicBreak => Some(Transform::SafeFieldNarrow),
+            Transform::SafeFieldNarrow => Some(Transform::GatherPrefetch),
+            Transform::GatherPrefetch => Some(Transform::BranchOutline),
+            Transform::BranchOutline => Some(Transform::PtrOffset),
+            Transform::PtrOffset => Some(Transform::ParamPassing),
+            Transform::ParamPassing => Some(Transform::DivGuard),
+            Transform::DivGuard => Some(Transform::SimdMultiversion),
+            Transform::SimdMultiversion => Some(Transform::GatherLiteral),
+            Transform::GatherLiteral => Some(Transform::GatherAddresses),
+            Transform::GatherAddresses => None,
+        }
+    }
+
+    /// `ALL` is what a caller lists the disableable transforms from, so one
+    /// missing from it can neither be turned off nor named in a journal line.
+    #[test]
+    fn test_all_equals_the_enums_own_declaration_chain() {
+        let mut chain = vec![Transform::ConstFold];
+        while let Some(next) = chain.last().copied().and_then(declared_after) {
+            chain.push(next);
+            assert!(
+                chain.len() <= Transform::ALL.len(),
+                "the chain outgrew `ALL` or cycles: {chain:?}"
+            );
+        }
+        assert_eq!(Transform::ALL.to_vec(), chain);
+    }
+
+    /// A schedule label that is not a transform must not read as one.
+    #[test]
+    fn test_from_label_unknown_label_is_refused() {
+        assert_eq!(Transform::from_label("no_such_transform"), None);
+    }
+
+    /// Every transform is found again under its own label.
+    #[test]
+    fn test_from_label_round_trips_every_transform() {
+        for transform in Transform::ALL {
+            assert_eq!(Transform::from_label(transform.label()), Some(transform));
+        }
+    }
+}

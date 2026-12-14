@@ -11,9 +11,9 @@ use super::description::{BufferId, Expr, ExprId, GuardOwed, Loop, TempId};
 use super::lane::Lane;
 use super::refusal::Refusal;
 
-/// The most nodes one statement's expression tree may visit; a bound, not a
+/// The most nodes one walk of an expression tree may visit; a bound, not a
 /// shape, so a description built as a heavily shared DAG still terminates.
-const EXPANSION_LIMIT: usize = 1 << 14;
+pub(super) const EXPANSION_LIMIT: usize = 1 << 14;
 
 /// One load found in a statement's tree.
 #[derive(Clone, Copy, Debug)]

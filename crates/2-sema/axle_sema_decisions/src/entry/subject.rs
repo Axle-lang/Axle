@@ -205,11 +205,70 @@ mod tests {
         assert_eq!(count, seen.len(), "two subjects share a label: {seen:?}");
     }
 
+    /// The subject declared right after this one, `None` for the last.
+    ///
+    /// An exhaustive match with no wildcard: a variant added to the enum breaks
+    /// this build until it takes its place in the chain, which is what lets the
+    /// test below ask the enum for its own arity.
+    fn declared_after(subject: Subject) -> Option<Subject> {
+        match subject {
+            Subject::BoundsCheck => Some(Subject::DivGuard),
+            Subject::DivGuard => Some(Subject::AllocationTier),
+            Subject::AllocationTier => Some(Subject::ClosureEnvironment),
+            Subject::ClosureEnvironment => Some(Subject::Assume),
+            Subject::Assume => Some(Subject::NarrowingWidth),
+            Subject::NarrowingWidth => Some(Subject::TripCount),
+            Subject::TripCount => Some(Subject::Inline),
+            Subject::Inline => Some(Subject::Vectorisation),
+            Subject::Vectorisation => Some(Subject::RefcountAtomicity),
+            Subject::RefcountAtomicity => Some(Subject::ZeroInit),
+            Subject::ZeroInit => Some(Subject::ParameterAbi),
+            Subject::ParameterAbi => Some(Subject::TailCall),
+            Subject::TailCall => Some(Subject::FaultDisposition),
+            Subject::FaultDisposition => Some(Subject::SlotFusion),
+            Subject::SlotFusion => Some(Subject::Prefetch),
+            Subject::Prefetch => Some(Subject::ObjectSharing),
+            Subject::ObjectSharing => Some(Subject::ParameterRefcountConvention),
+            Subject::ParameterRefcountConvention => Some(Subject::AliasRefcountPair),
+            Subject::AliasRefcountPair => Some(Subject::CalleeWrites),
+            Subject::CalleeWrites => Some(Subject::PassEffect),
+            Subject::PassEffect => Some(Subject::CpuLevelCopy),
+            Subject::CpuLevelCopy => Some(Subject::HotLoopMove),
+            Subject::HotLoopMove => Some(Subject::RemainderFold),
+            Subject::RemainderFold => Some(Subject::ReallocFusion),
+            Subject::ReallocFusion => Some(Subject::ArrayCountGuard),
+            Subject::ArrayCountGuard => Some(Subject::MemoryEffect),
+            Subject::MemoryEffect => Some(Subject::NoFree),
+            Subject::NoFree => Some(Subject::ColdFunction),
+            Subject::ColdFunction => Some(Subject::ColdBranchArm),
+            Subject::ColdBranchArm => Some(Subject::TailQualifier),
+            Subject::TailQualifier => Some(Subject::BranchHint),
+            Subject::BranchHint => Some(Subject::IterationRewind),
+            Subject::IterationRewind => Some(Subject::LoadAssumption),
+            Subject::LoadAssumption => Some(Subject::CallingConvention),
+            Subject::CallingConvention => None,
+        }
+    }
+
     /// `ALL` is what a caller lists the askable axes from, so a variant missing
-    /// from it is a question nobody can discover.
+    /// from it is a question nobody can discover. The chain of
+    /// [`declared_after`] is the enum's own order, so `ALL` must equal it.
     #[test]
-    fn test_all_holds_every_variant() {
-        assert_eq!(Subject::ALL.len(), 35);
+    fn test_all_equals_the_enums_own_declaration_chain() {
+        let mut chain = vec![Subject::BoundsCheck];
+        while let Some(next) = chain.last().copied().and_then(declared_after) {
+            chain.push(next);
+            assert!(
+                chain.len() <= Subject::ALL.len(),
+                "the chain outgrew `ALL` or cycles: {chain:?}"
+            );
+        }
+        assert_eq!(Subject::ALL.to_vec(), chain);
+    }
+
+    /// Named subjects a query depends on stay askable.
+    #[test]
+    fn test_all_holds_the_subjects_queries_depend_on() {
         assert!(Subject::ALL.contains(&Subject::HotLoopMove));
         assert!(Subject::ALL.contains(&Subject::RemainderFold));
         assert!(Subject::ALL.contains(&Subject::ReallocFusion));

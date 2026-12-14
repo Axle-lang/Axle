@@ -37,7 +37,7 @@ pub fn recording() -> bool {
 /// Starts recording on this thread and collects what the compilation decided.
 ///
 /// Nested recorders are not supported and not needed: the outer one keeps its
-/// log and [`Recorder::new`] returns `None`, so a caller cannot silently lose
+/// log and [`recorder`] returns `None`, so a caller cannot silently lose
 /// records to a recorder it did not know about.
 pub type Recorder = Guard<Decision>;
 

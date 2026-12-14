@@ -110,7 +110,10 @@ impl OwedAccess {
     pub fn elements_read(self) -> u32 {
         match self.stride {
             1 => 1,
-            record => u32::try_from(i64::from(record) - self.offset).unwrap_or(record),
+            record => match u32::try_from(self.offset) {
+                Ok(member) if member < record => record - member,
+                Ok(_) | Err(_) => record,
+            },
         }
     }
 }

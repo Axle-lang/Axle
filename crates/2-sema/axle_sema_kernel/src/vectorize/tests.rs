@@ -1533,3 +1533,83 @@ fn test_plan_accepts_an_arm_load_at_the_store_destination() {
     let verdict = plan(&body.finish(Trip::Runtime), &target(BASELINE_BITS));
     assert!(matches!(verdict, Verdict::Vectorise(_)));
 }
+
+// ── the bounded walks and the guard extent ────────────────────────────────
+
+const SHALLOW_DAG_LEVELS: u32 = 8;
+const DEEP_DAG_LEVELS: u32 = 40;
+const RECORD_STRIDE: u32 = 3;
+const MEMBER_INSIDE_RECORD: i64 = 1;
+const MEMBER_BELOW_RECORD: i64 = -1;
+const MEMBER_AT_RECORD_END: i64 = 3;
+
+/// A shift whose count is a layered sum: each level reads the one below it
+/// twice, so a walk that follows every path visits `2^levels` nodes.
+fn shared_dag_shift_loop(levels: u32) -> Loop {
+    let mut body = Body::new();
+    let a = body.load(SOURCE, 0, I32);
+    let mut count = body.node(Expr::Invariant, I32);
+    for _ in 0..levels {
+        count = body.binary(BinaryOp::Add, count, count, I32);
+    }
+    let shifted = body.binary(BinaryOp::ShiftLeft, a, count, I32);
+    body.store(DESTINATION, shifted);
+    body.finish(Trip::Runtime)
+}
+
+#[test]
+fn test_plan_shallow_shared_dag_shift_count_still_vectorises() {
+    plan_of(
+        &shared_dag_shift_loop(SHALLOW_DAG_LEVELS),
+        &target(BASELINE_BITS),
+    );
+}
+
+#[test]
+fn test_plan_deep_shared_dag_shift_count_refuses_too_large() {
+    assert_eq!(
+        refusal_of(
+            &shared_dag_shift_loop(DEEP_DAG_LEVELS),
+            &target(BASELINE_BITS)
+        ),
+        Refusal::TooLarge
+    );
+}
+
+fn owed_member(offset: i64) -> OwedAccess {
+    OwedAccess {
+        buffer: BufferId(SOURCE),
+        stride: RECORD_STRIDE,
+        offset,
+    }
+}
+
+#[test]
+fn test_elements_read_member_inside_record_reaches_the_last_element() {
+    assert_eq!(
+        owed_member(MEMBER_INSIDE_RECORD).elements_read(),
+        RECORD_STRIDE - 1
+    );
+}
+
+#[test]
+fn test_elements_read_member_below_record_answers_the_whole_record() {
+    assert_eq!(
+        owed_member(MEMBER_BELOW_RECORD).elements_read(),
+        RECORD_STRIDE
+    );
+}
+
+#[test]
+fn test_elements_read_member_at_record_end_answers_the_whole_record() {
+    assert_eq!(
+        owed_member(MEMBER_AT_RECORD_END).elements_read(),
+        RECORD_STRIDE
+    );
+}
+
+#[test]
+fn test_elements_read_extreme_offsets_answer_the_whole_record_without_overflow() {
+    assert_eq!(owed_member(i64::MIN).elements_read(), RECORD_STRIDE);
+    assert_eq!(owed_member(i64::MAX).elements_read(), RECORD_STRIDE);
+}

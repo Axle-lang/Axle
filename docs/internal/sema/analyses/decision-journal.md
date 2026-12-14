@@ -59,9 +59,18 @@ pub enum Outcome {
 of `Reason`. Its variants name the missing premise, for example
 `IndexNotProvenNonNegative`, `NoRecognisedLengthAccessor`, `DivisorNotLiteral`
 and `BodyTooLarge`. Each answers `what_would_unblock()` (`crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`)
-with the premise a reader could supply. An answer that only restates the
-question sends them back to the pass's source, which is the trip the journal
-exists to save.
+with one imperative line. For a refusal a reader can act on that line is the
+premise to supply; an answer that only restates the question sends them back to
+the pass's source, which is the trip the journal exists to save.
+
+A refusal that is a choice or a dead end (`ObligationNeverPosed`,
+`ProvenButNothingWouldUseIt`, `NothingToDo`, `LoadReadsTheRawSlot`, and the
+others whose line opens with `nothing —`) has no premise to supply, and says so
+in that line. `Blocker::points_at_a_premise()`
+(`crates/2-sema/axle_sema_decisions/src/blocker/classify.rs`) reads that
+opening, so the classification has one source: the repair text. A listing puts
+the refusals that point at a premise first, which is what `Outcome::names_missing_premise`
+asks.
 
 **A verdict names its node.** A per-site verdict filed with `node: None` cannot
 be reached by `axle_why fn:<name>`, which is the query a reader actually types.
@@ -153,22 +162,12 @@ iteration, or the route the first arena value left by;
 the refcount decisions (`param_rc_convention`, `refcount_balance`, below), and
 the observer's own `pass/watch`.
 
-> **Unverified:** the full list above. The hooks in `dispatch/inline_decision.rs`,
-> `bounds/range/place.rs`, `bounds/bounds_dom/sig.rs`, `loops/loop_bounds_hoist/verdict.rs`,
-> `relational/dataflow/width_stamp.rs`, `loops/simd_multiversion/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_passes/numeric/mersenne_modulo/journal.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom/miss.rs` and
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/array_count_check_downgrade/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/cold_fn/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/loop_invariant_divisor/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/unpredictable_branch/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/param_ref_attrs/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/load_abi_attrs/journal.rs`,
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/call_convention/journal.rs` and
-> `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/loop_arena_scope/journal.rs` were confirmed. The other names were
-> not checked one by one.
+The hooks sit beside each pass, in its `journal.rs`, `verdict.rs` or `miss.rs`
+(or in the decision site itself) under `crates/2-sema/axle_sema_passes/src/hir_analyses/`
+and `crates/2-sema/axle_sema_passes/src/hir_passes/`; a search for
+`axle_sema_decisions` over those two trees lists them, and a pass named above
+files from one of them. `tail_call_post_fault` is the second row of the
+`tail_call` hook.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
 sits on the loops that drive the schedules — the analyses
@@ -401,6 +400,9 @@ to compare them, and two runs on two threads must not interleave their records.
 | a call-shape, attribute or arena-scope refusal names its premise, and a non-candidate files nothing | the `test_journal_*` tests in the `journal_tests.rs` of `effects/tail_call/`, `arithmetic/loop_invariant_divisor/`, `loops/unpredictable_branch/`, `abi/param_ref_attrs/`, `abi/load_abi_attrs/`, `abi/call_convention/` and `memory/loop_arena_scope/` under `crates/2-sema/axle_sema_passes/src/hir_analyses/` |
 | journalling moves no stamp, for those seven | `test_journal_stamps_are_unchanged_by_recording` (`test_journal_stamp_is_unchanged_by_recording` where the pass stamps one fact) in each of those files |
 | a hinted branch is a diamond at the shared verdict | `test_select_verdict_names_the_first_premise_a_diamond_lacks` in `crates/0-base/axle_hir/src/stmt/select_diamond.rs` |
-| every `Blocker` has a repair, and a filed one is not listed as unfiled | `test_what_would_unblock_call_shape_attribute_and_scope_blockers_are_distinct` in `crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`, and the `DECIDED_BUT_UNFILED` guard of `blocker_has_a_producer` |
+| every `Blocker` has a repair | the exhaustive `match` of `what_would_unblock` in `crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`: a variant without an answer does not compile |
+| a filed `Blocker` is not listed as unfiled | `test_accounted_for_blocker_is_a_variant_no_site_files` in `crates/7-dev/axle_internal_lint/src/passes/blocker_has_a_producer.rs` |
+| a dead-end refusal ranks after one that names a premise | `test_points_at_a_premise_*` in `crates/2-sema/axle_sema_decisions/src/blocker/classify.rs` |
+| `Subject::ALL` and `Transform::ALL` list every variant | `test_all_equals_the_enums_own_declaration_chain` in `crates/2-sema/axle_sema_decisions/src/entry/subject.rs` and `crates/2-sema/axle_sema_core/src/transform.rs`, each over an exhaustive `match` |
 | a refusal is reachable from `fn:` | `axle_mcp` `test_why_fn_reports_the_bounds_refusal_taken_inside_that_function` |
 | a pass that abandons a whole loop still files | `axle_mcp` `test_why_not_names_the_loop_the_hoist_abandoned` |

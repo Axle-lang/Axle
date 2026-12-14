@@ -9,6 +9,7 @@
 use super::description::{
     BinaryOp, Bounds, BufferId, Expr, ExprId, Loop, Node, Stmt, TrapRisk, UnaryOp,
 };
+use super::loads::EXPANSION_LIMIT;
 use super::plan::{Contraction, FusedMultiplyAdd, OwedAccess, Target};
 use super::refusal::Refusal;
 use super::statements;
@@ -79,23 +80,41 @@ impl Loop {
     /// `true` when the node holds the same value in every lane: built from
     /// loop-invariant values alone. A shift by a count that differs per lane
     /// has no cheap vector form on every target.
-    fn is_uniform(&self, id: ExprId) -> bool {
-        let Some(node) = usize::try_from(id.0).ok().and_then(|at| self.nodes.get(at)) else {
-            return false;
-        };
+    ///
+    /// The walk visits a shared operand once per path to it, so a description
+    /// built as a layered DAG costs exponentially many visits; the walk stops
+    /// at [`EXPANSION_LIMIT`] with [`Refusal::TooLarge`] and an explicit stack,
+    /// so neither the time nor the call depth follows the description.
+    fn is_uniform(&self, id: ExprId) -> Result<bool, Refusal> {
+        let mut pending = vec![id];
+        let mut visited = 0usize;
+        while let Some(id) = pending.pop() {
+            visited += 1;
+            if visited > EXPANSION_LIMIT {
+                return Err(Refusal::TooLarge);
+            }
 
-        match &node.expr {
-            Expr::Invariant => true,
-            Expr::Unary { operand, .. } | Expr::Convert { operand } => self.is_uniform(*operand),
-            Expr::Binary { lhs, rhs, .. } => self.is_uniform(*lhs) && self.is_uniform(*rhs),
-            Expr::Load(_)
-            | Expr::Induction
-            | Expr::Accumulator(_)
-            | Expr::Temp(_)
-            | Expr::Compare { .. }
-            | Expr::Select { .. }
-            | Expr::Opaque(_) => false,
+            let Some(node) = usize::try_from(id.0).ok().and_then(|at| self.nodes.get(at)) else {
+                return Ok(false);
+            };
+
+            match &node.expr {
+                Expr::Invariant => {}
+                Expr::Unary { operand, .. } | Expr::Convert { operand } => pending.push(*operand),
+                Expr::Binary { lhs, rhs, .. } => {
+                    pending.push(*lhs);
+                    pending.push(*rhs);
+                }
+                Expr::Load(_)
+                | Expr::Induction
+                | Expr::Accumulator(_)
+                | Expr::Temp(_)
+                | Expr::Compare { .. }
+                | Expr::Select { .. }
+                | Expr::Opaque(_) => return Ok(false),
+            }
         }
+        Ok(true)
     }
 
     fn check_node(&self, index: usize, node: &Node) -> Result<(), Refusal> {
@@ -140,7 +159,7 @@ impl Loop {
                     return Err(Refusal::BitwiseOnFloat);
                 }
 
-                if op.is_shift() && !self.is_uniform(count) {
+                if op.is_shift() && !self.is_uniform(count)? {
                     return Err(Refusal::ShiftCountVaries);
                 }
             }

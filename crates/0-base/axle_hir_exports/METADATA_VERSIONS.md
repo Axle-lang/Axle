@@ -1526,18 +1526,29 @@ position out: a wrong operator, a wrong type, and a hash that panics where it sh
 field. `auto_vectorize` writes `VectorMain` on the loops it emits over whole vectors, and
 the unroll analysis reads it to interleave them.
 
+The same version appends to two more enumerations the blob tags by index. `PassId` gains
+`AutoVectorize`, the pass that covers a scalar remainder access with the vector loop's
+restated guard. `VectorOp` gains, after `StoreCompressed` (index 30), `Sqrt`, `Floor`,
+`Ceil`, `Trunc` and `Round` (indices 31 to 35), then `Gather`, `GatherAddresses` and
+`LoadInterleaved { stride, member }` (indices 36 to 38); the last is the only one that
+carries a payload.
+
 **Why the bytes move:** the field rides every loop of a carried body, so every field
-after a loop reads one position out in an 89 blob.
+after a loop reads one position out in an 89 blob. The appended variants move no index.
 
 **What the mis-decode would have cost:** every body holding a loop decoded out of step
 from that loop on: a wrong statement kind, or a blob refused part-way through.
 
 ## 91 — `Reason` gains the verdicts of three folds
 
-**What changed:** `Reason` gains `DividendInsideMersenneWindow`, `GrowCopyFoldedIntoRealloc`
-and `CountBoundedAbove`, appended after the last variant 90 carried. They are the rules the
-journal hooks of `mersenne_modulo`, `realloc_idiom` and `array_count_check_downgrade` file
-when a site is accepted.
+**What changed:** `Reason` gains `CopyRepaysItsCall`, `CopyExecutesFusedMultiplyAdd`,
+`CopyHoldsFloatLoops`, `CopyCalledWithAWideVector`, `CopyHoldsAvx512Vectors`,
+`CopyCallsACopyInALoop` and `HotLoopLeftForACopy`, then `DividendInsideMersenneWindow`,
+`GrowCopyFoldedIntoRealloc` and `CountBoundedAbove`, all appended after the last variant 90
+carried. The first seven are the rules `simd_multiversion` files when a function earns a copy
+for a wider CPU level or a hot loop moves into a function of its own; the last three are the
+rules the journal hooks of `mersenne_modulo`, `realloc_idiom` and `array_count_check_downgrade`
+file when a site is accepted.
 
 **Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
 every index already written where it was, so a blob a 90 reader produced decodes
