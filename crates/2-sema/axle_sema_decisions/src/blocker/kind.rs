@@ -383,6 +383,75 @@ pub enum Blocker {
     /// capture or the signature that keeps it, and why the whole function
     /// cannot be copied instead.
     HotLoopCannotLeave,
+
+    // ── the remainder-fold family ─────────────────────────────────────────
+    /// The dividend, the operands' unified type and the result are not one
+    /// integer type, so the fold's masks and shifts, written in the result's
+    /// type, would not read the dividend's bits.
+    OperandTypesDiffer,
+    /// The divisor literal is not `2^k - 1` with `k >= 2`, the only shape for
+    /// which `x == (x >> k) + (x & M) (mod M)` holds and a reduction exists.
+    DivisorNotMersenne,
+    /// The divisor is `2^k - 1`, but `k` is not strictly below the width of the
+    /// integer type, so the shift that isolates the high part is not defined.
+    DivisorShiftOutsideWidth,
+    /// No interval was proven for the dividend, so nothing says it is
+    /// non-negative or small enough for one conditional subtract.
+    DividendRangeNotProven,
+    /// The dividend's proven interval is not wholly inside `[0, 2^(2k) - 2]`
+    /// with an intermediate sum the type holds, the window on which one
+    /// conditional subtract finishes the reduction.
+    DividendOutsideExactWindow,
+    /// The fold reads the dividend four times, so it must be a small tree of
+    /// effect-free integer operations; this one holds a call, a memory read, a
+    /// division or remainder, a variable shift count, or too many nodes.
+    DividendNotCheapToRepeat,
+
+    // ── the buffer-growth family ──────────────────────────────────────────
+    /// The block allocates an array and releases one, but in neither order of
+    /// the grow the rewrite recognises: the old buffer bound from the place
+    /// before the allocation overwrites it, or the replacement bound to a local
+    /// and stored into the place after the copy and the release.
+    NoRecognisedGrowShape,
+    /// The release tears down each element, and `realloc` moves elements into
+    /// the new block instead of destroying them, so a buffer of owning elements
+    /// cannot be grown by it.
+    ReleaseCarriesElementCleanup,
+    /// The allocation is not one `realloc` can take over: another tier's
+    /// deallocator pairs with it, it is zero-filled over elements that own
+    /// something, or an earlier rewrite already stamped it.
+    AllocationTierCannotRealloc,
+    /// No statement between the allocation and the release copies the old buffer
+    /// into the new one as a leading prefix: a bulk copy of `0..n`, or a counted
+    /// loop whose body is only `new[i] = old[i]` with a unit step.
+    CopyNotALeadingPrefix,
+    /// The copy loop's counter is not set to the literal `0` by the last
+    /// statement that names it, so the loop may copy a slice and leave leading
+    /// slots as the allocator returned them.
+    CopyCounterNotProvenZero,
+    /// The allocation of the replacement is not reached from the copy through
+    /// plain bindings, so a statement between them can read the old buffer,
+    /// call something that does, or leave the block.
+    ReplacementAllocationNotAdjacent,
+    /// The copy keeps a bounds guard that would move in front of the `realloc`,
+    /// and its count is not a literal, nor a signed place that no statement
+    /// between the allocation and the copy can write.
+    CheckedCountMovesBeforeTheAllocation,
+    /// Another statement of the block, or its tail, names the old buffer or its
+    /// snapshot, which after the `realloc` is memory the allocator may have
+    /// moved.
+    OldBufferStillNamed,
+
+    // ── the array-count family ────────────────────────────────────────────
+    /// `range` recorded no interval for the count, or recorded the empty one,
+    /// which says nothing about a value.
+    CountRangeNotProven,
+    /// The count's interval reaches below zero, so a negative count may reach
+    /// the unsigned size product.
+    CountMayBeNegative,
+    /// The count's interval has no finite upper end that fits an unsigned size,
+    /// so no ceiling discharges the size-overflow trap.
+    CountNotBoundedAbove,
 }
 
 #[cfg(test)]

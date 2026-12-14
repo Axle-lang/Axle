@@ -257,4 +257,24 @@ pub enum Reason {
     ///
     /// Appended, not placed by family: the metadata blob tags reasons by index.
     HotLoopLeftForACopy,
+
+    /// The dividend's proven interval lies inside the window on which
+    /// `(x & M) + (x >> k)` and one conditional subtract equal `x % M`, for a
+    /// divisor `M = 2^k - 1`.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    DividendInsideMersenneWindow,
+
+    /// The allocation replaces a buffer whose live prefix is copied across and
+    /// which is then released, so one `realloc` carries the prefix and the copy
+    /// and the release are deleted.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    GrowCopyFoldedIntoRealloc,
+
+    /// `range` proved a finite upper bound for an allocation's element count,
+    /// so the size-overflow trap is decided against that ceiling.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    CountBoundedAbove,
 }

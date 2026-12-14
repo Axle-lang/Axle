@@ -251,6 +251,48 @@ the `realloc_idiom_ir` tests pin the emitted shape. Each sample reads its exit
 code out of the grown buffer, so a fold that drops the copy without honouring
 the stamp is a wrong exit code, not a green IR count.
 
+**What it files.** A block that allocates an array and releases one is a
+candidate (`crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom/site.rs`), and files one
+[decision-journal](../decision-journal.md) line under its first allocation,
+subject `ReallocFusion`. A lone `free_array` is no candidate. The recognisers
+answer with the plan or the premise they stopped at, so the refusal is the one
+the rewrite took; when both spellings fail, the furthest premise is the one
+filed.
+
+| outcome | when |
+|---|---|
+| applied, `GrowCopyFoldedIntoRealloc` | the stamp landed; the detail says whether the copy was proven or one comparison stands in front of the `realloc` |
+| declined, `NoRecognisedGrowShape` | neither order of the grow anchors in the block |
+| declined, `ReleaseCarriesElementCleanup` | no grow anchors and a release tears down each element |
+| declined, `AllocationTierCannotRealloc` | the allocation is another tier, zero-filled over owning elements, or already stamped |
+| declined, `CopyNotALeadingPrefix` | no statement copies the old buffer into the new one as a `0..n` prefix |
+| declined, `CopyCounterNotProvenZero` | a `while` copy's counter is not set to `0` by the last statement naming it |
+| declined, `ReplacementAllocationNotAdjacent` | the replacement's allocation is not reached from the copy through inert bindings |
+| declined, `CheckedCountMovesBeforeTheAllocation` | a guarded copy's count cannot be read at the allocation |
+| declined, `OldBufferStillNamed` | another statement, or the tail, names the old buffer or its snapshot |
+
+The stdlib-build gate (`may_rewrite`) skips whole bodies before any block is
+looked at and files nothing: a native, async, template or unreached body, and a
+stdlib body that travels, are no candidates here.
+
+## `array_count_check_downgrade`
+
+Concludes, for every counted allocation (`new T[n]`, headered `T[n](v)`), the two
+guards of its count from the interval `range` recorded for the count node: the
+`count < 0` sign guard, dropped when the interval proves `>= 0`, and the ceiling
+that discharges the size-overflow trap, stamped when the interval has a
+non-negative floor and an upper end that fits `u64`. Both are written into the
+allocation's `ArrayCountProof`; codegen reads that, never the interval table.
+
+It files two [decision-journal](../decision-journal.md) lines per allocation of
+an emitted body, subject `ArrayCountGuard`, one per guard, derived from the same
+verdicts as the stamp. A template body is stamped and not journalled.
+
+| guard | applied | declined |
+|---|---|---|
+| sign | `ProvenNonNegativeCount` | `CountRangeNotProven` (no interval, or the empty one), `CountMayBeNegative` |
+| ceiling | `CountBoundedAbove` | `CountRangeNotProven`, `CountMayBeNegative` (a negative floor makes the upper end say nothing about the unsigned size), `CountNotBoundedAbove` |
+
 ## `zero_init`
 
 Stamps `HirProgram.requires_zero_init`, one entry per indexed type: `true` when

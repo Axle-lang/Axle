@@ -124,12 +124,20 @@ picked by what a silent refusal costs, not by where the code was easy:
 `field_len`, `factory_inline`, `upsert_idiom`, `gather_prefetch`,
 `self_tail_call`, `simd_multiversion` (a copy made or refused, a hot loop moved or kept, and the premise;
 [`multiversion.md`](../../simd/multiversion.md)), `accessor_coalesce` (the `??` it opens and the premise that
-refused each other one), the refcount decisions (`param_rc_convention`,
-`refcount_balance`, below), and the observer's own `pass/watch`.
+refused each other one), `mersenne_modulo` (every integer `%` it considers: the
+fold's rule, or the one premise the site lacks; [`arithmetic-folds.md`](../transforms/arithmetic-folds.md#mersenne_modulo)),
+`realloc_idiom` (every block that allocates an array and releases one: the fold,
+or the furthest premise of the grow; [`allocation.md`](lowering-stamps/allocation.md)),
+`array_count_check_downgrade` (two lines per counted allocation, one for the sign
+guard and one for the size ceiling; [`allocation.md`](lowering-stamps/allocation.md)),
+the refcount decisions (`param_rc_convention`, `refcount_balance`, below), and
+the observer's own `pass/watch`.
 
 > **Unverified:** the full list above. The hooks in `dispatch/inline_decision.rs`,
 > `bounds/range/place.rs`, `bounds/bounds_dom/sig.rs`, `loops/loop_bounds_hoist/verdict.rs`,
-> `relational/dataflow/width_stamp.rs` and `loops/simd_multiversion/journal.rs` were confirmed. The other names were
+> `relational/dataflow/width_stamp.rs`, `loops/simd_multiversion/journal.rs`,
+> `crates/2-sema/axle_sema_passes/src/hir_passes/numeric/mersenne_modulo/journal.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom/miss.rs` and
+> `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/array_count_check_downgrade/journal.rs` were confirmed. The other names were
 > not checked one by one.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)

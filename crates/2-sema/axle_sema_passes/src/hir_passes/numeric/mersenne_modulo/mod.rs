@@ -13,6 +13,9 @@
 //! the exact window, and is small and effect-free, is the fold; every other node
 //! is untouched.
 //!
+//! Every integer `%` the pass considers files one decision-journal line: the
+//! fold's rule, or the first premise the site lacks (`verdict`, `journal`).
+//!
 //! Which way "conservative" runs: the pass acts on the proof a pass wrote and on
 //! nothing else, so a dividend nothing bounded, a signed dividend that may be
 //! negative, and a dividend past the window all keep the remainder. A missed
@@ -25,21 +28,21 @@
 mod dividend;
 mod divisor;
 mod fold;
+mod journal;
 #[cfg(test)]
 mod tests;
+mod verdict;
 
 use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
-use axle_hir_core::ops::ArithOp;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
-use dividend::Dividend;
-use divisor::MersenneDivisor;
 use fold::MersenneFold;
+use verdict::{Admission, Verdict};
 
 /// Entry point: fold every admitted remainder in the program's rewritable
 /// bodies.
@@ -68,8 +71,13 @@ impl HirVisitMut for MersenneFolder<'_> {
 
 impl MersenneFolder<'_> {
     fn fold_in_place(&mut self, expr: &mut HirExpr) {
-        let Some(divisor) = Self::admitted_divisor(expr) else {
-            return;
+        let admission: Admission = match Verdict::of(expr) {
+            Verdict::NotASite => return,
+            Verdict::Refused(refusal) => {
+                refusal.file(expr.id);
+                return;
+            }
+            Verdict::Admitted(admission) => admission,
         };
         let HirExprKind::ArithBinary(binary) = mem::replace(&mut expr.kind, HirExprKind::Error)
         else {
@@ -79,7 +87,7 @@ impl MersenneFolder<'_> {
             ids: self.ids,
             span: Span::inherited_from(expr.span, SyntheticReason::StrengthReduce),
             ty: expr.ty.clone(),
-            divisor,
+            divisor: admission.divisor,
         };
         let mut folded = fold.build(*binary.lhs);
         // The node keeps its id: a fact recorded against the remainder's result
@@ -87,25 +95,6 @@ impl MersenneFolder<'_> {
         folded.id = expr.id;
         folded.span = expr.span;
         *expr = folded;
-    }
-
-    /// The divisor to fold by, when `expr` is a `%` the fold is exact for.
-    fn admitted_divisor(expr: &HirExpr) -> Option<MersenneDivisor> {
-        let HirExprKind::ArithBinary(binary) = &expr.kind else {
-            return None;
-        };
-        if binary.op != ArithOp::Mod {
-            return None;
-        }
-        let kind = expr.ty.int_kind()?;
-        let one_type = binary.unified_ty == expr.ty && binary.lhs.ty == expr.ty;
-        if !one_type {
-            return None;
-        }
-        let divisor = MersenneDivisor::of_literal(binary.rhs.as_int_literal()?, kind)?;
-        let proven = binary.div_facts().lhs_range.value.interval()?;
-        let exact = divisor.admits(proven, kind);
-        let repeatable = Dividend { expr: &binary.lhs }.can_be_read_repeatedly();
-        (exact && repeatable).then_some(divisor)
+        admission.file(expr.id);
     }
 }

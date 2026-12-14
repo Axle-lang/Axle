@@ -716,7 +716,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            48485  (344 files)
+  hir_analyses/                            48660  (345 files)
     mod.rs                                   150
     schedule.rs                              411
     schedule_bounds.rs                       132
@@ -1038,10 +1038,10 @@ src/
         additive_while.rs                    219
         additive_while/                        0  (1 files)
           tests.rs                           410  [test]
-    memory/                                 6808  (52 files)
+    memory/                                 6983  (53 files)
       abandoned_release.rs                    92
       address_taken.rs                       208
-      array_count_check_downgrade.rs         132
+      array_count_check_downgrade.rs         184
       ctor_init.rs                           206
       join_release.rs                         59
       launch_result.rs                        46
@@ -1060,8 +1060,9 @@ src/
         router.rs                            184
         strategy.rs                          297
         tests.rs                             557  [test]
-      array_count_check_downgrade/             0  (1 files)
-        tests.rs                             202  [test]
+      array_count_check_downgrade/           123  (2 files)
+        journal.rs                           123
+        tests.rs                             343  [test]
       ffi_string_ownership/                  867  (5 files)
         candidates.rs                         99
         disqualify.rs                        385
@@ -1231,7 +1232,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              73585  (424 files)
+  hir_passes/                              74124  (429 files)
     config.rs                                283
     mod.rs                                    63
     temp_local.rs                            140
@@ -1283,7 +1284,7 @@ src/
         source_tests.rs                      375  [test]
         stamp.rs                             134
         uses.rs                              221
-    idioms/                                 4199  (23 files)
+    idioms/                                 4481  (26 files)
       gather_addresses.rs                     78
       gather_literal.rs                       80
       mod.rs                                   9
@@ -1299,11 +1300,14 @@ src/
         tests.rs                             130  [test]
       gather_literal/                          0  (1 files)
         tests.rs                             179  [test]
-      realloc_idiom/                         993  (4 files)
-        mod.rs                               193
+      realloc_idiom/                        1275  (7 files)
+        miss.rs                              116
+        mod.rs                               210
         places.rs                            420
-        recognise.rs                         380
-        tests.rs                            1657  [test]
+        published.rs                         204
+        recognise.rs                         273
+        site.rs                               52
+        tests.rs                            1960  [test]
       upsert_idiom/                         1429  (7 files)
         inert.rs                             158
         mod.rs                               325
@@ -1682,19 +1686,21 @@ src/
       safe_field_narrow.rs                    72
       test_support.rs                         85  [test]
       value_needs.rs                         215
-    numeric/                                2660  (15 files)
+    numeric/                                2917  (17 files)
       abs_idiom.rs                           304
       const_fold.rs                          398
       mod.rs                                  11
       peephole.rs                            416
       return_widening.rs                     136
       strength_reduce.rs                     399
-      mersenne_modulo/                       393  (5 files)
-        dividend.rs                           62
-        divisor.rs                            97
+      mersenne_modulo/                       650  (7 files)
+        dividend.rs                           92
+        divisor.rs                           116
         fold.rs                              123
-        mod.rs                               111
-        tests.rs                             375  [test]
+        journal.rs                           125
+        mod.rs                               100
+        tests.rs                             583  [test]
+        verdict.rs                            94
       peephole/                              603  (4 files)
         bool_literal.rs                       89
         narrow.rs                            298
@@ -1888,15 +1894,15 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      44
   recorder.rs                                 48
-  blocker/                                   669  (3 files)
-    kind.rs                                  387
+  blocker/                                   789  (3 files)
+    kind.rs                                  456
     mod.rs                                     6
-    repair.rs                                276
-  entry/                                     211  (4 files)
+    repair.rs                                327
+  entry/                                     226  (4 files)
     decision.rs                               37
     mod.rs                                    10
     outcome.rs                                30
-    subject.rs                               134
+    subject.rs                               149
 ```
 
 ## Limits / Uncabled

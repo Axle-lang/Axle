@@ -72,6 +72,15 @@ pub enum Subject {
     /// Whether a hot loop leaves its function for a function of its own, so
     /// that it alone is entered by a switch on the host's level.
     HotLoopMove,
+    /// Whether a remainder by `2^k - 1` is computed by a fold and one subtract
+    /// instead of a division.
+    RemainderFold,
+    /// Whether a hand-written grow of a buffer — allocate, copy the live
+    /// prefix, release the old block — becomes one `realloc`.
+    ReallocFusion,
+    /// Whether a counted allocation keeps its `count < 0` guard, and whether a
+    /// finite ceiling on the count discharges its size-overflow trap.
+    ArrayCountGuard,
 }
 
 impl Subject {
@@ -101,11 +110,14 @@ impl Subject {
             Subject::PassEffect => "pass effect",
             Subject::CpuLevelCopy => "cpu level copy",
             Subject::HotLoopMove => "hot loop move",
+            Subject::RemainderFold => "remainder fold",
+            Subject::ReallocFusion => "realloc fusion",
+            Subject::ArrayCountGuard => "array count guard",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 23] = [
+    pub const ALL: [Subject; 26] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -129,6 +141,9 @@ impl Subject {
         Subject::PassEffect,
         Subject::CpuLevelCopy,
         Subject::HotLoopMove,
+        Subject::RemainderFold,
+        Subject::ReallocFusion,
+        Subject::ArrayCountGuard,
     ];
 }
 
@@ -151,8 +166,11 @@ mod tests {
     /// from it is a question nobody can discover.
     #[test]
     fn test_all_holds_every_variant() {
-        assert_eq!(Subject::ALL.len(), 23);
+        assert_eq!(Subject::ALL.len(), 26);
         assert!(Subject::ALL.contains(&Subject::HotLoopMove));
+        assert!(Subject::ALL.contains(&Subject::RemainderFold));
+        assert!(Subject::ALL.contains(&Subject::ReallocFusion));
+        assert!(Subject::ALL.contains(&Subject::ArrayCountGuard));
         assert!(Subject::ALL.contains(&Subject::PassEffect));
     }
 }

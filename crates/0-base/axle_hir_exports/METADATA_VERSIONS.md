@@ -1531,3 +1531,18 @@ after a loop reads one position out in an 89 blob.
 
 **What the mis-decode would have cost:** every body holding a loop decoded out of step
 from that loop on: a wrong statement kind, or a blob refused part-way through.
+
+## 91 — `Reason` gains the verdicts of three folds
+
+**What changed:** `Reason` gains `DividendInsideMersenneWindow`, `GrowCopyFoldedIntoRealloc`
+and `CountBoundedAbove`, appended after the last variant 90 carried. They are the rules the
+journal hooks of `mersenne_modulo`, `realloc_idiom` and `array_count_check_downgrade` file
+when a site is accepted.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 90 reader produced decodes
+identically. `Reason` rides `Stamped<T>` on nodes a carried stdlib body holds.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.

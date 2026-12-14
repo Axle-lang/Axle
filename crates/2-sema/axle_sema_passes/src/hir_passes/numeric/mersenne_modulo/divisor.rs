@@ -2,9 +2,9 @@
 //! is exact.
 //!
 //! Entry: the literal on the right of a `%` and the integer kind it is computed
-//! in. Exit: the shift count `k` of `M = 2^k - 1`, and the yes/no of whether an
-//! interval `range` proved for the dividend lies inside the window the fold is
-//! exact on.
+//! in. Exit: the shift count `k` of `M = 2^k - 1` or the premise the literal
+//! lacks, and the yes/no of whether an interval `range` proved for the dividend
+//! lies inside the window the fold is exact on.
 
 use axle_common::IntKind;
 use axle_interval::Interval;
@@ -25,20 +25,39 @@ pub(super) struct MersenneDivisor {
     shift: u32,
 }
 
+/// The premise a literal lacks to be a divisor the fold applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DivisorRefusal {
+    /// One more than the literal is not a power of two, or is not representable.
+    NotOneLessThanAPowerOfTwo,
+    /// The literal is `2^shift - 1` with a shift under `MIN_MERSENNE_SHIFT`.
+    ShiftBelowMinimum { shift: u32 },
+    /// The literal is `2^shift - 1` with a shift the dividend's width cannot
+    /// express.
+    ShiftOutsideWidth { shift: u32 },
+}
+
 impl MersenneDivisor {
-    /// The divisor `literal` names in `kind`, when it is `2^k - 1` with a shift
-    /// the dividend's width can express.
+    /// The divisor `literal` names in `kind`, or the premise it lacks.
     ///
     /// The shift must be strictly inside the width: `x >> k` by the full width
     /// is not a shift the hardware defines.
-    pub(super) fn of_literal(literal: i128, kind: IntKind) -> Option<Self> {
-        let successor = u128::try_from(literal.checked_add(1)?).ok()?;
-        if !successor.is_power_of_two() {
-            return None;
-        }
+    pub(super) fn of_literal(literal: i128, kind: IntKind) -> Result<Self, DivisorRefusal> {
+        let successor = literal
+            .checked_add(1)
+            .and_then(|next| u128::try_from(next).ok())
+            .filter(|next| next.is_power_of_two());
+        let Some(successor) = successor else {
+            return Err(DivisorRefusal::NotOneLessThanAPowerOfTwo);
+        };
         let shift = successor.trailing_zeros();
-        let fits = shift >= MIN_MERSENNE_SHIFT && shift < kind.bits() && literal <= kind.max();
-        fits.then_some(MersenneDivisor {
+        if shift < MIN_MERSENNE_SHIFT {
+            return Err(DivisorRefusal::ShiftBelowMinimum { shift });
+        }
+        if shift >= kind.bits() || literal > kind.max() {
+            return Err(DivisorRefusal::ShiftOutsideWidth { shift });
+        }
+        Ok(MersenneDivisor {
             value: literal,
             shift,
         })

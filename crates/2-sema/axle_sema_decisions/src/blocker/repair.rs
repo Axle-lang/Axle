@@ -270,6 +270,57 @@ impl Blocker {
             Blocker::NoCopiedCallerEntersIt => {
                 "call it only from functions that are themselves copied, or narrow its signature to 128-bit vectors"
             }
+            Blocker::OperandTypesDiffer => {
+                "cast the dividend to the type of the remainder before the `%`, so both read one integer type"
+            }
+            Blocker::DivisorNotMersenne => {
+                "divide by a literal `2^k - 1` with `k >= 2` (3, 7, 15, …, 2147483647), or accept the runtime division"
+            }
+            Blocker::DivisorShiftOutsideWidth => {
+                "take the remainder in an integer type wider than `k` bits, or accept the runtime division"
+            }
+            Blocker::DividendRangeNotProven => {
+                "bound the dividend where `range` can read it: a mask, a guard, or a non-negative source"
+            }
+            Blocker::DividendOutsideExactWindow => {
+                "prove the dividend non-negative and below `2^(2k) - 1`, with a sum the type holds: a mask, a smaller factor or a wider type"
+            }
+            Blocker::DividendNotCheapToRepeat => {
+                "bind the dividend to a local first and take the remainder of the local, or shrink it to a few effect-free operations"
+            }
+            Blocker::NoRecognisedGrowShape => {
+                "write the grow in one block as `let old = place; place = new T[n]; <copy>; free_array(old)`, or as `let new = new T[n]; <copy>; free_array(place); place = new`"
+            }
+            Blocker::ReleaseCarriesElementCleanup => {
+                "nothing — `realloc` moves elements and cannot run a per-element teardown, so a buffer of owning elements keeps its copy and its release"
+            }
+            Blocker::AllocationTierCannotRealloc => {
+                "allocate the replacement from the heap — no arena, stack or huge tier — and zero-fill it only when its elements own nothing"
+            }
+            Blocker::CopyNotALeadingPrefix => {
+                "copy the old buffer into the new one as a bulk copy of `0..n`, or a `while (i < n)` or `for (i of 0..n)` loop whose body is only `new[i] = old[i]`, stepping by one"
+            }
+            Blocker::CopyCounterNotProvenZero => {
+                "set the copy counter to the literal `0` in the last statement before the loop that names it"
+            }
+            Blocker::ReplacementAllocationNotAdjacent => {
+                "allocate the replacement right before the copy, with only plain bindings of pure arithmetic between them"
+            }
+            Blocker::CheckedCountMovesBeforeTheAllocation => {
+                "make the copy count a literal or a signed local that nothing between the allocation and the copy writes"
+            }
+            Blocker::OldBufferStillNamed => {
+                "stop naming the old buffer, or its snapshot, anywhere in the block but the grow itself"
+            }
+            Blocker::CountRangeNotProven => {
+                "bound the count where `range` can read it: a literal, a mask, a guard, or a length"
+            }
+            Blocker::CountMayBeNegative => {
+                "prove the count non-negative: a guard, or a non-negative source"
+            }
+            Blocker::CountNotBoundedAbove => {
+                "give the count a finite upper bound: a literal, a mask, or a guard `n <= limit`"
+            }
         }
     }
 }
@@ -389,6 +440,36 @@ mod tests {
             Blocker::TraitObjectHasNoCountedRelease.what_would_unblock(),
             "store a fresh or moved object in the `dyn` slot, or hold the object by its concrete class"
         );
+    }
+
+    /// The remainder-fold, buffer-growth and array-count refusals each say what
+    /// to supply, and no two say the same thing.
+    #[test]
+    fn test_what_would_unblock_fold_growth_and_count_blockers_are_distinct() {
+        let blockers = [
+            Blocker::OperandTypesDiffer,
+            Blocker::DivisorNotMersenne,
+            Blocker::DivisorShiftOutsideWidth,
+            Blocker::DividendRangeNotProven,
+            Blocker::DividendOutsideExactWindow,
+            Blocker::DividendNotCheapToRepeat,
+            Blocker::NoRecognisedGrowShape,
+            Blocker::ReleaseCarriesElementCleanup,
+            Blocker::AllocationTierCannotRealloc,
+            Blocker::CopyNotALeadingPrefix,
+            Blocker::CopyCounterNotProvenZero,
+            Blocker::ReplacementAllocationNotAdjacent,
+            Blocker::CheckedCountMovesBeforeTheAllocation,
+            Blocker::OldBufferStillNamed,
+            Blocker::CountRangeNotProven,
+            Blocker::CountMayBeNegative,
+            Blocker::CountNotBoundedAbove,
+        ];
+        let answers: HashSet<&str> = blockers
+            .into_iter()
+            .map(Blocker::what_would_unblock)
+            .collect();
+        assert_eq!(answers.len(), blockers.len());
     }
 
     /// Refusals with different missing premises get different answers, so the

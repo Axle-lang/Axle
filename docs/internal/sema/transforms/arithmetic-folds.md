@@ -386,6 +386,26 @@ same value), declaring that it destroys no fact. It is placed after
 type's signedness, carry fresh ids, and the result keeps the id of the remainder
 it replaces, so a fact recorded against that value stays about the same value.
 
+### What it files
+
+Every `%` of an integer type files one [decision-journal](../analyses/decision-journal.md)
+line under the remainder's node, subject `RemainderFold`: the rule a fold was
+admitted under, or the first premise the site lacks, in the order a reader
+repairs them. An expression that is not an integer `%` was never a candidate and
+files nothing. The gate and the journal read one value (`crates/2-sema/axle_sema_passes/src/hir_passes/numeric/mersenne_modulo/verdict.rs`),
+so the line filed is the decision taken.
+
+| outcome | when | `detail` |
+|---|---|---|
+| applied, `DividendInsideMersenneWindow` | every premise below holds | the divisor, the shift and the interval `range` proved |
+| declined, `OperandTypesDiffer` | the dividend, the unified operand type and the result are not one type | — |
+| declined, `DivisorNotLiteral` | the divisor is not an integer literal | — |
+| declined, `DivisorNotMersenne` | the literal is not `2^k - 1`, or `k < 2` | the literal |
+| declined, `DivisorShiftOutsideWidth` | `k` is not below the type's width | the width |
+| declined, `DividendRangeNotProven` | `range` recorded no interval for the dividend | — |
+| declined, `DividendOutsideExactWindow` | the interval is not inside `[0, 2^(2k) - 2]` with a sum the type holds | the interval and the window |
+| declined, `DividendNotCheapToRepeat` | a call, a memory read, a division, a variable shift count, or more than eight nodes | which one, and the node count |
+
 Guarded by `optimize/mersenne_modulo_folds.axle` (ten thousand draws ending on
 the value the C++ standard pins for `minstd_rand`) and
 `optimize/mersenne_modulo_unproven_keeps_remainder.axle`, read as raw IR by

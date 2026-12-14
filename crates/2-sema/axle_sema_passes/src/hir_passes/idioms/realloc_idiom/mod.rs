@@ -10,7 +10,9 @@
 //! `supersedes`, the copy and the free deleted.
 //!
 //! The pattern detail lives in `recognise` (the shape) and `places` (the place
-//! holding the buffer).
+//! holding the buffer). A block that allocates an array and releases one is a
+//! candidate and files one decision-journal line under its allocation: the fold,
+//! or the furthest premise the recognisers reached (`site`, `miss`).
 //!
 //! # The two spellings of the idiom
 //!
@@ -66,15 +68,22 @@
 //! generic function, a trait method and a free function, some because they
 //! travel and the rest because a refusal costs one copy.
 
+use axle_hir_core::ids::HirNodeId;
+
 use axle_hir::expr::{HirExprKind, HirNewArray, HirReallocSource};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 
-use crate::hir_passes::idioms::realloc_idiom::recognise::{find, Plan};
+use crate::hir_passes::idioms::realloc_idiom::miss::file_applied;
+use crate::hir_passes::idioms::realloc_idiom::recognise::{find, Finding, Plan};
+use crate::hir_passes::idioms::realloc_idiom::site::allocation_expr;
 
+mod miss;
 mod places;
+mod published;
 mod recognise;
+mod site;
 #[cfg(test)]
 mod tests;
 
@@ -143,14 +152,22 @@ struct Folder;
 
 impl HirVisitMut for Folder {
     fn visit_block(&mut self, block: &mut HirBlock) {
-        if let Some(plan) = find(block) {
-            apply(block, plan);
+        match find(block) {
+            Finding::NotASite => {}
+            Finding::Refused { miss, anchor } => miss.file(anchor),
+            Finding::Plan(plan) => {
+                let bounds = plan.copy_bounds;
+                if let Some(stamped) = apply(block, *plan) {
+                    file_applied(stamped, bounds);
+                }
+            }
         }
         walk_hir_block_mut(self, block);
     }
 }
 
-/// Stamp the allocation and drop the two statements it subsumes.
+/// Stamp the allocation and drop the two statements it subsumes, and name the
+/// allocation stamped.
 ///
 /// The deletion is **conditional on the stamp landing**. Both halves address the
 /// same statement, so a mismatch is unreachable — but if it ever became
@@ -158,10 +175,9 @@ impl HirVisitMut for Folder {
 /// buffer is precisely the silent miscompile this pass must never produce, and
 /// it would look identical to a successful rewrite from the outside. Leaving the
 /// statements alone costs the optimisation and nothing else.
-fn apply(block: &mut HirBlock, plan: Plan) {
-    let Some(alloc) = malloc_at_mut(&mut block.stmts[plan.alloc]) else {
-        return;
-    };
+fn apply(block: &mut HirBlock, plan: Plan) -> Option<HirNodeId> {
+    let stamped = allocation_expr(&block.stmts[plan.alloc])?.id;
+    let alloc = malloc_at_mut(&mut block.stmts[plan.alloc])?;
     alloc.supersedes = Some(Box::new(HirReallocSource {
         old: Box::new(plan.old_expr),
         preserved: Box::new(plan.preserved),
@@ -173,6 +189,7 @@ fn apply(block: &mut HirBlock, plan: Plan) {
         block.stmts.remove(snapshot);
     }
     block.stmts.remove(plan.copy);
+    Some(stamped)
 }
 
 /// The array allocation a statement performs, whichever way it binds the
