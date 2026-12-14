@@ -157,11 +157,25 @@ fn guarded(lock : ReentrantLock) : void {
 }
 ```
 
-**A parked waiter outlives its owner's release.** The lock, latch, read/write lock and semaphore classes register an `Arc` of their kernel primitive. A waiting verb first tries on a borrow of it: a free lock, an open latch, a permit left. Only a call that has to wait takes a share and parks on it (`take_or_wait` in `crates/5-stdlib/axle_stdlib/native/concurrent/waiting.rs`). It never parks on a reference into the handle table. The program may release the handle while a task waits, and the share keeps the primitive alive until that wait ends. The channels do the same with their kernel. A handle released *before* the waiting call reaches it is not covered: the handle is the registration's address, and nothing tells a freed one from a live one.
+**A parked waiter outlives its owner's release.** The lock, latch, read/write lock and semaphore classes register an `Arc` of their kernel primitive. A waiting verb first tries on a borrow of it: a free lock, an open latch, a permit left.
 
-**A release closes the primitive.** `__release` closes the kernel primitive before it drops the registration's share, as the channels do. With the owner gone, nothing would ever satisfy a wait still parked on it. The wait ends `Closed`, unless its condition already held. The verbs that declare `InterruptedException` (`waitFor`, `waitForWithTimeout`, `acquire`) raise it. `lock`, `readLock` and `writeLock` declare nothing, and return without the hold.
+Only a call that has to wait takes a share and parks on it (`take_or_wait` in `crates/5-stdlib/axle_stdlib/native/concurrent/waiting.rs`). It never parks on a reference into the handle table.
 
-**A null handle raises only what the verb declares.** `CountDownLatch.waitFor` and `waitForWithTimeout`, `Semaphore.acquire`, and the channels' `send` and `receive` raise `InterruptedException`, their declared class. `lock`, `readLock`, `writeLock` and `countDown` declare nothing and raise nothing. The paired `unlock`, `readUnlock` and `writeUnlock` report the handle as `IllegalStateException`. A raise of an undeclared class has no poll after the call to reach, so it would surface at an unrelated call.
+The program may release the handle while a task waits, and the share keeps the primitive alive until that wait ends. The channels do the same with their kernel.
+
+A handle released *before* the waiting call reaches it is not covered: the handle is the registration's address, and nothing tells a freed one from a live one.
+
+**A release closes the primitive.** `__release` closes the kernel primitive before it drops the registration's share, as the channels do. With the owner gone, nothing would ever satisfy a wait still parked on it.
+
+The wait ends `Closed`, unless its condition already held. The verbs that declare `InterruptedException` (`waitFor`, `waitForWithTimeout`, `acquire`) raise it. `lock`, `readLock` and `writeLock` declare nothing, and return without the hold.
+
+**A null handle raises only what the verb declares.**
+
+- `CountDownLatch.waitFor` and `waitForWithTimeout`, `Semaphore.acquire`, and the channels' `send` and `receive` raise `InterruptedException`, their declared class.
+- `lock`, `readLock`, `writeLock` and `countDown` declare nothing and raise nothing.
+- The paired `unlock`, `readUnlock` and `writeUnlock` report the handle as `IllegalStateException`.
+
+A raise of an undeclared class has no poll after the call to reach, so it would surface at an unrelated call.
 
 ### `class UnboundedChannel : Channel`
 
@@ -280,7 +294,11 @@ A counting permit pool. `acquire` waits while no permit is free.
 | `release` | `() : void` | — |
 | `availablePermits` | `() : i32`, a snapshot | — |
 
-**Every wait above parks the task.** `CountDownLatch.waitFor`, a `ReadWriteLock` lock that has to wait, and `Semaphore.acquire` with no permit are the kernel's `TaskLatch`, `TaskRwLock` and `TaskSemaphore` (`axle_runtime::wait`). A task registers on the primitive's queue and hands its carrier back. A frame with no task drives its loop instead. `waitForWithTimeout` registers the same way, and is owed a wake at its deadline too, whichever comes first.
+**Every wait above parks the task.** `CountDownLatch.waitFor`, a `ReadWriteLock` lock that has to wait, and `Semaphore.acquire` with no permit are the kernel's `TaskLatch`, `TaskRwLock` and `TaskSemaphore` (`axle_runtime::wait`).
+
+A task registers on the primitive's queue and hands its carrier back. A frame with no task drives its loop instead.
+
+`waitForWithTimeout` registers the same way, and is owed a wake at its deadline too, whichever comes first.
 
 ## Limits / Uncabled
 

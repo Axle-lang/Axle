@@ -47,9 +47,9 @@ The one contract everything else protects: **sema decides, codegen transcribes.*
 
 The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) (`CONV-001 … CONV-044`). The essentials:
 
-- **Errors are data, never panics.** No `panic!` / `unwrap()` / `todo!` / `unreachable!` in production code — return a typed, per-phase error enum with a real `Span`. `.expect("<invariant>")` is
-  admissible when the message states the invariant that makes the panic unreachable
-  (CONV-022); `.unwrap()` is fine in tests.
+- **Errors are data, never panics.** No `panic!` / `unwrap()` / `todo!` / `unreachable!` in production code. Return a typed, per-phase error enum with a real `Span`.
+  - `.expect("<invariant>")` is admissible when the message states the invariant that makes the panic unreachable (CONV-022).
+  - `.unwrap()` is fine in tests.
 - **Exhaustive matches.** No premature `_` arm on HIR dispatch — adding a variant must break compilation, not silently fall through.
 - **Single source of truth.** ABI symbol names, LLVM labels, shared thresholds, and diagnostic messages each live in exactly one place. No inline duplicates.
 - **Files ≤ 450 production lines**, one responsibility per file, folders by language taxonomy.
@@ -67,7 +67,12 @@ Tests are written **as you code**, not after. A test that cannot fail is worse t
 - **The language contract** is the sample corpus: [`tests/samples/{compile_pass,compile_fail,pending_features}`](tests/samples/) plus the cross-pass invariants in `crates/2-sema/axle_sema/tests/invariants.rs`. These are authoritative on what compiles and what fails; a change must preserve them.
 - **A test must be shown to fail without the fix.** If you add a guard, break the code and watch the test go red before you trust it.
 - **A runnable sample releases what it allocates.** Every sample carrying `// EXPECTED_EXIT` is also built with the allocation counter and held to as many releases as allocations (the `alloc_balanced` sweep). A sample that is known to leak says so with `// ALLOC_UNBALANCED: <reason>`; the count of those has a ceiling that only goes down, and a fix removes the markers it made false.
-- **A runnable sample is a function of its inputs.** A sample carrying `// EXPECTED_EXIT` is compiled, run, and held to that exit code. Two tasks sharing state, or an assertion on which of them reaches a point first, makes the code depend on a schedule the program does not control: the sample then passes by luck, and a guard reading that luck reports it as a defect of the compiler. Assert something invariant instead — a total a lock makes exact, or a rendezvous that forces the order. The rule stated as a program is [`torture_threads_and_shared_state.axle`](tests/samples/compile_pass/concurrency/torture_threads_and_shared_state.axle). A sample that disagrees with itself is reported as unstable, never as a wrong expectation — and unstable has two causes the harness cannot tell apart: the sample races on a schedule it does not control, or the compiler or runtime does (a double free, a use after free or a scheduler race answers differently from one run to the next exactly as a racy sample does). Rule out the second before rewriting the sample. One corpus guard repeats a sample that missed before believing the miss, and the other runs each optimisation level more than once and names a level that contradicts itself.
+- **A runnable sample is a function of its inputs.** A sample carrying `// EXPECTED_EXIT` is compiled, run, and held to that exit code. Two tasks sharing state, or an assertion on which of them reaches a point first, makes the code depend on a schedule the program does not control. The sample then passes by luck, and a guard reading that luck reports it as a defect of the compiler.
+  - Assert something invariant instead: a total a lock makes exact, or a rendezvous that forces the order.
+  - The rule stated as a program is [`torture_threads_and_shared_state.axle`](tests/samples/compile_pass/concurrency/torture_threads_and_shared_state.axle).
+  - A sample that disagrees with itself is reported as unstable, never as a wrong expectation.
+  - Unstable has two causes the harness cannot tell apart: the sample races on a schedule it does not control, or the compiler or runtime does. A double free, a use after free or a scheduler race answers differently from one run to the next, exactly as a racy sample does. Rule out the second before rewriting the sample.
+  - One corpus guard repeats a sample that missed before believing the miss. The other runs each optimisation level more than once and names a level that contradicts itself.
 
 ---
 
@@ -110,7 +115,16 @@ cargo run -p axle_internal_lint   # the CONV invariants that are properties of c
 
 If you touched a watchdog, its fixtures under `tools/watchdogs/fixtures/<gate>/` are part of your change: a gate is tested (it rejects a bad fixture and accepts a good one) or it is decoration.
 
-**And the docs moved with the behaviour.** The area page under `docs/internal/` is updated in the same commit (CONV-035), `docs/public/` and the CHANGELOG follow whenever the change is visible from the language, and `cargo run -p axle_doccheck` is what proves the references you wrote still land. Its exception file is `tools/doccheck.toml`, one entry per silenced finding with its justification — and an entry that no longer silences anything fails the run, so the allowlist cannot quietly become the list nobody dares touch.
+**And the docs moved with the behaviour.**
+
+| Surface | When it moves |
+|---|---|
+| The area page under `docs/internal/` | In the same commit (CONV-035) |
+| `docs/public/` and the CHANGELOG | Whenever the change is visible from the language |
+
+`cargo run -p axle_doccheck` proves that the references you wrote still land.
+
+Its exception file is `tools/doccheck.toml`, one entry per silenced finding with its justification. An entry that no longer silences anything fails the run, so the allowlist cannot quietly become the list nobody dares touch.
 
 ---
 

@@ -263,20 +263,41 @@ fn main() : i32 {
 ```
 
 The window belongs to the slot, not to the value read from it: `day + 1` is an
-`i32`. A bounded type is a contract the compiler **proves**, never a check it runs:
-a function taking `v : i32<0..28>` is guaranteed to receive `0` through `27`. So
+`i32`.
+
+A bounded type is a contract the compiler **proves**, never a check it runs:
+a function taking `v : i32<0..28>` is guaranteed to receive `0` through `27`.
+
+So
 every store into a bounded slot — a `let`, an assignment, an argument, a field, a
 return — is accepted only when the compiler can show the value inside the window,
 and a store it cannot is **E0820**, at compile time, in `axle check` and live in the
-editor, at every optimisation level. A guard proves it: `if (x >= 0 && x < 28)`, an
-early `return` on the opposite test (`if (x < 0 || x >= 28) { return 0; }`), `x % 28`
-once `x` is known not to be negative, `x.min(27).max(0)`, or a value read from
-another bounded slot — a bounded field reads as its window when the window contains `0`, because a field starts at zero before any store reaches it. There is no cast that skips the proof: `x as i32<0..28>` is
-**E0821**. A bounded integer on an `extern` declaration or an `extern "C"` function
-is **E0822**, since a caller outside Axle is not held to the window. An empty window (`i32<5..5>`, **E0805**), a bound outside the base type
-(`u8<0..300>`, **E0806**), a window on a non-integer (`f64<0..1>`, **E0807**) and
-a window where no store checks it — an array element, a type argument
-(**E0809**) — are refused. `++` and `--` on a bounded slot are refused too: write
+editor, at every optimisation level.
+
+A guard proves it:
+
+- `if (x >= 0 && x < 28)`;
+- an early `return` on the opposite test (`if (x < 0 || x >= 28) { return 0; }`);
+- `x % 28` once `x` is known not to be negative;
+- `x.min(27).max(0)`;
+- a value read from another bounded slot — a bounded field reads as its window when the window contains `0`, because a field starts at zero before any store reaches it.
+
+There is no cast that skips the proof: `x as i32<0..28>` is
+**E0821**.
+
+A bounded integer on an `extern` declaration or an `extern "C"` function
+is **E0822**, since a caller outside Axle is not held to the window.
+
+The refused windows:
+
+| Window | Diagnostic |
+|---|---|
+| an empty window (`i32<5..5>`) | **E0805** |
+| a bound outside the base type (`u8<0..300>`) | **E0806** |
+| a window on a non-integer (`f64<0..1>`) | **E0807** |
+| a window where no store checks it: an array element, a type argument | **E0809** |
+
+`++` and `--` on a bounded slot are refused too: write
 `x = x + 1`; `x += 1` is the same store.
 
 A `string` literal has two interchangeable spellings — the classic
@@ -369,20 +390,32 @@ name either (**E0003**). What a callee may write *through* a
 parameter is the parameter's own marker, `mut`, described with the ownership
 keywords below: `mut` says nothing about the binding.
 
-Reach for `var` only when the binding is actually reassigned. A file-scope
+Reach for `var` only when the binding is actually reassigned.
+
+A file-scope
 `const` is folded at compile time: its initialiser is a literal, an operator
 over constants (`2 * 8`, `1 << 4`, `A < B && C`) or the name of another
-constant, declared above or below. It is typed as a local binding is: a named
+constant, declared above or below.
+
+It is typed as a local binding is: a named
 constant keeps its own type (`A / B` over two `i32` constants is an integer
 quotient, widened into an `f64` slot afterwards), the declared type reaches only
 an expression made of literals, a literal beside an unsigned constant takes its
 type, and two constants meet where two locals would (an `i32` with an `i64` at
-`i64`, never a signed with an unsigned). The finished value enters its slot by
-the rule `let` applies, and an `f32` constant holds single precision. A result of
+`i64`, never a signed with an unsigned).
+
+The finished value enters its slot by
+the rule `let` applies, and an `f32` constant holds single precision.
+
+A result of
 `+`, `-` or `*` that does not fit its type is an error rather than a wrap, while a
 shift wraps like the instruction (`1 << 31` over an `i32` is its sign bit) and
-only a count outside the type's width is refused. A result of the wrong type
-(`const X : i32 = 1 < 2;`) is an error, and each mistake is reported once. A call
+only a count outside the type's width is refused.
+
+A result of the wrong type
+(`const X : i32 = 1 < 2;`) is an error, and each mistake is reported once.
+
+A call
 is not a constant, a `var` is not one, and a constant defined in terms of
 itself has no value: all three are **E0720**.
 

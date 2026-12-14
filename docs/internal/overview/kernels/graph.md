@@ -7,10 +7,9 @@ over, in `axle_sema_kernel::graph`.
 edges behind it, so the edges are built once, in one place, and never written
 by hand.
 
-**How to use it.** Describe a construct's shape to `StructuredBuilder` and read
-the finished `BuiltCfg`; the oracles (`DomTree`, `PostDomTree`, `LoopForest`)
-are asked of that graph. Pure graph algorithm over caller-minted node ids: no Axle
-type appears, so it stays L0 (R-09, `check_l0_purity.sh`).
+**How to use it.** Describe a construct's shape to `StructuredBuilder` and read the finished `BuiltCfg`. The oracles (`DomTree`, `PostDomTree`, `LoopForest`) are asked of that graph.
+
+This is a pure graph algorithm over caller-minted node ids. No Axle type appears, so it stays L0 (R-09, `check_l0_purity.sh`).
 
 ```
 caller describes a shape                 graph::build::StructuredBuilder
@@ -60,13 +59,11 @@ properties come from the same source, and both are load-bearing:
   headers covers every cycle — the condition a widening fixpoint's termination
   rests on.
 
-`seeds()` is the third, and it is the one a consumer gets wrong by inference:
-**which nodes control enters the graph at** is recorded, not derived from the
-adjacency. A body whose first construct is a loop puts the header at the entry,
-and the latch then gives that header a predecessor — so reading "no
-predecessors" as "this is the entry" would drop the entry facts exactly at the
-node a loop invariant is proven at. `dataflow::arriving_at` is where `seeds()`
-is applied; see [`dataflow.md`](dataflow.md).
+`seeds()` is the third, and it is the one a consumer gets wrong by inference. **Which nodes control enters the graph at** is recorded, not derived from the adjacency.
+
+A body whose first construct is a loop puts the header at the entry, and the latch then gives that header a predecessor. So reading "no predecessors" as "this is the entry" would drop the entry facts exactly at the node a loop invariant is proven at.
+
+`dataflow::arriving_at` is where `seeds()` is applied; see [`dataflow.md`](dataflow.md).
 
 The entry arrival survives a union: a join of `Frontier::entry()` and a node is
 seeded too, since control reaches it from outside as well as from that node.

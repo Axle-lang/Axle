@@ -23,9 +23,9 @@ Three related lowerings that keep integer `/` `%` fast and UB-free:
 
 ```text
                        arith_int / arith  (ops/arith.rs)
-                                  |
-     +----------------------------+-----------------------------+
-     |                            |                             |
+                                  │
+     ┌────────────────────────────┼─────────────────────────────┐
+     │                            │                             │
   const_div                  magic_div                    div_guard
   (constant r)           (loop-invariant r,            (guard plan from the
                           -O2/-O3 only)                 node's DivGuard)

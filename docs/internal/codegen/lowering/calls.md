@@ -6,14 +6,14 @@
 
 **How.** `param_abi_type` decides each parameter's shape. The call site lowers the arguments through `args::lower_args` and reads the call's effects from the stamps.
 
-`expr/calls.rs` + `expr/args.rs` + `types/table.rs` (`param_abi_type`)
-+ `types/callable.rs` (`callable_fn_type`) + `optimization/attrs/call_conv.rs` — how a value crosses a
-call boundary: which LLVM shape each parameter and each return takes, and what
-the call site reads off the stamps rather than re-deriving.
+Files:
 
-`expr/calls.rs` owns the **site** — one lowerer per `HirCallTarget` variant
-behind a dispatcher that emits nothing itself. `expr/args.rs` owns the
-**argument list** — the single place the per-argument convention is decided.
+- `expr/calls.rs` owns the **site**: one lowerer per `HirCallTarget` variant, behind a dispatcher that emits nothing itself.
+- `expr/args.rs` owns the **argument list**, the single place the per-argument convention is decided.
+- `types/table.rs` (`param_abi_type`) and `types/callable.rs` (`callable_fn_type`) decide the shapes.
+- `optimization/attrs/call_conv.rs` decides the calling convention.
+
+Together they answer how a value crosses a call boundary: which LLVM shape each parameter and each return takes, and what the call site reads off the stamps rather than re-deriving.
 
 ## One decision point: `param_abi_type`
 
@@ -32,22 +32,30 @@ declaration and its call sites agree by construction rather than by review.
 | `T[N]` static array | opaque pointer to the backing storage | by value forces a full `[N x T]` SSA load and a matching store in the callee, expanded element-by-element by ISel; for a large `N` compilation never completes. The pointer matches the `T[]` shape, so a static array and a slice cross the boundary identically |
 
 `param_abi_type` takes the type **and** the stamped passing (`AbiParam`), because the
-slot is not a function of the type alone. A function value's signature carries no
-passing, which is why a function with a by-address parameter cannot be named as one
-(E0792); a function named as a value keeps the by-value convention instead of a
-read-only address, sema having refused it that stamp. `functions/bind_params.rs`
-(`bind_parameters`) binds a by-address or read-only-address parameter to
-`ParamSlot::Alloca` over the incoming pointer without a spill, and returns an
-internal error for a `Direct` slot class on it.
+slot is not a function of the type alone.
 
-The pointer is the *parameter's* shape, not the expression's: a `Param` of
-type `T[N]` read as a value (a `return`, a `let`, a field store, a generic
-parameter, a launch argument) loads the aggregate through the slot's pointer
-(`leaves::locals::load_param`), exactly as a local of the same type reads, while
-an index receiver and an array argument resolve the slot themselves and keep the
-address. A function *returns* a static array as the aggregate, there being no
-`sret`. A `spawn` argument block holds the aggregate and is released before the
-target runs, so the thunk spills it to a slot of its own frame and passes that
+A function value's signature carries no passing. That is why a function with a
+by-address parameter cannot be named as one (E0792). A function named as a value
+keeps the by-value convention instead of a read-only address, sema having refused
+it that stamp.
+
+`functions/bind_params.rs` (`bind_parameters`) binds a by-address or
+read-only-address parameter to `ParamSlot::Alloca` over the incoming pointer,
+without a spill. It returns an internal error for a `Direct` slot class on it.
+
+The pointer is the *parameter's* shape, not the expression's. A `Param` of type
+`T[N]` read as a value loads the aggregate through the slot's pointer
+(`leaves::locals::load_param`), exactly as a local of the same type reads. A
+`return`, a `let`, a field store, a generic parameter and a launch argument are
+all such reads.
+
+An index receiver and an array argument resolve the slot themselves and keep the
+address.
+
+A function *returns* a static array as the aggregate, there being no `sret`.
+
+A `spawn` argument block holds the aggregate and is released before the target
+runs. The thunk therefore spills it to a slot of its own frame and passes that
 slot's address (`thunk::target_abi_args`).
 
 The class-or-trait / record split is not re-derived here: `types/table.rs` seeds its
@@ -55,9 +63,14 @@ id set from `HirTypeDef::param_abi_is_pointer`, answered once in `axle_hir`, and
 reads the set. A class, an exception and a trait are references (a pointer
 crosses); a struct and an enum are records (the bytes cross).
 
-`callable_fn_type` applies it per parameter and then answers the return: `Unit` →
-`void`, anything else → `self.map(ty)`. A named function takes `CallShape::Thin`, a function value's code pointer `CallShape::Fat`. There is **no `sret`** — a class returns
-as a pointer, a struct as an aggregate.
+`callable_fn_type` applies it per parameter and then answers the return:
+
+- `Unit` becomes `void`;
+- anything else becomes `self.map(ty)`.
+
+A named function takes `CallShape::Thin`. A function value's code pointer takes `CallShape::Fat`.
+
+There is **no `sret`**. A class returns as a pointer, and a struct returns as an aggregate.
 
 `types/callable.rs` is the same decision read from the other side: it builds the
 LLVM signature of a *callable value* out of the `FunctionSig` sema stamped on
@@ -75,11 +88,14 @@ in a `NullableWrap` cast.
 
 **The receiver is argument 0, carried in the call's own argument list.** A
 method call puts `self` in slot 0 of the HIR list, so the method path and the
-free-function path lower the same list the same way. Two
-sites thread a receiver separately and use `lower_args_prepended` instead: a
-constructor invocation, whose slot 0 is the freshly allocated pointer
-(`alloc/heap.rs`), and the `super(...)` chain (`expr/super_call.rs`), whose
-slot 0 is the current instance.
+free-function path lower the same list the same way.
+
+Two sites thread a receiver separately and use `lower_args_prepended` instead:
+
+| Site | Slot 0 holds |
+|---|---|
+| a constructor invocation (`alloc/heap.rs`) | the freshly allocated pointer |
+| the `super(...)` chain (`expr/super_call.rs`) | the current instance |
 
 ## What the call site reads — never re-derives
 
@@ -96,25 +112,36 @@ slot 0 is the current instance.
 | callee `intrinsic` | a libm binding stamped `intrinsic` emits `@llvm.<op>.f64` instead of a call into libm — read off the callee, never off its symbol name |
 
 The withhold decision is made by `ProvenRange::to_announce` on the call node,
-in `axle_hir_core` (`verdict/arithmetic/range.rs`), not by the call site. It returns `None` for
-a bound sema stamped inert, and it withholds a negative floor: a `lo < 0`
-casts to a huge unsigned constant, which would make the `assume` false and
-silently delete every reachable path below it. `announce_arg_range` only adds
-two checks of its own: the value must be an integer, and the bounds must fit
-the argument's signedness (`FnBuilder::assume_int_in_range`, which surfaces a
-mismatch as an internal error rather than dropping the bound).
+in `axle_hir_core` (`verdict/arithmetic/range.rs`), not by the call site.
+
+`to_announce` returns `None` for a bound sema stamped inert. It also withholds a
+negative floor: a `lo < 0` casts to a huge unsigned constant. That would make the
+`assume` false and silently delete every reachable path below it.
+
+`announce_arg_range` adds only two checks of its own:
+
+1. the value must be an integer;
+2. the bounds must fit the argument's signedness.
+
+A mismatch surfaces as an internal error from `FnBuilder::assume_int_in_range`,
+rather than dropping the bound.
 
 ## Indirect calls
 
 There is no `FunctionId` to resolve, so the signature comes from the stamped
-`FunctionSig` and **the callable shape comes from the ABI sema stamped on the
-type, never from the value**: `sig.abi.is_thin()` decides the branch, the thin
-one taking the value itself as the code pointer and the fat one splitting
-`{code, env}` with `split_fat_pointer`. The resolved value is a kernel `Callee`
-— a variant per shape, the fat one carrying its environment — and the call
-signature is derived from the same variant (`Callee::shape()`), so a call and
-the `fn_ty` it is made against cannot disagree about the environment. Reading
-the shape off the value would be a runtime decision about a compile-time fact.
+`FunctionSig`. **The callable shape comes from the ABI sema stamped on the
+type, never from the value.**
+
+- `sig.abi.is_thin()` decides the branch.
+- The thin branch takes the value itself as the code pointer.
+- The fat branch splits `{code, env}` with `split_fat_pointer`.
+
+The resolved value is a kernel `Callee`, with a variant per shape. The fat one
+carries its environment. The call signature is derived from the same variant
+(`Callee::shape()`), so a call and the `fn_ty` it is made against cannot disagree
+about the environment.
+
+Reading the shape off the value would be a runtime decision about a compile-time fact.
 
 The post-call poll depends on the shape, not on a proof:
 

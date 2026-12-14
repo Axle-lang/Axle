@@ -28,7 +28,14 @@ Written<'a, P>[] ──resolve(&Registry<S>, written, site)──┐
 | Type | Role |
 |---|---|
 | `Spec<S>` | one annotation: `name`, the `sites: &[S]` it concerns, the `ValueShape` of its value, a one-line `doc` |
-| `ValueShape` | `Marker` (no argument) · `OneOf(words)` (an axis: one bare word, a second different one contradicts it) · `Fields(fields)` (named, optional, non-empty strings, each once across every annotation of the name on the site) · `Free(Repeat)` (its own reader decodes the arguments; the engine judges name, site, and whether a second one is allowed — `Repeat::Once` refuses it, `Repeat::Accumulates` takes it) |
+| `ValueShape` | see the variants below |
+
+| Variant | Meaning |
+|---|---|
+| `Marker` | no argument |
+| `OneOf(words)` | an axis: one bare word, a second different one contradicts it |
+| `Fields(fields)` | named, optional, non-empty strings, each once across every annotation of the name on the site |
+| `Free(Repeat)` | its own reader decodes the arguments; the engine judges name, site, and whether a second one is allowed. `Repeat::Once` refuses it, `Repeat::Accumulates` takes it |
 | `Registry<S>` | the specs by name; built from the caller's table, `register` adds one more under the same rule (a taken name is refused — the door for an annotation defined outside the compiler); `suggest` answers an unknown name |
 | `Written<'a, P>` | an annotation as written, lowered by the caller: name, `WrittenArg`s (an optional field name and a `Literal` — `Word` / `Text` / `Other`), position `P` |
 | `resolve(&registry, &written, site)` | one walk → `Resolution { resolved, refusals }` |
@@ -43,21 +50,17 @@ reader takes the values. A reader therefore never decodes an annotation on its
 own, and never honours one the checker refused — a refused annotation states
 nothing in `Resolved`.
 
-**Suggestions, in order**: a value of an axis written as a name (`fast` →
-`float(fast)`), a known name extended with `_…` (`link_name` → `link`), the
-closest known name by `edit_distance`.
+**Suggestions, in order:**
 
-**First value stands.** A second, different word on an axis is
-`ConflictingWords` (the same word twice is accepted); a field written again (in
-the same or another annotation of the name) is `RepeatedField`; a second free
-annotation written `Repeat::Once` is `Repeated`. Either way the first value is
-the one `Resolved` holds; a shape-only reader such as `axle_ast::declaration::link_symbol`
-agrees with it on every program the refusals let through.
+1. a value of an axis written as a name (`fast` → `float(fast)`);
+2. a known name extended with `_…` (`link_name` → `link`);
+3. the closest known name by `edit_distance`.
 
-A free annotation's reader cannot tell two values apart, so a repeat is refused
-unless the annotation declares its values add up (`@derive(Eq)` then
-`@derive(Hash)`, `Repeat::Accumulates`): a second `@target` would otherwise be a
-predicate no reader sees.
+**First value stands.** A second, different word on an axis is `ConflictingWords` (the same word twice is accepted). A field written again, in the same or another annotation of the name, is `RepeatedField`. A second free annotation written `Repeat::Once` is `Repeated`.
+
+Either way the first value is the one `Resolved` holds. A shape-only reader such as `axle_ast::declaration::link_symbol` agrees with it on every program the refusals let through.
+
+A free annotation's reader cannot tell two values apart, so a repeat is refused unless the annotation declares its values add up (`@derive(Eq)` then `@derive(Hash)`, `Repeat::Accumulates`). A second `@target` would otherwise be a predicate no reader sees.
 
 An annotation holding a repeated or empty field is refused whole: a valid
 sibling field written beside it states nothing either.

@@ -8,17 +8,21 @@ tags: ["optimisation", "memory", "stack", "arena", "no-gc"]
 
 The single biggest thing the Axle compiler does for your program's
 speed happens before a line of arithmetic runs: it decides **where
-each object lives**. In most languages `new T(...)` means "call the
-allocator" — a search through the heap on the way in, a free on the
-way out, and pressure on the cache the whole time. In Axle,
-`new T(...)` means "put this object in the cheapest place its
+each object lives**.
+
+In most languages `new T(...)` means "call the allocator" — a search through
+the heap on the way in, a free on the way out, and pressure on the cache the
+whole time.
+
+In Axle, `new T(...)` means "put this object in the cheapest place its
 lifetime allows", and the heap is only one of four answers — the
 one the compiler reaches for **last**.
 
 You never annotate this. You write `new T(...)` everywhere, and an
-analysis proves the tier. This page is the optimisation-lens view;
-the full model — with the diagrams, the ownership keywords, and the
-runtime guarantees — is in the [Memory model](../memory/memory.md)
+analysis proves the tier.
+
+This page is the optimisation-lens view; the full model — with the diagrams, the
+ownership keywords, and the runtime guarantees — is in the [Memory model](../memory/memory.md)
 chapter, and the analysis that drives it in [Escape analysis and
 promotion](../memory/escape-and-promotion.md).
 
@@ -69,12 +73,14 @@ allocates a lot of short-lived objects, then throws them all away at
 once — exactly what handling one request, or one loop iteration,
 looks like.
 
-An arena is a block of memory with a single **cursor**. Allocating
-is "hand back the cursor, then move it forward by the object's
-size" — one addition, no search. Freeing is the trick: you never
-free objects one by one. When the burst ends, you move the cursor
-**back** to where it started, and *every* object is reclaimed at
-once, in time proportional to the number of chunks — not the number
+An arena is a block of memory with a single **cursor**.
+
+Allocating is "hand back the cursor, then move it forward by the object's
+size" — one addition, no search.
+
+Freeing is the trick: you never free objects one by one. When the burst ends,
+you move the cursor **back** to where it started, and *every* object is
+reclaimed at once, in time proportional to the number of chunks — not the number
 of objects:
 
 ```text
@@ -88,10 +94,12 @@ of objects:
 Axle uses one arena per function call, rewound at return — and per
 loop iteration when it can prove the body's allocations don't outlive
 the iteration, so a long-running loop's peak memory stays bounded by
-a single pass. The rewind is bulk, so a destructor is not found by
-walking the arena: a class with a destructor (yours, or one
-synthesised for its owned fields) registers it at allocation, and the
-rewind runs the registrations newest first before reclaiming the memory.
+a single pass.
+
+The rewind is bulk, so a destructor is not found by walking the arena. A class
+with a destructor (yours, or one synthesised for its owned fields) registers it
+at allocation, and the rewind runs the registrations newest first before
+reclaiming the memory.
 
 ## Watch it happen
 
@@ -174,14 +182,16 @@ a `8=<count>` entry counts the requests between 8 and 15 bytes — usually the f
 way to see that a program's allocation profile is one shape repeated, which is
 the shape the runtime recycles rather than re-allocates.
 
-Three caveats. The **counts** are exact but the **duration is not your
-program's**: each allocation pays a call and two atomics, so measure time with
-the flag off and shape with it on. A build without the flag costs nothing at
-all — the counting is compiled in, not switched on at runtime. And what the
-runtime allocates **internally** is not in the tally: a `Shared<T>` block, the
-argument block a `spawn` hands its task, a task's stack, a coroutine frame, the
-string a long interpolation is assembled into. A program whose memory is all of
-that kind reports `allocs=0` — not allocation-free, allocation-elsewhere.
+Three caveats:
+
+| Caveat | What holds |
+|---|---|
+| The **counts** are exact, the **duration is not your program's** | each allocation pays a call and two atomics, so measure time with the flag off and shape with it on |
+| A build without the flag | costs nothing at all: the counting is compiled in, not switched on at runtime |
+| What the runtime allocates **internally** | is not in the tally: a `Shared<T>` block, the argument block a `spawn` hands its task, a task's stack, a coroutine frame, the string a long interpolation is assembled into |
+
+A program whose memory is all of that kind reports `allocs=0` — not
+allocation-free, allocation-elsewhere.
 
 ## Why no GC, and no lifetime annotations
 

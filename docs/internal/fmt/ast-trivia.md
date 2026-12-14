@@ -1,14 +1,10 @@
 # Trivia and extents in the AST — the formatter's missing facts
 
-**What it is.** A design for moving the layout facts `axle_fmt` currently
-reconstructs from raw bytes — comments, blank lines, declaration extents and
-`// fmt:` directive ranges — into the parse, so the formatter reads them
-instead of rescanning the source. **Why it matters.** Every heuristic that
-walks bytes to recover what the parse already knew is a place where the
-formatter can disagree with the parser: the blank line above a `static fn` was
-deleted, a field alignment crossed a doc comment, a `use` list could not wrap,
-and a file header lost the blank line under it. **How to use it.** Read the gap
-table to see which fact you need, then the phase that carries it.
+**What it is.** A design for moving the layout facts `axle_fmt` currently reconstructs from raw bytes — comments, blank lines, declaration extents and `// fmt:` directive ranges — into the parse, so the formatter reads them instead of rescanning the source.
+
+**Why it matters.** Every heuristic that walks bytes to recover what the parse already knew is a place where the formatter can disagree with the parser: the blank line above a `static fn` was deleted, a field alignment crossed a doc comment, a `use` list could not wrap, and a file header lost the blank line under it.
+
+**How to use it.** Read the gap table to see which fact you need, then the phase that carries it.
 
 ## The gap this design closes
 
@@ -56,14 +52,11 @@ correctly.
 **Not built.** `Program` carries no trivia field today, and `Trivia::scan` still
 re-reads the source. The design:
 
-The lexer skips `//` and `/* */` comments and already emits `///` runs as
-`Token::DocComment`, so the trivia stream reads that token rather than recording
-a doc comment a second time. It records every other comment — kind,
-text, byte range — into a trivia stream, together with the run of newlines
-between it and the previous token. The parser attaches the stream to the
-program as `Program.trivia`: one entry per comment, in source order, each
-carrying `blank_lines_before` and `blank_lines_after`, and the byte range of
-the item it precedes.
+The lexer skips `//` and `/* */` comments and already emits `///` runs as `Token::DocComment`. The trivia stream reads that token rather than recording a doc comment a second time.
+
+It records every other comment — kind, text, byte range — into a trivia stream, together with the run of newlines between it and the previous token.
+
+The parser attaches the stream to the program as `Program.trivia`. It holds one entry per comment, in source order, each carrying `blank_lines_before` and `blank_lines_after`, and the byte range of the item it precedes.
 
 `axle_fmt::comments::Trivia::scan` is then a read of `Program.trivia` instead
 of a second pass over the source, and `leading_block_start` /

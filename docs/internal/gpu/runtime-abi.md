@@ -61,10 +61,9 @@ A GPU handle mirrors the shipped task-handle design:
 - Each row is a `TaskEntry`; the entry kind decides which consuming verb is legal, and `axle_await` waits on whichever backing the entry holds.
 - A lazy gate, if one is ever needed, is the runtime's own `sync::PublishOnce` and never a `OnceLock` (see [`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)).
 
-Reuse is intentional: the awaiter contract is identical (`await t` does not
-distinguish which backing minted the `Future<T>`). A GPU handle would be one
-more `TaskEntry` kind. The handle-space page is
-[`../concurrency/handle-space.md`](../concurrency/handle-space.md).
+Reuse is intentional: the awaiter contract is identical, because `await t` does not distinguish which backing minted the `Future<T>`.
+
+A GPU handle would be one more `TaskEntry` kind. The handle-space page is [`../concurrency/handle-space.md`](../concurrency/handle-space.md).
 
 ## Versioning
 

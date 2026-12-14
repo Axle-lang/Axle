@@ -8,29 +8,35 @@ tags: ["simd", "cpu-dispatch", "performance"]
 
 One binary runs on a 2010 Westmere CPU and on a 2023 Zen 4. Axle programs that
 use SIMD pick the best implementation of each dispatched kernel when the
-process starts, and the calls themselves carry no per-call decision. Today one
-kernel family is dispatched: the exact fused multiply-add, on a build whose
-target does not have the instruction.
+process starts, and the calls themselves carry no per-call decision.
+
+Today one kernel family is dispatched: the exact fused multiply-add, on a build
+whose target does not have the instruction.
 
 This page explains how. The user-facing API is in
 [SIMD and auto-vectorisation](./simd.md). Here we look at the dispatch model
 underneath it.
 
-**What this page covers:** why one binary must adapt to the CPU under it · the
-microarchitecture levels it chooses between · the slot, trampoline and variant
-model · the pointer-based kernel ABI · when the probe runs · what a dispatched
-call looks like in the emitted IR · which shapes are dispatched and which are
-not.
+**What this page covers:**
+
+- why one binary must adapt to the CPU under it
+- the microarchitecture levels it chooses between
+- the slot, trampoline and variant model
+- the pointer-based kernel ABI
+- when the probe runs
+- what a dispatched call looks like in the emitted IR
+- which shapes are dispatched and which are not
 
 ## The problem
 
 Newer CPUs add wider SIMD instructions over time: SSE to AVX2 to AVX-512 on
 x86-64, and NEON on ARM. A binary that uses an AVX2 instruction runs faster on a
 chip that has it. On a chip without it, the same binary stops with an
-illegal-instruction fault. **Runtime feature detection** removes the
-dilemma. The program asks the CPU what it supports, and at startup it connects
-each dispatched kernel to the best variant the host can run. One binary, the
-best kernel everywhere.
+illegal-instruction fault.
+
+**Runtime feature detection** removes the dilemma. The program asks the CPU what
+it supports, and at startup it connects each dispatched kernel to the best
+variant the host can run. One binary, the best kernel everywhere.
 
 The usual alternative is to ship one binary per level. That multiplies the
 deployment artefacts, and tools such as the Steam Runtime and multi-architecture
@@ -72,10 +78,12 @@ hypervisor that exposes the bits, or on a Windows host with `xsavedisable`.
 
 So the probe reads the leaf that reports `OSXSAVE`. When that bit is set, it
 reads `XCR0` and requires the register-state bits alongside the feature bits.
+
 A CPU that answers no `cpuid` leaf 7 is a V2 machine, and a host whose OS saves
-no YMM state stays at V2, however many AVX2 bits `cpuid` advertises. The
-decision is a pure function of the register values, so it is unit-tested against
-injected registers rather than against the machine the test runs on.
+no YMM state stays at V2, however many AVX2 bits `cpuid` advertises.
+
+The decision is a pure function of the register values, so it is unit-tested
+against injected registers rather than against the machine the test runs on.
 
 ### Four places a CPU-feature answer can come from
 
@@ -133,9 +141,10 @@ Each dispatched kernel has three parts:
   the baseline kernel, so a call before the install is still correct.
 
 At process start, the probe picks the level and an install routine stores the
-matching variant into every slot, with a `Release` store. The trampolines read
-the slot with an `Acquire` load and then make one indirect call. The branch
-predictor learns the target after the first call.
+matching variant into every slot, with a `Release` store.
+
+The trampolines read the slot with an `Acquire` load and then make one indirect
+call. The branch predictor learns the target after the first call.
 
 Installation is idempotent. Running it again probes the same host, picks the
 same level and rewrites the same pointers. Every variant gives the same
@@ -150,11 +159,13 @@ __axle_simd_fma_f64x4(a*, b*, c*, out*)        4 pointers
 ```
 
 The reason is the calling convention. On x86-64 System V, a `__m256` argument
-travels in a YMM register. On Windows x64 it travels as a hidden pointer. Keeping
-the kernels pointer-based means one ABI on every target. The price is a spill
-of the operands and a reload of the result on every call. The declaration tells
-the optimiser exactly what the call reads and writes, so the rest of the loop's
-values stay in registers across it.
+travels in a YMM register. On Windows x64 it travels as a hidden pointer.
+
+Keeping the kernels pointer-based means one ABI on every target. The price is a
+spill of the operands and a reload of the result on every call.
+
+The declaration tells the optimiser exactly what the call reads and writes, so
+the rest of the loop's values stay in registers across it.
 
 ## When the probe runs
 
@@ -223,27 +234,29 @@ where the wider register exists.
   constructors, destructors and C exports are never copied.
 - **Hot loops.** A function that cannot be copied (it may throw, say), or a
   large one with a single hot loop, gives the loop alone a copy: the loop moves
-  into a function of its own, called where it was. A loop qualifies when it
-  holds an `fma` or a 256-bit vector, or when the compiler vectorises it on
-  `f32` or `f64` lanes,
-  whatever its form (`for … of`, `while`, C-style `for`). It stays in place if it
-  returns or throws out of the loop, assigns more than one outer variable,
-  touches a `mut` struct parameter, or
-  reads a 256-bit vector that the compiler cannot recompute inside the loop's
-  function. A `let` of a `splat` or a literal lane list over literals, unchanged
-  variables and parameters you never assign moves with the loop, which declares
-  it again. A vector loaded from memory, returned by a call, taken as a
-  parameter or built from a variable you assign stays out: declare it inside the
-  loop, where the optimiser moves it back out.
+  into a function of its own, called where it was.
+  - A loop qualifies when it holds an `fma` or a 256-bit vector, or when the
+    compiler vectorises it on `f32` or `f64` lanes, whatever its form (`for … of`,
+    `while`, C-style `for`).
+  - It stays in place if it returns or throws out of the loop, assigns more than
+    one outer variable, touches a `mut` struct parameter, or reads a 256-bit
+    vector that the compiler cannot recompute inside the loop's function.
+  - A `let` of a `splat` or a literal lane list over literals, unchanged
+    variables and parameters you never assign moves with the loop, which declares
+    it again.
+  - A vector loaded from memory, returned by a call, taken as a parameter or
+    built from a variable you assign stays out: declare it inside the loop, where
+    the optimiser moves it back out.
 - **Wide vectors in a signature.** A function that takes or returns a 256-bit
   or wider vector by value is copied too, but no switch opens it: only the other
-  copies call its copy. The bodies of two levels pass such a vector in
-  different registers (a 512-bit vector is one register at v4, two at v3 and
-  four at the build's level), so every call that carries one stays inside one
-  level. A function that hands a wide vector to a method, a function value or a
-  function that cannot be copied (one that may throw, say) is not copied. Write
-  hot code over arrays (`f32x8.load(src, i)` … `.store(dst, i)`) and free
-  functions, and it all takes the fast path.
+  copies call its copy.
+  - The bodies of two levels pass such a vector in different registers (a 512-bit
+    vector is one register at v4, two at v3 and four at the build's level), so
+    every call that carries one stays inside one level.
+  - A function that hands a wide vector to a method, a function value or a
+    function that cannot be copied (one that may throw, say) is not copied.
+  - Write hot code over arrays (`f32x8.load(src, i)` … `.store(dst, i)`) and free
+    functions, and it all takes the fast path.
 - **Same answer at every level.** The v4 copy answers what the v3 copy and the
   original answer, bit for bit, under the same rules.
 - **When it is off.** A build that already targets v3 needs no copy. That

@@ -63,13 +63,14 @@ hands the registers to the pure `level_of`:
   instruction on a host whose OS has that state off faults with `#UD`. V3 needs
   the SSE and YMM bits, V4 also the opmask and ZMM bits.
 
-The probe runs once, at startup. SSE2 is mandated by x86-64 itself, so
-`Baseline` is reached without probing. The V2 path requires
-`SSSE3 + SSE4.1 + SSE4.2 + POPCNT` (SSE3 is not probed: every x86-64 CPU
-since Prescott has it, so the probe assumes it); V3 additionally requires
-`AVX + FMA + AVX2 + BMI1 + BMI2 + F16C + LZCNT + MOVBE` with the OS saving YMM
-state; V4
-additionally requires the five AVX-512 bits above with the OS saving ZMM state.
+The probe runs once, at startup. The bits each level requires:
+
+| Level | Requires |
+|---|---|
+| `Baseline` | SSE2, mandated by x86-64 itself, so it is reached without probing |
+| `V2` | `SSSE3 + SSE4.1 + SSE4.2 + POPCNT`. SSE3 is not probed: every x86-64 CPU since Prescott has it, so the probe assumes it |
+| `V3` | additionally `AVX + FMA + AVX2 + BMI1 + BMI2 + F16C + LZCNT + MOVBE`, with the OS saving YMM state |
+| `V4` | additionally the five AVX-512 bits above, with the OS saving ZMM state |
 
 On every non-x86_64 architecture `detect_host()` is a hard-coded
 `Baseline` return. NEON-specific kernels would slot into the
@@ -122,8 +123,9 @@ pub extern "C" fn __axle_simd_init() {
   | neither | | `Baseline`, `V2`: the build's own body |
 - `HostSimd::capped` holds the host to `AXLE_SIMD_LEVEL`
   (`runtime_env::SIMD_LEVEL_ENV`) when that is set, before either half reads
-  it. The cap only lowers the level, never raises it past the host's. A host
-  held below `V3` also loses its FMA unit, since that level promises none, so
+  it. The cap only lowers the level, never raises it past the host's.
+
+  A host held below `V3` also loses its FMA unit, since that level promises none, so
   a capped run takes both the copies and the kernels of the lower level: that
   is what lets a `V3` machine run the portable kernels under test. `2` holds an
   AVX-512 host to the v3 copies, `1` to the build-level bodies.

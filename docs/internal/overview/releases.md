@@ -1,6 +1,10 @@
 # Releases — tags and release names
 
-**What it is.** The convention for a release tag and for the name each release carries. **Why it matters.** A tag is read by tools and a name is read by people: keeping them apart lets each be exact. **How to use it.** Name the release in the changelog heading, then write the tag message from the template below.
+**What it is.** The convention for a release tag and for the name each release carries.
+
+**Why it matters.** A tag is read by tools and a name is read by people. Keeping them apart lets each be exact.
+
+**How to use it.** Name the release in the changelog heading, then write the tag message from the template below.
 
 **This page covers** what a release is called, in the order it is written:
 

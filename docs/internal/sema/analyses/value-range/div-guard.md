@@ -4,11 +4,14 @@
 `ArithBinary` `Div` / `Mod` node whose divisor is provably `>= 1`. Codegen
 (`ops/div_guard.rs`, reached from `ops/arith.rs`) drops the whole signed UB guard for a node carrying that plan.
 
-It runs as a **row of the post-check transform table**, directly before `licm`, and `licm`,
-`cse` and `auto_vectorize` each `requires` it: `HirArithBinary::division_cannot_trap` reads the
-stamp, and a division it proves cannot trap is the one those rows may lift, share or widen.
-The row is `Optimise` tier (`Transform::DivGuard`): without it every division keeps its guard,
-which is correct and slower.
+It runs as a **row of the post-check transform table**, directly before `licm`.
+
+`licm`, `cse` and `auto_vectorize` each `requires` it. `HirArithBinary::division_cannot_trap`
+reads the stamp, and a division it proves cannot trap is the one those rows may lift,
+share or widen.
+
+The row is `Optimise` tier (`Transform::DivGuard`). Without it every division keeps its
+guard, which is correct and slower.
 
 ## Why `>= 1` kills the whole guard
 
@@ -81,16 +84,21 @@ and a `SIGFPE` / an `INT_MIN / -1` overflow. This is exactly the wrap trap
 ## `positive_range` — the sound recovery of the variable-divisor case
 
 The variable divisor is recovered by a sibling pass rather than by relaxing
-the rule above. `hir_analyses::positive_range` (`requires = ["range"]`; it runs in the analyses
-phase, so after the `div_guard` transform row and after every motion row, an order the
-whole-pipeline order tests pin because no `requires` can name a row of another table) reads the divisor's **converged interval** out of
-`HirProgram::nonneg_values`, the map `range` fills (`set_nonneg_values`) with
-the node ids it proved `>= 0`, each with its interval. It stamps the node's
-plan when `interval_proves_positive` (`hir_analyses/shared/nonneg_facts.rs`)
-holds. That reader is not
-`Interval::is_positive`: the two differ on ⊥, which reads as *vacuously*
-positive and would drop the guard from a divisor the analysis believes cannot
-exist — a divisor that has no value cannot be `>= 1`. An empty or crossed
+the rule above.
+
+`hir_analyses::positive_range` (`requires = ["range"]`) runs in the analyses phase.
+It runs after the `div_guard` transform row and after every motion row. The
+whole-pipeline order tests pin that order, because no `requires` can name a row of
+another table.
+
+`positive_range` reads the divisor's **converged interval** out of
+`HirProgram::nonneg_values`. The map `range` fills (`set_nonneg_values`) holds the node
+ids it proved `>= 0`, each with its interval. It stamps the node's plan when
+`interval_proves_positive` (`hir_analyses/shared/nonneg_facts.rs`) holds.
+
+That reader is not `Interval::is_positive`. The two differ on ⊥: it reads as
+*vacuously* positive, and would drop the guard from a divisor the analysis believes
+cannot exist. A divisor that has no value cannot be `>= 1`. An empty or crossed
 interval therefore proves nothing, exactly like an absent entry.
 
 The distinction that makes it sound is where the bound comes from. That
@@ -130,13 +138,16 @@ no `Reason` names a signed bound.
 
 Each field has one named door: `set_guard`, `set_lhs_range`, `set_rhs_range`
 (`axle_hir_core::verdict::arithmetic::div`). No pass assigns the field.
-`set_guard` drops a plan equal to the one held, so the provenance stays with the
-pass that established the value: a half that fuses to the same plan (the
-loop-invariant proof arriving at a plan already `MagicMultiplyProvenPositive`)
-does not take the credit. A fusion that changes the value is attributed to the
-half that completed it, so the two proofs behind `MagicMultiplyProvenPositive`
-are not both visible in the stamp. The operand ranges are written whole every round, "nothing proven"
-included.
+
+`set_guard` drops a plan equal to the one held, so the provenance stays with the pass
+that established the value. A half that fuses to the same plan does not take the
+credit. For example, the loop-invariant proof arriving at a plan already
+`MagicMultiplyProvenPositive`.
+
+A fusion that changes the value is attributed to the half that completed it. So the
+two proofs behind `MagicMultiplyProvenPositive` are not both visible in the stamp.
+
+The operand ranges are written whole every round, "nothing proven" included.
 
 ### Belt-and-braces
 

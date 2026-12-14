@@ -80,14 +80,15 @@ the classifier and the runtime huge-page allocator read the same constants.
   it is `Unzeroed`, and `LibcMalloc` / `LibcCalloc` below it or on a
   non-constant size.
   The escape pass confines the arena shape outside every loop, or in the body of
-  a loop whose turn keeps its arena storage to itself — the question
-  `loop_arena_scope` later stamps as the loop's rewind, asked first through the
-  same engine (`loop_arena_scope::IterationArena`) under the reading that counts
-  every allocation that may still reach the arena. See
+  a loop whose turn keeps its arena storage to itself. `loop_arena_scope` later
+  stamps that question as the loop's rewind. It is asked first through the same
+  engine (`loop_arena_scope::IterationArena`), under the reading that counts every
+  allocation that may still reach the arena. See
   [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md#scratch-buffers--new-tn-in-the-arena).
-  `decide_new_array` is the single classifier: the allocation site and the
-  scope-exit release (`reclaimed_with_frame`, read by `drop_insertion`) both
-  call it, so a buffer the frame or a rewind reclaims is never freed.
+
+  `decide_new_array` is the single classifier. The allocation site and the
+  scope-exit release (`reclaimed_with_frame`, read by `drop_insertion`) both call
+  it, so a buffer the frame or a rewind reclaims is never freed.
 - `ArrayRepeat` takes `StackAlloca` for a byte-replicable fill within the stack
   threshold, `LibcCalloc` or `HugeCalloc` for a zero fill above it, and
   `LibcMalloc` or `HugeAlloc` otherwise. An `uninit_ok` buffer skips the fill and
@@ -119,13 +120,21 @@ is picked from the second. The schedule
 states the dependency.
 
 **Inline `T[N]` places need no tier.** A `T[N]` field is not a buffer slot: its
-declaration is its layout. Constructing such a place is lowered to the place's
-own N elements (an `ArrayInit`) and never reaches `alloc_routing`, so it has no
-tier, no fill byte and no free. The slot is read from
-`coerce::into_slot::SlotKind` (`Place` for a field, a struct slot or a call
-argument; `Binding` for a local annotation, which may still demote to a heap
-buffer). A fill that would have to be repeated N times and reads or calls is
-refused with **E0773**.
+declaration is its layout.
+
+Constructing such a place is lowered to the place's own N elements (an
+`ArrayInit`). It never reaches `alloc_routing`, so it has no tier, no fill byte and
+no free.
+
+The slot is read from `coerce::into_slot::SlotKind`:
+
+| `SlotKind` | Slot |
+|---|---|
+| `Place` | a field, a struct slot or a call argument |
+| `Binding` | a local annotation, which may still demote to a heap buffer |
+
+A fill that would have to be repeated N times and reads or calls is refused with
+**E0773**.
 
 ## `realloc_idiom`
 
@@ -209,19 +218,25 @@ and the free: the stamp takes over its initialiser, and a surviving `let` would 
 that node id.
 
 **A guarded copy keeps its guard.** A copy loop whose accesses are `Checked`
-aborts at the first index past either buffer; `realloc` aborts on nothing. Such
-a copy is stamped `CopyBounds::Checked`, and codegen (`mem::realloc_guard`)
-compares the count to the old length (0 for a null buffer) and the new count
-before the `realloc`. The count is evaluated at the allocation, so the fold
-requires it to read the same value there as at the copy. A bulk `ArrayCopy` is
-folded only when `BulkBounds::Proven`.
+aborts at the first index past either buffer. `realloc` aborts on nothing.
+
+Such a copy is stamped `CopyBounds::Checked`. Codegen (`mem::realloc_guard`)
+then compares the count to the old length (0 for a null buffer) and the new count
+before the `realloc`.
+
+- The count is evaluated at the allocation, so the fold requires it to read the
+  same value there as at the copy.
+- A bulk `ArrayCopy` is folded only when `BulkBounds::Proven`.
 
 **Which bodies may be rewritten.** The rewrite is destructive and one-shot, and
-`supersedes` is `#[serde(skip)]`. A body that is lowered here and also re-lowered
-elsewhere (a generic stdlib class's method, or a trait's default method) would
-ship a copy and a free that are gone with no stamp to travel with them. So in a
-stdlib build only a body that stays in this compilation is rewritten; a user
-compile rewrites every body. `may_rewrite` in `hir_passes::idioms::realloc_idiom`
+`supersedes` is `#[serde(skip)]`.
+
+A body that is lowered here and also re-lowered elsewhere (a generic stdlib
+class's method, or a trait's default method) would ship a copy and a free that are
+gone, with no stamp to travel with them.
+
+So in a stdlib build only a body that stays in this compilation is rewritten. A
+user compile rewrites every body. `may_rewrite` in `hir_passes::idioms::realloc_idiom`
 holds this gate. The carry rule itself lives in `axle_stdlib::build_modules::metadata`.
 
 **`StringBuilder._reserve` stays an explicit copy in the shipped stdlib.**
@@ -237,12 +252,14 @@ allocate-copy-release for a mapping of the huge tier, since `realloc` on a mappi
 aborts. Ignoring the stamp emits an allocation nothing fills, so `supersedes` is
 the one stamp on this page that a consumer may not skip.
 
-**Ordering.** The pass requires `alloc_routing` and `template_body`. On an
-un-instantiated generic template every gate is answered by `TypeParam`, and
+**Ordering.** The pass requires `alloc_routing` and `template_body`.
+
+On an un-instantiated generic template every gate is answered by `TypeParam`, and
 `ArrayElementCleanup::classify` answers `None` for that type, so the free reads as
-block-only. The gates would then be decided for a body codegen never emits, so the
-pass must not run before the template is instantiated. The free it subsumes is
-inserted by `drop_insertion`, which the fold must see first.
+block-only. The gates would then be decided for a body codegen never emits. So the
+pass must not run before the template is instantiated.
+
+The free it subsumes is inserted by `drop_insertion`, which the fold must see first.
 
 **Guards.** `realloc_growth.axle` (bind-the-old) and
 `realloc_growth_published.axle` (publish-the-new) under

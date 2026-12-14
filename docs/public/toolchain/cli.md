@@ -23,8 +23,10 @@ axle toolchain install [--target TRIPLE] [--accept-license]
 axle toolchain path
 ```
 
-`SOURCE` is a `.axle` file or a directory that holds an `axle.toml`. Omit it,
-and `build`, `run`, `check` and `ports` use the current directory.
+`SOURCE` is a `.axle` file or a directory that holds an `axle.toml`.
+
+Omit it, and `build`, `run`, `check` and `ports` use the current directory.
+
 [Projects and dependencies](../getting-started/projects.md) explains what a
 project is.
 
@@ -38,13 +40,16 @@ axle new studio --workspace  # studio/ (bin, the root) and studio/core (lib)
 
 `NAME` is the package name and the directory name. It may contain letters,
 digits, `_` and `-`, and must start with a letter or `_`. Any other name is
-refused before a file is written. A scaffold that fails midway removes the tree
-it started.
+refused before a file is written.
 
-`--lib` and `--workspace` are mutually exclusive. `--workspace` writes a binary
-crate at the root. That crate's `axle.toml` also carries the `[workspace]` table.
-It depends on a `core` library, so a cross-crate build works out of the box.
-Build it from the root with `axle build studio`.
+A scaffold that fails midway removes the tree it started.
+
+`--lib` and `--workspace` are mutually exclusive.
+
+`--workspace` writes a binary crate at the root. That crate's `axle.toml` also
+carries the `[workspace]` table. It depends on a `core` library, so a
+cross-crate build works out of the box. Build it from the root with
+`axle build studio`.
 
 | Flag | Effect |
 |---|---|
@@ -53,11 +58,16 @@ Build it from the root with `axle build studio`.
 
 ## `build`
 
-Compiles and links. A **project** build writes `target/<name>` (`<name>.exe`
-on Windows), where `<name>` is `[package] name`. A **single-file** build writes
-the artefact beside the source, named after the file's stem. `-o` overrides
-either location. `--emit` changes the extension, for example `target/<name>.ll`
-or `<stem>.o`.
+Compiles and links.
+
+A **project** build writes `target/<name>` (`<name>.exe` on Windows), where
+`<name>` is `[package] name`.
+
+A **single-file** build writes the artefact beside the source, named after the
+file's stem.
+
+`-o` overrides either location. `--emit` changes the extension, for example
+`target/<name>.ll` or `<stem>.o`.
 
 ```bash
 axle build                    # the project in the current directory
@@ -90,20 +100,27 @@ axle build --incremental      # skip codegen and link when nothing changed
 
 `--codegen-units` defaults to a value that follows the program's size and the
 machine's cores. A small program stays at one unit, because splitting it would
-add more merging cost than it saves. `1` forces the single-module build, which
-is the reference that a split build is compared against. A larger `N` is a
-ceiling, not a command. The compiler lowers it to its own maximum of 8, and to
-the number of function bodies available to split. Every non-`binary` `--emit`
-uses one unit regardless, because an intermediate artefact is a whole-program
-artefact by definition.
+add more merging cost than it saves.
+
+`1` forces the single-module build, which is the reference that a split build is
+compared against.
+
+A larger `N` is a ceiling, not a command. The compiler lowers it to its own
+maximum of 8, and to the number of function bodies available to split.
+
+Every non-`binary` `--emit` uses one unit regardless, because an intermediate
+artefact is a whole-program artefact by definition.
 
 `--alloc-stats` instruments the **program**, not the compiler. Every allocator call
 in the linked program, stdlib bodies included, is counted. Each allocation then
-costs a call and two atomics, so measure time without the flag. The runtime's own
-internal allocations are not counted: `Shared<T>` blocks, task argument blocks,
-task stacks and the strings the runtime itself builds (a string's release is counted
-only when its allocation was). A block your program allocated and the runtime releases
-for it, such as a task's result, is counted at both ends. See [Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
+costs a call and two atomics, so measure time without the flag.
+
+The runtime's own internal allocations are not counted: `Shared<T>` blocks, task
+argument blocks, task stacks and the strings the runtime itself builds (a
+string's release is counted only when its allocation was).
+
+A block your program allocated and the runtime releases for it, such as a task's
+result, is counted at both ends. See [Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
 
 ## `run`
 
@@ -113,17 +130,22 @@ axle run hello.axle -- a b    # run one file, passing a and b to the program
 ```
 
 A **project directory** and a single `.axle` **file** take the same route.
+
 `axle run` builds a native binary through the same link as `axle build`. The
 runtime libraries that every program calls into are therefore present. It then
-runs the binary and exits with the program's exit code. A single file's binary
-is built in a private temporary directory, and that directory is removed
-afterwards, whether the build succeeds or fails.
+runs the binary and exits with the program's exit code.
+
+A single file's binary is built in a private temporary directory, and that
+directory is removed afterwards, whether the build succeeds or fails.
 
 `run` takes `-O`, `--link-lib`, `--lib-path`, `--pie`, `--features` and the
-`-- ARGS` tail, and nothing else. The arguments after `--` reach the program
-verbatim, and the program reads them through `std::sys::process`. It inherits the
-environment and the standard streams. `run` never uses the build cache: a
-binary that is about to be executed is always built fresh.
+`-- ARGS` tail, and nothing else.
+
+The arguments after `--` reach the program verbatim, and the program reads them
+through `std::sys::process`. It inherits the environment and the standard streams.
+
+`run` never uses the build cache: a binary that is about to be executed is always
+built fresh.
 
 ## `check`
 
@@ -144,10 +166,12 @@ and its `opt-level` which transforms run), the way `axle build` does. It takes n
 `--release`.
 
 `--deep` goes one step further after sema: it lowers the program to LLVM IR with
-no optimisation and runs the module verifier, writing and linking nothing. A
-program that passes sema and that code generation would refuse is reported as an
-error, with a non-zero exit, instead of at your first build. The editor's checks
-and the default `axle check` stop at sema and do not show those.
+no optimisation and runs the module verifier, writing and linking nothing.
+
+A program that passes sema and that code generation would refuse is reported as an
+error, with a non-zero exit, instead of at your first build.
+
+The editor's checks and the default `axle check` stop at sema and do not show those.
 
 ## `ports`
 
@@ -175,13 +199,15 @@ With no path, `fmt` formats every `.axle` file under the current directory. The
 layout comes from the `[fmt]` table of `axle.toml` when there is one. See the
 [manifest reference](./manifest.md). Otherwise the formatter's defaults apply.
 
-All three reporting modes leave every file untouched. `--diff` prints each
-file's would-be change as a coloured line diff and exits non-zero when any file
-differs, like `--check`. `--json` prints one stable report
-(`schema_version` first, one entry per file with its status — `formatted`,
-`would_reformat`, or `error`) for editors and CI; `--json --diff` adds each
-file's plain-text diff to its entry, and the exit code is non-zero while any
-file would change or failed.
+All three reporting modes leave every file untouched.
+
+`--diff` prints each file's would-be change as a coloured line diff and exits
+non-zero when any file differs, like `--check`.
+
+`--json` prints one stable report (`schema_version` first, one entry per file
+with its status — `formatted`, `would_reformat`, or `error`) for editors and CI.
+`--json --diff` adds each file's plain-text diff to its entry, and the exit code
+is non-zero while any file would change or failed.
 
 A construct the author fenced off with `// fmt: off` … `// fmt: on` — or
 skipped alone with `// fmt-ignore` on the line above — is re-emitted
@@ -195,13 +221,17 @@ axle bench tests/bench/x.axle
 axle bench x.axle --compare cpp,rust --format json --output bench.json
 ```
 
-Runs the program repeatedly and reports timings. Every variant (each `-O`
-level, and each comparison) is built first. All of them then run in
-**interleaved rounds**: one run of each variant per round, with the starting
-variant rotating round by round. A drift in the machine (boost, heat, background
-work) is therefore spread over every variant. It does not read as a difference
-between two of them. Times are reported as median plus or minus the median
-absolute deviation.
+Runs the program repeatedly and reports timings.
+
+Every variant (each `-O` level, and each comparison) is built first.
+
+All of them then run in **interleaved rounds**: one run of each variant per round,
+with the starting variant rotating round by round.
+
+A drift in the machine (boost, heat, background work) is therefore spread over
+every variant. It does not read as a difference between two of them.
+
+Times are reported as median plus or minus the median absolute deviation.
 
 | Flag | Default | Effect |
 |---|---|---|
@@ -240,12 +270,14 @@ two flamegraphs, `<name>.cpu.svg` and `<name>.ram.svg`, plus the heaviest
 functions of each, with their file and line.
 
 By default, `profile` **instruments the build**. The compiler emits entry and exit
-hooks, so every frame is named, including the frames the optimiser inlined. The
-result therefore moves with `-O`. A function whose body was inlined into its
-caller has its share attributed to where the work ended up. `--sample` asks the
-OS to sample the program instead: `perf` on Linux, or an ETW session on Windows.
-That adds no instrumentation overhead, but only frames that still have a symbol
-appear.
+hooks, so every frame is named, including the frames the optimiser inlined.
+
+The result therefore moves with `-O`. A function whose body was inlined into its
+caller has its share attributed to where the work ended up.
+
+`--sample` asks the OS to sample the program instead: `perf` on Linux, or an ETW
+session on Windows. That adds no instrumentation overhead, but only frames that
+still have a symbol appear.
 
 | Flag | Default | Effect |
 |---|---|---|

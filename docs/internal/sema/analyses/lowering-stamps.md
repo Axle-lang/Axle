@@ -6,11 +6,16 @@ re-inspecting the HIR shape. The **decision** lives in sema; codegen
 is a strict transcriber (`match variant → emit IR`).
 
 **What.** A *stamp* is a field (or a side-table entry) that one sema pass writes
-and one or more codegen readers consume. **Why.** If codegen re-derived the same fact
-from the HIR shape, two derivations could diverge silently (CONV-001). **How.** The
-master table below names, for every stamp, its writer, its readers, and the value a
-reader assumes when the pass did not run. Read the last column first when a stamp is
-missing: it tells you whether the omission costs a missed optimisation, a leak, or a miscompile.
+and one or more codegen readers consume.
+
+**Why.** If codegen re-derived the same fact from the HIR shape, two derivations
+could diverge silently (CONV-001).
+
+**How.** The master table below names, for every stamp, its writer, its readers,
+and the value a reader assumes when the pass did not run.
+
+Read the last column first when a stamp is missing. It tells you whether the
+omission costs a missed optimisation, a leak, or a miscompile.
 
 The stamp pipeline:
 
@@ -43,10 +48,12 @@ A fact reaches codegen one of two ways, and the choice is not cosmetic.
 
 **On the node.** `axle_hir_core::verdict::*` holds the fact types as **total enums**
 the HIR node carries — one folder per family, one module per fact: `abi`, `access`,
-`arithmetic`, `class`, `control`, `effects`, `function`, `memory`. They live in `axle_hir_core`,
-under the nodes that carry them, because the HIR *is* the contract between the two crates: a classification
-written on the codegen side is a fact codegen derived (CONV-001 forbids it),
-and one written on the sema side with no carrier has to travel in a side table.
+`arithmetic`, `class`, `control`, `effects`, `function`, `memory`.
+
+They live in `axle_hir_core`, under the nodes that carry them, because the HIR *is*
+the contract between the two crates. A classification written on the codegen side
+is a fact codegen derived (CONV-001 forbids it). One written on the sema side with
+no carrier has to travel in a side table.
 
 **In a side table keyed by `HirNodeId`.** Which works until something copies a
 subtree. `inline_trivial` splices a callee body into a call site and generic
@@ -62,14 +69,17 @@ classification is a compile error until every consumer has decided what to do
 with it — rather than a silent fall-through to whichever boolean happened to be
 `false`.
 
-A fact may also carry **who proved it**: `axle_hir_core::stamp::Stamped<T>` wraps a value
-with the `PassId` that concluded it and the `Reason` it concluded from. That is
-what makes a wrong stamp traceable to a pass instead of merely visible in the
-emitted IR. It is worn **only when something consumes the provenance**: a reader
-of `by` / `why`, or the function-level fingerprint, which hashes the stamp whole
-so a change of rule changes the hash. A wrapper whose provenance reaches nobody
-leaves the fact with the same single writer, and makes every reader pay a
-dereference for an answer it discards.
+A fact may also carry **who proved it**. `axle_hir_core::stamp::Stamped<T>` wraps a
+value with the `PassId` that concluded it and the `Reason` it concluded from. That
+is what makes a wrong stamp traceable to a pass instead of merely visible in the
+emitted IR.
+
+It is worn **only when something consumes the provenance**: a reader of `by` /
+`why`, or the function-level fingerprint, which hashes the stamp whole so a change
+of rule changes the hash.
+
+A wrapper whose provenance reaches nobody leaves the fact with the same single
+writer, and makes every reader pay a dereference for an answer it discards.
 
 ## Who writes a fact, and how it is read
 
@@ -86,21 +96,28 @@ dereference for an answer it discards.
   A fact states *which writer may overwrite which* once, in its door, and the
   table below lists them; the two facts whose rule is "the candidate wins unless
   the held stamp is stronger" share `Stamped::merged_with`.
-- **The doors of the analysis stamps on `HirFunction`, `HirLocal`, loop metas,
-  accesses and allocations sit in `program/model/functions/analysis_doors.rs`; the `HirLocal` and `HirParameter` doors sit in `program/model/bindings/binding_doors.rs`.**
-- **The doors of a `HirProgram` fact sit in `program/fact_doors.rs`**, and the
-  id-table doors in `program/doors.rs`. A program fact several sites write
-  (`uses_exceptions`, `stdlib_classes`, `trait_default_impls`,
-  `impl_methods`) has a `record_*` / `add_*` door there; a program fact one
-  pass concludes (`cold_if_arms`, `requires_zero_init`, `address_taken`,
-  `thread_local_shared_classes`, `program_weak_free`) has a `set_*` door there
-  too. Only the lint-confined node structs (`HirFunction`, `HirLocal`,
-  `HirParameter`), the two lint-confined payloads (`HirIndexExpr`, reached
-  through `HirExprKind::Index(i)`, and the `Index` variant of `HirLValue`,
-  reached through its struct pattern) and the fact group `DivFacts` (reached
-  through `HirArithBinary::div_mut`, its doors read from `axle_hir_core`) have
-  their doors enforced mechanically; the program doors are held by review. A few program facts still have no door
+- **Where the doors sit.**
+
+| Doors of | File |
+|---|---|
+| analysis stamps on `HirFunction`, `HirLocal`, loop metas, accesses and allocations | `program/model/functions/analysis_doors.rs` |
+| `HirLocal` and `HirParameter` | `program/model/bindings/binding_doors.rs` |
+| `HirProgram` facts | `program/fact_doors.rs` |
+| id tables | `program/doors.rs` |
+
+- **Program facts.** A program fact several sites write (`uses_exceptions`,
+  `stdlib_classes`, `trait_default_impls`, `impl_methods`) has a `record_*` /
+  `add_*` door. A program fact one pass concludes (`cold_if_arms`,
+  `requires_zero_init`, `address_taken`, `thread_local_shared_classes`,
+  `program_weak_free`) has a `set_*` door. A few program facts still have no door
   (`subclass_closure`, `trait_dispatch_rows`).
+
+- **Mechanically enforced.** Only these have their doors enforced by the lint:
+  the node structs `HirFunction`, `HirLocal`, `HirParameter`; the payloads
+  `HirIndexExpr` (reached through `HirExprKind::Index(i)`) and the `Index` variant
+  of `HirLValue` (reached through its struct pattern); and the fact group
+  `DivFacts` (reached through `HirArithBinary::div_mut`, its doors read from
+  `axle_hir_core`). The program doors are held by review.
 - **A fact two passes complete has one door and a documented split.**
   `HirParameter::abi_attrs` is written whole by `set_abi_attrs`: `param_abi_attrs`
   derives `nonnull` / `noundef` / `noalias`, then `param_ref_attrs` hands the value

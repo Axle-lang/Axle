@@ -162,11 +162,14 @@ before it.
 A float result changes only where the function's contract allows it. Element-wise
 operations are lane-for-lane identical to the scalar loop under every contract, and
 a float reduction is refused unless the function is `@float(fast)`
-(`FpMode::Fast`), because splitting it would reassociate. Under `Fast` float
+(`FpMode::Fast`), because splitting it would reassociate.
+
+Under `Fast` float
 `+ * min max` reductions split into per-lane partials. A float `a * b + c` fuses
 into one `Fma` when the target has an FMA unit and the function is not
 `FpMode::Strict`: the default `FpMode::Contract` permits the fusion (the scalar
 loop may contract too), and `Strict` keeps the multiply and the add apart.
+
 Integer `+ * & | ^ min max` are exact in any order, so an integer reduction
 vectorises under every contract.
 
@@ -274,7 +277,9 @@ no element outside the record (`InterleaveOffsetOutsideStride`), and the buffer 
 (`InterleavedBufferMayBeWritten`): the entry door hands the engine the same
 `distinct` pairs the overlapping final vector asks, read from the function's alias
 map (`array_idioms::alias`), so two parameters, two fields or a buffer and a copy
-of it are never distinct and the loop stays for LLVM. When the proof holds the
+of it are never distinct and the loop stays for LLVM.
+
+When the proof holds the
 vector loop carries no runtime overlap check of its own: LLVM sees one wide read
 and three plane stores.
 
@@ -346,8 +351,9 @@ ones they do not prove:
 ```
 
 The source loop on the other side is the loop as written, every access under
-its own guard. Guarded by
-`crates/2-sema/axle_sema/tests/pipeline/autovec_exact_span.rs`.
+its own guard.
+
+Guard: `crates/2-sema/axle_sema/tests/pipeline/autovec_exact_span.rs`.
 
 ## `@vectorize` user annotation
 
@@ -480,27 +486,24 @@ metadata and delegates: whether LLVM's loop vectoriser then fires is outside
 Axle's record. A `@vectorize(width: N)` the emitted target cannot satisfy is rejected at
 sema with **E0292** rather than silently downgraded.
 
-Samples and IR guards that hold these shapes:
-`tests/samples/compile_pass/simd/autovec_axpy_vs_manual_simd_agree.axle`
-(the rewritten AXPY against the hand-written SIMD form),
-`tests/samples/compile_pass/simd/autovec_reduction_before_store_agrees.axle`
-(a reduction reads a buffer before the same iteration writes it),
-`tests/samples/compile_pass/simd/vectorize_degenerate_runtime_range.axle`
-(the `hi < lo` span),
-`tests/samples/compile_pass/simd/autovec_counted_while_agrees.axle` (a counted
-`while` and the counter it leaves, against a scalar twin) and
-`tests/samples/compile_pass/arrays/loop_hoist_bound_traps.axle` (the bounds
-precheck). Each shape added since carries an `autovec_<shape>_vs_scalar_agree`
-sample that compares the vector result with a hand-written scalar loop over edge
-values: `autovec_interleaved_stride3_vs_scalar_agree.axle` (a record of three
-bytes split into three planes) and `autovec_match_select_vs_scalar_agree.axle`
-(a `match` over an integer key). The IR guards
-`crates/6-tools/axle_cli/tests/integration/autovec_bounds_precheck_ir.rs`,
-`crates/6-tools/axle_cli/tests/integration/autovec_interleaved_ir.rs` (the wide
-read and its shuffles; the overflow flags of the lane index, over
-`tests/samples/compile_pass/simd/autovec_index_exactness_ir.axle`) and
-`crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs` pin the
-emitted shape.
+Samples that hold these shapes:
+
+- `tests/samples/compile_pass/simd/autovec_axpy_vs_manual_simd_agree.axle` — the rewritten AXPY against the hand-written SIMD form.
+- `tests/samples/compile_pass/simd/autovec_reduction_before_store_agrees.axle` — a reduction reads a buffer before the same iteration writes it.
+- `tests/samples/compile_pass/simd/vectorize_degenerate_runtime_range.axle` — the `hi < lo` span.
+- `tests/samples/compile_pass/simd/autovec_counted_while_agrees.axle` — a counted `while` and the counter it leaves, against a scalar twin.
+- `tests/samples/compile_pass/arrays/loop_hoist_bound_traps.axle` — the bounds precheck.
+
+Each shape added since carries an `autovec_<shape>_vs_scalar_agree` sample that compares the vector result with a hand-written scalar loop over edge values:
+
+- `autovec_interleaved_stride3_vs_scalar_agree.axle` — a record of three bytes split into three planes.
+- `autovec_match_select_vs_scalar_agree.axle` — a `match` over an integer key.
+
+IR guards that pin the emitted shape:
+
+- `crates/6-tools/axle_cli/tests/integration/autovec_bounds_precheck_ir.rs`
+- `crates/6-tools/axle_cli/tests/integration/autovec_interleaved_ir.rs` — the wide read and its shuffles; the overflow flags of the lane index, over `tests/samples/compile_pass/simd/autovec_index_exactness_ir.axle`.
+- `crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs`
 
 ## See also
 

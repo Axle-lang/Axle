@@ -2,14 +2,14 @@
 
 **What it is.** The list of LSP requests the server answers, with the status of each. **Why it matters.** An editor feature either works, works partly, or is absent, and the matrix says which. **How to use it.** Find the method, read its status and notes, then follow the link to the page that owns the handler.
 
-State of every protocol method `axle_lsp` advertises (or could). The
-advertised set is declared in one place — `server/capabilities.rs`
-(`server_capabilities()`); `server/server.rs` routes each request to its serving
-module, and `server/dispatch.rs` carries the re-analysis machinery.
-"Implemented" means the feature ships and the handler covers the
-common cases listed; "Partial" means the handler ships but caveats
-apply; "Planned" means the method will land but has no implementation; "Not planned"
-means it has no use case.
+State of every protocol method `axle_lsp` advertises (or could). The advertised set is declared in one place — `server/capabilities.rs` (`server_capabilities()`). `server/server.rs` routes each request to its serving module, and `server/dispatch.rs` carries the re-analysis machinery.
+
+| Status | Meaning |
+|---|---|
+| Implemented | The feature ships and the handler covers the common cases listed |
+| Partial | The handler ships, but caveats apply |
+| Planned | The method will land but has no implementation |
+| Not planned | The method has no use case |
 
 ## Lifecycle
 

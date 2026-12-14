@@ -10,12 +10,16 @@ Axle gives you SIMD in two ways. You can drive **vector types** lane by lane
 (`f32x8`, `i32x4`), or let **auto-vectorisation** rewrite an ordinary array
 loop into vector operations for you.
 
-**What this page covers:** what SIMD is, in one minute · the two surfaces and
-which to pick · the manual surface: lane shapes, construction, operations,
-bitwise and shift operators, a complete example · reading scalars back out · the
-errors a vector mistake produces · what the automatic rewrite covers and what
-stays scalar · steering the rest with `@vectorize` and `@unroll` · what you can
-rely on, and what you cannot.
+**What this page covers:**
+
+- what SIMD is, in one minute
+- the two surfaces and which to pick
+- the manual surface: lane shapes, construction, operations, bitwise and shift operators, a complete example
+- reading scalars back out
+- the errors a vector mistake produces
+- what the automatic rewrite covers and what stays scalar
+- steering the rest with `@vectorize` and `@unroll`
+- what you can rely on, and what you cannot
 
 ## What SIMD is
 
@@ -357,10 +361,12 @@ fn dot(a : f64[8], b : f64[8]) : f64 {
 ```
 
 The `fma` calls on the dispatched shapes (`f32x4`, `f32x8`, `f64x2`, `f64x4`)
-go through a runtime-selected kernel, so the same binary uses the AVX2-and-FMA
-variant on a capable host and the baseline on an older one. Other shapes compile
-to LLVM's inline vector intrinsic. You do not recompile or ship a different
-binary per CPU level. See [CPU dispatch](./simd-cpu-dispatch.md) for the model.
+go through a runtime-selected kernel. The same binary uses the AVX2-and-FMA
+variant on a capable host and the baseline on an older one.
+
+Other shapes compile to LLVM's inline vector intrinsic. You do not recompile or
+ship a different binary per CPU level. See [CPU dispatch](./simd-cpu-dispatch.md)
+for the model.
 
 ### Reading scalars back out
 
@@ -455,12 +461,16 @@ treated the same.
 
 **Element-wise stores.** `d[i] = <expression>`. Every array read in the expression
 is `s[i]`, or `s[i + k]` / `s[i - k]` for a literal `k`. The index is used only to
-address arrays, never as a value. Same-index access means each lane touches only
-its own element, so the lanes are independent. That makes the rewrite sound even
-when `d` aliases a source, as in `d[i] = d[i] + s[i]`. A read ahead of the index
-(`s[i + 1]`) is also safe against an aliasing destination; a read behind it
-(`s[i - 1]`) is vectorised only when the compiler can prove `s` and `d` are
-different allocations, such as two arrays created in the same function.
+address arrays, never as a value.
+
+Same-index access means each lane touches only its own element, so the lanes
+are independent. That makes the rewrite sound even when `d` aliases a source,
+as in `d[i] = d[i] + s[i]`.
+
+A read ahead of the index (`s[i + 1]`) is also safe against an aliasing
+destination. A read behind it (`s[i - 1]`) is vectorised only when the compiler
+can prove `s` and `d` are different allocations, such as two arrays created in
+the same function.
 
 Inside that statement, these expressions vectorise:
 
@@ -524,9 +534,12 @@ target `d` is a dynamic `T[]`, or an owned or borrowed pointer. A fixed-size
 
 **Lane width.** The rewrite uses the widest register the target executes that
 the trip count can fill. That is 512 bits on AVX-512F, 256 on AVX2, and the
-128-bit baseline otherwise. A default x86-64 build plans 256-bit lanes too: it
-carries an AVX2 copy of its vector functions, chosen at startup on a host that
-has AVX2 and FMA, and on any other host the same lanes run as two 128-bit halves.
+128-bit baseline otherwise.
+
+A default x86-64 build plans 256-bit lanes too: it carries an AVX2 copy of its
+vector functions, chosen at startup on a host that has AVX2 and FMA. On any
+other host the same lanes run as two 128-bit halves.
+
 When a constant trip count cannot fill the widest shape, the width halves until
 it fits. The lane count therefore depends on the machine you compile for, and a
 loop of twelve `i32` iterations fills eight lanes but not sixteen. A loop that
@@ -549,9 +562,10 @@ element.
 **Bounds.** The rewrite never removes a bounds check that the scalar loop would
 have run. Vector loads and stores are unchecked, so the compiler adds a precheck
 before the vector loop that traps exactly when the scalar loop would have trapped.
-That precheck bounds the end of the range only, so when a check is owed (the
-buffer's length is not known statically, as with a parameter) the loop must start
-at a non-negative literal. Otherwise the loop stays scalar.
+
+That precheck bounds the end of the range only. When a check is owed (the
+buffer's length is not known statically, as with a parameter), the loop must
+start at a non-negative literal. Otherwise the loop stays scalar.
 
 ### What the rewrite does NOT do
 
@@ -586,12 +600,14 @@ fn scaleInto(d : i32[], s : i32[], k : i32, n : i32) {
 }
 ```
 
-Code after the loop reads the same counter the scalar loop leaves. A `while`
-that steps by another amount, writes its counter anywhere else, uses `break` or
-`continue`, or changes a name its test reads stays scalar. Loops over a range
-that the body itself changes stay scalar too. For a reduction the rewrite does
-not cover, write the manual form (`v.max()` over `f64x4` accumulators) when the
-loop is hot.
+Code after the loop reads the same counter the scalar loop leaves.
+
+A `while` that steps by another amount, writes its counter anywhere else, uses
+`break` or `continue`, or changes a name its test reads stays scalar. Loops over
+a range that the body itself changes stay scalar too.
+
+For a reduction the rewrite does not cover, write the manual form (`v.max()`
+over `f64x4` accumulators) when the loop is hot.
 
 ### Steering the rest with annotations
 

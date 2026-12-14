@@ -122,7 +122,9 @@ a `for-of` whose `hi` is an integer literal strictly below the counter type's la
 value. `RangeLoopPlan::inclusive_step` carries it, and `LatchOverflow::of` answers
 `Fits` for it: the latch is the exclusive one, with the flags of the table above
 and an unconditional back-edge. A runtime `hi`, a literal equal to the type's last
-value and the default `MayLeaveCounterType` keep the guarded shape. The stamp
+value and the default `MayLeaveCounterType` keep the guarded shape.
+
+The stamp
 describes the bound as the pass saw it, so a pass that replaces `hi` after
 `trip_count` must reset it.
 
@@ -145,6 +147,7 @@ negative-capable range uses the signed compare and drops `nuw` on the step.
 group, on the outermost loop of the nest the group spans. It flips the group's
 guards to `Elided`, so a covered read becomes its unchecked form.
 `precheck::emit_bounds_prechecks` transcribes each stamp into the **preheader**.
+
 Two callers reach it: `HirLoopBuilder::build` for `while` and `for`, and
 `for_of_range`. A C-style `for` also carries the prechecks that
 `hir_passes::auto_vectorize` writes on its vector main loop. The builder emits
@@ -168,7 +171,9 @@ It traps unless `min ≥ 0` and `max + extent ≤ length`. When sema stamped an
 the runtime's width, against the length.
 
 Every operand is widened by its own type's signedness, so the compares are signed
-on exact integers. Sema bounds the strides, the window and the depth so no sum
+on exact integers.
+
+Sema bounds the strides, the window and the depth so no sum
 leaves `i128` (`axle_sema_kernel::induction::span::admit`). It stamps `i64`
 instead when the operands are narrow enough that no sum can pass `2^63`
 (`span::span_width`). That is the common case, an `i32` index with small strides,

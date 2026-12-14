@@ -66,11 +66,15 @@ The pipeline **recovers** at every stage: `tokenize_recovering` /
 `parse_recovering` / `analyze_recovering` keep the valid tokens,
 declarations, and lowered HIR around a lex / parse / type error, so
 `analysis` carries a (partial) HIR even when the file does not
-compile. Each stage's errors travel in their own vector
+compile.
+
+Each stage's errors travel in their own vector
 (`lex_errors` / `parse_errors` / `semantic_errors`) for diagnostics,
 independent of the HIR — so IDE features (hover, goto, completion,
 semantic tokens) keep working mid-edit instead of blanking the moment a
-keystroke breaks the parse. `AnalysisReport` is stashed on the
+keystroke breaks the parse.
+
+`AnalysisReport` is stashed on the
 per-document `Document` so handlers query the cache instead of
 re-running sema per request.
 
@@ -112,25 +116,33 @@ Every document is analysed with `AnalyzeOptions::for_lsp(stdlib())`
 (`session/analysis.rs`, `options_for`), the single source of truth for the preset.
 It is defined in `crates/2-sema/axle_sema/src/api.rs` as
 `with_stdlib(meta).with_trivial_inlining(TrivialInlining::Disabled).with_entry_point(EntryPoint::Optional)`.
+
 A document inside the stdlib crate this server was built from
 (`axle_stdlib::STDLIB_SOURCE_DIR`) is analysed with
 `AnalyzeOptions::for_lsp_stdlib(stdlib())` instead — the same preset with
 `is_stdlib_module` on — so it is held to what the stdlib build holds it to:
 the stdlib's annotation vocabulary (`@wait`), `__`-prefixed names, implicit
-exception classes. `analysis::options_for` is the one place the choice is
+exception classes.
+
+`analysis::options_for` is the one place the choice is
 made, and `@` completion asks the same options for the annotation names it
 proposes. An installed server has no such tree on disk, and every document is
 then a program.
+
 The stdlib metadata is deserialised once (via
 `StdlibMetadata::decode_checked`, which verifies the blob's
 `schema_version` against `CURRENT_SCHEMA_VERSION`) and borrowed per
 analysis. A corrupt blob *or* a stale schema degrades to an empty table
 (logged, `stdlib_load_failed()` flag set, surfaced once to the client)
-instead of panicking the server. Disabling trivial inlining makes
+instead of panicking the server.
+
+Disabling trivial inlining makes
 `driver/orchestrate.rs` choose `PipelineConfig::for_lsp()`
 (defined in `hir_passes/config.rs`), which turns off every transform in
 `SPAN_REWRITING`, the ones that reshape the HIR. `EntryPoint::Optional` lets an in-progress
-buffer with no entry point still analyse. The LSP must see expressions as
+buffer with no entry point still analyse.
+
+The LSP must see expressions as
 the user wrote them so hover, signature help, and goto-def land on real
 source spans rather than a folded constant or an inlined body.
 

@@ -292,10 +292,14 @@ loop that reads it takes a copy of its own.
 When the build has no upgrade to switch to, nothing is copied:
 `SimdCapabilities::runtime_upgrade` is `RuntimeUpgrade::None`. That is the case
 for a `-C target-cpu=x86-64-v3` or `native` build on an AVX2 + FMA host, for a
-build whose features already name `+avx2,+fma`, and for AArch64. A path that
+build whose features already name `+avx2,+fma`, and for AArch64.
+
+A path that
 never asked for capabilities (tests, the editor) uses the baseline and also
 gets no copy. The pass is in `SPAN_REWRITING`, so the editor preset turns it
-off anyway. `RuntimeUpgrade::X86V3` is the whole ladder: a build below v3 can
+off anyway.
+
+`RuntimeUpgrade::X86V3` is the whole ladder: a build below v3 can
 carry both copies, and `SimdCapabilities::upgraded` and `upgraded_v4` answer
 what each executes.
 
@@ -341,12 +345,16 @@ the loop's anchor node:
 | applied, `HotLoopLeftForACopy` | the loop moved into `<name>$loop<k>`, which alone is entered by a switch |
 | declined, `HotLoopCannotLeave` | the loop stays; the detail names why it is hot (float lanes, wide work, or the entry it calls), the premise it broke down to the local or parameter, and why the whole function cannot be copied instead |
 
-The premises are `LoopStays` (`crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/outline/stays.rs`): a construct the new function
-cannot stand for (`RunRefusal`, named by the scan that refused it), a cleanup of
-an outer local, a receiver the call cannot lend, several outer scalars assigned
-whole, of whatever type (a call returns one), a carried value that is not plain, and a parameter
-or outer local that owns storage, is passed by address, is wider than 128 bits
-or is written. A loop that rides the whole copy of its function files nothing.
+The premises are `LoopStays` (`crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/outline/stays.rs`):
+
+- a construct the new function cannot stand for (`RunRefusal`, named by the scan that refused it);
+- a cleanup of an outer local;
+- a receiver the call cannot lend;
+- several outer scalars assigned whole, of whatever type (a call returns one);
+- a carried value that is not plain;
+- a parameter or outer local that owns storage, is passed by address, is wider than 128 bits or is written.
+
+A loop that rides the whole copy of its function files nothing.
 
 ## What the pass costs the compiler
 
@@ -374,9 +382,13 @@ the machine it runs on.
 The `Contract → Strict` step is the one cost a copy pays for agreement, and
 it is taken by **every** function of a program that has a copy, not by the
 copy alone: a callee the copy inlines keeps its own mode, and its `a * b + c`
-would fuse under the copy's FMA unit while the original rounds twice. The
+would fuse under the copy's FMA unit while the original rounds twice.
+
+The
 original has no FMA unit, so the step changes none of its bits. A build with
-its own FMA unit fuses in the original too and keeps `Contract`. Code that
+its own FMA unit fuses in the original too and keeps `Contract`.
+
+Code that
 wants the fused answer writes `.fma()`, which is exact at every level and fast
 at v3 and v4.
 

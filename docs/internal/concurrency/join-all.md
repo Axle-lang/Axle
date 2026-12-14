@@ -67,12 +67,17 @@ from a plain coroutine-backed handle at the type level: both are
 `Async::all(futures)` lowers to a new **mint-only** HIR node,
 `JoinCreate { futures, elem_result }`, analogous to `CoroCreate` (an async
 call site): it registers something in the task table and returns a handle,
-but is **not itself a suspension**. Its `futures` field is `Async::all`'s
+but is **not itself a suspension**.
+
+Its `futures` field is `Async::all`'s
 operand, normalised to a **materialised heap `Future<T>[]`** via array
 spread's single-spread `ArrayConcat` (`[ ...operand ]`) so a literal, a `Static`
 array, or an existing `Dynamic` variable are all handled uniformly.
+
 `elem_result` is `T`, set by sema so codegen's eventual narrow doesn't
-have to re-derive it (CONV-001). The element's release is a second stamp,
+have to re-derive it (CONV-001).
+
+The element's release is a second stamp,
 `HirJoinCreate::elem_drop`, written by `hir_analyses::memory::join_release` once no
 later pass can substitute a type into `elem_result` — the mint leaves it `None`,
 and the analysis overwrites it unconditionally, so a node reloaded from a
@@ -98,6 +103,7 @@ serialised program cannot keep a stale release.
    the runtime: `axle_join_begin(children, count, elem_kind, elem_dtor)` (see
    the runtime section below) mints the **collector**, which from that point owns the buffer, the
    children, the element results it collects and the first-by-order exception.
+
    `elem_kind` / `elem_dtor` is the element's release pair —
    `HirJoinCreate::elem_drop`, the `AsyncDropKind` of `T`, the same vocabulary
    a coroutine's result carries (`HirFunction::async_result_drop`) — stamped
@@ -190,7 +196,9 @@ phase about *converting values* rather than about which state the machine is
 in. `axle_join_results` exposes an `i64[count]` buffer — every child
 result boxed through the uniform 64-bit coroutine slot — and the walk is a
 kernel `CountedLoop` over it, narrowing each element to `T` and widening it
-to the destination array's storage shape. The per-element conversion is
+to the destination array's storage shape.
+
+The per-element conversion is
 `await_op::narrow_i64_to_hir_type`, the same one a plain `await` uses, so a
 joined child and an awaited one cannot disagree about what an `i64` slot held.
 
@@ -205,7 +213,9 @@ directions.
 on one pending child at a time (its `PARK_DEP`), reusing the existing
 `TaskTable::park` / `wake_waiters` waiter machinery exactly as an ordinary
 `await` on a coroutine does — no multi-dependency parking, and no nested
-event loop. Each resume collects every child that is ready and re-parks on
+event loop.
+
+Each resume collects every child that is ready and re-parks on
 the next pending one, so a join over `N` children costs at most `N`
 resumes.
 
@@ -236,7 +246,9 @@ first child not yet ready it parks the join on that child and suspends,
 resuming (via `wake_waiters`) only once that child settles, before moving
 to `i+1`. Because the ordinary top-level `run_one_round` resumes *every*
 runnable coroutine each round, all children still progress concurrently
-even though they are *collected* in array order. The **first** child (by
+even though they are *collected* in array order.
+
+The **first** child (by
 index) that settles
 exceptionally — or is missing / the wrong verb, an unreachable case in a
 well-typed program — decides the outcome; every other child is still
@@ -306,8 +318,9 @@ Internally, `try_consume_raw` / `ConsumeRaw` (`coro::consume`) is the
 non-restashing sibling of the existing `try_consume` / `Consume`: a
 completed-with-exception handle hands back an owned `StashedException`
 instead of immediately restashing it, so the join collector can defer the
-restash until it knows which exception is first by array order. The
-single-await path (`try_consume`) is a thin wrapper over
+restash until it knows which exception is first by array order.
+
+The single-await path (`try_consume`) is a thin wrapper over
 `try_consume_raw` that restashes immediately.
 
 `TaskTable::park` and `TaskEntry` know nothing of joins — a joined handle is a
@@ -354,7 +367,9 @@ collector frees it with itself once the join settles — through the
 tier dispatcher, not a bare `libc::free`, because a runtime-sized
 `Future<T>[]` may have been served by the mmap'd huge tier and only the
 header-recovered byte size can route the release correctly (the element is a
-plain `i64` handle, so no per-element free). The *original* operand array
+plain `i64` handle, so no per-element free).
+
+The *original* operand array
 (`futures` in the example above) is untouched — spread always copies, never
 aliases — and is freed by its own owner. If the join is instead cancelled
 mid-suspend (`.timeout(ms)` expiring), that same release runs from the frame

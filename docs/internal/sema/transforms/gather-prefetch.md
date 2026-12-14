@@ -1,20 +1,23 @@
 # `gather_prefetch` — anticipating the one load the hardware cannot
 
-A **gather** is a read whose address comes from another array:
-`table[index[i]]`. The hardware prefetcher predicts the sequential `index[i]`
-walk, but it cannot predict `table[...]`, because the address of the next
-iteration's load is a value this iteration has not read yet. The core stalls on
-that load. Past the last-level cache, the stall dominates the loop.
+A **gather** is a read whose address comes from another array: `table[index[i]]`.
+
+The hardware prefetcher predicts the sequential `index[i]` walk. It cannot predict
+`table[...]`, because the address of the next iteration's load is a value this
+iteration has not read yet. The core stalls on that load. Past the last-level cache,
+the stall dominates the loop.
 
 `gather_prefetch` looks one iteration far ahead. It inserts a `prefetch` for the
-element the loop will read `D` iterations later, so the line is already in cache
-when the load arrives.
+element the loop will read `D` iterations later, so the line is already in cache when
+the load arrives.
 
-Pass: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/gather_prefetch/` (`mod.rs`,
-`recognise.rs`, `tests.rs`). A receiver the loop body declares is refused by
-`recognise::declared_inside`, since the hint re-emits receivers at the head of the body.
-Row: post-check table, `PassTier::Optimise`, `requires = ["auto_vectorize"]`.
-Toggle: `TransformsToggle::gather_prefetch`. Off under `PipelineConfig::for_lsp()`.
+| Item | Where |
+|---|---|
+| Pass | `crates/2-sema/axle_sema_passes/src/hir_passes/loops/gather_prefetch/` (`mod.rs`, `recognise.rs`, `tests.rs`) |
+| Declared receivers | refused by `recognise::declared_inside`, since the hint re-emits receivers at the head of the body |
+| Row | post-check table, `PassTier::Optimise`, `requires = ["auto_vectorize"]` |
+| Toggle | `TransformsToggle::gather_prefetch` |
+| LSP | off under `PipelineConfig::for_lsp()` |
 
 ```text
   before                                   after (the hint is the first statement)
@@ -65,15 +68,16 @@ stamp an unroll directive and never re-emits anything. Its catch-all, which read
 an unmodelled shape or an argument-less call as `Invariant`, costs only a lost
 boost.
 
-This pass re-emits. The lookahead materialises the index expression once inside
-the shifted value and once inside the comparison that clamps it. A recognised
-gather therefore evaluates its index **three times per iteration**, counting the
-real access. Read as a licence to duplicate, the catch-all stops being benign:
-`table[index[bump(j)]]` classifies affine, because a call folds over its
+This pass re-emits. The lookahead materialises the index expression once inside the
+shifted value and once inside the comparison that clamps it.
+
+A recognised gather therefore evaluates its index **three times per iteration**,
+counting the real access. Read as a licence to duplicate, the catch-all stops being
+benign: `table[index[bump(j)]]` classifies affine, because a call folds over its
 arguments, and the hint would call `bump` twice more per iteration.
 
-So `recognise::rematerialisable` asks the question separately, as a closed
-whitelist. It admits:
+So `recognise::rematerialisable` asks the question separately, as a closed whitelist.
+It admits:
 
 | Admitted | Refused |
 |---|---|
@@ -109,13 +113,16 @@ rejects a lookahead that ran off either end, below the buffer or past it. Signed
 the same lone `<` would accept a negative index and hand it to a read carrying
 `Elided`, which is an unguarded load below the buffer.
 
-The request is made by **type**, not by stamp. `hir_analyses::arithmetic::scalar_signedness`
-is the declared producer of `HirCmpBinary::signedness`. It runs in the analyses
-phase after every transform and re-derives the field from `unified_ty`. So an
-`Unsigned` minted on an `i64` node would be overwritten with `Signed` before
-codegen reads it. The two `as u64` casts are `CastKind::Reinterpret`, the same 64
-bits read the other way, and they are what make the claim survive. Any other
-pass that mints an unsigned operation has to do the same.
+The request is made by **type**, not by stamp.
+
+`hir_analyses::arithmetic::scalar_signedness` is the declared producer of
+`HirCmpBinary::signedness`. It runs in the analyses phase after every transform and
+re-derives the field from `unified_ty`. So an `Unsigned` minted on an `i64` node would
+be overwritten with `Signed` before codegen reads it.
+
+The two `as u64` casts are `CastKind::Reinterpret`, the same 64 bits read the other
+way. They are what make the claim survive. Any other pass that mints an unsigned
+operation has to do the same.
 
 The *outer* index is not clamped and does not need to be. Its address is only
 hinted at, and codegen forms it with `Addressing::Hint`, which makes no
@@ -141,21 +148,25 @@ carries a `HirLenSource`, and codegen reads that stamp rather than a shape
 (CONV-001).
 
 The stamp is copied from the real access that the hint shadows. The two share a
-receiver, a buffer and a truth, and nothing else is consulted. A `new T[n]`
-binding is typed `T[]`, so its index receiver arrives stamped `Header`, or
-`Const(n)` when the count is literal. The constant is the more precise
-description. It folds the whole size test at compile time, and it is the same
-answer `HirLocal::static_buf_count` carries for that site. The length that the
-guard weighs and the length that the GEP shape is picked from therefore cannot
-disagree. Codegen reads that one field for both, through `IndexAccess::hinted`.
+receiver, a buffer and a truth, and nothing else is consulted.
 
-`Unknown` is a **refusal**, not a cue to look elsewhere. A table whose length
-nothing establishes has nothing to weigh against the host's cache. An index
-array whose length nothing establishes has no bound to clamp the lookahead into.
-Recovering a length from the declaring statement would give a second answer to
-"how long is this buffer", and a second answer is a second chance to disagree
-with the guard. The hint's length comes from the access it shadows, or the hint
-is not emitted.
+A `new T[n]` binding is typed `T[]`, so its index receiver arrives stamped `Header`,
+or `Const(n)` when the count is literal. The constant is the more precise description.
+It folds the whole size test at compile time, and it is the same answer
+`HirLocal::static_buf_count` carries for that site.
+
+The length that the guard weighs and the length that the GEP shape is picked from
+therefore cannot disagree. Codegen reads that one field for both, through
+`IndexAccess::hinted`.
+
+`Unknown` is a **refusal**, not a cue to look elsewhere:
+
+- A table whose length nothing establishes has nothing to weigh against the host's cache.
+- An index array whose length nothing establishes has no bound to clamp the lookahead into.
+
+Recovering a length from the declaring statement would give a second answer to "how
+long is this buffer". A second answer is a second chance to disagree with the guard.
+The hint's length comes from the access it shadows, or the hint is not emitted.
 
 ## Only what the body runs anyway
 

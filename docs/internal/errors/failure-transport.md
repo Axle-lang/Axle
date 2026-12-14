@@ -2,19 +2,20 @@
 
 > **STATUS** : the model is partly built. The page says what is built and what is not.
 >
-> **Built**: the escaping set is a mask with dense ranks (`ErrorMask` /
-> `ErrorRanks`, `crates/0-base/axle_hir_core/src/verdict/effects/error_mask.rs`). A
-> function's signature can carry the failure (`read::function::fail_shape`).
-> The payload travels in the caller-owned **failure record**, and the call site
-> branches on the tag with no runtime call on that path. A `try` whose clauses
-> cover everything that can reach it has no rethrow tail (`HirTryCatchStmt::rethrow`).
+> **Built**:
 >
-> **Not built**: the tag is still a single bit, so the handler is chosen by the
-> class id carried in the record rather than by the tag itself. The C-frame
-> abort and the dynamic carriers are not built either. Sites whose callee cannot
-> carry the failure (a foreign declaration, a constructor, an `await`, a spawn)
-> still probe the per-thread slot, and a frame crossing from one transport to the
-> other moves the pair between them.
+> - the escaping set is a mask with dense ranks (`ErrorMask` / `ErrorRanks`, `crates/0-base/axle_hir_core/src/verdict/effects/error_mask.rs`);
+> - a function's signature can carry the failure (`read::function::fail_shape`);
+> - the payload travels in the caller-owned **failure record**, and the call site branches on the tag with no runtime call on that path;
+> - a `try` whose clauses cover everything that can reach it has no rethrow tail (`HirTryCatchStmt::rethrow`).
+>
+> **Not built**:
+>
+> - the tag is still a single bit, so the handler is chosen by the class id carried in the record rather than by the tag itself;
+> - the C-frame abort and the dynamic carriers;
+> - sites whose callee cannot carry the failure (a foreign declaration, a constructor, an `await`, a spawn) still probe the per-thread slot.
+>
+> A frame crossing from one transport to the other moves the pair between them.
 >
 > [`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md) is the
 > contract for what ships. Nothing here changes what a program can observe.
@@ -105,20 +106,22 @@ polls the slot as today:
 | a **destructor** | the runtime invokes it through a function pointer |
 | a **first-class value** — a dispatch row, a spawn target, a lifted lambda | reached through the fat-pointer ABI, which has no slot for one |
 
-Above all of them is the **linkage gate**. A relocatable bitcode blob (the
-stdlib and runtime build) is compiled from its own program, so the
-`address_taken` set it sees is not the one a binary linking it computes.
-Shaping a signature there would ship a definition whose caller declares
-another one: undefined behaviour, not a diagnostic. So a blob never carries
-the transport, and the shipped stdlib keeps the plain ABI.
+Above all of them is the **linkage gate**.
+
+A relocatable bitcode blob (the stdlib and runtime build) is compiled from its own
+program. The `address_taken` set it sees is not the one a binary linking it
+computes. Shaping a signature there would ship a definition whose caller declares
+another one: undefined behaviour, not a diagnostic. So a blob never carries the
+transport, and the shipped stdlib keeps the plain ABI.
 
 Every row above except the linkage gate is one sema verdict,
 `HirFunction::failure_record`, stamped by `hir_analyses::failure_record` once
-`may_throw` and `address_taken` have run. The linkage gate is a property of the
-build, not of the program, so codegen asks it beside the verdict. Both sides —
-the definition and every call site — read that one pair
-(`read::function::fail_shape`), for the reason the `fastcc` decision does: a
-signature two places disagree about is a crash, not a compile error.
+`may_throw` and `address_taken` have run.
+
+The linkage gate is a property of the build, not of the program, so codegen asks
+it beside the verdict. Both sides (the definition and every call site) read that
+one pair (`read::function::fail_shape`). This is the reason the `fastcc` decision
+has too: a signature two places disagree about is a crash, not a compile error.
 
 ### 3. A handler is chosen by a dense tag, not by a runtime lookup
 

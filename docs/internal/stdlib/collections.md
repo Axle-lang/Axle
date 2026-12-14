@@ -25,7 +25,9 @@ Generic collections are **fully monomorphised**. Sema instantiates `ArrayList<i3
 The three classes are **pure Axle**: no native shim. They are instantiated **in the user's compilation** from method bodies carried in the stdlib metadata. See
 [`../sema/lowering/stdlib-generic-monomorphisation.md`](../sema/lowering/stdlib-generic-monomorphisation.md).
 
-There are **no hand-written per-`(K, V)` factory shims** and **no fixed type matrix**. Any type argument works (primitives, strings, user classes, nested generics), bounded only by what `hash_key` accepts for a *key* and by the owned-element rules below.
+There are **no hand-written per-`(K, V)` factory shims** and **no fixed type matrix**.
+
+Any type argument works (primitives, strings, user classes, nested generics), bounded only by what `hash_key` accepts for a *key* and by the owned-element rules below.
 
 | Class | File | Backing store |
 |---|---|---|
@@ -33,30 +35,46 @@ There are **no hand-written per-`(K, V)` factory shims** and **no fixed type mat
 | `HashSet<T>` | `axle/collections/hashset.axle` | open-addressing SwissTable, no value array |
 | `HashMap<K, V>` | `axle/collections/hashmap.axle` | open-addressing SwissTable, parallel `keys` and `values` |
 
-`axle/collections/collections.axle` is the umbrella file. It carries only the framework contracts (the reserved traits, see below). The implementations sit one per file beside it. Class resolution is by bare name, so `use std::collections::ArrayList;` (and `HashSet` / `HashMap`) resolves whichever file holds the class.
+`axle/collections/collections.axle` is the umbrella file. It carries only the framework contracts (the reserved traits, see below).
 
-**Where growth lives.** `HashMap.__rehashInto` is declared `@heat(cold)`: `branch_outline` splits a region only when it allocates *directly*, and `put` reaches the allocation through a call, so it would not fire; declared cold, the helper answers `Never` to the inline decision and every inlined `put` keeps the capacity test and a call. `ArrayList.__growTo` is deliberately *not* cold. A helper that takes `self` by address pins a stack-promoted list in memory, since an `alloca` whose address reaches a call cannot be split into registers, so every `add` would reload `cap` and store `len`. Folded in, the list stays in registers and the growth is one `realloc` on the rare path. Guard: `collection_growth_ir` in `axle_cli`'s integration tests.
+The implementations sit one per file beside it. Class resolution is by bare name, so `use std::collections::ArrayList;` (and `HashSet` / `HashMap`) resolves whichever file holds the class.
+
+**Where growth lives.** `HashMap.__rehashInto` is declared `@heat(cold)`: `branch_outline` splits a region only when it allocates *directly*, and `put` reaches the allocation through a call, so it would not fire. Declared cold, the helper answers `Never` to the inline decision and every inlined `put` keeps the capacity test and a call.
+
+`ArrayList.__growTo` is deliberately *not* cold. A helper that takes `self` by address pins a stack-promoted list in memory, since an `alloca` whose address reaches a call cannot be split into registers, so every `add` would reload `cap` and store `len`. Folded in, the list stays in registers and the growth is one `realloc` on the rare path. Guard: `collection_growth_ir` in `axle_cli`'s integration tests.
 
 **Key types.** A `HashMap` key or `HashSet` element must be a type `hash_key` can hash: `i32`, `i64`, `string`, an `enum` (hashed by its tag, as `==` compares it), or a user class, which hashes by **pointer identity**. `f64` is rejected, because NaN inequality and float precision make equality unreliable. Collect floats in an `ArrayList<f64>` instead.
 
-**Keying.** `hash_key` mixes a 128-bit key. The key is a process-random value written into `@axle_hash_seed_lo` / `_hi` by `main`'s prologue, so a container's bucket layout differs from run to run (HashDoS-safe). The prologue draws it only when a `hash_key` call survives in the final HIR: `hir_analyses::hash_key_usage` stamps `HirProgram::uses_hash_key` by a whole-program scan, see [`../sema/analyses/shape.md`](../sema/analyses/shape.md). The containers' own `hash_key` calls arrive through template instantiation, after the AST lowerer, so no lowering site could see them.
+**Keying.** `hash_key` mixes a 128-bit key. The key is a process-random value written into `@axle_hash_seed_lo` / `_hi` by `main`'s prologue, so a container's bucket layout differs from run to run (HashDoS-safe).
+
+The prologue draws it only when a `hash_key` call survives in the final HIR: `hir_analyses::hash_key_usage` stamps `HirProgram::uses_hash_key` by a whole-program scan, see [`../sema/analyses/shape.md`](../sema/analyses/shape.md). The containers' own `hash_key` calls arrive through template instantiation, after the AST lowerer, so no lowering site could see them.
 
 ### Owned-element teardown
 
 Element ownership is re-derived for each monomorphised instance. The carried bodies store an abstract `TypeParam` element, and `hir_builder::stdlib_class::instantiate` re-classifies once the element type is concrete.
 
-- **`Shared<U>` elements compile**, co-owned. Every public-mutator element store gets a balancing `RefcountInc` (`instantiate::element_ownership::insert_element_incs`). The synthesised destructor decrements each live slot. An overwrite of a still-live slot (a `put` over an existing key, or an insert into a `remove` tombstone) is reclaimed by a `HirStmtKind::ReclaimSlot` before the store. The caller keeps its own reference: a `Shared<U>` element is never consumed.
-- **`string` elements are owned by the instance and acquired by copy.** The backing `T[] → string[]` fields are stamped in `HirProgram::owned_string_array_fields`, so the synthesised destructor frees each live slot with `axle_string_free`. The store is a plain move, and the element parameter is stamped `ContainerMove::Consumes`. The copy is inserted **at the call site** by `hir_passes::string_acquire`, which wraps the argument whenever its source survives the call, and hands a dying producer's buffer over untouched.
+- **`Shared<U>` elements compile**, co-owned. Every public-mutator element store gets a balancing `RefcountInc` (`instantiate::element_ownership::insert_element_incs`). The synthesised destructor decrements each live slot.
+
+  An overwrite of a still-live slot (a `put` over an existing key, or an insert into a `remove` tombstone) is reclaimed by a `HirStmtKind::ReclaimSlot` before the store. The caller keeps its own reference: a `Shared<U>` element is never consumed.
+- **`string` elements are owned by the instance and acquired by copy.** The backing `T[] → string[]` fields are stamped in `HirProgram::owned_string_array_fields`, so the synthesised destructor frees each live slot with `axle_string_free`. The store is a plain move, and the element parameter is stamped `ContainerMove::Consumes`.
+
+  The copy is inserted **at the call site** by `hir_passes::string_acquire`, which wraps the argument whenever its source survives the call, and hands a dying producer's buffer over untouched.
 
   So `m.put(s, v); s.length` is a correct program, because the consumed argument is the copy. `m.put(i.toString(), v)` allocates once, not twice. Deciding at the call site means the cost follows the *call*, not the store: an overwrite of an existing key still copies, because the caller cannot know the key is already there.
-- **By-value owned or heap-class elements are rejected** at the instantiation site with **E0604**, wherever the declaration sits (one written below its use is judged once the crate's declarations are lowered), and so is a `struct` that holds an array, an object or a `Shared<T>`: the collection runs no teardown over its fields, and a reader would hand back a second value naming what the slot still holds. A class that declares a destructor, or owns a heap field, has no per-element store increment, so the instance would leak it. Use a value or primitive element, or wrap the class in `Shared<T>`.
-- **A scalar key/value pair is one array, not two.** The sources declare `keys : K[]` beside `values : V[]`, which suits a `string` key: its slot is an 8-byte pointer, so the key array stays dense. For a scalar pair, `instantiate::fuse_entries` lays the instantiation out as one array of `{k, v}`. Each map then allocates and frees one buffer instead of two. The gain is largest for maps built and dropped in a loop. A single long-lived map allocates once either way, so it gains little.
+- **By-value owned or heap-class elements are rejected** at the instantiation site with **E0604**, wherever the declaration sits (one written below its use is judged once the crate's declarations are lowered).
+
+  So is a `struct` that holds an array, an object or a `Shared<T>`: the collection runs no teardown over its fields, and a reader would hand back a second value naming what the slot still holds. A class that declares a destructor, or owns a heap field, has no per-element store increment, so the instance would leak it. Use a value or primitive element, or wrap the class in `Shared<T>`.
+- **A scalar key/value pair is one array, not two.** The sources declare `keys : K[]` beside `values : V[]`, which suits a `string` key: its slot is an 8-byte pointer, so the key array stays dense.
+
+  For a scalar pair, `instantiate::fuse_entries` lays the instantiation out as one array of `{k, v}`. Each map then allocates and frees one buffer instead of two. The gain is largest for maps built and dropped in a loop. A single long-lived map allocates once either way, so it gains little.
 
 See [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md) (the "Generic stdlib collections" section) for the full teardown mechanics, and [`../errors/catalogue.md`](../errors/catalogue.md) for E0604 and E0501.
 
 ## `class ArrayList<T>`
 
-A growing array. `T` is any monomorphisable element type (primitives, strings, classes). The class holds three fields, `data`, `len` and `cap`. It starts with an eight-slot buffer, and the buffer doubles whenever an `add` finds it full.
+A growing array. `T` is any monomorphisable element type (primitives, strings, classes).
+
+The class holds three fields, `data`, `len` and `cap`. It starts with an eight-slot buffer, and the buffer doubles whenever an `add` finds it full.
 
 The file also declares `enum Sort { Up, Down }`, the direction argument of `sort(dir)`.
 
@@ -90,8 +108,14 @@ The file also declares `enum Sort { Up, Down }`, the direction argument of `sort
 
 `sort` and `sortDescending` use `match type T` to choose the algorithm, so each `T` gets exactly one body:
 
-- **Integer, `bool`, `char`, `f32`, `f64`**: an in-place **LSD radix sort** keyed by the `sortKey(x) : i64` builtin, an order-preserving bit map. The sort counts one byte at a time between two buffers and skips every byte that never varies across the keys. Descending runs the same sort on the inverted key, so no reverse pass is needed. Every element move is a refcount-neutral copy, because `sort`'s `match type` routes only a scalar `T` here.
-- **`string` and class elements**: a comparison **introsort** over `compare(a, b)`. It is a median-of-3 quicksort that falls back to heapsort past a depth budget of `2 * floor(log2 n)`, with insertion sort on small ranges. The worst case stays `O(n log n)`. Descending runs the ascending introsort and then reverses the range in place. Swaps read through `Index` loads and locals, so an owned `string` moves between slots and is never released in the middle of a sort.
+- **Integer, `bool`, `char`, `f32`, `f64`**: an in-place **LSD radix sort** keyed by the `sortKey(x) : i64` builtin, an order-preserving bit map.
+
+  The sort counts one byte at a time between two buffers and skips every byte that never varies across the keys. Descending runs the same sort on the inverted key, so no reverse pass is needed. Every element move is a refcount-neutral copy, because `sort`'s `match type` routes only a scalar `T` here.
+- **`string` and class elements**: a comparison **introsort** over `compare(a, b)`.
+
+  It is a median-of-3 quicksort that falls back to heapsort past a depth budget of `2 * floor(log2 n)`, with insertion sort on small ranges. The worst case stays `O(n log n)`.
+
+  Descending runs the ascending introsort and then reverses the range in place. Swaps read through `Index` loads and locals, so an owned `string` moves between slots and is never released in the middle of a sort.
 
 ### Buffer allocation
 
@@ -131,7 +155,9 @@ A key `K` must be a type `hash_key` can hash: `i32`, `i64`, `string`, an `enum` 
 
 ### Layout
 
-The table is three parallel arrays. The `meta` array holds one control byte per slot, plus a 16-byte mirror at the end so a SIMD group load that wraps past the last slot still reads valid bytes.
+The table is three parallel arrays.
+
+The `meta` array holds one control byte per slot, plus a 16-byte mirror at the end so a SIMD group load that wraps past the last slot still reads valid bytes.
 
 ```text
 meta  : i8[cap + 16]   one control byte per slot, then 16 mirror bytes
@@ -144,9 +170,13 @@ control byte
   0xFE        tombstone      removed, probes walk over it
 ```
 
-A lookup hashes the key once. The hash picks a starting slot, and the probe reads the 16 control bytes of the group from there. The low 7 bits of the hash (`h2`) are compared against all 16 control bytes in one SIMD operation. Only the lanes that match are checked with `==` on the real key. The probe stops at the first group holding an empty byte.
+A lookup hashes the key once. The hash picks a starting slot, and the probe reads the 16 control bytes of the group from there.
 
-Growth runs when `(len + tombstones) * 8 >= cap * 7`, a 7/8 load factor. The capacity grows by **4** while it is below 65 536 slots and by **2** above that. When live entries fill at most half the table, the rehash keeps the capacity and only evicts tombstones. Otherwise a steady put/remove stream would grow the table without bound.
+The low 7 bits of the hash (`h2`) are compared against all 16 control bytes in one SIMD operation. Only the lanes that match are checked with `==` on the real key. The probe stops at the first group holding an empty byte.
+
+Growth runs when `(len + tombstones) * 8 >= cap * 7`, a 7/8 load factor. The capacity grows by **4** while it is below 65 536 slots and by **2** above that.
+
+When live entries fill at most half the table, the rehash keeps the capacity and only evicts tombstones. Otherwise a steady put/remove stream would grow the table without bound.
 
 ### The slot token: spending one probe instead of two
 
@@ -181,7 +211,11 @@ A slot is a position in the collection's own storage: an index for the list, a t
 - Sema writes the loop as the `while` an author would write over those two calls ([`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md)).
 - The loop binding is a **borrow of the slot's element**, as `get(i)`'s result is.
 
-`elementAt` carries no `!` clause, because the desugared loop is ordinary code and a raising read would force the exception into every enclosing `for` body. Its argument is what `nextSlot` answered. A program holding a slot from any other source calls **`elementAtChecked(slot)`**, which validates the position — the list's element count, or the hash containers' control byte — and raises `IndexOutOfBoundsException`. `elementAt` on an out-of-contract slot aborts the process with a message (the list checks the slot against its length, a hash container against its control byte) rather than reading an unwritten slot or a released key; it still cannot raise, which is why the checked read exists.
+`elementAt` carries no `!` clause, because the desugared loop is ordinary code and a raising read would force the exception into every enclosing `for` body. Its argument is what `nextSlot` answered.
+
+A program holding a slot from any other source calls **`elementAtChecked(slot)`**, which validates the position — the list's element count, or the hash containers' control byte — and raises `IndexOutOfBoundsException`.
+
+`elementAt` on an out-of-contract slot aborts the process with a message (the list checks the slot against its length, a hash container against its control byte) rather than reading an unwritten slot or a released key. It still cannot raise, which is why the checked read exists.
 
 ### The binding after a mutation
 

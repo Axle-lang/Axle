@@ -12,13 +12,15 @@ safety has a cost — a comparison against the length on every
 access — and for a hot loop that comparison can dominate the work.
 
 The compiler removes that check **whenever it can prove the index
-is already in range**, and keeps it otherwise. The proof is
-conservative by construction: the analysis only ever *upgrades* an
+is already in range**, and keeps it otherwise.
+
+The proof is conservative by construction: the analysis only ever *upgrades* an
 access from "checked" to "unchecked", and it only does so when a
 chain of facts it has established forces `0 ≤ index < length`. If
-it cannot prove that, the check stays. A wrong elision would be an
-out-of-bounds read, so **doubt always resolves to keeping the
-check.**
+it cannot prove that, the check stays.
+
+A wrong elision would be an out-of-bounds read, so **doubt always resolves to
+keeping the check.**
 
 ## What it proves, from simplest to hardest
 
@@ -59,17 +61,20 @@ fn first_n(a : i32[5], n : i64) : i32 {
 ```
 
 The loop counter itself carries no relation to `a.length`, so the
-trip count alone proves nothing. What discharges the check is the
-guard that **dominates the access**: on the path where `a[i]` is
-evaluated, `i < a.length` is a fact the compiler already holds, and
-a second test of the same predicate is dead. The emitted IR for this
+trip count alone proves nothing.
+
+What discharges the check is the guard that **dominates the access**: on the
+path where `a[i]` is evaluated, `i < a.length` is a fact the compiler already
+holds, and a second test of the same predicate is dead. The emitted IR for this
 function contains no call to `axle_panic_oob`.
 
 The condition to keep in mind is where the fact is established. A
 bound that reaches the function as a parameter — `if (n <= a.length)`
 around the loop, with `n` supplied by the caller — is not the same
-situation: the relation has to survive the call boundary, which is
-the subject of the next section.
+situation.
+
+The relation has to survive the call boundary, which is the subject of the next
+section.
 
 ### A clamped index
 
@@ -92,21 +97,25 @@ fn clamped_sum(px : i32[], w : i32, k : i32) : i32 {
 
 `x + k` could be anything, but the `min` puts the index at or below
 `w - 1`, the `max` puts it at or above `0`, and the guard
-`w <= px.length` closes the chain. The ceiling is the conditional half:
-a clamp that ends in `max(…, 0)` is `w - 1` only where `w - 1 ≥ 0`, so the
-compiler needs to know `w ≥ 1` too — here the loop `0..w` says so. Without
-the `w <= px.length` guard, or when `w` is rewritten between the clamp and
-the read, the check stays.
+`w <= px.length` closes the chain.
+
+The ceiling is the conditional half: a clamp that ends in `max(…, 0)` is `w - 1`
+only where `w - 1 ≥ 0`, so the compiler needs to know `w ≥ 1` too — here the
+loop `0..w` says so.
+
+Without the `w <= px.length` guard, or when `w` is rewritten between the clamp
+and the read, the check stays.
 
 ### Across a function call
 
 The chain can cross a call boundary. When **every** call site of a
 function establishes the bound its body needs, the body may assume
-it at entry. The rule applies only to a function whose every call is a
-recorded direct call: a function that is also used as a value, reached
-through a trait override, or exported under a symbol name is not
-analysed this way, because a caller the analysis cannot see would break
-the proof:
+it at entry.
+
+The rule applies only to a function whose every call is a recorded direct call.
+A function that is also used as a value, reached through a trait override, or
+exported under a symbol name is not analysed this way, because a caller the
+analysis cannot see would break the proof:
 
 ```axle
 use std::collections::arraylist::ArrayList;
@@ -189,14 +198,16 @@ fn build_sum(n : i32) : i64 ! IndexOutOfBoundsException {
 
 At the `if`, one branch writes an existing slot and the other
 appends — and after they rejoin, `size ≤ buf.size()` holds on both
-paths. The compiler carries that relationship *around the loop*, so
+paths.
+
+The compiler carries that relationship *around the loop*, so
 the following `buf.set(size, …)` and `buf.get(size)` are provably in
 range: the bounds check, the nullable `?? 0` box, and the internal
-out-of-range branch all fold away, leaving a bare store and load —
-even though there is no single dominating `size < buf.size()` guard
-written above them. Keeping a loop-carried relationship like this
-alive across the merge point is what lets a container you fill and
-read in one pass cost nothing for its safety.
+out-of-range branch all fold away, leaving a bare store and load.
+
+There is no single dominating `size < buf.size()` guard written above them.
+Keeping a loop-carried relationship like this alive across the merge point is
+what lets a container you fill and read in one pass cost nothing for its safety.
 
 ### Inside the standard library's containers
 
@@ -269,10 +280,11 @@ the reason, and you can check it with `--emit=llvm` at `-O1` and `-O0`.
 The proof is only as good as its weakest site, and it is read
 conservatively. A site that omits the argument, passes a runtime
 value, or passes a *different* constant poisons the field, and the
-fold is declined for the whole class. That direction is not a
-preference: assuming a buffer is larger than the smallest one a
-construction site actually built is the one mistake that *removes* a
-guard from a genuine overrun, so a site the analysis cannot see must
+fold is declined for the whole class.
+
+That direction is not a preference. Assuming a buffer is larger than the
+smallest one a construction site actually built is the one mistake that
+*removes* a guard from a genuine overrun, so a site the analysis cannot see must
 cost the optimisation rather than the safety.
 
 Two consequences worth knowing:
@@ -310,21 +322,25 @@ All of that machinery hangs off **one branch** — the fault guard
 `if (index < 0 || index >= self.len)`. Prove that guard false at the
 call site and the whole branch is dead, so the box, the unwrapping,
 the throwing status, the poll and the internal trap disappear
-*together*. "Elide null", "elide exception" and "elide bounds" are
+*together*.
+
+"Elide null", "elide exception" and "elide bounds" are
 not three optimisations; they are one proof consumed once.
 
-Nothing about this is specific to the standard library's
-containers. The rule is that a fault lives on a branch guarded by a
-relation — so a `Matrix.at(r, c)` that returns `null` when
-`r >= self.rows`, or a `RingBuffer.peek()` that returns `null` when
-`self.count == 0`, is treated identically. The compiler never asks
-what the type is called.
+Nothing about this is specific to the standard library's containers. The rule is
+that a fault lives on a branch guarded by a relation — so a `Matrix.at(r, c)`
+that returns `null` when `r >= self.rows`, or a `RingBuffer.peek()` that returns
+`null` when `self.count == 0`, is treated identically.
+
+The compiler never asks what the type is called.
 
 ## What it looks like on a real program
 
 Take a Dijkstra shortest-path implementation — a binary heap, a
 CSR adjacency structure, an `ArrayList` of distances, the usual
-shape. Each `?? 0` unwrap or post-call exception check that guards an
+shape.
+
+Each `?? 0` unwrap or post-call exception check that guards an
 out-of-range case the caller has already ruled out is removed by the same
 proof that removes the bounds check, because they all hang off one
 branch.

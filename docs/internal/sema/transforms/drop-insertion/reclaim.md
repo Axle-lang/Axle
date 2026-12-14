@@ -44,10 +44,13 @@ A store parked as the **value of a block** has nothing after it to run the relea
 at; it is declined (`BlockValue`). A store in statement position, a block's tail
 lifted into its statements, and a loop body are all positions a release can follow.
 
-A field of a **struct** adds one question to the eligibility in step 2: a struct value copies, so the field has as
-many holders as the struct has names. `fields/whole_values.rs` asks every expression whose type lays a struct out where
-its value came from, and files a second name into the kernel's `SharingLedger`; `field_plan` keeps a struct's fields
-only while that struct's arity is `Sole`
+A field of a **struct** adds one question to the eligibility in step 2.
+
+A struct value copies, so the field has as many holders as the struct has names.
+`fields/whole_values.rs` asks every expression whose type lays a struct out where its
+value came from, and files a second name into the kernel's `SharingLedger`.
+
+`field_plan` keeps a struct's fields only while that struct's arity is `Sole`
 ([`aggregates.md`](../../../memory/ownership/aggregates.md#what-a-field-store-releases)).
 
 The decline reasons are `Decline` in `fields/decline.rs`, the constructor and spliced-container rule `FieldStoreRule` in `fields/store_rule.rs`:
@@ -84,9 +87,12 @@ reads a local, so the snapshot temp of step 2 is the operand
 (`let old = h.s; h.s = V; DropEnumPayload(old)`), and no copy is needed. The enum is an
 inline value, so a whole-enum read out of the field (`let t = h.s`) copies the payload
 pointers: it is held as a view, judged like the one an accessor returns (below), and
-disqualifies the field when it escapes or may outlive a store or a release of its holder. A store qualifies when it moves a fresh enum in
-(`is_fresh_owned_alloc` accepts an enum constructor whose owning operands are fresh). A
-`match` binder that only reads the payload aliases nothing. A `T | null` enum field is not
+disqualifies the field when it escapes or may outlive a store or a release of its holder.
+
+A store qualifies when it moves a fresh enum in (`is_fresh_owned_alloc` accepts an enum
+constructor whose owning operands are fresh).
+
+A `match` binder that only reads the payload aliases nothing. A `T | null` enum field is not
 a candidate.
 
 The same plan decides the destructor: `synth_destructors` writes every enum teardown as a candidate,
@@ -143,18 +149,22 @@ both gathered by the field walk:
   another one store while the view is held.
 
 A held view whose function reaches no store of the field leaves it eligible, so
-the displaced buffer is released; any doubt keeps the field disqualified and the
-buffer leaks. The calls the function makes are the ones the call graph names, so
-a callee that is only a reader keeps the field eligible too.
+the displaced buffer is released. Any doubt keeps the field disqualified and the
+buffer leaks.
+
+The calls the function makes are the ones the call graph names, so a callee that is
+only a reader keeps the field eligible too.
 
 The value is followed through the constructs that select it. A `c ? h.data : x`, a
-`match` arm, an `a ?? h.f` and a block tail are each read leaf by leaf, casts around a
-leaf or a branch peeled (`HirExpr::value_leaves_through_casts`), so a field reached on
-one branch escapes, and a `return c ? self.a : self.b` makes the function an accessor of
-both. The same leaf classifier answers the store's own question: `m.cur = make(1)` stores
-`make(1) as T | null`, and the producer is read through that widening
-(`peel_casts`), so a call that hands its result over keeps a nullable owner field
-eligible.
+`match` arm, an `a ?? h.f` and a block tail are each read leaf by leaf. Casts around a
+leaf or a branch are peeled (`HirExpr::value_leaves_through_casts`).
+
+So a field reached on one branch escapes, and a `return c ? self.a : self.b` makes the
+function an accessor of both.
+
+The same leaf classifier answers the store's own question. `m.cur = make(1)` stores
+`make(1) as T | null`, and the producer is read through that widening (`peel_casts`).
+So a call that hands its result over keeps a nullable owner field eligible.
 
 A viewed array of owned elements is freed bare even when no slot is read by name,
 since a slot read through the accessor's result is invisible to the written-never-read

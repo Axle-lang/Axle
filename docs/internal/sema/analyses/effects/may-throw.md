@@ -10,21 +10,28 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [st
 
 ## `hir_analyses/effects/may_throw.rs`
 
-Computes, for each `HirFunction`, **which** exception classes can leave it —
-a set, not a flag: `HirFunction::escapes`, an [`axle_hir_core::verdict::ErrorMask`] over the
-program's dense ranks (`HirProgram::errors`, numbered by `error_numbering`
-before this pass). The engine is `axle_sema_kernel::dataflow::propagate_joined`
-over the sites that let an exception **out** of a body (`CallSites::tainting`,
-one body walk per function): a resolved site the `catch` clauses around it do
-not cover, plus the covered sites of a callee that raises beyond its
-declaration. A `try` that handles the whole `!` set of the call it wraps leaves
-its caller clean, which is what keeps a `try`-wrapping helper from forcing a
-poll through its entire caller chain. A class the program cannot name — a
-`Thread.join` re-stash, an `await`, a site the resolver could not reach — is
-the mask's `unnamed` bit rather than a rank. The pass runs again after
-`fault_lower` (`may_throw_post_fault`, followed by `call_effects_post_fault`),
-so a function that lost its last throw site stops being polled; the second run
-only shrinks the set.
+Computes, for each `HirFunction`, **which** exception classes can leave it. The
+answer is a set, not a flag: `HirFunction::escapes`, an [`axle_hir_core::verdict::ErrorMask`]
+over the program's dense ranks (`HirProgram::errors`, numbered by `error_numbering`
+before this pass).
+
+The engine is `axle_sema_kernel::dataflow::propagate_joined`, run over the sites that
+let an exception **out** of a body (`CallSites::tainting`, one body walk per
+function):
+
+- a resolved site the `catch` clauses around it do not cover;
+- the covered sites of a callee that raises beyond its declaration.
+
+A `try` that handles the whole `!` set of the call it wraps leaves its caller clean.
+That is what keeps a `try`-wrapping helper from forcing a poll through its entire
+caller chain.
+
+A class the program cannot name is the mask's `unnamed` bit rather than a rank. Such
+a class is a `Thread.join` re-stash, an `await`, or a site the resolver could not reach.
+
+The pass runs again after `fault_lower` (`may_throw_post_fault`, followed by
+`call_effects_post_fault`), so a function that lost its last throw site stops being
+polled. The second run only shrinks the set.
 
 **One carrier, two doors.** The mask is the only fact. The yes-or-no question
 has two doors, both projections of it:
@@ -41,18 +48,22 @@ verdict is recomputed in every compilation, as every body's is. A test pins
 the two doors to the mask on a real program.
 
 Which body a call site enters is not resolved here. It comes from
-`axle_sema_facts::call` — the one resolution six passes read — which
-classifies each site as a `CallEdge` and, crucially, **reports** a miss instead
-of judging one. This pass then applies its own policy to that classification,
-and the policy is stated at the arm rather than implied by the resolution: an
-unknown callee taints, because the taint only ever adds a poll while assuming
-non-throwing drops one and lets an exception cross the call unhandled. Two
-facts the edge carries invert that reading, each with its reason at the arm: a
-stdlib handle class' synthesised `_new` declaring no `throws`, and a call
-through a value of the **C ABI** — a bare code address has no thread-local to
-leave a pending exception in, and no coercion crosses the two ABIs (the one
-cast pair is `ptr ↔ thin fn`), so an FFI table accessor does not mark its whole
-caller chain throwing.
+`axle_sema_facts::call`, the one resolution six passes read. That resolution
+classifies each site as a `CallEdge` and, crucially, **reports** a miss instead of
+judging one.
+
+This pass then applies its own policy to that classification. The policy is stated
+at the arm rather than implied by the resolution:
+
+- an unknown callee taints, because the taint only ever adds a poll, while assuming
+  non-throwing drops one and lets an exception cross the call unhandled.
+
+Two facts the edge carries invert that reading, each with its reason at the arm:
+
+| Fact | Why it is not tainted |
+|---|---|
+| a stdlib handle class' synthesised `_new` declaring no `throws` | the declared set is empty |
+| a call through a value of the **C ABI** | a bare code address has no thread-local to leave a pending exception in, and no coercion crosses the two ABIs (the one cast pair is `ptr ↔ thin fn`), so an FFI table accessor does not mark its whole caller chain throwing |
 
 A `new Foo(args)` lowers to an allocation expression (`HeapAlloc` /
 `StackAlloc` / `SharedAlloc` / `ArenaAlloc`), never a
@@ -157,17 +168,21 @@ Seeding the **callee** is what carries the taint to an intermediary
 `fn helper() { t.join(); }`; a per-call-site fact would leave the helper's own
 callers believing it cannot throw.
 
-**Who reads it, and what each turns it into.** The set is not only codegen's
-poll: `hir_analyses::memory::ctor_init` reads it as `ctor_inits_all` — a
-constructor that can unwind keeps its pre-construction zero-fill, one that
-cannot drops it — and `hir_passes::branch_outline` (`&& !f.may_throw()`) and
-`licm`'s hoist gate both refuse a call that may raise. A rule that adds or
-removes a member therefore moves a `memset` and two optimisation opportunities
-in the same step as the poll, which is why the seeding rule above is stated
-here rather than only at the reader a change is aimed at. `licm` and
-`branch_outline` run before phase 3 and need the verdict then, so each takes its
-own snapshot through this same `compute`; the phase-3 table recomputes it on the final HIR, superseding
-that snapshot for every reader below.
+**Who reads it, and what each turns it into.** The set is not only codegen's poll.
+
+| Reader | What it does with the verdict |
+|---|---|
+| `hir_analyses::memory::ctor_init` | reads it as `ctor_inits_all`: a constructor that can unwind keeps its pre-construction zero-fill, one that cannot drops it |
+| `hir_passes::branch_outline` (`&& !f.may_throw()`) | refuses a call that may raise |
+| `licm`'s hoist gate | refuses a call that may raise |
+
+A rule that adds or removes a member therefore moves a `memset` and two optimisation
+opportunities in the same step as the poll. That is why the seeding rule above is
+stated here, rather than only at the reader a change is aimed at.
+
+`licm` and `branch_outline` run before phase 3 and need the verdict then. Each takes
+its own snapshot through this same `compute`. The phase-3 table recomputes it on the
+final HIR, superseding that snapshot for every reader below.
 
 Codegen reads it twice: it skips the post-call failure check when
 `may_throw == false` (zero hot-path cost), and it gives a function that can leave

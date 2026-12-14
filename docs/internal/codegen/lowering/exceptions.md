@@ -28,6 +28,7 @@ tagged re-arms the slot (`__axle_throw`) with what it read from a record, and a
 **tagged** frame that meets a failure raised through the slot (a constructor, an
 `await`, a native throw) takes it out of the slot into its own record.
 `FailureSource` says which of the two a site's arm reads.
+
 [`failure-transport.md`](../../errors/failure-transport.md) is the model of the transport.
 
 ## Why polling
@@ -161,8 +162,9 @@ whose slot is emptied into the record at once.
 
 `throw Foo(args)` builds the exception object, writes
 `(value_ptr, class_id)` into the active try-scope's slots (when one
-is on the stack, through `TryScope::receive`) and branches to its dispatch BB. When no try-scope
-is on the stack, `lower_throw` first runs every active `finally`
+is on the stack, through `TryScope::receive`) and branches to its dispatch BB.
+
+When no try-scope is on the stack, `lower_throw` first runs every active `finally`
 (`emit_finallies_above_depth(0)`) then the `cleanup::steps::emit` cleanup
 chain, then takes the runtime path `__axle_throw(value, class_id)` — it
 stashes the exception and the function returns; an unhandled exception
@@ -176,7 +178,9 @@ raw-`class_id` path: `lower_throw` routes it through
 (`Thrown::abort_by_class_name`). A stdlib exception's `TypeId` differs
 between the stdlib bitcode module (where the throw may be emitted) and
 the user program (where the `catch` clause matches), so raw ids would
-miss; canonicalising through the runtime's name→id registry (populated
+miss.
+
+Canonicalising through the runtime's name→id registry (populated
 by `main`'s class prologue) makes the catch match by **name** regardless
 of the emitting module. User-defined exception classes keep the
 raw-`class_id` path (same id on both sides).
@@ -589,7 +593,9 @@ core's `unwinding::Pending`, shared with the cleanup, owned-FFI-string and
 caught-object sweeps: those three copy the entries above their floor and
 release them newest first whatever the block looks like, while the `finally`
 walk is the one with `Termination::StopWhen(current_block_is_terminated)`, so
-it stops at the first body that ends the block. The helper
+it stops at the first body that ends the block.
+
+The helper
 detaches the frames it runs (restoring them after) so a `return` /
 `throw` *inside* `F` cannot re-enter the same frame — this bounds
 recursion on `try { return } finally { return }` and gives the

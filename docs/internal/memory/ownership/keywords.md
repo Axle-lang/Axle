@@ -4,15 +4,20 @@
 `own`. With no keyword, the parameter is a borrow that is read-only by
 contract: enforced for the receiver and for every parameter whatever its type
 (**E0283**), a write through a local that names the parameter's storage, or
-through the result of a getter that hands it back, included. The keyword records the contract the caller and callee agree on. For a class, an exception or
-a trait it does not change the runtime representation.
+through the result of a getter that hands it back, included.
+
+The keyword records the contract the caller and callee agree on. For a class, an
+exception or a trait it does not change the runtime representation.
 
 **Why.** Three contracts cover read, mutate and consume. For a class they all
 compile to one pointer and only the checks differ, so the contract is spelled as
-a prefix, not as a type. A `mut` struct is lent like a class
-([`aggregates.md`](aggregates.md)); a struct under another prefix, an enum and a
-scalar cross as values. `Shared<T>` is different, because its layout is
-distinct, so it is a type (see the last section).
+a prefix, not as a type.
+
+A `mut` struct is lent like a class ([`aggregates.md`](aggregates.md)). A struct
+under another prefix, an enum and a scalar cross as values.
+
+`Shared<T>` is different, because its layout is distinct, so it is a type (see
+the last section).
 
 **How.**
 
@@ -47,10 +52,18 @@ fn consume(own x : MyClass)           { /* x moved here */ }   // E0501 if reuse
 fn share(x : Shared<MyClass>)         { /* x is a refcounted handle */ }
 ```
 
-A **struct** argument adds one thing the keyword alone does not say: when the struct holds an array, an object or a
-`Shared<T>`, the caller of an `own` parameter writes which it means — `keep(copy a)` leaves `a` readable,
-`keep(own a)` ends it — and a bare `keep(a)` is E0794. A plain parameter is lent the struct and takes neither
-(E0795). The function that took it `own` and did not hand it on releases it at every exit
+A **struct** argument adds one thing the keyword alone does not say. When the
+struct holds an array, an object or a `Shared<T>`, the caller of an `own`
+parameter writes which it means:
+
+| Call | Effect on `a` |
+|---|---|
+| `keep(copy a)` | `a` stays readable |
+| `keep(own a)` | `a` ends |
+| `keep(a)` | refused, **E0794** |
+
+A plain parameter is lent the struct and takes neither form (**E0795**). The
+function that took it `own` and did not hand it on releases it at every exit
 ([`aggregates.md`](aggregates.md#what-let-b--a-does)).
 
 ## The method receiver — `self` / `mut self` / `own self`
@@ -108,10 +121,12 @@ class Counter {
 
 `Shared<T>` has a distinct runtime representation. It is a 16-byte header,
 `[strong: AtomicU32 | weak: AtomicU32 | size: u64]`, in front of the payload.
+
 `mut`, `own` and borrow all compile to the same pointer with different
 contracts. So `Shared<T>` is a real type constructor, written with a capital S
-and angle brackets, and it is not a prefix keyword. It composes with
-containers:
+and angle brackets, and it is not a prefix keyword.
+
+It composes with containers:
 
 ```axle
 class Pool {

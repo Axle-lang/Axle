@@ -133,11 +133,14 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   and gets no check (`tests/samples/compile_pass/arrays/array_copy_short_source_traps.axle`).
 - **No aliasing.** `@llvm.memcpy` is undefined behaviour on overlapping
   operands, and an array value is a pointer — so `let b = a; for i {
-  b[i] = a[i] }` would memcpy a buffer onto itself. `array_idioms`
-  builds a per-function buffer-provenance `AliasMap` (`alias.rs`) and
+  b[i] = a[i] }` would memcpy a buffer onto itself.
+
+  `array_idioms` builds a per-function buffer-provenance `AliasMap` (`alias.rs`) and
   only emits `ArrayCopy` when both receivers are bare locals proven to
   root at **distinct fresh allocations** (`ArrayRepeat` / `NewArray`
-  / `ArrayInit`, neither reassigned). The reassignment set is seeded by a
+  / `ArrayInit`, neither reassigned).
+
+  The reassignment set is seeded by a
   `visit_expr` walk that flags every `lvalue_write_target`, not just a
   top-level `Expression(Assign)` statement — so a sub-expression assignment
   (`foo(a = other)`, `let z = (a = other)`), a `Compound` assign, or an
@@ -150,7 +153,9 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   body's order, named only as an indexed receiver or for its length until at
   most one escape — the store that publishes it — and never after
   (`AliasMap::unshared_until_escape`); `src` does not name it. Until it escapes
-  nothing else holds that buffer, so no source can be it. The declaration
+  nothing else holds that buffer, so no source can be it.
+
+  The declaration
   being a sibling is what makes "before" hold on every execution: a loop
   around both re-declares the buffer each round, where one declared outside
   would be copied into again after it escaped. When distinctness is not
@@ -159,12 +164,17 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   loop (`while` or `for (i of 0..n)`) into a `realloc`, it deletes the copy it
   subsumes and stamps `CopyBounds::Checked` if the copy was guarded, or if the
   range loop carried a bounds precheck whose guard the deletion would drop, so
-  codegen still compares the count before the `realloc`. A copy whose count is written between the
+  codegen still compares the count before the `realloc`.
+
+  A copy whose count is written between the
   allocation and the copy is refused, because the guard would read the count
-  too early. A bulk copy that starts above zero is refused too: the stamp's
+  too early.
+
+  A bulk copy that starts above zero is refused too: the stamp's
   `preserved` is the element count the deleted copy kept, and
   `dst[2..8] = src[2..8]` keeps `hi - lo` elements, not `hi` (`starts_at_zero`
   guards the bulk arm).
+
   Codegen additionally rejects the same-SSA-pointer `arr[i] = arr[i]` case.
 
 ## Shift pattern

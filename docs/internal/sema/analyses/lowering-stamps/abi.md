@@ -4,13 +4,14 @@
 a load or a call site may carry, and what the bytes of a field or index
 access are allowed to claim.
 
-**Why.** Each LLVM attribute is a *proof* the optimiser acts on. A
-`readonly` that is not true lets `-O2` delete a store; a `nonnull` that is
-not true lets it fold a null check away. Sema holds the proof, codegen only
-transcribes it (CONV-001).
+**Why.** Each LLVM attribute is a *proof* the optimiser acts on. A `readonly`
+that is not true lets `-O2` delete a store. A `nonnull` that is not true lets it
+fold a null check away.
 
-**How.** Each stamp is written by one sema pass onto a field of the HIR, and
-read back by one codegen function. The flow for every row is the same:
+Sema holds the proof, and codegen only transcribes it (CONV-001).
+
+**How.** Each stamp is written by one sema pass onto a field of the HIR, and read
+back by one codegen function. The flow for every row is the same:
 
 ```text
 sema pass  ──writes──▶  HIR field  ──read by──▶  codegen function  ──emits──▶  LLVM attribute
@@ -137,26 +138,30 @@ or async function (never walked), file nothing. The tests are
 `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/param_ref_attrs/journal_tests.rs`.
 
 The escape half is the shared walk `axle_sema_facts::ownership::param::capture`
-(`captured_params`, whose channels `capture_channels` keeps from the same walk), which `hir_passes::param_rc_convention` also reads, so
-the two passes cannot disagree about what escapes. The read/write half is
-`hir_analyses::abi::param_ref_walk`, driven by `param_ref_attrs`. Source:
+(`captured_params`, whose channels `capture_channels` keeps from the same walk).
+`hir_passes::param_rc_convention` also reads it, so the two passes cannot disagree
+about what escapes. The read/write half is `hir_analyses::abi::param_ref_walk`,
+driven by `param_ref_attrs`. Source:
 [`capture/mod.rs`](/crates/2-sema/axle_sema_facts/src/ownership/param/capture/mod.rs).
 
 **The `super(args)` case.** A `super(…)` call carries its arguments only. The
 `self` pointer is synthesised by codegen at the call site, so no argument list
-mentions it. A constructor that delegates and stores nothing of its own would
-then look clean, and it would be stamped `readonly` on the pointer the base
-constructor writes its fields through. The walk therefore captures the
-receiver on the statement itself: the fact is that the pointer reaches a
-callee.
+mentions it.
+
+A constructor that delegates and stores nothing of its own would then look clean,
+and it would be stamped `readonly` on the pointer the base constructor writes its
+fields through. The walk therefore captures the receiver on the statement itself:
+the fact is that the pointer reaches a callee.
 
 **An interior address.** `&p.f` and `&p[i]` capture `p` under the default
-policy: nothing at the node bounds what the receiver of the pointer does with
-it, and `nocapture`, `readonly` and the `Shared<T>` refcount convention rest on
-that answer. One consumer relaxes it. `drop_insertion`'s hand-off set
+policy. Nothing at the node bounds what the receiver of the pointer does with it,
+and `nocapture`, `readonly` and the `Shared<T>` refcount convention rest on that
+answer.
+
+One consumer relaxes it. `drop_insertion`'s hand-off set
 (`own_params::captured_by_body`) sets `CapturePolicy::interior_address` to
-`InteriorAddress::FollowedByTheLedger`, under which the address is a read of
-its place, wherever it goes.
+`InteriorAddress::FollowedByTheLedger`, under which the address is a read of its
+place, wherever it goes.
 
 The proof is the consumer's. A parameter the walk leaves clean is named through
 an entry binding, so the pointer is an alias of that binding exactly as a

@@ -128,11 +128,15 @@ gone):
 `runs_ir_pipeline()` is "any IR pass runs" (`-O ≥ 1`), `runs_optimiser()` is "the
 LLVM optimiser runs" (`-O ≥ 2`), `runs_cost_model_inliner()` is "LLVM's inliner
 runs" (`-O ≥ 1`). `-O1` answers yes to the first and the third and no to the
-second; `-O0` to none. The canonicalisation spec plus the cost-model `inline` is
+second; `-O0` to none.
+
+The canonicalisation spec plus the cost-model `inline` is
 what `-O1` carries — so a size-derived `Always`
 ([`attrs-fn.md`](attrs-fn.md)) is an `inlinehint` there, not a forced
 `alwaysinline`, and the model weighs each call site rather than folding every
-small body into every caller. `-O0` runs no pass at all: a floor that runs a
+small body into every caller.
+
+`-O0` runs no pass at all: a floor that runs a
 handful of passes is a floor nobody can reason about, and a truly pass-free `-O0`
 is the anchor a debug-info pass attaches to.
 
@@ -151,7 +155,9 @@ shot. At `-O ≥ 2` the pass target machine carries the CPU/feature pair
 `Compiler::effective_cpu_attrs` answers and is shared between the pass run and
 object emission; the same pair is stamped as per-fn `"target-cpu"` /
 `"target-features"` attrs at **every** level, so `-O2` and `-O3` stamp the same
-CPU as the lower levels. That pair is the effective target's portable
+CPU as the lower levels.
+
+That pair is the effective target's portable
 baseline (`x86-64-v2` / `generic`) by default; the host CPU only under an
 explicit `--target-cpu native` (`Compiler::with_native_tuning`). An explicit
 `--target-cpu` / `--target-features` names its own axis and wins over the
@@ -195,11 +201,15 @@ depends on the runtime's size classes, and its cold edges reach the
 path (masked header read, pool allocation, `llvm.memcpy`, NUL) is emitted as
 IR, and the three cold edges (null source, payload past
 `STRING_MAX_PAYLOAD_BYTES`, allocation failing) converge on the shim, which
-keeps sole ownership of the out-of-memory contract. The pool call is declared
+keeps sole ownership of the out-of-memory contract.
+
+The pool call is declared
 with the allocator attributes (`noalias`), which is what lets LLVM see that the
-fresh buffer aliases nothing. As an opaque call the same copy costs several
+fresh buffer aliases nothing.
+
+As an opaque call the same copy costs several
 times as much, and on `hashmap_string_owned` — one acquisition per put — the
-program comes in ahead of the equivalent Rust `.clone()`.
+inlined copy wins over the opaque call.
 
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
 module (`src/mem/shared/shared_obj.rs`,
@@ -222,7 +232,9 @@ the whole batch on `axle_codegen_llvm_kernel::module::NativeIrRegistry`, and
 **`available_externally`** with its `target-cpu` / `target-features`
 attributes stripped — so the `default<O…>` inliner pulls the body into the
 call site while emitting no competing symbol (the real definition stays in
-the `.a`, resolving any non-inlined call). It is only inlining metadata: a
+the `.a`, resolving any non-inlined call).
+
+It is only inlining metadata: a
 non-host or `-O < 2` build keeps the plain cross-boundary call — a perf
 difference, never a correctness one. Single-sourcing (`refcount.rs` /
 `marshal` import the moved bodies + constants from the self-contained module,
@@ -245,7 +257,9 @@ design. It is defined in `refcount.rs`, outside the `shared_obj` leaf. With
 debug assertions stripped its body is byte-identical to `axle_shared_free`'s,
 and folding both as `available_externally` would let `-O ≥ 2`'s `mergefunc`
 pass try to alias one definition to the other, which is invalid IR (an
-`available_externally` definition is not alias-able). It keeps calling the
+`available_externally` definition is not alias-able).
+
+It keeps calling the
 linked staticlib body instead: correct, just not inlined. The IR-text guard
 `native_ir_inline.rs` pins that call count.
 

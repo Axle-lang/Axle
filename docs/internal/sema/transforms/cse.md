@@ -45,18 +45,23 @@ let b = (r * 3) + 1;                // not merged with a: its value changed
 | No `Div` / `Mod` in it that can trap (`HirArithBinary::division_cannot_trap` is false) | materialising it once before the first use never moves a trap: a trap is not a value. A float division, a literal divisor other than `0` / `-1`, and a divisor the stamps prove `>= 1` (`DivGuard::ProvenPositiveDivisor`, `MagicMultiplyProvenPositive`) cannot trap for any dividend, so they are keyed like any other arithmetic. The same holds for `+ - *`: the key does not carry the overflow proof, so one that `HirArithBinary::can_trap_on_overflow` says can abort (an unproven plain operation under a trapping policy) is not keyed, else it would merge with a proven sum of the same operands and drop the abort |
 | No operand it reads is written at or before that occurrence | every textual occurrence then evaluates to the same value |
 
-The third rule is the `WriteWindow` in `writes.rs`. It records each binding's
-earliest writing statement index. Occurrences that all precede that index share
-one write-free window, and an occurrence after it forms no key. The collector
-descends through nested blocks, so a nested `if` or loop that writes `r`
-attributes the write to the enclosing index. It also poisons every
-address-taken binding (`axle_sema_facts::place::addr_taken`) at any statement
-that can write memory (a store through a place, a bulk array statement, a
-release, a call, an allocation; classified by `crates/2-sema/axle_sema_passes/src/hir_passes/write_effects.rs`, the
-same classifier `licm` uses). That
-closes the hole an escaped `&x` would otherwise open, and it counts every call
-because the pass holds no purity facts: a false positive costs a missed merge,
-never a stale value.
+The third rule is the `WriteWindow` in `writes.rs`. It records each binding's earliest
+writing statement index.
+
+- Occurrences that all precede that index share one write-free window.
+- An occurrence after it forms no key.
+- The collector descends through nested blocks, so a nested `if` or loop that writes
+  `r` attributes the write to the enclosing index.
+
+It also poisons every address-taken binding (`axle_sema_facts::place::addr_taken`) at
+any statement that can write memory. Such a statement is a store through a place, a
+bulk array statement, a release, a call, or an allocation. The classifier is
+`crates/2-sema/axle_sema_passes/src/hir_passes/write_effects.rs`, the same one `licm`
+uses.
+
+That closes the hole an escaped `&x` would otherwise open. It counts every call,
+because the pass holds no purity facts. A false positive costs a missed merge, never a
+stale value.
 
 Under those rules the single temporary, inserted just before the statement of
 the first occurrence, holds exactly the value every occurrence would compute.
@@ -108,10 +113,13 @@ a candidate never contains. `auto_vectorize` relies on the same contract, and
 its `walk.rs` module doc states it.
 
 The structural key memo is keyed on the node's heap **address**, never on its
-`HirNodeId`. The zero placeholder is shared by many structurally different nodes,
-so keying on the id would serve one node's key for another. The memo is cleared
-whenever a statement moves, so a hit always resolves to the identical node. A
-temporary left single-use after rewriting is removed by the following `dce`.
+`HirNodeId`. The zero placeholder is shared by many structurally different nodes, so
+keying on the id would serve one node's key for another.
+
+The memo is cleared whenever a statement moves, so a hit always resolves to the
+identical node.
+
+A temporary left single-use after rewriting is removed by the following `dce`.
 
 ## Commutative operands
 

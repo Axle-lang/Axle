@@ -30,7 +30,13 @@ The page covers two modules. `std/time` is the millisecond arithmetic, over plai
 
 ## `std/time`
 
-`i64` millisecond arithmetic, saturating at the `i64` bounds. It is pure Axle, with no native pair. The saturation is tested before each `+`, `-` or `*`, because Axle's own operators wrap. The two clocks call `std/sys::now` and `nanoTime`. The guard for the behaviour is `compile_pass/stdlib/time/time_saturates_at_i64_bounds.axle`.
+`i64` millisecond arithmetic, saturating at the `i64` bounds. It is pure Axle, with no native pair.
+
+The saturation is tested before each `+`, `-` or `*`, because Axle's own operators wrap.
+
+The two clocks call `std/sys::now` and `nanoTime`.
+
+Guard: `compile_pass/stdlib/time/time_saturates_at_i64_bounds.axle`.
 
 | fn | sig |
 |---|---|
@@ -51,7 +57,13 @@ UTC calendar formatting and parsing, using Howard Hinnant's proleptic Gregorian 
 - **Floor division.** `__dtFloorDiv` and `__dtFloorMod` exist because Axle's `/` and `%` truncate toward zero. Truncation would put an instant before the epoch on the wrong day.
 - **Shared renderers.** The `__dtFormat*` renderers serve both the free functions and `LocalDateTime`. A method named like a free function cannot reach that function by its bare name, so both call the renderer.
 
-`parseIso8601` reads the digits byte by byte. It refuses a signed field, and it refuses any text after the optional `Z`. A component outside its range is not refused: it carries into the next unit, so `2026-13-01` names January 2027 and `2026-02-31` names 3 March. It accepts a space in place of the `T` separator, and an optional fraction of the second — a decimal point must be followed by at least one digit. The guard is `compile_pass/stdlib/time/datetime_calendar_edges.axle`.
+`parseIso8601` reads the digits byte by byte. It refuses a signed field, and it refuses any text after the optional `Z`.
+
+A component outside its range is not refused. It carries into the next unit, so `2026-13-01` names January 2027 and `2026-02-31` names 3 March.
+
+It accepts a space in place of the `T` separator, and an optional fraction of the second. A decimal point must be followed by at least one digit.
+
+Guard: `compile_pass/stdlib/time/datetime_calendar_edges.axle`.
 
 ### Free functions
 
@@ -77,7 +89,9 @@ fn fields() : i32 {
 
 ### `class LocalDateTime`
 
-A heap class holding one `millis : i64`. It is an immutable UTC instant with calendar accessors. Every `plus*` returns a fresh `LocalDateTime`, so a chain of calls never alters a receiver that someone else still holds, and each addition saturates at the `i64` millisecond bounds like the free arithmetic above.
+A heap class holding one `millis : i64`. It is an immutable UTC instant with calendar accessors.
+
+Every `plus*` returns a fresh `LocalDateTime`, so a chain of calls never alters a receiver that someone else still holds. Each addition saturates at the `i64` millisecond bounds, like the free arithmetic above.
 
 | Method | Signature |
 |---|---|

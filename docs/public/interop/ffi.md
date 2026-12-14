@@ -45,13 +45,17 @@ sharing source: which registers carry the first, second, … argument,
 how a return value comes back, how the stack is laid out, how a
 structure is packed. The **C ABI** is the one every operating system
 publishes and every language can speak — it is the lingua franca of
-native code. When Axle calls `write` or `sqrt`, it is not calling "C" —
+native code.
+
+When Axle calls `write` or `sqrt`, it is not calling "C" —
 it is emitting a call that follows the platform's C ABI, and the linker
 wires it to whatever symbol libc/libm exposes under that name.
 
 That is the whole reason FFI works: because Axle honours the same
 register/stack convention the C library was compiled with, an Axle
-`extern "C" fn` and the real C function meet in the middle with no glue. The
+`extern "C" fn` and the real C function meet in the middle with no glue.
+
+The
 flip side — and the source of every danger below — is that the ABI is a
 contract by *convention*, not one the compiler can verify across the
 boundary. Get the signature wrong and nothing warns you; the mismatch

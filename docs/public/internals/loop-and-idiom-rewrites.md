@@ -9,11 +9,15 @@ tags: ["internals", "optimization", "loops", "rewrites"]
 The compiler runs a set of source-level rewrites before any
 machine code is emitted. Most of them are tiny — a **peephole**,
 which swaps a small fixed pattern for a cheaper equivalent one
-(`x * 1` → `x`) — but a few are **idiom recognition** : the
+(`x * 1` → `x`).
+
+A few are **idiom recognition** : the
 compiler spots that a whole loop you wrote by hand *is* a
 well-known operation (filling an array with a constant, copying one
 buffer to another) and replaces it with the single, hand-tuned
-machine routine for that operation. None of these rewrites changes
+machine routine for that operation.
+
+None of these rewrites changes
 the program's observable behaviour ; they exist so the optimiser
 sees the simplest equivalent shape.
 
@@ -373,15 +377,23 @@ parameters and literals — no memory reads, calls, or allocations —
 and a division or modulo in it must be one that cannot trap: a float
 division, a literal divisor other than `0` and `-1`, or a divisor proven
 at least `1` (materialising it early must not move a divide-by-zero
-trap). The search also looks inside an index,
+trap).
+
+The search also looks inside an index,
 a call's arguments, a cast or a field's receiver, so `a[r * 3]` and
 `f(r * 3)` share their `r * 3`. The pass does not run on the language
-server's path. Its operands must be **stable across
+server's path.
+
+Its operands must be **stable across
 the occurrences that are merged**: a candidate is only merged among
 the occurrences that all precede the first write to any of its
-operands, so the reuse window is write-free. The sharing is per-block:
+operands, so the reuse window is write-free.
+
+The sharing is per-block:
 a value repeated across two different blocks is not shared, and each
-nested block runs its own elimination. A temporary left with a
+nested block runs its own elimination.
+
+A temporary left with a
 single use is swept up by dead-code elimination right after.
 
 ## Dead-code elimination

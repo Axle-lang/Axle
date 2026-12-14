@@ -113,17 +113,23 @@ The un-inlined `C::__ctor` stays in the program, so an escaping `new C(...)`
 `CtorDisposition::Invoked`, so codegen emits the call; a spliced site is stamped
 `CtorDisposition::InlinedAtSite`.
 
-A constructor that declares what it throws is spliced only into a container that
-does not escape. The question is asked of the bodies before the splice, through
-`escape::escaping_allocations` (the escape walk, read-only, so `escape_analyse`
-still finds every allocation unproven), and only when some eligible constructor
-raises. A non-escaping container is a named local: when a spliced store raises,
-its scope release and the unwind edge free what was written, over a block the
-allocation zeroed (a raising constructor never has `ctor_inits_all`). An escaping
-container has no scope release, so a splice would leak its block and the children
-already stored; it keeps the call, which frees what it built and the block it
-abandoned. A node id no minter issued cannot carry a verdict and counts as
-escaping.
+A constructor that declares what it throws is spliced only into a container that does
+not escape.
+
+The question is asked of the bodies before the splice, through
+`escape::escaping_allocations`. That is the escape walk, read-only, so `escape_analyse`
+still finds every allocation unproven. It is asked only when some eligible constructor
+raises.
+
+A non-escaping container is a named local. When a spliced store raises, its scope
+release and the unwind edge free what was written, over a block the allocation zeroed.
+A raising constructor never has `ctor_inits_all`.
+
+An escaping container has no scope release. A splice would leak its block and the
+children already stored. So it keeps the call, which frees what it built and the block
+it abandoned.
+
+A node id no minter issued cannot carry a verdict, and counts as escaping.
 
 **The child's tier follows the container's.** `owned_stack` runs between the
 stack pass and the arena pass:
@@ -135,13 +141,22 @@ stack pass and the arena pass:
   through a read that `peel_escape_receiver` routes back to the container.
 - **The gate is atomic, and it is tied to destructor elision.** The container
   qualifies only if *every* owned-heap field is single-write and holds a leaf
-  `HeapAlloc`, and the gate is the one `owned_graph` holds for the arena twin too:
-  a field written outside construction anywhere in the program (through a
-  parameter, an alias or a method) refuses the container, as does a stdlib handle
-  class or a teardown that is more than the synthesised field release. When it does, each child is promoted, and the container's binding
-  is stamped `HirLocal::frame_reclaims_owned_graph`. `drop_insertion` then drops
-  the container's `StackDtor`. A stack child freed by `libc::free` would corrupt
-  the frame, and eliding the destructor also lets LLVM dissolve the container.
+  `HeapAlloc`.
+
+  The gate is the one `owned_graph` holds for the arena twin too. It refuses the
+  container in these cases:
+
+  - a field written outside construction anywhere in the program (through a
+    parameter, an alias or a method);
+  - a stdlib handle class;
+  - a teardown that is more than the synthesised field release.
+
+  When the gate passes, each child is promoted. The container's binding is stamped
+  `HirLocal::frame_reclaims_owned_graph`, and `drop_insertion` then drops the
+  container's `StackDtor`.
+
+  A stack child freed by `libc::free` would corrupt the frame. Eliding the destructor
+  also lets LLVM dissolve the container.
 - A write counts as a store whether it is an assignment, a compound
   assignment, an increment or an address taken (`HirExpr::field_write`). A
   reassigned owned field is freed by `drop_insertion` before its overwrite, and
@@ -292,15 +307,18 @@ allocation sits in an escape position:
 - a value-position branch of a conditional form **whose own value escapes**.
   That covers either branch of a ternary or `if`, any `match` arm body, and
   either operand of `??`, reached through `HirExpr::as_control_flow` and
-  `for_each_branch` when the conditional is classified. A conditional that stays
-  in its frame (`let n = c ? new A() : new A(); return n.v;`) leaves its arms
-  confined, and that is what lets `drop_insertion` release them. The arms are
-  tied all-or-nothing: the value is whichever arm ran, so one escaping position
-  escapes every arm. The same holds through a binding: `OriginMap` gives a local
-  initialised from a conditional one origin per arm, and a reassignment from a
-  conditional records one edge per arm, so `return n`, `h.f = n`, `keep(n)` over
-  an `own` parameter and a later `return` of a reassigned slot each escape all
-  arms;
+  `for_each_branch` when the conditional is classified.
+
+  A conditional that stays in its frame leaves its arms confined, and that is what
+  lets `drop_insertion` release them. For example, `let n = c ? new A() : new A(); return n.v;`.
+
+  The arms are tied all-or-nothing. The value is whichever arm ran, so one escaping
+  position escapes every arm.
+
+  The same holds through a binding. `OriginMap` gives a local initialised from a
+  conditional one origin per arm, and a reassignment from a conditional records one edge
+  per arm. So `return n`, `h.f = n`, `keep(n)` over an `own` parameter, and a later
+  `return` of a reassigned slot each escape all arms;
 - a value stored into a parameter slot. A parameter is not tracked through the
   origin map, so what it is handed may leave through the parameter itself
   (`p = new A(); return p`);

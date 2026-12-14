@@ -146,16 +146,21 @@ Two cases keep an object on the heap:
 
 A class that only **owns heap fields** (and so gets a *compiler-
 synthesised* destructor that just frees those fields) follows one rule:
-**a child's tier follows its container's.** When a `let p = new
-Container(...)` provably doesn't escape its frame, the compiler inlines the
+**a child's tier follows its container's.**
+
+When a `let p = new Container(...)` provably doesn't escape its frame, the compiler inlines the
 constructor at the allocation site, promotes the container to the stack,
 promotes each single-write owned child onto the stack with it, and drops
 the synthesised destructor for that instance — the frame pop reclaims the
-whole graph. So `class Pair { a : Wrap; b : Wrap; }` used locally puts the
-`Pair` and both `Wrap`s on the stack with zero `malloc`; the optimiser then
+whole graph.
+
+So `class Pair { a : Wrap; b : Wrap; }` used locally puts the
+`Pair` and both `Wrap`s on the stack with zero `malloc`. The optimiser then
 dissolves the entire graph into registers (there's no allocation left to
-optimise). A child that itself owns heap, a reassigned field, or an
-escaping container keeps the ordinary heap path — and when the container
+optimise).
+
+A child that itself owns heap, a reassigned field, or an
+escaping container keeps the ordinary heap path. When the container
 escapes, its children stay on the heap with it, freed by the destructor.
 
 ```text

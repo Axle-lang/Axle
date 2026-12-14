@@ -13,7 +13,9 @@ helpers). Unlike `Return` and `Throw`, nothing flushes the scope's cleanups
 before such a call, and nothing needs to: the process ends there. So no
 scope-exit cleanups are appended after it (`finalize_block_tail` only pops the
 frame), and an owned local live before an `exit(...)` is not released, exactly
-as it is not on the path of a runtime abort. A `defer` body that ends in such a
+as it is not on the path of a runtime abort.
+
+A `defer` body that ends in such a
 call cuts the batch the way one that returns does. Only a statement call counts;
 a never-returning call in a `let` initialiser or an argument keeps the ordinary
 shape.
@@ -61,7 +63,9 @@ Both add the owners each borrow alias points into (`bindings::borrow_alias`), by
 rule of its own: the body reads it through its entry binding, a local like any other.
 
 A net-zero `Shared<T>` alias takes no share and owes no release, so the value it
-reads is the value of its source. `Walker::reads_through` widens an expression's
+reads is the value of its source.
+
+`Walker::reads_through` widens an expression's
 reads by the `Reach` that `bindings::net_zero_alias::sources_of` builds from the
 declarations, so `return alias.child` keeps the source alive. Without that, the
 source's release would land before the projection is evaluated.
@@ -76,7 +80,9 @@ it was read out of (`HirExpr::is_counted_projection`, a pure projection such as
 | `ExitRetention::locals_kept_by`, for a strong handle constructor argument (`new Keeper(o.table)`, `new Holder(n)`) | the constructor stores a kept `Shared<T>` parameter with a count of its own, whatever the exit, so the binding still owes its own release |
 
 Neither asks a receiver met deeper in the value: `return o.table.child` hands
-out a pointer the shared object owns, which takes no count, and keeps `o`. A
+out a pointer the shared object owns, which takes no count, and keeps `o`.
+
+A
 block tail and a `let` returning the handle itself are not covered, because no
 count is proven paid there, so they keep the object as before.
 
@@ -235,8 +241,11 @@ stamp: it pops its frame before it stamps, so the stack already says what is lef
 
 A constructor that declares no `!` still counts as raising: every allocation that
 calls a constructor is a raising site (`axle_sema_facts::cfg::unwind`), the direction
-that pays a temporary under a `try` and never a double release. A `throw E(..)` with
-something to release under a receiving `try` therefore binds its allocation first.
+that pays a temporary under a `try` and never a double release.
+
+A `throw E(..)` with something to release under a receiving `try` therefore binds its
+allocation first.
+
 A lambda is a leaf of that reading: its body raises into its own frame.
 
 Guards, one per exit, each run with the allocation counter:

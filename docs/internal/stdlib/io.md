@@ -2,11 +2,13 @@
 
 **What it is.** Byte streams, files and paths. **Why it matters.** The streams are written in Axle over C file calls, so buffering and error paths are visible in one place. **How to use it.** Open a stream, read or write through its methods, and close it.
 
-Class-based byte-stream + file API, all in `std/io`. Streaming only: there
-is **no** whole-file `readAll` / `writeAll` — content is read and written
+Class-based byte-stream + file API, all in `std/io`.
+
+Streaming only: there is **no** whole-file `readAll` / `writeAll`. Content is read and written
 through the streams (optionally wrapped by the buffered/text classes), so a
-large file never has to live in memory at once. Every stream satisfies
-`Closeable`; polymorphism is at the trait boundary (`fn f(s : InputStream)`
+large file never has to live in memory at once.
+
+Every stream satisfies `Closeable`. Polymorphism is at the trait boundary (`fn f(s : InputStream)`
 accepts any concrete stream).
 
 ## Shape of the module
@@ -36,13 +38,17 @@ fn firstLine(path : string) : string ! IOException, FileNotFoundException {
 ## What a path is worth
 
 **Every open in this module goes through `axle_rt_file_open`, never libc's
-`fopen`.** A path is UTF-8 bytes, and the narrow C entry point renders those
+`fopen`.**
+
+A path is UTF-8 bytes, and the narrow C entry point renders those
 bytes through the process ANSI code page on Windows: a name carrying anything
-outside that page addresses the wrong file, or none. The seam widens the name
-to UTF-16 and calls `_wfopen`, which is the same conversion `Path`'s stat and
+outside that page addresses the wrong file, or none.
+
+The seam widens the name to UTF-16 and calls `_wfopen`, which is the same conversion `Path`'s stat and
 directory operations already went through — so a name `Path` can reach is a
-name `File` and the streams can address. A name is all that carries; what is
-*at* it is a second question, answered below.
+name `File` and the streams can address.
+
+A name is all that carries; what is *at* it is a second question, answered below.
 
 The mode does not cross the seam as text either. `axle_rt_file_open` takes a
 code and the spelling lives in the runtime, so the `b` that keeps a stream
@@ -61,12 +67,17 @@ archive, a region file). `std/ffi/libc/fs` still binds `fopen` for a caller
 that wants ISO C directly, and its doc says why a user-chosen name does not
 belong there; nothing in `std/io` or `std/io/path` calls it.
 
-Two consequences worth stating. A path longer than `MAX_PATH` opens, because
-the seam hands `_wfopen` the same verbatim form the Win32 calls get. And a
-**directory** given to `FileInputStream` raises `FileNotFoundException` with a
-message naming the directory rather than "file not found": the seam answers
+Two consequences worth stating.
+
+A path longer than `MAX_PATH` opens, because
+the seam hands `_wfopen` the same verbatim form the Win32 calls get.
+
+A **directory** given to `FileInputStream` raises `FileNotFoundException` with a
+message naming the directory rather than "file not found". The seam answers
 null for a directory in the read mode, and the stream class asks the path's
-kind on that failure to tell the two apart. The C library does not promise to
+kind on that failure to tell the two apart.
+
+The C library does not promise to
 refuse it — a `fopen` that opens a directory leaves the `EISDIR` for the first
 `read` — so the refusal is the seam's own, made by asking the kind of the
 object it just opened, on both platforms.
@@ -98,9 +109,13 @@ polymorphic `stream.close()` dispatches against `InputStream`'s own row.
 
 A path wrapper that owns no open handle; it hands back open streams the
 caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
-`openAppend`. `exists` asks the path's kind, so a **directory** counts — the
+`openAppend`.
+
+`exists` asks the path's kind, so a **directory** counts — the
 same answer `Path::exists` gives to that path — while `length` answers 0,
-a directory being no file. Whether the thing at the path can be *read* is
+a directory being no file.
+
+Whether the thing at the path can be *read* is
 `openRead`'s question, not `exists`'.
 
 | Method | Signature | Throws |

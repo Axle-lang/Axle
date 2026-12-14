@@ -5,7 +5,11 @@ to say which indices a group of accesses reaches over a nest, and when one check
 before the nest stands for a guard on every access. It knows nothing about
 loops, arrays or traps: keys are the caller's own opaque values.
 
-**What it is.** Three modules: a polynomial algebra for loop-invariant values, an affine recurrence for values that move with the loop counters, and the span arithmetic that decides when one precheck is exact. **Why it matters.** A precheck over a whole nest replaces a guard on every access, but only when the machine's wrapping arithmetic cannot make an access formed differently from its true value. **How to read it.** Start with the table, then the wrap argument.
+**What it is.** Three modules: a polynomial algebra for loop-invariant values, an affine recurrence for values that move with the loop counters, and the span arithmetic that decides when one precheck is exact.
+
+**Why it matters.** A precheck over a whole nest replaces a guard on every access, but only when the machine's wrapping arithmetic cannot make an access formed differently from its true value.
+
+**How to read it.** Start with the table, then the wrap argument.
 
 | Module | Carries | Kernel guarantees | Caller must guarantee | Consumers |
 |---|---|---|---|---|
@@ -38,19 +42,15 @@ overflowed, because `+`, `−` and a literal `·` are ring operations. With
   The first iteration has no predecessor; there `base ∈ [−L, L)` and a window
   of at most `L` give the same cases.
 
-The claim is tested exhaustively on four bits in `span`'s own tests. What it
-needs of the consumer is one signed width for the whole index: a narrow value
-extended into a wider sum is not its residue, and an unsigned wrap lands
-inside the buffer instead of below it. `loop_bounds_hoist::groups` refuses both:
-a group whose nodes compute in mixed widths, or in an unsigned one, keeps its
-guards.
+The claim is tested exhaustively on four bits in `span`'s own tests.
 
-`admit` also holds the span's own arithmetic inside `i128`: at most `MAX_DEPTH`
-levels, strides and windows below `2^32`, so the codegen transcription
-([`codegen/lowering/loops.md`](../../codegen/lowering/loops.md)) never wraps. `span_width` then names the narrowest
-width that is still exact — `Bits64` when `2^b + max(|lo|, |hi|) + Σ 2^(b+1)·|stride|
-+ extent + 1` stays under `2^63` for operands of `b` bits, `Bits128` otherwise —
-and the width travels as `axle_common::span_width::SpanWidth` on the precheck.
+What it needs of the consumer is one signed width for the whole index. A narrow value extended into a wider sum is not its residue, and an unsigned wrap lands inside the buffer instead of below it.
+
+`loop_bounds_hoist::groups` refuses both: a group whose nodes compute in mixed widths, or in an unsigned one, keeps its guards.
+
+`admit` also holds the span's own arithmetic inside `i128`: at most `MAX_DEPTH` levels, strides and windows below `2^32`, so the codegen transcription ([`codegen/lowering/loops.md`](../../codegen/lowering/loops.md)) never wraps.
+
+`span_width` then names the narrowest width that is still exact. It is `Bits64` when `2^b + max(|lo|, |hi|) + Σ 2^(b+1)·|stride| + extent + 1` stays under `2^63` for operands of `b` bits, and `Bits128` otherwise. The width travels as `axle_common::span_width::SpanWidth` on the precheck.
 
 `admit` answers `Some(L)` as the ceiling only for a width below 64 bits; a 64-bit
 index needs no ceiling, because a length is already at most `2^63 − 1`. An index

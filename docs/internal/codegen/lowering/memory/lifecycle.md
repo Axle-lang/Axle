@@ -85,6 +85,7 @@ has a mapping record for (`mmap_registry`, Linux) and calls `free` otherwise, so
 field or local `T[]` releases through the allocator that made it, libc or huge.
 `n` is the byte total recomputed from the `[capacity | length]` header only when the
 build reports release sizes (`ReleaseSize::Reported`), and constant zero otherwise.
+
 `emit_buffer_free` serves `DropArray`, a `Free` that is not a dynamic `T[]`, and the
 fallback for an element type with no sized array storage.
 
@@ -245,6 +246,7 @@ by the `nonnull` parameter attribute and the `!nonnull` load metadata.
 
 For field loads the verdict is stamped on `HirFieldExpr.load_attrs.nonnull` by
 `hir_analyses::abi::load_abi_attrs`. Codegen does not inspect the type at emit time.
+
 Beyond that, codegen takes LLVM's default: address `0` is undefined, and the optimiser
 may assume a `nonnull` pointer stays non-null. The function attribute
 `"null-pointer-is-valid"` is never set. A null dereference therefore miscompiles by

@@ -46,7 +46,9 @@ pub struct DocBlock {
 
 Dropped: plain `/* */`, the empty `/**/`, normal `//` comments, and any block with no prose. The `lines` feed a `@param` / `@return` / `@throws` tag parser.
 
-The tag vocabulary is one table, `DOC_TAGS` in `crates/6-tools/axle_lsp/src/hover/doc_tags.rs`: each tag's spelling, its usage line, its role in the rendered block (parameter, return, throws, informational) and whether `@` completion proposes it (`exception` is read as a `throws` alias and never proposed). The renderer and the completion read it, so a tag one understands is a tag the other knows.
+The tag vocabulary is one table, `DOC_TAGS` in `crates/6-tools/axle_lsp/src/hover/doc_tags.rs`. Each row gives the tag's spelling, its usage line, its role in the rendered block (parameter, return, throws, informational) and whether `@` completion proposes it. `exception` is read as a `throws` alias and never proposed.
+
+The renderer and the completion read it, so a tag one understands is a tag the other knows.
 
 ### The binding rule
 
@@ -69,7 +71,11 @@ See [Limits](#limits--uncabled) for what this means for a gap that holds a keywo
 - `DocComments::scan(source)` collects the blocks of both kinds, merged and sorted by start offset.
 - `markdown_for(source, decl_start)` returns the Markdown for the declaration starting at byte `decl_start` (a `HirFunction`, field or type span), or `None`. It uses `lines_for`, which picks the closest preceding block whose gap passes the binding rule.
 
-`hover.rs` appends the result after a `---` separator, below the type signature. `signature_help::callee_docs` reads the same scan for a callee declared in the open document. A declaration in another file of the unit is read from the `SourceMap` and scanned on demand (`DocCtx::doc_for_span`). `Document::doc_comments()` caches the scan per edit, not per request.
+`hover.rs` appends the result after a `---` separator, below the type signature.
+
+`signature_help::callee_docs` reads the same scan for a callee declared in the open document. A declaration in another file of the unit is read from the `SourceMap` and scanned on demand (`DocCtx::doc_for_span`).
+
+`Document::doc_comments()` caches the scan per edit, not per request.
 
 User docs appear in hover and signature help, not in completion. Completion items carry stdlib docs from the metadata (`completion::doc_markup`), and user symbols in completion carry no documentation. The scan uses no sema data: it is a pure source scan, keyed by the span sema already produced.
 

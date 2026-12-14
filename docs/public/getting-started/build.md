@@ -44,11 +44,13 @@ and set `LLVM_SYS_211_PREFIX` to its extracted root. The LLVM 21 Windows
 libraries are built against the static CRT (`/MT`), so the build needs a
 `+crt-static` rustflag. The repository's `.cargo/config.toml` sets it.
 
-No libxml2 is needed, even though that release names one. The build supplies the
-empty `libxml2s.lib` that `llvm-config --system-libs` asks for. The compiler also
-links LLD with LLVM's no-libxml2 manifest merger. The full, reproducible Windows
-setup, including the `.cargo/config.toml` and the Windows SDK `-L native=` paths,
-is in
+No libxml2 is needed, even though that release names one.
+
+The build supplies the empty `libxml2s.lib` that `llvm-config --system-libs` asks
+for. The compiler also links LLD with LLVM's no-libxml2 manifest merger.
+
+The full, reproducible Windows setup, including the `.cargo/config.toml` and the
+Windows SDK `-L native=` paths, is in
 [Build the compiler on Windows](./build-windows.md).
 
 ### Rust
@@ -95,9 +97,11 @@ the four crates, before you run anything that links a program.
 
 **The shipped archives are built differently.** `tools/scripts/build-libs.sh` builds
 the archives that ship. It uses a dated nightly and `-Zbuild-std`, which strips
-`std`'s panic reporter. A plain `cargo` build keeps the panic messages, so a
-binary built locally links larger than a released one. Run
-`tools/scripts/build-libs.sh` before you quote a binary size.
+`std`'s panic reporter.
+
+A plain `cargo` build keeps the panic messages, so a binary built locally links
+larger than a released one. Run `tools/scripts/build-libs.sh` before you quote a
+binary size.
 
 ## Run the test suite
 

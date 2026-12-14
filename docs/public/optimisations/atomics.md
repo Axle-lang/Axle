@@ -24,8 +24,9 @@ instruction** — everything around it was the cost.
 
 Axle removes the call. When the compiler resolves a call to one of
 these methods it emits the hardware atomic **at the call site**, and
-the emitted program contains no call into the shim at all. This page
-is what that means, which of the shim's behaviours had to be
+the emitted program contains no call into the shim at all.
+
+This page is what that means, which of the shim's behaviours had to be
 preserved to make it sound, and where it stops.
 
 ## The surface

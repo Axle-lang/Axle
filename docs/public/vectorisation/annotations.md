@@ -83,10 +83,14 @@ fn mulInto(out : i32[], a : i32[], b : i32[], n : i32) {
 ```
 
 Pins the vector width. `N` must be a positive integer literal no larger than the
-widest lane count the build's target CPU can execute. A larger request
-is rejected with **E0292**, and the message names the maximum. The ceiling
-follows the CPU and features the build targets (128-bit vectors by default),
-raised by `--target-cpu`, `--target-features` or `native`. See [SIMD](./simd.md#vectorizewidth-n) for the table of caps.
+widest lane count the build's target CPU can execute.
+
+A larger request is rejected with **E0292**, and the message names the maximum.
+
+The ceiling follows the CPU and features the build targets (128-bit vectors by
+default), raised by `--target-cpu`, `--target-features` or `native`.
+
+See [SIMD](./simd.md#vectorizewidth-n) for the table of caps.
 
 ### `@unroll(N)`
 
@@ -194,15 +198,19 @@ fn reportCorruptHeader(offset : i32) : i32 {
 ```
 
 Declares the function rarely run. It is kept out of line, and the function is
-marked `cold` for LLVM. A branch that calls it is laid out as the unlikely one,
-so the hot loop around it keeps its code tight. A function whose every path
-throws is already treated as cold. `@heat(cold)` says so for a function that
-returns.
+marked `cold` for LLVM.
+
+A branch that calls it is laid out as the unlikely one, so the hot loop around it
+keeps its code tight.
+
+A function whose every path throws is already treated as cold. `@heat(cold)` says
+so for a function that returns.
 
 The call stays a real call, with its calling convention. Values live across it
-in a loop must survive in callee-saved registers or on the stack. Mark the
-function you expect to run once in a long while, not one on the loop's common
-path.
+in a loop must survive in callee-saved registers or on the stack.
+
+Mark the function you expect to run once in a long while, not one on the loop's
+common path.
 
 #### `@inline(always | never)`
 
@@ -227,9 +235,12 @@ of the body. `always` asks for the body in every caller, however large it is.
 the compiler decides, and that is the right default in most code.
 
 `always` is a request, and the compiler will not fold a body where folding is
-unsafe. A function that calls itself directly or through a cycle, or that uses
-the arena, keeps an inlining hint instead of being folded. The annotation is
-accepted in both cases, and the compiler reports no error.
+unsafe.
+
+A function that calls itself directly or through a cycle, or that uses the arena,
+keeps an inlining hint instead of being folded.
+
+The annotation is accepted in both cases, and the compiler reports no error.
 
 `@inline(always)` beside `@heat(cold)` is a contradiction. One asks for the
 body in every caller and the other for it out of the hot path, so the pair is
@@ -263,10 +274,11 @@ class Index {
 ```
 
 `@upsert` tells the compiler what a container method does within a
-lookup-then-insert sequence. The role is a string. The roles are `probe`,
-`slot_read`, `slot_write`, `lookup` and `insert`. When a program performs a
-lookup and then an insert with the same key, the compiler can fuse both into a
-single probe of the table. See
+lookup-then-insert sequence. The role is a string, and the roles are `probe`,
+`slot_read`, `slot_write`, `lookup` and `insert`.
+
+When a program performs a lookup and then an insert with the same key, the
+compiler can fuse both into a single probe of the table. See
 [Loop and idiom rewrites: upsert fusion](../internals/loop-and-idiom-rewrites.md#upsert-fusion--one-probe-where-the-source-spends-two).
 
 ### `@derive(Trait, …)`
@@ -298,9 +310,11 @@ A class's `clone` is what `copy` calls to duplicate an object held by a struct
 ([Structs: `copy` and `own`](../memory/structs-copy-and-own.md#a-class-says-how-it-is-copied)).
 
 The expansion happens at parse time, so the generated methods go through normal
-lowering and stay correct as the class gains fields. The arguments are bare
-trait names. An unknown name, a quoted argument such as `@derive("Eq")`, or a
-collision with a hand-written method of the same name is rejected at parse time.
+lowering and stay correct as the class gains fields.
+
+The arguments are bare trait names. An unknown name, a quoted argument such as
+`@derive("Eq")`, or a collision with a hand-written method of the same name is
+rejected at parse time.
 See [Generics and traits: `@derive`](../language/generics-and-traits.md#derive--synthesised-boilerplate).
 
 ### `@target(…)`

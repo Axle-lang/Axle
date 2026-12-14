@@ -12,27 +12,37 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [may-throw](may-throw.md
 
 Computes two advisory layout facts.
 
-**Function coldness** — whether a user function was declared `@heat(cold)`
-(`HirFunction::heat`, set by the builder from the annotation), or its body
-leaves via `throw` on **every** path (an error-reporting helper that never
-returns normally).
-Stored on `HirProgram::cold_functions: HashSet<FunctionId>`. The classifier
-scans statements for the first guaranteed exit: a `throw` (cold), a
-`return` / any non-throw divergence (not cold), or fall-through (not cold);
-an `if`/`else` is cold only when both arms are. Computed with an **empty**
-cold set (purely syntactic `throw`), so this half needs no fixpoint.
-Codegen files the LLVM `cold` attribute into the declaration's attribute
-plan (`functions/declare.rs`, `DeclaredAttrs::with_cold`).
+**Function coldness.** A user function is cold when either of these holds:
 
-**Per-`if` cold-arm hints** — for every user `if`, which single arm is
-provably always-cold: it leaves via `throw`, **or** unconditionally calls
-a `cold_functions` member (transitive coldness, including a branch whose
-tail expression is a bare `fail(...)`), on every path. Stored on
-`HirProgram::cold_if_arms: HashMap<HirNodeId, ColdArm>`, keyed by the
-condition node, and read by codegen's `stmt::if_stmt` lowering to attach a
-`!prof` `branch_weights` node (`BranchProfile::UserColdArm`). Computed
-*after* the cold set is finished, so the transitive rule sees it. `Neither`
-(both or no arm cold) stamps nothing.
+- it was declared `@heat(cold)` (`HirFunction::heat`, set by the builder from the
+  annotation);
+- its body leaves via `throw` on **every** path (an error-reporting helper that never
+  returns normally).
+
+It is stored on `HirProgram::cold_functions: HashSet<FunctionId>`.
+
+The classifier scans statements for the first guaranteed exit:
+
+- a `throw` is cold;
+- a `return` or any non-throw divergence is not cold;
+- fall-through is not cold.
+
+An `if`/`else` is cold only when both arms are. This is computed with an **empty** cold
+set (purely syntactic `throw`), so this half needs no fixpoint. Codegen files the LLVM
+`cold` attribute into the declaration's attribute plan (`functions/declare.rs`,
+`DeclaredAttrs::with_cold`).
+
+**Per-`if` cold-arm hints.** For every user `if`, the page records which single arm is
+provably always-cold. An arm is always-cold when, on every path, it leaves via `throw`
+**or** unconditionally calls a `cold_functions` member. The transitive case includes a
+branch whose tail expression is a bare `fail(...)`.
+
+It is stored on `HirProgram::cold_if_arms: HashMap<HirNodeId, ColdArm>`, keyed by the
+condition node. Codegen's `stmt::if_stmt` lowering reads it to attach a `!prof`
+`branch_weights` node (`BranchProfile::UserColdArm`).
+
+This is computed *after* the cold set is finished, so the transitive rule sees it.
+`Neither` (both or no arm cold) stamps nothing.
 
 Both stamps are advisory — a miss only forgoes a layout hint, never
 affects correctness.

@@ -2,9 +2,10 @@
 
 Sema transforms the AST into HIR and stamps every semantic decision (typing, ownership, exceptions, escape, effects) that codegen consumes.
 
-**What.** `axle_sema` drives the pipeline that turns a parsed program into a typed, checked, annotated HIR (`axle_hir`): `axle_sema_lowering` builds it, `axle_sema_passes` checks and stamps it.
-**Why.** Codegen transcribes; it never re-derives a shape decision. Every such decision is a field
-written by a sema pass and read by codegen (see [`analyses/lowering-stamps.md`](analyses/lowering-stamps.md)).
+**What.** `axle_sema` drives the pipeline that turns a parsed program into a typed, checked, annotated HIR (`axle_hir`). `axle_sema_lowering` builds it, and `axle_sema_passes` checks and stamps it.
+
+**Why.** Codegen transcribes; it never re-derives a shape decision. Every such decision is a field written by a sema pass and read by codegen (see [`analyses/lowering-stamps.md`](analyses/lowering-stamps.md)).
+
 **How.** Four schedule tables run in a fixed order, each driven by the kernel `Pipeline`:
 
 ```text
@@ -14,7 +15,9 @@ AST ──lower──▶ HIR ──pre-check──▶ HIR ──checks──▶ 
                             before checks  diagnostics   after checks      analyses_run bits
 ```
 
-The pipeline only runs past lowering on a clean program (`ProgramRun::run`, which `SemaPipeline::run_recovering` calls only when neither the request nor lowering has reported an error), and it re-checks for errors after the blocking checks before the post-check rewrites start. The checks are blocking; the lowered HIR is still returned to tooling on error.
+The pipeline only runs past lowering on a clean program. `ProgramRun::run` is called by `SemaPipeline::run_recovering` only when neither the request nor lowering has reported an error.
+
+It re-checks for errors after the blocking checks, before the post-check rewrites start. The checks are blocking, but the lowered HIR is still returned to tooling on error.
 
 ## Public surface
 
@@ -285,12 +288,15 @@ root binding, loop-relative index, written locals), the ownership tables
 (retention, parameter store-away and capture, refcount co-ownership, the move
 predicates, the owned-`String` producers), the integer window/transfer pair and
 the transitive frame-suspension set the `async fn` gate reads.
+
 Each is there because two passes that run too far apart to share a stamped field
-must answer the same question identically, and a disagreement is a double free
-or an unguarded access rather than a missed optimisation. The crate boundary is
-what holds it: nothing in that layer can reach back up into a pass family.
+must answer the same question identically. A disagreement is a double free or an
+unguarded access rather than a missed optimisation.
+
+The crate boundary is what holds it: nothing in that layer can reach back up into a pass family.
 
 Entry-point flavours of `AnalyzeOptions`:
+
 - `for_user` — standard, no stdlib metadata wired (tests / early bring-up).
 - `for_stdlib` — building stdlib modules themselves; relaxes `E0014` for implicit exception classes; makes the entry point optional.
 - `with_stdlib(meta)` — user program against an externally-supplied stdlib (production CLI / LSP path after `OnceLock` deserialisation).
@@ -311,7 +317,7 @@ touch: `effects/`, `bounds/`, `length/`, `arithmetic/`, `memory/`, `layout/`,
 `dispatch/`, `abi/`, `loops/`, and `shared/` for the mechanisms no row runs.
 `mod.rs` re-exports every module, so `crate::hir_analyses::<pass>` names it
 wherever the folder put it. Each folder's `mod.rs` says what its family
-answers. The rows, then :
+answers. The rows, then:
 
 - **`may_throw`** — transitive throw set per function. Drives the
   `axle_has_exception` post-call poll skip.

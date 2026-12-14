@@ -232,7 +232,9 @@ fn main() : i32 {
 ## Never await inside a critical section
 
 `synchronized` takes a lock keyed by the **object's identity**. A
-`ReentrantLock` is such a lock, held as an object. Either one is owned by the
+`ReentrantLock` is such a lock, held as an object.
+
+Either one is owned by the
 **task** that entered it. It is re-entrant, so that task can walk straight back
 in. A sibling task waits on it like any other contender.
 
@@ -242,6 +244,7 @@ await lasts. A sibling whose progress the await depends on deadlocks with it.
 
 In an `async fn` the compiler refuses both halves. An `await` inside
 `synchronized` is **E0722**, and entering `synchronized` at all is **E0767**.
+
 Outside an `async fn` nothing refuses it, so keeping the section free of
 waits is your job:
 
@@ -414,7 +417,9 @@ class Cache {
 | `tryWriteLock()` | `() : bool` | none | never waits |
 
 Many readers can hold `readLock()` at once. `writeLock()` excludes all of them
-and every other writer. A waiting writer stops admitting new readers, so a
+and every other writer.
+
+A waiting writer stops admitting new readers, so a
 steady stream of readers cannot starve it. A reader that arrives after a
 writer has queued waits behind that writer. A task that already holds a read
 lock may take another one at once.
@@ -426,9 +431,13 @@ Each read hold belongs to the task that took it.
 
 ## Channels
 
-A channel carries `i32` values. `send` and `receive` wait when the queue is
+A channel carries `i32` values.
+
+`send` and `receive` wait when the queue is
 full or empty. That wait parks the **task**, so the producer and the consumer
-both make progress on one carrier. `trySend` and `tryReceive` never wait.
+both make progress on one carrier.
+
+`trySend` and `tryReceive` never wait.
 
 | Method | `BoundedChannel` | `UnboundedChannel` | Throws |
 |---|---|---|---|

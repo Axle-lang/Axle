@@ -30,7 +30,11 @@ Single-codepoint classification and case folding, over an `i32` codepoint. The p
 
 ## `std/core/bits`
 
-Bit-level arithmetic over raw patterns. The counts, the byte swaps and the 64-bit rotates lower to one LLVM intrinsic each (population count, leading or trailing zeros, byte swap, rotate, bit reverse), which the backend compiles to a single instruction where the target has one. The 32-bit rotates, the 32-bit bit reverse and the power-of-two helpers are plain Axle over shifts. The operand is a raw bit pattern, so the sign is ignored by the counts.
+Bit-level arithmetic over raw patterns.
+
+The counts, the byte swaps and the 64-bit rotates lower to one LLVM intrinsic each (population count, leading or trailing zeros, byte swap, rotate, bit reverse). The backend compiles each to a single instruction where the target has one.
+
+The 32-bit rotates, the 32-bit bit reverse and the power-of-two helpers are plain Axle over shifts. The operand is a raw bit pattern, so the sign is ignored by the counts.
 
 | fn | sig |
 |---|---|
@@ -42,7 +46,13 @@ Bit-level arithmetic over raw patterns. The counts, the byte swaps and the 64-bi
 | `isPowerOfTwo32` / `nextPowerOfTwo32` | `(i32) : bool` / `(i32) : i32` |
 | `isPowerOfTwo64` / `nextPowerOfTwo64` | `(i64) : bool` / `(i64) : i64` |
 
-**Conventions.** `leadingZerosN(0)` and `trailingZerosN(0)` are `N`. Rotates take `n` modulo the width. `nextPowerOfTwo*(x)` for `x <= 1` is `1`, and it saturates at the largest power of two the type holds (2^30 for `i32`, 2^62 for `i64`) instead of shifting into the sign bit, so above that bound the result is *below* `x`: a caller that sizes a buffer from it checks the bound first.
+**Conventions.**
+
+- `leadingZerosN(0)` and `trailingZerosN(0)` are `N`.
+- Rotates take `n` modulo the width.
+- `nextPowerOfTwo*(x)` for `x <= 1` is `1`.
+
+`nextPowerOfTwo*` saturates at the largest power of two the type holds (2^30 for `i32`, 2^62 for `i64`) instead of shifting into the sign bit. Above that bound the result is *below* `x`, so a caller that sizes a buffer from it checks the bound first.
 
 ## `std/core/bytes`
 
@@ -50,7 +60,11 @@ Shared byte-level primitives for the pure-Axle stdlib: the low-level toolbox tha
 
 **Two lengths.** A `string` has a byte length and a codepoint length, and they differ on any non-ASCII text. `byteLength` counts octets and is the bound of a `byteAt` walk. `length` counts codepoints and is the bound of a character walk. The byte walkers in this module use `byteLength`.
 
-**Buffers.** A scratch buffer is an allocation from `new T[n]` (see [`../memory/tiers/dynamic-arrays.md`](../memory/tiers/dynamic-arrays.md)), addressed as a `ptr<i8>`. The buffer travels as a pointer rather than an `i64`, so each access keeps the provenance of its allocation. An address carried as an integer would force a `(buffer + offset) as ptr<i8>` cast at every access, and the resulting `inttoptr` is a pointer that alias analysis must assume can point anywhere. `bytePtrFromAddr` is the one confined adapter from a raw address, used where scratch space is a stack `i32[N]` array, the one shape that cannot decay to a pointer.
+**Buffers.** A scratch buffer is an allocation from `new T[n]` (see [`../memory/tiers/dynamic-arrays.md`](../memory/tiers/dynamic-arrays.md)), addressed as a `ptr<i8>`.
+
+The buffer travels as a pointer rather than an `i64`, so each access keeps the provenance of its allocation. An address carried as an integer would force a `(buffer + offset) as ptr<i8>` cast at every access. The resulting `inttoptr` is a pointer that alias analysis must assume can point anywhere.
+
+`bytePtrFromAddr` is the one confined adapter from a raw address. It is used where scratch space is a stack `i32[N]` array, the one shape that cannot decay to a pointer.
 
 | fn | sig | role |
 |---|---|---|
