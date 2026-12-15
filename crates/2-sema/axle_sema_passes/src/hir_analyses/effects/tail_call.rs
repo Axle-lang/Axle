@@ -1,6 +1,7 @@
 //! Tail-call analysis — stamps `effect.tail_position` on every `Call`:
 //! `Tail` when it occurs directly as the payload of a `Return` statement AND
-//! its arguments are all by-value scalars, so codegen can put the LLVM `tail`
+//! its arguments are all by-value scalars or this function's own read-only
+//! parameters passed on whole, so codegen can put the LLVM `tail`
 //! qualifier on its call site, and `No` everywhere else. The sole writer of
 //! the stamp.
 //!
@@ -10,11 +11,14 @@
 //!     descends into `If`, `While`, `DoWhile`, `ForOf` and `TryCatch`
 //!     bodies so a return nested inside those still gets picked up; a
 //!     counted `ForLoop` and a nested `Block` are not descended.
-//!   * Every argument's HIR type must be a by-value scalar. Passing
-//!     a pointer into a caller alloca through a `tail` call lets LLVM
-//!     deallocate that alloca before the jump — the callee's first
-//!     stack push then clobbers the bytes. This gate is checked here
-//!     so the set only holds sites codegen can stamp unconditionally.
+//!   * Every argument's HIR type must be a by-value scalar, or the function's own
+//!     read-only parameter handed on as the storage it was given (stamped by
+//!     `param_passing`). Passing a pointer into a caller alloca through a `tail`
+//!     call lets LLVM deallocate that alloca before the jump — the callee's first
+//!     stack push then clobbers the bytes — whereas a read-only parameter's
+//!     storage belongs to the caller's caller, which the jump does not release.
+//!     This gate is checked here so the set only holds sites codegen can stamp
+//!     unconditionally.
 //!   * The implicit-tail-result case (a block whose `result`
 //!     expression is a call when the block sits at the function
 //!     tail) is **not** tagged here. Generalising to it requires a
@@ -30,8 +34,10 @@
 //! ([`verdict`], [`journal`]). The two schedule rows that run the walk file under
 //! their own names, the later one being the verdict of the rewritten bodies.
 
-use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::TailPosition;
+use std::collections::HashSet;
+
+use axle_hir_core::ids::{FunctionId, ParamId};
+use axle_hir_core::verdict::{ParamPassing, TailPosition};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -76,6 +82,12 @@ fn stamp(program: &mut HirProgram, pass: &'static str) {
         let marker = TailMarker {
             pass,
             function: f.id,
+            read_only_params: f
+                .params
+                .iter()
+                .filter(|p| p.passing == ParamPassing::ByReadOnlyAddress)
+                .map(|p| p.id)
+                .collect(),
         };
         marker.mark_block(&mut f.body);
     }
@@ -98,6 +110,9 @@ impl HirVisitMut for ClearTails {
 struct TailMarker {
     pass: &'static str,
     function: FunctionId,
+    /// The parameters the function takes behind a read-only address: an
+    /// argument that passes one on holds storage of the caller's caller.
+    read_only_params: HashSet<ParamId>,
 }
 
 impl TailMarker {
@@ -179,9 +194,11 @@ impl TailMarker {
         let HirExprKind::Call(call) = &mut value.kind else {
             return;
         };
-        let verdict = TailVerdict::of(call);
+        let verdict = TailVerdict::of(call, |param| self.read_only_params.contains(&param));
         match verdict {
-            TailVerdict::Tail => call.effect.set_tail_position(TailPosition::Tail),
+            TailVerdict::Tail | TailVerdict::TailForwarding => {
+                call.effect.set_tail_position(TailPosition::Tail);
+            }
             TailVerdict::Refused { .. } => {}
         }
         verdict.file(TailSite {
@@ -197,11 +214,12 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::ReadOnlyArgSource;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
-    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
     use axle_hir::stmt::{
         HirBlock, HirCatchClause, HirDoWhileStmt, HirElse, HirForLoopStmt, HirIfStmt, HirStmt,
         HirStmtKind, HirTryCatchStmt, HirWhileStmt,
@@ -391,6 +409,78 @@ mod tests {
         let mut p = HirProgram::new();
         let args = vec![typed(1, HirType::I64), pointer_local(2)];
         p.push_function(fn_with_body(vec![return_stmt(call_with_args(42, args))]));
+        compute(&mut p);
+        assert!(!is_tagged(&p, 42));
+    }
+
+    const FORWARDED_PARAM: ParamId = ParamId::new(0);
+    const OTHER_PARAM: ParamId = ParamId::new(1);
+
+    /// A struct-typed read of the parameter `param`: the shape a forwarded
+    /// argument has, which the scalar gate alone refuses.
+    fn struct_param(id: u32, param: ParamId) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::User(TypeId::new(1)),
+            HirExprKind::Param(param),
+        )
+    }
+
+    /// `return callee(<struct parameter>)` in a function whose parameter 0 is
+    /// taken as `passing`, the call stamped to forward `stamped`.
+    fn forwarding_program(passing: ParamPassing, stamped: ParamId) -> HirProgram {
+        let mut call = call_with_args(42, vec![struct_param(1, FORWARDED_PARAM)]);
+        if let HirExprKind::Call(c) = &mut call.kind {
+            c.effect.set_read_only_arg_source(
+                0,
+                1,
+                ReadOnlyArgSource::CallersIncomingCopy(stamped),
+            );
+        }
+        let mut function = fn_with_body(vec![return_stmt(call)]);
+        let mut param = HirParameter {
+            id: FORWARDED_PARAM,
+            ..Default::default()
+        };
+        param.set_passing(passing);
+        function.params.push(param);
+        let mut p = HirProgram::new();
+        p.push_function(function);
+        p
+    }
+
+    /// The caller's own read-only parameter, passed on, is storage of the
+    /// caller's caller: the jump does not release it.
+    #[test]
+    fn test_tail_call_forwarded_read_only_parameter_is_tagged() {
+        let mut p = forwarding_program(ParamPassing::ByReadOnlyAddress, FORWARDED_PARAM);
+        compute(&mut p);
+        assert!(is_tagged(&p, 42));
+    }
+
+    /// Without the stamp the same argument is a copy in this frame.
+    #[test]
+    fn test_tail_call_unstamped_struct_parameter_is_not_tagged() {
+        let mut p = HirProgram::new();
+        let call = call_with_args(42, vec![struct_param(1, FORWARDED_PARAM)]);
+        p.push_function(fn_with_body(vec![return_stmt(call)]));
+        compute(&mut p);
+        assert!(!is_tagged(&p, 42));
+    }
+
+    /// A stamp naming another parameter does not describe this argument.
+    #[test]
+    fn test_tail_call_stamp_for_another_parameter_is_not_tagged() {
+        let mut p = forwarding_program(ParamPassing::ByReadOnlyAddress, OTHER_PARAM);
+        compute(&mut p);
+        assert!(!is_tagged(&p, 42));
+    }
+
+    /// A parameter passed by value is a slot of this frame whatever the stamp says.
+    #[test]
+    fn test_tail_call_forwarded_by_value_parameter_is_not_tagged() {
+        let mut p = forwarding_program(ParamPassing::ByValue, FORWARDED_PARAM);
         compute(&mut p);
         assert!(!is_tagged(&p, 42));
     }

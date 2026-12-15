@@ -1622,3 +1622,18 @@ of one build.
 **What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
 is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
 see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 96 — `Reason` gains the tail call that takes nothing from its frame
+
+**What changed:** `Reason` gains `ReturnedCallTakesNothingFromThisFrame`, appended after the last
+variant 95 carried. It is the rule the journal files when a returned call may carry `tail` because
+each argument is a by-value scalar or the function's own read-only parameter passed on as the storage
+it was given.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 95 reader produced decodes
+identically. `Reason` rides `Stamped<T>`, which a carried stdlib body holds.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.

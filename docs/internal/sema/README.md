@@ -214,7 +214,7 @@ analyses table.
 **Rows, in order:**
 
 ```
-error_numbering · may_throw · tail_call · call_effects · purity · termination
+error_numbering · may_throw · read_only_forwarding · tail_call · call_effects · purity · termination
 cold_fn · arena_usage · nofree · ctor_init · zero_init · loop_shape
 alloc_routing · loop_arena_scope · trip_count · loop_unroll · len_source
 field_len · index_signedness · scalar_signedness · range · bounds_dom
@@ -321,8 +321,11 @@ answers. The rows, then:
 
 - **`may_throw`** — transitive throw set per function. Drives the
   `axle_has_exception` post-call poll skip.
+- **`read_only_forwarding`** — a call argument that is the function's own
+  read-only struct parameter, passed on whole to a read-only parameter. Drives
+  the omitted argument copy in codegen and the `tail_call` gate below.
 - **`tail_call`** — `Return(Some(Call(_)))` whose args are all
-  by-value scalars. Drives the LLVM `tail` qualifier.
+  by-value scalars or such forwarded parameters. Drives the LLVM `tail` qualifier.
 - **`purity`** — per-function memory effects. Drives `memory(none)` /
   `readonly` / `writeonly` plus `nofree` / `nosync`.
 - **`termination`** — divergent shapes (`while (true)` without break,

@@ -25,6 +25,13 @@ impl TailVerdict {
                     "every argument is a by-value scalar, so the returned call may carry `tail`"
                         .to_string(),
                 ),
+                TailVerdict::TailForwarding => (
+                    Outcome::Applied(Reason::ReturnedCallTakesNothingFromThisFrame),
+                    "every argument is a by-value scalar or this function's own read-only \
+                     parameter passed on as the storage it was given, so nothing points into \
+                     this frame and the returned call may carry `tail`"
+                        .to_string(),
+                ),
                 TailVerdict::Refused { argument } => (
                     Outcome::Declined(Blocker::ArgumentNotByValueScalar),
                     format!(

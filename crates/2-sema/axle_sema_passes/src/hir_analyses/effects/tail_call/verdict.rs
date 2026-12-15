@@ -4,7 +4,7 @@
 //! stamp and the journal line both read it, so they are one derivation and cannot
 //! disagree about a site.
 
-use axle_hir_core::ids::{FunctionId, HirNodeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
 
 use axle_hir::expr::HirCallExpr;
 
@@ -13,6 +13,10 @@ use axle_hir::expr::HirCallExpr;
 pub(super) enum TailVerdict {
     /// Every argument is a by-value scalar: the call may carry `tail`.
     Tail,
+    /// Every argument is a by-value scalar or the storage this function's own
+    /// read-only parameter was handed, which lives in its caller's frame: the
+    /// call may carry `tail`.
+    TailForwarding,
     /// An argument may point into the caller's frame, which a `tail` call
     /// releases before the callee reads it.
     Refused {
@@ -22,15 +26,21 @@ pub(super) enum TailVerdict {
 }
 
 impl TailVerdict {
-    /// The verdict for `call`, the payload of a `return`.
-    pub(super) fn of(call: &HirCallExpr) -> Self {
-        let first_not_scalar = call
-            .args
-            .iter()
-            .position(|argument| !argument.ty.is_by_value_scalar());
-        match first_not_scalar {
-            Some(argument) => TailVerdict::Refused { argument },
-            None => TailVerdict::Tail,
+    /// The verdict for `call`, the payload of a `return`, in a function whose
+    /// read-only parameters `is_read_only_param` says.
+    pub(super) fn of(call: &HirCallExpr, is_read_only_param: impl Fn(ParamId) -> bool) -> Self {
+        let mut forwarding = false;
+        for (index, argument) in call.args.iter().enumerate() {
+            let source = call.effect.read_only_arg_source(index);
+            if argument.is_forwarded_as(source, &is_read_only_param) {
+                forwarding = true;
+            } else if !argument.ty.is_by_value_scalar() {
+                return TailVerdict::Refused { argument: index };
+            }
+        }
+        match forwarding {
+            true => TailVerdict::TailForwarding,
+            false => TailVerdict::Tail,
         }
     }
 }

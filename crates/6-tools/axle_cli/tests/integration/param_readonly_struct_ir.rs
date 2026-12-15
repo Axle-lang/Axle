@@ -156,3 +156,35 @@ fn test_param_readonly_forwarded_local_copy_still_gets_its_own_slot() {
         body.join("\n")
     );
 }
+
+const FORWARDED_TAIL: &str =
+    "tests/samples/compile_pass/optimize/param_readonly_forwarded_tail_ir_shape.axle";
+
+/// Whether the body of `function` calls `shade` with the `tail` qualifier.
+fn calls_shade_as_tail(ir: &str, function: &str) -> bool {
+    let (_, body) = definition_of(ir, function);
+    body.iter()
+        .any(|l| l.contains("tail call ") && l.contains("@shade("))
+}
+
+#[test]
+fn test_param_readonly_forwarded_tail_call_carries_the_tail_qualifier() {
+    for level in [OptLevel::O0, OptLevel::O2] {
+        let ir = raw_ir_at(FORWARDED_TAIL, level);
+
+        assert!(
+            calls_shade_as_tail(&ir, "relay_tail"),
+            "{level:?}: the forwarded storage is the caller's caller's, so the jump may happen"
+        );
+    }
+}
+
+#[test]
+fn test_param_readonly_forwarded_tail_call_over_a_local_copy_stays_a_plain_call() {
+    let ir = raw_ir_at(FORWARDED_TAIL, OptLevel::O2);
+
+    assert!(
+        !calls_shade_as_tail(&ir, "relay_copy_tail"),
+        "the local's copy lives in this frame, which a jump would release"
+    );
+}

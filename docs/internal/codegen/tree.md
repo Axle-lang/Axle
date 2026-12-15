@@ -409,13 +409,13 @@ src/
       dispatch.rs                             36
       mod.rs                                  49
       steps.rs                               121
-  error/                                    2202  (20 files)
+  error/                                    2208  (20 files)
     codegen_error.rs                          64
     constructors.rs                           51
     ir_error.rs                               30
     mod.rs                                    21
     tests.rs                                 138  [test]
-    msg/                                    2036  (15 files)
+    msg/                                    2042  (15 files)
       builtin.rs                             295
       cast.rs                                 41
       exception.rs                            94
@@ -423,12 +423,12 @@ src/
       layout.rs                               98
       mod.rs                                  43
       runtime.rs                             147
-      invariants/                           1234  (8 files)
+      invariants/                           1240  (8 files)
         concurrency.rs                       141
         control_flow.rs                      210
         hir_contract.rs                      197
         lowering_sites.rs                    284
-        memory.rs                            256
+        memory.rs                            262
         mod.rs                                43
         tests.rs                             162  [test]
         types.rs                             103
@@ -452,8 +452,8 @@ src/
     mod.rs                                    16
     termination.rs                            38
     tests.rs                                 148  [test]
-  expr/                                     4662  (29 files)
-    args.rs                                  354
+  expr/                                     4653  (29 files)
+    args.rs                                  345
     args_tests.rs                            353
     calls.rs                                 358
     casts.rs                                 340

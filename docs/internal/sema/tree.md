@@ -716,21 +716,22 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            51034  (376 files)
+  hir_analyses/                            51247  (377 files)
     mod.rs                                   150
-    schedule.rs                              411
+    schedule.rs                              420
     schedule_bounds.rs                       132
     schedule_calls.rs                         69
     schedule_row.rs                           94
-    abi/                                    2126  (19 files)
+    abi/                                    2296  (20 files)
       call_convention.rs                      55
       crate_symbols.rs                        47
       load_abi_attrs.rs                      270
       main_signature.rs                       19
-      mod.rs                                  16
+      mod.rs                                  17
       param_abi_attrs.rs                     448
       param_ref_attrs.rs                     120
       param_ref_walk.rs                      393
+      read_only_forwarding.rs                169
       return_pointer_claim.rs                 35
       window_claims.rs                        55
       call_convention/                       139  (3 files)
@@ -951,7 +952,7 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   53
-    effects/                                4183  (37 files)
+    effects/                                4217  (37 files)
       arena_usage.rs                          49
       body_stamps.rs                          76
       call_effects.rs                        378
@@ -965,7 +966,7 @@ src/
       mod.rs                                  24
       nofree.rs                              283
       purity.rs                              390
-      tail_call.rs                           194
+      tail_call.rs                           211
       tail_expr.rs                            75
       call_effects/                           75  (1 files)
         caches.rs                             75
@@ -984,10 +985,10 @@ src/
         journal.rs                           198
         journal_tests.rs                     327  [test]
         patterns.rs                           54
-      tail_call/                              93  (3 files)
-        journal.rs                            46
+      tail_call/                             110  (3 files)
+        journal.rs                            53
         journal_tests.rs                     204  [test]
-        verdict.rs                            47
+        verdict.rs                            57
       termination/                           720  (7 files)
         call_edges.rs                         64
         compute.rs                           146
@@ -1271,7 +1272,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76714  (439 files)
+  hir_passes/                              76545  (438 files)
     config.rs                                289
     mod.rs                                    63
     temp_local.rs                            140
@@ -1297,7 +1298,7 @@ src/
         segments/                            489  (2 files)
           dispatch.rs                         96
           mod.rs                             393
-    dispatch/                               4152  (22 files)
+    dispatch/                               3983  (21 files)
       bound_dispatch.rs                      252
       mod.rs                                  12
       shared_trait_call.rs                   320
@@ -1315,10 +1316,9 @@ src/
       inline_trivial/                        419  (2 files)
         mod.rs                               366
         substitute.rs                         53
-      param_passing/                        1465  (8 files)
-        forward.rs                           163
+      param_passing/                        1296  (7 files)
         lend.rs                              161
-        mod.rs                                51
+        mod.rs                                45
         read_only.rs                         316
         read_only_tests.rs                   419
         source_tests.rs                      375  [test]

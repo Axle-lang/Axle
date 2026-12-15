@@ -386,4 +386,11 @@ pub enum Reason {
     ///
     /// Appended, not placed by family: the metadata blob tags reasons by index.
     ArgumentForwardedWithoutCopy,
+
+    /// Every argument of the returned call is a by-value scalar or the caller's
+    /// own read-only parameter passed on as the storage it was given, so none
+    /// points into this frame and the call may carry `tail`.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    ReturnedCallTakesNothingFromThisFrame,
 }

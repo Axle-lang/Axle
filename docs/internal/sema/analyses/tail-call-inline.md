@@ -44,10 +44,12 @@ detector is conservative:
   is listed explicitly, so a new `HirStmtKind` breaks compilation instead of being
   dropped.
 - **Arguments.** Every argument must be a by-value scalar
-  (`args_are_by_value_scalar`, `a.ty.is_by_value_scalar()`). A call passing a
-  non-scalar argument is not recorded, because a tail call may not outlive a frame
-  that still owns such a value: a pointer into a caller alloca passed through a
-  `tail` call lets LLVM release that alloca before the jump.
+  (`a.ty.is_by_value_scalar()`) or the function's own read-only parameter passed on
+  as the storage it was given (`read_only_forwarding`, asked through
+  `HirExpr::is_forwarded_as`). Any other argument is not recorded, because a tail
+  call may not outlive a frame that still owns such a value: a pointer into a
+  caller alloca passed through a `tail` call lets LLVM release that alloca before
+  the jump, whereas a read-only parameter's storage belongs to the caller's caller.
 
 The pass is the sole writer of `HirCallExpr.effect.tail_position`. It first resets
 every call to `TailPosition::No`, then stamps `TailPosition::Tail` on each
@@ -59,11 +61,14 @@ which would lose every call a rewrite re-minted. Codegen reads the per-node fiel
 emits the `tail` qualifier on the matching call instruction, which is "sema decides,
 codegen reads" (CONV-001).
 
-Guard: `stamp_freshness.rs`'s `test_every_tail_call_is_returned_with_scalar_arguments`,
-which holds every `Tail` on the final bodies of the corpus to a `return f(scalars)`.
+Guard: `stamp_freshness.rs`'s
+`test_every_tail_call_is_returned_with_arguments_that_leave_nothing_in_the_frame`, which holds
+every `Tail` on the final bodies of the corpus to a `return f(..)` whose arguments are scalars or
+forwarded read-only parameters.
 
 **The journal.** Each returned call the walk reaches files one line at the call
-(`Subject::TailQualifier`): `ReturnedCallTakesOnlyScalars` when it is marked, or
+(`Subject::TailQualifier`): `ReturnedCallTakesOnlyScalars` or, when an argument is a forwarded
+read-only parameter, `ReturnedCallTakesNothingFromThisFrame` when it is marked, or
 the refusal `ArgumentNotByValueScalar` naming the first argument that is not a
 by-value scalar. The verdict (`TailVerdict`,
 `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/verdict.rs`) is one

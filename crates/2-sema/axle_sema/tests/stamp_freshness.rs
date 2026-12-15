@@ -21,11 +21,11 @@ mod support;
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::HirNodeId;
-use axle_hir_core::verdict::TailPosition;
+use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::verdict::{ParamPassing, TailPosition};
 
 use axle_hir::expr::{HirExpr, HirExprKind, NodeEffect};
-use axle_hir::program::HirProgram;
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -98,19 +98,23 @@ fn test_no_free_function_releases_nothing_in_its_final_body() {
 }
 
 /// Every call stamped `Tail` is, in the body codegen receives, the direct
-/// value of a `return` and passes only by-value scalars: the shape `tail_call`
-/// recognises. Asked of the final bodies, so a rewrite that moved a stamped
-/// call out of return position, or handed it a pointer, shows here.
+/// value of a `return` and passes only by-value scalars or the function's own
+/// read-only parameters passed on: the shape `tail_call` recognises. Asked of
+/// the final bodies, so a rewrite that moved a stamped call out of return
+/// position, or handed it a pointer into the frame, shows here.
 #[test]
-fn test_every_tail_call_is_returned_with_scalar_arguments() {
+fn test_every_tail_call_is_returned_with_arguments_that_leave_nothing_in_the_frame() {
     let mut stamped = 0;
     let mut disagreements = Vec::new();
     for (name, program) in corpus() {
         for f in program.iter_user_functions() {
-            let mut tails = TailCalls::default();
+            let mut tails = TailCalls::of(f);
             walk_hir_block(&mut tails, &f.body);
             stamped += tails.calls.len();
-            for call in tails.calls.difference(&tails.returned_with_scalars) {
+            for call in tails
+                .calls
+                .difference(&tails.returned_without_frame_pointers)
+            {
                 disagreements.push(format!("  {name}: `{}` call {call:?}", f.name));
             }
         }
@@ -121,7 +125,7 @@ fn test_every_tail_call_is_returned_with_scalar_arguments() {
     );
     assert!(
         disagreements.is_empty(),
-        "a call reaches codegen stamped `Tail` outside a `return f(scalars)`:\n{}",
+        "a call reaches codegen stamped `Tail` outside a `return f(..)` whose arguments leave nothing in the frame:\n{}",
         disagreements.join("\n")
     );
 }
@@ -184,22 +188,43 @@ impl HirVisit for Releases {
     }
 }
 
-/// The ids of the calls of a body stamped `Tail`.
-#[derive(Default)]
+/// The ids of the calls of a body stamped `Tail`, in a function whose
+/// read-only parameters are `read_only_params`.
 struct TailCalls {
     /// The calls stamped `Tail`.
     calls: HashSet<HirNodeId>,
     /// The calls that are the direct value of a `return` and pass only
-    /// by-value scalars.
-    returned_with_scalars: HashSet<HirNodeId>,
+    /// by-value scalars or a read-only parameter of the function passed on.
+    returned_without_frame_pointers: HashSet<HirNodeId>,
+    read_only_params: HashSet<ParamId>,
+}
+
+impl TailCalls {
+    fn of(function: &HirFunction) -> Self {
+        Self {
+            calls: HashSet::new(),
+            returned_without_frame_pointers: HashSet::new(),
+            read_only_params: function
+                .params
+                .iter()
+                .filter(|p| p.passing == ParamPassing::ByReadOnlyAddress)
+                .map(|p| p.id)
+                .collect(),
+        }
+    }
 }
 
 impl HirVisit for TailCalls {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Return(Some(value)) = &stmt.kind {
             if let HirExprKind::Call(call) = &value.kind {
-                if call.args.iter().all(|a| a.ty.is_by_value_scalar()) {
-                    self.returned_with_scalars.insert(value.id);
+                let leaves_nothing = call.args.iter().enumerate().all(|(index, a)| {
+                    let source = call.effect.read_only_arg_source(index);
+                    a.ty.is_by_value_scalar()
+                        || a.is_forwarded_as(source, |param| self.read_only_params.contains(&param))
+                });
+                if leaves_nothing {
+                    self.returned_without_frame_pointers.insert(value.id);
                 }
             }
         }

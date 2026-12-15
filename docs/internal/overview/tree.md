@@ -411,10 +411,10 @@ src/
     mod.rs                                     8
     operators.rs                             341
     update.rs                                 28
-  stamp/                                     607  (3 files)
+  stamp/                                     614  (3 files)
     mod.rs                                   131
     pass.rs                                   87
-    reason.rs                                389
+    reason.rs                                396
   tables/                                   1601  (11 files)
     atomics.rs                               144
     builtin_properties.rs                    120
@@ -583,11 +583,11 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1172  [test]
-  expr/                                     7654  (54 files)
+  expr/                                     7676  (54 files)
     kind.rs                                  478
     mod.rs                                    75
     node.rs                                   64
-    predicates.rs                            378
+    predicates.rs                            400
     project.rs                               390
     calls/                                  1462  (7 files)
       arg_mem.rs                             158

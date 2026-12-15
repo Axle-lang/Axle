@@ -10,9 +10,9 @@
 //! keeping a second copy of the shape match. The two modules are split by the
 //! question asked, not by the syntax looked at.
 
-use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::ops::CastKind;
-use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
+use axle_hir_core::verdict::{ArithOverflow, PlainOverflow, ReadOnlyArgSource};
 
 use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
@@ -97,6 +97,28 @@ impl HirExpr {
             &self.kind,
             HirExprKind::AddrOf(inner) if matches!(inner.kind, HirExprKind::Local(_))
         )
+    }
+
+    /// `true` when `self` is, read whole, the read-only parameter `source` names,
+    /// so the call it is an argument of passes the storage that parameter was
+    /// handed. `is_read_only_param` says which parameters of the enclosing
+    /// function are taken behind a read-only address.
+    ///
+    /// The one definition of "forwarded": the analysis that stamps the call and
+    /// the one that lets a returned call carry `tail` ask it of the same
+    /// argument, so they cannot disagree about which calls point into the frame.
+    pub fn is_forwarded_as(
+        &self,
+        source: ReadOnlyArgSource,
+        is_read_only_param: impl Fn(ParamId) -> bool,
+    ) -> bool {
+        match source {
+            ReadOnlyArgSource::FreshCopy => false,
+            ReadOnlyArgSource::CallersIncomingCopy(named) => {
+                matches!(self.kind, HirExprKind::Param(read) if read == named)
+                    && is_read_only_param(named)
+            }
+        }
     }
 
     /// `self` with every enclosing `NullableWrap` cast removed — the implicit
