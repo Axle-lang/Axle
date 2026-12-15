@@ -60,6 +60,33 @@ fn shiftThenAddScalar(mut d : i32[], s : i32[], n : i32) {
     for (i of 0..n) { d[i] = (s[i] >> 1) + (s[i] << 1); }
 }
 
+fn shiftInPlaceRightVector(mut d : i32[], n : i32) {
+    for (i of 0..n) { d[i] >>= 2; }
+}
+
+fn shiftInPlaceRightScalar(mut d : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] >>= 2; }
+}
+
+fn shiftInPlaceLogicalVector(mut d : i32[], n : i32) {
+    for (i of 0..n) { d[i] >>>= 3; }
+}
+
+fn shiftInPlaceLogicalScalar(mut d : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] >>>= 3; }
+}
+
+fn shiftInPlaceLeftByCountVector(mut d : u32[], count : u32, n : i32) {
+    for (i of 0..n) { d[i] <<= count; }
+}
+
+fn shiftInPlaceLeftByCountScalar(mut d : u32[], count : u32, n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] <<= count; }
+}
+
 fn main() : i32 {
     let count : i32 = 19;
     var signed : i32[] = new i32[19];
@@ -106,5 +133,22 @@ fn main() : i32 {
     shiftThenAddVector(mut signedVector, signed, count);
     shiftThenAddScalar(mut signedScalar, signed, count);
     for (k of 0..19) { if (signedVector[k] != signedScalar[k]) { return 6; } }
+
+    for (k of 0..19) { signedVector[k] = signed[k]; signedScalar[k] = signed[k]; }
+    shiftInPlaceRightVector(mut signedVector, count);
+    shiftInPlaceRightScalar(mut signedScalar, count);
+    for (k of 0..19) { if (signedVector[k] != signedScalar[k]) { return 7; } }
+
+    for (k of 0..19) { signedVector[k] = signed[k]; signedScalar[k] = signed[k]; }
+    shiftInPlaceLogicalVector(mut signedVector, count);
+    shiftInPlaceLogicalScalar(mut signedScalar, count);
+    for (k of 0..19) { if (signedVector[k] != signedScalar[k]) { return 8; } }
+
+    for (shift of 0..32) {
+        for (k of 0..19) { unsignedVector[k] = unsigned[k]; unsignedScalar[k] = unsigned[k]; }
+        shiftInPlaceLeftByCountVector(mut unsignedVector, shift as u32, count);
+        shiftInPlaceLeftByCountScalar(mut unsignedScalar, shift as u32, count);
+        for (k of 0..19) { if (unsignedVector[k] != unsignedScalar[k]) { return 9; } }
+    }
     return 0;
 }

@@ -117,6 +117,23 @@ fn test_shift_by_a_parameter_count_shifts_whole_vectors() {
     }
 }
 
+#[test]
+fn test_compound_shift_loops_are_vector_shifts_of_the_lane_signedness() {
+    let ir = raw_ir(SHIFTS);
+
+    for (function, shift) in [
+        ("shiftInPlaceRightVector", "ashr <4 x i32>"),
+        ("shiftInPlaceLogicalVector", "lshr <4 x i32>"),
+        ("shiftInPlaceLeftByCountVector", "shl <4 x i32>"),
+    ] {
+        let body = function_body(&ir, function);
+        assert!(
+            body.contains(shift),
+            "the in-place form of `{function}` must shift whole vectors with `{shift}`:\n{body}"
+        );
+    }
+}
+
 /// One lane type of the exhaustive sample: its spelling, its width in bits, and
 /// whether its right shift is arithmetic.
 struct LaneType {

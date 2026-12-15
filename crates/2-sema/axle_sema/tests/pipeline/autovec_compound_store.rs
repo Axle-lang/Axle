@@ -33,6 +33,16 @@ fn vector_loops(body: &str) -> usize {
     ))
 }
 
+/// An in-place update of an `i32` element, with `k` a count the loop does not change.
+fn integer_update_vector_loops(body: &str) -> usize {
+    vector_loops_in(&format!(
+        "fn update(mut d : i32[], s : i32[], k : i32, n : i32) : void {{
+    for (i of 0..n) {{ {body} }}
+}}
+"
+    ))
+}
+
 /// An integer fold into a scalar local.
 fn integer_fold_vector_loops(body: &str) -> usize {
     vector_loops_in(&format!(
@@ -82,4 +92,32 @@ fn test_autovec_compound_division_into_an_element_stays_scalar() {
 #[test]
 fn test_autovec_compound_bitwise_integer_fold_is_vectorised() {
     assert!(integer_fold_vector_loops("acc ^= s[i];") > 0);
+}
+
+#[test]
+fn test_autovec_compound_shift_by_a_literal_is_vectorised() {
+    for body in ["d[i] <<= 3;", "d[i] >>= 3;", "d[i] >>>= 3;"] {
+        assert!(
+            integer_update_vector_loops(body) > 0,
+            "`{body}` shifts every lane by the same count"
+        );
+    }
+}
+
+#[test]
+fn test_autovec_compound_shift_by_an_unchanging_count_is_vectorised() {
+    assert!(integer_update_vector_loops("d[i] <<= k;") > 0);
+}
+
+#[test]
+fn test_autovec_compound_shift_matches_the_assignment_spelled_out() {
+    let compound = integer_update_vector_loops("d[i] <<= 2;");
+    let explicit = integer_update_vector_loops("d[i] = d[i] << 2;");
+    assert!(compound > 0);
+    assert_eq!(compound, explicit);
+}
+
+#[test]
+fn test_autovec_compound_shift_by_a_count_that_varies_per_lane_stays_scalar() {
+    assert_eq!(integer_update_vector_loops("d[i] <<= s[i];"), 0);
 }
