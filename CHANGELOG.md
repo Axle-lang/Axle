@@ -27,6 +27,8 @@ under **Breaking**.
 
 ### Changed
 
+- `axle why` tells whose request folded a function: a copy the compiler asked to be folded into a loop files `DemandedInlineAlways` where a source `@inline(always)` still files `AuthoredInlineAlways`, and a program whose build has no fused multiply-add gets one program-level line saying every function was held to one rounding per operation, and for which copy.
+- A field filled from a local array literal (`let table = [1.0, 2.0]; self.grad = table;`) has the literal's length, so an index into it is checked against a constant instead of a length read from the buffer, as it already was for `new T[N]`.
 - A wide struct that a function only reads is handed over behind a pointer to a copy made for the call, instead of field by field, which removes the per-field work of every such call. Nothing changes in what a program computes; a narrow struct, a `mut` or `own` parameter and a function used as a value keep their convention.
 
 ### Fixed

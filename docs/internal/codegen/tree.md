@@ -586,11 +586,11 @@ src/
     cmp/                                     315  (2 files)
       nullable.rs                            129
       strings.rs                             186
-  optimization/                             5923  (39 files)
+  optimization/                             5924  (39 files)
     mod.rs                                    28
-    attrs/                                  4220  (19 files)
+    attrs/                                  4221  (19 files)
       call_conv.rs                            72
-      inline_hint.rs                          91
+      inline_hint.rs                          92
       memory_effect.rs                        66
       mod.rs                                  42
       names.rs                                37

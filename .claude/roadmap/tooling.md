@@ -28,8 +28,6 @@
 | `§88` | Cross-platform codegen (MSVC / ELF / Mach-O): the tests are thin | 🟡 | Tests, fuzzing and CI |
 | `§194` | No end-to-end test sees the `probe-stack` of a `spawn` or `join` thunk | 🟡 | Tests, fuzzing and CI |
 | `§X9` | Test profiles: environment, network redirection, servers to start | 🟡 | Tests, fuzzing and CI |
-| `§1116` | The journal files the machine-demanded inlining of a looped copy as `AuthoredInlineAlways` | 🟡 | Decision journal |
-| `§1117` | The decision that makes every body strict floating point is not in the journal | 🟡 | Decision journal |
 | `§X13` | Agent evaluation suite, with ratchet | 🟡 | Tests, fuzzing and CI |
 | `§362` | Two "parked then returned" samples leak at `-O1` | 🟡 | Tests, fuzzing and CI |
 | `§471` | The formatter rebuilds comments, blank lines and extents from the bytes | 🟡 | CLI, project and build chain |
@@ -3218,22 +3216,3 @@ prelude.
 **Where**: `crates/2-sema/axle_sema_facts/src/test_support.rs`
 **Size**: S
 
-### §1116 — The journal files the machine-demanded inlining of a looped copy as `AuthoredInlineAlways` 🟡
-
-`HirFunction::demand_inlining` sets `inline_request = Always`, the state `@inline(always)` gives, so `inline_decision` files `applied(AuthoredInlineAlways)` for a copy the compiler asked to fold. The line says the source asked for it.
-
-**Repro**: a function copied and called from a loop of another copy (`test_simd_multiversion_copy_called_from_a_copys_loop_is_demanded_inline`); `axle why --function <callee>$v3` shows `AuthoredInlineAlways`.
-**Fix**: a state of `InlineRequest` that says the compiler demanded it, with its own `Reason`; about ten sites read `InlineRequest::Always` (`inline_decision`, `inline_expansion`, `branch_outline`, codegen `inline_hint`), and the metadata blob is positional, so the variant is appended.
-**Guard.** A journal test: the callee copy files the new reason and a source `@inline(always)` still files `AuthoredInlineAlways`.
-**Where**: `crates/0-base/axle_hir/src/program/model/functions/analysis_doors.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/inline_decision.rs`.
-**Size**: S
-
-### §1117 — The decision that makes every body strict floating point is not in the journal 🟡
-
-A program with a multiversion copy has every function stepped to strict floating point (`Contraction::forbid_in`), so a copy answers what the original answers. The step changes the code of functions that have no copy, and no line says that it was taken or why.
-
-**Repro**: `axle why` on any function of a program that earns a copy: no line about floating-point mode.
-**Fix**: one program-level line (function `None`) filed where the step is taken, naming the copy that required it; a `Subject` and a `Reason` of its own, with their producers.
-**Guard.** A journal test: a program with a copy files the line, a program without one files nothing.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/copy.rs` (`Contraction::forbid_in`).
-**Size**: S

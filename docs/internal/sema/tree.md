@@ -717,7 +717,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            50921  (375 files)
+  hir_analyses/                            50929  (375 files)
     mod.rs                                   150
     schedule.rs                              422
     schedule_bounds.rs                       132
@@ -941,9 +941,9 @@ src/
           static_lengths.rs                   52
           template_instances.rs               80
           verify.rs                          198
-    dispatch/                                808  (10 files)
+    dispatch/                                813  (10 files)
       atomic_lowering.rs                      34
-      inline_decision.rs                     236
+      inline_decision.rs                     241
       intrinsic_lowering.rs                   55
       mod.rs                                  17
       site_constructor.rs                    101
@@ -1139,13 +1139,13 @@ src/
         run.rs                                44
         seed.rs                              365
         stamp.rs                             275
-    shared/                                 2955  (18 files)
+    shared/                                 2954  (18 files)
       call_graph.rs                           74
       callee_lists.rs                         84
       div_facts.rs                           179
       enumerated_calls.rs                    266
       enumerated_calls_tests.rs              103  [test]
-      inline_expansion.rs                    144
+      inline_expansion.rs                    143
       mod.rs                                  22
       mul_induction.rs                       272
       nonneg_facts.rs                        196
@@ -1272,15 +1272,15 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76475  (438 files)
+  hir_passes/                              76529  (438 files)
     config.rs                                289
     mod.rs                                    63
     temp_local.rs                            140
     write_effects.rs                         242
-    branch_outline/                          420  (5 files)
+    branch_outline/                          419  (5 files)
       extract.rs                             133
       mod.rs                                  32
-      pass.rs                                 62
+      pass.rs                                 61
       region.rs                              193
       tests.rs                               606  [test]
     concurrency/                            3043  (12 files)
@@ -1357,7 +1357,7 @@ src/
         shape.rs                             172
         slot_preserving.rs                   327
         tests.rs                            1195  [test]
-    loops/                                 12146  (71 files)
+    loops/                                 12201  (71 files)
       for_of_range_end.rs                    288
       for_of_range_end_tests.rs              588
       mod.rs                                  11
@@ -1416,24 +1416,24 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-      simd_multiversion/                    3218  (20 files)
+      simd_multiversion/                    3273  (20 files)
         body_scan.rs                         295
-        candidate.rs                         242
-        contraction.rs                        33
+        candidate.rs                         249
+        contraction.rs                        56
         copy.rs                              180
         copyable.rs                          178
         gaining.rs                            74
         journal.rs                           369
-        mod.rs                               312
+        mod.rs                               316
         tests.rs                            1497  [test]
-        tests_entered_loops.rs               415  [test]
-        tests_journal.rs                     205  [test]
+        tests_entered_loops.rs               414  [test]
+        tests_journal.rs                     241  [test]
         tests_refusal.rs                     144  [test]
-        outline/                            1535  (8 files)
-          apply.rs                           283
+        outline/                            1556  (8 files)
+          apply.rs                           291
           journal.rs                         124
           mod.rs                              70
-          pass.rs                             80
+          pass.rs                             93
           plan.rs                            409
           remat.rs                           103
           select.rs                          344
@@ -1949,11 +1949,11 @@ src/
     kind.rs                                  571
     mod.rs                                     9
     repair.rs                                423
-  entry/                                     282  (4 files)
+  entry/                                     288  (4 files)
     decision.rs                               37
     mod.rs                                    10
     outcome.rs                                43
-    subject.rs                               192
+    subject.rs                               198
 ```
 
 ## Limits / Uncabled

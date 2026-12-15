@@ -663,11 +663,12 @@ The table below says where each id lives today. It is the only place to update w
 | `§1106` | Findings of the `main..dev` review that are not yet closed | [`refactor.md`](refactor.md) |
 | `§1108` | A bounds precheck on a `While`/`DoWhile`/`ForOf` is never discharged relationally | [`perf.md`](perf.md) |
 | `§1109` | The lane indices of `gather(buf, i0, …)` carry no bounds or signedness verdict, so every lane is checked | [`perf.md`](perf.md) |
+| `§1110` | A `u8` value, or a lane of a vector masked as a whole, indexes a table whose length is prechecked, and the guard stays | [`perf.md`](perf.md) |
+| `§1111` | A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it | [`perf.md`](perf.md) |
+| `§1112` | An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it | [`perf.md`](perf.md) |
+| `§1113` | `getUnchecked` has no switch that makes it checked again, and no expression form | [`features.md`](features.md) |
+| `§1114` | A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element | [`perf.md`](perf.md) |
 | `§1115` | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | [`perf.md`](perf.md) |
-| `§1116` | The journal files the machine-demanded inlining of a looped copy as `AuthoredInlineAlways` | [`tooling.md`](tooling.md) |
-| `§1117` | The decision that makes every body strict floating point is not in the journal | [`tooling.md`](tooling.md) |
-| `§1118` | `simd_multiversion` probes every function of the program, reached or not, so a project of 15 000 bodies pays seconds of sema for five copies | [`perf.md`](perf.md) |
-| `§1119` | A field filled from a fixed-size array literal keeps its bounds check, where `new T[N]` proves it | [`perf.md`](perf.md) |
 | `§1120` | A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack | [`perf.md`](perf.md) |
 | `§1121` | A loop re-reads what does not change: an array length, a guard on a second array, a result returned through fields | [`perf.md`](perf.md) |
 | `§1122` | A read-only argument forwarded to a read-only call is copied again, and a large result is copied field by field | [`perf.md`](perf.md) |
