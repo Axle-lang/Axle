@@ -1589,3 +1589,20 @@ identically. `Reason` rides `Stamped<T>` on nodes a carried stdlib body holds.
 **What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
 is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
 see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 94 — `InlineRequest` and `Reason` gain the compiler's own inlining request
+
+**What changed:** `InlineRequest` gains `Demanded`, and `Reason` gains `DemandedInlineAlways`,
+`DemandedInlineFoldRefused` and `FusionForbiddenForTheCopies`, each appended after the last variant 93
+carried. `Demanded` is what
+`HirFunction::demand_inlining` stamps on a copy the compiler made, where it stamped `Always`, so the
+journal no longer files the compiler's request as the source's `@inline(always)`.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 93 reader produced decodes
+identically. `InlineRequest` rides `HirFunction` and `Reason` rides `Stamped<T>`, both of which a
+carried stdlib body holds.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.

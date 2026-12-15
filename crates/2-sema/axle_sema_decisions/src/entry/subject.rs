@@ -106,6 +106,10 @@ pub enum Subject {
     /// Whether a function takes the private calling convention or keeps the C
     /// one.
     CallingConvention,
+    /// Whether the program's `a * b + c` may be fused into one rounding, the
+    /// answer a build without its own fused multiply-add gives for every
+    /// function when a CPU-level copy exists.
+    FloatContraction,
 }
 
 impl Subject {
@@ -147,11 +151,12 @@ impl Subject {
             Subject::IterationRewind => "iteration rewind",
             Subject::LoadAssumption => "load assumption",
             Subject::CallingConvention => "calling convention",
+            Subject::FloatContraction => "float contraction",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 35] = [
+    pub const ALL: [Subject; 36] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -187,6 +192,7 @@ impl Subject {
         Subject::IterationRewind,
         Subject::LoadAssumption,
         Subject::CallingConvention,
+        Subject::FloatContraction,
     ];
 }
 
@@ -246,7 +252,8 @@ mod tests {
             Subject::BranchHint => Some(Subject::IterationRewind),
             Subject::IterationRewind => Some(Subject::LoadAssumption),
             Subject::LoadAssumption => Some(Subject::CallingConvention),
-            Subject::CallingConvention => None,
+            Subject::CallingConvention => Some(Subject::FloatContraction),
+            Subject::FloatContraction => None,
         }
     }
 

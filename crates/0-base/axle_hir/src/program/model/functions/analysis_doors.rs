@@ -107,8 +107,9 @@ impl HirFunction {
         self.inline_hint = inline_hint;
     }
 
-    /// Ask that every caller fold this body: the state `@inline(always)` gives,
-    /// which codegen turns into `alwaysinline` at every optimisation level.
+    /// Ask that every caller fold this body, as `@inline(always)` does: codegen
+    /// turns it into `alwaysinline` at every optimisation level, and the journal
+    /// files it as the compiler's request.
     ///
     /// For a body whose size the cost model never sees fairly, since the call
     /// that ought to fold it is one of several: `simd_multiversion` asks it of
@@ -116,7 +117,7 @@ impl HirFunction {
     /// the legality, as `inline_decision` does for an authored request: a call
     /// cycle is a hard LLVM error.
     pub fn demand_inlining(&mut self) {
-        self.inline_request = InlineRequest::Always;
+        self.inline_request = InlineRequest::Demanded;
         self.inline_hint = InlineHint::Always;
     }
 

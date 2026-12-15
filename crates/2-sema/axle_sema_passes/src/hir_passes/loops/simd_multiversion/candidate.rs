@@ -57,6 +57,13 @@ pub(super) struct TierSelection {
     pub(super) inner: Vec<FunctionId>,
 }
 
+impl TierSelection {
+    /// A function this level copied, `None` when it copied none.
+    pub(super) fn first_copied(&self) -> Option<FunctionId> {
+        self.entries.iter().chain(&self.inner).next().copied()
+    }
+}
+
 /// What both levels copy. Every function of `v4` is also in `v3`: the original
 /// switch tests v4 first and falls through to v3, and a v4 body reaches the v3
 /// copy of a callee that takes a 256-bit vector.

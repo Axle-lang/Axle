@@ -125,25 +125,33 @@ fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSi
         };
     }
     if folds_into_caller(f, unfoldable) {
-        let reason = if f.inline_request == InlineRequest::Always {
-            Reason::AuthoredInlineAlways
-        } else {
-            Reason::BodyWithinUnconditionalInlineThreshold
+        let reason = match f.inline_request {
+            InlineRequest::Always => Reason::AuthoredInlineAlways,
+            InlineRequest::Demanded => Reason::DemandedInlineAlways,
+            InlineRequest::Unmarked | InlineRequest::Never => {
+                Reason::BodyWithinUnconditionalInlineThreshold
+            }
         };
         return Verdict {
             hint: InlineHint::Always,
             applied: Some(reason),
         };
     }
-    // Reachable only where folding was refused. `@inline(always)` is the
-    // author's own measurement, so it stays the strongest claim left; a body
-    // that measures within the unconditional threshold yet sits in `unfoldable`
-    // — a call-cycle member, or a fold the growth budget withdrew — is hinted;
-    // anything else is hinted only for measuring small.
-    if f.inline_request == InlineRequest::Always {
+    // Reachable only where folding was refused. A demanded fold stays the
+    // strongest claim left, whether the author wrote `@inline(always)` or the
+    // compiler asked it of a copy it made; a body that measures within the
+    // unconditional threshold yet sits in `unfoldable` — a call-cycle member,
+    // or a fold the growth budget withdrew — is hinted; anything else is hinted
+    // only for measuring small.
+    let refused_demand = match f.inline_request {
+        InlineRequest::Always => Some(Reason::AuthoredInlineAlwaysFoldRefused),
+        InlineRequest::Demanded => Some(Reason::DemandedInlineFoldRefused),
+        InlineRequest::Unmarked | InlineRequest::Never => None,
+    };
+    if let Some(rule) = refused_demand {
         return Verdict {
             hint: InlineHint::Hint,
-            applied: Some(Reason::AuthoredInlineAlwaysFoldRefused),
+            applied: Some(rule),
         };
     }
     let held_by_a_gate =
@@ -227,7 +235,8 @@ pub(in crate::hir_analyses) fn folds_into_caller(
     {
         return false;
     }
-    f.inline_request == InlineRequest::Always || f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD
+    f.inline_request.folds_into_every_caller()
+        || f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD
 }
 
 #[cfg(test)]
@@ -304,6 +313,59 @@ mod tests {
         assert_eq!(
             decide(&f, &HashSet::new(), &ExpandedSizes::new()),
             InlineHint::Hint
+        );
+    }
+
+    fn rule_of(f: &HirFunction, unfoldable: &HashSet<FunctionId>) -> Option<Reason> {
+        verdict(f, unfoldable, &ExpandedSizes::new()).applied
+    }
+
+    /// The journal names who asked: a source `@inline(always)` and the
+    /// compiler's own demand fold the same body and file different rules.
+    #[test]
+    fn test_verdict_names_who_asked_for_the_fold() {
+        assert_eq!(
+            rule_of(&requesting(InlineRequest::Always), &HashSet::new()),
+            Some(Reason::AuthoredInlineAlways)
+        );
+        assert_eq!(
+            rule_of(&requesting(InlineRequest::Demanded), &HashSet::new()),
+            Some(Reason::DemandedInlineAlways)
+        );
+    }
+
+    #[test]
+    fn test_verdict_names_who_asked_when_a_gate_refuses_the_fold() {
+        let id = FunctionId::new(4);
+        let recursive = HashSet::from([id]);
+        let authored = HirFunction {
+            id,
+            ..requesting(InlineRequest::Always)
+        };
+        let demanded = HirFunction {
+            id,
+            ..requesting(InlineRequest::Demanded)
+        };
+        assert_eq!(
+            rule_of(&authored, &recursive),
+            Some(Reason::AuthoredInlineAlwaysFoldRefused)
+        );
+        assert_eq!(
+            rule_of(&demanded, &recursive),
+            Some(Reason::DemandedInlineFoldRefused)
+        );
+    }
+
+    /// The demand folds as far as the source's request does.
+    #[test]
+    fn test_decide_a_demanded_fold_on_a_large_body_is_always() {
+        assert_eq!(
+            decide(
+                &requesting(InlineRequest::Demanded),
+                &HashSet::new(),
+                &ExpandedSizes::new()
+            ),
+            InlineHint::Always
         );
     }
 

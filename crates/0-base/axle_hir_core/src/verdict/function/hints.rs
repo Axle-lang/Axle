@@ -68,12 +68,28 @@ pub enum InlineRequest {
     Always,
     /// `@inline(never)`: kept out of line.
     Never,
+    /// The compiler asked for what `@inline(always)` asks, for a copy it made
+    /// itself: folded into every caller wherever folding is legal, journalled
+    /// as the compiler's request and not the source's.
+    Demanded,
+}
+
+impl InlineRequest {
+    /// Whether the body is to be folded into every caller wherever folding is
+    /// legal, asked by the source or by the compiler.
+    pub fn folds_into_every_caller(self) -> bool {
+        match self {
+            InlineRequest::Always | InlineRequest::Demanded => true,
+            InlineRequest::Unmarked | InlineRequest::Never => false,
+        }
+    }
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
 ///
 /// Sema's offer, not the verdict: codegen forces `alwaysinline` only at `-O0`,
-/// where no pass runs, and for an authored `@inline(always)`; from `-O1` a
+/// where no pass runs, and for a demanded fold (`InlineRequest::Always` or
+/// `Demanded`); from `-O1` a
 /// size-derived `Always` is an `inlinehint` the cost model weighs.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InlineHint {

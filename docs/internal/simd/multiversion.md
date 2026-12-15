@@ -337,6 +337,13 @@ exists for: each level's line names the rule that earned the copy at that level
 made for its loop), because a verdict at one level is not the other's. The
 filing is `journal::SelectionJournal`.
 
+A build with no fused multiply-add of its own holds every function of the program
+to one rounding per operation (`contraction.rs`), so a copy that has the unit
+answers the bits the build does. The step changes functions that have no copy, so
+it is filed once against the program under the subject `float contraction`, as
+`FusionForbiddenForTheCopies`, and names the copy that required it. A program
+that earns no copy files nothing.
+
 A hot loop is journalled under its own subject, `hot loop move`, filed against
 the loop's anchor node:
 

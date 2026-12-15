@@ -239,17 +239,16 @@ fn main() : i32 {{
     let request_before = function(&program, "row")
         .expect("row is lowered")
         .inline_request;
-    assert_ne!(
-        request_before,
-        InlineRequest::Always,
+    assert!(
+        !request_before.folds_into_every_caller(),
         "the fixture's callee asks nothing of inlining"
     );
     assert_eq!(run(&mut program, portable_x86()), Changed::Yes);
     let row_copy = function(&program, &copy_name("row")).expect("row is copied");
     assert_eq!(
         row_copy.inline_request,
-        InlineRequest::Always,
-        "the copy's loop caller demands that LLVM fold it"
+        InlineRequest::Demanded,
+        "the copy's loop caller demands that LLVM fold it, as the compiler and not the source"
     );
     assert_eq!(
         row_copy.inline_hint,

@@ -180,7 +180,7 @@ this not inlined" has an answer:
 
 | Outcome | Rule or blocker |
 |---|---|
-| applied | `AuthoredInlineAlways`, `BodyWithinUnconditionalInlineThreshold`, `AuthoredInlineAlwaysFoldRefused`, `BodyWithinAlwaysThresholdHeldToHint`, `BodyWithinHintThreshold` |
+| applied | `AuthoredInlineAlways`, `BodyWithinUnconditionalInlineThreshold`, `AuthoredInlineAlwaysFoldRefused`, `BodyWithinAlwaysThresholdHeldToHint`, `BodyWithinHintThreshold`, `DemandedInlineAlways`, `DemandedInlineFoldRefused` |
 | declined | `BodyNotAnalysable` (native or async), `DeclaredCold`, `DeclaredNeverInline`, `SplitOutOfItsCaller`, `BodyTooLarge` |
 
 ### The stamp

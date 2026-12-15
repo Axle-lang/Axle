@@ -360,4 +360,23 @@ pub enum Reason {
     ///
     /// Appended, not placed by family: the metadata blob tags reasons by index.
     ArenaStorageConfinedToIteration,
+
+    /// The compiler demanded the fold of a copy it made, and no gate refused
+    /// it, so the body is folded into every call site whatever its size.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    DemandedInlineAlways,
+
+    /// The compiler demanded the fold of a copy it made, but a gate refused it
+    /// — a call cycle, an arena body — so only the hint is left to give.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    DemandedInlineFoldRefused,
+
+    /// A build with no fused multiply-add of its own gave every function one
+    /// rounding per operation, so a CPU-level copy that has the unit answers the
+    /// bits the build does.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    FusionForbiddenForTheCopies,
 }

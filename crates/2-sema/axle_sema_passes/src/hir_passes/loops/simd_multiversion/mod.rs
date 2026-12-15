@@ -129,8 +129,9 @@ pub(crate) fn run(program: &mut HirProgram, simd: SimdCapabilities) -> Changed {
 
     // A build with its own FMA unit fuses in the original too, so the copy
     // fusing is the same answer.
-    if !simd.has_fma {
-        Contraction::forbid_in(program);
+    match (simd.has_fma, selection.v3.first_copied()) {
+        (false, Some(required_by)) => Contraction::forbid_in(program, required_by),
+        (false, None) | (true, _) => {}
     }
     Changed::Yes
 }
