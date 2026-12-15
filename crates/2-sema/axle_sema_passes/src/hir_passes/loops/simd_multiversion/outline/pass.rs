@@ -28,16 +28,25 @@ pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
     ids: &mut NodeIdAllocator,
 ) {
     let existing = program.functions.len();
+    // Read at the first caller that moves a loop, and extended with each
+    // function made, so a round reads the table's names once.
+    let mut taken_names: Option<HashSet<String>> = None;
 
     for index in 0..existing {
-        let (moves, id, first_ordinal) = match program.functions.get(index) {
-            Some(f) if LoopMove::may_leave(f) && !already_outlined.contains(&f.id) => (
-                LoopMove::all_of(program, f, gaining, entered),
-                f.id,
-                LoopMove::first_free_ordinal(program, &f.name),
-            ),
-            _ => continue,
+        let Some(f) = program
+            .functions
+            .get(index)
+            .filter(|f| LoopMove::may_leave(f) && !already_outlined.contains(&f.id))
+        else {
+            continue;
         };
+        let moves = LoopMove::all_of(program, f, gaining, entered);
+        if moves.is_empty() {
+            continue;
+        }
+        let id = f.id;
+        let taken = taken_names.get_or_insert_with(|| LoopMove::function_names(program));
+        let first_ordinal = LoopMove::first_free_ordinal(taken, &f.name);
 
         let made: Vec<FunctionId> = moves
             .into_iter()
@@ -51,6 +60,10 @@ pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
             })
             .collect();
         let moved = made.len();
+        let made_names = made
+            .iter()
+            .map(|&made_id| program.function(made_id).name.clone());
+        taken.extend(made_names);
         already_outlined.extend(made);
         // The caller's loops moved out: what it gained was answered for a body
         // it does not have.
