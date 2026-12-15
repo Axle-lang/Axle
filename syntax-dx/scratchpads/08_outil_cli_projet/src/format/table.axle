@@ -1,0 +1,148 @@
+//! Fixed-width table rendering of a task list, with a one-line tally under it.
+
+use std::text::StringBuilder;
+use std::time::Date; // (proposé)
+
+use crate::model::{Priority, Task, TaskId};
+
+/// Width of the mark column, which is the width of `[ ]`.
+const MARK_WIDTH : i32 = 3;
+const ID_WIDTH : i32 = 4;
+const PRIORITY_WIDTH : i32 = 8;
+const DUE_WIDTH : i32 = 12;
+const TITLE_WIDTH : i32 = 40;
+
+const COLUMN_GAP : string = "  ";
+const ELLIPSIS : string = "...";
+const NO_DUE_DATE : string = "-";
+const EMPTY_LISTING : string = "no tasks";
+
+/// State of a task as the first column shows it.
+enum Mark {
+    Open,
+    Done,
+    Overdue,
+
+    fn symbol(self) : string {
+        return match self {
+            Mark::Open => "[ ]",
+            Mark::Done => "[x]",
+            Mark::Overdue => "[!]",
+        };
+    }
+}
+
+/// Counts for the line under the table.
+struct Tally {
+    open : i32 = 0;
+    done : i32 = 0;
+    overdue : i32 = 0;
+}
+
+fn markOf(task : Task, today : Date) : Mark {
+    if (task.isDone()) {
+        return Mark::Done;
+    }
+    return match task.isOverdue(today) {
+        true => Mark::Overdue,
+        false => Mark::Open,
+    };
+}
+
+/// Cuts a text that does not fit, and says so with an ellipsis instead of dropping it silently.
+fn fit(text : string, width : i32) : string {
+    return match text.length > width {
+        true => text.substring(0, width - ELLIPSIS.length) + ELLIPSIS,
+        false => text,
+    };
+}
+
+fn cell(text : string, width : i32) : string {
+    return fit(text, width).padEnd(width); // `padEnd` (proposé)
+}
+
+fn headerLine() : string {
+    let cells : string[] = [
+        cell("", MARK_WIDTH),
+        cell("ID", ID_WIDTH),
+        cell("PRIORITY", PRIORITY_WIDTH),
+        cell("DUE", DUE_WIDTH),
+        "TITLE",
+    ];
+    return cells.join(COLUMN_GAP);
+}
+
+fn taskLine(task : Task, today : Date) : string {
+    let due : string = match task.dueOn {
+        null => NO_DUE_DATE,
+        date => date.toString(),
+    };
+    let cells : string[] = [
+        markOf(task, today).symbol(),
+        cell("${task.id.value}", ID_WIDTH),
+        cell(task.priority.label(), PRIORITY_WIDTH),
+        cell(due, DUE_WIDTH),
+        fit(task.title, TITLE_WIDTH),
+    ];
+    return cells.join(COLUMN_GAP);
+}
+
+/// Renders the listing. An empty list is a sentence, not a bare header, so a script reading the
+/// output cannot mistake "nothing to do" for "output cut short".
+pub(crate) fn renderTable(tasks : Task[], today : Date) : string {
+    if (tasks.length == 0) {
+        return EMPTY_LISTING;
+    }
+    let out : StringBuilder = new StringBuilder();
+    out.appendLine(headerLine());
+
+    var tally : Tally = Tally { };
+    for (task of tasks) {
+        out.appendLine(taskLine(task, today));
+        match markOf(task, today) {
+            Mark::Open => tally.open = tally.open + 1,
+            Mark::Done => tally.done = tally.done + 1,
+            Mark::Overdue => tally.overdue = tally.overdue + 1,
+        }
+    }
+    out.append("${tally.open + tally.overdue} open, ${tally.done} done, ${tally.overdue} overdue");
+    return out.toString();
+}
+
+const SAMPLE_YEAR : i32 = 2027;
+const SAMPLE_MONTH : i32 = 3;
+const SAMPLE_DAY : i32 = 10;
+
+fn today() : Date {
+    return Date::of(SAMPLE_YEAR, SAMPLE_MONTH, SAMPLE_DAY);
+}
+
+fn taskDue(value : i64, title : string, dueOn : Date | null) : Task {
+    return new Task(TaskId { value }, title, Priority::Normal, dueOn, completedAt: null);
+}
+
+test "an empty list is a sentence" {
+    assertEq(renderTable([], today()), EMPTY_LISTING);
+}
+
+test "an overdue task is marked and counted apart" {
+    let yesterday : Date = Date::of(SAMPLE_YEAR, SAMPLE_MONTH, SAMPLE_DAY - 1);
+    let text : string = renderTable([taskDue(1, "late", yesterday), taskDue(2, "fine", null)], today());
+
+    assertTrue(text.contains("[!]"));
+    assertTrue(text.contains("[ ]"));
+    assertTrue(text.endsWith("2 open, 0 done, 1 overdue"));
+}
+
+test "a title that does not fit ends with an ellipsis" {
+    let long : string = "x".repeat(TITLE_WIDTH + 10);
+    let line : string = taskLine(taskDue(1, long, null), today());
+    assertTrue(line.endsWith(ELLIPSIS));
+}
+
+test "the column gaps keep every row the same width up to the title" {
+    let header : string = headerLine();
+    let row : string = taskLine(taskDue(1, "t", null), today());
+    let titleStart : i64 = header.indexOf("TITLE");
+    assertEq(row.indexOf("t", titleStart), titleStart);
+}

@@ -1,0 +1,454 @@
+//! logwatch — lit des journaux de services, analyse les lignes en parallèle,
+//! agrège les latences par service et écrit un rapport.
+//!
+//! Syntaxe proposée (voir vision.md) : ce fichier n'est pas compilé. Il exerce
+//! les constructions de la vision dans un programme qui sert à quelque chose :
+//! un analyseur de journaux qui tourne sur plusieurs carriers, avec des erreurs
+//! typées, une boucle vectorisée, une partie propre à la plateforme et des
+//! tests intégrés.
+//!
+//! Le corps tient dans un seul fichier pour la lecture. Dans un projet, les
+//! sections « modèle », « analyse », « sortie » et « plateforme » seraient des
+//! modules sous `src/model/`, `src/parse/`, `src/report/` et `src/platform/`,
+//! chacun réexporté par son `mod.axle`.
+
+use std::collections::{ArrayList, HashMap};
+use std::concurrent::BoundedChannel;
+use std::io::{BufferedReader, BufferedWriter, File};
+use std::lang::IOException;
+use std::sys::process::{argAt, argc};
+use std::text::StringBuilder;
+use std::time::{Duration, Instant};
+
+// ─── Réglages ────────────────────────────────────────────────────────────────
+
+/// Nombre de lignes confiées à une tâche d'un seul bloc.
+const CHUNK_LINES : i64 = 4096;
+
+/// Nombre maximal de lignes en attente entre le lecteur et le consommateur.
+const QUEUE_DEPTH : i64 = 64;
+
+/// Délai accordé à une tâche d'analyse. Un bloc bloqué ne doit pas bloquer
+/// le rapport entier. `Duration` n'est pas une constante : c'est une fonction.
+fn workerBudget() : Duration {
+    return Duration::ms(2_000);
+}
+
+// ─── Modèle ──────────────────────────────────────────────────────────────────
+
+/// Gravité d'une ligne, de la moins à la plus grave.
+enum Level {
+    Debug,
+    Info,
+    Warn,
+    Error,
+
+    /// Lit `debug`, `info`, `warn` ou `error`, sans tenir compte de la casse.
+    pub fn parse(text : string) : Level ! ParseFailure {
+        let lower : string = text.toLower();
+        if (lower == "debug") { return Level::Debug; }
+        if (lower == "info") { return Level::Info; }
+        if (lower == "warn") { return Level::Warn; }
+        if (lower == "error") { return Level::Error; }
+        throw new ParseFailure("niveau inconnu : " + text);
+    }
+
+    /// Rang croissant, pour comparer sans table externe.
+    pub fn rank(self) : i32 {
+        return match self {
+            Level::Debug => 0,
+            Level::Info => 1,
+            Level::Warn => 2,
+            Level::Error => 3,
+        };
+    }
+
+    /// Vrai pour les niveaux qui méritent une alerte dans le rapport.
+    pub fn isAlarm(self) : bool {
+        return self.rank() >= Level::Warn.rank();
+    }
+}
+
+/// Une ligne valide, prête à être agrégée. Une classe, parce qu'une variante
+/// d'énumération ne peut pas porter une structure : elle porte un objet.
+@derive(Eq, Hashable, ToString)
+class Event(
+    pub service : string,
+    pub level : Level,
+    pub latencyMs : i64,
+    pub message : string = "",
+) {
+}
+
+/// Erreur d'analyse d'un niveau ou d'un champ. Le message est lu par l'appelant.
+exception ParseFailure {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+/// Résultat d'une ligne, avant agrégation. Une variante par issue possible.
+enum Parsed {
+    Ok(Event),
+    Skipped(string),
+    Rejected(string),
+
+    pub fn isUsable(self) : bool {
+        return match self {
+            Parsed::Ok(_) => true,
+            Parsed::Skipped(_) => false,
+            Parsed::Rejected(_) => false,
+        };
+    }
+}
+
+// ─── Analyse d'une ligne ─────────────────────────────────────────────────────
+
+/// Lit une ligne `niveau service latence message…` et rend son résultat.
+///
+/// La latence s'écrit en millisecondes. Une ligne vide ou de commentaire rend
+/// `Skipped` ; une ligne mal formée rend `Rejected` avec la cause.
+///
+/// ```
+/// assertEq(parseLine("warn api 120 lente").isUsable(), true);
+/// ```
+pub fn parseLine(line : string) : Parsed {
+    let trimmed : string = line.trim();
+    if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+        return Parsed::Skipped(trimmed);
+    }
+    let fields : string[] = trimmed.split(" ");
+    if (fields.length < 4) {
+        return Parsed::Rejected("champs insuffisants : " + trimmed);
+    }
+    let level : Level = Level::parse(fields[0]) catch e {
+        return Parsed::Rejected(e.message);
+    };
+    let latency : i64 = i64::parse(fields[2]) catch e {
+        return Parsed::Rejected("latence illisible : " + fields[2]);
+    };
+    return Parsed::Ok(new Event(
+        service: fields[1],
+        level: level,
+        latencyMs: latency,
+        message: fields[3],
+    ));
+}
+
+/// Somme des octets d'un bloc, pour repérer une troncature entre le lecteur et
+/// le consommateur. La boucle est simple : le vectoriseur la prend en charge.
+fn checksum(bytes : u8[]) : i64 {
+    var sum : i64 = 0;
+    @vectorize(width: 8)
+    for (i of 0..bytes.length) {
+        sum = sum + bytes[i] as i64;
+    }
+    return sum;
+}
+
+// ─── Statistiques ────────────────────────────────────────────────────────────
+
+/// Compteurs d'un service. Une classe : elle a une identité, et `record` la
+/// modifie, donc son receveur est `mut self`.
+class ServiceStats(pub service : string) {
+    pub count : i64 = 0;
+    pub alarms : i64 = 0;
+    pub totalMs : i64 = 0;
+    pub maxMs : i64 = 0;
+
+    /// Ajoute une ligne. Un seul point d'écriture pour chaque compteur.
+    pub fn record(mut self, event : Event) : void {
+        self.count = self.count + 1;
+        self.totalMs = self.totalMs + event.latencyMs;
+        self.maxMs = self.maxMs.max(event.latencyMs);
+        if (event.level.isAlarm()) {
+            self.alarms = self.alarms + 1;
+        }
+    }
+
+    /// Latence moyenne, arrondie vers le bas. Sans ligne, rien à diviser.
+    pub fn meanMs(self) : i64 {
+        if (self.count == 0) {
+            return 0;
+        }
+        return self.totalMs / self.count;
+    }
+}
+
+/// Agrégat du rapport. Il ne vit que sur le fil principal : les tâches lui
+/// rendent leurs résultats, il ne leur est jamais partagé, donc aucun verrou.
+class Aggregate {
+    pub stats : HashMap<string, ServiceStats> = new HashMap();
+    pub skipped : i64 = 0;
+    pub rejected : ArrayList<string> = new ArrayList();
+
+    pub fn absorb(mut self, parsed : Parsed) : void {
+        match parsed {
+            Parsed::Ok(event) => {
+                let entry : ServiceStats = self.stats.getOrInsert(
+                    event.service,
+                    new ServiceStats(event.service),
+                );
+                entry.record(event);
+            }
+            Parsed::Skipped(_) => {
+                self.skipped = self.skipped + 1;
+            }
+            Parsed::Rejected(reason) => {
+                self.rejected.add(reason);
+            }
+        }
+    }
+
+    pub fn usableCount(self) : i64 {
+        var total : i64 = 0;
+        for (s of self.stats.values()) {
+            total = total + s.count;
+        }
+        return total;
+    }
+}
+
+// ─── Sorties ─────────────────────────────────────────────────────────────────
+
+/// Destination d'un rapport : le fichier, un tampon de test. Un trait, car
+/// l'appelant choisit la sortie sans que l'écriture la connaisse.
+trait Sink {
+    fn line(mut self, text : string) : void ! IOException;
+}
+
+/// Écrit le rapport dans un fichier déjà ouvert. `own` : le sink garde
+/// l'écrivain, et le ferme avec lui.
+class FileSink(own writer : BufferedWriter) : Sink {
+    pub fn line(mut self, text : string) : void ! IOException {
+        self.writer.writeLine(text);
+    }
+}
+
+/// Garde le rapport en mémoire, pour les tests et pour un essai à blanc.
+class BufferSink : Sink {
+    pub lines : ArrayList<string> = new ArrayList();
+
+    pub fn line(mut self, text : string) : void {
+        self.lines.add(text);
+    }
+}
+
+/// Écrit les services par ordre alphabétique, puis le bilan des lignes
+/// ignorées et rejetées.
+pub fn writeReport(agg : Aggregate, sink : Sink) : void ! IOException {
+    var header : StringBuilder = new StringBuilder();
+    header.append("service       lignes  alertes  moy(ms)  max(ms)");
+    sink.line(header.toString());
+
+    let ordered : ServiceStats[] = agg.stats.values().sortedBy((s : ServiceStats) => s.service);
+    for (s of ordered) {
+        var row : StringBuilder = new StringBuilder();
+        row.append(s.service.padEnd(12));
+        row.append(s.count);
+        row.append(s.alarms);
+        row.append(s.meanMs());
+        row.append(s.maxMs);
+        sink.line(row.toString());
+    }
+
+    let rejected : i64 = agg.rejected.length;
+    sink.line("ignorées : " + agg.skipped.toString() + ", rejetées : " + rejected.toString());
+}
+
+// ─── Concurrence ─────────────────────────────────────────────────────────────
+
+/// Analyse un bloc de lignes. Tourne comme tâche : elle rend son résultat à
+/// l'attendant et ne touche à aucune donnée partagée.
+fn parseChunk(lines : string[]) : ArrayList<Parsed> {
+    var out : ArrayList<Parsed> = new ArrayList();
+    for (line of lines) {
+        out.add(parseLine(line));
+    }
+    return out;
+}
+
+/// Découpe les lignes en blocs, confie chaque bloc à une tâche, puis réunit
+/// les résultats dans l'agrégat. Les tâches tournent sur les carriers du pool.
+async fn analyse(lines : string[], agg : Aggregate) : void {
+    var start : i64 = 0;
+    var pending : ArrayList<Future<ArrayList<Parsed>>> = new ArrayList();
+
+    while (start < lines.length) {
+        let end : i64 = (start + CHUNK_LINES).min(lines.length);
+        pending.add(spawn parseChunk(lines.slice(start, end)));
+        start = end;
+    }
+
+    for (job of pending) {
+        let results : ArrayList<Parsed> = job.timeout(workerBudget());
+        for (parsed of results) {
+            agg.absorb(parsed);
+        }
+    }
+}
+
+/// Producteur : lit le fichier ligne à ligne et pousse dans un canal borné.
+/// Un canal plein suspend le producteur, pas le reste du programme.
+fn produce(path : string, out : BoundedChannel<string>) : void ! IOException {
+    try (reader : BufferedReader = BufferedReader::open(path)) {
+        while (true) {
+            let line : string | null = reader.readLine();
+            if (line == null) {
+                break;
+            }
+            out.send(line);
+        }
+    }
+    out.close();
+}
+
+/// Consommateur : vide le canal dans un tableau et le rend.
+fn drain(input : BoundedChannel<string>) : string[] {
+    var buffer : ArrayList<string> = new ArrayList();
+    while (true) {
+        let line : string | null = input.receive();
+        if (line == null) {
+            break;
+        }
+        buffer.add(line);
+    }
+    return buffer.toArray();
+}
+
+/// Exécute l'analyse d'un fichier et rend le nombre de lignes utiles.
+/// Le lecteur tourne dans sa propre tâche pendant que le consommateur lit.
+pub async fn run(path : string, sink : Sink) : i64 ! IOException {
+    let lines : BoundedChannel<string> = new BoundedChannel(QUEUE_DEPTH);
+    let reader : Future<void> = spawn produce(path, lines);
+    let collected : string[] = drain(lines);
+    await reader;
+
+    let agg : Aggregate = new Aggregate();
+    await analyse(collected, agg);
+    writeReport(agg, sink);
+    return agg.usableCount();
+}
+
+// ─── Plateforme ──────────────────────────────────────────────────────────────
+
+/// Identifiant du processus, pour nommer le fichier de sortie d'une exécution.
+/// Le symbole C n'est lié que sous Linux.
+@link(symbol: "getpid")
+@target(os: linux)
+extern "C" fn processId() : i32;
+
+/// Repli hors Linux : un identifiant constant, suffisant pour nommer le fichier.
+@target(os: windows)
+fn processId() : i32 {
+    return 0;
+}
+
+/// Heure courante, en millisecondes.
+fn nowMs() : i64 {
+    return Instant::now().sinceEpoch().toMillis();
+}
+
+// ─── Point d'entrée ──────────────────────────────────────────────────────────
+
+/// Lit les arguments, lance l'analyse et rend le code de sortie.
+fn main() : i32 {
+    if (argc() < 2) {
+        println("usage : logwatch <journal>");
+        return 2;
+    }
+    let path : string = argAt(1);
+    let outName : string = "logwatch-" + processId().toString() + ".txt";
+    let started : i64 = nowMs();
+    var usable : i64 = 0;
+
+    try {
+        let out : BufferedWriter = BufferedWriter::open(outName);
+        defer out.close();
+        usable = Async::blockOn(run(path, new FileSink(out)));
+    } catch e : IOException {
+        eprintln("lecture impossible : " + e.message);
+        return 1;
+    } catch e : ParseFailure {
+        eprintln("ligne invalide : " + e.message);
+        return 3;
+    } finally {
+        println("durée : " + (nowMs() - started).toString() + " ms");
+    }
+
+    println(usable.toString() + " lignes analysées, rapport : " + outName);
+    return 0;
+}
+
+// ─── Tests ───────────────────────────────────────────────────────────────────
+
+test "un niveau se lit sans tenir compte de la casse" {
+    let warn : Level = Level::parse("WARN") catch e { Level::Debug; };
+    assertEq(warn, Level::Warn);
+    assertEq(Level::Error.rank(), 3);
+}
+
+test "un niveau inconnu lève ParseFailure avec son texte" {
+    try {
+        Level::parse("trace");
+        assert(false);
+    } catch e : ParseFailure {
+        assert(e.message.startsWith("niveau inconnu"));
+    }
+}
+
+test "une ligne valide devient un événement" {
+    let parsed : Parsed = parseLine("warn api 120 réponse lente");
+    assert(parsed.isUsable());
+    match parsed {
+        Parsed::Ok(event) => {
+            assertEq(event.service, "api");
+            assertEq(event.latencyMs, 120);
+            assert(event.level.isAlarm());
+        }
+        _ => assert(false),
+    }
+}
+
+test "une ligne vide est ignorée, pas rejetée" {
+    match parseLine("   ") {
+        Parsed::Skipped(_) => assert(true),
+        _ => assert(false),
+    }
+}
+
+test "une latence illisible rend Rejected avec la cause" {
+    match parseLine("info api xx message") {
+        Parsed::Rejected(reason) => assert(reason.startsWith("latence illisible")),
+        _ => assert(false),
+    }
+}
+
+test "une moyenne ne divise jamais par zéro" {
+    let s : ServiceStats = new ServiceStats("vide");
+    assertEq(s.meanMs(), 0);
+}
+
+test "l'agrégat compte les lignes utiles, les ignorées et les alertes" {
+    var agg : Aggregate = new Aggregate();
+    agg.absorb(parseLine("info api 10 ok"));
+    agg.absorb(parseLine("error api 500 timeout"));
+    agg.absorb(parseLine("debug web 1 tick"));
+    agg.absorb(parseLine("# commentaire"));
+    assertEq(agg.usableCount(), 3);
+    assertEq(agg.stats.get("api").alarms, 1);
+    assertEq(agg.skipped, 1);
+}
+
+test "le rapport écrit l'en-tête et une ligne par service" {
+    var agg : Aggregate = new Aggregate();
+    agg.absorb(parseLine("info api 10 ok"));
+    var sink : BufferSink = new BufferSink();
+    writeReport(agg, sink);
+    assertEq(sink.lines.length, 3);
+}
+
+test "la somme de contrôle vaut la somme des octets" {
+    let bytes : u8[] = [1, 2, 3, 250];
+    assertEq(checksum(bytes), 256);
+}

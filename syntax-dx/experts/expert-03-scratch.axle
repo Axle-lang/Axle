@@ -1,0 +1,589 @@
+// ledger — ingestion, validation, aggregation and reporting of order lines.
+//
+// Pipeline:  text ──► Outcome per line ──► Order (validated) ──► per-customer
+//            totals (computed in parallel) ──► Sink (CSV file or console).
+//
+// Conventions used throughout this file (see the vision document):
+//   * `name: Type` everywhere; `:` never means "implements".
+//   * Every control head is parenthesised: `if (c) { }`, `match (x) { }`.
+//   * A call that writes its argument, or a receiver that mutates, says so
+//     at the call site: `mut ledger.ingest(text)`, `publish(mut sink, totals)`.
+//   * A call that may throw is marked `try` where it happens, and every
+//     exception type it can raise is listed in the signature with `throws`.
+
+use std::collections::{ArrayList, HashMap};
+use std::concurrent::Mutex;
+use std::io::File;
+use std::text::StringBuilder;
+use std::numeric::math;
+
+// ─── Configuration ───────────────────────────────────────────────────
+
+const MAX_QTY: i32 = 10000;
+const WORKERS: i32 = 4;
+const SAMPLE: string = """
+1001,ada,widget,3,250
+1002,bob,gadget,12,1999
+1003,ada,gizmo,1,4500
+
+1004,cyn,widget,0,250
+1005,bob,widget,7,250
+1006,dan,sprocket,x,300
+1007,cyn,gadget,2,1999
+""";
+
+// A quantity the rest of the program can rely on: the window is proved at
+// each store, so `Order.qty` never needs a runtime check to be read.
+type Qty = i32<1..=MAX_QTY>;
+
+// A percentage in 0..=100, used by discounts.
+type Pct = i32<0..=100>;
+
+// ─── Value types ─────────────────────────────────────────────────────
+
+// Equality, ordering and hashing are contracts. `==` on a `Money` means the
+// `Eq` implementation that `@derive(Eq)` writes, and nothing else.
+@derive(Eq, Ord, Hash, Show)
+struct Money {
+    cents: i64,
+
+    static fn of(units: i64, frac: i64): Money {
+        return Money { cents: units * 100 + frac };
+    }
+
+    static fn zero(): Money {
+        return Money { cents: 0 };
+    }
+
+    fn plus(self, other: Money): Money {
+        return Money { cents: self.cents + other.cents };
+    }
+
+    fn times(self, n: i64): Money {
+        return Money { cents: self.cents * n };
+    }
+
+    fn discounted(self, pct: Pct): Money {
+        // `pct` is in 0..=100 by its type: no range check is written here.
+        return Money { cents: self.cents - (self.cents * pct) / 100 };
+    }
+
+    fn show(self): string {
+        let whole: i64 = self.cents / 100;
+        let frac: i64 = math::abs(self.cents % 100);
+        return "${whole}.${frac}";
+    }
+}
+
+@derive(Eq, Hash, Clone)
+struct Order {
+    id: i64,
+    customer: string,
+    sku: string,
+    qty: Qty,
+    unit: Money,
+}
+
+// A parse failure is data carried by the exception, and its message is
+// built from those fields, so every raise of it reads the same way.
+exception ParseFailure(line: i32, reason: string): "line ${line}: ${reason}";
+
+exception ValidationFailure(id: i64, field: string): "order ${id} rejected on ${field}";
+
+// One line of input, classified. Parsing never leaks an exception past
+// `classify`: a bad line becomes a value the caller must look at.
+enum Outcome {
+    Accepted(order: Order),
+    Rejected(id: i64, reason: string),
+    Skipped,
+}
+
+enum Level {
+    Info,
+    Warn,
+    Error,
+
+    fn tag(self): string {
+        return match (self) {
+            Level::Info => "info",
+            Level::Warn => "warn",
+            Level::Error => "error",
+        };
+    }
+}
+
+// ─── Parsing ─────────────────────────────────────────────────────────
+
+// Each field is converted in one place; every failure names the line it
+// came from, so the message is the same whichever field broke.
+static fn parseLine(lineNo: i32, text: string): Order throws ParseFailure {
+    let fields: string[] = text.split(",");
+    if (fields.length != 5) {
+        throw ParseFailure(lineNo, "expected 5 fields, found ${fields.length}");
+    }
+
+    let id: i64 = fields[0].toI64() catch e {
+        throw ParseFailure(lineNo, "id is not a number");
+    };
+
+    let customer: string = fields[1].trim();
+    if (customer.isEmpty()) {
+        throw ParseFailure(lineNo, "customer is empty");
+    }
+
+    let sku: string = fields[2].trim();
+
+    // The quantity is read as an i32 first, then proved into the window.
+    let rawQty: i32 = fields[3].toI32() catch e {
+        throw ParseFailure(lineNo, "quantity is not a number");
+    };
+    if (rawQty < 1 || rawQty > MAX_QTY) {
+        throw ParseFailure(lineNo, "quantity ${rawQty} is outside 1..${MAX_QTY}");
+    }
+    let qty: Qty = rawQty;
+
+    let priceCents: i64 = fields[4].toI64() catch e {
+        throw ParseFailure(lineNo, "price is not a number");
+    };
+
+    return Order {
+        id,
+        customer,
+        sku,
+        qty,
+        unit: Money { cents: priceCents },
+    };
+}
+
+// Never throws: the exception is caught here and returned as a value.
+fn classify(lineNo: i32, raw: string): Outcome {
+    if (raw.isBlank()) {
+        return Outcome::Skipped;
+    }
+    try {
+        let order: Order = parseLine(lineNo, raw);
+        return Outcome::Accepted(order);
+    } catch e: ParseFailure {
+        return Outcome::Rejected(-1, e.message);
+    }
+}
+
+// Validation is a separate step with its own exception, so a rule can be
+// added without touching the parser.
+fn validate(order: Order): Order throws ValidationFailure {
+    if (order.customer.length > 16) {
+        throw ValidationFailure(order.id, "customer");
+    }
+    if (order.unit.cents <= 0) {
+        throw ValidationFailure(order.id, "price");
+    }
+    return order;
+}
+
+// ─── Stateful ingestion ──────────────────────────────────────────────
+
+class Ledger {
+    accepted: ArrayList<Order>;
+    rejected: ArrayList<string>;
+    lines: i64;
+    pub(crate) skipped: i64;
+
+    constructor() {
+        self.accepted = new ArrayList<Order>();
+        self.rejected = new ArrayList<string>();
+        self.lines = 0;
+        self.skipped = 0;
+    }
+
+    // `mut self`: the receiver is marked at the call site, `mut ledger.ingest`.
+    fn ingest(mut self, text: string): void {
+        var lineNo: i32 = 0;
+        for (raw in text.lines()) {
+            lineNo = lineNo + 1;
+            self.lines = self.lines + 1;
+            let outcome: Outcome = classify(lineNo, raw);
+            match (outcome) {
+                Outcome::Accepted(order) => self.admit(order),
+                Outcome::Rejected(id, reason) => self.rejected.add("#${id} ${reason}"),
+                Outcome::Skipped => self.skipped = self.skipped + 1,
+            }
+        }
+    }
+
+    fn admit(mut self, order: Order): void {
+        try {
+            let checked: Order = validate(order);
+            self.accepted.add(checked);
+        } catch e: ValidationFailure {
+            self.rejected.add(e.message);
+        }
+    }
+
+    fn acceptedCount(self): i32 {
+        return self.accepted.size();
+    }
+
+    // A search that may find nothing answers with a nullable value.
+    fn find(self, id: i64): Order | null {
+        for (o in self.accepted) {
+            if (o.id == id) {
+                return o;
+            }
+        }
+        return null;
+    }
+
+    fn lastOrder(self): Order | null {
+        if (self.accepted.size() == 0) {
+            return null;
+        }
+        return self.accepted.get(self.accepted.size() - 1);
+    }
+}
+
+// ─── Aggregation, in parallel ────────────────────────────────────────
+
+// The partial totals of one chunk. It reads only what it is given, so it can
+// run on another carrier thread without sharing state.
+fn partialTotals(chunk: Order[]): HashMap<string, Money> {
+    var totals = new HashMap<string, Money>();
+    for (o in chunk) {
+        let previous: Money = totals.get(o.customer) ?? Money::zero();
+        totals.put(o.customer, previous.plus(o.unit.times(o.qty)));
+    }
+    return totals;
+}
+
+// Adds every entry of `part` into `total`.
+fn mergeInto(mut total: HashMap<string, Money>, part: HashMap<string, Money>): void {
+    for (customer in part.keys()) {
+        let sum: Money = total.get(customer) ?? Money::zero();
+        total.put(customer, sum.plus(part.get(customer) ?? Money::zero()));
+    }
+}
+
+// Splits `items` into at most `parts` chunks of near-equal length.
+fn chunksOf(items: Order[], parts: i32): Order[][] {
+    var out = new ArrayList<Order[]>();
+    let size: i64 = items.length;
+    let step: i64 = (size + parts - 1) / parts;
+    var start: i64 = 0;
+    while (start < size) {
+        var end: i64 = start + step;
+        if (end > size) {
+            end = size;
+        }
+        out.add(items[start..end]);
+        start = end;
+    }
+    return out.toArray();
+}
+
+// Runs one `partialTotals` per chunk on its own task, then waits for all of
+// them under a deadline. `timeout` is part of the signature, not a hidden wait.
+fn totalsParallel(orders: Order[], parts: i32): HashMap<string, Money> throws TimeoutException {
+    let chunks: Order[][] = chunksOf(orders, parts);
+
+    var pending = new ArrayList<Future<HashMap<string, Money>>>();
+    for (chunk in chunks) {
+        // `own chunk`: the task takes the chunk, so nothing borrowed escapes.
+        pending.add(spawn partialTotals(own chunk));
+    }
+
+    let partials: HashMap<string, Money>[] = await all(pending.toArray()) timeout 5000;
+
+    var total = new HashMap<string, Money>();
+    for (part in partials) {
+        mergeInto(mut total, part);
+    }
+    return total;
+}
+
+// Sequential reference, used to check the parallel answer in `main`.
+fn totalsSequential(orders: Order[]): HashMap<string, Money> {
+    return partialTotals(orders);
+}
+
+// Accumulates a checksum over quantities. The loop is written so the
+// vectoriser can take it: a single accumulator, a contiguous index.
+@vectorize(width: 8)
+fn quantityChecksum(orders: Order[]): i64 {
+    var acc: i64 = 0;
+    for (i in 0..orders.length) {
+        acc = acc + orders[i].qty as i64;
+    }
+    return acc;
+}
+
+// ─── Sinks: a trait, two implementations, one generic consumer ───────
+
+trait Sink {
+    fn begin(mut self): void throws IoError;
+    fn row(mut self, customer: string, total: Money): void throws IoError;
+    fn finish(mut self): void throws IoError;
+
+    // A default body: an implementer that omits it gets this one.
+    fn describe(self): string {
+        return "sink";
+    }
+}
+
+class CsvSink implements Sink {
+    out: StringBuilder;
+
+    constructor() {
+        self.out = new StringBuilder();
+    }
+
+    fn begin(mut self): void throws IoError {
+        self.out.append("customer,total\n");
+    }
+
+    fn row(mut self, customer: string, total: Money): void throws IoError {
+        self.out.append("${customer},${total.show()}\n");
+    }
+
+    fn finish(mut self): void throws IoError {
+        print(self.out.toString());
+    }
+
+    fn describe(self): string {
+        return "csv";
+    }
+}
+
+class ConsoleSink implements Sink {
+    constructor() {}
+
+    fn begin(mut self): void throws IoError {
+        println("-- totals --");
+    }
+
+    fn row(mut self, customer: string, total: Money): void throws IoError {
+        println("${customer}: ${total.show()}");
+    }
+
+    fn finish(mut self): void throws IoError {
+        println("-- end --");
+    }
+}
+
+// Writes the totals in customer order. `mut sink` marks that the sink's
+// state changes; the caller writes `publish(mut csv, totals)`.
+fn publish(mut sink: Sink, totals: HashMap<string, Money>): i32 throws IoError {
+    sink.begin();
+    var rows: i32 = 0;
+    for (customer in sortedKeys(totals)) {
+        sink.row(customer, totals.get(customer) ?? Money::zero());
+        rows = rows + 1;
+    }
+    sink.finish();
+    return rows;
+}
+
+// Keys sorted by their text. Plain insertion sort: the data is small.
+fn sortedKeys(totals: HashMap<string, Money>): string[] {
+    var keys = new ArrayList<string>();
+    for (k in totals.keys()) {
+        keys.add(k);
+    }
+    var i: i64 = 1;
+    while (i < keys.size()) {
+        var j: i64 = i;
+        while (j > 0 && keys.get(j - 1) > keys.get(j)) {
+            let tmp: string = keys.get(j - 1);
+            keys.set(j - 1, keys.get(j));
+            keys.set(j, tmp);
+            j = j - 1;
+        }
+        i = i + 1;
+    }
+    return keys.toArray();
+}
+
+// ─── Generic helpers ─────────────────────────────────────────────────
+
+// The `n` largest items, largest first. The bound is written once, in the
+// `where` clause, and reads as the contract it is.
+fn top<T>(xs: T[], n: i32): T[] where T: Ord {
+    var picked = new ArrayList<T>();
+    for (x in xs) {
+        picked.add(x);
+    }
+    var i: i64 = 1;
+    while (i < picked.size()) {
+        var j: i64 = i;
+        while (j > 0 && picked.get(j).cmp(picked.get(j - 1)) > 0) {
+            let tmp: T = picked.get(j);
+            picked.set(j, picked.get(j - 1));
+            picked.set(j - 1, tmp);
+            j = j - 1;
+        }
+        i = i + 1;
+    }
+    var out = new ArrayList<T>();
+    var k: i32 = 0;
+    while (k < n && k < picked.size()) {
+        out.add(picked.get(k));
+        k = k + 1;
+    }
+    return out.toArray();
+}
+
+// A pair whose names belong to the type: callers read `.lo` and `.hi`.
+fn bounds(xs: i64[]): (lo: i64, hi: i64) {
+    var lo: i64 = xs[0];
+    var hi: i64 = xs[0];
+    for (x in xs) {
+        if (x < lo) { lo = x; }
+        if (x > hi) { hi = x; }
+    }
+    return (lo, hi);
+}
+
+// Applies a function value to every order's unit price.
+fn repriced(orders: Order[], rule: fn(Money): Money): Money[] {
+    var out = new ArrayList<Money>();
+    for (o in orders) {
+        out.add(rule(o.unit));
+    }
+    return out.toArray();
+}
+
+// ─── Concurrency with shared state ───────────────────────────────────
+
+// A counter shared by the workers. `synchronized` makes the update atomic
+// against the other tasks that hold the same object.
+class Progress {
+    done: i64;
+
+    constructor() {
+        self.done = 0;
+    }
+
+    fn bump(mut self, by: i64): void {
+        synchronized (self) {
+            self.done = self.done + by;
+        }
+    }
+
+    fn value(self): i64 {
+        return self.done;
+    }
+}
+
+// ─── Foreign functions ───────────────────────────────────────────────
+
+@link("getpid")
+extern "C" fn cGetPid(): i32;
+
+@target(os: windows)
+fn platformTag(): string {
+    return "windows";
+}
+
+@target(os: linux)
+fn platformTag(): string {
+    return "linux";
+}
+
+@target(os: macos)
+fn platformTag(): string {
+    return "macos";
+}
+
+// ─── Reporting to a file ─────────────────────────────────────────────
+
+// A resource bound for the block: closed on every exit, normal or thrown.
+fn writeReport(path: string, totals: HashMap<string, Money>): i32 throws IoError {
+    try (report: File = File.create(path)) {
+        var csv = new CsvSink();
+        return publish(mut csv, totals);
+    }
+}
+
+// ─── Entry point ─────────────────────────────────────────────────────
+
+fn main(): i32 {
+    let ledger = new Ledger();
+    mut ledger.ingest(SAMPLE);
+
+    println("lines: ${ledger.lines}, accepted: ${ledger.acceptedCount()}, skipped: ${ledger.skipped}");
+    for (msg in ledger.rejected) {
+        println("rejected ${msg}");
+    }
+
+    // A copy of the first order: the ledger keeps its own, and the copy is
+    // independent of it.
+    let snapshot: Order | null = ledger.lastOrder();
+    if (snapshot != null) {
+        let copied: Order = copy snapshot;
+        println("last order: ${copied.id} ${copied.customer}");
+    }
+
+    let orders: Order[] = ledger.accepted.toArray();
+
+    // Parallel and sequential totals must agree; a mismatch is a bug.
+    let parallel: HashMap<string, Money> = try totalsParallel(orders, WORKERS);
+    let sequential: HashMap<string, Money> = totalsSequential(orders);
+    if (parallel.size() != sequential.size()) {
+        println("totals disagree");
+        return 2;
+    }
+
+    let checksum: i64 = quantityChecksum(orders);
+    let (lo, hi) = bounds(orders.map(|o: Order| o.unit.cents));
+    println("checksum ${checksum}, unit price range ${lo}..${hi}");
+
+    // Top three customers by total, largest first.
+    let totalList: Money[] = top(parallel.values(), 3);
+    for (m in totalList) {
+        println("top ${m.show()}");
+    }
+
+    // A rule passed as a closure.
+    let discounted: Money[] = repriced(orders, |m: Money| m.discounted(10));
+    println("first discounted ${discounted[0].show()}");
+
+    // Two sinks, one generic consumer.
+    var console = new ConsoleSink();
+    try {
+        let rows: i32 = publish(mut console, parallel);
+        println("console rows ${rows}");
+    } catch e: IoError {
+        println("console failed: ${e.message}");
+        return 3;
+    }
+
+    // Nullable lookup: the `??` supplies the answer when the id is absent.
+    let found: Order | null = ledger.find(1002);
+    let label: string = found?.sku ?? "none";
+    println("order 1002 sku ${label}");
+
+    let progress = new Progress();
+    progress.bump(rowsOf(parallel));
+    println("progress ${progress.value()}");
+
+    if (platformTag() == "") {
+        return 4;
+    }
+
+    // A status that carries its meaning in the match, not in a number.
+    let level: Level = parallel.size() > 2 ? Level::Info : Level::Warn;
+    println("level ${level.tag()}");
+
+    try {
+        let wrote: i32 = writeReport("ledger.csv", parallel);
+        println("report rows ${wrote}");
+    } catch e: IoError {
+        println("report failed: ${e.message}");
+        return 5;
+    }
+
+    _ = cGetPid();
+    return 0;
+}
+
+fn rowsOf(totals: HashMap<string, Money>): i64 {
+    return totals.size();
+}

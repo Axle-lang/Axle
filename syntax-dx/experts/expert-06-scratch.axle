@@ -1,0 +1,479 @@
+// ingest — pipeline d'ingestion de relevés de capteurs (syntaxe proposée).
+//
+// Lit des fichiers CSV en tâche asynchrone, valide chaque ligne, agrège par
+// capteur dans un objet partagé, résume les lots en tâches parallèles et
+// écrit le rapport dans un thread dédié. Chaque construction de la vision
+// apparaît à l'endroit où le lecteur en a besoin.
+
+use std::collections::HashMap;
+use std::collections::ArrayList;
+use std::io::{BufferedReader, FileInputStream, FileOutputStream, FileOpenMode, PrintWriter};
+use std::concurrent::{Thread, ReentrantLock, AtomicI64};
+use std::lang::{IOException, IllegalStateException};
+use std::text::{f64ToString, i64ToString, parseF64, parseI64};
+
+const BATCH_CAPACITY : i64 = 512;
+const STALE_SECONDS : i64 = 900;
+const HOT_THRESHOLD : f64 = 80.0;
+const RETRY_BACKOFF_MS : i64 = 25;
+const SHARD_COUNT : i64 = 8;
+
+// ─── Valeurs ──────────────────────────────────────────────────────────────
+
+// Un `enum` est une valeur : pas de `new`, on écrit la variante.
+enum Sensor {
+    Temp,
+    Humidity,
+    Pressure,
+}
+
+// Un variant peut porter une charge; `match` la déconstruit.
+enum Quality {
+    Good,
+    Stale(i64),
+    Bad(string),
+}
+
+// Un `struct` ne contient que des données simples : `let b = a;` copie.
+// Pas de mot-clé d'ownership à l'usage : la nature est sur la déclaration.
+struct Reading {
+    sensor : Sensor;
+    value : f64;
+    at : i64;
+}
+
+// Contient un tableau : la déclaration le dit. Chaque transfert devra
+// écrire `own` ou `copy`, et l'absence de `own` sur la déclaration est une
+// erreur à cette ligne-ci, pas à chaque usage.
+own struct Batch {
+    rows : Reading[];
+    filled : i64;
+    source : string;
+}
+
+// Un lot résumé : possède une table, donc `own struct`.
+own struct Partial {
+    stats : HashMap<string, Stats>;
+    rows : i64;
+    hot : i64;
+    firstHot : i64;
+    span : f64;
+}
+
+own struct Report {
+    title : string;
+    lines : ArrayList<string>;
+}
+
+// ─── Erreurs ──────────────────────────────────────────────────────────────
+
+// `new` pour tout objet, exception comprise : `throw new ParseError(...)`.
+exception ParseError extends IOException {
+    line : i64;
+
+    constructor(line : i64, reason : string) {
+        super("line " + i64ToString(line) + ": " + reason);
+        self.line = line;
+    }
+}
+
+// ─── Traits ───────────────────────────────────────────────────────────────
+
+trait Summarised {
+    fn summary(self) : string;
+
+    fn label(self) : string {
+        return "series";
+    }
+}
+
+trait Measured {
+    fn measure(self) : f64;
+}
+
+impl Measured for Reading {
+    fn measure(self) : f64 {
+        return self.value;
+    }
+}
+
+// ─── Objets à identité ────────────────────────────────────────────────────
+
+// Un objet : `let s = new Stats()` lie une identité. Il déclare comment il
+// se copie (`clone`) : la copie est un appel, jamais un champ-à-champ.
+class Stats : Summarised {
+    pub count : i64;
+    pub total : f64;
+    pub peak : f64;
+    pub last : i64;
+
+    constructor() {
+        self.count = 0;
+        self.total = 0.0;
+        self.peak = 0.0;
+        self.last = 0;
+    }
+
+    pub fn record(mut self, reading : Reading) : void {
+        if (self.count == 0 || reading.value > self.peak) {
+            self.peak = reading.value;
+        }
+        if (reading.at > self.last) {
+            self.last = reading.at;
+        }
+        self.count = self.count + 1;
+        self.total = self.total + reading.value;
+    }
+
+    // `other` est emprunté : on lit ses champs, on ne le garde pas.
+    pub fn absorb(mut self, other : Stats) : void {
+        if (other.count == 0) {
+            return;
+        }
+        if (self.count == 0 || other.peak > self.peak) {
+            self.peak = other.peak;
+        }
+        if (other.last > self.last) {
+            self.last = other.last;
+        }
+        self.count = self.count + other.count;
+        self.total = self.total + other.total;
+    }
+
+    pub fn mean(self) : f64 {
+        return match self.count {
+            0 => 0.0,
+            n => self.total / (n as f64),
+        };
+    }
+
+    pub fn clone(self) : Stats {
+        var copied = new Stats();
+        copied.count = self.count;
+        copied.total = self.total;
+        copied.peak = self.peak;
+        copied.last = self.last;
+        return copied;
+    }
+
+    pub fn summary(self) : string {
+        return "n=" + i64ToString(self.count)
+            + " mean=" + f64ToString(self.mean())
+            + " peak=" + f64ToString(self.peak);
+    }
+}
+
+// Compteurs partagés entre tâches : les atomiques portent la concurrence,
+// l'objet n'a pas besoin de verrou.
+class Metrics {
+    pub rows : AtomicI64;
+    pub rejected : AtomicI64;
+    pub failed : AtomicI64;
+
+    constructor() {
+        self.rows = new AtomicI64(0);
+        self.rejected = new AtomicI64(0);
+        self.failed = new AtomicI64(0);
+    }
+}
+
+// Agrégat global : partagé (`share new`), verrouillé pour les écritures.
+class Aggregator {
+    pub byName : HashMap<string, Stats>;
+    pub lock : ReentrantLock;
+    pub startedAt : i64;
+
+    constructor(startedAt : i64) {
+        self.byName = new HashMap();
+        self.lock = new ReentrantLock();
+        self.startedAt = startedAt;
+    }
+
+    // `part` est emprunté; ce qui est gardé est une copie explicite.
+    pub fn merge(mut self, name : string, part : Stats) : void ! IllegalStateException {
+        self.lock.lock();
+        defer self.lock.unlock();
+        match self.byName.get(name) {
+            null => {
+                self.byName.put(name, part.clone());
+            }
+            existing => {
+                existing.absorb(part);
+            }
+        }
+    }
+
+    // Appelé sur un objet possédé (après `unshare`) : consomme `self`.
+    pub fn finish(own self) : string {
+        var out = new ArrayList<string>();
+        for (name of self.byName) {
+            let s : Stats = self.byName.get(name) ?? continue;
+            out.add(name + ": " + s.summary());
+        }
+        return "series=" + i64ToString(out.size());
+    }
+
+    fn drop(self) {
+        self.byName.clear();
+    }
+}
+
+// Un tampon de travail, libéré à la fin de sa portée (ici : le scope arena).
+class Scratch {
+    pub cells : f64[];
+
+    constructor(n : i64) {
+        self.cells = new f64[n];
+    }
+}
+
+// ─── Fonctions génériques et bornées ──────────────────────────────────────
+
+// `items` est emprunté. Retourne un indice : rien à posséder en sortie.
+fn indexAbove<T : Measured>(items : T[], limit : f64) : i64 | null {
+    for (i of 0..items.length) {
+        if (items[i].measure() > limit) {
+            return i;
+        }
+    }
+    return null;
+}
+
+// Un indice de tranche garanti dans 0..8 : le compilateur prouve la borne
+// par le garde, il ne l'exécute pas.
+fn shardOf(i : i64) : i64<0..8> {
+    if (i < 0) {
+        return 0;
+    }
+    return i % 8;
+}
+
+// ─── Parsing ──────────────────────────────────────────────────────────────
+
+fn sensorNamed(name : string, line : i64) : Sensor ! ParseError {
+    return match name {
+        "temp" => Sensor::Temp,
+        "humidity" => Sensor::Humidity,
+        "pressure" => Sensor::Pressure,
+        _ => throw new ParseError(line, "unknown sensor '" + name + "'"),
+    };
+}
+
+fn sensorName(sensor : Sensor) : string {
+    return match sensor {
+        Sensor::Temp => "temp",
+        Sensor::Humidity => "humidity",
+        Sensor::Pressure => "pressure",
+    };
+}
+
+fn parseLine(text : string, line : i64) : Reading ! ParseError {
+    let fields : string[] = text.split(",");
+    if (fields.length != 3) {
+        throw new ParseError(line, "expected 3 fields, found " + i64ToString(fields.length));
+    }
+    let sensor : Sensor = sensorNamed(fields[0], line);
+    let value : f64 = parseF64(fields[1]) ?? throw new ParseError(line, "bad number");
+    let at : i64 = parseI64(fields[2]) ?? throw new ParseError(line, "bad timestamp");
+    return Reading { sensor, value, at };
+}
+
+// `lines` est emprunté; `metrics` est partagé : aucun marqueur à l'appel.
+// L'`expr catch e => { ...; continue; }` : le bras doit sortir de la boucle.
+fn parseBatch(lines : ArrayList<string>, source : string, metrics : Shared<Metrics>) : Batch {
+    var batch = Batch { rows: new Reading[lines.size()], filled: 0, source: source };
+    var lineNo : i64 = 0;
+    for (i of 0..lines.size()) {
+        lineNo = lineNo + 1;
+        let raw : string = lines.get(i) ?? "";
+        if (raw.length == 0) {
+            continue;
+        }
+        let reading : Reading = parseLine(raw, lineNo) catch e => {
+            metrics.rejected.add(1);
+            continue;
+        };
+        batch.rows[batch.filled] = reading;
+        batch.filled = batch.filled + 1;
+    }
+    return batch;
+}
+
+// Lecture en ressource : `try (...)` ferme le fichier à toutes les sorties.
+fn readLines(path : string) : ArrayList<string> ! IOException {
+    try (file = new FileInputStream(path)) {
+        let reader = new BufferedReader(file);
+        var out = new ArrayList<string>();
+        while (true) {
+            let line : string | null = reader.readLine();
+            if (line == null) {
+                break;
+            }
+            out.add(line);
+        }
+        return out;
+    }
+}
+
+// Une tâche `async` : `await` dans le corps, pas dans une boucle.
+async fn readWithRetry(path : string) : ArrayList<string> ! IOException {
+    try {
+        return readLines(path);
+    } catch e : IOException {
+        await Async::sleep(RETRY_BACKOFF_MS);
+        return readLines(path);
+    }
+}
+
+// ─── Travail parallèle ────────────────────────────────────────────────────
+
+// Tâche lancée par `spawn summarise(own batch)` : le lot lui appartient, il
+// est libéré à la fin de la fonction, pas par l'appelant.
+fn summarise(own batch : Batch) : Partial {
+    var stats : HashMap<string, Stats> = new HashMap();
+    var rows : i64 = 0;
+    for (i of 0..batch.filled) {
+        let reading : Reading = batch.rows[i];
+        let name : string = sensorName(reading.sensor);
+        match stats.get(name) {
+            null => {
+                var fresh = new Stats();
+                fresh.record(reading);
+                stats.put(name, own fresh);
+            }
+            found => {
+                found.record(reading);
+            }
+        }
+        rows = rows + 1;
+    }
+    let hot : i64 = countWhere(batch.rows, batch.filled, (r : Reading) => r.value > HOT_THRESHOLD);
+    let firstHot : i64 = indexAbove(batch.rows, HOT_THRESHOLD) ?? -1;
+    let span : f64 = hotSpan(batch.rows, batch.filled);
+    return Partial { stats: own stats, rows: rows, hot: hot, firstHot: firstHot, span: span };
+}
+
+// Compte les éléments d'une tranche qui satisfont `keep`; la fonction est
+// une valeur, son type `(T) => bool` est écrit dans la signature.
+fn countWhere<T>(items : T[], n : i64, keep : (T) => bool) : i64 {
+    var total : i64 = 0;
+    for (i of 0..n) {
+        if (keep(items[i])) {
+            total = total + 1;
+        }
+    }
+    return total;
+}
+
+// Boucle chaude : un tampon en arena (`@local`) qui ne sort pas de la
+// fonction. Le compilateur le prouve, ou refuse la ligne qui le demande.
+fn hotSpan(readings : Reading[], n : i64) : f64 {
+    @local let scratch = new Scratch(n);
+    var acc : f64 = 0.0;
+    @vectorize
+    for (i of 0..n) {
+        scratch.cells[i] = readings[i].value * 2.0;
+    }
+    @unroll(4)
+    for (i of 0..n) {
+        acc = acc + scratch.cells[i];
+    }
+    return acc;
+}
+
+// ─── Rapport ──────────────────────────────────────────────────────────────
+
+fn assess(stats : Stats, now : i64) : Quality {
+    if (stats.count == 0) {
+        return Quality::Bad("no samples");
+    }
+    return match now - stats.last {
+        age if age > STALE_SECONDS => Quality::Stale(age),
+        _ => Quality::Good,
+    };
+}
+
+fn describe(quality : Quality) : string {
+    return match quality {
+        Quality::Good => "good",
+        Quality::Stale(age) => "stale for " + i64ToString(age) + "s",
+        Quality::Bad(why) => "bad: " + why,
+    };
+}
+
+// `agg` est un handle partagé : lu seulement ici.
+fn buildReport(agg : Shared<Aggregator>, now : i64, metrics : Shared<Metrics>) : Report {
+    var lines = new ArrayList<string>();
+    let rowsRead = [shared metrics] () => metrics.rows.get();
+    lines.add("rows=" + i64ToString(rowsRead()));
+    lines.add("rejected=" + i64ToString(metrics.rejected.get()));
+    for (name of agg.byName) {
+        let stats : Stats = agg.byName.get(name) ?? continue;
+        let quality : Quality = assess(stats, now);
+        lines.add(name + " " + stats.summary() + " [" + describe(quality) + "]");
+    }
+    return Report { title: "sensor report", lines: own lines };
+}
+
+// Thread dédié : prend le rapport possédé et le chemin par valeur.
+fn writeReport(own report : Report, path : string) : void ! IOException {
+    try (out = new FileOutputStream(path, FileOpenMode::WRITE)) {
+        let writer = new PrintWriter(out);
+        writer.println(report.title);
+        for (line of report.lines) {
+            writer.println(line);
+        }
+    }
+}
+
+// ─── Point d'entrée ───────────────────────────────────────────────────────
+
+fn run(inputs : string[], reportPath : string) : i32 ! IOException, IllegalStateException {
+    let metrics : Shared<Metrics> = share new Metrics();
+    let agg : Shared<Aggregator> = share new Aggregator(0);
+
+    var jobs : Future<Partial>[] = new Future<Partial>[inputs.length];
+    for (i of 0..inputs.length) {
+        let lines : ArrayList<string> = await readWithRetry(inputs[i]) catch e => {
+            metrics.failed.add(1);
+            continue;
+        };
+        let batch : Batch = parseBatch(lines, inputs[i], metrics);
+        drop lines;
+        jobs[i] = spawn summarise(own batch);
+    }
+
+    let partials : Partial[] = await all jobs;
+    for (part of partials) {
+        for (name of part.stats) {
+            let stats : Stats = part.stats.get(name) ?? continue;
+            agg.merge(name, stats);
+        }
+    }
+
+
+    let report : Report = buildReport(agg, 0, metrics);
+    let writer = Thread::create(writeReport, own report, reportPath);
+    writer.run();
+    writer.join();
+
+    match unshare agg {
+        null => {
+            return 3;
+        }
+        done => {
+            println(done.finish());
+        }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let inputs : string[] = ["sensors-01.csv", "sensors-02.csv", "sensors-03.csv"];
+    try {
+        return run(inputs, "report.txt");
+    } catch e : IOException | IllegalStateException {
+        println("ingest failed: " + e.message);
+        return 2;
+    }
+}

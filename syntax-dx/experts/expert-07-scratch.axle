@@ -1,0 +1,583 @@
+// ledger — ingests daily transaction batches, validates them, seals each one
+// with a digest on a platform thread, fetches exchange rates as coroutines,
+// and publishes a report. Written in the surface proposed in vision.md.
+//
+// How to read it:
+//   - a `!` list names every outcome of a call besides its value: a failure
+//     class, and `parks` when the call can park the task it runs on;
+//   - `async` marks a coroutine, and its callers spell `await`;
+//   - every value that changes hands between threads carries its marker at the
+//     launch site (`own`), and every launch names its kind (`spawn`, `thread`);
+//   - the one fire-and-forget launch is written `detach`.
+//
+// Stdlib names are the repository's own, with two exceptions marked here:
+//   - `string.split(sep)` is a proposed addition;
+//   - `delay(ms)` and `pause(ms)` replace the prelude `sleep` and `Async::sleep`.
+
+use std::collections::ArrayList;
+use std::concurrent::BoundedChannel;
+use std::io::BufferedReader;
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::io::FileOpenMode;
+use std::lang::{IOException, InterruptedException, ParseException};
+use std::text::parseI64;
+
+// ─── constants and policy ────────────────────────────────────────────────────
+
+const CHECKSUM_SEED : i64 = 1469598103;
+const LARGE_AMOUNT_CENTS : i64 = 100000;
+
+// Defaults are literals: a struct default is a constant the literal site can
+// rebuild, so it carries no call and no name that could mean something else.
+struct Policy {
+    pub maxRows      : i32 = 4096;
+    pub strict       : bool = true;
+    pub fallbackRate : i64 = 1000;
+}
+
+// ─── errors ──────────────────────────────────────────────────────────────────
+
+// A rule a batch broke. The message names the batch and the row, so a report
+// line can be read without opening the file.
+exception BatchRejected extends ParseException {
+    batch : string,
+    row   : i32,
+
+    constructor(batch : string, row : i32, reason : string) {
+        super("batch " + batch + " row " + row + ": " + reason);
+        self.batch = batch;
+        self.row = row;
+    }
+}
+
+exception NegativeAmount extends ParseException {
+    constructor() {
+        super("negative amount in strict mode");
+    }
+}
+
+exception ChecksumMismatch extends IOException {
+    expected : i64,
+    actual   : i64,
+
+    constructor(expected : i64, actual : i64) {
+        super("checksum mismatch");
+        self.expected = expected;
+        self.actual = actual;
+    }
+}
+
+// ─── data ────────────────────────────────────────────────────────────────────
+
+@derive(Eq)
+struct Record {
+    pub account : string;
+    pub cents   : i64;
+    pub day     : i32;
+}
+
+class Batch {
+    pub name : string;
+    pub rows : ArrayList<Record>;
+
+    constructor(name : string) {
+        self.name = name;
+        self.rows = new ArrayList<Record>();
+    }
+}
+
+@derive(Eq)
+enum Verdict {
+    Sealed(i64),
+    Rejected(string),
+    Skipped,
+}
+
+// A day of a report is always a calendar day: the result carries the window,
+// so the caller that stores it needs no check of its own.
+fn reportDay(day : i32) : i32<1..31> {
+    if (day < 1) {
+        return 1;
+    }
+    if (day > 31) {
+        return 31;
+    }
+    return day;
+}
+
+// ─── validation stages ───────────────────────────────────────────────────────
+
+// A stage is a rule over a whole batch. `admit` says it may fail with
+// BatchRejected, and nothing else: a stage cannot park or suspend.
+trait Stage {
+    fn label(self) : string;
+    fn admit(self, batch : Batch, policy : Policy) : void ! BatchRejected;
+}
+
+class RowLimitStage : Stage {
+    constructor() {}
+
+    pub fn label(self) : string {
+        return "row-limit";
+    }
+
+    pub fn admit(self, batch : Batch, policy : Policy) : void ! BatchRejected {
+        if (batch.rows.size() > policy.maxRows) {
+            throw new BatchRejected(batch.name, policy.maxRows, "more rows than the policy allows");
+        }
+    }
+}
+
+class DayRangeStage : Stage {
+    constructor() {}
+
+    pub fn label(self) : string {
+        return "day-range";
+    }
+
+    pub fn admit(self, batch : Batch, policy : Policy) : void ! BatchRejected {
+        var row : i32 = 0;
+        for (record of batch.rows) {
+            if (record.day < 1 || record.day > 31) {
+                throw new BatchRejected(batch.name, row, "day outside 1..31");
+            }
+            row = row + 1;
+        }
+    }
+}
+
+// A generic helper: any stage can be named in a log line.
+fn describeStage<S : Stage>(stage : S) : string {
+    return "stage " + stage.label();
+}
+
+// `eachRecord` takes a function value whose failure set is written in its type.
+// The lambda below throws NegativeAmount, and that is the only thing the type
+// lets it throw.
+fn eachRecord(rows : ArrayList<Record>, visit : (Record) => void ! NegativeAmount) : void ! NegativeAmount {
+    for (record of rows) {
+        visit(record);
+    }
+}
+
+fn countWhere(rows : ArrayList<Record>, keep : (Record) => bool) : i32 {
+    var n : i32 = 0;
+    for (record of rows) {
+        if (keep(record)) {
+            n = n + 1;
+        }
+    }
+    return n;
+}
+
+fn runStages(stages : Stage[], batch : Batch, policy : Policy) : void ! BatchRejected {
+    for (stage of stages) {
+        stage.admit(batch, policy);
+    }
+
+    // The capture list says what the closure reads: a scalar copied in, and
+    // nothing else reaches the lambda.
+    let strict : bool = policy.strict;
+    try {
+        eachRecord(batch.rows, [strict] (record : Record) => {
+            if (strict && record.cents < 0) {
+                throw new NegativeAmount();
+            }
+        });
+    } catch e : NegativeAmount {
+        throw new BatchRejected(batch.name, 0, e.message);
+    }
+}
+
+// ─── reading a batch ─────────────────────────────────────────────────────────
+
+// A line is `account,cents,day`. Columns are read by position: a line of another
+// shape is a rejection, never a guess.
+fn parseRow(batch : string, row : i32, line : string) : Record ! BatchRejected {
+    let columns : string[] = line.split(",");
+    if (columns.length != 3) {
+        throw new BatchRejected(batch, row, "expected three columns");
+    }
+    // `throw` is an expression of type `never`, so it can close a value handler.
+    let cents : i64 = parseI64(columns[1]) catch e => throw new BatchRejected(batch, row, "amount is not an integer");
+    let day : i64 = parseI64(columns[2]) catch e => throw new BatchRejected(batch, row, "day is not an integer");
+    return Record { account: columns[0], cents: cents, day: day as i32 };
+}
+
+// The reader is closed on every exit, the rejection included: the resource
+// clause is the whole cleanup, there is no separate close to forget.
+fn readBatch(path : string, policy : Policy) : Batch ! IOException, BatchRejected {
+    let batch : Batch = new Batch(path);
+    try (reader : BufferedReader = new BufferedReader(new FileInputStream(path))) {
+        var row : i32 = 0;
+        while (reader.hasMoreLines()) {
+            if (row >= policy.maxRows) {
+                throw new BatchRejected(path, row, "longer than the policy allows");
+            }
+            batch.rows.add(parseRow(path, row, reader.readLine()));
+            row = row + 1;
+        }
+    }
+    return batch;
+}
+
+// The policy file holds one line: `maxRows,strict|lenient,fallbackRate`.
+fn loadPolicy(path : string) : Policy ! IOException, ParseException {
+    try (reader : BufferedReader = new BufferedReader(new FileInputStream(path))) {
+        let columns : string[] = reader.readLine().split(",");
+        return Policy {
+            maxRows: parseI64(columns[0]) as i32,
+            strict: columns[1] == "strict",
+            fallbackRate: parseI64(columns[2]),
+        };
+    }
+}
+
+// ─── sealing ─────────────────────────────────────────────────────────────────
+
+fn amountsOf(batch : Batch) : i64[] {
+    let amounts : i64[] = new i64[batch.rows.size() as i32];
+    var i : i32 = 0;
+    for (record of batch.rows) {
+        amounts[i] = record.cents;
+        i = i + 1;
+    }
+    return amounts;
+}
+
+// A plain reduction, written so the vectoriser may take it four lanes at a time.
+fn totalCents(amounts : i64[]) : i64 {
+    var total : i64 = 0;
+    @vectorize(width: 4)
+    for (i of 0..amounts.length) {
+        total = total + amounts[i];
+    }
+    return total;
+}
+
+// The digest is the seed mixed with the total. It is pure work, so the caller
+// launches it with `thread`: a long fold must not occupy a carrier that other
+// batches are using.
+fn checksum(amounts : i64[], seed : i64) : i64 {
+    return seed ^ totalCents(amounts);
+}
+
+// Recomputes the digest on another thread and compares. The second opinion is
+// a separate launch, so a bug in one run cannot quietly agree with itself.
+fn verifySeal(batch : Batch, sealed : i64) : void ! ChecksumMismatch, InterruptedException {
+    let again : Future<i64> = thread checksum(amountsOf(batch), CHECKSUM_SEED);
+    let expected : i64 = await again;
+    if (expected != sealed) {
+        throw new ChecksumMismatch(expected, sealed);
+    }
+}
+
+// ─── one batch, one task ─────────────────────────────────────────────────────
+
+// The batch is handed over with `own`: the task owns it, and it is released
+// when the task ends. The caller keeps no reference, so it cannot read a batch
+// that another task is consuming.
+//
+// `progress` is a stdlib handle, so the launch passes it plainly. Every path
+// sends exactly one message, so the collector knows how many to wait for.
+//
+// This function parks (it awaits a thread and sends on a channel), and it is
+// private, so that fact is inferred and shown by the editor, not written here.
+fn ingest(own batch : Batch, policy : Policy, progress : BoundedChannel) : Verdict ! InterruptedException {
+    let stages : Stage[] = [new RowLimitStage(), new DayRangeStage()];
+    try {
+        runStages(stages, batch, policy);
+    } catch e : BatchRejected {
+        progress.send(0);
+        return Verdict::Rejected(e.message);
+    }
+
+    let threshold : i64 = LARGE_AMOUNT_CENTS;
+    let large : i32 = countWhere(batch.rows, [threshold] (record : Record) => record.cents >= threshold);
+    progress.send(large);
+
+    let sealing : Future<i64> = thread checksum(amountsOf(batch), CHECKSUM_SEED);
+    let digest : i64 = await sealing;
+    try {
+        verifySeal(batch, digest);
+    } catch e : ChecksumMismatch {
+        return Verdict::Rejected(e.message);
+    }
+    return Verdict::Sealed(digest);
+}
+
+// ─── the ledger, shared by every post ───────────────────────────────────────
+
+class Ledger {
+    pub sealed   : i32;
+    pub rejected : i32;
+    pub total    : i64;
+    pub reasons  : ArrayList<string>;
+
+    constructor() {
+        self.sealed = 0;
+        self.rejected = 0;
+        self.total = 0;
+        self.reasons = new ArrayList<string>();
+    }
+
+    pub fn record(mut self, verdict : Verdict) : void {
+        match verdict {
+            Verdict::Sealed(digest) => {
+                self.sealed = self.sealed + 1;
+                self.total = self.total ^ digest;
+            }
+            Verdict::Rejected(reason) => {
+                self.rejected = self.rejected + 1;
+                self.reasons.add(reason);
+            }
+            Verdict::Skipped => {}
+        }
+    }
+}
+
+// `synchronized` excludes every other post while this one writes. An `await`
+// inside the block is refused, so the lock is never held across a park.
+fn post(ledger : Shared<Ledger>, verdict : Verdict) : void {
+    synchronized (ledger) {
+        ledger.record(verdict);
+    }
+}
+
+fn describe(verdict : Verdict) : string {
+    return match verdict {
+        Verdict::Sealed(digest) if digest == 0 => "sealed (empty digest)",
+        Verdict::Sealed(digest)                => "sealed " + digest,
+        Verdict::Rejected(reason)              => "rejected: " + reason,
+        Verdict::Skipped                       => "skipped",
+    };
+}
+
+// ─── exchange rates: coroutines over a native that parks ────────────────────
+
+// Two natives from one library. `fxFetch` parks its caller, so its failure set
+// says `parks`; `fxPeek` reads a cache in memory and does not.
+extern "C" from "axle_fx" {
+    fn fxFetch(currency : string) : string ! IOException, parks;
+    fn fxPeek(currency : string) : bool;
+}
+
+// A parking native cannot be called from a coroutine directly: `blocking` hands
+// the call to the worker pool, and the coroutine resumes when the result is in.
+async fn fxRate(currency : string) : i64 ! IOException, ParseException {
+    let body : string = await blocking fxFetch(currency);
+    return parseI64(body);
+}
+
+// One retry after a pause. The loop awaits inside it, which the language allows:
+// each suspension is a numbered state of the coroutine, not a stack frame.
+// `delay` is a coroutine suspension, so waiting costs no thread.
+async fn fxRateWithRetry(currency : string) : i64 ! IOException, ParseException {
+    var attempt : i32 = 0;
+    while (true) {
+        try {
+            return await fxRate(currency);
+        } catch e : IOException {
+            attempt = attempt + 1;
+            if (attempt >= 2) {
+                throw e;
+            }
+            await delay(50);
+        }
+    }
+}
+
+async fn fxRates(currencies : string[]) : i64[] ! IOException, ParseException {
+    var jobs : Future<i64>[2];
+    for (c of 0..2) {
+        jobs[c] = fxRateWithRetry(currencies[c]);
+    }
+    return await all jobs;
+}
+
+// ─── publishing ──────────────────────────────────────────────────────────────
+
+// Writes one line of text, and the newline after it. Bytes are written one at a
+// time because the file stream takes bytes, not strings.
+fn writeLine(out : FileOutputStream, text : string) : void ! IOException {
+    var i : i32 = 0;
+    while (i < text.length) {
+        out.write(text.byteAt(i));
+        i = i + 1;
+    }
+    out.write(10);
+}
+
+// The file is closed on every exit. The `defer` is registered first, so it runs
+// last, after the lines above it have been written.
+fn publish(path : string, ledger : Shared<Ledger>, rates : i64[], largeCount : i32, closing : i32<1..31>) : void ! IOException {
+    try (out : FileOutputStream = new FileOutputStream(path, FileOpenMode::WRITE)) {
+        defer writeLine(out, "end of report");
+
+        var sealed : i32 = 0;
+        var rejected : i32 = 0;
+        var total : i64 = 0;
+        synchronized (ledger) {
+            sealed = ledger.sealed;
+            rejected = ledger.rejected;
+            total = ledger.total;
+        }
+        writeLine(out, "sealed " + sealed + " rejected " + rejected);
+        writeLine(out, "digest " + total);
+        writeLine(out, "large " + largeCount);
+        writeLine(out, "EUR " + rates[0] + " GBP " + rates[1]);
+        writeLine(out, "closing day " + closing);
+    }
+}
+
+// ─── generic, bounded and cfg-dependent helpers ─────────────────────────────
+
+// A bounded log. Pushes past the capacity are refused by returning false, so
+// there is no exception to handle at the call site.
+class RecentLog<T> {
+    pub items : ArrayList<T>;
+    pub capacity : i64;
+
+    constructor(capacity : i64) {
+        self.items = new ArrayList<T>();
+        self.capacity = capacity;
+    }
+
+    pub fn push(mut self, item : T) : bool {
+        if (self.items.size() < self.capacity) {
+            self.items.add(item);
+            return true;
+        }
+        return false;
+    }
+
+    // Added only for element types that are stages.
+    when T : Stage {
+        pub fn labels(self) : string {
+            var out : string = "";
+            for (item of self.items) {
+                out = out + item.label() + " ";
+            }
+            return out;
+        }
+    }
+}
+
+@target(os = linux)
+fn platformTag() : string {
+    return "linux";
+}
+
+@target(os = windows)
+fn platformTag() : string {
+    return "windows";
+}
+
+@target(os = macos)
+fn platformTag() : string {
+    return "macos";
+}
+
+// A diagnostic-only path: the program cannot continue, and the exit code says
+// which step gave up. `never` lets the callers use it where a value is expected.
+@heat(cold)
+fn fatal(code : i32, message : string) : never {
+    eprintln(message);
+    exit(code);
+}
+
+// Fire-and-forget: nothing awaits this task, and its body cannot fail, so the
+// launch is marked `detach`. The line is the only place a detached launch can be
+// written, so a reader sees at once that nothing will report back.
+fn reportProgress(batches : i32, large : i32) : void {
+    eprintln("ledger: " + batches + " batches, " + large + " large amounts");
+}
+
+// ─── the run ─────────────────────────────────────────────────────────────────
+
+fn drain(progress : BoundedChannel, expected : i32) : i32 ! InterruptedException {
+    var total : i32 = 0;
+    var seen : i32 = 0;
+    while (seen < expected) {
+        total = total + progress.receive();
+        seen = seen + 1;
+    }
+    return total;
+}
+
+// The entry for a whole run. It parks, so the signature says so: a caller that is
+// not in a task or a coroutine knows it may block here.
+pub fn runLedger(paths : string[], policy : Policy, closing : i32<1..31>) : i32 ! parks {
+    defer eprintln("ledger: run finished on " + platformTag());
+
+    let ledger : Shared<Ledger> = share new Ledger();
+    let progress : BoundedChannel = new BoundedChannel(8);
+    let currencies : string[] = ["EUR", "GBP"];
+    let rejectedFiles : ArrayList<string> = new ArrayList<string>();
+    let jobs : ArrayList<Future<Verdict>> = new ArrayList<Future<Verdict>>();
+    let recent : RecentLog<RowLimitStage> = new RecentLog<RowLimitStage>(4);
+    recent.push(new RowLimitStage());
+
+    // Strict is the default. The day-03 file is a correction batch, and it is read
+    // leniently: a copy of the policy with one field changed, not a second policy.
+    var lenient : Policy = copy policy;
+    lenient.strict = false;
+
+    // Every batch is launched before any is awaited, so the reads, checks and seals
+    // of different files overlap. A batch that cannot be read never becomes a job.
+    for (path of paths) {
+        let rules : Policy = path == "day-03.csv" ? lenient : policy;
+        let batch : Batch = readBatch(path, rules) catch e => {
+            rejectedFiles.add(e.message);
+            continue;
+        };
+        jobs.add(spawn ingest(own batch, rules, progress));
+    }
+
+    let largeCount : i32 = drain(progress, jobs.size() as i32) catch e => {
+        fatal(3, "progress channel: " + e.message);
+    };
+
+    // Each verdict is awaited with a deadline. A job that misses it is counted as a
+    // rejection, and the task behind it runs on with nobody waiting for its value.
+    for (job of jobs) {
+        let verdict : Verdict = await job timeout 5000 catch e {
+            rejectedFiles.add("no verdict: " + e.message);
+            continue;
+        };
+        eprintln(describe(verdict));
+        post(ledger, verdict);
+    }
+
+    // The rate requests run together as coroutines. If the whole set takes longer than
+    // the deadline, the coroutines are cancelled and the fallback rates are used.
+    let rates : i64[] = await fxRates(currencies) timeout 800 catch e => [policy.fallbackRate, policy.fallbackRate];
+    if (fxPeek("EUR")) {
+        eprintln("EUR was served from the cache");
+    }
+
+    publish("report.txt", ledger, rates, largeCount, closing) catch e {
+        fatal(4, "report: " + e.message);
+    };
+
+    detach spawn reportProgress(jobs.size() as i32, largeCount);
+
+    for (name of rejectedFiles) {
+        eprintln("rejected: " + name);
+    }
+    eprintln(describeStage(new DayRangeStage()));
+    eprintln("stages: " + recent.labels());
+
+    if (rejectedFiles.size() > 0) {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() : i32 ! parks {
+    let policy : Policy = loadPolicy("ledger.policy") catch e => fatal(2, "policy: " + e.message);
+    let paths : string[] = ["day-01.csv", "day-02.csv", "day-03.csv"];
+    let closing : i32<1..31> = reportDay(31);
+    return runLedger(paths, policy, closing);
+}

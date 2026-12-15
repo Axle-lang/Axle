@@ -1,0 +1,5 @@
+//! Facade of the model: the only file other folders import from.
+//! `priority.axle` and `task.axle` stay private to this folder unless named here.
+
+pub use crate::model::priority::{InvalidPriority, Priority};
+pub use crate::model::task::{AlreadyDone, InvalidTitle, Task, TaskDraft, TaskId};

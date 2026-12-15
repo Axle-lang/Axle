@@ -1,0 +1,547 @@
+// logline — analyseur de journaux HTTP, écrit dans la syntaxe proposée par vision.md.
+//
+// Le programme lit un journal, en tire des enregistrements typés, agrège les
+// statistiques par route, compte les lignes dans une tâche, enrichit des routes
+// en parallèle et écrit un rapport. Il n'est pas compilé : il fixe la forme
+// concrète des règles de vision.md. Les noms de l'API stdlib sont ceux du dépôt
+// quand ils existent (HashMap.put/get/getOrDefault, parseI32, parseI64,
+// BufferedReader::open, FileOutputStream, Thread, AtomicI64, sleep). Ne sont
+// pas dans le dépôt, et sont proposés : `split`, `nextLine` et `println`/`flush`/
+// `close` sur PrintWriter.
+//
+// Code de sortie : 0 propre, 1 lignes rejetées, 2 lecture ou export impossible.
+
+use std::collections::{ArrayList, HashMap};
+use std::concurrent::Thread;
+use std::io::{BufferedReader, FileOutputStream, PrintWriter};
+use std::lang::{Closeable, IOException};
+use std::text::{parseI32, parseI64};
+use std::time::sleep;
+
+/// Longueur maximale d'une ligne : au-delà, la ligne est rejetée sans analyse.
+const MAX_LINE : i32 = 4096;
+/// Nombre d'heures d'une journée ; une heure vit dans `i32 in 0..HOURS`.
+const HOURS : i32 = 24;
+/// Au-delà de ce temps en millisecondes, une requête est lente.
+const SLOW_MS : f64 = 250.0;
+
+// ─── Contrats ──────────────────────────────────────────────────────────
+
+/// Une étiquette lisible, pour les journaux et le rapport.
+trait Labelled {
+    fn label(self) : string;
+}
+
+/// Un poids entier, pour classer les routes par charge.
+trait Weighted {
+    fn weight(self) : i64;
+}
+
+/// Un entier se pèse par sa valeur : `Window<i64>` devient utilisable.
+impl Weighted for i64 {
+    fn weight(self) : i64 {
+        return self;
+    }
+}
+
+/// Une destination de sortie. `flush` a un défaut : rien à vider.
+trait Sink {
+    fn accept(mut self, line : string) ! ExportFailure;
+
+    fn flush(mut self) ! ExportFailure {
+    }
+}
+
+// ─── Valeurs ───────────────────────────────────────────────────────────
+
+/// La gravité d'une ligne, sur un octet. Pas de `static` : une méthode sans `self`
+/// est statique et s'appelle par `Level::fromStatus`.
+enum Level as u8 : Labelled {
+    Debug,
+    Info,
+    Warn,
+    Error,
+
+    fn label(self) : string {
+        return match self {
+            Debug => "debug",
+            Info => "info",
+            Warn => "warn",
+            Error => "error",
+        };
+    }
+
+    fn fromStatus(status : i32) : Level {
+        return match status >= 500 {
+            true => Level::Error,
+            false => match status >= 400 {
+                true => Level::Warn,
+                false => Level::Info,
+            },
+        };
+    }
+}
+
+/// Ce qui est arrivé à une requête. Les variantes portent ce que le rapport garde.
+enum Outcome {
+    Served(i32, i64),
+    Failed(string),
+    Idle,
+}
+
+/// Un enregistrement analysé. C'est une valeur : elle se copie ou se déplace,
+/// jamais ne se partage.
+struct Record {
+    path : string,
+    status : i32,
+    bytes : i64,
+    hour : i32 in 0..HOURS,
+    level : Level,
+}
+
+/// Les options d'export. Un champ non donné prend sa valeur par défaut.
+struct ExportOptions {
+    separator : string = ",",
+    withHeader : bool = true,
+    maxRows : i64 = 10000,
+}
+
+/// Le rapport final : compteurs globaux, route la plus lente, et lignes à écrire.
+struct Report {
+    lines : i64,
+    rejected : i64,
+    worst : string?,
+    tags : string[],
+}
+
+// ─── Erreurs ───────────────────────────────────────────────────────────
+
+/// Une ligne qui ne se lit pas. Son numéro et sa raison suffisent à la corriger.
+exception ParseFailure(line : i32, reason : string) {
+    message = "ligne ${line} : ${reason}";
+}
+
+/// L'export n'a pas pu écrire sa destination.
+exception ExportFailure(path : string) extends IOException {
+    message = "export impossible vers ${path}";
+}
+
+// ─── Analyse ───────────────────────────────────────────────────────────
+
+/// L'heure du jour d'un instant Unix, dans `[0, HOURS)`. La garde prouve la fenêtre.
+fn hourOf(epochSeconds : i64) : i32 in 0..HOURS {
+    let raw : i64 = (epochSeconds / 3600) % 24;
+    if (raw < 0 || raw >= 24) {
+        return 0;
+    }
+    return raw as i32;
+}
+
+/// Lit une ligne `chemin statut octets instant`. Chaque refus dit où et pourquoi.
+fn parseLine(text : string, lineNo : i32) : Record ! ParseFailure {
+    if (text.length > MAX_LINE) {
+        throw new ParseFailure(lineNo, "ligne trop longue");
+    }
+    let fields : string[] = text.split(" ");
+    if (fields.length != 4) {
+        throw new ParseFailure(lineNo, "4 champs attendus, ${fields.length} trouvés");
+    }
+    let status : i32 = parseI32(fields[1]) catch e {
+        throw new ParseFailure(lineNo, "statut non entier : ${fields[1]}");
+    };
+    let bytes : i64 = parseI64(fields[2]) catch e {
+        throw new ParseFailure(lineNo, "octets non entiers : ${fields[2]}");
+    };
+    let epoch : i64 = parseI64(fields[3]) catch e {
+        throw new ParseFailure(lineNo, "instant non entier : ${fields[3]}");
+    };
+    let hour : i32 in 0..HOURS = hourOf(epoch);
+    return Record {
+        path: fields[0],
+        status,
+        bytes,
+        hour,
+        level: Level::fromStatus(status),
+    };
+}
+
+/// Toutes les lignes d'un fichier. Le lecteur se ferme à chaque sortie, normale ou non.
+fn readLines(path : string) : ArrayList<string> ! IOException {
+    let lines : ArrayList<string> = new ArrayList();
+    try (reader : BufferedReader = BufferedReader::open(path)) {
+        while (true) {
+            let line : string? = reader.nextLine();
+            if (line == null) {
+                break;
+            } else {
+                lines.add(line);
+            }
+        }
+    }
+    return lines;
+}
+
+// ─── Agrégation ────────────────────────────────────────────────────────
+
+/// Les compteurs d'une route. Une route est une instance : son identité compte.
+/// Un paramètre de constructeur primaire devient un champ ; `pub` le rend visible.
+class RouteStat(pub path : string) : Weighted {
+    pub var hits : i64 = 0;
+    pub var bytes : i64 = 0;
+    pub var errors : i64 = 0;
+
+    pub fn add(mut self, r : Record) {
+        self.hits = self.hits + 1;
+        self.bytes = self.bytes + r.bytes;
+        if (r.status >= 500) {
+            self.errors = self.errors + 1;
+        }
+    }
+
+    pub fn errorRate(self) : f64 {
+        if (self.hits == 0) {
+            return 0.0;
+        }
+        return self.errors as f64 / self.hits as f64;
+    }
+
+    fn weight(self) : i64 {
+        return self.bytes;
+    }
+}
+
+/// Les statistiques de toutes les routes. Une seule instance par programme.
+class Aggregator {
+    const MAX_ROUTES : i32 = 512;
+
+    /// Une `HashMap` d'objets passe par `Shared<T>` : la collection co-possède chaque route.
+    let stats : HashMap<string, Shared<RouteStat>> = new HashMap();
+    pub var total : i64 = 0;
+    pub var rejected : i64 = 0;
+
+    /// Une route inconnue ouvre sa ligne ; une route connue l'accumule.
+    pub fn add(mut self, r : Record) {
+        self.total = self.total + 1;
+        let known : Shared<RouteStat>? = self.stats.get(r.path);
+        if (known == null && self.stats.size() >= MAX_ROUTES) {
+            self.reject();
+            return;
+        }
+        if (known == null) {
+            let fresh : Shared<RouteStat> = share new RouteStat(r.path);
+            fresh.add(r);
+            self.stats.put(r.path, fresh);
+        } else {
+            known.add(r);
+        }
+    }
+
+    pub fn reject(mut self) {
+        self.rejected = self.rejected + 1;
+    }
+
+    /// Le nombre de requêtes d'une route ; zéro si elle est inconnue.
+    pub fn hitsOf(self, path : string) : i64 {
+        return self.stats.get(path)?.hits ?? 0;
+    }
+
+    /// La route au pire taux d'erreur, ou rien si le journal est vide.
+    pub fn worstPath(self) : string? {
+        var worst : string? = null;
+        var worstRate : f64 = -1.0;
+        for (path of self.stats) {
+            let rate : f64 = self.stats.get(path)?.errorRate() ?? 0.0;
+            if (rate > worstRate) {
+                worstRate = rate;
+                worst = path;
+            }
+        }
+        return worst;
+    }
+}
+
+/// Les deux compteurs d'un agrégat, en un tuple sans nom : le sens vient de la fonction.
+fn counts(aggregator : Aggregator) : (i64, i64) {
+    return (aggregator.total, aggregator.rejected);
+}
+
+/// Une fenêtre à capacité fixée. `totalWeight` n'existe que pour un `T` qui se pèse.
+class Window<T>(capacity : i32) {
+    var items : T[] = new T[capacity];
+    var filled : i32 = 0;
+
+    pub fn push(mut self, own item : T) {
+        if (self.filled < self.items.length) {
+            self.items[self.filled] = item;
+            self.filled = self.filled + 1;
+        }
+    }
+
+    when T : Weighted {
+        pub fn totalWeight(self) : i64 {
+            var total : i64 = 0;
+            for (i of 0..self.filled) {
+                total = total + self.items[i].weight();
+            }
+            return total;
+        }
+    }
+}
+
+/// Le libellé d'un type, choisi à la compilation pour chaque `T`. Sans valeur,
+/// l'appel prend le type explicitement : `describe<i64>()`.
+fn describe<T>() : string {
+    return match type T {
+        i64 => "entier 64 bits",
+        string => "texte",
+        _ => "autre",
+    };
+}
+
+/// Un état de requête : servie, échouée ou au repos, avec une garde sur la taille.
+fn describeOutcome(outcome : Outcome) : string {
+    return match outcome {
+        Served(status, bytes) if bytes > 1000000 => "gros transfert, statut ${status}",
+        Served(404, _) | Served(410, _) => "absent",
+        Served(status, _) => "servi, statut ${status}",
+        Failed(reason) => "échec : ${reason}",
+        Idle => "au repos",
+    };
+}
+
+/// Un compteur de niveau borné : une écriture hors fenêtre est refusée à la compilation.
+fn cycleLevel(start : i32 in 0..10) : i32 in 0..10 {
+    var level : i32 in 0..10 = start;
+    if (level >= 9) {
+        level = 0;
+    } else {
+        level = level + 1;
+    }
+    return level;
+}
+
+// ─── Puits de sortie ───────────────────────────────────────────────────
+
+/// Un puits vers un fichier. Il possède son flux : `try (…)` le ferme à chaque sortie.
+class FileSink(pub path : string, out : PrintWriter) : Sink, Closeable {
+    /// Ouvre le fichier en écriture. L'échec devient l'exception de l'export.
+    pub fn open(path : string) : FileSink ! ExportFailure {
+        let stream : FileOutputStream = new FileOutputStream(path) catch e {
+            throw new ExportFailure(path);
+        };
+        return new FileSink(path, new PrintWriter(stream));
+    }
+
+    fn accept(mut self, line : string) ! ExportFailure {
+        self.out.println(line);
+    }
+
+    fn flush(mut self) ! ExportFailure {
+        self.out.flush();
+    }
+
+    fn close(mut self) ! ExportFailure {
+        self.out.close();
+    }
+}
+
+/// Un puits en mémoire, pour les tests : il garde chaque ligne reçue.
+class MemorySink : Sink {
+    pub var lines : ArrayList<string> = new ArrayList();
+
+    fn accept(mut self, line : string) ! ExportFailure {
+        self.lines.add(line);
+    }
+}
+
+/// Dit ce qu'est un puits. `is` répond sans conversion ; `as` n'arrive qu'après lui.
+fn sinkKind(sink : Sink) : string {
+    if (sink is FileSink) {
+        return "fichier";
+    }
+    return "mémoire";
+}
+
+/// Écrit le rapport : une ligne d'en-tête, puis une ligne par étiquette, dans la limite.
+fn export(report : Report, path : string, options : ExportOptions) ! ExportFailure {
+    try (sink : FileSink = FileSink::open(path)) {
+        if (options.withHeader) {
+            sink.accept("${report.lines}${options.separator}${report.rejected}");
+        }
+        var written : i64 = 0;
+        for (tag of report.tags) {
+            if (written >= options.maxRows) {
+                break;
+            }
+            sink.accept(tag);
+            written = written + 1;
+        }
+    }
+}
+
+// ─── Concurrence ───────────────────────────────────────────────────────
+
+/// Compteur partagé entre des tâches : chaque écriture passe par `synchronized`.
+class Tally {
+    pub var lines : i64 = 0;
+}
+
+/// Compte les lignes non vides d'un morceau, dans une tâche à part. Le morceau
+/// appartient à la tâche : `own` le fait passer sans copie.
+fn countChunk(mut tally : Shared<Tally>, own chunk : ArrayList<string>) : i64 {
+    var seen : i64 = 0;
+    for (line of chunk) {
+        if (line.length > 0) {
+            seen = seen + 1;
+        }
+    }
+    synchronized (tally) {
+        tally.lines = tally.lines + seen;
+    }
+    return seen;
+}
+
+/// Un appel de géolocalisation simulé : une attente, puis une étiquette.
+async fn enrich(path : string) : string {
+    await sleep(2);
+    return "geo:${path}";
+}
+
+/// Affiche un message dans un fil à part. Une chaîne n'a rien à transférer : aucun marqueur.
+fn logSummary(text : string) {
+    println(text);
+}
+
+// ─── Calcul chaud ──────────────────────────────────────────────────────
+
+/// Somme des latences : une réduction que la vectorisation sait traiter.
+fn totalLatency(latencies : f64[]) : f64 {
+    var acc : f64 = 0.0;
+    @vectorize(width: 4)
+    for (i of 0..latencies.length) {
+        acc = acc + latencies[i];
+    }
+    return acc;
+}
+
+/// Compte les requêtes lentes, avec la boucle déroulée par quatre.
+fn slowCount(latencies : f64[]) : i64 {
+    var slow : i64 = 0;
+    @unroll(4)
+    for (i of 0..latencies.length) {
+        if (latencies[i] > SLOW_MS) {
+            slow = slow + 1;
+        }
+    }
+    return slow;
+}
+
+// ─── Programme ─────────────────────────────────────────────────────────
+
+/// Le point d'entrée. Chaque étape écrit ce qu'elle accorde : `mut`, `own`, `copy`.
+fn main() : i32 {
+    defer println("logline : fin du traitement");
+
+    let aggregator : Aggregator = new Aggregator();
+    let tally : Shared<Tally> = share new Tally();
+    let window : Window<i64> = new Window(8);
+
+    let lines : ArrayList<string> = readLines("access.log") catch e {
+        println("lecture impossible : ${e.message}");
+        return 2;
+    };
+    let shown : i32 = i32.clamp(lines.size());
+
+    var lineNo : i32 = 0;
+    for (text of lines) {
+        lineNo = lineNo + 1;
+        try {
+            let record : Record = parseLine(text, lineNo);
+            aggregator.add(record);
+            window.push(record.bytes);
+        } catch e : ParseFailure {
+            aggregator.reject();
+            println(e.message);
+        }
+    }
+    println("fenêtre : ${window.totalWeight()} octets sur ${shown} lignes");
+
+    // `own lines` remet le morceau à la tâche : `lines` n'est plus lisible après.
+    let counter : Future<i64> = spawn countChunk(mut tally, own lines);
+    let tags : string[] = await all [enrich("/api/orders"), enrich("/api/users")];
+    let seen : i64 = await counter;
+
+    let (total, rejected) = counts(aggregator);
+    println("lignes vues : ${total}, rejetées : ${rejected}");
+    let report : Report = Report {
+        lines: seen,
+        rejected,
+        worst: aggregator.worstPath(),
+        tags,
+    };
+
+    // Une copie indépendante : `tags` est un tableau, donc `copy` le duplique.
+    let snapshot : Report = copy report;
+    println("routes : ${snapshot.tags.length}, rejetées : ${snapshot.rejected}");
+
+    let outcomes : Outcome[] = [Outcome::Served(200, 512), Outcome::Failed("délai"), Outcome::Idle];
+    for (o of outcomes) {
+        println(describeOutcome(o));
+    }
+
+    let level : Level = Level::fromStatus(503);
+    println("niveau ${level.label()}, bornes ${cycleLevel(3)}");
+    println("libellé : ${describe<i64>()} / ${describe<string>()}");
+
+    let latencies : f64[] = [12.0, 480.5, 33.0, 300.0];
+    println("latence totale ${totalLatency(latencies)}, lentes ${slowCount(latencies)}");
+
+    let opts : ExportOptions = ExportOptions { maxRows: 500 };
+    try {
+        export(report, path: "rapport.txt", options: opts);
+    } catch e : ExportFailure {
+        println(e.message);
+        return 2;
+    }
+
+    let printer : Thread = Thread::run(logSummary, "rapport écrit");
+    printer.join();
+
+    match rejected {
+        0 => { println("aucune ligne rejetée"); }
+        _ => { println("${rejected} lignes rejetées"); }
+    }
+
+    drop tally;
+    if (rejected > 0) {
+        return 1;
+    }
+    return 0;
+}
+
+/// Une vérification isolée, appelée par un test : la même fonction, sans fichier.
+fn selfCheck() : i32 {
+    let sink : MemorySink = new MemorySink();
+    sink.accept("ok") catch e {
+        return 9;
+    };
+    if (sinkKind(sink) != "mémoire") {
+        return 1;
+    }
+    let record : Record = parseLine("/api/x 200 12 3600", 1) catch e {
+        return 2;
+    };
+    if (record.hour != 1) {
+        return 3;
+    }
+    var rejected : bool = false;
+    try {
+        parseLine("/api/x 200", 2);
+    } catch e : ParseFailure {
+        rejected = true;
+    }
+    if (!rejected) {
+        return 4;
+    }
+    return 0;
+}

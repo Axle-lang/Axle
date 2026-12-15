@@ -1,0 +1,1108 @@
+// Donjon en tour par tour, architecture entité/composants : enums à charge nommée, traits
+// `implements` pour les systèmes, génériques bornés, `match` imbriqués exhaustifs, hasard déterministe.
+// Syntaxe cible alignée sur SYNTHESE.md, ne compile pas avec le compilateur actuel ; `(proposé)` marque ce qui
+// n'existe pas : charge nommée `V { f : T }`, constructeur primaire, `implements`, `test`, bornes d'entier, `exact`, `throw` en bras.
+// Reste à trancher : un enum ne porte ni struct ni enum à charge utile (E0001) ; `Event` en porte (EntityId, Vec2, BlockReason).
+// (proposé) annotations en `clé: valeur` ; la forme construite est `clé = valeur`.
+
+use std::collections::{ArrayList, HashMap, HashSet};
+use std::text::StringBuilder;
+
+// ─── Constantes de jeu ──────────────────────────────────────────────────────
+
+const DUNGEON_WIDTH : i32 = 24;
+const DUNGEON_HEIGHT : i32 = 10;
+const FINAL_FLOOR : i32 = 3;
+const MAX_TURNS : i32 = 400;
+const INVENTORY_SLOTS : i32 = 4;
+const POTION_SLOT : i32 = 0;
+const STARTING_POTIONS : i32 = 2;
+const POTION_HEAL : i32 = 12;
+const PLAYER_HEALTH : i32 = 30;
+const PLAYER_POWER : i32 = 6;
+const PLAYER_DEFENCE : i32 = 1;
+const PERCENT_DENOMINATOR : i32 = 100;
+const WOUNDED_PERCENT : i32 = 40;
+const MISS_PERCENT : i32 = 15;
+const CRITICAL_FLOOR : i32 = 90;
+const CRITICAL_MULTIPLIER : i32 = 2;
+const MINIMUM_DAMAGE : i32 = 1;
+const MELEE_RANGE : i32 = 1;
+const REGENERATION_PERIOD : i32 = 5;
+const REGENERATION_AMOUNT : i32 = 1;
+const PILLAR_COUNT : i32 = 9;
+const MONSTERS_PER_FLOOR : i32 = 2;
+const MAX_PLACEMENT_ATTEMPTS : i32 = 64;
+const FIRST_FLOOR_SEED : u32 = 20261215;
+
+const RAT_HEALTH : i32 = 6;
+const RAT_POWER : i32 = 3;
+const RAT_DEFENCE : i32 = 0;
+const SKELETON_HEALTH : i32 = 12;
+const SKELETON_POWER : i32 = 5;
+const SKELETON_DEFENCE : i32 = 2;
+const OGRE_HEALTH : i32 = 24;
+const OGRE_POWER : i32 = 9;
+const OGRE_DEFENCE : i32 = 3;
+const RAT_ROLL_LIMIT : i32 = 60;
+const SKELETON_ROLL_LIMIT : i32 = 90;
+
+const WALL_GLYPH : char = '#';
+const FLOOR_GLYPH : char = '.';
+const STAIRS_GLYPH : char = '>';
+const PLAYER_GLYPH : char = '@';
+const UNKNOWN_GLYPH : char = '?';
+
+// Congruentiel linéaire : le débordement est voulu, c'est le générateur.
+const RANDOM_MULTIPLIER : u32 = 1664525;
+const RANDOM_INCREMENT : u32 = 1013904223;
+const RANDOM_OUTPUT_SHIFT : u32 = 8;
+
+const EXIT_VICTORY : i32 = 0;
+const EXIT_DEFEAT : i32 = 1;
+const EXIT_TIMEOUT : i32 = 2;
+const EXIT_INCONSISTENT : i32 = 3;
+
+// ─── Hasard déterministe ────────────────────────────────────────────────────
+
+class Random(seed : u32) {
+    state : u32 = seed;
+
+    pub static fn seeded(seed : u32) : Random {
+        return new Random(seed);
+    }
+
+    @noalloc // (proposé)
+    pub fn next(mut self) : u32 {
+        self.state = self.state * RANDOM_MULTIPLIER + RANDOM_INCREMENT;
+        return self.state >> RANDOM_OUTPUT_SHIFT;
+    }
+
+    // `exact` (proposé) aborte si la borne est négative : un appelant qui passe une borne
+    // invalide a un bug, pas une entrée à rattraper.
+    pub fn below(mut self, bound : i32) : i32 {
+        let limit : u32 = u32.exact(bound);
+        return i32.exact(self.next() % limit);
+    }
+
+    pub fn percent(mut self) : i32 {
+        return self.below(PERCENT_DENOMINATOR);
+    }
+}
+
+// ─── Géométrie : des valeurs, sans identité ─────────────────────────────────
+
+@derive(Eq, Hash, ToString)
+struct Vec2 {
+    pub x : i32;
+    pub y : i32;
+
+    pub static fn origin() : Vec2 {
+        return Vec2 { x: 0, y: 0 };
+    }
+
+    @inline(hint)
+    pub fn plus(self, other : Vec2) : Vec2 {
+        return Vec2 { x: self.x + other.x, y: self.y + other.y };
+    }
+
+    pub fn manhattanTo(self, other : Vec2) : i32 {
+        return magnitude(self.x - other.x) + magnitude(self.y - other.y);
+    }
+
+    pub fn isInside(self, width : i32, height : i32) : bool {
+        return self.x >= 0 && self.x < width && self.y >= 0 && self.y < height;
+    }
+}
+
+fn magnitude(value : i32) : i32 {
+    return match value < 0 {
+        true => -value,
+        false => value,
+    };
+}
+
+@derive(Eq, Hash)
+struct EntityId {
+    pub value : i32;
+}
+
+enum Direction as u8 {
+    North,
+    East,
+    South,
+    West,
+
+    pub static fn all() : Direction[] {
+        return [Direction::North, Direction::East, Direction::South, Direction::West];
+    }
+
+    pub fn delta(self) : Vec2 {
+        return match self {
+            Direction::North => Vec2 { x: 0, y: -1 },
+            Direction::East => Vec2 { x: 1, y: 0 },
+            Direction::South => Vec2 { x: 0, y: 1 },
+            Direction::West => Vec2 { x: -1, y: 0 },
+        };
+    }
+
+    pub fn opposite(self) : Direction {
+        return match self {
+            Direction::North => Direction::South,
+            Direction::East => Direction::West,
+            Direction::South => Direction::North,
+            Direction::West => Direction::East,
+        };
+    }
+}
+
+// Choisit l'axe le plus long ; les `match` imbriqués sont exhaustifs sans arme de repli.
+fn towards(from : Vec2, to : Vec2) : Direction {
+    let dx : i32 = to.x - from.x;
+    let dy : i32 = to.y - from.y;
+    let horizontal : bool = magnitude(dx) >= magnitude(dy);
+    return match horizontal {
+        true => match dx > 0 {
+            true => Direction::East,
+            false => Direction::West,
+        },
+        false => match dy > 0 {
+            true => Direction::South,
+            false => Direction::North,
+        },
+    };
+}
+
+// ─── Actions et événements : des charges utiles nommées ─────────────────────
+
+enum Action {
+    Wait,
+    Move { direction : Direction },
+    Attack { target : EntityId },
+    Drink { slot : i32<0..INVENTORY_SLOTS> }, // (proposé : borne d'entier)
+    Descend,
+}
+
+enum HitOutcome {
+    Miss,
+    Hit,
+    Critical,
+}
+
+enum BlockReason {
+    Wall,
+    Occupied { by : EntityId },
+    OutOfReach,
+    NoPotion,
+    NoStairs,
+}
+
+enum DeathCause {
+    Slain { by : EntityId },
+    Exhausted,
+}
+
+@derive(Eq)
+enum Event {
+    Waited { entity : EntityId },
+    Moved { entity : EntityId, from : Vec2, to : Vec2 },
+    Blocked { entity : EntityId, reason : BlockReason },
+    Struck { attacker : EntityId, victim : EntityId, damage : i32, outcome : HitOutcome },
+    Healed { entity : EntityId, amount : i32 },
+    Died { entity : EntityId, cause : DeathCause },
+    Descended { entity : EntityId, floor : i32 },
+}
+
+// Le qui de chaque événement ; un or-motif lie le même nom, du même type, partout (proposé : or-motif qui lie).
+fn actorOf(event : Event) : EntityId {
+    return match event {
+        Event::Waited { entity }
+            | Event::Moved { entity }
+            | Event::Blocked { entity }
+            | Event::Healed { entity }
+            | Event::Died { entity }
+            | Event::Descended { entity } => entity,
+        Event::Struck { attacker } => attacker,
+    };
+}
+
+// ─── Composants ─────────────────────────────────────────────────────────────
+
+trait Component {
+    fn label(self) : string;
+}
+
+trait Ranked {
+    fn rank(self) : i32;
+}
+
+class Placement(pub at : Vec2) implements Component {
+    pub fn label(self) : string {
+        return "placement";
+    }
+}
+
+class Vitality(pub current : i32, pub maximum : i32) implements Component, Ranked {
+    pub fn label(self) : string {
+        return "vitality";
+    }
+
+    pub fn rank(self) : i32 {
+        return self.current;
+    }
+
+    pub fn isAlive(self) : bool {
+        return self.current > 0;
+    }
+
+    pub fn isWounded(self) : bool {
+        return self.current * PERCENT_DENOMINATOR < self.maximum * WOUNDED_PERCENT;
+    }
+
+    pub fn lose(mut self, amount : i32) : void {
+        self.current = (self.current - amount).max(0);
+    }
+
+    // Rend ce qui a réellement été rendu, plafonné au maximum.
+    pub fn restore(mut self, amount : i32) : i32 {
+        let healed : i32 = (self.maximum - self.current).min(amount);
+        self.current = self.current + healed;
+        return healed;
+    }
+}
+
+class Combat(pub power : i32, pub defence : i32) implements Component, Ranked {
+    pub fn label(self) : string {
+        return "combat";
+    }
+
+    pub fn rank(self) : i32 {
+        return self.power * 2 + self.defence;
+    }
+}
+
+class Pouch() implements Component {
+    pub potions : i32[INVENTORY_SLOTS] = i32[INVENTORY_SLOTS](0);
+
+    pub fn label(self) : string {
+        return "pouch";
+    }
+
+    // L'indice porte sa fenêtre dans son type : aucun contrôle à l'accès.
+    pub fn holds(self, slot : i32<0..INVENTORY_SLOTS>) : bool {
+        return self.potions[slot] > 0;
+    }
+}
+
+enum Temperament {
+    Autopilot,
+    Aggressive,
+    Wary,
+    Passive,
+}
+
+class Mind(pub temperament : Temperament, pub sight : i32) implements Component {
+    pub fn label(self) : string {
+        return "mind";
+    }
+}
+
+class Tag(pub name : string, pub glyph : char) implements Component {
+    pub fn label(self) : string {
+        return "tag";
+    }
+}
+
+// Le message se calcule des champs ; plus de `super(message)` à écrire.
+exception MissingComponent(pub entity : EntityId, pub wanted : string) {
+    message = "l'entité ${entity.value} n'a pas de composant ${wanted}";
+}
+
+// Un magasin par type de composant ; la borne interdit de ranger autre chose.
+class ComponentStore<T : Component>() {
+    items : HashMap<EntityId, T> = new HashMap();
+
+    pub fn attach(mut self, owner : EntityId, component : T) : void {
+        self.items.put(owner, component);
+    }
+
+    pub fn detach(mut self, owner : EntityId) : void {
+        self.items.remove(owner);
+    }
+
+    pub fn find(self, owner : EntityId) : T | null {
+        return self.items.get(owner);
+    }
+
+    // `T::typeName()` (proposé) : le nom du paramètre de type, résolu à la compilation.
+    pub fn require(self, owner : EntityId) : T ! MissingComponent {
+        return match self.items.get(owner) {
+            null => throw MissingComponent(owner, T::typeName()),
+            component => component,
+        };
+    }
+
+    pub fn owners(self) : ArrayList<EntityId> {
+        return self.items.keys(); // (proposé : HashMap n'a pas de `keys`)
+    }
+
+    pub fn count(self) : i32 {
+        return self.items.size();
+    }
+}
+
+// Deux bornes cumulées : le composant doit se nommer et se classer.
+fn highestRanked<T : Component + Ranked>(store : ComponentStore<T>) : EntityId | null {
+    var best : EntityId | null = null;
+    var bestRank : i32 = i32.MIN;
+    for (owner of store.owners()) {
+        let component = store.find(owner);
+        if (component != null && component.rank() > bestRank) {
+            best = owner;
+            bestRank = component.rank();
+        }
+    }
+    return best;
+}
+
+// ─── Le monde ───────────────────────────────────────────────────────────────
+
+class World(pub random : Random) {
+    pub placements : ComponentStore<Placement> = new ComponentStore();
+    pub vitalities : ComponentStore<Vitality> = new ComponentStore();
+    pub combats : ComponentStore<Combat> = new ComponentStore();
+    pub pouches : ComponentStore<Pouch> = new ComponentStore();
+    pub minds : ComponentStore<Mind> = new ComponentStore();
+    pub tags : ComponentStore<Tag> = new ComponentStore();
+    pub walls : HashSet<Vec2> = new HashSet();
+    pub stairs : Vec2 = Vec2::origin();
+    pub player : EntityId = EntityId { value: 0 };
+    pub floor : i32 = 1;
+    nextIdentifier : i32 = 1;
+
+    pub fn mint(mut self) : EntityId {
+        let identifier = EntityId { value: self.nextIdentifier };
+        self.nextIdentifier = self.nextIdentifier + 1;
+        return identifier;
+    }
+
+    pub fn despawn(mut self, entity : EntityId) : void {
+        self.placements.detach(entity);
+        self.vitalities.detach(entity);
+        self.combats.detach(entity);
+        self.pouches.detach(entity);
+        self.minds.detach(entity);
+        self.tags.detach(entity);
+    }
+
+    pub fn isWall(self, position : Vec2) : bool {
+        return self.walls.contains(position) || !position.isInside(DUNGEON_WIDTH, DUNGEON_HEIGHT);
+    }
+
+    pub fn occupantAt(self, position : Vec2) : EntityId | null {
+        for (owner of self.placements.owners()) {
+            let placement = self.placements.find(owner);
+            if (placement != null && placement.at == position) {
+                return owner;
+            }
+        }
+        return null;
+    }
+
+    pub fn nameOf(self, entity : EntityId) : string {
+        return self.tags.find(entity)?.name ?? "inconnu";
+    }
+}
+
+// ─── Génération d'un étage ──────────────────────────────────────────────────
+
+enum MonsterKind {
+    Rat,
+    Skeleton,
+    Ogre,
+}
+
+struct MonsterTemplate {
+    pub name : string;
+    pub glyph : char;
+    pub health : i32;
+    pub power : i32;
+    pub defence : i32;
+    pub temperament : Temperament;
+}
+
+fn templateFor(kind : MonsterKind) : MonsterTemplate {
+    return match kind {
+        MonsterKind::Rat => MonsterTemplate {
+            name: "rat",
+            glyph: 'r',
+            health: RAT_HEALTH,
+            power: RAT_POWER,
+            defence: RAT_DEFENCE,
+            temperament: Temperament::Passive,
+        },
+        MonsterKind::Skeleton => MonsterTemplate {
+            name: "squelette",
+            glyph: 's',
+            health: SKELETON_HEALTH,
+            power: SKELETON_POWER,
+            defence: SKELETON_DEFENCE,
+            temperament: Temperament::Aggressive,
+        },
+        MonsterKind::Ogre => MonsterTemplate {
+            name: "ogre",
+            glyph: 'O',
+            health: OGRE_HEALTH,
+            power: OGRE_POWER,
+            defence: OGRE_DEFENCE,
+            temperament: Temperament::Wary,
+        },
+    };
+}
+
+// Plus l'étage est profond, plus le tirage glisse vers les monstres lourds.
+fn kindFor(floor : i32, roll : i32) : MonsterKind {
+    let shifted : i32 = roll - (floor - 1) * MISS_PERCENT;
+    return match shifted {
+        value if value < RAT_ROLL_LIMIT => MonsterKind::Rat,
+        value if value < SKELETON_ROLL_LIMIT => MonsterKind::Skeleton,
+        _ => MonsterKind::Ogre,
+    };
+}
+
+fn spawnMonster(mut world : World, kind : MonsterKind, at : Vec2) : void {
+    let template : MonsterTemplate = templateFor(kind);
+    let entity : EntityId = world.mint();
+    world.placements.attach(entity, new Placement(at));
+    world.vitalities.attach(entity, new Vitality(template.health, template.health));
+    world.combats.attach(entity, new Combat(template.power, template.defence));
+    world.minds.attach(entity, new Mind(template.temperament, DUNGEON_WIDTH));
+    world.tags.attach(entity, new Tag(template.name, template.glyph));
+}
+
+fn spawnPlayer(mut world : World) : void {
+    let entity : EntityId = world.mint();
+    let pouch = new Pouch();
+    pouch.potions[POTION_SLOT] = STARTING_POTIONS;
+    world.player = entity;
+    world.placements.attach(entity, new Placement(Vec2 { x: 1, y: 1 }));
+    world.vitalities.attach(entity, new Vitality(PLAYER_HEALTH, PLAYER_HEALTH));
+    world.combats.attach(entity, new Combat(PLAYER_POWER, PLAYER_DEFENCE));
+    world.pouches.attach(entity, pouch);
+    world.minds.attach(entity, new Mind(Temperament::Autopilot, DUNGEON_WIDTH));
+    world.tags.attach(entity, new Tag("vous", PLAYER_GLYPH));
+}
+
+fn freeCell(mut world : World) : Vec2 | null {
+    for (attempt of 0..MAX_PLACEMENT_ATTEMPTS) {
+        let candidate = Vec2 {
+            x: world.random.below(DUNGEON_WIDTH),
+            y: world.random.below(DUNGEON_HEIGHT),
+        };
+        let blocked : bool = world.isWall(candidate)
+            || world.occupantAt(candidate) != null
+            || candidate == world.stairs;
+        if (!blocked) {
+            return candidate;
+        }
+    }
+    return null;
+}
+
+// Reconstruit tout sauf le joueur, qui garde sa vie et sa bourse d'un étage à l'autre.
+fn buildFloor(mut world : World) : void {
+    for (owner of world.placements.owners()) {
+        if (owner != world.player) {
+            world.despawn(owner);
+        }
+    }
+    world.walls.clear();
+    world.stairs = Vec2 { x: DUNGEON_WIDTH - 2, y: DUNGEON_HEIGHT - 2 };
+    let start = Vec2 { x: 1, y: 1 };
+    world.placements.attach(world.player, new Placement(start));
+    for (pillar of 0..PILLAR_COUNT) {
+        match freeCell(world) {
+            null => {}
+            cell => {
+                if (cell != start) {
+                    world.walls.add(cell);
+                }
+            }
+        }
+    }
+    for (index of 0..world.floor * MONSTERS_PER_FLOOR) {
+        match freeCell(world) {
+            null => {}
+            cell => spawnMonster(world, kindFor(world.floor, world.random.percent()), cell),
+        }
+    }
+}
+
+// ─── Décisions : une intention par entité ───────────────────────────────────
+
+struct Intent {
+    pub actor : EntityId;
+    pub action : Action;
+}
+
+class IntentQueue {
+    entries : ArrayList<Intent> = new ArrayList();
+
+    pub fn push(mut self, actor : EntityId, action : Action) : void {
+        self.entries.add(Intent { actor, action });
+    }
+
+    pub fn drain(mut self) : ArrayList<Intent> {
+        let taken : ArrayList<Intent> = self.entries;
+        self.entries = new ArrayList();
+        return taken;
+    }
+}
+
+class EventLog {
+    entries : ArrayList<Event> = new ArrayList();
+
+    pub fn record(mut self, event : Event) : void {
+        self.entries.add(event);
+    }
+
+    pub fn snapshot(self) : ArrayList<Event> {
+        return copy self.entries; // (proposé : copy d'une liste)
+    }
+
+    pub fn takeAll(mut self) : ArrayList<Event> {
+        let taken : ArrayList<Event> = self.entries;
+        self.entries = new ArrayList();
+        return taken;
+    }
+}
+
+fn adjacentFoe(world : World, here : Vec2) : EntityId | null {
+    for (direction of Direction::all()) {
+        let occupant = world.occupantAt(here.plus(direction.delta()));
+        if (occupant != null) {
+            return occupant;
+        }
+    }
+    return null;
+}
+
+fn wander(mut world : World) : Action {
+    let directions : Direction[] = Direction::all();
+    return Action::Move { direction: directions[world.random.below(directions.length)] };
+}
+
+fn pursue(mut world : World, mind : Mind, here : Vec2, there : Vec2) : Action {
+    let target : EntityId = world.player;
+    return match here.manhattanTo(there) {
+        MELEE_RANGE => Action::Attack { target },
+        distance if distance <= mind.sight => Action::Move { direction: towards(here, there) },
+        _ => wander(world),
+    };
+}
+
+fn retreat(here : Vec2, there : Vec2) : Action {
+    return Action::Move { direction: towards(here, there).opposite() };
+}
+
+fn autopilot(mut world : World, actor : EntityId, here : Vec2) : Action ! MissingComponent {
+    let vitality : Vitality = world.vitalities.require(actor);
+    let pouch : Pouch = world.pouches.require(actor);
+    let canDrink : bool = vitality.isWounded() && pouch.holds(POTION_SLOT);
+    return match here == world.stairs {
+        true => Action::Descend,
+        false => match canDrink {
+            true => Action::Drink { slot: POTION_SLOT },
+            false => match adjacentFoe(world, here) {
+                null => Action::Move { direction: towards(here, world.stairs) },
+                target => Action::Attack { target },
+            },
+        },
+    };
+}
+
+fn chooseAction(mut world : World, actor : EntityId) : Action ! MissingComponent {
+    let mind : Mind = world.minds.require(actor);
+    let here : Vec2 = world.placements.require(actor).at;
+    let there : Vec2 = world.placements.require(world.player).at;
+    return match mind.temperament {
+        Temperament::Autopilot => autopilot(world, actor, here),
+        Temperament::Aggressive => pursue(world, mind, here, there),
+        Temperament::Wary => match world.vitalities.require(actor).isWounded() {
+            true => retreat(here, there),
+            false => pursue(world, mind, here, there),
+        },
+        Temperament::Passive => match world.random.percent() < MISS_PERCENT {
+            true => Action::Wait,
+            false => wander(world),
+        },
+    };
+}
+
+// ─── Systèmes : un contrat, quatre implémentations ──────────────────────────
+
+// (proposé) une implémentation peut relâcher un `mut` du contrat, jamais en ajouter.
+trait System {
+    fn name(self) : string;
+    fn run(mut self, mut world : World, mut intents : IntentQueue, mut log : EventLog) : void ! MissingComponent;
+}
+
+class MindSystem() implements System {
+    pub fn name(self) : string {
+        return "mind";
+    }
+
+    pub fn run(mut self, mut world : World, mut intents : IntentQueue, mut log : EventLog) : void ! MissingComponent {
+        for (owner of world.minds.owners()) {
+            intents.push(owner, chooseAction(world, owner));
+        }
+    }
+}
+
+fn outcomeFor(roll : i32) : HitOutcome {
+    return match roll {
+        0..MISS_PERCENT => HitOutcome::Miss,
+        MISS_PERCENT..CRITICAL_FLOOR => HitOutcome::Hit,
+        _ => HitOutcome::Critical,
+    };
+}
+
+fn resolveMove(world : World, actor : EntityId, direction : Direction) : Event ! MissingComponent {
+    let from : Vec2 = world.placements.require(actor).at;
+    let to : Vec2 = from.plus(direction.delta());
+    if (world.isWall(to)) {
+        return Event::Blocked { entity: actor, reason: BlockReason::Wall };
+    }
+    return match world.occupantAt(to) {
+        null => Event::Moved { entity: actor, from, to },
+        by => Event::Blocked { entity: actor, reason: BlockReason::Occupied { by } },
+    };
+}
+
+fn resolveAttack(mut world : World, attacker : EntityId, victim : EntityId) : Event ! MissingComponent {
+    let here : Vec2 = world.placements.require(attacker).at;
+    let there : Vec2 = world.placements.require(victim).at;
+    if (here.manhattanTo(there) != MELEE_RANGE) {
+        return Event::Blocked { entity: attacker, reason: BlockReason::OutOfReach };
+    }
+    let outcome : HitOutcome = outcomeFor(world.random.percent());
+    let base : i32 = (world.combats.require(attacker).power - world.combats.require(victim).defence)
+        .max(MINIMUM_DAMAGE);
+    let damage : i32 = match outcome {
+        HitOutcome::Miss => 0,
+        HitOutcome::Hit => base,
+        HitOutcome::Critical => base * CRITICAL_MULTIPLIER,
+    };
+    return Event::Struck { attacker, victim, damage, outcome };
+}
+
+fn resolveDrink(world : World, actor : EntityId, slot : i32<0..INVENTORY_SLOTS>) : Event ! MissingComponent {
+    let pouch : Pouch = world.pouches.require(actor);
+    return match pouch.holds(slot) {
+        true => {
+            pouch.potions[slot] = pouch.potions[slot] - 1;
+            Event::Healed { entity: actor, amount: POTION_HEAL }
+        }
+        false => Event::Blocked { entity: actor, reason: BlockReason::NoPotion },
+    };
+}
+
+fn resolve(mut world : World, intent : Intent) : Event ! MissingComponent {
+    let actor : EntityId = intent.actor;
+    return match intent.action {
+        Action::Wait => Event::Waited { entity: actor },
+        Action::Move { direction } => resolveMove(world, actor, direction),
+        Action::Attack { target } => resolveAttack(world, actor, target),
+        Action::Drink { slot } => resolveDrink(world, actor, slot),
+        Action::Descend => match world.placements.require(actor).at == world.stairs {
+            true => Event::Descended { entity: actor, floor: world.floor + 1 },
+            false => Event::Blocked { entity: actor, reason: BlockReason::NoStairs },
+        },
+    };
+}
+
+class ResolutionSystem() implements System {
+    pub fn name(self) : string {
+        return "resolution";
+    }
+
+    pub fn run(mut self, mut world : World, mut intents : IntentQueue, mut log : EventLog) : void ! MissingComponent {
+        for (intent of intents.drain()) {
+            log.record(resolve(world, intent));
+        }
+    }
+}
+
+// Applique les événements au monde ; les morts se décident ici, une seule fois.
+class ConsequenceSystem() implements System {
+    pub fn name(self) : string {
+        return "consequence";
+    }
+
+    pub fn run(mut self, mut world : World, mut intents : IntentQueue, mut log : EventLog) : void ! MissingComponent {
+        let consequences : ArrayList<Event> = new ArrayList();
+        for (event of log.snapshot()) {
+            match event {
+                Event::Moved { entity, to } => {
+                    world.placements.require(entity).at = to;
+                }
+                Event::Struck { attacker, victim, damage } => {
+                    let vitality : Vitality = world.vitalities.require(victim);
+                    vitality.lose(damage);
+                    if (!vitality.isAlive()) {
+                        consequences.add(Event::Died { entity: victim, cause: DeathCause::Slain { by: attacker } });
+                    }
+                }
+                Event::Healed { entity, amount } => {
+                    world.vitalities.require(entity).restore(amount);
+                }
+                Event::Died { entity } => {}
+                Event::Descended { entity, floor } => {
+                    world.floor = floor;
+                    if (floor <= FINAL_FLOOR) {
+                        buildFloor(world);
+                    }
+                }
+                Event::Waited { entity } => {}
+                Event::Blocked { entity, reason } => {}
+            }
+        }
+        for (consequence of consequences) {
+            log.record(consequence);
+            match consequence {
+                Event::Died { entity } => world.despawn(entity),
+                _ => {}
+            }
+        }
+    }
+}
+
+class RegenerationSystem(pub period : i32) implements System {
+    ticks : i32 = 0;
+
+    pub fn name(self) : string {
+        return "regeneration";
+    }
+
+    pub fn run(mut self, mut world : World, mut intents : IntentQueue, mut log : EventLog) : void ! MissingComponent {
+        self.ticks = self.ticks + 1;
+        if (self.ticks % self.period != 0) {
+            return;
+        }
+        let vitality : Vitality | null = world.vitalities.find(world.player);
+        if (vitality != null && vitality.isAlive()) {
+            let healed : i32 = vitality.restore(REGENERATION_AMOUNT);
+            if (healed > 0) {
+                log.record(Event::Healed { entity: world.player, amount: healed });
+            }
+        }
+    }
+}
+
+// ─── Parties : un rapport de tour possède sa liste d'événements ─────────────
+
+own struct TurnReport {
+    pub turn : i32;
+    pub events : ArrayList<Event>;
+}
+
+enum Outcome {
+    Victory { turns : i32 },
+    Defeat { turns : i32, cause : DeathCause },
+    Timeout { turns : i32 },
+}
+
+class Game(pub world : World, pub systems : System[]) {
+    pub fn playTurn(mut self, turn : i32) : TurnReport ! MissingComponent {
+        let intents = new IntentQueue();
+        let log = new EventLog();
+        for (system of self.systems) {
+            system.run(mut self.world, mut intents, mut log);
+        }
+        return TurnReport { turn, events: log.takeAll() };
+    }
+
+    // Fin de partie dans le tour : la mort du joueur prime sur la descente.
+    pub fn verdict(self, report : TurnReport) : Outcome | null {
+        for (event of report.events) {
+            match event {
+                Event::Died { entity, cause } if entity == self.world.player => {
+                    return Outcome::Defeat { turns: report.turn, cause };
+                }
+                Event::Descended { floor } if floor > FINAL_FLOOR => {
+                    return Outcome::Victory { turns: report.turn };
+                }
+                _ => {}
+            }
+        }
+        return null;
+    }
+
+    pub fn run(mut self, mut reports : ArrayList<TurnReport>) : Outcome ! MissingComponent {
+        for (turn of 1..=MAX_TURNS) {
+            let report : TurnReport = self.playTurn(turn);
+            let finished : Outcome | null = self.verdict(report);
+            reports.add(own report);
+            if (finished != null) {
+                return finished;
+            }
+        }
+        return Outcome::Timeout { turns: MAX_TURNS };
+    }
+}
+
+fn newGame(seed : u32) : Game {
+    let world = new World(Random::seeded(seed));
+    spawnPlayer(world);
+    buildFloor(world);
+    let systems : System[] = [
+        new MindSystem(),
+        new ResolutionSystem(),
+        new ConsequenceSystem(),
+        new RegenerationSystem(REGENERATION_PERIOD),
+    ];
+    return new Game(world, systems);
+}
+
+// ─── Rendu texte ────────────────────────────────────────────────────────────
+
+fn glyphAt(world : World, position : Vec2) : char {
+    if (world.isWall(position)) {
+        return WALL_GLYPH;
+    }
+    return match world.occupantAt(position) {
+        null => match position == world.stairs {
+            true => STAIRS_GLYPH,
+            false => FLOOR_GLYPH,
+        },
+        occupant => world.tags.find(occupant)?.glyph ?? UNKNOWN_GLYPH,
+    };
+}
+
+fn render(world : World) : string {
+    let canvas = new StringBuilder();
+    for (row of 0..DUNGEON_HEIGHT) {
+        for (column of 0..DUNGEON_WIDTH) {
+            canvas.append(glyphAt(world, Vec2 { x: column, y: row }).toString());
+        }
+        canvas.append("\n");
+    }
+    let vitality : Vitality | null = world.vitalities.find(world.player);
+    let health : string = match vitality {
+        null => "mort",
+        present => "${present.current}/${present.maximum}",
+    };
+    canvas.append("""
+        Étage ${world.floor}/${FINAL_FLOOR}, points de vie ${health}
+        @ vous, r rat, s squelette, O ogre, > escalier, # mur
+        """);
+    return canvas.toString();
+}
+
+fn describeCause(world : World, cause : DeathCause) : string {
+    return match cause {
+        DeathCause::Slain { by } => "tué par ${world.nameOf(by)}",
+        DeathCause::Exhausted => "d'épuisement",
+    };
+}
+
+fn describeBlock(world : World, reason : BlockReason) : string {
+    return match reason {
+        BlockReason::Wall => "un mur",
+        BlockReason::Occupied { by } => "${world.nameOf(by)} bloque le passage",
+        BlockReason::OutOfReach => "la cible est trop loin",
+        BlockReason::NoPotion => "plus de potion",
+        BlockReason::NoStairs => "pas d'escalier ici",
+    };
+}
+
+fn describe(world : World, event : Event) : string {
+    let who : string = world.nameOf(actorOf(event));
+    return match event {
+        Event::Waited { entity } => "${who} attend",
+        Event::Moved { entity, from, to } => "${who} va de ${from} à ${to}",
+        Event::Blocked { entity, reason } => "${who} est arrêté : ${describeBlock(world, reason)}",
+        Event::Struck { attacker, victim, damage, outcome } => match outcome {
+            HitOutcome::Miss => "${who} rate ${world.nameOf(victim)}",
+            HitOutcome::Hit => "${who} blesse ${world.nameOf(victim)} de ${damage}",
+            HitOutcome::Critical => "${who} frappe ${world.nameOf(victim)} en plein cœur (${damage})",
+        },
+        Event::Healed { entity, amount } => "${who} récupère ${amount} points de vie",
+        Event::Died { entity, cause } => match cause {
+            DeathCause::Slain { by } => "${who} meurt, tué par ${world.nameOf(by)}",
+            DeathCause::Exhausted => "${who} meurt d'épuisement",
+        },
+        Event::Descended { entity, floor } => "${who} descend à l'étage ${floor}",
+    };
+}
+
+fn exitCodeFor(outcome : Outcome) : i32 {
+    return match outcome {
+        Outcome::Victory { turns } => EXIT_VICTORY,
+        Outcome::Defeat { turns, cause } => EXIT_DEFEAT,
+        Outcome::Timeout { turns } => EXIT_TIMEOUT,
+    };
+}
+
+fn main() : i32 {
+    let game : Game = newGame(FIRST_FLOOR_SEED);
+    println(render(game.world));
+    let reports : ArrayList<TurnReport> = new ArrayList();
+    let outcome : Outcome = game.run(mut reports) catch e {
+        println("monde incohérent : ${e.message}");
+        return EXIT_INCONSISTENT;
+    };
+    for (report of reports) {
+        for (event of report.events) {
+            println("tour ${report.turn} : ${describe(game.world, event)}");
+        }
+    }
+    println(render(game.world));
+    println(match outcome {
+        Outcome::Victory { turns } => "victoire en ${turns} tours",
+        Outcome::Defeat { turns, cause } => "défaite au tour ${turns}, ${describeCause(game.world, cause)}",
+        Outcome::Timeout { turns } => "match nul après ${turns} tours",
+    });
+    return exitCodeFor(outcome);
+}
+
+// ─── Tests ──────────────────────────────────────────────────────────────────
+
+const TEST_SEED : u32 = 7;
+const TEST_DRAW_COUNT : i32 = 50;
+const TEST_BOUND : i32 = 6;
+
+// Une arène sans pilier ni monstre : seuls les murs du bord comptent.
+fn emptyArena() : World {
+    let world = new World(Random::seeded(TEST_SEED));
+    spawnPlayer(world);
+    world.stairs = Vec2 { x: DUNGEON_WIDTH - 2, y: DUNGEON_HEIGHT - 2 };
+    return world;
+}
+
+test "deux hasards de même graine tirent la même suite" {
+    let first = Random::seeded(TEST_SEED);
+    let second = Random::seeded(TEST_SEED);
+    for (draw of 0..TEST_DRAW_COUNT) {
+        assertEq(first.next(), second.next());
+    }
+}
+
+test "below reste dans la borne" {
+    let random = Random::seeded(TEST_SEED);
+    for (draw of 0..TEST_DRAW_COUNT) {
+        let value : i32 = random.below(TEST_BOUND);
+        assert(value >= 0 && value < TEST_BOUND);
+    }
+}
+
+test "chaque direction annule sa contraire" {
+    for (direction of Direction::all()) {
+        let back : Vec2 = direction.delta().plus(direction.opposite().delta());
+        assertEq(back, Vec2::origin());
+    }
+}
+
+test "la distance de Manhattan est symétrique" {
+    let left = Vec2 { x: 2, y: 7 };
+    let right = Vec2 { x: 5, y: 3 };
+    assertEq(left.manhattanTo(right), 7);
+    assertEq(right.manhattanTo(left), 7);
+}
+
+test "towards choisit l'axe dominant, y compris à égalité" {
+    let origin = Vec2::origin();
+    assertEq(towards(origin, Vec2 { x: 5, y: 1 }), Direction::East);
+    assertEq(towards(origin, Vec2 { x: -5, y: 1 }), Direction::West);
+    assertEq(towards(origin, Vec2 { x: 1, y: 5 }), Direction::South);
+    assertEq(towards(origin, Vec2 { x: 3, y: -3 }), Direction::East);
+}
+
+test "require signale l'entité et le composant manquants" {
+    let world = emptyArena();
+    let stranger = EntityId { value: 999 };
+    try {
+        world.vitalities.require(stranger);
+        assert(false);
+    } catch e : MissingComponent {
+        assertEq(e.entity, stranger);
+        assertEq(e.wanted, "Vitality");
+    }
+}
+
+test "un pas dans un mur est refusé, un pas libre déplace" {
+    let world = emptyArena();
+    let blocked : Event = resolveMove(world, world.player, Direction::North);
+    assertEq(blocked, Event::Blocked { entity: world.player, reason: BlockReason::Wall });
+    let moved : Event = resolveMove(world, world.player, Direction::East);
+    assertEq(
+        moved,
+        Event::Moved { entity: world.player, from: Vec2 { x: 1, y: 1 }, to: Vec2 { x: 2, y: 1 } },
+    );
+}
+
+test "un pas vers une case occupée nomme l'occupant" {
+    let world = emptyArena();
+    spawnMonster(world, MonsterKind::Rat, Vec2 { x: 2, y: 1 });
+    let occupant : EntityId = world.occupantAt(Vec2 { x: 2, y: 1 }) ?? world.player;
+    let result : Event = resolveMove(world, world.player, Direction::East);
+    assertEq(result, Event::Blocked { entity: world.player, reason: BlockReason::Occupied { by: occupant } });
+}
+
+test "boire sans potion est refusé, avec potion rend la même quantité" {
+    let world = emptyArena();
+    let empty : Event = resolveDrink(world, world.player, POTION_SLOT + INVENTORY_SLOTS - 1);
+    assertEq(empty, Event::Blocked { entity: world.player, reason: BlockReason::NoPotion });
+    let drunk : Event = resolveDrink(world, world.player, POTION_SLOT);
+    assertEq(drunk, Event::Healed { entity: world.player, amount: POTION_HEAL });
+    assertEq(world.pouches.require(world.player).potions[POTION_SLOT], STARTING_POTIONS - 1);
+}
+
+test "actorOf rend l'acteur de chaque variante" {
+    let first = EntityId { value: 1 };
+    let second = EntityId { value: 2 };
+    assertEq(actorOf(Event::Waited { entity: first }), first);
+    assertEq(actorOf(Event::Healed { entity: second, amount: 3 }), second);
+    let strike = Event::Struck { attacker: first, victim: second, damage: 4, outcome: HitOutcome::Hit };
+    assertEq(actorOf(strike), first);
+}
+
+test "describe distingue une mort par coup d'une mort d'épuisement" {
+    let world = emptyArena();
+    spawnMonster(world, MonsterKind::Ogre, Vec2 { x: 5, y: 5 });
+    let ogre : EntityId = world.occupantAt(Vec2 { x: 5, y: 5 }) ?? world.player;
+    let slain : string = describe(world, Event::Died { entity: world.player, cause: DeathCause::Slain { by: ogre } });
+    assertEq(slain, "vous meurt, tué par ogre");
+    let drained : string = describe(world, Event::Died { entity: world.player, cause: DeathCause::Exhausted });
+    assertEq(drained, "vous meurt d'épuisement");
+}
+
+test "outcomeFor couvre les trois fenêtres du tirage" {
+    assertEq(outcomeFor(0), HitOutcome::Miss);
+    assertEq(outcomeFor(MISS_PERCENT), HitOutcome::Hit);
+    assertEq(outcomeFor(CRITICAL_FLOOR), HitOutcome::Critical);
+}
+
+test "highestRanked désigne le plus fort des combattants" {
+    let world = emptyArena();
+    spawnMonster(world, MonsterKind::Ogre, Vec2 { x: 5, y: 5 });
+    let ogre : EntityId = world.occupantAt(Vec2 { x: 5, y: 5 }) ?? world.player;
+    assertEq(highestRanked(world.combats), ogre);
+}
+
+test "un étage généré contient l'escalier hors des murs et des monstres" {
+    let game : Game = newGame(TEST_SEED);
+    assert(!game.world.isWall(game.world.stairs));
+    assertEq(game.world.occupantAt(game.world.stairs), null);
+    assert(game.world.tags.count() > 1);
+}
+
+test "une partie de graine fixe se termine et reste reproductible" {
+    let firstReports : ArrayList<TurnReport> = new ArrayList();
+    let secondReports : ArrayList<TurnReport> = new ArrayList();
+    let first : Outcome = newGame(FIRST_FLOOR_SEED).run(mut firstReports);
+    let second : Outcome = newGame(FIRST_FLOOR_SEED).run(mut secondReports);
+    assertEq(exitCodeFor(first), exitCodeFor(second));
+    assertEq(firstReports.size(), secondReports.size());
+    assert(firstReports.size() <= MAX_TURNS);
+}

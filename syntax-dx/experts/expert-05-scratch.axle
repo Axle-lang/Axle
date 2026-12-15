@@ -1,0 +1,490 @@
+// logpipe : lit des journaux de serveur, agrège par heure et par niveau,
+// puis publie un rapport. Programme écrit dans la syntaxe cible proposée
+// dans vision.md : une grammaire régulière, un sens par mot. Il n'est pas
+// compilable par le compilateur actuel ; il sert à juger la lisibilité.
+
+use std::io::{File, BufferedReader, Closeable};
+use std::collections::{ArrayList, HashMap};
+use std::concurrent::{BoundedChannel, AtomicI64, ReentrantLock};
+use std::text::{StringBuilder, parseI64};
+use std::sys::cli;
+
+const MAX_LINE_BYTES : i32 = 16_384;
+const SHARDS : i32 = 4;
+const CHANNEL_DEPTH : i32 = 256;
+const HOURS : i32 = 24;
+
+// ─── Erreurs ────────────────────────────────────────────────────────────────
+// Une exception se lève par `throw Nom(args)`. La liste après `!` dans une
+// signature est le contrat : chaque appelant la traite ou la redéclare.
+
+exception ParseError {
+    line : i64;
+
+    constructor(line : i64, why : string) {
+        super("ligne ${line} : ${why}");
+        self.line = line;
+    }
+}
+
+exception SinkError {
+    path : string;
+
+    constructor(path : string) {
+        super("écriture impossible : ${path}");
+        self.path = path;
+    }
+}
+
+// ─── Niveaux : un enum à valeurs explicites, avec un comportement ───────────
+
+enum Level as u8 implements Describe {
+    Debug = 10,
+    Info,
+    Warn,
+    Error,
+
+    fn describe(self) : string {
+        return match self {
+            Level::Debug => "debug",
+            Level::Info => "info",
+            Level::Warn => "warn",
+            Level::Error => "error",
+        };
+    }
+
+    // Position dans le rapport, de 0 à 3, sans arithmétique sur la valeur brute.
+    pub fn index(self) : i32 {
+        return match self {
+            Level::Debug => 0,
+            Level::Info => 1,
+            Level::Warn => 2,
+            Level::Error => 3,
+        };
+    }
+
+    pub fn isSevere(self) : bool {
+        return match self {
+            Level::Warn | Level::Error => true,
+            Level::Debug | Level::Info => false,
+        };
+    }
+}
+
+// Un enum à charge utile : chaque variante porte ses données, stockées inline.
+enum Event {
+    Request(i64),
+    Failure(string),
+    Heartbeat,
+}
+
+fn describeEvent(event : Event) : string {
+    return match event {
+        Event::Request(bytes) => "requête de ${bytes} octets",
+        Event::Failure(why) => "échec : ${why}",
+        Event::Heartbeat => "signe de vie",
+    };
+}
+
+// ─── Contrats : traits, méthodes par défaut, implémentation externe ─────────
+
+trait Describe {
+    fn describe(self) : string;
+}
+
+trait Sink extends Closeable {
+    fn write(mut self, line : string) : void ! SinkError;
+
+    // Méthode par défaut : une implémentation peut l'omettre.
+    fn writeAll(mut self, lines : string[]) : void ! SinkError {
+        for line of lines {
+            self.write(line);
+        }
+    }
+}
+
+// Donner un trait à un type déclaré ailleurs : bloc `impl`, règle d'orphelin.
+impl Describe for i32 {
+    fn describe(self) : string {
+        return "entier ${self}";
+    }
+}
+
+// ─── Données ────────────────────────────────────────────────────────────────
+
+// `struct` : copie implicite, car tous ses champs sont des scalaires.
+// Le compilateur refuse la déclaration si un champ possède de la mémoire.
+@derive(Eq)
+struct Span {
+    start : i64 = 0;
+    end : i64 = 0;
+}
+
+// `owned struct` : possède des chaînes et des tableaux. Ses transferts
+// s'écrivent toujours : `copy r` ou `own r`. La règle dépend du type déclaré,
+// jamais du contenu d'une instance.
+owned struct Record {
+    pub source : string;
+    pub level : Level;
+    pub hour : i32<0..24>;
+    pub bytes : i64;
+    pub tags : string[];
+    pub at : Span;
+}
+
+// ─── Classes : identité, constructeurs, membres statiques et visibilité ─────
+
+class Stage {
+    pub(derived) label : string;
+
+    constructor(label : string) {
+        self.label = label;
+    }
+
+    pub fn run(self) : void {
+        println("étape ${self.label}");
+    }
+}
+
+class Warmup extends Stage {
+    constructor() {
+        super("préchauffage");
+    }
+}
+
+class LineParser {
+    pub static SEPARATOR : string = "|";
+    readonly maxBytes : i32;
+    pub(file) rejected : i64;
+
+    constructor(maxBytes : i32) {
+        self.maxBytes = maxBytes;
+        self.rejected = 0;
+    }
+
+    // `mut self` : le compteur de rejets change ; la ligne reste lue seule.
+    pub fn parse(mut self, lineNo : i64, text : string) : Record ! ParseError {
+        if text.length > self.maxBytes {
+            self.rejected = self.rejected + 1;
+            throw ParseError(lineNo, "ligne trop longue");
+        }
+        let parts : string[] = text.split(LineParser::SEPARATOR);
+        if parts.length < 4 {
+            self.rejected = self.rejected + 1;
+            throw ParseError(lineNo, "${parts.length} champs au lieu de 4");
+        }
+        // `catch e { ... }` : le bloc sort de la fonction, il doit donc se terminer par `throw`.
+        let code : i64 = parseI64(parts[0]) catch e {
+            throw ParseError(lineNo, "niveau non numérique");
+        };
+        let level : Level = Level::from(code as u8) ?? Level::Info;
+        let hourRaw : i64 = parseI64(parts[1]) catch e {
+            throw ParseError(lineNo, "heure non numérique");
+        };
+        // Une heure hors plage est ramenée au bord ; `min`/`max` prouvent la borne.
+        let hour : i32<0..24> = i32::clamp(hourRaw).min(23).max(0);
+        let bytes : i64 = parseI64(parts[2]) catch e {
+            throw ParseError(lineNo, "taille non numérique");
+        };
+        var tags : string[] = new string[parts.length - 4];
+        for i of 0..tags.length {
+            tags[i] = parts[i + 4];
+        }
+        return Record {
+            source: parts[3],
+            level: level,
+            hour: hour,
+            bytes: bytes,
+            tags: tags,
+            at: Span { end: text.length },
+        };
+    }
+}
+
+// ─── Stockage partagé : compteurs atomiques et section protégée ─────────────
+
+class Index {
+    pub counts : i64[];
+    pub(crate) total : AtomicI64;
+    lock : ReentrantLock;
+
+    constructor() {
+        self.counts = new i64[HOURS * 4];
+        self.total = new AtomicI64(0);
+        self.lock = new ReentrantLock();
+    }
+
+    // `h` est borné : `counts[h * 4 + ...]` reste dans le tableau sans contrôle à l'exécution.
+    pub fn bump(mut self, h : i32<0..24>, level : Level) : void {
+        let slot : i32 = h * 4 + level.index();
+        self.total.incrementAndGet();
+        synchronized (self.lock) {
+            self.counts[slot] = self.counts[slot] + 1;
+        }
+    }
+
+    pub fn totalCount(self) : i64 {
+        return self.total.get();
+    }
+}
+
+// Une classe générique : `where` restreint une seule méthode, pas la classe.
+class Window<T> {
+    items : ArrayList<T>;
+    capacity : i64;
+
+    constructor(capacity : i64) {
+        self.items = new ArrayList<T>();
+        self.capacity = capacity;
+    }
+
+    pub fn push(mut self, own item : T) : void {
+        if self.items.length == self.capacity {
+            self.items.removeAt(0) catch e { return; };
+        }
+        self.items.add(item);
+    }
+
+    pub fn tag(self) : i32 where T : Describe {
+        return self.items.length as i32;
+    }
+}
+
+// ─── Puits : un fichier et une mémoire, derrière le même trait ──────────────
+
+class FileSink implements Sink {
+    file : File;
+    path : string;
+
+    constructor(path : string) ! SinkError {
+        self.path = path;
+        self.file = File::create(path) catch e {
+            throw SinkError(path);
+        };
+    }
+
+    fn write(mut self, line : string) : void ! SinkError {
+        self.file.writeLine(line) catch e {
+            throw SinkError(self.path);
+        };
+    }
+
+    fn close(self) : void ! IOException {
+        self.file.close();
+    }
+
+    fn drop(self) : void {
+        self.file.close();
+    }
+}
+
+class MemorySink implements Sink {
+    lines : ArrayList<string>;
+
+    constructor() {
+        self.lines = new ArrayList<string>();
+    }
+
+    fn write(mut self, line : string) : void {
+        self.lines.add(line);
+    }
+
+    fn close(self) : void {
+    }
+}
+
+// Le consommateur lit `own` : il prend l'enregistrement, l'appelant n'en a plus besoin.
+fn severeOnly(records : ArrayList<Record>) : ArrayList<Record> {
+    return keepIf(records, (r : Record) => r.level.isSevere());
+}
+
+fn keepIf(records : ArrayList<Record>, keep : fn(Record) : bool) : ArrayList<Record> {
+    let kept : ArrayList<Record> = new ArrayList<Record>();
+    for r of records {
+        if keep(r) {
+            kept.add(copy r);
+        }
+    }
+    return kept;
+}
+
+// ─── Rapport ────────────────────────────────────────────────────────────────
+
+fn render(index : Shared<Index>) : string {
+    var sb : StringBuilder = new StringBuilder();
+    for hour of 0..HOURS {
+        let base : i64 = index.counts[hour * 4];
+        if base == 0 {
+            continue;
+        }
+        sb.append("${hour}h");
+        sb.append(" debug=${index.counts[hour * 4]}");
+        sb.append(" info=${index.counts[hour * 4 + 1]}");
+        sb.append(" warn=${index.counts[hour * 4 + 2]}");
+        sb.append(" error=${index.counts[hour * 4 + 3]}\n");
+    }
+    return sb.toString();
+}
+
+// `mut sink` : le rapport écrit dans le puits, l'appelant le voit.
+fn publish(index : Shared<Index>, mut sink : Sink) : i32 ! SinkError {
+    let body : string = render(index);
+    sink.write(body);
+    return 0;
+}
+
+// ─── Lecture : une tâche par fragment, un canal borné entre les étapes ──────
+
+// Lit un fichier ligne à ligne et transmet chaque enregistrement valide.
+// `try (...)` ferme la ressource à chaque sortie, exception comprise.
+fn readShard(path : string, shard : i32, out : BoundedChannel<Record>) : i64 ! IOException {
+    var accepted : i64 = 0;
+    var lineNo : i64 = 0;
+    var parser : LineParser = new LineParser(MAX_LINE_BYTES);
+    try (reader : BufferedReader = BufferedReader::open(path)) {
+        while reader.hasLine() {
+            lineNo = lineNo + 1;
+            if lineNo % SHARDS != shard {
+                continue;
+            }
+            let line : string = reader.readLine();
+            // Une ligne mauvaise ne tue pas le fragment : elle est comptée, puis ignorée.
+            let record : Record = parser.parse(lineNo, line) catch e {
+                continue;
+            };
+            out.send(own record);
+            accepted = accepted + 1;
+        }
+    } finally {
+        out.close();
+    }
+    return accepted;
+}
+
+// Consomme le canal jusqu'à sa fermeture et remplit l'index partagé.
+fn consume(input : BoundedChannel<Record>, index : Shared<Index>) : i64 {
+    var seen : i64 = 0;
+    while true {
+        let next : Record | null = input.receive();
+        if next == null {
+            break;
+        }
+        let record : Record = own next;
+        index.bump(record.hour, record.level);
+        seen = seen + 1;
+        drop record;
+    }
+    return seen;
+}
+
+// ─── Boucles chaudes : vectorisation et déroulage, demandés par annotation ──
+
+// Somme sans branchement sur un tableau d'entiers : candidate à la vectorisation.
+@vectorize(width: 4)
+fn totalBytes(values : i64[]) : i64 {
+    var total : i64 = 0;
+    for i of 0..values.length {
+        total = total + values[i];
+    }
+    return total;
+}
+
+@unroll(4)
+fn checksum(values : i64[]) : i64 {
+    var acc : i64 = 0;
+    for i of 0..values.length {
+        acc = acc ^ values[i];
+    }
+    return acc;
+}
+
+// ─── Asynchrone : des attentes coopératives, sans bloquer le fil ────────────
+
+async fn pause(ms : i64) : i64 {
+    await sleep(ms);
+    return ms;
+}
+
+async fn fetchBanner(id : i64) : string ! IOException {
+    let waited : i64 = await pause(id % 5);
+    return "bannière ${id} après ${waited} ms";
+}
+
+// ─── Interop : une fonction C sans pointeur, déclarée par son symbole ───────
+
+@link(symbol: "getpid")
+extern "C" fn processId() : i32;
+
+// ─── Programme principal ────────────────────────────────────────────────────
+
+fn main() : i32 ! IOException, SinkError {
+    let input : string = cli::option("--in") ?? "journal.log";
+    let output : string | null = cli::option("--out");
+
+    // Le canal borne la lecture : elle n'avance pas de plus de CHANNEL_DEPTH sur les consommateurs.
+    let channel : BoundedChannel<Record> = new BoundedChannel<Record>(CHANNEL_DEPTH);
+    let index : Shared<Index> = share new Index();
+
+    let reader : Future<i64> = spawn readShard(input, 0, channel);
+    var workers : Future<i64>[] = new Future<i64>[SHARDS];
+    for w of 0..SHARDS {
+        workers[w] = spawn consume(channel, index);
+    }
+
+    // `within` borne l'attente ; `await all` joint un tableau de futures en un seul.
+    let read : i64 = await reader within 60_000;
+    let counts : i64[] = await all workers;
+    let consumed : i64 = totalBytes(counts);
+    let check : i64 = checksum(counts);
+
+    // Un fil système pour une tâche qui bloque longtemps ; `await` attend sa fin.
+    let flusher : Thread = thread flushCounters(index);
+    await flusher;
+
+    let banner : string = await fetchBanner(read % 7);
+    println(banner);
+    println("consommés : ${consumed}, somme de contrôle : ${check}");
+
+    // Choisir une valeur passe par `match`, et un échec par `catch` avec sortie explicite.
+    let sink : Sink = match output {
+        null => new MemorySink(),
+        path => new FileSink(path),
+    };
+    defer sink.close();
+    let written : i32 = publish(index, mut sink) catch e {
+        println("rapport : ${e.message}");
+        return 2;
+    };
+
+    // Une méthode `where`, un champ borné, un enum avec charge utile.
+    var recent : Window<Level> = new Window<Level>(8);
+    recent.push(Level::Warn);
+    recent.push(Level::Error);
+    println("niveaux récents : ${recent.tag()}");
+    println(describeEvent(Event::Failure("disque plein")));
+    println(describeEvent(Event::Request(512)));
+    println(describeEvent(Event::Heartbeat));
+    println(3.describe());
+
+    var sample : ArrayList<Record> = new ArrayList<Record>();
+    sample.add(Record {
+        source: "démo",
+        level: Level::Error,
+        hour: 3,
+        bytes: 12,
+        tags: new string[0],
+        at: Span { },
+    });
+    let severe : ArrayList<Record> = severeOnly(sample);
+    println("erreurs : ${severe.length}");
+
+    let stage : Stage = new Warmup();
+    stage.run();
+
+    println("pid ${processId()}, écrits ${written}, lus ${read}");
+    return 0;
+}
+
+fn flushCounters(index : Shared<Index>) : void {
+    println("compteur total : ${index.totalCount()}");
+}

@@ -1,0 +1,7 @@
+//! What `tests/` (another crate) and any project depending on taskr may import: the model, the stores and `Format`.
+//! The commands stay `pub(crate)`, so they can change without breaking a dependent.
+//! `pub use` re-exports at the visibility written on the item; `pub(crate) use` cannot widen it. // (proposé)
+
+pub use crate::format::Format;
+pub use crate::model::{AlreadyDone, InvalidPriority, InvalidTitle, Priority, Task, TaskDraft, TaskId};
+pub use crate::store::{FileStore, MemoryStore, Store, StoreFailure, TaskFilter, TaskNotFound};

@@ -1,0 +1,690 @@
+// Analyseur de journaux en parallèle. Syntaxe cible alignée sur SYNTHESE.md; ne compile pas avec le
+// compilateur actuel. `(proposé)` marque ce qui n'existe pas: nom de stdlib ou forme de syntaxe.
+// (proposé) annotations en `clé: valeur`; la forme construite est `clé = valeur`.
+// `::` est gardé pour les membres statiques des primitifs; la forme construite écrit `.` (R1).
+// Un délai s'écrit `h.timeout(ms)` (construit), en millisecondes entières.
+
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::concurrent::Async;
+use std::concurrent::AtomicI64;
+use std::concurrent::BoundedChannel;
+use std::io::BufferedReader;
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::lang::IOException;
+use std::lang::InterruptedException;
+use std::lang::TimeoutException;
+use std::sys::Instant; // (proposé)
+use std::text::StringBuilder;
+
+// ─── constantes ──────────────────────────────────────────────────────────────
+
+const LINES_PER_CHUNK : i32 = 500;
+const REPORT_CHANNEL_DEPTH : i32 = 16;
+const NEWLINE_BYTE : u8 = 10;
+const FIELD_SEPARATOR : string = " ";
+const LATENCY_SUFFIX : string = "ms";
+const MINIMUM_FIELD_COUNT : i32 = 5;
+const SLOW_REQUEST_MILLIS : i32 = 800;
+const WORKER_DEADLINE_MILLIS : i64 = 2_000;
+const COLLECTOR_DEADLINE_MILLIS : i64 = 500;
+const WEIGHTS_DEADLINE_MILLIS : i64 = 250;
+const HEARTBEAT_PERIOD : Duration = 100.ms; // (proposé: Duration et le littéral `.ms`)
+const TOP_SERVICES_SHOWN : i32 = 3;
+const REPORT_RULE_WIDTH : i32 = 40;
+const EXIT_OK : i32 = 0;
+const EXIT_IO_FAILURE : i32 = 2;
+const EXIT_TIMEOUT : i32 = 3;
+
+// ─── erreurs ─────────────────────────────────────────────────────────────────
+
+exception IoError(pub path : string) {
+    message = "cannot read ${path}";
+}
+
+/// Une ligne qui ne suit pas le format n'arrête pas l'analyse: elle est comptée, pas levée,
+/// sauf quand l'appelant exige un journal propre (`parseStrict`).
+exception MalformedLine(pub lineNumber : i64, pub text : string) {
+    message = "line ${lineNumber} is malformed: \"${text}\"";
+}
+
+exception ChannelDrained(pub expectedReports : i32, pub receivedReports : i32) {
+    message = "expected ${expectedReports} reports, received ${receivedReports}";
+}
+
+// ─── modèle ──────────────────────────────────────────────────────────────────
+
+enum Level as u8 {
+    Debug,
+    Info,
+    Warn,
+    Error,
+
+    /// `null` pour un mot inconnu: un niveau exotique est compté comme ligne mal formée,
+    /// il ne fait pas échouer l'analyse.
+    pub static fn parse(word : string) : Level | null {
+        return match word {
+            "DEBUG" => Level::Debug,
+            "INFO" => Level::Info,
+            "WARN" => Level::Warn,
+            "ERROR" => Level::Error,
+            _ => null,
+        };
+    }
+
+    pub fn isFailure(self) : bool {
+        return match self {
+            Level::Warn | Level::Error => true,
+            Level::Debug | Level::Info => false,
+        };
+    }
+}
+
+/// Le résultat de la lecture d'une ligne: trois issues, chacune avec sa charge nommée.
+enum ParsedLine {
+    Request { level : Level, service : string, latencyMillis : i32 },
+    Blank,
+    Unreadable { reason : string },
+}
+
+/// Un lot de lignes remis à un seul travailleur: l'appelant le cède, il ne peut plus le relire.
+own struct Chunk {
+    pub index : i32;
+    pub lines : ArrayList<string>;
+    pub firstLineNumber : i64;
+}
+
+@derive(Eq)
+struct ServiceStats {
+    pub requests : i64;
+    pub failures : i64;
+    pub slowRequests : i64;
+    pub totalLatencyMillis : i64;
+    pub worstLatencyMillis : i32;
+
+    pub static fn empty() : ServiceStats {
+        return ServiceStats {
+            requests: 0,
+            failures: 0,
+            slowRequests: 0,
+            totalLatencyMillis: 0,
+            worstLatencyMillis: 0,
+        };
+    }
+
+    pub fn withRequest(self, level : Level, latencyMillis : i32) : ServiceStats {
+        let failureIncrement = level.isFailure() as i64;
+        let slowIncrement = (latencyMillis >= SLOW_REQUEST_MILLIS) as i64;
+        return ServiceStats {
+            requests: self.requests + 1,
+            failures: self.failures + failureIncrement,
+            slowRequests: self.slowRequests + slowIncrement,
+            totalLatencyMillis: self.totalLatencyMillis + latencyMillis as i64,
+            worstLatencyMillis: self.worstLatencyMillis.max(latencyMillis),
+        };
+    }
+
+    pub fn merged(self, other : ServiceStats) : ServiceStats {
+        return ServiceStats {
+            requests: self.requests + other.requests,
+            failures: self.failures + other.failures,
+            slowRequests: self.slowRequests + other.slowRequests,
+            totalLatencyMillis: self.totalLatencyMillis + other.totalLatencyMillis,
+            worstLatencyMillis: self.worstLatencyMillis.max(other.worstLatencyMillis),
+        };
+    }
+
+    pub fn averageLatencyMillis(self) : f64 {
+        return match self.requests {
+            0 => 0.0,
+            count => self.totalLatencyMillis as f64 / count as f64,
+        };
+    }
+}
+
+/// Ce qu'un travailleur envoie au collecteur. Il contient une table: il se déplace à chaque envoi.
+own struct ChunkReport {
+    pub index : i32;
+    pub byService : HashMap<string, ServiceStats>;
+    pub unreadable : i32;
+    pub newlineCount : i64;
+    pub elapsed : Duration;
+}
+
+own struct Aggregate {
+    pub byService : HashMap<string, ServiceStats>;
+    pub unreadable : i32;
+    pub newlineCount : i64;
+    pub chunksSeen : i32;
+}
+
+/// Poids par service, reçus d'un serveur distant: ils ordonnent le classement du rapport.
+struct ServiceWeights {
+    pub weights : HashMap<string, i32>;
+}
+
+// ─── noyaux numériques ───────────────────────────────────────────────────────
+
+/// Compte les occurrences d'un octet. Le compilateur peut vectoriser; si une dépendance l'en
+/// empêche, il en dit la raison au lieu d'un silence (proposé).
+@vectorize(may)
+@noalloc // (proposé)
+fn countByte(data : u8[], needle : u8) : i64 {
+    var count : i64 = 0;
+    for (i of 0..data.length) {
+        count += (data[i] == needle) as i64;
+    }
+    return count;
+}
+
+/// Somme des latences d'un tableau. Ici la vectorisation est un contrat: la fonction est refusée
+/// à la compilation si le compilateur ne peut pas la garantir.
+@vectorize(must)
+@noalloc
+fn sumLatencies(latencies : i32[]) : i64 {
+    var total : i64 = 0;
+    for (i of 0..latencies.length) {
+        total += latencies[i] as i64;
+    }
+    return total;
+}
+
+/// Le déroulement est un indice: s'il est ignoré, le résultat est identique, seulement plus lent.
+@unroll(4)
+fn maximumLatency(latencies : i32[]) : i32 {
+    var worst : i32 = i32::MIN;
+    for (i of 0..latencies.length) {
+        worst = worst.max(latencies[i]);
+    }
+    return worst;
+}
+
+// ─── lecture d'une ligne ─────────────────────────────────────────────────────
+
+/// Format: `date heure NIVEAU service 123ms texte libre`. Les champs sont lus par position.
+fn parseLine(text : string) : ParsedLine {
+    if (text.isEmpty()) {
+        return ParsedLine::Blank;
+    }
+    let fields = text.split(FIELD_SEPARATOR);
+    if (fields.length < MINIMUM_FIELD_COUNT) {
+        return ParsedLine::Unreadable { reason: "expected at least ${MINIMUM_FIELD_COUNT} fields" };
+    }
+    let level = Level::parse(fields[2]) ?? return ParsedLine::Unreadable { reason: "unknown level ${fields[2]}" };
+    let latencyText = fields[4].removeSuffix(LATENCY_SUFFIX); // (proposé)
+    let latency = i32::parse(latencyText) catch e => {
+        return ParsedLine::Unreadable { reason: "latency \"${fields[4]}\" is not a number" };
+    };
+    return ParsedLine::Request { level: level, service: fields[3], latencyMillis: latency };
+}
+
+/// Variante qui refuse la première ligne illisible: utile pour valider un journal avant import.
+fn parseStrict(lineNumber : i64, text : string) : ParsedLine ! MalformedLine {
+    let parsed = parseLine(text);
+    match parsed {
+        ParsedLine::Unreadable { reason } => throw MalformedLine(lineNumber, reason),
+        ParsedLine::Request { .. } | ParsedLine::Blank => return parsed,
+    }
+}
+
+// ─── lecture du fichier ──────────────────────────────────────────────────────
+
+/// Lit tout le fichier en mémoire, puis le découpe: la lecture parque (le disque), donc la
+/// signature le dit; une coroutine qui l'appellerait directement est refusée (E0767).
+pub parks fn readLines(path : string) : ArrayList<string> ! IoError {
+    let lines = new ArrayList<string>();
+    try (reader : BufferedReader = new BufferedReader(new FileInputStream(path))) {
+        while (reader.hasMoreLines()) {
+            lines.add(reader.readLine());
+        }
+    } catch e : IOException {
+        throw IoError(path);
+    }
+    return lines;
+}
+
+fn splitIntoChunks(lines : ArrayList<string>) : ArrayList<Chunk> {
+    let chunks = new ArrayList<Chunk>();
+    for (start of 0..lines.size() step LINES_PER_CHUNK) {
+        let stop = (start + LINES_PER_CHUNK).min(lines.size());
+        let slice = lines.slice(start, stop); // (proposé)
+        chunks.add(own Chunk {
+            index: chunks.size(),
+            lines: slice,
+            firstLineNumber: start as i64 + 1,
+        });
+    }
+    return chunks;
+}
+
+/// Les octets de nouvelle ligne d'un lot sont comptés sur les octets bruts du texte rejoint:
+/// c'est le noyau vectorisable.
+fn newlineCountOf(lines : ArrayList<string>) : i64 {
+    let joined = lines.join("\n"); // (proposé)
+    return countByte(joined.bytes(), NEWLINE_BYTE); // (proposé)
+}
+
+// ─── un travailleur ──────────────────────────────────────────────────────────
+
+/// Analyse un lot et envoie son rapport. Le lot est cédé au travailleur (`own`): il est libéré
+/// à la fin de la tâche, sans que l'appelant ait un moyen de le relire.
+fn analyzeChunk(own chunk : Chunk, results : BoundedChannel<ChunkReport>, processed : Shared<AtomicI64>) : void ! InterruptedException {
+    let started = Instant::now();
+    var byService = new HashMap<string, ServiceStats>();
+    var unreadable : i32 = 0;
+    for (text of chunk.lines) {
+        match parseLine(text) {
+            ParsedLine::Request { level, service, latencyMillis } => {
+                let previous = byService.get(service) ?? ServiceStats::empty();
+                byService.put(service, previous.withRequest(level, latencyMillis));
+            }
+            ParsedLine::Unreadable { .. } => unreadable += 1,
+            ParsedLine::Blank => {}
+        }
+        processed.increment();
+    }
+    results.send(own ChunkReport {
+        index: chunk.index,
+        byService: byService,
+        unreadable: unreadable,
+        newlineCount: newlineCountOf(chunk.lines),
+        elapsed: started.elapsed(),
+    });
+}
+
+// ─── agrégation ──────────────────────────────────────────────────────────────
+
+fn emptyAggregate() : Aggregate {
+    return Aggregate {
+        byService: new HashMap<string, ServiceStats>(),
+        unreadable: 0,
+        newlineCount: 0,
+        chunksSeen: 0,
+    };
+}
+
+fn foldReport(aggregate : Aggregate, own report : ChunkReport) : void {
+    for (service of report.byService) {
+        let incoming = report.byService.get(service) ?? ServiceStats::empty();
+        let existing = aggregate.byService.get(service) ?? ServiceStats::empty();
+        aggregate.byService.put(service, existing.merged(incoming));
+    }
+    aggregate.unreadable += report.unreadable;
+    aggregate.newlineCount += report.newlineCount;
+    aggregate.chunksSeen += 1;
+}
+
+/// Reçoit exactement `expected` rapports. Si le canal est fermé avant, l'écart est une erreur
+/// typée: un lot perdu ne doit jamais produire un rapport silencieusement incomplet.
+fn collectReports(results : BoundedChannel<ChunkReport>, expected : i32) : Aggregate ! ChannelDrained, InterruptedException {
+    let aggregate = emptyAggregate();
+    for (received of 0..expected) {
+        let report = results.receive() ?? throw ChannelDrained(expected, received);
+        foldReport(aggregate, own report);
+    }
+    return aggregate;
+}
+
+// ─── poids distants: une coroutine ───────────────────────────────────────────
+
+extern "C" from "axle_weights" {
+    parks fn fetchWeightsBlob(url : string) : string ! IoError;
+}
+
+/// Une coroutine: l'appel bloquant part dans une tâche (la cible d'un `spawn` est exempte de
+/// E0767) et la coroutine reprend à l'arrivée.
+async fn fetchWeights(url : string) : ServiceWeights ! IoError {
+    let blob = await spawn fetchWeightsBlob(url);
+    let table = new HashMap<string, i32>();
+    for (entry of blob.split(";")) {
+        let pair = entry.split("=");
+        if (pair.length == 2) {
+            table.put(pair[0], i32::parse(pair[1]) catch e => 1);
+        }
+    }
+    return ServiceWeights { weights: table };
+}
+
+fn weightOf(weights : ServiceWeights | null, service : string) : i32 {
+    return match weights {
+        null => 1,
+        known => known.weights.get(service) ?? 1,
+    };
+}
+
+// ─── progression: un lancement sans suite ────────────────────────────────────
+
+/// Écrit la progression tant que le compteur n'a pas atteint la cible. Personne n'attend cette
+/// tâche: elle est lancée avec `detach`, et sa signature ne peut pas échouer.
+fn reportProgress(processed : Shared<AtomicI64>, target : i64) : void {
+    var lastSeen : i64 = -1;
+    while (processed.get() < target) {
+        let current = processed.get();
+        if (current != lastSeen) {
+            println("progress: ${current}/${target} lines");
+            lastSeen = current;
+        }
+        pause(HEARTBEAT_PERIOD); // (proposé)
+    }
+}
+
+// ─── rapport ─────────────────────────────────────────────────────────────────
+
+struct RankedService {
+    pub name : string;
+    pub stats : ServiceStats;
+    pub score : i64;
+}
+
+fn rank(aggregate : Aggregate, weights : ServiceWeights | null) : ArrayList<RankedService> {
+    let ranked = new ArrayList<RankedService>();
+    for (service of aggregate.byService) {
+        let stats = aggregate.byService.get(service) ?? ServiceStats::empty();
+        let weight = weightOf(weights, service) as i64;
+        ranked.add(RankedService { name: service, stats: stats, score: stats.failures * weight });
+    }
+    ranked.sortBy(|left, right| right.score - left.score); // (proposé)
+    return ranked;
+}
+
+fn renderReport(aggregate : Aggregate, ranked : ArrayList<RankedService>, wall : Duration) : string {
+    let builder = new StringBuilder();
+    builder.append("""
+        Log analysis
+        chunks: ${aggregate.chunksSeen}
+        unreadable lines: ${aggregate.unreadable}
+        newlines counted: ${aggregate.newlineCount}
+        """);
+    builder.append("-".repeat(REPORT_RULE_WIDTH)); // (proposé)
+    builder.append("\n");
+    let shown = ranked.size().min(TOP_SERVICES_SHOWN);
+    for (position of 0..shown) {
+        let entry = ranked.get(position) ?? continue;
+        builder.append("${position + 1}. ${entry.name}: ${entry.stats.requests} requests, ");
+        builder.append("${entry.stats.failures} failures, ");
+        builder.append("average ${entry.stats.averageLatencyMillis()} ms, ");
+        builder.append("worst ${entry.stats.worstLatencyMillis} ms\n");
+    }
+    builder.append("wall time: ${wall.toMillis()} ms\n"); // (proposé)
+    return builder.toString();
+}
+
+// ─── orchestration ───────────────────────────────────────────────────────────
+
+/// Le point d'entrée de l'analyse. Il parque (il attend des tâches): la signature le déclare,
+/// puisque la fonction est publique.
+pub parks fn analyze(path : string, weightsUrl : string) : string ! IoError, TimeoutException, ChannelDrained, InterruptedException {
+    let started = Instant::now();
+    let lines = readLines(path);
+    let chunks = splitIntoChunks(lines);
+    let chunkCount = chunks.size();
+
+    let results = new BoundedChannel<ChunkReport>(REPORT_CHANNEL_DEPTH);
+    let processed = share new AtomicI64(0);
+
+    // Les poids partent en coroutine pendant que les lots sont analysés; leur échec n'arrête pas
+    // l'analyse, seulement le classement pondéré.
+    let weightsFuture = async fetchWeights(weightsUrl);
+
+    // Le collecteur tourne dans sa propre tâche, pour que les travailleurs ne se bloquent pas sur
+    // un canal plein pendant que personne ne lit.
+    let collector = spawn collectReports(results, chunkCount);
+
+    detach spawn reportProgress(processed, lines.size() as i64); // (proposé: detach)
+
+    let workers = new ArrayList<Future<void>>();
+    for (chunk of chunks) {
+        workers.add(spawn analyzeChunk(own chunk, results, processed));
+    }
+
+    // `await all` joint un tableau de handles; le délai passe par le handle unique que rend `Async::all`.
+    let workerHandles : Future<void>[] = workers.toArray(); // (proposé: toArray)
+    Async::all(workerHandles).timeout(WORKER_DEADLINE_MILLIS);
+    let aggregate = collector.timeout(COLLECTOR_DEADLINE_MILLIS);
+
+    let weights : ServiceWeights | null = weightsFuture.timeout(WEIGHTS_DEADLINE_MILLIS) catch e => null;
+    return renderReport(aggregate, rank(aggregate, weights), started.elapsed());
+}
+
+/// Écrit le rapport sur un thread dédié: l'écriture est longue et n'a pas à occuper un porteur
+/// que d'autres tâches utilisent. Un `Thread` n'a pas de délai: `.join()` attend sa fin.
+fn publishOnThread(report : string, destination : string) : Thread {
+    return thread writeReport(report, destination); // (proposé: thread)
+}
+
+fn writeReport(report : string, destination : string) : void ! IoError {
+    try (out : FileOutputStream = new FileOutputStream(destination)) {
+        out.writeLine(report); // (proposé)
+    } catch e : IOException {
+        throw IoError(destination);
+    }
+}
+
+fn main() : i32 {
+    let arguments = std::sys::cli::arguments(); // (proposé)
+    if (arguments.size() < 2) {
+        eprintln("usage: logscan <journal> <weights-url> [report-path]");
+        return EXIT_IO_FAILURE;
+    }
+    let report = analyze(arguments[0], arguments[1]) catch e : IoError {
+        eprintln(e.message);
+        return EXIT_IO_FAILURE;
+    } catch e : TimeoutException {
+        eprintln("analysis exceeded its deadline: ${e.message}");
+        return EXIT_TIMEOUT;
+    } catch e : ChannelDrained | InterruptedException {
+        eprintln(e.message);
+        return EXIT_IO_FAILURE;
+    };
+    println(report);
+    if (arguments.size() >= 3) {
+        let writing = publishOnThread(report, arguments[2]);
+        writing.join() catch e : IoError {
+            eprintln(e.message);
+            return EXIT_IO_FAILURE;
+        };
+    }
+    return EXIT_OK;
+}
+
+// ─── tests ───────────────────────────────────────────────────────────────────
+
+const SAMPLE_LINE : string = "2026-12-15 10:00:01 ERROR auth 950ms token expired";
+
+fn textOfLines(count : i32) : ArrayList<string> {
+    let lines = new ArrayList<string>();
+    for (index of 0..count) {
+        lines.add("2026-12-15 10:00:00 INFO billing ${10 + index}ms ok");
+    }
+    return lines;
+}
+
+test "parseLine reads a request with its latency" {
+    match parseLine(SAMPLE_LINE) {
+        ParsedLine::Request { level, service, latencyMillis } => {
+            assertEq(level, Level::Error);
+            assertEq(service, "auth");
+            assertEq(latencyMillis, 950);
+        }
+        ParsedLine::Blank | ParsedLine::Unreadable { .. } => fail("expected a request"), // (proposé)
+    }
+}
+
+test "parseLine reports a blank line and an unreadable one" {
+    assertEq(parseLine(""), ParsedLine::Blank);
+    match parseLine("too short") {
+        ParsedLine::Unreadable { reason } => assertEq(reason.isEmpty(), false),
+        ParsedLine::Request { .. } | ParsedLine::Blank => fail("expected an unreadable line"),
+    }
+}
+
+test "parseLine rejects an unknown level and a latency that is not a number" {
+    match parseLine("2026-12-15 10:00:01 LOUD auth 10ms x") {
+        ParsedLine::Unreadable { reason } => assertEq(reason, "unknown level LOUD"),
+        ParsedLine::Request { .. } | ParsedLine::Blank => fail("expected an unreadable line"),
+    }
+    match parseLine("2026-12-15 10:00:01 INFO auth fastms x") {
+        ParsedLine::Unreadable { .. } => {}
+        ParsedLine::Request { .. } | ParsedLine::Blank => fail("expected an unreadable line"),
+    }
+}
+
+test "parseStrict throws on the first unreadable line" {
+    try {
+        parseStrict(7, "nonsense");
+        fail("expected MalformedLine");
+    } catch e : MalformedLine {
+        assertEq(e.lineNumber, 7);
+    }
+}
+
+test "Level::parse answers null for an unknown word" {
+    assertEq(Level::parse("WARN"), Level::Warn);
+    assertEq(Level::parse("warn"), null);
+}
+
+test "countByte counts newlines in a byte array" {
+    let data : u8[] = [10, 65, 10, 66, 10];
+    assertEq(countByte(data, NEWLINE_BYTE), 3);
+    assertEq(countByte(data, 67), 0);
+}
+
+test "sumLatencies and maximumLatency agree with a scalar loop" {
+    let latencies : i32[] = [5, 900, 40, 7];
+    assertEq(sumLatencies(latencies), 952);
+    assertEq(maximumLatency(latencies), 900);
+}
+
+test "maximumLatency of an empty array is the smallest integer" {
+    let empty : i32[] = [];
+    assertEq(maximumLatency(empty), i32::MIN);
+}
+
+test "ServiceStats merging is the sum of both sides" {
+    let left = ServiceStats::empty().withRequest(Level::Error, 900);
+    let right = ServiceStats::empty().withRequest(Level::Info, 10);
+    let merged = left.merged(right);
+    assertEq(merged.requests, 2);
+    assertEq(merged.failures, 1);
+    assertEq(merged.slowRequests, 1);
+    assertEq(merged.worstLatencyMillis, 900);
+    assertEq(merged.averageLatencyMillis(), 455.0);
+}
+
+test "averageLatencyMillis of a service with no request is zero" {
+    assertEq(ServiceStats::empty().averageLatencyMillis(), 0.0);
+}
+
+test "splitIntoChunks keeps every line exactly once" {
+    let lines = textOfLines(LINES_PER_CHUNK * 2 + 17);
+    let chunks = splitIntoChunks(lines);
+    assertEq(chunks.size(), 3);
+    var total : i32 = 0;
+    for (chunk of chunks) {
+        total += chunk.lines.size();
+    }
+    assertEq(total, lines.size());
+    assertEq(chunks.get(1)?.firstLineNumber, LINES_PER_CHUNK as i64 + 1);
+}
+
+test "a worker sends one report per chunk and counts every line" {
+    let results = new BoundedChannel<ChunkReport>(REPORT_CHANNEL_DEPTH);
+    let processed = share new AtomicI64(0);
+    let lines = textOfLines(20);
+    lines.add("garbage");
+    let chunk = own Chunk { index: 4, lines: lines, firstLineNumber: 1 };
+    analyzeChunk(own chunk, results, processed);
+    let report = results.receive() ?? fail("no report received");
+    assertEq(report.index, 4);
+    assertEq(report.unreadable, 1);
+    assertEq(report.byService.get("billing")?.requests, 20);
+    assertEq(processed.get(), 21);
+}
+
+test "collectReports folds every report into one aggregate" {
+    let results = new BoundedChannel<ChunkReport>(REPORT_CHANNEL_DEPTH);
+    let processed = share new AtomicI64(0);
+    for (index of 0..3) {
+        let chunk = own Chunk { index: index, lines: textOfLines(10), firstLineNumber: 1 };
+        analyzeChunk(own chunk, results, processed);
+    }
+    let aggregate = collectReports(results, 3);
+    assertEq(aggregate.chunksSeen, 3);
+    assertEq(aggregate.byService.get("billing")?.requests, 30);
+}
+
+test "collectReports names the gap when the channel closes early" {
+    let results = new BoundedChannel<ChunkReport>(REPORT_CHANNEL_DEPTH);
+    results.close();
+    try {
+        collectReports(results, 2);
+        fail("expected ChannelDrained");
+    } catch e : ChannelDrained {
+        assertEq(e.expectedReports, 2);
+        assertEq(e.receivedReports, 0);
+    }
+}
+
+test "timeout raises TimeoutException when the task is slower than the deadline" {
+    let slow = spawn sleepFor(300.ms);
+    try {
+        slow.timeout(50);
+        fail("expected TimeoutException");
+    } catch e : TimeoutException {
+        assertEq(e.message.isEmpty(), false);
+    }
+}
+
+fn sleepFor(duration : Duration) : void {
+    pause(duration); // (proposé)
+}
+
+test "Async::all joins every worker before the deadline" {
+    let results = new BoundedChannel<ChunkReport>(REPORT_CHANNEL_DEPTH);
+    let processed = share new AtomicI64(0);
+    let workers = new ArrayList<Future<void>>();
+    for (index of 0..4) {
+        let chunk = own Chunk { index: index, lines: textOfLines(5), firstLineNumber: 1 };
+        workers.add(spawn analyzeChunk(own chunk, results, processed));
+    }
+    let workerHandles : Future<void>[] = workers.toArray(); // (proposé: toArray)
+    Async::all(workerHandles).timeout(WORKER_DEADLINE_MILLIS);
+    assertEq(processed.get(), 20);
+}
+
+test "an async weights fetch resolves through timeout" {
+    let weights = async fetchWeights("memory://auth=3;billing=1");
+    let table = weights.timeout(WEIGHTS_DEADLINE_MILLIS);
+    assertEq(weightOf(table, "auth"), 3);
+    assertEq(weightOf(table, "unknown"), 1);
+}
+
+test "rank orders services by weighted failures" {
+    let aggregate = emptyAggregate();
+    aggregate.byService.put("auth", ServiceStats::empty().withRequest(Level::Error, 10));
+    aggregate.byService.put("billing", ServiceStats::empty().withRequest(Level::Info, 10));
+    let weights = ServiceWeights { weights: new HashMap<string, i32>() };
+    weights.weights.put("auth", 5);
+    let ranked = rank(aggregate, weights);
+    assertEq(ranked.get(0)?.name, "auth");
+    assertEq(ranked.get(0)?.score, 5);
+}
+
+test "weightOf falls back to one without a table" {
+    assertEq(weightOf(null, "anything"), 1);
+}
+
+test "u16::exact refuses a worker count that does not fit" {
+    assertEq(u16::exact(LINES_PER_CHUNK), 500);
+    assertAborts(|| u16::exact(i32::MAX)); // (proposé)
+}
+
+test "readLines names the path of a missing file" {
+    try {
+        readLines("/nonexistent/journal.log");
+        fail("expected IoError");
+    } catch e : IoError {
+        assertEq(e.path, "/nonexistent/journal.log");
+    }
+}

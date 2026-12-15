@@ -1,0 +1,903 @@
+// 09 : bibliothèque numérique, algèbre linéaire et statistiques génériques.
+// Banc d'essai des conversions : `::` sur les primitifs (proposition R1, la forme construite est `.`), `as` pour
+// élargir et pour entier vers flottant, `from`/`clamp`/`exact` pour réduire (R2), `own struct` (R4), `implements` (R7).
+// (proposé) annotations en `clé: valeur`, la forme construite est `clé = valeur`; contrats `@inline(must)`, `@noalloc`.
+// Syntaxe cible, ne compile pas avec le compilateur actuel; `(proposé)` marque ce qui n'existe pas.
+
+use std::ffi::panic::panicMsg;
+use std::numeric::{Numeric, Float};          // (proposé) opérateurs, comparaison, zero/one, abs, sqrt
+
+// ─── Constantes ──────────────────────────────────────────────────────────────
+
+/// Plus grande dimension d'une matrice : borne le produit `rows * columns` dans un i32.
+const MAX_DIMENSION : i32 = 1024;
+/// Un pivot plus petit que ceci est tenu pour nul : la matrice est singulière à cette colonne.
+const PIVOT_EPSILON : f64 = 1.0e-12;
+/// Marge relative par défaut, en unités de l'epsilon machine.
+const RELATIVE_TOLERANCE_ULPS : f64 = 16.0;
+const DEFAULT_ABSOLUTE_TOLERANCE : f64 = 1.0e-12;
+const DEFAULT_RELATIVE_TOLERANCE : f64 = f64::EPSILON * RELATIVE_TOLERANCE_ULPS;
+/// Au-delà de `OUTLIER_FENCE_FACTOR` écarts interquartiles d'un quartile, une valeur est aberrante.
+const OUTLIER_FENCE_FACTOR : f64 = 1.5;
+const LOWER_QUARTILE : f64 = 0.25;
+const MEDIAN : f64 = 0.5;
+const UPPER_QUARTILE : f64 = 0.75;
+const BYTE_LEVELS : f64 = 255.0;
+
+// ─── Erreurs typées ──────────────────────────────────────────────────────────
+
+exception DimensionMismatch(
+    pub operation : string,
+    pub expectedRows : i32,
+    pub expectedColumns : i32,
+    pub actualRows : i32,
+    pub actualColumns : i32,
+) {
+    message = "${operation}: expected ${expectedRows}x${expectedColumns}, got ${actualRows}x${actualColumns}";
+}
+
+exception SingularMatrix(pub column : i32) {
+    message = "no usable pivot in column ${column}";
+}
+
+exception OutOfWindow(pub name : string, pub value : i32) {
+    message = "${name} = ${value} is outside 1..=${MAX_DIMENSION}";
+}
+
+exception EmptySample {
+    message = "a statistic needs at least one value";
+}
+
+exception QuantileOutOfRange(pub requested : f64) {
+    message = "quantile ${requested} is not in [0, 1]";
+}
+
+exception SeriesFormat(pub field : string, pub position : i32) {
+    message = "field ${position} is not a number: '${field}'";
+}
+
+// ─── Comparaison flottante ───────────────────────────────────────────────────
+
+/// Les deux marges se combinent par `max` : l'absolue protège près de zéro, la relative loin de zéro.
+struct Tolerance {
+    absolute : f64 = DEFAULT_ABSOLUTE_TOLERANCE,
+    relative : f64 = DEFAULT_RELATIVE_TOLERANCE,
+}
+
+@inline(must)                                               // (proposé) contrat d'inlining
+fn approximatelyEqual(left : f64, right : f64, tolerance : Tolerance) : bool {
+    // Le test d'égalité exacte couvre les infinis, pour lesquels la différence vaut NaN.
+    if (left == right) {
+        return true;
+    }
+    let difference = (left - right).abs();
+    let scale = left.abs().max(right.abs());
+    return difference <= tolerance.absolute.max(tolerance.relative * scale);
+}
+
+trait Describable {
+    fn describe(self) : string;
+}
+
+// ─── Vec3 : une valeur ───────────────────────────────────────────────────────
+
+@derive(Eq)
+struct Vec3 implements Describable {
+    x : f64,
+    y : f64,
+    z : f64,
+
+    pub static fn zero() : Vec3 {
+        return Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+    }
+
+    pub static fn unitX() : Vec3 {
+        return Vec3 { x: 1.0, y: 0.0, z: 0.0 };
+    }
+
+    pub static fn unitY() : Vec3 {
+        return Vec3 { x: 0.0, y: 1.0, z: 0.0 };
+    }
+
+    @inline(must)
+    pub fn plus(self, other : Vec3) : Vec3 {
+        return Vec3 { x: self.x + other.x, y: self.y + other.y, z: self.z + other.z };
+    }
+
+    @inline(must)
+    pub fn minus(self, other : Vec3) : Vec3 {
+        return Vec3 { x: self.x - other.x, y: self.y - other.y, z: self.z - other.z };
+    }
+
+    @inline(must)
+    pub fn scaled(self, factor : f64) : Vec3 {
+        return Vec3 { x: self.x * factor, y: self.y * factor, z: self.z * factor };
+    }
+
+    @inline(must)
+    pub fn dot(self, other : Vec3) : f64 {
+        return self.x * other.x + self.y * other.y + self.z * other.z;
+    }
+
+    @inline(must)
+    pub fn cross(self, other : Vec3) : Vec3 {
+        return Vec3 {
+            x: self.y * other.z - self.z * other.y,
+            y: self.z * other.x - self.x * other.z,
+            z: self.x * other.y - self.y * other.x,
+        };
+    }
+
+    pub fn length(self) : f64 {
+        return self.dot(self).sqrt();
+    }
+
+    /// `null` pour le vecteur nul : il n'a pas de direction, et un diviseur nul serait silencieux en flottant.
+    pub fn normalized(self) : Vec3 | null {
+        let magnitude = self.length();
+        if (magnitude == 0.0) {
+            return null;
+        }
+        return self.scaled(1.0 / magnitude);
+    }
+
+    pub fn isNear(self, other : Vec3, tolerance : Tolerance) : bool {
+        return approximatelyEqual(self.x, other.x, tolerance)
+            && approximatelyEqual(self.y, other.y, tolerance)
+            && approximatelyEqual(self.z, other.z, tolerance);
+    }
+
+    pub fn describe(self) : string {
+        return "(${self.x}, ${self.y}, ${self.z})";
+    }
+}
+
+// ─── Noyaux ──────────────────────────────────────────────────────────────────
+
+/// Produit scalaire de deux tranches contiguës. `unsafe` porte le contrat dans la signature :
+/// l'appelant a prouvé que `offset + count` tient dans chaque tableau.
+@inline(must)
+@noalloc                                                      // (proposé) contrat : aucune allocation
+// (proposé) `unsafe fn` : seul `unsafe { }` existe aujourd'hui
+unsafe fn dotSlices<T : Float>(
+    left : T[],
+    leftOffset : i32,
+    right : T[],
+    rightOffset : i32,
+    count : i32,
+) : T {
+    var sum = T::zero();
+    @unroll(4)
+    for (index of 0..count) {
+        sum = sum + left.getUnchecked(leftOffset + index) * right.getUnchecked(rightOffset + index);
+    }
+    return sum;
+}
+
+/// `must` : si la boucle ne se vectorise pas, c'est une erreur ici, pas un ralentissement muet.
+@noalloc
+fn addScaled<T : Float>(target : mut T[], source : T[], factor : T) : void {
+    @vectorize(must)                                           // (proposé) verdict `must` : refus = erreur à cette ligne
+    for (index of 0..target.length) {
+        target[index] = target[index] + factor * source[index];
+    }
+}
+
+// ─── Matrix<T> ───────────────────────────────────────────────────────────────
+
+class Matrix<T : Float>(
+    pub readonly rows : i32<1..=MAX_DIMENSION>,                // (proposé) borne d'entier : une valeur qui entre dans le type passe par une fabrique à gardes
+    pub readonly columns : i32<1..=MAX_DIMENSION>,
+    readonly cells : T[],
+) implements Describable {
+
+    /// Matrice nulle : un tableau neuf est mis à zéro, ce qui est `T::zero()` pour tout `Float`.
+    constructor(rows : i32<1..=MAX_DIMENSION>, columns : i32<1..=MAX_DIMENSION>)
+        : this(rows, columns, new T[rows * columns]);        // (proposé) délégation `this(…)`
+
+    /// Seule porte d'entrée pour des dimensions qui ne sont pas des constantes : les gardes
+    /// prouvent la fenêtre, aucune conversion ne la contourne.
+    pub static fn create(rows : i32, columns : i32) : Matrix<T> ! OutOfWindow {
+        if (rows < 1 || rows > MAX_DIMENSION) {
+            throw OutOfWindow("rows", rows);
+        }
+        if (columns < 1 || columns > MAX_DIMENSION) {
+            throw OutOfWindow("columns", columns);
+        }
+        return new Matrix<T>(rows, columns);
+    }
+
+    pub static fn identity(size : i32<1..=MAX_DIMENSION>) : Matrix<T> {
+        let result = new Matrix<T>(size, size);
+        for (diagonal of 0..size) {
+            result.cells[diagonal * size + diagonal] = T::one();
+        }
+        return result;
+    }
+
+    /// Les lignes doivent avoir toutes la même longueur : sinon `DimensionMismatch` nomme la première fautive.
+    pub static fn fromRows(rowValues : T[][]) : Matrix<T> ! DimensionMismatch, OutOfWindow {
+        let rowCount = rowValues.length;
+        let columnCount = rowValues[0].length;
+        let result = Matrix<T>::create(rowCount, columnCount);
+        for (rowIndex, rowValue of rowValues) {
+            if (rowValue.length != columnCount) {
+                throw DimensionMismatch("fromRows", 1, columnCount, 1, rowValue.length);
+            }
+            for (columnIndex, value of rowValue) {
+                result.set(rowIndex, columnIndex, value);
+            }
+        }
+        return result;
+    }
+
+    /// Lecture sans abort : `null` hors de la grille. `rows` et `columns` sont vérifiés séparément,
+    /// car un `column` trop grand retomberait sur une cellule valide de la ligne suivante.
+    pub fn get(self, row : i32, column : i32) : T | null {
+        if (row < 0 || row >= self.rows || column < 0 || column >= self.columns) {
+            return null;
+        }
+        return self.cells[row * self.columns + column];
+    }
+
+    pub fn at(self, row : i32, column : i32) : T {
+        return self.get(row, column) ?? panicMsg("matrix index (${row}, ${column}) outside ${self.rows}x${self.columns}");
+    }
+
+    pub fn set(mut self, row : i32, column : i32, value : T) : void {
+        self.cells[row * self.columns + column] = value;
+    }
+
+    pub fn columnValues(self, column : i32) : T[] {
+        let values = new T[self.rows];
+        for (row of 0..self.rows) {
+            values[row] = self.at(row, column);
+        }
+        return values;
+    }
+
+    pub fn duplicate(self) : Matrix<T> {
+        return new Matrix(self.rows, self.columns, copy self.cells);
+    }
+
+    pub fn swapRows(mut self, first : i32, second : i32) : void {
+        for (column of 0..self.columns) {
+            let held = self.at(first, column);
+            self.set(first, column, self.at(second, column));
+            self.set(second, column, held);
+        }
+    }
+
+    pub fn transposed(self) : Matrix<T> {
+        let result = new Matrix<T>(self.columns, self.rows);
+        for (row of 0..self.rows) {
+            for (column of 0..self.columns) {
+                result.set(column, row, self.at(row, column));
+            }
+        }
+        return result;
+    }
+
+    pub fn plus(self, other : Matrix<T>) : Matrix<T> ! DimensionMismatch {
+        if (self.rows != other.rows || self.columns != other.columns) {
+            throw DimensionMismatch("plus", self.rows, self.columns, other.rows, other.columns);
+        }
+        let result = self.duplicate();
+        addScaled(mut result.cells, other.cells, T::one());
+        return result;
+    }
+
+    pub fn scaled(self, factor : T) : Matrix<T> {
+        let result = new Matrix<T>(self.rows, self.columns);
+        addScaled(mut result.cells, self.cells, factor);
+        return result;
+    }
+
+    /// On transpose le second facteur pour que les deux opérandes du noyau soient contigus.
+    pub fn times(self, other : Matrix<T>) : Matrix<T> ! DimensionMismatch {
+        if (self.columns != other.rows) {
+            throw DimensionMismatch("times", self.columns, other.columns, other.rows, other.columns);
+        }
+        let otherTransposed = other.transposed();
+        let product = new Matrix<T>(self.rows, other.columns);
+        let sharedLength = self.columns;
+        for (row of 0..self.rows) {
+            for (column of 0..other.columns) {
+                // `cells.length == rows * columns` tient pour toute matrice construite ici, donc
+                // chaque tranche de `sharedLength` valeurs commence dans le tableau et y finit.
+                let cellValue = unsafe {
+                    dotSlices(
+                        self.cells,
+                        row * self.columns,
+                        otherTransposed.cells,
+                        column * otherTransposed.columns,
+                        sharedLength,
+                    )
+                };
+                product.set(row, column, cellValue);
+            }
+        }
+        return product;
+    }
+
+    pub fn frobeniusNorm(self) : T {
+        let squares = unsafe { dotSlices(self.cells, 0, self.cells, 0, self.cells.length) };
+        return squares.sqrt();
+    }
+
+    pub fn isNear(self, other : Matrix<T>, tolerance : Tolerance) : bool {
+        if (self.rows != other.rows || self.columns != other.columns) {
+            return false;
+        }
+        for (index, value of self.cells) {
+            // (proposé) `toF64` sur un `T : Float` générique
+            if (!approximatelyEqual(value.toF64(), other.cells[index].toF64(), tolerance)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    pub fn describe(self) : string {
+        return "Matrix ${self.rows}x${self.columns}, norm ${self.frobeniusNorm().toF64()}";
+    }
+}
+
+// ─── Décomposition LU ────────────────────────────────────────────────────────
+
+/// Ce résultat possède des tableaux : `own struct` interdit la copie silencieuse et le déplacement
+/// se lit à chaque affectation, au lieu de dépendre du contenu comme `let b = a;` aujourd'hui.
+own struct LuFactorization<T : Float> {
+    packed : Matrix<T>,
+    permutation : i32[],
+    swapCount : i32,
+
+    /// Substitution avant sur L puis arrière sur U, après permutation du second membre.
+    pub fn solve(self, rightHand : T[]) : T[] ! DimensionMismatch {
+        let size = self.packed.rows;
+        if (rightHand.length != size) {
+            throw DimensionMismatch("solve", size, 1, rightHand.length, 1);
+        }
+        let solution = new T[size];
+        for (row of 0..size) {
+            var accumulator = rightHand[self.permutation[row]];
+            for (column of 0..row) {
+                accumulator = accumulator - self.packed.at(row, column) * solution[column];
+            }
+            solution[row] = accumulator;
+        }
+        for (row of (size - 1)..=0 step -1) {                  // (proposé) pas négatif, borne inclusive descendante : sémantique à écrire
+            var accumulator = solution[row];
+            for (column of (row + 1)..size) {
+                accumulator = accumulator - self.packed.at(row, column) * solution[column];
+            }
+            solution[row] = accumulator / self.packed.at(row, row);
+        }
+        return solution;
+    }
+
+    pub fn determinant(self) : T {
+        var product = match self.swapCount % 2 == 0 {
+            true => T::one(),
+            false => T::zero() - T::one(),
+        };
+        for (diagonal of 0..self.packed.rows) {
+            product = product * self.packed.at(diagonal, diagonal);
+        }
+        return product;
+    }
+
+    pub fn inverse(self) : Matrix<T> ! DimensionMismatch {
+        let size = self.packed.rows;
+        let result = new Matrix<T>(size, size);
+        let unitColumn = new T[size];
+        for (column of 0..size) {
+            unitColumn[column] = T::one();
+            let solved = self.solve(unitColumn);
+            for (row of 0..size) {
+                result.set(row, column, solved[row]);
+            }
+            unitColumn[column] = T::zero();
+        }
+        return result;
+    }
+}
+
+fn luDecompose<T : Float>(matrix : Matrix<T>) : LuFactorization<T> ! DimensionMismatch, SingularMatrix {
+    if (matrix.rows != matrix.columns) {
+        throw DimensionMismatch("lu", matrix.rows, matrix.rows, matrix.rows, matrix.columns);
+    }
+    let size = matrix.rows;
+    let packed = matrix.duplicate();
+    let permutation = new i32[size];
+    for (index of 0..size) {
+        permutation[index] = index;
+    }
+    let pivotFloor = T::fromF64(PIVOT_EPSILON);                // (proposé) `fromF64` sur un `T : Float` générique
+    var swapCount = 0;
+
+    for (pivotColumn of 0..size) {
+        var pivotRow = pivotColumn;
+        var largest = packed.at(pivotColumn, pivotColumn).abs();
+        for (row of (pivotColumn + 1)..size) {
+            let magnitude = packed.at(row, pivotColumn).abs();
+            if (magnitude > largest) {
+                largest = magnitude;
+                pivotRow = row;
+            }
+        }
+        if (largest < pivotFloor) {
+            throw SingularMatrix(pivotColumn);
+        }
+        if (pivotRow != pivotColumn) {
+            packed.swapRows(pivotRow, pivotColumn);
+            permutation.swap(pivotRow, pivotColumn);           // (proposé) échange de deux éléments
+            swapCount += 1;
+        }
+        let pivot = packed.at(pivotColumn, pivotColumn);
+        for (row of (pivotColumn + 1)..size) {
+            let factor = packed.at(row, pivotColumn) / pivot;
+            packed.set(row, pivotColumn, factor);
+            for (column of (pivotColumn + 1)..size) {
+                let updated = packed.at(row, column) - factor * packed.at(pivotColumn, column);
+                packed.set(row, column, updated);
+            }
+        }
+    }
+    return LuFactorization { packed, permutation, swapCount };
+}
+
+/// Un échec de résolution est une valeur ici : l'appelant d'un solveur veut brancher dessus, pas l'attraper.
+enum SolveOutcome {
+    Solved { solution : f64[], residual : f64 },
+    Singular { column : i32 },
+    Incompatible { reason : string },
+}
+
+fn solveSystem(coefficients : Matrix<f64>, rightHand : f64[]) : SolveOutcome {
+    try {
+        let factors = luDecompose(coefficients);
+        let solution = factors.solve(rightHand);
+        let residual = residualNorm(coefficients, solution, rightHand);
+        return SolveOutcome::Solved { solution, residual };
+    } catch e : SingularMatrix {
+        return SolveOutcome::Singular { column: e.column };
+    } catch e : DimensionMismatch {
+        return SolveOutcome::Incompatible { reason: e.message };
+    }
+}
+
+fn residualNorm(coefficients : Matrix<f64>, solution : f64[], rightHand : f64[]) : f64 {
+    var squares = 0.0;
+    for (row of 0..coefficients.rows) {
+        var rowSum = 0.0;
+        for (column of 0..coefficients.columns) {
+            rowSum += coefficients.at(row, column) * solution[column];
+        }
+        let gap = rowSum - rightHand[row];
+        squares += gap * gap;
+    }
+    return squares.sqrt();
+}
+
+// ─── Statistiques ────────────────────────────────────────────────────────────
+
+/// Population divise par n, échantillon par n - 1 : un enum, parce qu'un `true` ne dit pas laquelle.
+enum Normalization {
+    Population,
+    Sample,
+}
+
+struct Summary {
+    count : i32,
+    mean : f64,
+    variance : f64,
+    minimum : f64,
+    maximum : f64,
+}
+
+/// Algorithme de Welford : une passe, sans la soustraction de grands nombres voisins de `sum²/n`.
+fn summarize(values : f64[], normalization : Normalization) : Summary ! EmptySample {
+    if (values.length == 0) {
+        throw EmptySample();
+    }
+    var mean = 0.0;
+    var squaredDeviations = 0.0;
+    var minimum = f64::MAX;
+    var maximum = -f64::MAX;
+    for (index, value of values) {
+        let seen = (index + 1) as f64;
+        let delta = value - mean;
+        mean += delta / seen;
+        squaredDeviations += delta * (value - mean);
+        minimum = minimum.min(value);
+        maximum = maximum.max(value);
+    }
+    let divisor = match normalization {
+        Normalization::Population => values.length as f64,
+        Normalization::Sample => (values.length - 1).max(1) as f64,
+    };
+    return Summary {
+        count: values.length,
+        mean,
+        variance: squaredDeviations / divisor,
+        minimum,
+        maximum,
+    };
+}
+
+fn mean(values : f64[]) : f64 ! EmptySample {
+    return summarize(values, Normalization::Population).mean;
+}
+
+fn standardDeviation(values : f64[], normalization : Normalization) : f64 ! EmptySample {
+    return summarize(values, normalization).variance.sqrt();
+}
+
+/// `sortedValues` doit être trié par ordre croissant : le tri est payé une fois par l'appelant, pas à chaque quantile.
+fn quantile(sortedValues : f64[], fraction : f64) : f64 ! EmptySample, QuantileOutOfRange {
+    if (sortedValues.length == 0) {
+        throw EmptySample();
+    }
+    // Écrit en positif pour que NaN, pour lequel toute comparaison est fausse, soit refusé.
+    if (!(fraction >= 0.0 && fraction <= 1.0)) {
+        throw QuantileOutOfRange(fraction);
+    }
+    let lastIndex = sortedValues.length - 1;
+    let position = lastIndex as f64 * fraction;
+    let lowerIndex = position.floorToInt();
+    let upperIndex = (lowerIndex + 1).min(lastIndex);
+    let weight = position - lowerIndex as f64;
+    return sortedValues[lowerIndex] * (1.0 - weight) + sortedValues[upperIndex] * weight;
+}
+
+struct QuartileReport {
+    lower : f64,
+    median : f64,
+    upper : f64,
+
+    pub fn interquartileRange(self) : f64 {
+        return self.upper - self.lower;
+    }
+}
+
+fn quartiles(values : f64[]) : QuartileReport ! EmptySample {
+    if (values.length == 0) {
+        throw EmptySample();
+    }
+    var ordered = copy values;
+    ordered.sortAscending();                                   // (proposé) tri en place d'un tableau de nombres
+    // Échantillon non vide et fractions dans [0, 1] par construction : `quantile` ne peut pas échouer.
+    let lower = quantile(ordered, LOWER_QUARTILE) catch e => f64::NAN;
+    let median = quantile(ordered, MEDIAN) catch e => f64::NAN;
+    let upper = quantile(ordered, UPPER_QUARTILE) catch e => f64::NAN;
+    return QuartileReport { lower, median, upper };
+}
+
+fn countOutliers(values : f64[]) : i32 ! EmptySample {
+    let report = quartiles(values);
+    let reach = report.interquartileRange() * OUTLIER_FENCE_FACTOR;
+    let lowFence = report.lower - reach;
+    let highFence = report.upper + reach;
+    var outliers = 0;
+    for (value of values) {
+        if (value < lowFence || value > highFence) {
+            outliers += 1;
+        }
+    }
+    return outliers;
+}
+
+fn correlation(xs : f64[], ys : f64[]) : f64 ! EmptySample, DimensionMismatch {
+    if (xs.length != ys.length) {
+        throw DimensionMismatch("correlation", xs.length, 1, ys.length, 1);
+    }
+    let meanX = mean(xs);
+    let meanY = mean(ys);
+    var covariance = 0.0;
+    var spreadX = 0.0;
+    var spreadY = 0.0;
+    for (index, x of xs) {
+        let deltaX = x - meanX;
+        let deltaY = ys[index] - meanY;
+        covariance += deltaX * deltaY;
+        spreadX += deltaX * deltaX;
+        spreadY += deltaY * deltaY;
+    }
+    return covariance / (spreadX * spreadY).sqrt();
+}
+
+// ─── Lecture d'une série ─────────────────────────────────────────────────────
+
+fn parseSeries(line : string) : f64[] ! SeriesFormat {
+    let fields = line.split(",");                              // (proposé) string[]
+    let values = new f64[fields.length];
+    for (position, field of fields) {
+        values[position] = f64::parse(field.trim()) catch e => throw SeriesFormat(field, position);
+    }
+    return values;
+}
+
+/// Quantification sur un octet : on plafonne, car un signal hors plage doit saturer, pas boucler.
+fn quantizeToByte(value : f64, fullScale : f64) : u8 {
+    let level = (value / fullScale * BYTE_LEVELS).round();
+    return u8::clamp(level.truncToInt());
+}
+
+/// Une taille externe devient une dimension seulement si elle tient dans i32 : `null` sinon.
+fn dimensionFrom(rawSize : i64) : i32 ! OutOfWindow {
+    return match i32::from(rawSize) {
+        null => throw OutOfWindow("size", i32::MAX),
+        size => size,
+    };
+}
+
+/// L'entier vers flottant s'arrondit au-delà de 2^53 : c'est une perte de précision, pas de valeur, donc `as`.
+fn averagePerItem(total : f64, itemCount : i64) : f64 {
+    return total / itemCount as f64;
+}
+
+// ─── Régression linéaire ─────────────────────────────────────────────────────
+
+class LinearRegression(pub coefficients : f64[], pub rSquared : f64) {
+
+    /// Moindres carrés par équations normales (XᵀX)β = Xᵀy, avec une colonne de biais en tête.
+    pub static fn fit(features : Matrix<f64>, targets : f64[]) : LinearRegression
+        ! DimensionMismatch, SingularMatrix, OutOfWindow, EmptySample
+    {
+        if (features.rows != targets.length) {
+            throw DimensionMismatch("fit", targets.length, features.columns, features.rows, features.columns);
+        }
+        let design = LinearRegression::withBiasColumn(features);
+        let designTransposed = design.transposed();
+        let gram = designTransposed.times(design);
+        let targetColumn = Matrix<f64>::create(targets.length, 1);
+        for (row, target of targets) {
+            targetColumn.set(row, 0, target);
+        }
+        let moment = designTransposed.times(targetColumn);
+        let coefficients = luDecompose(gram).solve(moment.columnValues(0));
+        return new LinearRegression(coefficients, goodnessOfFit(design, coefficients, targets));
+    }
+
+    pub static fn fitLine(xs : f64[], ys : f64[]) : (intercept : f64, slope : f64) ! EmptySample, DimensionMismatch {
+        if (xs.length != ys.length) {
+            throw DimensionMismatch("fitLine", xs.length, 1, ys.length, 1);
+        }
+        let meanX = mean(xs);
+        let meanY = mean(ys);
+        var crossSum = 0.0;
+        var spreadX = 0.0;
+        for (index, x of xs) {
+            crossSum += (x - meanX) * (ys[index] - meanY);
+            spreadX += (x - meanX) * (x - meanX);
+        }
+        let slope = crossSum / spreadX;
+        return (intercept: meanY - slope * meanX, slope);
+    }
+
+    pub fn predict(self, featureRow : f64[]) : f64 ! DimensionMismatch {
+        let featureCount = self.coefficients.length - 1;
+        if (featureRow.length != featureCount) {
+            throw DimensionMismatch("predict", 1, featureCount, 1, featureRow.length);
+        }
+        var total = self.coefficients[0];
+        for (index, feature of featureRow) {
+            total += self.coefficients[index + 1] * feature;
+        }
+        return total;
+    }
+
+    static fn withBiasColumn(features : Matrix<f64>) : Matrix<f64> ! OutOfWindow {
+        let widened = Matrix<f64>::create(features.rows, features.columns + 1);
+        for (row of 0..features.rows) {
+            widened.set(row, 0, 1.0);
+            for (column of 0..features.columns) {
+                widened.set(row, column + 1, features.at(row, column));
+            }
+        }
+        return widened;
+    }
+
+    static fn goodnessOfFit(design : Matrix<f64>, coefficients : f64[], targets : f64[]) : f64 ! EmptySample {
+        let averageTarget = mean(targets);
+        var residualSquares = 0.0;
+        var totalSquares = 0.0;
+        for (row, target of targets) {
+            var predicted = 0.0;
+            for (column, coefficient of coefficients) {
+                predicted += coefficient * design.at(row, column);
+            }
+            residualSquares += (target - predicted) * (target - predicted);
+            totalSquares += (target - averageTarget) * (target - averageTarget);
+        }
+        return 1.0 - residualSquares / totalSquares;
+    }
+}
+
+// ─── Programme ───────────────────────────────────────────────────────────────
+
+fn main() : i32 {
+    return run() catch e {
+        println(e.message);
+        return 1;
+    };
+}
+
+fn run() : i32 ! DimensionMismatch, OutOfWindow, EmptySample, SeriesFormat {
+    let system = Matrix<f64>::fromRows([
+        [4.0, 3.0, 0.0],
+        [3.0, 4.0, -1.0],
+        [0.0, -1.0, 4.0],
+    ]);
+    let rightHand = [24.0, 30.0, -24.0];
+    match solveSystem(system, rightHand) {
+        SolveOutcome::Solved { solution, residual } => println("solution ${solution}, residual ${residual}"),
+        SolveOutcome::Singular { column } => {
+            println("singular at column ${column}");
+            return 1;
+        }
+        SolveOutcome::Incompatible { reason } => {
+            println(reason);
+            return 2;
+        }
+    }
+
+    let heights = parseSeries("1.5,1.6,1.7,1.8,1.9,2.4");
+    let report = quartiles(heights);
+    println("median ${report.median}, outliers ${countOutliers(heights)}");
+    return 0;
+}
+
+// ─── Tests ───────────────────────────────────────────────────────────────────
+
+const TEST_TOLERANCE : Tolerance = Tolerance { };
+const THREE : i32 = 3;
+const SAMPLE_SIZE : i32 = 5;
+
+test "deux flottants voisins sont égaux sous la marge par défaut" {
+    let base = 1.0;
+    assert(approximatelyEqual(base, base + f64::EPSILON, TEST_TOLERANCE));
+    assert(!approximatelyEqual(base, base + base, TEST_TOLERANCE));
+    assert(!approximatelyEqual(f64::NAN, f64::NAN, TEST_TOLERANCE));
+}
+
+test "le produit vectoriel est orthogonal à ses deux facteurs" {
+    let left = Vec3 { x: 1.0, y: 2.0, z: 3.0 };
+    let right = Vec3 { x: -2.0, y: 0.5, z: 4.0 };
+    let product = left.cross(right);
+    assertNear(product.dot(left), 0.0, TEST_TOLERANCE);
+    assertNear(product.dot(right), 0.0, TEST_TOLERANCE);
+}
+
+test "le vecteur nul n'a pas de direction" {
+    assertEq(Vec3::zero().normalized(), null);
+    let unit = Vec3::unitX().scaled(2.0).normalized() ?? Vec3::zero();
+    assert(unit.isNear(Vec3::unitX(), TEST_TOLERANCE));
+}
+
+test "un produit par l'identité rend la matrice" {
+    let matrix = Matrix<f64>::fromRows([[1.0, 2.0], [3.0, 4.0]]);
+    let product = matrix.times(Matrix<f64>::identity(2));
+    assert(product.isNear(matrix, TEST_TOLERANCE));
+}
+
+test "un produit aux dimensions incompatibles nomme les deux formes" {
+    let wide = new Matrix<f64>(2, THREE);
+    let narrow = new Matrix<f64>(2, 2);
+    try {
+        wide.times(narrow);
+        assert(false);
+    } catch e : DimensionMismatch {
+        assertEq(e.actualRows, 2);
+        assertEq(e.expectedRows, THREE);
+    }
+}
+
+test "une dimension hors fenêtre est refusée par create" {
+    try {
+        Matrix<f64>::create(0, 1);
+        assert(false);
+    } catch e : OutOfWindow {
+        assertEq(e.name, "rows");
+    }
+}
+
+test "LU résout un système et le résidu est négligeable" {
+    let system = Matrix<f64>::fromRows([[2.0, 1.0], [1.0, 3.0]]);
+    match solveSystem(system, [3.0, 5.0]) {
+        SolveOutcome::Solved { solution, residual } => {
+            assertNear(solution[0], 0.8, TEST_TOLERANCE);
+            assertNear(solution[1], 1.4, TEST_TOLERANCE);
+            assertNear(residual, 0.0, TEST_TOLERANCE);
+        }
+        _ => assert(false),
+    }
+}
+
+test "LU d'une matrice singulière rend Singular avec la colonne" {
+    let singular = Matrix<f64>::fromRows([[1.0, 2.0], [2.0, 4.0]]);
+    match solveSystem(singular, [1.0, 1.0]) {
+        SolveOutcome::Singular { column } => assertEq(column, 1),
+        _ => assert(false),
+    }
+}
+
+test "le déterminant tient compte des échanges de lignes" {
+    let swapped = Matrix<f64>::fromRows([[0.0, 1.0], [1.0, 0.0]]);
+    assertNear(luDecompose(swapped).determinant(), -1.0, TEST_TOLERANCE);
+}
+
+test "l'inverse multipliée par la matrice donne l'identité" {
+    let matrix = Matrix<f64>::fromRows([[4.0, 7.0], [2.0, 6.0]]);
+    let inverse = luDecompose(matrix).inverse();
+    assert(matrix.times(inverse).isNear(Matrix<f64>::identity(2), TEST_TOLERANCE));
+}
+
+test "Welford rend la variance d'échantillon" {
+    let summary = summarize([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0], Normalization::Population);
+    assertNear(summary.mean, 5.0, TEST_TOLERANCE);
+    assertNear(summary.variance, 4.0, TEST_TOLERANCE);
+    assertEq(summary.count, 8);
+}
+
+test "une statistique sur un échantillon vide lève EmptySample" {
+    try {
+        mean(new f64[0]);
+        assert(false);
+    } catch e : EmptySample {
+        assert(e.message.contains("at least one"));
+    }
+}
+
+test "un quantile interpole entre deux rangs" {
+    let ordered = [10.0, 20.0, 30.0, 40.0, 50.0];
+    assertNear(quantile(ordered, MEDIAN), 30.0, TEST_TOLERANCE);
+    assertNear(quantile(ordered, LOWER_QUARTILE), 20.0, TEST_TOLERANCE);
+    try {
+        quantile(ordered, f64::NAN);
+        assert(false);
+    } catch e : QuantileOutOfRange {
+        assert(e.requested.isNaN());
+    }
+}
+
+test "une valeur très éloignée est comptée comme aberrante" {
+    let values = [1.0, 2.0, 2.0, 3.0, 3.0, 3.0, 4.0, 4.0, 100.0];
+    assertEq(countOutliers(values), 1);
+}
+
+test "la droite des moindres carrés retrouve une relation affine" {
+    let xs = [1.0, 2.0, 3.0, 4.0, 5.0];
+    let ys = [3.0, 5.0, 7.0, 9.0, 11.0];
+    let line = LinearRegression::fitLine(xs, ys);
+    assertNear(line.slope, 2.0, TEST_TOLERANCE);
+    assertNear(line.intercept, 1.0, TEST_TOLERANCE);
+    assertNear(correlation(xs, ys), 1.0, TEST_TOLERANCE);
+}
+
+test "la régression multiple prédit une ligne qu'elle n'a pas vue" {
+    let features = Matrix<f64>::fromRows([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [2.0, 1.0]]);
+    let targets = [4.0, 5.0, 8.0, 10.0];
+    let model = LinearRegression::fit(features, targets);
+    assertNear(model.rSquared, 1.0, TEST_TOLERANCE);
+    assertNear(model.predict([3.0, 2.0]), 15.0, TEST_TOLERANCE);
+}
+
+test "une série mal formée nomme le champ et sa position" {
+    try {
+        parseSeries("1.0,abc,3.0");
+        assert(false);
+    } catch e : SeriesFormat {
+        assertEq(e.field, "abc");
+        assertEq(e.position, 1);
+    }
+}
+
+test "les conversions disent ce qui arrive à une valeur hors plage" {
+    assertEq(i32::from(i64::MAX), null);
+    assertEq(i32::from(SAMPLE_SIZE as i64), SAMPLE_SIZE);
+    assertEq(quantizeToByte(2.0, 1.0), u8::MAX);
+    assertEq(quantizeToByte(-2.0, 1.0), u8::MIN);
+    assertNear(averagePerItem(10.0, SAMPLE_SIZE as i64), 2.0, TEST_TOLERANCE);
+}

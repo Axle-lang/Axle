@@ -1,0 +1,756 @@
+// Moteur de comptes et de journal comptable. Syntaxe cible alignée sur SYNTHESE.md; ne compile pas
+// avec le compilateur actuel. `(proposé)` marque ce qui n'existe pas: nom de stdlib ou forme de syntaxe.
+// (proposé) annotations en `clé: valeur`; la forme construite est `clé = valeur`.
+// `::` est gardé pour les membres statiques des primitifs; la forme construite écrit `.` (R1).
+
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::lang::Closeable; // (proposé: chemin d'import; le trait vit dans le runtime, hors prelude)
+use std::io::FileOutputStream;
+use std::lang::IOException;
+use std::text::StringBuilder;
+
+// ─── constantes ──────────────────────────────────────────────────────────────
+
+const CENTS_PER_UNIT : i64 = 100;
+const BASIS_POINTS_PER_UNIT : i64 = 10_000;
+const OVERDRAFT_LIMIT_CENTS : i64 = 50_000;
+const SAVINGS_YEARLY_RATE_BASIS_POINTS : i64 = 125;
+const MAXIMUM_SINGLE_TRANSFER_CENTS : i64 = 1_000_000;
+const FIRST_SEQUENCE : i64 = 1;
+const REPORT_RULE_WIDTH : i32 = 48;
+const GRACE_PERIOD : Duration = 3.days; // (proposé)
+
+// ─── identifiants et erreurs ─────────────────────────────────────────────────
+
+/// Un compte se désigne par son numéro; le type empêche de le confondre avec une somme.
+@derive(Eq, Hash, ToString)
+struct AccountId {
+    pub value : i64;
+}
+
+/// Racine des échecs du moteur: un appelant qui ne sait pas quoi faire d'un échec précis
+/// attrape celle-ci et l'affiche.
+exception LedgerError extends Exception {
+    message = "ledger error";
+}
+
+/// Le message implicite est calculé depuis les champs du constructeur primaire.
+exception InsufficientFunds(pub account : AccountId, pub shortfallCents : i64) extends LedgerError {
+    message = "account ${account.value} is short by ${shortfallCents} cents";
+}
+
+exception UnknownAccount(pub account : AccountId) extends LedgerError {
+    message = "no account numbered ${account.value}";
+}
+
+exception TransferTooLarge(pub requestedCents : i64) extends LedgerError {
+    message = "transfer of ${requestedCents} cents exceeds the single-transfer ceiling";
+}
+
+exception AccountClosed(pub account : AccountId) extends LedgerError {
+    message = "account ${account.value} is closed";
+}
+
+exception JournalWriteFailed(pub path : string) extends IOException {
+    message = "cannot write the journal at ${path}";
+}
+
+exception AmountOutOfRange(pub text : string) extends LedgerError {
+    message = "amount \"${text}\" does not fit in cents";
+}
+
+// ─── opérations et écritures ─────────────────────────────────────────────────
+
+/// Ce qu'un client demande. Chaque variante nomme sa charge: un `Transfer` se lit sans
+/// connaître l'ordre de déclaration des champs.
+enum Operation {
+    Deposit { account : AccountId, cents : i64 },
+    Withdraw { account : AccountId, cents : i64 },
+    Transfer { source : AccountId, target : AccountId, cents : i64 },
+    AccrueInterest { account : AccountId },
+    Close { account : AccountId },
+}
+
+enum Currency as u8 {
+    Euro,
+    Dollar,
+    Pound,
+
+    pub fn symbol(self) : string {
+        return match self {
+            Currency::Euro => "EUR",
+            Currency::Dollar => "USD",
+            Currency::Pound => "GBP",
+        };
+    }
+}
+
+/// Une pièce jointe est un objet à durée de vie propre: le type qui la porte ne peut donc pas
+/// se copier, et `own struct` le dit à la déclaration au lieu de le découvrir à chaque affectation.
+class Attachment(pub label : string, pub body : string) {
+    pub fn size(self) : i32 {
+        return self.body.length;
+    }
+}
+
+/// Une ligne du journal: une fois écrite, elle appartient au journal et à lui seul.
+own struct JournalEntry {
+    pub sequence : i64;
+    pub account : AccountId;
+    pub deltaCents : i64;
+    pub reason : string;
+    pub attachment : Attachment | null;
+}
+
+/// Coordonnées d'un solde à un instant donné, sans propriété: elle se copie librement.
+struct BalanceSnapshot {
+    pub account : AccountId;
+    pub cents : i64;
+    pub sequence : i64;
+}
+
+// ─── contrats ────────────────────────────────────────────────────────────────
+
+trait Describe {
+    fn describe(self) : string;
+}
+
+trait Account {
+    fn id(self) : AccountId;
+    fn balanceCents(self) : i64;
+    fn isOpen(self) : bool;
+    fn deposit(mut self, cents : i64) : void ! AccountClosed;
+    fn withdraw(mut self, cents : i64) : void ! InsufficientFunds, AccountClosed;
+    fn close(mut self) : void;
+
+    /// Un compte vide et ouvert peut être fermé sans formalité.
+    fn isIdle(self) : bool {
+        return self.isOpen() && self.balanceCents() == 0;
+    }
+}
+
+/// Un compte qui produit des intérêts. Séparé de `Account` parce qu'un compte courant n'en a pas.
+trait InterestBearing {
+    fn yearlyRateBasisPoints(self) : i64;
+}
+
+// ─── comptes ─────────────────────────────────────────────────────────────────
+
+class CheckingAccount(pub accountId : AccountId, pub currency : Currency) implements Account, Describe {
+    balance : i64 = 0;
+    open : bool = true;
+
+    pub fn id(self) : AccountId {
+        return self.accountId;
+    }
+
+    pub fn balanceCents(self) : i64 {
+        return self.balance;
+    }
+
+    pub fn isOpen(self) : bool {
+        return self.open;
+    }
+
+    pub fn deposit(mut self, cents : i64) : void ! AccountClosed {
+        self.requireOpen();
+        self.balance += cents;
+    }
+
+    /// Le découvert est autorisé jusqu'à une limite fixe: au-delà, l'échec dit combien il manque.
+    pub fn withdraw(mut self, cents : i64) : void ! InsufficientFunds, AccountClosed {
+        self.requireOpen();
+        let floor = 0 - OVERDRAFT_LIMIT_CENTS;
+        let remaining = self.balance - cents;
+        if (remaining < floor) {
+            throw InsufficientFunds(self.accountId, floor - remaining);
+        }
+        self.balance = remaining;
+    }
+
+    pub fn close(mut self) : void {
+        self.open = false;
+    }
+
+    pub fn describe(self) : string {
+        return "checking ${self.accountId} (${self.currency.symbol()}) ${self.balance} cents";
+    }
+
+    fn requireOpen(self) : void ! AccountClosed {
+        match self.open {
+            true => {}
+            false => throw AccountClosed(self.accountId),
+        }
+    }
+}
+
+class SavingsAccount(pub accountId : AccountId, pub currency : Currency)
+    implements Account, InterestBearing, Describe
+{
+    balance : i64 = 0;
+    open : bool = true;
+
+    pub fn id(self) : AccountId {
+        return self.accountId;
+    }
+
+    pub fn balanceCents(self) : i64 {
+        return self.balance;
+    }
+
+    pub fn isOpen(self) : bool {
+        return self.open;
+    }
+
+    pub fn deposit(mut self, cents : i64) : void ! AccountClosed {
+        if (!self.open) {
+            throw AccountClosed(self.accountId);
+        }
+        self.balance += cents;
+    }
+
+    /// Un livret ne découvre jamais: le seuil est zéro, sans marge.
+    pub fn withdraw(mut self, cents : i64) : void ! InsufficientFunds, AccountClosed {
+        if (!self.open) {
+            throw AccountClosed(self.accountId);
+        }
+        if (cents > self.balance) {
+            throw InsufficientFunds(self.accountId, cents - self.balance);
+        }
+        self.balance -= cents;
+    }
+
+    pub fn close(mut self) : void {
+        self.open = false;
+    }
+
+    pub fn yearlyRateBasisPoints(self) : i64 {
+        return SAVINGS_YEARLY_RATE_BASIS_POINTS;
+    }
+
+    pub fn describe(self) : string {
+        return "savings ${self.accountId} (${self.currency.symbol()}) ${self.balance} cents";
+    }
+}
+
+/// Les intérêts d'un an, arrondis au centime le plus proche. L'arrondi passe par un flottant
+/// parce que le taux est exprimé en points de base; `floorToInt` sature au lieu d'avorter, et
+/// l'ajout d'une demie arrondit au plus proche pour un montant positif.
+@inline(hint)
+fn yearlyInterestCents(balanceCents : i64, rateBasisPoints : i64) : i64 {
+    let exactInterest = balanceCents as f64 * rateBasisPoints as f64 / BASIS_POINTS_PER_UNIT as f64;
+    return (exactInterest + 0.5).floorToInt();
+}
+
+// ─── journal: une ressource fermable ─────────────────────────────────────────
+
+/// Le journal est un fichier ouvert. `Closeable` oblige à le fermer sur tous les chemins; le
+/// compilateur refuse une fonction qui en laisse un seul sans fermeture.
+class JournalFile(pub path : string) implements Closeable {
+    stream : FileOutputStream = new FileOutputStream(path);
+    written : i32 = 0;
+
+    pub fn appendLine(mut self, text : string) : void ! JournalWriteFailed {
+        self.stream.writeLine(text) catch e : IOException {
+            throw JournalWriteFailed(self.path);
+        }
+        self.written += 1;
+    }
+
+    pub fn lineCount(self) : i32 {
+        return self.written;
+    }
+
+    pub fn close(mut self) : void ! IOException {
+        self.stream.close();
+    }
+}
+
+fn renderEntry(entry : JournalEntry) : string {
+    let attachmentNote = match entry.attachment {
+        null => "",
+        attachment => " [${attachment.label}, ${attachment.size()} bytes]",
+    };
+    return "#${entry.sequence} ${entry.account} ${entry.deltaCents} ${entry.reason}${attachmentNote}";
+}
+
+// ─── le moteur ───────────────────────────────────────────────────────────────
+
+class Ledger {
+    accounts : HashMap<AccountId, Account> = new HashMap();
+    entries : ArrayList<JournalEntry> = new ArrayList();
+    nextSequence : i64 = FIRST_SEQUENCE;
+
+    pub fn open(mut self, account : Account) : void {
+        self.accounts.put(account.id(), account);
+    }
+
+    pub fn find(self, id : AccountId) : Account ! UnknownAccount {
+        return self.accounts.get(id) ?? throw UnknownAccount(id);
+    }
+
+    pub fn accountCount(self) : i32 {
+        return self.accounts.size();
+    }
+
+    pub fn entryCount(self) : i32 {
+        return self.entries.size();
+    }
+
+    /// L'entrée est déplacée dans la liste: l'appelant l'abandonne, il ne peut plus la relire.
+    fn record(mut self, account : AccountId, deltaCents : i64, reason : string, attachment : Attachment | null) : void {
+        let entry = JournalEntry {
+            sequence: self.nextSequence,
+            account: account,
+            deltaCents: deltaCents,
+            reason: reason,
+            attachment: attachment,
+        };
+        self.nextSequence += 1;
+        self.entries.add(own entry);
+    }
+
+    /// Applique une opération. Chaque variante est traitée: ajouter une variante à `Operation`
+    /// casse la compilation ici.
+    pub fn apply(mut self, operation : Operation) : void ! LedgerError {
+        match operation {
+            Operation::Deposit { account, cents } => {
+                let target = self.find(account);
+                target.deposit(cents);
+                self.record(account, cents, "deposit", null);
+            }
+            Operation::Withdraw { account, cents } => {
+                let source = self.find(account);
+                source.withdraw(cents);
+                self.record(account, 0 - cents, "withdrawal", null);
+            }
+            Operation::Transfer { source, target, cents } => {
+                self.transfer(source, target, cents);
+            }
+            Operation::AccrueInterest { account } => {
+                self.accrueInterest(account);
+            }
+            Operation::Close { account } => {
+                let closing = self.find(account);
+                closing.close();
+                self.record(account, 0, "closure", null);
+            }
+        }
+    }
+
+    /// Le retrait précède le dépôt; si le dépôt échoue, le retrait est annulé pour que la somme
+    /// totale du moteur ne change jamais.
+    fn transfer(mut self, sourceId : AccountId, targetId : AccountId, cents : i64) : void ! LedgerError {
+        if (cents > MAXIMUM_SINGLE_TRANSFER_CENTS) {
+            throw TransferTooLarge(cents);
+        }
+        let source = self.find(sourceId);
+        let target = self.find(targetId);
+        source.withdraw(cents);
+        try {
+            target.deposit(cents);
+        } catch e : AccountClosed {
+            source.deposit(cents);
+            throw e;
+        }
+        let receipt = new Attachment("receipt", "moved ${cents} cents to ${targetId}");
+        self.record(sourceId, 0 - cents, "transfer out", receipt);
+        self.record(targetId, cents, "transfer in", null);
+    }
+
+    fn accrueInterest(mut self, id : AccountId) : void ! LedgerError {
+        let account = self.find(id);
+        let rate = match account is InterestBearing { // (proposé: `is` rétrécit la branche)
+            true => account.yearlyRateBasisPoints(),
+            false => return,
+        };
+        let interest = yearlyInterestCents(account.balanceCents(), rate);
+        account.deposit(interest);
+        self.record(id, interest, "interest", null);
+    }
+
+    pub fn snapshot(self, id : AccountId) : BalanceSnapshot ! UnknownAccount {
+        let account = self.find(id);
+        return BalanceSnapshot {
+            account: id,
+            cents: account.balanceCents(),
+            sequence: self.nextSequence - 1,
+        };
+    }
+
+    pub fn totalCents(self) : i64 {
+        return sumBalances(self.accounts.values());
+    }
+
+    /// Écrit le journal. Le fichier est fermé quelle que soit la sortie, l'échec d'écriture compris.
+    pub fn writeJournal(self, path : string) : i32 ! IOException, JournalWriteFailed {
+        try (journal : JournalFile = new JournalFile(path)) {
+            for (entry of self.entries) {
+                journal.appendLine(renderEntry(entry));
+            }
+            return journal.lineCount();
+        }
+    }
+}
+
+/// Borné par `Account`: la fonction ne sait rien d'autre des éléments que ce que le contrat promet.
+fn sumBalances<A : Account>(accounts : Iterable<A>) : i64 {
+    var total : i64 = 0;
+    for (account of accounts) {
+        total += account.balanceCents();
+    }
+    return total;
+}
+
+/// Le plus riche de la liste, ou `null` quand elle est vide.
+fn richest<A : Account>(accounts : ArrayList<A>) : A | null {
+    var best : A | null = null;
+    for (candidate of accounts) {
+        match best {
+            null => best = candidate,
+            current => {
+                if (candidate.balanceCents() > current.balanceCents()) {
+                    best = candidate;
+                }
+            }
+        }
+    }
+    return best;
+}
+
+/// Un classement générique: tout ce qui se compare peut y entrer.
+class Ranking<T : Comparable<T>>(pub capacity : i32) { // (proposé: Comparable)
+    items : ArrayList<T> = new ArrayList();
+
+    pub fn offer(mut self, item : T) : bool {
+        if (self.items.size() >= self.capacity) {
+            return false;
+        }
+        self.items.add(item);
+        self.items.sort();
+        return true;
+    }
+
+    pub fn best(self) : T | null {
+        return self.items.last(); // (proposé)
+    }
+}
+
+// ─── conversions de montants ─────────────────────────────────────────────────
+
+/// Lit "12.34" en centimes. Le texte vers un entier passe par `parse` (exception typée);
+/// l'élargissement vers un `i64` est sans perte, donc `as`.
+fn parseCents(text : string) : i64 ! AmountOutOfRange {
+    let parts = text.split(".");
+    let units = i64::parse(parts[0]) catch e => throw AmountOutOfRange(text);
+    if (parts.length == 1) {
+        return units * CENTS_PER_UNIT;
+    }
+    let fraction = i32::parse(parts[1]) catch e => throw AmountOutOfRange(text);
+    return units * CENTS_PER_UNIT + fraction as i64;
+}
+
+/// Plafonne au lieu de refuser: la jauge d'un tableau de bord n'a pas besoin d'une exception.
+fn gaugeLevel(balanceCents : i64) : i8 {
+    return i8::clamp(balanceCents / CENTS_PER_UNIT);
+}
+
+/// `null` quand la valeur ne tient pas: le champ du format d'échange est optionnel.
+fn compactBalance(balanceCents : i64) : i32 | null {
+    return i32::from(balanceCents);
+}
+
+fn largestRepresentableBalance() : i64 {
+    return i64::MAX / CENTS_PER_UNIT;
+}
+
+// ─── rapport ─────────────────────────────────────────────────────────────────
+
+fn rule() : string {
+    return "-".repeat(REPORT_RULE_WIDTH); // (proposé)
+}
+
+fn renderReport(ledger : Ledger, ids : ArrayList<AccountId>) : string ! LedgerError {
+    let builder = new StringBuilder();
+    builder.append("""
+        Ledger report
+        accounts: ${ledger.accountCount()}
+        entries: ${ledger.entryCount()}
+        """);
+    builder.append(rule());
+    builder.append("\n");
+    for (position, id of ids) { // (proposé: index de boucle)
+        let account = ledger.find(id);
+        let line = match account is Describe {
+            true => account.describe(),
+            false => "account ${id}",
+        };
+        builder.append("${position + 1}. ${line}\n");
+    }
+    builder.append(rule());
+    builder.append("\ntotal: ${ledger.totalCents()} cents\n");
+    return builder.toString();
+}
+
+fn describeOperation(operation : Operation) : string {
+    return match operation {
+        Operation::Deposit { account, cents } => "deposit ${cents} into ${account}",
+        Operation::Withdraw { account, cents } => "withdraw ${cents} from ${account}",
+        Operation::Transfer { source, target, cents } => "move ${cents} from ${source} to ${target}",
+        Operation::AccrueInterest { account } => "interest on ${account}",
+        Operation::Close { account } => "close ${account}",
+    };
+}
+
+/// Un motif imbriqué: seules les opérations de plus de `threshold` centimes sont signalées,
+/// et une opération de fermeture l'est toujours.
+fn needsReview(operation : Operation, threshold : i64) : bool {
+    return match operation {
+        Operation::Deposit { cents, .. } | Operation::Withdraw { cents, .. } => cents > threshold,
+        Operation::Transfer { cents, .. } => cents > threshold / 2,
+        Operation::Close { .. } => true,
+        Operation::AccrueInterest { .. } => false,
+    };
+}
+
+fn exitCodeFor(error : LedgerError) : i32 {
+    return match error {
+        InsufficientFunds { shortfallCents, .. } if shortfallCents > OVERDRAFT_LIMIT_CENTS => 3,
+        InsufficientFunds { .. } => 2,
+        UnknownAccount { .. } => 4,
+        TransferTooLarge { .. } => 5,
+        _ => 1,
+    };
+}
+
+// ─── programme ───────────────────────────────────────────────────────────────
+
+fn seedLedger() : Ledger {
+    let ledger = new Ledger();
+    ledger.open(new CheckingAccount(AccountId { value: 100 }, Currency::Euro));
+    ledger.open(new SavingsAccount(AccountId { value: 200 }, Currency::Euro));
+    ledger.open(new CheckingAccount(AccountId { value: 300 }, Currency::Pound));
+    return ledger;
+}
+
+fn scriptedOperations() : ArrayList<Operation> {
+    let checking = AccountId { value: 100 };
+    let savings = AccountId { value: 200 };
+    let pounds = AccountId { value: 300 };
+    let operations = new ArrayList<Operation>();
+    operations.add(Operation::Deposit { account: checking, cents: 250_000 });
+    operations.add(Operation::Transfer { source: checking, target: savings, cents: 100_000 });
+    operations.add(Operation::AccrueInterest { account: savings });
+    operations.add(Operation::Withdraw { account: checking, cents: 20_000 });
+    operations.add(Operation::Deposit { account: pounds, cents: parseCents("12.34") });
+    operations.add(Operation::Close { account: pounds });
+    return operations;
+}
+
+fn main() : i32 {
+    let ledger = seedLedger();
+    let operations = scriptedOperations();
+    var failures : i32 = 0;
+    for (operation of operations) {
+        println(describeOperation(operation));
+        ledger.apply(operation) catch e : LedgerError {
+            println("refused: ${e.message}");
+            failures += 1;
+        };
+    }
+
+    let ids = new ArrayList<AccountId>();
+    ids.add(AccountId { value: 100 });
+    ids.add(AccountId { value: 200 });
+    ids.add(AccountId { value: 300 });
+
+    let report = renderReport(ledger, ids) catch e => "report unavailable: ${e.message}";
+    println(report);
+
+    let lineCount = ledger.writeJournal("ledger.journal") catch e : IOException {
+        println("journal not written: ${e.message}");
+        return 1;
+    };
+    println("journal lines: ${lineCount}");
+    return failures;
+}
+
+// ─── tests ───────────────────────────────────────────────────────────────────
+
+fn accountId(value : i64) : AccountId {
+    return AccountId { value: value };
+}
+
+test "parseCents reads whole units and fractions" {
+    assertEq(parseCents("12"), 1200); // (proposé)
+    assertEq(parseCents("12.34"), 1234);
+    assertEq(parseCents("0.05"), 5);
+}
+
+test "parseCents refuses text that is not a number" {
+    try {
+        parseCents("twelve");
+        fail("expected AmountOutOfRange"); // (proposé)
+    } catch e : AmountOutOfRange {
+        assertEq(e.text, "twelve");
+    }
+}
+
+test "i8::exact aborts and i8::clamp saturates" {
+    assertEq(i8::clamp(1_000), i8::MAX);
+    assertEq(i8::clamp(0 - 1_000), i8::MIN);
+    assertEq(i8::exact(100), 100);
+    assertAborts(|| i8::exact(1_000)); // (proposé)
+}
+
+test "i32::from answers null when the value does not fit" {
+    assertEq(i32::from(5_000_000_000), null);
+    assertEq(i32::from(42), 42);
+    assertEq(compactBalance(i64::MAX), null);
+}
+
+test "interest is rounded to the nearest cent" {
+    assertEq(yearlyInterestCents(100_000, 125), 1250);
+    assertEq(yearlyInterestCents(333, 125), 4);
+    assertEq(yearlyInterestCents(0, 125), 0);
+}
+
+test "a checking account may overdraw up to the limit" {
+    let account = new CheckingAccount(accountId(1), Currency::Euro);
+    account.withdraw(OVERDRAFT_LIMIT_CENTS);
+    assertEq(account.balanceCents(), 0 - OVERDRAFT_LIMIT_CENTS);
+    try {
+        account.withdraw(1);
+        fail("expected InsufficientFunds");
+    } catch e : InsufficientFunds {
+        assertEq(e.shortfallCents, 1);
+    }
+}
+
+test "a savings account never overdraws" {
+    let account = new SavingsAccount(accountId(2), Currency::Euro);
+    account.deposit(500);
+    try {
+        account.withdraw(501);
+        fail("expected InsufficientFunds");
+    } catch e : InsufficientFunds {
+        assertEq(e.shortfallCents, 1);
+    }
+    assertEq(account.balanceCents(), 500);
+}
+
+test "a closed account refuses deposits" {
+    let account = new CheckingAccount(accountId(3), Currency::Dollar);
+    account.close();
+    try {
+        account.deposit(1);
+        fail("expected AccountClosed");
+    } catch e : AccountClosed {
+        assertEq(e.account, accountId(3));
+    }
+}
+
+test "a transfer keeps the total unchanged" {
+    let ledger = seedLedger();
+    ledger.apply(Operation::Deposit { account: accountId(100), cents: 10_000 });
+    let before = ledger.totalCents();
+    ledger.apply(Operation::Transfer { source: accountId(100), target: accountId(200), cents: 4_000 });
+    assertEq(ledger.totalCents(), before);
+    assertEq(ledger.snapshot(accountId(200)).cents, 4_000);
+}
+
+test "a failed transfer restores the source" {
+    let ledger = seedLedger();
+    ledger.apply(Operation::Deposit { account: accountId(100), cents: 10_000 });
+    ledger.apply(Operation::Close { account: accountId(300) });
+    try {
+        ledger.apply(Operation::Transfer { source: accountId(100), target: accountId(300), cents: 1_000 });
+        fail("expected AccountClosed");
+    } catch e : AccountClosed {
+        assertEq(ledger.snapshot(accountId(100)).cents, 10_000);
+    }
+}
+
+test "a transfer above the ceiling is refused before any account moves" {
+    let ledger = seedLedger();
+    try {
+        ledger.apply(Operation::Transfer {
+            source: accountId(100),
+            target: accountId(200),
+            cents: MAXIMUM_SINGLE_TRANSFER_CENTS + 1,
+        });
+        fail("expected TransferTooLarge");
+    } catch e : TransferTooLarge {
+        assertEq(ledger.totalCents(), 0);
+        assertEq(ledger.entryCount(), 0);
+    }
+}
+
+test "an unknown account is reported with its number" {
+    let ledger = seedLedger();
+    try {
+        ledger.apply(Operation::Deposit { account: accountId(999), cents: 1 });
+        fail("expected UnknownAccount");
+    } catch e : UnknownAccount {
+        assertEq(e.account.value, 999);
+    }
+}
+
+test "interest applies to savings and is skipped for checking" {
+    let ledger = seedLedger();
+    ledger.apply(Operation::Deposit { account: accountId(200), cents: 80_000 });
+    ledger.apply(Operation::Deposit { account: accountId(100), cents: 80_000 });
+    ledger.apply(Operation::AccrueInterest { account: accountId(200) });
+    ledger.apply(Operation::AccrueInterest { account: accountId(100) });
+    assertEq(ledger.snapshot(accountId(200)).cents, 80_000 + 1_000);
+    assertEq(ledger.snapshot(accountId(100)).cents, 80_000);
+}
+
+test "richest picks the largest balance and answers null for an empty list" {
+    let accounts = new ArrayList<CheckingAccount>();
+    assertEq(richest(accounts), null);
+    let poor = new CheckingAccount(accountId(1), Currency::Euro);
+    let rich = new CheckingAccount(accountId(2), Currency::Euro);
+    poor.deposit(10);
+    rich.deposit(20);
+    accounts.add(poor);
+    accounts.add(rich);
+    assertEq(richest(accounts)?.id(), accountId(2));
+}
+
+test "a ranking refuses entries past its capacity" {
+    let ranking = new Ranking<i64>(2);
+    assertEq(ranking.offer(5), true);
+    assertEq(ranking.offer(9), true);
+    assertEq(ranking.offer(7), false);
+    assertEq(ranking.best(), 9);
+}
+
+test "every refusal maps to its own exit code" {
+    assertEq(exitCodeFor(InsufficientFunds(accountId(1), 1)), 2);
+    assertEq(exitCodeFor(InsufficientFunds(accountId(1), OVERDRAFT_LIMIT_CENTS + 1)), 3);
+    assertEq(exitCodeFor(UnknownAccount(accountId(1))), 4);
+    assertEq(exitCodeFor(TransferTooLarge(1)), 5);
+    assertEq(exitCodeFor(AccountClosed(accountId(1))), 1);
+}
+
+test "closures and large deposits are flagged for review" {
+    let big = Operation::Deposit { account: accountId(1), cents: 900_000 };
+    let small = Operation::Deposit { account: accountId(1), cents: 100 };
+    let closing = Operation::Close { account: accountId(1) };
+    assertEq(needsReview(big, 500_000), true);
+    assertEq(needsReview(small, 500_000), false);
+    assertEq(needsReview(closing, 500_000), true);
+}
+
+test "the journal is closed even when a line cannot be written" {
+    let ledger = seedLedger();
+    ledger.apply(Operation::Deposit { account: accountId(100), cents: 500 });
+    try {
+        ledger.writeJournal("/nonexistent-directory/ledger.journal");
+        fail("expected a write failure");
+    } catch e : IOException {
+        assertEq(e.message.isEmpty(), false);
+    }
+}

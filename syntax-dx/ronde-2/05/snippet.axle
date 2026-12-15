@@ -1,0 +1,244 @@
+// Syntaxe cible des signatures de fonctions (round 2, expert 05).
+// Ce fichier ne compile pas : il fixe l'ordre des pièces et montre une fonction par forme.
+//
+// Ordre canonique unique, de gauche à droite :
+//   @annotations  visibilité  static  async  extern "ABI"  fn  nom  <génériques>
+//   (paramètres)  : retour  ! erreurs  <suspension>  corps
+// `static` n'existe que dans un corps de classe. Les annotations précèdent la visibilité.
+// `<suspension>` est une place réservée : aucun mot n'est retenu à cet endroit.
+// Les formes marquées « proposé » ne sont ni dans le parseur ni dans la documentation publique.
+
+use std::collections::ArrayList;
+
+struct Point {
+    x : i64;
+    y : i64;
+}
+
+// 1. Fonction libre avec retour explicite.
+fn add(a : i32, b : i32) : i32 {
+    return a + b;
+}
+
+// 2. Sans `: T`, le retour est void.
+pub fn logLine(text : string) {
+    println(text);
+}
+
+// 3. Erreurs : `! E` suit le retour, avant le corps. Sans retour, `! E` suit la parenthèse.
+fn validate(x : i32) ! NegativeInput {
+    if (x < 0) {
+        throw NegativeInput();
+    }
+}
+
+fn parseCount(text : string) : i32 ! ParseException {
+    return i32::parse(text) catch e { throw e; };
+}
+
+// 4. Paramètres : nu (lecture), `mut` (écriture visible à l'appelant), `own` (prise).
+//    `@noalias` précède le préfixe. `_` ne lie aucun nom et peut se répéter.
+fn sumPoints(@noalias first : Point, @noalias second : Point) : i64 {
+    return first.x + first.y + second.x + second.y;
+}
+
+fn shift(mut p : Point, dx : i64) : void {
+    p.x = p.x + dx;
+}
+
+fn keep(own p : Point) : i64 {
+    return p.x;
+}
+
+fn ignoreBoth(_ : i32, _ : i32) : i32 {
+    return 1;
+}
+
+// 5. Fonction exposée au type partagé : `Shared<T>` est un type, pas un préfixe.
+fn readShared(p : Shared<Point>) : i64 {
+    return p.x;
+}
+
+// 6. Trait : déclarations sans corps, terminées par `;`.
+trait Doubler {
+    fn double(self) : i32;
+    fn triple(self) : i32;
+}
+
+// Implémentation de premier niveau : `impl Trait for Type`, méthodes avec corps.
+impl Doubler for i32 {
+    fn double(self) : i32 {
+        return self * 2;
+    }
+
+    fn triple(self) : i32 {
+        return self * 3;
+    }
+}
+
+// 7. Classe : receveurs `self`, `mut self`, `own self` ; membres `pub`, `pub(file)`, `static`.
+class Counter {
+    value : i32;
+
+    constructor(start : i32) {
+        self.value = start;
+    }
+
+    pub fn read(self) : i32 {
+        return self.value;
+    }
+
+    pub fn bump(mut self, delta : i32) : void {
+        self.value = self.value + delta;
+    }
+
+    pub fn finish(own self) : i32 {
+        return self.value;
+    }
+
+    pub(file) fn describe(self) : string {
+        return "count ${self.value}";
+    }
+
+    // Membre statique : ordre `visibilité static`, appelé par `Counter::zero()`.
+    pub static fn zero() : Counter {
+        return new Counter(0);
+    }
+
+    // Sans `pub`, le membre garde la visibilité de la classe.
+    static fn fromText(text : string) : Counter ! ParseException {
+        return new Counter(parseCount(text));
+    }
+}
+
+// 8. Génériques : bornes sur le nom, `<T : A + B>`. Pas de clause `where`.
+fn largestAbsolute<T : Float>(first : T, second : T) : T {
+    if (first.abs() > second.abs()) {
+        return first;
+    }
+    return second;
+}
+
+// 9. Type de fonction en paramètre : `(A, B) => R`, `() => R`.
+fn applyTwice(f : (i32) => i32, x : i32) : i32 {
+    return f(f(x));
+}
+
+// 10. Type de fonction en retour : le `:` du retour et le `=>` du type ne se confondent pas.
+fn makeAdder(n : i32) : (i32) => i32 {
+    return (x : i32) => x + n;
+}
+
+// 11. Fonction ABI : `extern "C"` avant `fn`. Sans corps, c'est un import ; avec corps, un export.
+@link(symbol = "write")
+extern "C" fn libcWrite(fd : i32, buf : ptr<i8>, n : i64) : i64;
+
+extern "C" fn exportedVersion() : u32 {
+    return 1;
+}
+
+// Bloc d'imports : les fonctions du bloc n'ont pas de préfixe `extern`, chacune finit par `;`.
+extern "C" from "axle_weights" {
+    fn weightsBlob(url : string) : string ! IoError;
+}
+
+// 12. Appel d'une fonction ABI dans un bloc `unsafe` : le contrat ne traverse pas la signature.
+fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
+    unsafe {
+        return libcWrite(fd, buf, n);
+    }
+}
+
+// Forme proposée, non construite : `unsafe fn` (le contrat entrerait dans la signature).
+// unsafe fn rawRead(fd : i32) : i64 { ... }
+
+// 13. Async : `async` avant `fn`, retour écrit `: T` (la valeur vaut `Future<T>`), pas de `parks`.
+pub async fn fetch(id : i32) : i32 ! IOException {
+    return id * 10;
+}
+
+// Déclaration async dans un trait : pas de corps, `;`.
+trait Source {
+    async fn load(self, key : string) : string ! IOException;
+}
+
+// 14. Annotations au-dessus de la fonction ; `@heat(cold)` vaut aussi pour une méthode.
+@inline(always)
+fn clampTo(x : i32, lo : i32, hi : i32) : i32 {
+    if (x < lo) {
+        return lo;
+    }
+    if (x > hi) {
+        return hi;
+    }
+    return x;
+}
+
+@heat(cold)
+fn reportFailure(code : i32) : void {
+    println("failed ${code}");
+}
+
+// 15. Lambdas : `(x : i32) => expr`, `x => expr` (type pris du contexte), corps bloc avec `return`.
+//     Les captures sont implicites : pas de liste `[own x]`.
+fn lambdaForms() : i32 {
+    let plusOne : (i32) => i32 = (x : i32) => x + 1;
+    let doubled : (i32) => i32 = x => x * 2;
+    let clamp : (i32) => i32 = (x : i32) => {
+        var v : i32 = x;
+        if (v < 0) {
+            v = 0;
+        }
+        return v;
+    };
+    let ignoreTwo : (i32, i32) => i32 = (_ : i32, _ : i32) => 1;
+    return plusOne(1) + doubled(2) + clamp(-3) + ignoreTwo(4, 5);
+}
+
+// 16. Arguments nommés au site d'appel : le libellé est vérifié, jamais réordonné.
+fn encode(a : i32, b : i32, c : i32) : i32 {
+    return a * 100 + b * 10 + c;
+}
+
+fn callNamed() : i32 {
+    return encode(a: 1, b: 2, c: 3);
+}
+
+// 17. Sortie qui ne revient jamais : `never` (forme proposée, `never` n'est pas encore un type).
+// fn die(message : string, code : i32) : never ! ExitRequested {
+//     throw ExitRequested(code);
+// }
+
+// 18. Constructeur primaire (proposé, §907 non construit) : les paramètres du constructeur
+//     sont une liste de paramètres, pas une fonction. Un `pub` y ferait un champ.
+// class Vector(pub x : f64, pub y : f64) {
+//     pub fn length(self) : f64 {
+//         return sqrt(self.x * self.x + self.y * self.y);
+//     }
+// }
+
+// 19. Effet et suspension : la place `<suspension>` vient après `! E`, avant le corps.
+//     Aucun mot n'est écrit à cet endroit ; le corps suit directement la liste d'erreurs.
+fn readAll(path : string) : string ! IOException {
+    return "contents of ${path}";
+}
+
+// 20. Le point d'entrée garde la forme ordinaire ; il ne déclare ni `parks` ni suspension.
+fn main() : i32 {
+    let total : i32 = add(2, 3) + applyTwice((x : i32) => x * 2, 5);
+    let adder : (i32) => i32 = makeAdder(4);
+    let counter : Counter = Counter::zero();
+    counter.bump(3);
+    let point : Point = Point { x: 1, y: 2 };
+    shift(mut point, 5);
+    if (sumPoints(point, point) != 0) {
+        return 1;
+    }
+    if (adder(total) != total + 4) {
+        return 2;
+    }
+    if (callNamed() != 123) {
+        return 3;
+    }
+    return counter.read() - 3;
+}

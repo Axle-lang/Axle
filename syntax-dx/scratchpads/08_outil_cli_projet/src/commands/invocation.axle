@@ -1,0 +1,110 @@
+//! The parsed command line: a command word, positional values, `--name value` options and bare flags.
+
+use std::collections::{ArrayList, HashMap, HashSet};
+
+use crate::commands::UsageError;
+
+const OPTION_PREFIX : string = "--";
+
+/// The names that take no value. Every other `--name` consumes the word after it, so `--min high`
+/// cannot be mistaken for a flag followed by a positional.
+const FLAGS : string[] = ["all", "memory", "help"];
+
+pub(crate) class Invocation(
+    pub(crate) command : string,
+    readonly positionals : string[],
+    readonly options : HashMap<string, string>,
+    readonly flags : HashSet<string>,
+) {
+    /// `arguments[0]` is the command; everything after it is read left to right.
+    pub(crate) static fn parse(arguments : string[]) : Invocation ! UsageError {
+        if (arguments.length == 0) {
+            throw UsageError("no command given");
+        }
+        let positionals : ArrayList<string> = new ArrayList();
+        let options : HashMap<string, string> = new HashMap();
+        let flags : HashSet<string> = new HashSet();
+
+        var index : i32 = 1;
+        while (index < arguments.length) {
+            let token : string = arguments[index];
+            match token.startsWith(OPTION_PREFIX) {
+                false => positionals.add(token),
+                true => {
+                    let name : string = token.substring(OPTION_PREFIX.length);
+                    if (FLAGS.contains(name)) { // `T[].contains` (proposé)
+                        flags.add(name);
+                    } else {
+                        index = index + 1;
+                        if (index >= arguments.length) {
+                            throw UsageError("--${name} needs a value");
+                        }
+                        options.put(name, arguments[index]);
+                    }
+                }
+            }
+            index = index + 1;
+        }
+        return new Invocation(arguments[0], positionals.toArray(), options, flags); // (proposé)
+    }
+
+    pub(crate) fn positional(self, index : i32) : string | null {
+        return match index < self.positionals.length {
+            true => self.positionals[index],
+            false => null,
+        };
+    }
+
+    /// Like `positional`, for a value the command cannot do without; `what` names it in the message.
+    pub(crate) fn requirePositional(self, index : i32, what : string) : string ! UsageError {
+        return self.positional(index) ?? throw UsageError("${self.command} needs ${what}");
+    }
+
+    pub(crate) fn option(self, name : string) : string | null {
+        return self.options.get(name);
+    }
+
+    pub(crate) fn has(self, flag : string) : bool {
+        return self.flags.contains(flag);
+    }
+}
+
+test "the first word is the command and the rest are positionals" {
+    let call : Invocation = Invocation::parse(["add", "buy milk", "again"]);
+    assertEq(call.command, "add");
+    assertEq(call.positional(0), "buy milk");
+    assertEq(call.positional(1), "again");
+    assertEq(call.positional(2), null);
+}
+
+test "an option takes the word after it and a flag takes none" {
+    let call : Invocation = Invocation::parse(["list", "--min", "high", "--all", "extra"]);
+    assertEq(call.option("min"), "high");
+    assertTrue(call.has("all"));
+    assertEq(call.positional(0), "extra");
+}
+
+test "an option at the end of the line is refused" {
+    var detail : string = "";
+    Invocation::parse(["list", "--min"]) catch e : UsageError {
+        detail = e.detail;
+    };
+    assertEq(detail, "--min needs a value");
+}
+
+test "an empty command line is refused" {
+    var detail : string = "";
+    Invocation::parse([]) catch e : UsageError {
+        detail = e.detail;
+    };
+    assertEq(detail, "no command given");
+}
+
+test "a missing required value names the command and the value" {
+    let call : Invocation = Invocation::parse(["done"]);
+    var detail : string = "";
+    call.requirePositional(0, "an id or a title") catch e : UsageError {
+        detail = e.detail;
+    };
+    assertEq(detail, "done needs an id or a title");
+}

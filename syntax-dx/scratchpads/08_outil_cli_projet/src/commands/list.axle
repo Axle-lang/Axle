@@ -1,0 +1,92 @@
+//! `taskr list [--all] [--min PRIORITY] [--match TEXT] [--format table|json]`
+
+use std::time::Instant; // (proposé)
+
+use crate::commands::{BufferOutput, Command, Invocation, Session, testSession, UsageError};
+use crate::format::Format;
+use crate::model::{Priority, Task, TaskDraft};
+use crate::store::{MemoryStore, TaskFilter};
+
+const DEFAULT_MINIMUM : string = "low";
+const DEFAULT_FORMAT : string = "table";
+
+pub(crate) class ListCommand() implements Command {
+    pub fn name(self) : string {
+        return "list";
+    }
+
+    pub fn summary(self) : string {
+        return "list open tasks: list [--all] [--min P] [--match TEXT] [--format table|json]";
+    }
+
+    /// Open tasks only, unless `--all` asks for the finished ones too.
+    pub fn run(self, call : Invocation, session : Session) : void ! UsageError {
+        let filter : TaskFilter = TaskFilter {
+            onlyOpen: !call.has("all"),
+            atLeast: Priority::parse(call.option("min") ?? DEFAULT_MINIMUM)
+                catch e => throw UsageError(e.message),
+            titleContains: call.option("match"),
+        };
+        let format : Format = Format::parse(call.option("format") ?? DEFAULT_FORMAT)
+            catch e => throw UsageError(e.message);
+
+        let tasks : Task[] = session.store.list(filter);
+        session.output.line(format.render(tasks, session.today));
+    }
+}
+
+fn seeded() : MemoryStore {
+    let store : MemoryStore = new MemoryStore();
+    store.insert(TaskDraft { title: "water the plants", priority: Priority::Low });
+    store.insert(TaskDraft { title: "send the invoice", priority: Priority::High });
+    store.insert(TaskDraft { title: "renew the passport", priority: Priority::Urgent });
+    return store;
+}
+
+fn listed(store : MemoryStore, arguments : string[]) : string {
+    let output : BufferOutput = new BufferOutput();
+    new ListCommand().run(Invocation::parse(arguments), testSession(store, output));
+    return output.text();
+}
+
+test "list shows every open task by default" {
+    let text : string = listed(seeded(), ["list"]);
+    assertTrue(text.contains("water the plants"));
+    assertTrue(text.contains("renew the passport"));
+}
+
+test "list --min keeps the tasks at or above the priority" {
+    let text : string = listed(seeded(), ["list", "--min", "high"]);
+    assertTrue(!text.contains("water the plants"));
+    assertTrue(text.contains("send the invoice"));
+    assertTrue(text.contains("renew the passport"));
+}
+
+test "list --match keeps the titles that contain the text, in any casing" {
+    let text : string = listed(seeded(), ["list", "--match", "INVOICE"]);
+    assertTrue(text.contains("send the invoice"));
+    assertTrue(!text.contains("passport"));
+}
+
+test "list --format json prints an array" {
+    assertTrue(listed(seeded(), ["list", "--format", "json"]).startsWith("["));
+}
+
+test "list hides finished tasks unless --all is given" {
+    let store : MemoryStore = seeded();
+    store.complete(store.list(TaskFilter { })[0].id, Instant::EPOCH);
+
+    assertTrue(!listed(store, ["list"]).contains("water the plants"));
+    assertTrue(listed(store, ["list", "--all"]).contains("water the plants"));
+}
+
+test "list refuses an unknown format as a usage error" {
+    var detail : string = "";
+    new ListCommand().run(
+        Invocation::parse(["list", "--format", "xml"]),
+        testSession(new MemoryStore(), new BufferOutput()),
+    ) catch e : UsageError {
+        detail = e.detail;
+    };
+    assertTrue(detail.contains("unknown format"));
+}

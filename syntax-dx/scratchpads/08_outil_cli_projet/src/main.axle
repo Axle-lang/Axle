@@ -1,0 +1,161 @@
+// taskr: outil CLI de gestion de tâches, sur un trait `Store` à deux implémentations (fichier, mémoire).
+// Syntaxe cible alignée sur syntax-dx/SYNTHESE.md, ne compile pas avec le compilateur actuel; `(proposé)` marque ce qui n'existe pas.
+// Visibilité par type: un membre sans marque est privé dans une `class`, ouvert dans un `struct` ou un `enum`; `pub(crate)` et `pub` au-delà.
+// Les façades `mod.axle` sont des ré-exports: `pub use` garde la visibilité écrite, `pub(crate) use` ne peut pas élargir (proposé).
+// Lire d'abord README.md; les tests de contrat entre les deux stores sont dans tests/store_test.axle.
+
+use std::fs::TempFile; // (proposé), pour les tests de ce fichier
+use std::lang::IOException;
+use std::sys::env; // `env::get(name) : string | null` (proposé)
+use std::sys::process; // `process::arguments() : string[]` (proposé)
+use std::time::Date; // (proposé)
+
+use crate::commands::{
+    AddCommand,
+    Command,
+    ConsoleOutput,
+    DoneCommand,
+    ExportCommand,
+    Invocation,
+    ListCommand,
+    Session,
+    SystemClock,
+    UsageError,
+};
+use crate::model::AlreadyDone;
+use crate::store::{FileStore, MemoryStore, Store, StoreFailure, TaskNotFound};
+
+const VERSION : string = "0.1.0";
+const HELP_FLAG : string = "--help";
+const VERSION_FLAG : string = "--version";
+const DEFAULT_STORE_FILE : string = ".taskr/tasks.tsv";
+const COMMAND_COLUMN_WIDTH : i32 = 8;
+
+const EXIT_OK : i32 = 0;
+const EXIT_USAGE : i32 = 2;
+const EXIT_STORE : i32 = 3;
+const EXIT_NOT_FOUND : i32 = 4;
+const EXIT_ALREADY_DONE : i32 = 5;
+const EXIT_IO : i32 = 6;
+
+/// The verbs of the tool. A new command is one file in `commands/` and one line here.
+fn allCommands() : Command[] {
+    return [new AddCommand(), new ListCommand(), new DoneCommand(), new ExportCommand()];
+}
+
+fn defaultStorePath() : string {
+    let home : string = env::get("HOME") ?? ".";
+    return "${home}/${DEFAULT_STORE_FILE}";
+}
+
+/// `--memory` runs against a store that disappears with the process, which is what a trial run wants.
+fn openStore(call : Invocation) : Store ! StoreFailure {
+    return match call.has("memory") {
+        true => new MemoryStore(),
+        false => FileStore::open(call.option("file") ?? defaultStorePath()),
+    };
+}
+
+fn commandNamed(name : string, commands : Command[]) : Command | null {
+    for (command of commands) {
+        if (command.name() == name) {
+            return command;
+        }
+    }
+    return null;
+}
+
+fn usageText(commands : Command[]) : string {
+    let header : string = """
+        taskr ${VERSION}, a small task list
+
+        usage: taskr <command> [options]
+        common options: --file PATH (where tasks live), --memory (do not touch the disk)
+
+        commands:
+        """;
+    var lines : string[] = [header];
+    for (command of commands) {
+        lines = lines.append("  ${command.name().padEnd(COMMAND_COLUMN_WIDTH)}${command.summary()}"); // `T[].append`, `padEnd` (proposé)
+    }
+    return lines.join("\n");
+}
+
+fn fail(message : string, code : i32) : i32 {
+    eprintln("taskr: ${message}");
+    return code;
+}
+
+/// Runs one command line and returns the process exit code. Each failure the commands can raise
+/// has its own code, so a script tells "not found" from "disk full" without parsing the message.
+fn dispatch(arguments : string[], commands : Command[]) : i32 {
+    try {
+        let call : Invocation = Invocation::parse(arguments);
+        let command : Command = commandNamed(call.command, commands)
+            ?? throw UsageError("unknown command '${call.command}'"); // (proposé: throw de type never)
+        if (call.has("help")) {
+            println(command.summary());
+            return EXIT_OK;
+        }
+        let session : Session = new Session(openStore(call), new ConsoleOutput(), Date::today(), new SystemClock());
+        command.run(call, session);
+        return EXIT_OK;
+    } catch e : UsageError {
+        return fail(e.detail, EXIT_USAGE);
+    } catch e : TaskNotFound {
+        return fail(e.message, EXIT_NOT_FOUND);
+    } catch e : AlreadyDone {
+        return fail(e.message, EXIT_ALREADY_DONE);
+    } catch e : StoreFailure {
+        return fail(e.message, EXIT_STORE);
+    } catch e : IOException {
+        return fail(e.message, EXIT_IO);
+    }
+}
+
+fn main() : i32 {
+    let commands : Command[] = allCommands();
+    return match process::arguments().first() {
+        null => {
+            eprintln(usageText(commands));
+            EXIT_USAGE
+        }
+        HELP_FLAG => {
+            println(usageText(commands));
+            EXIT_OK
+        }
+        VERSION_FLAG => {
+            println(VERSION);
+            EXIT_OK
+        }
+        _ => dispatch(process::arguments(), commands),
+    };
+}
+
+test "a command line that adds a task exits with zero" {
+    assertEq(dispatch(["add", "buy milk", "--memory"], allCommands()), EXIT_OK);
+}
+
+test "an unknown command is a usage error" {
+    assertEq(dispatch(["frobnicate", "--memory"], allCommands()), EXIT_USAGE);
+}
+
+test "an unknown task id has its own exit code" {
+    assertEq(dispatch(["done", "99", "--memory"], allCommands()), EXIT_NOT_FOUND);
+}
+
+test "an option without its value is a usage error" {
+    assertEq(dispatch(["list", "--min"], allCommands()), EXIT_USAGE);
+}
+
+test "the help text names every command" {
+    let text : string = usageText(allCommands());
+    for (command of allCommands()) {
+        assertTrue(text.contains(command.name()));
+    }
+}
+
+test "a corrupt store file is a store failure, not a crash" {
+    let file : TempFile = TempFile::withContent("not a task line\n"); // `TempFile` (proposé)
+    assertEq(dispatch(["list", "--file", file.path], allCommands()), EXIT_STORE);
+}

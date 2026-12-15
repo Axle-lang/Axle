@@ -1,0 +1,345 @@
+// snippet.axle : modèle d'erreur, syntaxe cible (ronde 2, agent 08).
+//
+// Ce fichier n'est PAS compilé : il fixe le comportement attendu, cas par cas.
+// Chaque ligne précédée de `// REFUS` décrit un programme que le compilateur
+// doit refuser ; le code cité est celui de rapport.md §5 (E0823 à E0836 sont
+// proposés, aucun n'existe encore). Les autres lignes doivent passer.
+// Les décisions Q11, Q14 et Q15 sont appliquées ici.
+
+// ---------- 1. Déclarations d'exceptions ----------
+
+exception IoFailure {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+exception NotFound extends IoFailure {
+    path : string;
+    constructor(path : string) {
+        super("not found: " + path);
+        self.path = path;
+    }
+}
+
+exception ParseFailure extends Exception {
+    line : i32;
+    constructor(line : i32, message : string) {
+        super(message);
+        self.line = line;
+    }
+}
+
+// REFUS E0823 : une classe ordinaire ne sous-classe pas Exception
+class Bad extends Exception { }
+
+// REFUS E0823 : une exception ne sous-classe pas une classe
+exception Worse extends Bad { }
+
+// REFUS E0823 : une exception n'est pas générique
+exception Boxed<T> { }
+
+// ---------- 2. Fonctions faillibles, propagation ----------
+
+// Le jeu d'erreurs est dans la signature et il est fermé.
+fn readFile(path : string) : string ! NotFound, IoFailure {
+    if (path.isEmpty()) {
+        throw NotFound(path);                 // forme unique : X(args), sans `new`
+    }
+    return "contents of " + path;
+}
+
+// REFUS E0823 : `throw new` est redondant avec `throw X(…)`
+fn readFileBadly(path : string) : string ! NotFound {
+    throw new NotFound(path);
+}
+
+// Propagation : aucune marque au site d'appel, `!` couvre l'appel.
+fn load(path : string) : string ! NotFound, IoFailure {
+    let text : string = readFile(path);
+    return text;
+}
+
+// REFUS E0005 : l'appel n'est ni couvert ni déclaré
+fn loadSilently(path : string) : string {
+    return readFile(path);
+}
+
+// Ensemble redondant : accepté, traité comme un ensemble (NotFound est déjà IoFailure).
+fn redundant(path : string) : string ! IoFailure, NotFound {
+    return readFile(path);
+}
+
+// REFUS PARSE : `?` n'est pas une propagation
+fn loadWithQuestion(path : string) : string ! NotFound, IoFailure {
+    return readFile(path)?;
+}
+
+// ---------- 3. catch en forme valeur (Q11) ----------
+
+fn withDefault(path : string) : string {
+    let a : string = readFile(path) catch e => "";                 // valeur : `=>`
+    let b : string = readFile(path) catch e : NotFound => "missing";
+    let c : string = readFile(path) catch e {
+        log("read failed: " + e.message);
+        "fallback";                                              // valeur finale, avec `;`
+    };
+    let d : string = readFile(path) catch _ { return "gave up"; };  // sortie
+    return a + b + c + d;
+}
+
+fn voidValueCatch(path : string) : void {
+    // REFUS E0824 : `log` rend void, la forme valeur n'a rien à produire
+    readFile(path) catch e => log(e.message);
+}
+
+fn discardedValueCatch(path : string) : void {
+    // REFUS E0824 : une valeur produite puis jetée, la forme bloc est attendue
+    readFile(path) catch e => "";
+}
+
+fn voidBlockCatch(path : string) : void {
+    // Un appel void se traite par le bloc `try` : rien à rendre, donc rien à refuser.
+    try {
+        log(readFile(path));
+    } catch e : NotFound {
+        log(e.message);
+    }
+}
+
+fn handlerFallsThrough(path : string) : void {
+    // REFUS E0824 : le gestionnaire ne rend pas de valeur et ne sort pas
+    let x : string = readFile(path) catch e { log("x"); };
+    log(x);
+}
+
+fn catchOnNonThrowable() : void {
+    // REFUS E0824 : Port n'est pas une exception
+    try {
+        log("x");
+    } catch e : Port {
+        log("y");
+    }
+}
+
+// ---------- 4. Clauses catch : ordre, forme sans type, sans liaison ----------
+
+fn ordered(path : string) : void {
+    try {
+        readFile(path);
+    } catch e : NotFound {                       // le plus précis d'abord
+        log("not found");
+    } catch e : IoFailure | ParseFailure {       // e a pour type la base commune
+        log(e.message);
+    } catch e : IoFailure {
+        // REFUS E0825 : déjà couvert par la clause précédente, jamais atteinte
+        log("unreachable");
+    }
+}
+
+fn untyped(path : string) : void {
+    try {
+        readFile(path);
+    } catch e {                                  // ensemble déduit du corps du try
+        log(e.message);
+    }
+    try {
+        readFile(path);
+    } catch {                                    // sans liaison
+        log("failed");
+    }
+}
+
+fn rethrowing(path : string) : string ! IoFailure, NotFound {
+    try {
+        return readFile(path);
+    } catch e : NotFound {
+        throw e;                                 // retypé comme NotFound, sans mot-clé rethrow
+    } catch e : IoFailure {
+        throw IoFailure("io: " + e.message);
+    }
+}
+
+// ---------- 5. try, catch, finally, defer ----------
+
+// Ordre : defer du bloc try, puis catch, puis finally.
+// Une valeur rendue par return est calculée avant le finally.
+fn withHandle(path : string) : string ! NotFound, IoFailure {
+    let h : Handle = open(path);
+    try {
+        defer h.close();
+        return h.readAll();
+    } catch e : IoFailure {
+        log("io");
+        throw e;
+    } finally {
+        report("done");
+    }
+}
+
+// REFUS E0005 : une exception levée dans le finally n'est pas couverte par ses propres catch
+fn finallyThrows(path : string) : void {
+    try {
+        log("body");
+    } finally {
+        readFile(path);
+    }
+}
+
+// Ressource : close avant le catch, et avant le finally.
+fn resource(path : string) : string ! IoFailure {
+    try (h : Handle = open(path)) {
+        return h.readAll();
+    } catch e : IoFailure {
+        throw e;
+    }
+}
+
+// REFUS E0004 : h est une liaison immuable de la ressource
+fn resourceRebound(path : string) : void {
+    try (h : Handle = open(path)) {
+        h = open("other");
+    }
+}
+
+// defer par tour de boucle
+fn sumAll(paths : string[]) : i64 ! NotFound, IoFailure {
+    var acc : i64 = 0;
+    for (p of paths) {
+        let text : string = readFile(p);
+        defer log("read " + p);
+        acc = acc + text.length as i64;
+    }
+    return acc;
+}
+
+// ---------- 6. never (Q14) ----------
+
+// never avec ! : les seules sorties sont les exceptions de l'ensemble.
+fn fail(detail : string) : never ! ParseFailure {
+    throw ParseFailure(1, detail);
+}
+
+// never sans ! : la sortie est un arrêt du processus.
+fn die(message : string) : never {
+    exit(3);
+}
+
+fn parseOr(text : string) : i32 {
+    if (text.isEmpty()) {
+        die("empty input");                      // le chemin se termine : pas de return à suivre
+    }
+    return text.length;
+}
+
+// REFUS E0833 : un chemin rend normalement
+fn fallsThrough(x : i32) : never {
+    if (x > 0) {
+        exit(1);
+    }
+}
+
+// REFUS E0833 : une fonction never ne rend pas de valeur
+fn returnsValue() : never {
+    return 1;
+}
+
+// REFUS E0833 : never n'est pas un type de valeur
+fn valueOfNever() : i32 {
+    let x : i32 = die("no");
+    return x;
+}
+
+// Un handler de forme valeur dont le chemin se termine par never : accepté.
+fn tailNever(path : string) : string {
+    let s : string = readFile(path) catch e => die(e.message);
+    return s;
+}
+
+// Un bras de match de type never : accepté.
+fn kindOf(n : i32) : string {
+    return match n {
+        0 => "zero",
+        1 => "one",
+        _ => die("out of range"),
+    };
+}
+
+// `throw` comme expression de type never (à décider : voir rapport §2.2).
+fn lookup(map : HashMap<string, i32>, key : string) : i32 ! NotFound {
+    return map.get(key) ?? throw NotFound(key);
+}
+
+// ---------- 7. Constructeurs ----------
+
+class Port {
+    pub v : i32;
+    constructor(x : i32) ! ParseFailure {
+        if (x < 0) {
+            throw ParseFailure(x, "negative port");
+        }
+        self.v = x;
+    }
+}
+
+class SafePort extends Port {
+    constructor(x : i32) ! ParseFailure {
+        super(x);                                // l'ensemble du parent est couvert
+    }
+}
+
+class SilentPort extends Port {
+    constructor(x : i32) {
+        // REFUS E0005 : ParseFailure du constructeur parent ni couvert ni déclaré
+        super(x);
+    }
+}
+
+fn openPort(x : i32) : Port {
+    let p : Port = new Port(x) catch e {
+        log(e.message);
+        exit(2);                                 // le handler se termine : accepté
+    };
+    return p;
+}
+
+fn openPortQuiet(x : i32) : void {
+    // REFUS E0824 : le handler ne rend pas de Port et ne sort pas
+    new Port(x) catch e { log(e.message); };
+}
+
+// ---------- 8. Type de fonction (Q15) ----------
+
+fn apply(f : (string) => string) : string {
+    return f("x");
+}
+
+// REFUS E0834 : un type de fonction ne porte pas de jeu d'erreurs
+let g : (string) => string ! NotFound = readFile;
+
+// REFUS E0834 : readFile peut lever, donc n'est pas une valeur de type (string) => string
+let h : (string) => string = readFile;
+
+// Pour en faire une valeur, l'enrober : la lambda gère l'échec.
+let safeRead : (string) => string = (p : string) => readFile(p) catch e => "";
+
+// ---------- 9. Conventions de la stdlib (rapport §2.9) ----------
+
+fn stdlibConventions(xs : ArrayList<i32>, m : HashMap<string, i32>) : i32 {
+    let first : i32 = xs.removeAt(0) ?? -1;           // cible I-17 : removeAt rend T | null
+    let ok : bool = xs.set(0, 7);                     // écriture : bool
+    let absent : i32 = m.get("k") ?? 0;               // lecture : T | null
+    let at : i64 | null = xs.indexOf(7);              // cible : null au lieu de -1
+    return first;
+}
+
+// ---------- 10. Point d'entrée ----------
+
+// REFUS E0836 : main ne prend pas de paramètre
+fn main(args : string[]) : i32 {
+    return 0;
+}
+
+fn realMain() : i32 {
+    return 0;
+}

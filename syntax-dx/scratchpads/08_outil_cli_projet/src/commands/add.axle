@@ -1,0 +1,81 @@
+//! `taskr add <title> [--priority low|normal|high|urgent] [--due YYYY-MM-DD]`
+
+use std::time::Date; // (proposé)
+
+use crate::commands::{BufferOutput, Command, Invocation, Session, testSession, UsageError};
+use crate::model::{InvalidPriority, InvalidTitle, Priority, Task, TaskDraft};
+use crate::store::{MemoryStore, StoreFailure, TaskFilter};
+
+const DEFAULT_PRIORITY : string = "normal";
+
+/// Reads `--due`; a bad date is the person's typo, so it surfaces as a usage error.
+fn dueDateOf(text : string | null) : Date | null ! UsageError {
+    return match text {
+        null => null,
+        value => Date::parse(value) catch e => throw UsageError("--due: ${e.message}"),
+    };
+}
+
+pub(crate) class AddCommand() implements Command {
+    pub fn name(self) : string {
+        return "add";
+    }
+
+    pub fn summary(self) : string {
+        return "add a task: add <title> [--priority P] [--due DATE]";
+    }
+
+    pub fn run(self, call : Invocation, session : Session) : void ! UsageError, StoreFailure {
+        let title : string = call.requirePositional(0, "a title");
+        let priority : Priority = Priority::parse(call.option("priority") ?? DEFAULT_PRIORITY)
+            catch e : InvalidPriority => throw UsageError(e.message);
+        let draft : TaskDraft = TaskDraft {
+            title,
+            priority,
+            dueOn: dueDateOf(call.option("due")),
+        };
+        let task : Task = session.store.insert(draft)
+            catch e : InvalidTitle => throw UsageError(e.message);
+        session.output.line("added #${task.id.value} ${task.title}");
+    }
+}
+
+test "add stores the task and reports its id" {
+    let store : MemoryStore = new MemoryStore();
+    let output : BufferOutput = new BufferOutput();
+    new AddCommand().run(Invocation::parse(["add", "buy milk", "--priority", "high"]), testSession(store, output));
+
+    assertEq(output.text(), "added #1 buy milk");
+    assertEq(store.find(store.list(TaskFilter { })[0].id)?.priority, Priority::High);
+}
+
+test "add without a title is a usage error" {
+    var detail : string = "";
+    new AddCommand().run(
+        Invocation::parse(["add"]),
+        testSession(new MemoryStore(), new BufferOutput()),
+    ) catch e : UsageError {
+        detail = e.detail;
+    };
+    assertEq(detail, "add needs a title");
+}
+
+test "add refuses an unknown priority with the allowed words" {
+    var detail : string = "";
+    new AddCommand().run(
+        Invocation::parse(["add", "x", "--priority", "soon"]),
+        testSession(new MemoryStore(), new BufferOutput()),
+    ) catch e : UsageError {
+        detail = e.detail;
+    };
+    assertTrue(detail.contains("low, normal, high or urgent"));
+}
+
+test "add refuses a malformed date and stores nothing" {
+    let store : MemoryStore = new MemoryStore();
+    new AddCommand().run(
+        Invocation::parse(["add", "x", "--due", "tomorrow"]),
+        testSession(store, new BufferOutput()),
+    ) catch e : UsageError {};
+    assertEq(store.count(), 0);
+}

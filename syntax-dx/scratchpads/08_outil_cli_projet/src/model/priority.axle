@@ -1,0 +1,75 @@
+//! Priority of a task, and its text form on the command line and on disk.
+
+/// Raised when a priority word is not one of the four labels.
+pub exception InvalidPriority(pub text : string) {
+    message = "unknown priority '${text}' (use low, normal, high or urgent)";
+}
+
+/// How pressing a task is. The variants are declared from the least to the most pressing.
+@derive(Eq, Hashable)
+pub enum Priority {
+    Low,
+    Normal,
+    High,
+    Urgent,
+
+    /// An enum has no order of its own, so comparisons go through the rank.
+    pub fn rank(self) : i32 {
+        return match self {
+            Priority::Low => 0,
+            Priority::Normal => 1,
+            Priority::High => 2,
+            Priority::Urgent => 3,
+        };
+    }
+
+    /// True when `self` is at least as pressing as `floor`.
+    pub fn atLeast(self, floor : Priority) : bool {
+        return self.rank() >= floor.rank();
+    }
+
+    /// The word written on screen and on disk; `parse` reads it back.
+    pub fn label(self) : string {
+        return match self {
+            Priority::Low => "low",
+            Priority::Normal => "normal",
+            Priority::High => "high",
+            Priority::Urgent => "urgent",
+        };
+    }
+
+    /// Reads a label in any casing.
+    pub fn parse(text : string) : Priority ! InvalidPriority {
+        return match text.toLowerCase() {
+            "low" => Priority::Low,
+            "normal" => Priority::Normal,
+            "high" => Priority::High,
+            "urgent" => Priority::Urgent,
+            _ => throw InvalidPriority(text),
+        };
+    }
+}
+
+test "a label is read back as the priority that wrote it" {
+    for (priority of [Priority::Low, Priority::Normal, Priority::High, Priority::Urgent]) {
+        assertEq(Priority::parse(priority.label()), priority);
+    }
+}
+
+test "parsing ignores the casing" {
+    assertEq(Priority::parse("URGENT"), Priority::Urgent);
+}
+
+test "an unknown word is refused with the word in the message" {
+    var message : string = "";
+    Priority::parse("soon") catch e : InvalidPriority {
+        message = e.message;
+    };
+    assertTrue(message.contains("'soon'"));
+}
+
+test "priorities compare through their rank" {
+    assertTrue(Priority::High.atLeast(Priority::Normal));
+    assertTrue(!Priority::Low.atLeast(Priority::Normal));
+    assertTrue(Priority::Normal.atLeast(Priority::Normal));
+}

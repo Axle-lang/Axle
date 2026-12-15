@@ -1,0 +1,47 @@
+//! Facade of the output formats. A command asks a `Format` to render; it never names `table` or `json`.
+
+use std::time::Date; // (proposé)
+
+use crate::model::Task;
+
+// (proposé) `pub(crate) use` ré-exporte à la visibilité écrite et ne peut pas élargir.
+pub(crate) use crate::format::json::renderJson;
+pub(crate) use crate::format::table::renderTable;
+
+pub exception UnknownFormat(pub text : string) {
+    message = "unknown format '${text}' (use table or json)";
+}
+
+/// The formats `list` and `export` offer.
+@derive(Eq)
+pub enum Format {
+    Table,
+    Json,
+
+    pub fn parse(text : string) : Format ! UnknownFormat {
+        return match text.toLowerCase() {
+            "table" => Format::Table,
+            "json" => Format::Json,
+            _ => throw UnknownFormat(text),
+        };
+    }
+
+    pub fn render(self, tasks : Task[], today : Date) : string {
+        return match self {
+            Format::Table => renderTable(tasks, today),
+            Format::Json => renderJson(tasks),
+        };
+    }
+}
+
+test "a format name is read in any casing" {
+    assertEq(Format::parse("JSON"), Format::Json);
+}
+
+test "an unknown format names the word it refused" {
+    var message : string = "";
+    Format::parse("xml") catch e : UnknownFormat {
+        message = e.message;
+    };
+    assertTrue(message.contains("'xml'"));
+}

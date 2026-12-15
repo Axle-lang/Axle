@@ -1,0 +1,1074 @@
+// 10 : magasin clé-valeur en mémoire avec cache LRU, TTL, journal d'écritures et snapshots.
+// `implements Eq, Hashable`, `Iterator`/`Iterable`, `spawn`/`await all`/`.timeout(ms)`, `parks` en modificateur d'en-tête.
+// (proposé) `::` pour les primitifs, annotations en `clé: valeur`, `Duration`/`Instant` (le temps interne reste en `i64`),
+// bornes d'entiers, bornes génériques `V : own`. La forme construite des primitifs est `.`, celle des annotations `clé = valeur`.
+// Syntaxe cible, ne compile pas avec le compilateur actuel; `(proposé)` marque ce qui n'existe pas.
+
+use std::collections::{ArrayList, Iterable, Iterator};
+use std::concurrent::BoundedChannel;          // (proposé) générique : aujourd'hui le canal ne porte que des i32
+use std::core::{Eq, Hashable};                // (proposé) les deux traits nommés, au lieu du seul `@derive`
+use std::ffi::panic::panicMsg;
+use std::io::FileOutputStream;
+use std::lang::{Closeable, IOException, InterruptedException, TimeoutException};
+use std::time::{Duration, Instant};           // (proposé: Instant/Duration) `Duration` typé, `250.ms`, `30.s`
+
+// ─── Constantes ──────────────────────────────────────────────────────────────
+
+const INITIAL_TABLE_CAPACITY : i32 = 16;
+const TABLE_GROWTH_FACTOR : i32 = 2;
+const MAX_TABLE_CAPACITY : i32 = 1 << 24;
+/// Au-delà de cette occupation (vivants + tombes) les sondages s'allongent plus vite qu'ils ne rapportent.
+const MAX_LOAD_FACTOR : f64 = 0.75;
+const HASH_MULTIPLIER : i64 = 31;
+const HASH_SPREAD_SHIFT : i32 = 16;
+const NO_SLOT : i32 = -1;
+const NO_NODE : i32 = -1;
+
+const MAX_CACHE_CAPACITY : i32 = 1 << 20;
+const DEFAULT_CACHE_CAPACITY : i32 = 1024;
+const DEFAULT_TTL : Duration = 30.s;
+const JOURNAL_QUEUE_SIZE : i32 = 256;
+const SHUTDOWN_PATIENCE : Duration = 5.s;
+
+const SNAPSHOT_MAGIC : u32 = 0x4B565331;
+const SNAPSHOT_VERSION : u8 = 1;
+const BITS_PER_BYTE : i32 = 8;
+const BYTE_MASK : i64 = 0xFF;
+const U32_BYTES : i32 = 4;
+const I64_BYTES : i32 = 8;
+const FIELD_SEPARATOR : string = "\t";
+const LINE_SEPARATOR : string = "\n";
+const ESCAPE_MARK : string = "\\";
+const TEXT_FIELD_COUNT : i32 = 3;
+
+const WORKER_COUNT : i32 = 4;
+const OPERATIONS_PER_WORKER : i32 = 500;
+const KEY_SPACE : i32 = 64;
+const WRITE_EVERY : i32 = 4;
+
+// ─── Erreurs typées ──────────────────────────────────────────────────────────
+
+exception TableFull(pub capacity : i32) {
+    message = "the table cannot grow past ${capacity} slots";
+}
+
+exception CorruptSnapshot(pub reason : string) {
+    message = "corrupt snapshot: ${reason}";
+}
+
+exception InvalidTtl(pub requested : Duration) {
+    message = "a time to live must be positive, got ${requested}";
+}
+
+// ─── Contrats ────────────────────────────────────────────────────────────────
+
+/// Source de temps injectable : les tests avancent l'horloge à la main, sans `sleep`.
+trait Clock {
+    fn nowMillis(self) : i64;
+}
+
+trait JournalSink {
+    fn append(mut self, entry : JournalEntry) : void ! IOException;
+    fn flush(mut self) : void ! IOException;
+}
+
+class SystemClock implements Clock {
+    constructor() {}
+
+    pub fn nowMillis(self) : i64 {
+        return Instant::now().millisSinceEpoch();       // (proposé: Instant/Duration)
+    }
+}
+
+// `current` avance : c'est un champ `var` initialisé par le paramètre, `readonly` l'interdirait.
+class ManualClock(start : i64) implements Clock {
+    var current : i64 = start;
+
+    pub fn nowMillis(self) : i64 {
+        return self.current;
+    }
+
+    pub fn advance(mut self, elapsed : Duration) : void {
+        self.current += elapsed.toMillis();             // (proposé: Instant/Duration)
+    }
+}
+
+// ─── Clé composite ───────────────────────────────────────────────────────────
+
+/// Conformité écrite : `equals` et `hashCode` doivent s'accorder, et c'est ici qu'on le lit.
+class CacheKey(pub namespace : string, pub name : string) implements Eq, Hashable {
+    pub fn equals(self, other : CacheKey) : bool {
+        return self.namespace == other.namespace && self.name == other.name;
+    }
+
+    pub fn hashCode(self) : i64 {
+        // L'arithmétique entière enroule : un hachage s'écrit avec les opérateurs simples.
+        return self.namespace.hashCode() * HASH_MULTIPLIER + self.name.hashCode();   // (proposé) `hashCode` sur string
+    }
+}
+
+// ─── Table de hachage à adressage ouvert ─────────────────────────────────────
+
+class Entry<K, V : own>(pub key : K, pub value : V) { }
+
+enum SlotState as u8 {
+    Empty,
+    Tombstone,
+    Occupied,
+}
+
+/// Le sondage rend une valeur, jamais un entier sentinelle : l'appelant branche sur ce qu'il a trouvé.
+enum ProbeResult {
+    Found { slot : i32 },
+    Vacant { slot : i32 },
+    Exhausted,
+}
+
+/// Capacité toujours une puissance de deux : `hash & mask` remplace un modulo.
+/// (proposé) `V : own` : la valeur peut porter une ressource ; un `V` nu serait jugé comme un handle.
+class OpenTable<K : Hashable + Eq, V : own> implements Iterable<K> {
+    states : SlotState[];
+    keys : K[];
+    values : V[];
+    capacity : i32 = INITIAL_TABLE_CAPACITY;
+    liveCount : i32 = 0;
+    tombstoneCount : i32 = 0;
+
+    constructor() {
+        self.states = new SlotState[self.capacity];
+        self.keys = new K[self.capacity];
+        self.values = new V[self.capacity];
+    }
+
+    pub fn size(self) : i32 {
+        return self.liveCount;
+    }
+
+    pub fn isEmpty(self) : bool {
+        return self.liveCount == 0;
+    }
+
+    /// Le haut du hachage est replié sur le bas : le masque ne garderait sinon que les bits faibles.
+    @inline(must)                                               // (proposé) contrat d'inlining
+    fn startSlot(self, key : K) : i32 {
+        let hash = key.hashCode();
+        let spread = hash ^ (hash >>> HASH_SPREAD_SHIFT);
+        return i32::exact(spread & (self.capacity - 1) as i64);
+    }
+
+    fn probe(self, key : K) : ProbeResult {
+        let mask = self.capacity - 1;
+        var slot = self.startSlot(key);
+        var firstTombstone = NO_SLOT;
+        for (attempt of 0..self.capacity) {
+            match self.states[slot] {
+                SlotState::Empty => {
+                    let target = match firstTombstone == NO_SLOT {
+                        true => slot,
+                        false => firstTombstone,
+                    };
+                    return ProbeResult::Vacant { slot: target };
+                }
+                SlotState::Tombstone => {
+                    if (firstTombstone == NO_SLOT) {
+                        firstTombstone = slot;
+                    }
+                }
+                SlotState::Occupied => {
+                    if (self.keys[slot].equals(key)) {
+                        return ProbeResult::Found { slot };
+                    }
+                }
+            }
+            slot = (slot + 1) & mask;
+        }
+        return match firstTombstone == NO_SLOT {
+            true => ProbeResult::Exhausted,
+            false => ProbeResult::Vacant { slot: firstTombstone },
+        };
+    }
+
+    /// `null` sur un échec : un `V` primitif présent à `0` reste distinct de l'absence.
+    pub fn get(self, key : K) : V | null {
+        return match self.probe(key) {
+            ProbeResult::Found { slot } => self.values[slot],
+            ProbeResult::Vacant { slot } => null,
+            ProbeResult::Exhausted => null,
+        };
+    }
+
+    pub fn contains(self, key : K) : bool {
+        return self.get(key) != null;
+    }
+
+    /// Rend la valeur remplacée, `null` pour une insertion neuve.
+    pub fn put(mut self, own key : K, own value : V) : V | null ! TableFull {
+        self.growIfCrowded();
+        match self.probe(key) {
+            ProbeResult::Found { slot } => {
+                return self.values.replace(slot, value);        // (proposé) échange sans alias de l'ancienne valeur
+            }
+            ProbeResult::Vacant { slot } => {
+                if (self.states[slot] == SlotState::Tombstone) {
+                    self.tombstoneCount -= 1;
+                }
+                self.states[slot] = SlotState::Occupied;
+                self.keys[slot] = key;
+                self.values[slot] = value;
+                self.liveCount += 1;
+                return null;
+            }
+            ProbeResult::Exhausted => {
+                self.rehash(self.capacity * TABLE_GROWTH_FACTOR);
+                // `own` redondant sur un argument générique : accepté, la nature de `K` et `V` se lit à l'instanciation.
+                return self.put(own key, own value);
+            }
+        }
+    }
+
+    pub fn remove(mut self, key : K) : V | null {
+        return match self.probe(key) {
+            ProbeResult::Found { slot } => {
+                self.states[slot] = SlotState::Tombstone;
+                self.liveCount -= 1;
+                self.tombstoneCount += 1;
+                self.values.extract(slot)                       // (proposé) sort la valeur, l'emplacement est mort
+            }
+            ProbeResult::Vacant { slot } => null,
+            ProbeResult::Exhausted => null,
+        };
+    }
+
+    pub fn clear(mut self) : void {
+        for (slot of 0..self.capacity) {
+            self.states[slot] = SlotState::Empty;
+        }
+        self.liveCount = 0;
+        self.tombstoneCount = 0;
+    }
+
+    /// Les tombes comptent dans la charge : sans elles, un cycle put/remove allonge les sondages sans jamais regrandir.
+    fn growIfCrowded(mut self) : void ! TableFull {
+        let occupied = (self.liveCount + self.tombstoneCount + 1) as f64;
+        if (occupied <= self.capacity as f64 * MAX_LOAD_FACTOR) {
+            return;
+        }
+        let wanted = match self.liveCount * TABLE_GROWTH_FACTOR > self.capacity {
+            true => self.capacity * TABLE_GROWTH_FACTOR,
+            false => self.capacity,
+        };
+        self.rehash(wanted);
+    }
+
+    fn rehash(mut self, newCapacity : i32) : void ! TableFull {
+        if (newCapacity > MAX_TABLE_CAPACITY) {
+            throw TableFull(MAX_TABLE_CAPACITY);
+        }
+        let oldStates = self.states;
+        let oldKeys = self.keys;
+        let oldValues = self.values;
+        let oldCapacity = self.capacity;
+        self.states = new SlotState[newCapacity];
+        self.keys = new K[newCapacity];
+        self.values = new V[newCapacity];
+        self.capacity = newCapacity;
+        self.liveCount = 0;
+        self.tombstoneCount = 0;
+        for (slot of 0..oldCapacity) {
+            if (oldStates[slot] == SlotState::Occupied) {
+                self.put(own oldKeys[slot], own oldValues[slot]);
+            }
+        }
+    }
+
+    // ─── Protocole d'itération : les clés, dans l'ordre de la table ──────────
+
+    pub fn nextSlot(self, start : i64) : i64 {
+        var slot = start;
+        while (slot < self.capacity as i64) {
+            if (self.states[i32::exact(slot)] == SlotState::Occupied) {
+                return slot;
+            }
+            slot += 1;
+        }
+        return -1;
+    }
+
+    pub fn elementAt(self, slot : i64) : K {
+        return self.keys[i32::exact(slot)];
+    }
+
+    pub fn entries(self) : TableEntries<K, V> {
+        return new TableEntries(self);
+    }
+}
+
+/// `Iterator<Entry<K, V>>` : la clé et la valeur en un pas, pour `for (entry of table.entries())`.
+class TableEntries<K : Hashable + Eq, V : own>(readonly table : OpenTable<K, V>) implements Iterator<Entry<K, V>> {
+    cursor : i64 = 0;
+
+    pub fn hasNext(self) : bool {
+        return self.table.nextSlot(self.cursor) >= 0;
+    }
+
+    pub fn next(mut self) : Entry<K, V> {
+        let slot = self.table.nextSlot(self.cursor);
+        self.cursor = slot + 1;
+        let key = self.table.elementAt(slot);
+        let value = self.table.get(key) ?? panicMsg("TableEntries.next: the table changed during iteration");
+        return new Entry(key, value);
+    }
+}
+
+// ─── Cache LRU avec TTL ──────────────────────────────────────────────────────
+
+enum RemovalReason {
+    Evicted,
+    Expired,
+    Deleted,
+}
+
+struct CacheStatistics {
+    hits : i64 = 0,
+    misses : i64 = 0,
+    evictions : i64 = 0,
+    expirations : i64 = 0,
+
+    /// `as` : l'entier vers flottant s'arrondit, c'est une précision et non une valeur perdue.
+    pub fn hitRatio(self) : f64 {
+        let lookups = self.hits + self.misses;
+        if (lookups == 0) {
+            return 0.0;
+        }
+        return self.hits as f64 / lookups as f64;
+    }
+}
+
+class CachedEntry<K, V : own>(pub key : K, pub value : V, pub expiresAtMillis : i64) { }
+
+/// Liste doublement chaînée dans des tableaux d'indices : un déplacement en tête ne fait aucune allocation.
+/// L'horloge est un argument et non un champ : un champ typé par un trait est refusé aujourd'hui (E0709).
+class LruCache<K : Hashable + Eq, V : own>(
+    pub readonly capacity : i32<1..=MAX_CACHE_CAPACITY>,       // (proposé) borne d'entier : une valeur qui entre dans le type passe par une fabrique à gardes
+    pub readonly defaultTtl : Duration,
+) {
+    index : OpenTable<K, i32> = new OpenTable();
+    nodeKeys : K[] = new K[capacity];
+    nodeValues : V[] = new V[capacity];
+    expiresAtMillis : i64[] = new i64[capacity];
+    newer : i32[] = new i32[capacity];
+    older : i32[] = new i32[capacity];
+    freeNodes : ArrayList<i32> = new ArrayList();
+    usedNodes : i32 = 0;
+    newest : i32 = NO_NODE;
+    oldest : i32 = NO_NODE;
+    pub statistics : CacheStatistics = CacheStatistics { };
+
+    pub fn size(self) : i32 {
+        return self.index.size();
+    }
+
+    /// Un nœud périmé est retiré à la lecture : c'est ce qui fait de `get` un `mut self`, même pour une lecture.
+    pub fn get(mut self, key : K, nowMillis : i64) : V | null {
+        match self.index.get(key) {
+            null => {
+                self.statistics.misses += 1;
+                return null;
+            }
+            node => {
+                if (self.isExpired(node, nowMillis)) {
+                    self.removeNode(node, RemovalReason::Expired);
+                    self.statistics.misses += 1;
+                    return null;
+                }
+                self.moveToFront(node);
+                self.statistics.hits += 1;
+                return self.nodeValues[node];
+            }
+        }
+    }
+
+    pub fn put(mut self, own key : K, own value : V, nowMillis : i64, ttl : Duration) : void ! InvalidTtl, TableFull {
+        if (ttl.toMillis() <= 0) {
+            throw InvalidTtl(ttl);
+        }
+        let expiry = nowMillis + ttl.toMillis();
+        match self.index.get(key) {
+            null => {
+                if (self.index.size() == self.capacity) {
+                    self.removeNode(self.oldest, RemovalReason::Evicted);
+                }
+                let node = self.allocateNode();
+                self.nodeKeys[node] = key;
+                self.nodeValues[node] = value;
+                self.expiresAtMillis[node] = expiry;
+                self.index.put(own key, own node);
+                self.linkAtFront(node);
+            }
+            node => {
+                self.nodeValues[node] = value;
+                self.expiresAtMillis[node] = expiry;
+                self.moveToFront(node);
+            }
+        }
+    }
+
+    pub fn putWithDefaultTtl(mut self, own key : K, own value : V, nowMillis : i64) : void ! InvalidTtl, TableFull {
+        self.put(own key, own value, nowMillis, self.defaultTtl);
+    }
+
+    pub fn remove(mut self, key : K) : bool {
+        return match self.index.get(key) {
+            null => false,
+            node => {
+                self.removeNode(node, RemovalReason::Deleted);
+                true
+            }
+        };
+    }
+
+    /// Parcours du plus ancien au plus récent : les périmés se concentrent là, et on garde le `older` avant de retirer.
+    pub fn sweepExpired(mut self, nowMillis : i64) : i32 {
+        var removed = 0;
+        var node = self.oldest;
+        while (node != NO_NODE) {
+            let next = self.newer[node];
+            if (self.isExpired(node, nowMillis)) {
+                self.removeNode(node, RemovalReason::Expired);
+                removed += 1;
+            }
+            node = next;
+        }
+        return removed;
+    }
+
+    /// Du plus récent au plus ancien ; les périmés sont omis. Un snapshot rejoue donc l'ordre à l'envers.
+    pub fn liveEntries(self, nowMillis : i64) : ArrayList<CachedEntry<K, V>> {
+        let result = new ArrayList<CachedEntry<K, V>>();
+        var node = self.newest;
+        while (node != NO_NODE) {
+            if (!self.isExpired(node, nowMillis)) {
+                result.add(new CachedEntry(self.nodeKeys[node], self.nodeValues[node], self.expiresAtMillis[node]));
+            }
+            node = self.older[node];
+        }
+        return result;
+    }
+
+    pub fn clear(mut self) : void {
+        self.index.clear();
+        self.freeNodes.clear();
+        self.usedNodes = 0;
+        self.newest = NO_NODE;
+        self.oldest = NO_NODE;
+    }
+
+    fn isExpired(self, node : i32, nowMillis : i64) : bool {
+        return self.expiresAtMillis[node] <= nowMillis;
+    }
+
+    fn allocateNode(mut self) : i32 {
+        return match self.freeNodes.isEmpty() {
+            true => {
+                let fresh = self.usedNodes;
+                self.usedNodes += 1;
+                fresh
+            }
+            false => self.freeNodes.removeLast(),
+        };
+    }
+
+    fn removeNode(mut self, node : i32, reason : RemovalReason) : void {
+        self.unlink(node);
+        self.index.remove(self.nodeKeys[node]);
+        self.freeNodes.add(node);
+        match reason {
+            RemovalReason::Evicted => self.statistics.evictions += 1,
+            RemovalReason::Expired => self.statistics.expirations += 1,
+            RemovalReason::Deleted => {}
+        }
+    }
+
+    fn linkAtFront(mut self, node : i32) : void {
+        self.newer[node] = NO_NODE;
+        self.older[node] = self.newest;
+        if (self.newest != NO_NODE) {
+            self.newer[self.newest] = node;
+        }
+        self.newest = node;
+        if (self.oldest == NO_NODE) {
+            self.oldest = node;
+        }
+    }
+
+    fn unlink(mut self, node : i32) : void {
+        let towardsNewest = self.newer[node];
+        let towardsOldest = self.older[node];
+        match towardsNewest == NO_NODE {
+            true => self.newest = towardsOldest,
+            false => self.older[towardsNewest] = towardsOldest,
+        }
+        match towardsOldest == NO_NODE {
+            true => self.oldest = towardsNewest,
+            false => self.newer[towardsOldest] = towardsNewest,
+        }
+    }
+
+    fn moveToFront(mut self, node : i32) : void {
+        if (self.newest == node) {
+            return;
+        }
+        self.unlink(node);
+        self.linkAtFront(node);
+    }
+}
+
+// ─── Journal d'écritures ─────────────────────────────────────────────────────
+
+enum JournalEntry {
+    Put { key : string, value : string, expiresAtMillis : i64 },
+    Delete { key : string },
+    Clear,
+}
+
+impl JournalEntry {
+    pub fn describe(self) : string {
+        return match self {
+            JournalEntry::Put { key, value, expiresAtMillis } => "put ${key}=${value} until ${expiresAtMillis}",
+            JournalEntry::Delete { key } => "delete ${key}",
+            JournalEntry::Clear => "clear",
+        };
+    }
+}
+
+class MemoryJournal implements JournalSink {
+    pub lines : ArrayList<string> = new ArrayList();
+
+    pub fn append(mut self, entry : JournalEntry) : void {
+        self.lines.add(entry.describe());
+    }
+
+    pub fn flush(mut self) : void {
+    }
+}
+
+class FileJournal(path : string) implements JournalSink, Closeable {
+    out : FileOutputStream = new FileOutputStream(path);
+
+    pub fn append(mut self, entry : JournalEntry) : void ! IOException {
+        self.out.writeString(entry.describe() + LINE_SEPARATOR);        // (proposé) écrit une chaîne UTF-8
+    }
+
+    pub fn flush(mut self) : void ! IOException {
+        self.out.flush();
+    }
+
+    pub fn close(mut self) : void ! IOException {
+        self.out.close();
+    }
+}
+
+/// Tâche d'écriture : vide le canal jusqu'à sa fermeture. `null` à la réception signifie fermé et vide.
+fn drainJournal(
+    queue : BoundedChannel<JournalEntry>,
+    sink : JournalSink,
+) : i64 ! IOException, InterruptedException {
+    var written : i64 = 0;
+    while (true) {
+        match queue.receive() {                                 // (proposé) `T | null` : `null` après `close()`
+            null => {
+                sink.flush();
+                return written;
+            }
+            entry => {
+                sink.append(entry);
+                written += 1;
+            }
+        }
+    }
+}
+
+// ─── Sérialisation binaire ───────────────────────────────────────────────────
+
+class BinaryWriter {
+    bytes : ArrayList<u8> = new ArrayList();
+
+    pub fn putU8(mut self, value : u8) : void {
+        self.bytes.add(value);
+    }
+
+    pub fn putU32(mut self, value : u32) : void {
+        for (byteIndex of (U32_BYTES - 1)..=0 step -1) {        // (proposé) pas négatif, borne inclusive descendante : sémantique à écrire
+            let shifted = (value >> (byteIndex * BITS_PER_BYTE)) as i64;
+            self.bytes.add(u8::exact(shifted & BYTE_MASK));
+        }
+    }
+
+    pub fn putI64(mut self, value : i64) : void {
+        for (byteIndex of (I64_BYTES - 1)..=0 step -1) {        // (proposé) pas négatif, borne inclusive descendante
+            self.bytes.add(u8::exact((value >> (byteIndex * BITS_PER_BYTE)) & BYTE_MASK));
+        }
+    }
+
+    pub fn putString(mut self, text : string) : void {
+        let encoded = text.toUtf8();                            // (proposé) u8[]
+        self.putU32(u32::exact(encoded.length));
+        for (value of encoded) {
+            self.bytes.add(value);
+        }
+    }
+
+    pub fn finish(self) : u8[] {
+        return self.bytes.toArray();                            // (proposé) copie vers un tableau
+    }
+}
+
+class BinaryReader(readonly bytes : u8[]) {
+    position : i32 = 0;
+
+    fn require(self, count : i32) : void ! CorruptSnapshot {
+        if (count < 0 || count > self.bytes.length - self.position) {
+            throw CorruptSnapshot("truncated at byte ${self.position}, needed ${count}");
+        }
+    }
+
+    pub fn takeU8(mut self) : u8 ! CorruptSnapshot {
+        self.require(1);
+        let value = self.bytes[self.position];
+        self.position += 1;
+        return value;
+    }
+
+    pub fn takeU32(mut self) : u32 ! CorruptSnapshot {
+        self.require(U32_BYTES);
+        let value = self.bytes.getU32BE(self.position);
+        self.position += U32_BYTES;
+        return value;
+    }
+
+    pub fn takeI64(mut self) : i64 ! CorruptSnapshot {
+        self.require(I64_BYTES);
+        let value = self.bytes.getI64BE(self.position);         // (proposé) lecture big-endian signée
+        self.position += I64_BYTES;
+        return value;
+    }
+
+    pub fn takeString(mut self) : string ! CorruptSnapshot {
+        let declared = self.takeU32();
+        let length = match i32::from(declared) {
+            null => throw CorruptSnapshot("string length ${declared} does not fit"),
+            fitting => fitting,
+        };
+        self.require(length);
+        let text = string::fromUtf8(self.bytes, self.position, length)
+            catch e => throw CorruptSnapshot("invalid UTF-8 at byte ${self.position}");   // (proposé)
+        self.position += length;
+        return text;
+    }
+}
+
+fn encodeSnapshot(entries : ArrayList<CachedEntry<string, string>>) : u8[] {
+    let writer = new BinaryWriter();
+    writer.putU32(SNAPSHOT_MAGIC);
+    writer.putU8(SNAPSHOT_VERSION);
+    writer.putU32(u32::exact(entries.size()));
+    for (entry of entries) {
+        writer.putString(entry.key);
+        writer.putString(entry.value);
+        writer.putI64(entry.expiresAtMillis);
+    }
+    return writer.finish();
+}
+
+fn decodeSnapshot(bytes : u8[]) : ArrayList<CachedEntry<string, string>> ! CorruptSnapshot {
+    let reader = new BinaryReader(bytes);
+    if (reader.takeU32() != SNAPSHOT_MAGIC) {
+        throw CorruptSnapshot("bad magic");
+    }
+    let version = reader.takeU8();
+    if (version != SNAPSHOT_VERSION) {
+        throw CorruptSnapshot("unsupported version ${version}");
+    }
+    let count = reader.takeU32();
+    let entries = new ArrayList<CachedEntry<string, string>>();
+    for (position of 0..count) {
+        let key = reader.takeString();
+        let value = reader.takeString();
+        let expiresAtMillis = reader.takeI64();
+        entries.add(new CachedEntry(key, value, expiresAtMillis));
+    }
+    return entries;
+}
+
+// ─── Sérialisation texte ─────────────────────────────────────────────────────
+
+fn escapeField(text : string) : string {
+    return text
+        .replace(ESCAPE_MARK, ESCAPE_MARK + ESCAPE_MARK)        // (proposé) `replace`
+        .replace(FIELD_SEPARATOR, ESCAPE_MARK + "t")
+        .replace(LINE_SEPARATOR, ESCAPE_MARK + "n");
+}
+
+fn unescapeField(text : string) : string {
+    return text
+        .replace(ESCAPE_MARK + "n", LINE_SEPARATOR)
+        .replace(ESCAPE_MARK + "t", FIELD_SEPARATOR)
+        .replace(ESCAPE_MARK + ESCAPE_MARK, ESCAPE_MARK);
+}
+
+fn encodeText(entries : ArrayList<CachedEntry<string, string>>) : string {
+    let text = new StringBuilder();                             // (proposé) accumulateur de chaîne
+    for (entry of entries) {
+        text.append("${escapeField(entry.key)}${FIELD_SEPARATOR}${escapeField(entry.value)}${FIELD_SEPARATOR}${entry.expiresAtMillis}${LINE_SEPARATOR}");
+    }
+    return text.toString();
+}
+
+fn decodeText(text : string) : ArrayList<CachedEntry<string, string>> ! CorruptSnapshot {
+    let entries = new ArrayList<CachedEntry<string, string>>();
+    for (lineNumber, line of text.split(LINE_SEPARATOR)) {
+        if (line.isEmpty()) {
+            continue;
+        }
+        let fields = line.split(FIELD_SEPARATOR);
+        if (fields.length != TEXT_FIELD_COUNT) {
+            throw CorruptSnapshot("line ${lineNumber} has ${fields.length} fields");
+        }
+        let expiresAtMillis = i64::parse(fields[2]) catch e => throw CorruptSnapshot("line ${lineNumber}: bad expiry");
+        entries.add(new CachedEntry(unescapeField(fields[0]), unescapeField(fields[1]), expiresAtMillis));
+    }
+    return entries;
+}
+
+// ─── Le magasin ──────────────────────────────────────────────────────────────
+
+/// Le moniteur est le cache lui-même : toute lecture ou écriture le passe, et le journal reçoit
+/// l'écriture dans l'ordre exact où le cache l'a vue, ce que deux verrous séparés ne garantiraient pas.
+/// Générique sur l'horloge : un champ typé par le trait `Clock` est refusé aujourd'hui (E0709).
+class KeyValueStore<C : Clock>(
+    readonly cache : LruCache<string, string>,
+    readonly journal : BoundedChannel<JournalEntry>,
+    readonly clock : C,
+) {
+    /// `mut self` jusque pour une lecture : un hit déplace le nœud en tête.
+    pub fn get(mut self, key : string) : string | null {
+        synchronized (self.cache) {
+            return self.cache.get(key, self.clock.nowMillis());
+        }
+    }
+
+    /// `parks` : l'envoi sur le canal borné bloque quand la file du journal est pleine. Attendre sous
+    /// `synchronized` n'est pas décidable statiquement : en synchrone c'est accepté et signalé, en `async` refusé.
+    pub parks fn put(mut self, key : string, value : string, ttl : Duration) : void ! InvalidTtl, TableFull, InterruptedException {
+        synchronized (self.cache) {
+            let now = self.clock.nowMillis();
+            self.cache.put(own key, own value, now, ttl);
+            self.journal.send(JournalEntry::Put { key, value, expiresAtMillis: now + ttl.toMillis() });
+        }
+    }
+
+    pub parks fn delete(mut self, key : string) : bool ! InterruptedException {
+        synchronized (self.cache) {
+            let existed = self.cache.remove(key);
+            if (existed) {
+                self.journal.send(JournalEntry::Delete { key });
+            }
+            return existed;
+        }
+    }
+
+    pub parks fn clear(mut self) : void ! InterruptedException {
+        synchronized (self.cache) {
+            self.cache.clear();
+            self.journal.send(JournalEntry::Clear);
+        }
+    }
+
+    pub fn statistics(self) : CacheStatistics {
+        synchronized (self.cache) {
+            return copy self.cache.statistics;
+        }
+    }
+
+    pub fn snapshotBinary(self) : u8[] {
+        synchronized (self.cache) {
+            return encodeSnapshot(self.cache.liveEntries(self.clock.nowMillis()));
+        }
+    }
+
+    pub fn snapshotText(self) : string {
+        synchronized (self.cache) {
+            return encodeText(self.cache.liveEntries(self.clock.nowMillis()));
+        }
+    }
+
+    /// Rejoue du plus ancien au plus récent : l'ordre LRU du snapshot est ainsi reconstruit.
+    pub fn restoreBinary(mut self, bytes : u8[]) : i32 ! CorruptSnapshot, InvalidTtl, TableFull {
+        return self.restore(decodeSnapshot(bytes));
+    }
+
+    pub fn restoreText(mut self, text : string) : i32 ! CorruptSnapshot, InvalidTtl, TableFull {
+        return self.restore(decodeText(text));
+    }
+
+    fn restore(mut self, entries : ArrayList<CachedEntry<string, string>>) : i32 ! InvalidTtl, TableFull {
+        var restored = 0;
+        synchronized (self.cache) {
+            let now = self.clock.nowMillis();
+            for (position of (entries.size() - 1)..=0 step -1) {    // (proposé) pas négatif, borne inclusive descendante
+                let entry = entries.get(position) ?? panicMsg("restore: index ${position} is inside the list");
+                let remaining = Duration::ofMillis(entry.expiresAtMillis - now);   // (proposé)
+                if (remaining.toMillis() > 0) {
+                    self.cache.put(own entry.key, own entry.value, now, remaining);
+                    restored += 1;
+                }
+            }
+        }
+        return restored;
+    }
+}
+
+// ─── Charge concurrente ──────────────────────────────────────────────────────
+
+/// Chaque travailleur mélange lectures et écritures sur un espace de clés partagé : les hits et les
+/// évictions viennent de la contention, pas d'un scénario écrit.
+fn runWorker(store : Shared<KeyValueStore<SystemClock>>, workerId : i32) : i32 ! InvalidTtl, TableFull, InterruptedException {
+    var misses = 0;
+    for (operation of 0..OPERATIONS_PER_WORKER) {
+        let keyNumber = (workerId * OPERATIONS_PER_WORKER + operation) % KEY_SPACE;
+        let key = "key-${keyNumber}";
+        match operation % WRITE_EVERY == 0 {
+            true => store.put(key, "value-${workerId}-${operation}", DEFAULT_TTL),
+            false => {
+                if (store.get(key) == null) {
+                    misses += 1;
+                }
+            }
+        }
+    }
+    return misses;
+}
+
+fn main() : i32 {
+    return run() catch e {
+        println(e.message);
+        return 1;
+    };
+}
+
+fn run() : i32 ! InvalidTtl, TableFull, InterruptedException, IOException, CorruptSnapshot, TimeoutException {
+    let clock = new SystemClock();
+    let queue = new BoundedChannel<JournalEntry>(JOURNAL_QUEUE_SIZE);
+    let cache = new LruCache<string, string>(DEFAULT_CACHE_CAPACITY, DEFAULT_TTL);
+    let store = share new KeyValueStore(cache, queue, clock);
+
+    let journal = new MemoryJournal();
+    let writer = spawn drainJournal(queue, journal);
+
+    let workers = new ArrayList<Future<i32>>();
+    for (workerId of 0..WORKER_COUNT) {
+        workers.add(spawn runWorker(store, workerId));
+    }
+    let missesPerWorker = await all workers;                    // `T[]` dans l'ordre des handles : ici `i32[]`
+
+    queue.close();
+    let written = writer.timeout(SHUTDOWN_PATIENCE);            // (proposé: Instant/Duration) aujourd'hui `timeout(ms)`
+
+    let statistics = store.statistics();
+    println("misses per worker ${missesPerWorker}, journal lines ${written}");
+    println("hit ratio ${statistics.hitRatio()}, evictions ${statistics.evictions}");
+
+    let binary = store.snapshotBinary();
+    let restoredCache = new LruCache<string, string>(DEFAULT_CACHE_CAPACITY, DEFAULT_TTL);
+    let restoredStore = new KeyValueStore(restoredCache, new BoundedChannel<JournalEntry>(JOURNAL_QUEUE_SIZE), clock);
+    println("restored ${restoredStore.restoreBinary(binary)} entries from ${binary.length} bytes");
+    return 0;
+}
+
+// ─── Tests ───────────────────────────────────────────────────────────────────
+
+const TEST_CAPACITY : i32 = 3;
+const SHORT_TTL : Duration = 100.ms;
+const LONG_TTL : Duration = 10.s;
+const TEST_START_MILLIS : i64 = 1_000_000;
+const MANY_KEYS : i32 = 200;
+
+fn newTestCache() : LruCache<string, i32> {
+    return new LruCache<string, i32>(TEST_CAPACITY, LONG_TTL);
+}
+
+test "une table retrouve ce qu'elle a stocké, y compris après plusieurs croissances" {
+    let table = new OpenTable<CacheKey, i32>();
+    for (number of 0..MANY_KEYS) {
+        table.put(new CacheKey("users", "user-${number}"), number);
+    }
+    assertEq(table.size(), MANY_KEYS);
+    for (number of 0..MANY_KEYS) {
+        assertEq(table.get(new CacheKey("users", "user-${number}")), number);
+    }
+    assertEq(table.get(new CacheKey("users", "absent")), null);
+}
+
+test "remplacer une clé rend l'ancienne valeur et ne grossit pas la table" {
+    let table = new OpenTable<string, i32>();
+    assertEq(table.put("alpha", 1), null);
+    assertEq(table.put("alpha", 2), 1);
+    assertEq(table.size(), 1);
+    assertEq(table.get("alpha"), 2);
+}
+
+test "une valeur zéro se distingue d'une absence" {
+    let table = new OpenTable<string, i32>();
+    table.put("zero", 0);
+    assertEq(table.get("zero"), 0);
+    assertEq(table.get("other"), null);
+    assert(table.contains("zero"));
+}
+
+test "supprimer laisse une tombe que le sondage traverse" {
+    let table = new OpenTable<string, i32>();
+    for (number of 0..MANY_KEYS) {
+        table.put("key-${number}", number);
+    }
+    assertEq(table.remove("key-3"), 3);
+    assertEq(table.remove("key-3"), null);
+    assertEq(table.get("key-4"), 4);
+    assertEq(table.size(), MANY_KEYS - 1);
+}
+
+test "for-of sur la table parcourt chaque clé une fois" {
+    let table = new OpenTable<string, i32>();
+    table.put("a", 1);
+    table.put("b", 2);
+    table.put("c", 3);
+    var seen = 0;
+    var total = 0;
+    for (key of table) {
+        seen += 1;
+        total += table.get(key) ?? 0;
+    }
+    assertEq(seen, 3);
+    assertEq(total, 6);
+}
+
+test "les entrées s'itèrent avec leur valeur" {
+    let table = new OpenTable<string, i32>();
+    table.put("x", 10);
+    table.put("y", 20);
+    var total = 0;
+    for (entry of table.entries()) {
+        total += entry.value;
+    }
+    assertEq(total, 30);
+}
+
+test "le cache évince l'entrée la moins récemment lue" {
+    let cache = newTestCache();
+    cache.put("a", 1, TEST_START_MILLIS, LONG_TTL);
+    cache.put("b", 2, TEST_START_MILLIS, LONG_TTL);
+    cache.put("c", 3, TEST_START_MILLIS, LONG_TTL);
+    assertEq(cache.get("a", TEST_START_MILLIS), 1);
+    cache.put("d", 4, TEST_START_MILLIS, LONG_TTL);
+    assertEq(cache.get("b", TEST_START_MILLIS), null);
+    assertEq(cache.get("a", TEST_START_MILLIS), 1);
+    assertEq(cache.statistics.evictions, 1);
+}
+
+test "une entrée périmée est retirée à la lecture" {
+    let clock = new ManualClock(TEST_START_MILLIS);
+    let cache = newTestCache();
+    cache.put("short", 1, clock.nowMillis(), SHORT_TTL);
+    assertEq(cache.get("short", clock.nowMillis()), 1);
+    clock.advance(SHORT_TTL);
+    assertEq(cache.get("short", clock.nowMillis()), null);
+    assertEq(cache.statistics.expirations, 1);
+    assertEq(cache.size(), 0);
+}
+
+test "le balayage retire tous les périmés et rend leur nombre" {
+    let cache = newTestCache();
+    cache.put("a", 1, TEST_START_MILLIS, SHORT_TTL);
+    cache.put("b", 2, TEST_START_MILLIS, SHORT_TTL);
+    cache.put("c", 3, TEST_START_MILLIS, LONG_TTL);
+    let later = TEST_START_MILLIS + SHORT_TTL.toMillis();
+    assertEq(cache.sweepExpired(later), 2);
+    assertEq(cache.get("c", later), 3);
+}
+
+test "un TTL nul ou négatif est refusé avec sa valeur" {
+    let cache = newTestCache();
+    try {
+        cache.put("a", 1, TEST_START_MILLIS, 0.ms);
+        assert(false);
+    } catch e : InvalidTtl {
+        assertEq(e.requested, 0.ms);
+    }
+}
+
+test "le ratio de hits compte lectures réussies et ratées" {
+    let cache = newTestCache();
+    cache.put("a", 1, TEST_START_MILLIS, LONG_TTL);
+    cache.get("a", TEST_START_MILLIS);
+    cache.get("absent", TEST_START_MILLIS);
+    assertEq(cache.statistics.hitRatio(), 0.5);
+}
+
+test "un snapshot binaire se relit à l'identique, ordre LRU compris" {
+    let clock = new ManualClock(TEST_START_MILLIS);
+    let queue = new BoundedChannel<JournalEntry>(JOURNAL_QUEUE_SIZE);
+    let store = new KeyValueStore(new LruCache<string, string>(TEST_CAPACITY, LONG_TTL), queue, clock);
+    store.put("first", "un", LONG_TTL);
+    store.put("second", "deux", LONG_TTL);
+    store.get("first");
+    let bytes = store.snapshotBinary();
+
+    let entries = decodeSnapshot(bytes);
+    assertEq(entries.size(), 2);
+    assertEq(entries.get(0)?.key, "first");
+    assertEq(entries.get(1)?.value, "un");
+}
+
+test "un snapshot tronqué ou d'une autre version est refusé" {
+    let writer = new BinaryWriter();
+    writer.putU32(SNAPSHOT_MAGIC);
+    writer.putU8(SNAPSHOT_VERSION + 1);
+    try {
+        decodeSnapshot(writer.finish());
+        assert(false);
+    } catch e : CorruptSnapshot {
+        assert(e.reason.contains("version"));
+    }
+    try {
+        decodeSnapshot(new u8[2]);
+        assert(false);
+    } catch e : CorruptSnapshot {
+        assert(e.reason.contains("truncated"));
+    }
+}
+
+test "le texte échappe tabulations et retours à la ligne" {
+    let entries = new ArrayList<CachedEntry<string, string>>();
+    entries.add(new CachedEntry("key\twith\ttabs", "line one\nline two", TEST_START_MILLIS));
+    let decoded = decodeText(encodeText(entries));
+    assertEq(decoded.size(), 1);
+    assertEq(decoded.get(0)?.key, "key\twith\ttabs");
+    assertEq(decoded.get(0)?.value, "line one\nline two");
+}
+
+test "le journal reçoit les écritures dans l'ordre du cache" {
+    let clock = new ManualClock(TEST_START_MILLIS);
+    let queue = new BoundedChannel<JournalEntry>(JOURNAL_QUEUE_SIZE);
+    let store = new KeyValueStore(new LruCache<string, string>(TEST_CAPACITY, LONG_TTL), queue, clock);
+    let journal = new MemoryJournal();
+    let writer = spawn drainJournal(queue, journal);
+
+    store.put("k", "v", LONG_TTL);
+    store.delete("k");
+    store.clear();
+    queue.close();
+
+    assertEq(writer.timeout(SHUTDOWN_PATIENCE), 2);
+    assertEq(journal.lines.size(), 2);
+    assert(journal.lines.get(0)?.startsWith("put k=v") ?? false);
+    assertEq(journal.lines.get(1), "delete k");
+}

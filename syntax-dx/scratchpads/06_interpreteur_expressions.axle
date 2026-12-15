@@ -1,0 +1,1418 @@
+// Lexer, parseur récursif descendant et évaluateur d'un petit langage d'expressions : arbre en `class`
+// (un enum ne porte ni enum à charge utile ni `Shared` d'enum), exceptions typées avec position, fermetures.
+// Syntaxe cible alignée sur SYNTHESE.md, ne compile pas avec le compilateur actuel ; `(proposé)` marque ce qui
+// n'existe pas : charge nommée `V { f : T }`, constructeur primaire, `never`, `throw` en bras, `test`, motif de tuple.
+// (proposé) annotations en `clé: valeur` ; la forme construite est `clé = valeur`.
+
+use std::collections::{ArrayList, HashMap};
+use std::text::{StringBuilder, parseF64};
+
+// ─── Constantes ─────────────────────────────────────────────────────────────
+
+const MAXIMUM_NESTING : i32 = 64;
+const COMMENT_MARKER : char = '#';
+const DECIMAL_POINT : char = '.';
+const STRING_DELIMITER : char = '"';
+const ESCAPE_MARKER : char = '\\';
+const UNDERSCORE : char = '_';
+const END_OF_LINE : char = '\n';
+const FIRST_COLUMN : i32 = 1;
+const FIRST_LINE : i32 = 1;
+
+const PRECEDENCE_OR : i32 = 1;
+const PRECEDENCE_AND : i32 = 2;
+const PRECEDENCE_EQUALITY : i32 = 3;
+const PRECEDENCE_COMPARISON : i32 = 4;
+const PRECEDENCE_ADDITIVE : i32 = 5;
+const PRECEDENCE_MULTIPLICATIVE : i32 = 6;
+const PRECEDENCE_POWER : i32 = 7;
+const LOWEST_PRECEDENCE : i32 = 0;
+
+const EXIT_OK : i32 = 0;
+const EXIT_FAILED : i32 = 1;
+
+// ─── Positions et erreurs ───────────────────────────────────────────────────
+
+@derive(Eq, ToString)
+struct Position {
+    pub line : i32;
+    pub column : i32;
+}
+
+// Toute erreur de syntaxe porte l'endroit exact : le message se calcule des champs.
+exception SyntaxError(pub at : Position, pub detail : string) {
+    message = "ligne ${at.line}, colonne ${at.column} : ${detail}";
+}
+
+// Base des erreurs d'évaluation : un appelant qui ne distingue pas les causes attrape celle-ci.
+exception EvaluationFailure(pub at : Position, pub detail : string) {
+    message = "évaluation, ligne ${at.line}, colonne ${at.column} : ${detail}";
+}
+
+exception UnboundVariable(pub name : string, at : Position)
+    extends EvaluationFailure(at, "variable inconnue « ${name} »")
+
+exception TypeMismatch(pub expected : string, pub found : string, at : Position)
+    extends EvaluationFailure(at, "attendu ${expected}, trouvé ${found}")
+
+exception DivisionByZero(at : Position) extends EvaluationFailure(at, "division par zéro")
+
+exception ArityMismatch(pub callee : string, pub expected : i32, pub found : i32, at : Position)
+    extends EvaluationFailure(at, "${callee} attend ${expected} argument(s), reçoit ${found}")
+
+exception NotCallable(pub found : string, at : Position)
+    extends EvaluationFailure(at, "${found} n'est pas une fonction")
+
+// ─── Lexèmes ────────────────────────────────────────────────────────────────
+
+@derive(Eq)
+enum Token {
+    Number { value : f64 },
+    Text { content : string },
+    Identifier { name : string },
+    Let,
+    In,
+    If,
+    Then,
+    Else,
+    Fn,
+    True,
+    False,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Caret,
+    EqualEqual,
+    BangEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    AndAnd,
+    OrOr,
+    Bang,
+    Assign,
+    Arrow,
+    LeftParen,
+    RightParen,
+    Comma,
+    Semicolon,
+    EndOfInput,
+
+    // Le mot de l'utilisateur dans un message d'erreur, jamais le nom de la variante.
+    pub fn describe(self) : string {
+        return match self {
+            Token::Number { value } => "le nombre ${value}",
+            Token::Text { content } => "la chaîne \"${content}\"",
+            Token::Identifier { name } => "l'identifiant ${name}",
+            Token::Let => "`let`",
+            Token::In => "`in`",
+            Token::If => "`if`",
+            Token::Then => "`then`",
+            Token::Else => "`else`",
+            Token::Fn => "`fn`",
+            Token::True => "`true`",
+            Token::False => "`false`",
+            Token::Plus => "`+`",
+            Token::Minus => "`-`",
+            Token::Star => "`*`",
+            Token::Slash => "`/`",
+            Token::Percent => "`%`",
+            Token::Caret => "`^`",
+            Token::EqualEqual => "`==`",
+            Token::BangEqual => "`!=`",
+            Token::Less => "`<`",
+            Token::LessEqual => "`<=`",
+            Token::Greater => "`>`",
+            Token::GreaterEqual => "`>=`",
+            Token::AndAnd => "`&&`",
+            Token::OrOr => "`||`",
+            Token::Bang => "`!`",
+            Token::Assign => "`=`",
+            Token::Arrow => "`=>`",
+            Token::LeftParen => "`(`",
+            Token::RightParen => "`)`",
+            Token::Comma => "`,`",
+            Token::Semicolon => "`;`",
+            Token::EndOfInput => "la fin du texte",
+        };
+    }
+}
+
+struct Lexeme {
+    pub token : Token;
+    pub at : Position;
+}
+
+fn keywordOrIdentifier(word : string) : Token {
+    return match word {
+        "let" => Token::Let,
+        "in" => Token::In,
+        "if" => Token::If,
+        "then" => Token::Then,
+        "else" => Token::Else,
+        "fn" => Token::Fn,
+        "true" => Token::True,
+        "false" => Token::False,
+        name => Token::Identifier { name },
+    };
+}
+
+class Lexer(readonly source : string) {
+    index : i32 = 0;
+    line : i32 = FIRST_LINE;
+    column : i32 = FIRST_COLUMN;
+
+    pub fn position(self) : Position {
+        return Position { line: self.line, column: self.column };
+    }
+
+    fn isAtEnd(self) : bool {
+        return self.index >= self.source.length;
+    }
+
+    // (proposé) `string.charAt` rend un `char` et `char.isLetter` existe ; le réel rend un `i32` et n'a pas `isLetter`.
+    fn current(self) : char {
+        return self.source.charAt(self.index);
+    }
+
+    fn advance(mut self) : char {
+        let character : char = self.current();
+        self.index = self.index + 1;
+        match character {
+            END_OF_LINE => {
+                self.line = self.line + 1;
+                self.column = FIRST_COLUMN;
+            }
+            other => {
+                self.column = self.column + 1;
+            }
+        }
+        return character;
+    }
+
+    fn skipBlanks(mut self) : void {
+        while (!self.isAtEnd()) {
+            let character : char = self.current();
+            if (character.isWhitespace()) {
+                self.advance();
+            } else if (character == COMMENT_MARKER) {
+                while (!self.isAtEnd() && self.current() != END_OF_LINE) {
+                    self.advance();
+                }
+            } else {
+                return;
+            }
+        }
+    }
+
+    fn single(mut self, token : Token) : Token {
+        self.advance();
+        return token;
+    }
+
+    // Un opérateur d'un ou deux caractères : `<` et `<=`, `!` et `!=`.
+    fn followedBy(mut self, second : char, both : Token, alone : Token) : Token {
+        self.advance();
+        if (!self.isAtEnd() && self.current() == second) {
+            self.advance();
+            return both;
+        }
+        return alone;
+    }
+
+    fn equalsFamily(mut self) : Token {
+        self.advance();
+        if (self.isAtEnd()) {
+            return Token::Assign;
+        }
+        return match self.current() {
+            '=' => self.single(Token::EqualEqual),
+            '>' => self.single(Token::Arrow),
+            other => Token::Assign,
+        };
+    }
+
+    // `&&` et `||` n'existent qu'en double : le caractère seul est une faute de frappe.
+    fn doubled(mut self, expected : char, token : Token, at : Position) : Token ! SyntaxError {
+        self.advance();
+        if (self.isAtEnd() || self.current() != expected) {
+            throw SyntaxError(at, "`${expected}` doit être doublé");
+        }
+        self.advance();
+        return token;
+    }
+
+    fn digits(mut self) : void {
+        while (!self.isAtEnd() && self.current().isDigit()) {
+            self.advance();
+        }
+    }
+
+    fn number(mut self, at : Position) : Token ! SyntaxError {
+        let start : i32 = self.index;
+        self.digits();
+        if (!self.isAtEnd() && self.current() == DECIMAL_POINT) {
+            self.advance();
+            self.digits();
+        }
+        let literal : string = self.source.substring(start, self.index);
+        let value : f64 = parseF64(literal) catch e {
+            throw SyntaxError(at, "nombre illisible : ${literal}");
+        };
+        return Token::Number { value };
+    }
+
+    fn escape(mut self, at : Position) : string ! SyntaxError {
+        if (self.isAtEnd()) {
+            throw SyntaxError(at, "chaîne non terminée");
+        }
+        return match self.advance() {
+            'n' => "\n",
+            't' => "\t",
+            STRING_DELIMITER => "\"",
+            ESCAPE_MARKER => "\\",
+            other => throw SyntaxError(self.position(), "séquence d'échappement inconnue : \\${other}"),
+        };
+    }
+
+    fn text(mut self, at : Position) : Token ! SyntaxError {
+        self.advance();
+        let content = new StringBuilder();
+        while (!self.isAtEnd()) {
+            match self.advance() {
+                STRING_DELIMITER => {
+                    return Token::Text { content: content.toString() };
+                }
+                ESCAPE_MARKER => {
+                    content.append(self.escape(at));
+                }
+                other => {
+                    content.append(other.toString());
+                }
+            }
+        }
+        throw SyntaxError(at, "chaîne non terminée");
+    }
+
+    fn word(mut self) : Token {
+        let start : i32 = self.index;
+        while (!self.isAtEnd() && (self.current().isLetter() || self.current().isDigit() || self.current() == UNDERSCORE)) {
+            self.advance();
+        }
+        return keywordOrIdentifier(self.source.substring(start, self.index));
+    }
+
+    pub fn next(mut self) : Lexeme ! SyntaxError {
+        self.skipBlanks();
+        let at : Position = self.position();
+        if (self.isAtEnd()) {
+            return Lexeme { token: Token::EndOfInput, at };
+        }
+        let token : Token = match self.current() {
+            '0'..='9' => self.number(at),
+            STRING_DELIMITER => self.text(at),
+            'a'..='z' | 'A'..='Z' | UNDERSCORE => self.word(),
+            '+' => self.single(Token::Plus),
+            '-' => self.single(Token::Minus),
+            '*' => self.single(Token::Star),
+            '/' => self.single(Token::Slash),
+            '%' => self.single(Token::Percent),
+            '^' => self.single(Token::Caret),
+            '(' => self.single(Token::LeftParen),
+            ')' => self.single(Token::RightParen),
+            ',' => self.single(Token::Comma),
+            ';' => self.single(Token::Semicolon),
+            '=' => self.equalsFamily(),
+            '!' => self.followedBy('=', Token::BangEqual, Token::Bang),
+            '<' => self.followedBy('=', Token::LessEqual, Token::Less),
+            '>' => self.followedBy('=', Token::GreaterEqual, Token::Greater),
+            '&' => self.doubled('&', Token::AndAnd, at),
+            '|' => self.doubled('|', Token::OrOr, at),
+            other => throw SyntaxError(at, "caractère inattendu « ${other} »"),
+        };
+        return Lexeme { token, at };
+    }
+}
+
+fn tokenize(source : string) : ArrayList<Lexeme> ! SyntaxError {
+    let lexer = new Lexer(source);
+    let lexemes : ArrayList<Lexeme> = new ArrayList();
+    while (true) {
+        let lexeme : Lexeme = lexer.next();
+        lexemes.add(lexeme);
+        if (lexeme.token == Token::EndOfInput) {
+            return lexemes;
+        }
+    }
+}
+
+// ─── Opérateurs ─────────────────────────────────────────────────────────────
+
+enum UnaryOperator {
+    Negate,
+    Not,
+
+    pub fn symbol(self) : string {
+        return match self {
+            UnaryOperator::Negate => "-",
+            UnaryOperator::Not => "!",
+        };
+    }
+}
+
+enum BinaryOperator {
+    Or,
+    And,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Modulo,
+    Power,
+
+    pub fn precedence(self) : i32 {
+        return match self {
+            BinaryOperator::Or => PRECEDENCE_OR,
+            BinaryOperator::And => PRECEDENCE_AND,
+            BinaryOperator::Equal | BinaryOperator::NotEqual => PRECEDENCE_EQUALITY,
+            BinaryOperator::Less
+                | BinaryOperator::LessEqual
+                | BinaryOperator::Greater
+                | BinaryOperator::GreaterEqual => PRECEDENCE_COMPARISON,
+            BinaryOperator::Add | BinaryOperator::Subtract => PRECEDENCE_ADDITIVE,
+            BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Modulo => PRECEDENCE_MULTIPLICATIVE,
+            BinaryOperator::Power => PRECEDENCE_POWER,
+        };
+    }
+
+    // `2 ^ 3 ^ 2` se lit `2 ^ (3 ^ 2)` : seule la puissance s'associe à droite.
+    pub fn associatesRight(self) : bool {
+        return match self {
+            BinaryOperator::Power => true,
+            _ => false,
+        };
+    }
+
+    pub fn symbol(self) : string {
+        return match self {
+            BinaryOperator::Or => "||",
+            BinaryOperator::And => "&&",
+            BinaryOperator::Equal => "==",
+            BinaryOperator::NotEqual => "!=",
+            BinaryOperator::Less => "<",
+            BinaryOperator::LessEqual => "<=",
+            BinaryOperator::Greater => ">",
+            BinaryOperator::GreaterEqual => ">=",
+            BinaryOperator::Add => "+",
+            BinaryOperator::Subtract => "-",
+            BinaryOperator::Multiply => "*",
+            BinaryOperator::Divide => "/",
+            BinaryOperator::Modulo => "%",
+            BinaryOperator::Power => "^",
+        };
+    }
+}
+
+fn binaryOperatorOf(token : Token) : BinaryOperator | null {
+    return match token {
+        Token::OrOr => BinaryOperator::Or,
+        Token::AndAnd => BinaryOperator::And,
+        Token::EqualEqual => BinaryOperator::Equal,
+        Token::BangEqual => BinaryOperator::NotEqual,
+        Token::Less => BinaryOperator::Less,
+        Token::LessEqual => BinaryOperator::LessEqual,
+        Token::Greater => BinaryOperator::Greater,
+        Token::GreaterEqual => BinaryOperator::GreaterEqual,
+        Token::Plus => BinaryOperator::Add,
+        Token::Minus => BinaryOperator::Subtract,
+        Token::Star => BinaryOperator::Multiply,
+        Token::Slash => BinaryOperator::Divide,
+        Token::Percent => BinaryOperator::Modulo,
+        Token::Caret => BinaryOperator::Power,
+        _ => null,
+    };
+}
+
+// ─── Arbre syntaxique : chaque nœud possède ses enfants ─────────────────────
+
+// Un arbre récursif ne s'écrit pas en enum : un enum à charge utile ne porte pas d'enum à charge utile
+// (E0001) ni de `Shared` d'enum (E0789). Chaque nœud est donc une `class` qui répond lui-même.
+trait Expr {
+    fn show(self) : string;
+
+    // Les littéraux ne peuvent pas échouer, donc n'ont pas d'endroit.
+    fn position(self) : Position | null;
+
+    fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure;
+}
+
+class NumberExpr(readonly value : f64) implements Expr {
+    pub fn show(self) : string {
+        return formatNumber(self.value);
+    }
+
+    pub fn position(self) : Position | null {
+        return null;
+    }
+
+    pub fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure {
+        return Value::Number { value: self.value };
+    }
+}
+
+class TextExpr(readonly content : string) implements Expr {
+    pub fn show(self) : string {
+        return "\"${self.content}\"";
+    }
+
+    pub fn position(self) : Position | null {
+        return null;
+    }
+
+    pub fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure {
+        return Value::Text { content: self.content };
+    }
+}
+
+class BooleanExpr(readonly value : bool) implements Expr {
+    pub fn show(self) : string {
+        return "${self.value}";
+    }
+
+    pub fn position(self) : Position | null {
+        return null;
+    }
+
+    pub fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure {
+        return Value::Boolean { value: self.value };
+    }
+}
+
+class VariableExpr(readonly name : string, readonly at : Position) implements Expr {
+    pub fn show(self) : string {
+        return self.name;
+    }
+
+    pub fn position(self) : Position | null {
+        return self.at;
+    }
+
+    pub fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure {
+        return scope.lookup(self.name) ?? throw UnboundVariable(self.name, self.at);
+    }
+}
+
+class UnaryExpr(readonly operator : UnaryOperator, readonly operand : Expr, readonly at : Position) implements Expr {
+    pub fn show(self) : string {
+        return "(${self.operator.symbol()}${self.operand.show()})";
+    }
+
+    pub fn position(self) : Position | null {
+        return self.at;
+    }
+
+    pub fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure {
+        return applyUnary(self.operator, self.operand.evaluate(scope), self.at);
+    }
+}
+
+class BinaryExpr(
+    readonly operator : BinaryOperator,
+    readonly left : Expr,
+    readonly right : Expr,
+    readonly at : Position,
+) implements Expr {
+    pub fn show(self) : string {
+        return "(${self.left.show()} ${self.operator.symbol()} ${self.right.show()})";
+    }
+
+    pub fn position(self) : Position | null {
+        return self.at;
+    }
+
+    // `&&` et `||` n'évaluent leur droite que si la gauche ne tranche pas : toutes les autres
+    // opérations sont strictes, et leur liste est complète pour que l'ajout d'un opérateur casse ici.
+    pub fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure {
+        return match self.operator {
+            BinaryOperator::And => match self.left.evaluate(scope) {
+                Value::Boolean { value } => match value {
+                    false => Value::Boolean { value: false },
+                    true => requireBoolean(self.right.evaluate(scope), self.at),
+                },
+                other => throw TypeMismatch("un booléen", other.typeName(), self.at),
+            },
+            BinaryOperator::Or => match self.left.evaluate(scope) {
+                Value::Boolean { value } => match value {
+                    true => Value::Boolean { value: true },
+                    false => requireBoolean(self.right.evaluate(scope), self.at),
+                },
+                other => throw TypeMismatch("un booléen", other.typeName(), self.at),
+            },
+            BinaryOperator::Equal
+                | BinaryOperator::NotEqual
+                | BinaryOperator::Less
+                | BinaryOperator::LessEqual
+                | BinaryOperator::Greater
+                | BinaryOperator::GreaterEqual
+                | BinaryOperator::Add
+                | BinaryOperator::Subtract
+                | BinaryOperator::Multiply
+                | BinaryOperator::Divide
+                | BinaryOperator::Modulo
+                | BinaryOperator::Power => applyBinary(
+                    self.operator,
+                    self.left.evaluate(scope),
+                    self.right.evaluate(scope),
+                    self.at,
+                ),
+        };
+    }
+}
+
+class ConditionalExpr(
+    readonly condition : Expr,
+    readonly whenTrue : Expr,
+    readonly whenFalse : Expr,
+    readonly at : Position,
+) implements Expr {
+    pub fn show(self) : string {
+        return "(if ${self.condition.show()} then ${self.whenTrue.show()} else ${self.whenFalse.show()})";
+    }
+
+    pub fn position(self) : Position | null {
+        return self.at;
+    }
+
+    pub fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure {
+        return match self.condition.evaluate(scope) {
+            Value::Boolean { value } => match value {
+                true => self.whenTrue.evaluate(scope),
+                false => self.whenFalse.evaluate(scope),
+            },
+            other => throw TypeMismatch("un booléen", other.typeName(), self.at),
+        };
+    }
+}
+
+class BindingExpr(readonly name : string, readonly value : Expr, readonly body : Expr) implements Expr {
+    pub fn show(self) : string {
+        return "(let ${self.name} = ${self.value.show()} in ${self.body.show()})";
+    }
+
+    pub fn position(self) : Position | null {
+        return null;
+    }
+
+    pub fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure {
+        let frame : Shared<Scope> = share new Scope(scope);
+        frame.define(self.name, self.value.evaluate(scope));
+        return self.body.evaluate(frame);
+    }
+}
+
+// Le corps est partagé : chaque fermeture née de ce nœud le retient sans le copier.
+class LambdaExpr(readonly parameters : string[], readonly body : Shared<Expr>) implements Expr {
+    pub fn show(self) : string {
+        return "(fn(${self.parameters.join(", ")}) => ${self.body.show()})"; // (proposé : join d'un tableau)
+    }
+
+    pub fn position(self) : Position | null {
+        return null;
+    }
+
+    // `copy` d'un tableau et d'un handle `Shared` : (proposé), le geste existe pour les autres types.
+    pub fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure {
+        return Value::Function {
+            callable: share new Closure(copy self.parameters, copy self.body, scope),
+        };
+    }
+}
+
+class CallExpr(readonly callee : Expr, readonly arguments : ArrayList<Expr>, readonly at : Position) implements Expr {
+    pub fn show(self) : string {
+        return "${self.callee.show()}(${showAll(self.arguments)})";
+    }
+
+    pub fn position(self) : Position | null {
+        return self.at;
+    }
+
+    pub fn evaluate(self, scope : Shared<Scope>) : Value ! EvaluationFailure {
+        let target : Value = self.callee.evaluate(scope);
+        let evaluated : ArrayList<Value> = new ArrayList();
+        for (argument of self.arguments) {
+            evaluated.add(argument.evaluate(scope));
+        }
+        return match target {
+            Value::Function { callable } => callable.invoke(own evaluated, self.at),
+            other => throw NotCallable(other.typeName(), positionOf(self.callee) ?? self.at),
+        };
+    }
+}
+
+// Les tests et `main` lisent un nœud par ces deux noms.
+fn positionOf(expr : Expr) : Position | null {
+    return expr.position();
+}
+
+fn show(expr : Expr) : string {
+    return expr.show();
+}
+
+own struct Definition {
+    pub name : string;
+    pub value : Expr;
+}
+
+own struct Program {
+    pub definitions : ArrayList<Definition>;
+    pub result : Expr;
+}
+
+// (proposé) `for (index, item of items)` : l'index sans variable manuelle n'est pas tranché.
+fn showAll(items : ArrayList<Expr>) : string {
+    let parts : string[] = new string[items.size()];
+    for (index, item of items) {
+        parts[index] = item.show();
+    }
+    return parts.join(", ");
+}
+
+// ─── Parseur récursif descendant ────────────────────────────────────────────
+
+class Parser(readonly lexemes : ArrayList<Lexeme>) {
+    cursor : i32 = 0;
+    depth : i32 = 0;
+
+    pub static fn parseSource(source : string) : Program ! SyntaxError {
+        let parser = new Parser(tokenize(source));
+        return parser.parseProgram();
+    }
+
+    fn peek(self) : Token {
+        return self.peekAhead(0);
+    }
+
+    // Le dernier lexème est toujours `EndOfInput` : s'y arrêter ne sort jamais de la liste.
+    fn peekAhead(self, offset : i32) : Token {
+        let last : i32 = self.lexemes.size() - 1;
+        return self.lexemes.get((self.cursor + offset).min(last))?.token ?? Token::EndOfInput;
+    }
+
+    fn position(self) : Position {
+        let last : i32 = self.lexemes.size() - 1;
+        return self.lexemes.get(self.cursor.min(last))?.at ?? Position { line: FIRST_LINE, column: FIRST_COLUMN };
+    }
+
+    fn advance(mut self) : Position {
+        let at : Position = self.position();
+        self.cursor = self.cursor + 1;
+        return at;
+    }
+
+    // (proposé) `never` dit au compilateur que l'appelant n'a rien à rendre après.
+    fn fail(self, detail : string) : never ! SyntaxError {
+        throw SyntaxError(self.position(), detail);
+    }
+
+    fn consume(mut self, expected : Token, role : string) : void ! SyntaxError {
+        match self.peek() == expected {
+            true => {
+                self.advance();
+            }
+            false => self.fail("attendu ${role}, trouvé ${self.peek().describe()}"),
+        }
+    }
+
+    fn identifier(mut self, role : string) : string ! SyntaxError {
+        return match self.peek() {
+            Token::Identifier { name } => {
+                self.advance();
+                name
+            }
+            found => self.fail("attendu ${role}, trouvé ${found.describe()}"),
+        };
+    }
+
+    pub fn parseProgram(mut self) : Program ! SyntaxError {
+        let definitions : ArrayList<Definition> = new ArrayList();
+        while (self.startsDefinition()) {
+            definitions.add(self.parseDefinition());
+        }
+        let result : Expr = self.parseExpression();
+        self.consume(Token::EndOfInput, "la fin du programme");
+        return Program { definitions: own definitions, result: own result };
+    }
+
+    fn startsDefinition(self) : bool {
+        return match self.peek() {
+            Token::Identifier => self.peekAhead(1) == Token::Assign,
+            _ => false,
+        };
+    }
+
+    fn parseDefinition(mut self) : Definition ! SyntaxError {
+        let name : string = self.identifier("un nom de définition");
+        self.consume(Token::Assign, "`=`");
+        let value : Expr = self.parseExpression();
+        self.consume(Token::Semicolon, "`;` après la définition");
+        return Definition { name, value: own value };
+    }
+
+    // La profondeur borne la récursion d'une entrée hostile : une pile qui déborde n'est pas une erreur de syntaxe.
+    pub fn parseExpression(mut self) : Expr ! SyntaxError {
+        self.depth = self.depth + 1;
+        defer self.depth = self.depth - 1;
+        if (self.depth > MAXIMUM_NESTING) {
+            self.fail("expression imbriquée sur plus de ${MAXIMUM_NESTING} niveaux");
+        }
+        return match self.peek() {
+            Token::Let => self.parseBinding(),
+            Token::If => self.parseConditional(),
+            Token::Fn => self.parseLambda(),
+            _ => self.parseBinary(LOWEST_PRECEDENCE),
+        };
+    }
+
+    fn parseBinding(mut self) : Expr ! SyntaxError {
+        self.advance();
+        let name : string = self.identifier("un nom après `let`");
+        self.consume(Token::Assign, "`=`");
+        let value : Expr = self.parseExpression();
+        self.consume(Token::In, "`in`");
+        let body : Expr = self.parseExpression();
+        return new BindingExpr(name, own value, own body);
+    }
+
+    fn parseConditional(mut self) : Expr ! SyntaxError {
+        let at : Position = self.advance();
+        let condition : Expr = self.parseExpression();
+        self.consume(Token::Then, "`then`");
+        let whenTrue : Expr = self.parseExpression();
+        self.consume(Token::Else, "`else`");
+        let whenFalse : Expr = self.parseExpression();
+        return new ConditionalExpr(own condition, own whenTrue, own whenFalse, at);
+    }
+
+    fn parseLambda(mut self) : Expr ! SyntaxError {
+        self.advance();
+        self.consume(Token::LeftParen, "`(` après `fn`");
+        let names : ArrayList<string> = new ArrayList();
+        if (self.peek() != Token::RightParen) {
+            names.add(self.identifier("un nom de paramètre"));
+            while (self.peek() == Token::Comma) {
+                self.advance();
+                names.add(self.identifier("un nom de paramètre"));
+            }
+        }
+        self.consume(Token::RightParen, "`)` après les paramètres");
+        self.consume(Token::Arrow, "`=>`");
+        let body : Expr = self.parseExpression();
+        // (proposé) `toArray` d'une liste et `share` d'un objet déjà construit.
+        return new LambdaExpr(names.toArray(), share body);
+    }
+
+    // Escalade de priorité : une boucle par niveau, sans table de fonctions.
+    fn parseBinary(mut self, minimum : i32) : Expr ! SyntaxError {
+        var left : Expr = self.parseUnary();
+        while (true) {
+            let operator : BinaryOperator | null = binaryOperatorOf(self.peek());
+            if (operator == null || operator.precedence() < minimum) {
+                return left;
+            }
+            let at : Position = self.advance();
+            let next : i32 = match operator.associatesRight() {
+                true => operator.precedence(),
+                false => operator.precedence() + 1,
+            };
+            let right : Expr = self.parseBinary(next);
+            left = new BinaryExpr(operator, own left, own right, at);
+        }
+    }
+
+    fn parseUnary(mut self) : Expr ! SyntaxError {
+        let at : Position = self.position();
+        return match self.peek() {
+            Token::Minus => {
+                self.advance();
+                new UnaryExpr(UnaryOperator::Negate, self.parseUnary(), at)
+            }
+            Token::Bang => {
+                self.advance();
+                new UnaryExpr(UnaryOperator::Not, self.parseUnary(), at)
+            }
+            _ => self.parsePostfix(),
+        };
+    }
+
+    fn parsePostfix(mut self) : Expr ! SyntaxError {
+        var expr : Expr = self.parsePrimary();
+        while (self.peek() == Token::LeftParen) {
+            let at : Position = self.advance();
+            let arguments : ArrayList<Expr> = self.parseArguments();
+            expr = new CallExpr(own expr, own arguments, at);
+        }
+        return expr;
+    }
+
+    fn parseArguments(mut self) : ArrayList<Expr> ! SyntaxError {
+        let arguments : ArrayList<Expr> = new ArrayList();
+        if (self.peek() != Token::RightParen) {
+            arguments.add(self.parseExpression());
+            while (self.peek() == Token::Comma) {
+                self.advance();
+                arguments.add(self.parseExpression());
+            }
+        }
+        self.consume(Token::RightParen, "`)` après les arguments");
+        return arguments;
+    }
+
+    fn parsePrimary(mut self) : Expr ! SyntaxError {
+        let at : Position = self.position();
+        return match self.peek() {
+            Token::Number { value } => {
+                self.advance();
+                new NumberExpr(value)
+            }
+            Token::Text { content } => {
+                self.advance();
+                new TextExpr(content)
+            }
+            Token::True | Token::False => {
+                let value : bool = self.peek() == Token::True;
+                self.advance();
+                new BooleanExpr(value)
+            }
+            Token::Identifier { name } => {
+                self.advance();
+                new VariableExpr(name, at)
+            }
+            Token::LeftParen => {
+                self.advance();
+                let inner : Expr = self.parseExpression();
+                self.consume(Token::RightParen, "`)`");
+                inner
+            }
+            found => self.fail("expression attendue, trouvé ${found.describe()}"),
+        };
+    }
+}
+
+// ─── Valeurs et portées ─────────────────────────────────────────────────────
+
+trait Callable {
+    fn name(self) : string;
+    fn invoke(self, own arguments : ArrayList<Value>, at : Position) : Value ! EvaluationFailure;
+}
+
+own enum Value {
+    Number { value : f64 },
+    Boolean { value : bool },
+    Text { content : string },
+    Function { callable : Shared<Callable> },
+    Nothing,
+
+    pub fn typeName(self) : string {
+        return match self {
+            Value::Number => "un nombre",
+            Value::Boolean => "un booléen",
+            Value::Text => "un texte",
+            Value::Function => "une fonction",
+            Value::Nothing => "rien",
+        };
+    }
+}
+
+// Un cadre pointe vers son parent, jamais l'inverse : la chaîne se remonte sans cycle.
+class Scope(readonly parent : Shared<Scope> | null) {
+    bindings : HashMap<string, Value> = new HashMap();
+
+    pub fn define(mut self, name : string, own value : Value) : void {
+        self.bindings.put(name, own value);
+    }
+
+    pub fn lookup(self, name : string) : Value | null {
+        return match self.bindings.get(name) {
+            null => self.parent?.lookup(name),
+            found => copy found, // (proposé : copy d'une valeur à ressource)
+        };
+    }
+
+    // Les fonctions globales retiennent leur cadre et le cadre les retient : on rompt le cycle à la fin.
+    pub fn clear(mut self) : void {
+        self.bindings.clear();
+    }
+}
+
+fn formatNumber(value : f64) : string {
+    return match value == value.trunc() {
+        true => value.truncToInt().toString(),
+        false => value.toString(),
+    };
+}
+
+fn render(value : Value) : string {
+    return match value {
+        Value::Number { value: number } => formatNumber(number),
+        Value::Boolean { value: flag } => "${flag}",
+        Value::Text { content } => content,
+        Value::Function { callable } => "<fonction ${callable.name()}>",
+        Value::Nothing => "rien",
+    };
+}
+
+// ─── Fonctions prédéfinies ──────────────────────────────────────────────────
+
+// Un type de fonction ne porte pas `! E` : une prédéfinie qui peut échouer rend `null`,
+// et c'est `Builtin::invoke` qui le traduit en `TypeMismatch`.
+class Builtin(
+    readonly label : string,
+    readonly arity : i32,
+    readonly implementation : (ArrayList<Value>) => Value | null,
+) implements Callable {
+    pub fn name(self) : string {
+        return self.label;
+    }
+
+    pub fn invoke(self, own arguments : ArrayList<Value>, at : Position) : Value ! EvaluationFailure {
+        if (arguments.size() != self.arity) {
+            throw ArityMismatch(self.label, self.arity, arguments.size(), at);
+        }
+        return match self.implementation(arguments) {
+            null => throw TypeMismatch("des arguments valides pour ${self.label}", describeAll(arguments), at),
+            result => result,
+        };
+    }
+}
+
+fn describeAll(arguments : ArrayList<Value>) : string {
+    let names : string[] = new string[arguments.size()];
+    for (index, argument of arguments) {
+        names[index] = argument.typeName();
+    }
+    return names.join(", ");
+}
+
+fn numberAt(arguments : ArrayList<Value>, index : i32) : f64 | null {
+    return match arguments.get(index) {
+        Value::Number { value } => value,
+        _ => null,
+    };
+}
+
+fn numericFunction(label : string, apply : (f64) => f64) : Builtin {
+    return new Builtin(
+        label,
+        1,
+        (arguments : ArrayList<Value>) => match numberAt(arguments, 0) {
+            null => null,
+            number => Value::Number { value: apply(number) },
+        },
+    );
+}
+
+fn extremum(label : string, pick : (f64, f64) => f64) : Builtin {
+    return new Builtin(
+        label,
+        2,
+        (arguments : ArrayList<Value>) => match numberAt(arguments, 0) {
+            null => null,
+            first => match numberAt(arguments, 1) {
+                null => null,
+                second => Value::Number { value: pick(first, second) },
+            },
+        },
+    );
+}
+
+fn lengthOf(arguments : ArrayList<Value>) : Value | null {
+    return match arguments.get(0) {
+        Value::Text { content } => Value::Number { value: content.length as f64 },
+        _ => null,
+    };
+}
+
+fn concatenate(arguments : ArrayList<Value>) : Value | null {
+    return match arguments.get(0) {
+        Value::Text { content: first } => match arguments.get(1) {
+            Value::Text { content: second } => Value::Text { content: first + second },
+            _ => null,
+        },
+        _ => null,
+    };
+}
+
+fn squareRoot(value : f64) : f64 {
+    return value.sqrt();
+}
+
+fn larger(first : f64, second : f64) : f64 {
+    return first.max(second);
+}
+
+fn smaller(first : f64, second : f64) : f64 {
+    return first.min(second);
+}
+
+fn absolute(value : f64) : f64 {
+    return match value < 0.0 {
+        true => -value,
+        false => value,
+    };
+}
+
+// ─── Fermetures ─────────────────────────────────────────────────────────────
+
+class Closure(
+    readonly parameters : string[],
+    readonly body : Shared<Expr>,
+    readonly scope : Shared<Scope>,
+) implements Callable {
+    pub fn name(self) : string {
+        return "λ/${self.parameters.length}";
+    }
+
+    pub fn invoke(self, own arguments : ArrayList<Value>, at : Position) : Value ! EvaluationFailure {
+        if (arguments.size() != self.parameters.length) {
+            throw ArityMismatch(self.name(), self.parameters.length, arguments.size(), at);
+        }
+        let frame : Shared<Scope> = share new Scope(self.scope);
+        for (index, parameter of self.parameters) {
+            frame.define(parameter, arguments.takeAt(index)); // (proposé : takeAt déplace l'élément)
+        }
+        return self.body.evaluate(frame);
+    }
+}
+
+// ─── Évaluation ─────────────────────────────────────────────────────────────
+
+fn requireBoolean(value : Value, at : Position) : Value ! TypeMismatch {
+    return match value {
+        Value::Boolean { value: flag } => Value::Boolean { value: flag },
+        other => throw TypeMismatch("un booléen", other.typeName(), at),
+    };
+}
+
+fn valuesEqual(left : Value, right : Value) : bool {
+    return match left {
+        Value::Number { value: first } => match right {
+            Value::Number { value: second } => first == second,
+            _ => false,
+        },
+        Value::Boolean { value: first } => match right {
+            Value::Boolean { value: second } => first == second,
+            _ => false,
+        },
+        Value::Text { content: first } => match right {
+            Value::Text { content: second } => first == second,
+            _ => false,
+        },
+        Value::Nothing => match right {
+            Value::Nothing => true,
+            _ => false,
+        },
+        // Identité de handle : (proposé) une forme, `===` ayant été retiré du registre.
+        Value::Function { callable: first } => match right {
+            Value::Function { callable: second } => first === second,
+            _ => false,
+        },
+    };
+}
+
+fn nonZero(divisor : f64, at : Position) : f64 ! DivisionByZero {
+    match divisor == 0.0 {
+        true => throw DivisionByZero(at),
+        false => {},
+    }
+    return divisor;
+}
+
+fn applyUnary(operator : UnaryOperator, operand : Value, at : Position) : Value ! TypeMismatch {
+    return match operator {
+        UnaryOperator::Negate => match operand {
+            Value::Number { value } => Value::Number { value: -value },
+            other => throw TypeMismatch("un nombre", other.typeName(), at),
+        },
+        UnaryOperator::Not => match operand {
+            Value::Boolean { value } => Value::Boolean { value: !value },
+            other => throw TypeMismatch("un booléen", other.typeName(), at),
+        },
+    };
+}
+
+// Trois scrutinés : le `match` nommant l'opérateur et les deux valeurs d'un coup garde la table lisible.
+fn applyBinary(operator : BinaryOperator, left : Value, right : Value, at : Position) : Value ! EvaluationFailure {
+    return match (operator, left, right) { // (proposé : motif de tuple)
+        (BinaryOperator::Add, Value::Number { value: a }, Value::Number { value: b }) => Value::Number { value: a + b },
+        (BinaryOperator::Add, Value::Text { content: a }, Value::Text { content: b }) => Value::Text { content: a + b },
+        (BinaryOperator::Subtract, Value::Number { value: a }, Value::Number { value: b }) => Value::Number { value: a - b },
+        (BinaryOperator::Multiply, Value::Number { value: a }, Value::Number { value: b }) => Value::Number { value: a * b },
+        (BinaryOperator::Divide, Value::Number { value: a }, Value::Number { value: b }) => Value::Number { value: a / nonZero(b, at) },
+        (BinaryOperator::Modulo, Value::Number { value: a }, Value::Number { value: b }) => Value::Number { value: a % nonZero(b, at) },
+        (BinaryOperator::Power, Value::Number { value: a }, Value::Number { value: b }) => Value::Number { value: a.pow(b) },
+        (BinaryOperator::Less, Value::Number { value: a }, Value::Number { value: b }) => Value::Boolean { value: a < b },
+        (BinaryOperator::LessEqual, Value::Number { value: a }, Value::Number { value: b }) => Value::Boolean { value: a <= b },
+        (BinaryOperator::Greater, Value::Number { value: a }, Value::Number { value: b }) => Value::Boolean { value: a > b },
+        (BinaryOperator::GreaterEqual, Value::Number { value: a }, Value::Number { value: b }) => Value::Boolean { value: a >= b },
+        (BinaryOperator::Equal, a, b) => Value::Boolean { value: valuesEqual(a, b) },
+        (BinaryOperator::NotEqual, a, b) => Value::Boolean { value: !valuesEqual(a, b) },
+        (other, a, b) => throw TypeMismatch(
+            "des opérandes acceptés par ${other.symbol()}",
+            "${a.typeName()} et ${b.typeName()}",
+            at,
+        ),
+    };
+}
+
+// ─── Interpréteur ───────────────────────────────────────────────────────────
+
+class Interpreter() {
+    globals : Shared<Scope> = share new Scope(null);
+
+    pub fn installBuiltins(mut self) : void {
+        let functions : Builtin[] = [
+            numericFunction("sqrt", squareRoot),
+            numericFunction("abs", absolute),
+            extremum("max", larger),
+            extremum("min", smaller),
+            new Builtin("length", 1, lengthOf),
+            new Builtin("concat", 2, concatenate),
+        ];
+        for (function of functions) {
+            self.globals.define(function.name(), Value::Function { callable: share function });
+        }
+    }
+
+    pub fn run(mut self, source : string) : Value ! SyntaxError, EvaluationFailure {
+        let program : Program = Parser::parseSource(source);
+        for (definition of program.definitions) {
+            self.globals.define(definition.name, definition.value.evaluate(self.globals));
+        }
+        return program.result.evaluate(self.globals);
+    }
+
+    pub fn finish(mut self) : void {
+        self.globals.clear();
+    }
+}
+
+fn newInterpreter() : Interpreter {
+    let interpreter = new Interpreter();
+    interpreter.installBuiltins();
+    return interpreter;
+}
+
+// Une source, une réponse textuelle : l'erreur devient une valeur de la table de tests.
+fn evaluateToText(source : string) : string {
+    let interpreter : Interpreter = newInterpreter();
+    defer interpreter.finish();
+    return render(interpreter.run(source)) catch e => "erreur : ${e.message}";
+}
+
+fn main() : i32 {
+    let source : string = """
+        # Les fonctions globales se voient entre elles : la récursion passe par là.
+        square = fn(x) => x * x;
+        fib = fn(n) => if n < 2 then n else fib(n - 1) + fib(n - 2);
+        twice = fn(f, x) => f(f(x));
+        let radius = 3 in
+        twice(square, radius) + fib(10) + length("axle") + sqrt(16)
+        """;
+    let interpreter : Interpreter = newInterpreter();
+    defer interpreter.finish();
+    let program : Program = Parser::parseSource(source) catch e {
+        println("syntaxe : ${e.message}");
+        return EXIT_FAILED;
+    };
+    println(show(program.result));
+    let value : Value = interpreter.run(source) catch e {
+        println("échec : ${e.message}");
+        return EXIT_FAILED;
+    };
+    println("résultat : ${render(value)}");
+    return EXIT_OK;
+}
+
+// ─── Tests ──────────────────────────────────────────────────────────────────
+
+struct EvaluationScenario {
+    pub source : string;
+    pub expected : string;
+}
+
+struct FailureScenario {
+    pub source : string;
+    pub line : i32;
+    pub column : i32;
+}
+
+struct ShapeScenario {
+    pub source : string;
+    pub expectedShape : string;
+}
+
+fn shapeOf(source : string) : string ! SyntaxError {
+    return show(Parser::parseSource(source).result);
+}
+
+test "table : expressions arithmétiques et priorités" {
+    let scenarios : EvaluationScenario[] = [
+        EvaluationScenario { source: "1 + 2 * 3", expected: "7" },
+        EvaluationScenario { source: "(1 + 2) * 3", expected: "9" },
+        EvaluationScenario { source: "2 ^ 3 ^ 2", expected: "512" },
+        EvaluationScenario { source: "10 - 4 - 3", expected: "3" },
+        EvaluationScenario { source: "7 % 4 + 1.5", expected: "4.5" },
+        EvaluationScenario { source: "-2 ^ 2", expected: "4" },
+        EvaluationScenario { source: "1 < 2 && 2 < 3", expected: "true" },
+        EvaluationScenario { source: "1 > 2 || !false", expected: "true" },
+        EvaluationScenario { source: "\"a\" + \"b\" == \"ab\"", expected: "true" },
+        EvaluationScenario { source: "1 == 1 != false", expected: "true" },
+    ];
+    for (scenario of scenarios) {
+        assertEq(evaluateToText(scenario.source), scenario.expected, "source : ${scenario.source}");
+    }
+}
+
+test "table : la forme parenthésée révèle l'associativité" {
+    let scenarios : ShapeScenario[] = [
+        ShapeScenario { source: "1 + 2 * 3", expectedShape: "(1 + (2 * 3))" },
+        ShapeScenario { source: "1 - 2 - 3", expectedShape: "((1 - 2) - 3)" },
+        ShapeScenario { source: "2 ^ 3 ^ 2", expectedShape: "(2 ^ (3 ^ 2))" },
+        ShapeScenario { source: "a || b && c", expectedShape: "(a || (b && c))" },
+        ShapeScenario { source: "-x + !y", expectedShape: "((-x) + (!y))" },
+        ShapeScenario { source: "f(1)(2)", expectedShape: "f(1)(2)" },
+        ShapeScenario { source: "fn(a, b) => a + b", expectedShape: "(fn(a, b) => (a + b))" },
+    ];
+    for (scenario of scenarios) {
+        assertEq(shapeOf(scenario.source), scenario.expectedShape, "source : ${scenario.source}");
+    }
+}
+
+test "table : liaisons, conditionnelles et fonctions" {
+    let scenarios : EvaluationScenario[] = [
+        EvaluationScenario { source: "let x = 4 in x * x", expected: "16" },
+        EvaluationScenario { source: "let x = 1 in let x = x + 1 in x", expected: "2" },
+        EvaluationScenario { source: "if 1 < 2 then \"oui\" else \"non\"", expected: "oui" },
+        EvaluationScenario { source: "double = fn(n) => n * 2; double(21)", expected: "42" },
+        EvaluationScenario { source: "add = fn(a) => fn(b) => a + b; add(3)(4)", expected: "7" },
+        EvaluationScenario { source: "fact = fn(n) => if n <= 1 then 1 else n * fact(n - 1); fact(5)", expected: "120" },
+        EvaluationScenario { source: "sqrt(16) + max(2, 9) + min(2, 9) + abs(-3)", expected: "18" },
+        EvaluationScenario { source: "concat(\"ax\", \"le\") + \"!\"", expected: "axle!" },
+        // valeur attendue calculée à la main, jamais exécutée
+        EvaluationScenario { source: "concat(\"ax\", \"le\") + length(\"abc\")", expected: "erreur : évaluation, ligne 1, colonne 21 : attendu des opérandes acceptés par +, trouvé un texte et un nombre" },
+    ];
+    for (scenario of scenarios) {
+        assertEq(evaluateToText(scenario.source), scenario.expected, "source : ${scenario.source}");
+    }
+}
+
+test "table : une erreur de syntaxe désigne la ligne et la colonne" {
+    let scenarios : FailureScenario[] = [
+        FailureScenario { source: "1 +", line: 1, column: 4 },
+        FailureScenario { source: "1 + $", line: 1, column: 5 },
+        FailureScenario { source: "let x = 1 x", line: 1, column: 11 },
+        FailureScenario { source: "(1 + 2", line: 1, column: 7 },
+        FailureScenario { source: "\"ouvert", line: 1, column: 1 },
+        FailureScenario { source: "1 & 2", line: 1, column: 3 },
+        FailureScenario { source: "1 +\n  * 2", line: 2, column: 3 },
+        FailureScenario { source: "fn(1) => 2", line: 1, column: 4 },
+    ];
+    for (scenario of scenarios) {
+        try {
+            Parser::parseSource(scenario.source);
+            assert(false, "aucune erreur pour : ${scenario.source}");
+        } catch e : SyntaxError {
+            assertEq(e.at.line, scenario.line, "ligne de : ${scenario.source}");
+            assertEq(e.at.column, scenario.column, "colonne de : ${scenario.source}");
+        }
+    }
+}
+
+test "chaque cause d'évaluation lève son exception" {
+    let interpreter : Interpreter = newInterpreter();
+    defer interpreter.finish();
+    try {
+        interpreter.run("inconnue + 1");
+        assert(false);
+    } catch e : UnboundVariable {
+        assertEq(e.name, "inconnue");
+    }
+    try {
+        interpreter.run("1 / 0");
+        assert(false);
+    } catch e : DivisionByZero {
+        assertEq(e.at.column, 3);
+    }
+    try {
+        interpreter.run("1 + \"a\"");
+        assert(false);
+    } catch e : TypeMismatch {
+        assertEq(e.expected, "des opérandes acceptés par +");
+    }
+    try {
+        interpreter.run("3(4)");
+        assert(false);
+    } catch e : NotCallable {
+        assertEq(e.found, "un nombre");
+    }
+    try {
+        interpreter.run("sqrt(1, 2)");
+        assert(false);
+    } catch e : ArityMismatch {
+        assertEq(e.expected, 1);
+        assertEq(e.found, 2);
+    }
+}
+
+test "attraper la base couvre toutes les erreurs d'évaluation" {
+    let interpreter : Interpreter = newInterpreter();
+    defer interpreter.finish();
+    var caught : i32 = 0;
+    for (source of ["x", "1 / 0", "true + 1", "1(2)", "abs()"]) {
+        try {
+            interpreter.run(source);
+        } catch e : EvaluationFailure {
+            caught = caught + 1;
+        }
+    }
+    assertEq(caught, 5);
+}
+
+test "une imbrication trop profonde est une erreur de syntaxe, pas un débordement de pile" {
+    var source : string = "1";
+    for (level of 0..MAXIMUM_NESTING + 1) {
+        source = "(" + source + ")";
+    }
+    try {
+        Parser::parseSource(source);
+        assert(false);
+    } catch e : SyntaxError {
+        assert(e.detail.contains("imbriquée"));
+    }
+}
+
+test "une fermeture retient sa portée et la récursion passe par les globales" {
+    assertEq(evaluateToText("make = fn(n) => fn(x) => x + n; plusTen = make(10); plusTen(5)"), "15");
+    assertEq(evaluateToText("fib = fn(n) => if n < 2 then n else fib(n - 1) + fib(n - 2); fib(15)"), "610");
+}
+
+test "les opérateurs && et || ne forcent pas leur droite" {
+    assertEq(evaluateToText("false && (1 / 0 > 0)"), "false");
+    assertEq(evaluateToText("true || (1 / 0 > 0)"), "true");
+    assert(evaluateToText("true && (1 / 0 > 0)").startsWith("erreur"));
+}
+
+test "la position d'un nœud binaire est celle de son opérateur" {
+    let program : Program = Parser::parseSource("1 + 5(2)");
+    assertEq(positionOf(program.result), Position { line: 1, column: 3 });
+}

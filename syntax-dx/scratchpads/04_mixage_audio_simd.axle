@@ -1,0 +1,749 @@
+// Moteur de mixage audio : décodage de paquets, mixage f32x8, sortie dans une tâche, export C.
+// Exerce : vecteurs f32x8, @vectorize(must | may), spawn + timeout, extern "C" importé et exporté,
+// accesseurs en méthodes, own struct, enum à charge nommée, test.
+// Syntaxe cible alignée sur SYNTHESE.md ; ne compile pas avec le compilateur actuel ; (proposé) marque ce qui n'existe pas.
+// (proposé) annotations en `clé: valeur` ; la forme construite est `clé = valeur`.
+
+use std::collections::ArrayList;
+use std::concurrent::BoundedChannel;
+use std::io::FileInputStream;
+use std::sys::Process;   // (proposé)
+
+// ─── Constantes ──────────────────────────────────────────────────────────────
+
+const LANES : i32 = 8;
+const BLOCK_FRAMES : i32 = 256;
+const PACKETS_PER_BLOCK : i32 = 4;
+const MAX_SOURCES : i32 = 32;
+const SAMPLE_RATE : i32 = 48000;
+const SIMD_ALIGNMENT : i32 = 32;
+const BYTES_PER_SAMPLE : i32 = 2;
+
+const FRAME_MAGIC : u32 = 0x41584C45;
+const FLAG_GAP : u8 = 0b0000_0001;
+const FLAG_END : u8 = 0b0000_0010;
+
+// La disposition est le format de fil : ces constantes viennent de la
+// structure, jamais de chiffres recopiés, pour qu'un champ déplacé casse la
+// compilation au lieu de décaler une lecture.
+const HEADER_BYTES : i32 = sizeof<FrameHeader>();   // (proposé) sizeof<T>() et offsetof<T>()
+const MAGIC_OFFSET : i32 = offsetof<FrameHeader>(magic);
+const SOURCE_ID_OFFSET : i32 = offsetof<FrameHeader>(sourceId);
+const SAMPLE_COUNT_OFFSET : i32 = offsetof<FrameHeader>(sampleCount);
+const FLAGS_OFFSET : i32 = offsetof<FrameHeader>(flags);
+
+const PCM_FULL_SCALE : f32 = 32767.0;
+const PCM_SCALE : f32 = 1.0 / 32768.0;
+const CLIP_LEVEL : f32 = 1.0;
+const MASTER_GAIN : f32 = 0.8;
+const VOICE_GAIN_BASE : f32 = 1.0;
+const ENVELOPE_SMOOTHING : f32 = 0.05;
+
+const CHECKSUM_SEED : u32 = 2166136261;
+const CHECKSUM_PRIME : u32 = 16777619;
+
+const OUTPUT_QUEUE_DEPTH : i32 = 4;
+const OUTPUT_DEADLINE_MS : i64 = 5000;
+const STDOUT_DESCRIPTOR : i32 = 1;
+const MIXER_VERSION : u32 = 0x00010002;
+
+const TONE_PACKETS : i32 = 16;
+const TONE_FRAMES : i32 = 200;
+const TONE_STEP : f32 = 0.02;
+
+// ─── Types de fil et de mémoire ──────────────────────────────────────────────
+
+// `packed` : le format de fil n'a pas de remplissage, et un compilateur qui
+// réordonnerait ou alignerait les champs décalerait chaque lecture.
+@repr(C, packed)   // (proposé) @repr
+struct FrameHeader {
+    magic : u32;
+    sourceId : u16;
+    sampleCount : u16;
+    flags : u8;
+}
+
+// Aligné sur la largeur du vecteur : les chargements `f32x8` du noyau
+// partent d'une adresse alignée, la perte d'alignement coûte un découpage.
+@repr(C)
+@align(SIMD_ALIGNMENT)   // (proposé) @align
+struct VoiceBlock {
+    samples : f32[BLOCK_FRAMES];
+}
+
+// Détient un tableau : se déplace, donc `own struct`.
+own struct Packet {
+    sourceId : u16;
+    samples : f32[];
+}
+
+own struct PcmBlock {
+    sequence : i64;
+    samples : i16[];
+    frames : i32;
+    clipped : bool;
+}
+
+struct OutputTally {
+    blocks : i32;
+    frames : i32;
+    clippedBlocks : i32;
+    bytes : i64;
+    lastSequence : i64;
+}
+
+// Charge nommée : deux entiers `frames` de natures différentes ne se
+// permutent pas à la construction.
+enum Event {
+    Audio { frames : i32 },
+    Gap { frames : i32 },
+    End,
+}
+
+exception DecodeFailed(pub reason : string) {
+    message = "decode failed: ${reason}";
+}
+
+// ─── Bas niveau : FFI ────────────────────────────────────────────────────────
+
+@target(os: linux)
+@link(symbol: "write")
+extern "C" fn descriptorWrite(descriptor : i32, buffer : ptr<u8>, byteCount : i64) : i64;
+
+@link(symbol: "sqrtf")
+extern "C" fn libmSquareRoot(value : f32) : f32;
+
+// ─── Décodage ────────────────────────────────────────────────────────────────
+
+fn decodeHeader(bytes : u8[]) : FrameHeader ! DecodeFailed {
+    if (bytes.length < HEADER_BYTES) {
+        throw DecodeFailed("short header: ${bytes.length} bytes");
+    }
+    let magic = bytes.getU32BE(MAGIC_OFFSET);                 // (proposé) accesseurs d'octets en méthodes
+    if (magic != FRAME_MAGIC) {
+        throw DecodeFailed("bad magic 0x${magic.toHex()}");   // (proposé) toHex
+    }
+    return FrameHeader {
+        magic,
+        sourceId: bytes.getU16BE(SOURCE_ID_OFFSET),
+        sampleCount: bytes.getU16BE(SAMPLE_COUNT_OFFSET),
+        flags: bytes[FLAGS_OFFSET],
+    };
+}
+
+// Un motif sur tuple : l'exhaustivité descend dans les paires, un cas
+// oublié (fin et trou à la fois, par exemple) casse la compilation.
+fn eventOf(header : FrameHeader) : Event {
+    let isEnd = (header.flags & FLAG_END) != 0;
+    let isGap = (header.flags & FLAG_GAP) != 0;
+    let frames = header.sampleCount as i32;
+    return match (isEnd, isGap) {   // (proposé: motif de tuple)
+        (true, _) => Event::End,
+        (false, true) => Event::Gap { frames },
+        (false, false) => Event::Audio { frames },
+    };
+}
+
+/// Décode `count` échantillons PCM 16 bits big-endian à partir de l'octet `start`.
+///
+/// (proposé) `unsafe fn` : seul `unsafe { }` existe aujourd'hui.
+///
+/// # Safety
+/// `bytes` contient au moins `start + count * BYTES_PER_SAMPLE` octets et
+/// `out` au moins `count` emplacements : aucun accès ne vérifie ses bornes.
+unsafe fn decodeSamplesUnchecked(bytes : u8[], start : i32, mut out : f32[], count : i32) : void {
+    for (i of 0..count) {
+        let raw : i16 = bytes.getI16BEUnchecked(start + i * BYTES_PER_SAMPLE);   // (proposé)
+        out.setUnchecked(i, raw as f32 * PCM_SCALE);                              // (proposé)
+    }
+}
+
+fn decodePacket(bytes : u8[]) : Packet ! DecodeFailed {
+    let header = decodeHeader(bytes);
+    let frames = header.sampleCount as i32;
+    let needed = HEADER_BYTES + frames * BYTES_PER_SAMPLE;
+    if (bytes.length < needed) {
+        throw DecodeFailed("short payload: ${bytes.length} bytes for ${frames} samples");
+    }
+    var samples = new f32[frames];
+    // La longueur vient d'être vérifiée : c'est elle qui rend les accès sans
+    // contrôle corrects, d'où un bloc `unsafe` par appel et rien autour.
+    unsafe {
+        decodeSamplesUnchecked(bytes, HEADER_BYTES, mut samples, frames);
+    }
+    return Packet { sourceId: header.sourceId, samples: own samples };
+}
+
+fn encodePacket(sourceId : u16, flags : u8, samples : f32[]) : u8[] {
+    let frames = samples.length;
+    var bytes = new u8[HEADER_BYTES + frames * BYTES_PER_SAMPLE];
+    bytes.setU32BE(MAGIC_OFFSET, FRAME_MAGIC);                 // (proposé)
+    bytes.setU16BE(SOURCE_ID_OFFSET, sourceId);
+    bytes.setU16BE(SAMPLE_COUNT_OFFSET, u16::exact(frames));
+    bytes[FLAGS_OFFSET] = flags;
+    for (i of 0..frames) {
+        let pcm = i16::clamp((samples[i] * PCM_FULL_SCALE).round().truncToInt());
+        bytes.setI16BE(HEADER_BYTES + i * BYTES_PER_SAMPLE, pcm);   // (proposé)
+    }
+    return bytes;
+}
+
+// Le `wrap` est voulu : un hachage FNV vit du débordement modulo 2^32.
+@overflow(wrap)   // (proposé) @overflow
+fn checksumStep(state : u32, byte : u8) : u32 {
+    return (state ^ (byte as u32)) * CHECKSUM_PRIME;
+}
+
+fn checksum(bytes : u8[]) : u32 {
+    var state = CHECKSUM_SEED;
+    for (byte of bytes) {
+        state = checksumStep(state, byte);
+    }
+    return state;
+}
+
+// ─── Lecture depuis un fichier ───────────────────────────────────────────────
+
+class PacketReader(readonly stream : FileInputStream) implements Closeable {
+    // Rend moins d'octets que demandé en fin de fichier : la fin n'est pas une erreur.
+    pub parks fn nextBytes(mut self, want : i32) : u8[] ! IOException {
+        var out = new u8[want];
+        var got = 0;
+        while (got < want) {
+            let value : i32 = self.stream.read();
+            if (value < 0) {
+                break;
+            }
+            out[got] = u8::exact(value);
+            got += 1;
+        }
+        return out.prefix(got);   // (proposé) copie des `got` premiers éléments
+    }
+
+    // `null` : fin propre entre deux paquets. Une coupure au milieu est une erreur.
+    pub parks fn next(mut self) : Packet | null ! IOException, DecodeFailed {
+        let header = self.nextBytes(HEADER_BYTES);
+        if (header.length == 0) {
+            return null;
+        }
+        let frames = decodeHeader(header).sampleCount as i32;
+        let body = self.nextBytes(frames * BYTES_PER_SAMPLE);
+        return decodePacket(header.concat(body));   // (proposé)
+    }
+
+    pub fn close(mut self) : void ! IOException {
+        self.stream.close();
+    }
+}
+
+fn loadPackets(path : string) : Packet[] ! IOException, DecodeFailed {
+    let reader = new PacketReader(new FileInputStream(path));
+    defer reader.close();
+    let loaded = new ArrayList<Packet>();   // (proposé) une liste accepte un `own struct` par déplacement
+    while (true) {
+        match reader.next() {
+            null => { break; }
+            packet => { loaded.add(own packet); }
+        }
+    }
+    return loaded.toArray();   // (proposé) toArray
+}
+
+// ─── Noyaux ──────────────────────────────────────────────────────────────────
+
+// Contrat : si la boucle ne se vectorise pas (une borne non prouvée, un
+// alias), la ligne de l'annotation est refusée au lieu de rester scalaire en silence.
+fn applyGain(mut buffer : f32[], gain : f32, count : i32) : void {
+    let limit = count.min(buffer.length);
+    @vectorize(must)   // (proposé) verdict must | may
+    for (i of 0..limit) {
+        buffer[i] = buffer[i] * gain;
+    }
+}
+
+// Référence scalaire : le test compare le noyau vectoriel à cette boucle.
+fn mixScalar(mut target : f32[], source : f32[], gain : f32, count : i32) : void {
+    let limit = count.min(target.length).min(source.length);
+    @vectorize(must)
+    for (i of 0..limit) {
+        target[i] += source[i] * gain;
+    }
+}
+
+// Rend le nombre de voies écrêtées, pour que l'appelant sache si le bloc a saturé.
+fn mixVectorised(mut block : VoiceBlock, source : f32[], gain : f32, count : i32) : i32 {
+    let limit = count.min(BLOCK_FRAMES).min(source.length);
+    let vectorEnd = limit - limit % LANES;
+    let gainVector = f32x8::splat(gain);
+    let ceiling = f32x8::splat(CLIP_LEVEL);
+    let lowerBound = f32x8::splat(-CLIP_LEVEL);
+    var clipped = 0;
+
+    for (i of 0..vectorEnd step LANES) {   // (proposé) step
+        let mixed = f32x8::load(source, i).fma(gainVector, f32x8::load(block.samples, i));
+        let above : Mask<f32x8> = mixed.gt(ceiling);   // (proposé) Mask<V>
+        let below : Mask<f32x8> = mixed.lt(lowerBound);
+        clipped += (above | below).count();
+        let limited = below.select(lowerBound, above.select(ceiling, mixed));
+        limited.store(block.samples, i);
+    }
+
+    for (i of vectorEnd..limit) {
+        let raw = block.samples[i] + source[i] * gain;
+        let limited = raw.min(CLIP_LEVEL).max(-CLIP_LEVEL);
+        if (limited != raw) {
+            clipped += 1;
+        }
+        block.samples[i] = limited;
+    }
+    return clipped;
+}
+
+// Une dépendance de boucle (`previous`) : le compilateur peut refuser, et
+// `may` dit que c'est acceptable, à lui de répondre pourquoi dans les reçus.
+fn smoothEnvelope(mut envelope : f32[], input : f32[], count : i32) : void {
+    let limit = count.min(envelope.length).min(input.length);
+    var previous : f32 = 0.0;
+    @vectorize(may)
+    for (i of 0..limit) {
+        previous = previous + (input[i].abs() - previous) * ENVELOPE_SMOOTHING;
+        envelope[i] = previous;
+    }
+}
+
+fn peakOf(samples : f32[], count : i32) : f32 {
+    var peak : f32 = 0.0;
+    let limit = count.min(samples.length);
+    @vectorize(may)
+    for (i of 0..limit) {
+        peak = peak.max(samples[i].abs());
+    }
+    return peak;
+}
+
+fn rootMeanSquare(samples : f32[], count : i32) : f32 {
+    let limit = count.min(samples.length);
+    if (limit == 0) {
+        return 0.0;
+    }
+    var energy : f32 = 0.0;
+    for (i of 0..limit) {
+        energy += samples[i] * samples[i];
+    }
+    var mean : f32 = 0.0;
+    mean = energy / limit as f32;
+    var root : f32 = 0.0;
+    unsafe {
+        root = libmSquareRoot(mean);
+    }
+    return root;
+}
+
+// Saturation voulue : deux PCM 16 bits qui se somment ne repassent pas de
+// l'autre côté de zéro quand ils dépassent la plage.
+@overflow(saturate)
+fn mixSample(first : i16, second : i16) : i16 {
+    return first + second;
+}
+
+fn mixPcmBlocks(first : PcmBlock, second : PcmBlock) : PcmBlock {
+    let frames = first.frames.max(second.frames);
+    var samples = new i16[frames];
+    for (i of 0..frames) {
+        let left = match i < first.frames {
+            true => first.samples[i],
+            false => 0,
+        };
+        let right = match i < second.frames {
+            true => second.samples[i],
+            false => 0,
+        };
+        samples[i] = mixSample(left, right);
+    }
+    return PcmBlock {
+        sequence: first.sequence,
+        samples: own samples,
+        frames,
+        clipped: first.clipped || second.clipped,
+    };
+}
+
+// ─── Mixeur ──────────────────────────────────────────────────────────────────
+
+fn voiceGain(sourceId : u16) : f32 {
+    let slot = (sourceId as i32) % MAX_SOURCES;
+    return VOICE_GAIN_BASE / (slot + 1) as f32;
+}
+
+class Mixer(readonly masterGain : f32) {
+    accumulator : VoiceBlock = VoiceBlock { samples: f32[BLOCK_FRAMES](0.0) };
+    longest : i32 = 0;
+    clippedLanes : i32 = 0;
+
+    pub fn add(mut self, packet : Packet, gain : f32) : void {
+        let frames = packet.samples.length.min(BLOCK_FRAMES);
+        self.clippedLanes += mixVectorised(mut self.accumulator, packet.samples, gain * self.masterGain, frames);
+        self.longest = self.longest.max(frames);
+    }
+
+    pub fn hasPending(self) : bool {
+        return self.longest > 0;
+    }
+
+    pub fn drain(mut self, sequence : i64) : PcmBlock {
+        var pcm = new i16[self.longest];
+        @unroll(LANES)
+        for (i of 0..self.longest) {
+            pcm[i] = i16::clamp((self.accumulator.samples[i] * PCM_FULL_SCALE).round().truncToInt());
+        }
+        let block = PcmBlock {
+            sequence,
+            samples: own pcm,
+            frames: self.longest,
+            clipped: self.clippedLanes > 0,
+        };
+        self.accumulator = VoiceBlock { samples: f32[BLOCK_FRAMES](0.0) };
+        self.longest = 0;
+        self.clippedLanes = 0;
+        return block;
+    }
+}
+
+// ─── Sorties ─────────────────────────────────────────────────────────────────
+
+trait PcmSink : Closeable {
+    parks fn write(mut self, block : PcmBlock) : i64 ! IOException;
+}
+
+// Le descripteur appartient à l'appelant : fermer le puits ne le ferme pas.
+class DescriptorSink(readonly descriptor : i32) implements PcmSink {
+    pub parks fn write(mut self, block : PcmBlock) : i64 ! IOException {
+        let byteCount = (block.frames * BYTES_PER_SAMPLE) as i64;
+        var written : i64 = 0;
+        unsafe {
+            written = descriptorWrite(self.descriptor, block.samples.pointer() as ptr<u8>, byteCount);   // (proposé) pointer()
+        }
+        if (written < 0) {
+            throw IOException("write failed on descriptor ${self.descriptor}");
+        }
+        return written;
+    }
+
+    pub fn close(mut self) : void { }
+}
+
+class DiscardSink implements PcmSink {
+    pub fn write(mut self, block : PcmBlock) : i64 {
+        return (block.frames * BYTES_PER_SAMPLE) as i64;
+    }
+
+    pub fn close(mut self) : void { }
+}
+
+// Thread dédié : l'écriture bloque sur le périphérique, et elle ne doit pas
+// retenir la boucle qui mixe.
+fn outputLoop(inbox : BoundedChannel<PcmBlock>, own sink : PcmSink) : OutputTally ! IOException {
+    defer sink.close();
+    var tally = OutputTally { blocks: 0, frames: 0, clippedBlocks: 0, bytes: 0, lastSequence: -1 };
+    while (true) {
+        match inbox.receive() {
+            null => { return tally; }
+            block => {
+                tally.bytes += sink.write(block);
+                tally.blocks += 1;
+                tally.frames += block.frames;
+                tally.lastSequence = block.sequence;
+                if (block.clipped) {
+                    tally.clippedBlocks += 1;
+                }
+            }
+        }
+    }
+}
+
+pub parks fn runMixer(own packets : Packet[], own sink : PcmSink) : OutputTally ! IOException, TimeoutException {
+    let queue : BoundedChannel<PcmBlock> = new BoundedChannel(OUTPUT_QUEUE_DEPTH);
+    let output = spawn outputLoop(queue, own sink);
+    let mixer = new Mixer(MASTER_GAIN);
+    var sequence : i64 = 0;
+    {
+        // Bloc à part : la file se ferme avant l'attente du thread, y compris
+        // quand le mixage lève, sinon le thread attendrait un bloc à jamais.
+        defer queue.close();
+        for (index, packet of packets) {
+            mixer.add(packet, voiceGain(packet.sourceId));
+            if ((index + 1) % PACKETS_PER_BLOCK == 0) {
+                queue.send(mixer.drain(sequence));
+                sequence += 1;
+            }
+        }
+        if (mixer.hasPending()) {
+            queue.send(mixer.drain(sequence));
+        }
+    }
+    // `spawn` et non `thread` : seul un Future rend une valeur et accepte `timeout`, et la cible d'un spawn peut attendre sur la file.
+    return output.timeout(OUTPUT_DEADLINE_MS);
+}
+
+// ─── Export C ────────────────────────────────────────────────────────────────
+
+@repr(C)
+struct MixerStats {
+    peak : f32;
+    blocks : u32;
+    clippedBlocks : u32;
+}
+
+/// C : `float axle_mixer_peak(const float *samples, int count);`
+extern "C" fn axle_mixer_peak(samples : ptr<f32>, count : i32) : f32 {
+    var peak : f32 = 0.0;
+    for (i of 0..count) {
+        unsafe {
+            peak = peak.max(samples.getUnchecked(i).abs());   // (proposé) ptr<T>.getUnchecked
+        }
+    }
+    return peak;
+}
+
+/// C : `void axle_mixer_stats(MixerStats *out, float peak, unsigned blocks, unsigned clipped);`
+extern "C" fn axle_mixer_stats(out : ptr<MixerStats>, peak : f32, blocks : u32, clippedBlocks : u32) : void {
+    unsafe {
+        out.write(MixerStats { peak, blocks, clippedBlocks });   // (proposé) ptr<T>.write
+    }
+}
+
+extern "C" fn axle_mixer_version() : u32 {
+    return MIXER_VERSION;
+}
+
+// ─── Programme ───────────────────────────────────────────────────────────────
+
+// Dent de scie : évite tout calcul trigonométrique, donc toute conversion
+// flottant vers flottant, et reste déterministe d'un hôte à l'autre.
+fn makeTone(sourceId : u16, frames : i32) : Packet {
+    var samples = new f32[frames];
+    var phase : f32 = -CLIP_LEVEL;
+    for (i of 0..frames) {
+        samples[i] = phase;
+        phase += TONE_STEP;
+        if (phase > CLIP_LEVEL) {
+            phase -= 2.0 * CLIP_LEVEL;
+        }
+    }
+    return Packet { sourceId, samples: own samples };
+}
+
+fn synthesise() : Packet[] ! DecodeFailed {
+    var packets = new Packet[TONE_PACKETS];
+    for (i of 0..TONE_PACKETS) {
+        let tone = makeTone(u16::exact(i % MAX_SOURCES), TONE_FRAMES);
+        // Un aller-retour par le fil : le décodeur est exercé par le programme lui-même.
+        let wire = encodePacket(tone.sourceId, 0, tone.samples);
+        packets[i] = decodePacket(wire);
+    }
+    return packets;
+}
+
+fn main() : i32 ! IOException, DecodeFailed, TimeoutException {
+    let arguments = Process::arguments();   // (proposé)
+    let packets = match arguments.length > 1 {
+        true => loadPackets(arguments[1]),
+        false => synthesise(),
+    };
+    let sink : PcmSink = match arguments.length > 2 {
+        true => new DescriptorSink(STDOUT_DESCRIPTOR),
+        false => new DiscardSink(),
+    };
+    let tally = runMixer(own packets, own sink);
+    println("blocks ${tally.blocks}, frames ${tally.frames}, clipped ${tally.clippedBlocks}, bytes ${tally.bytes}");
+    return 0;
+}
+
+// ─── Tests ───────────────────────────────────────────────────────────────────
+
+const EXPECTED_HEADER_BYTES : i64 = 9;
+const EXPECTED_SOURCE_ID_OFFSET : i64 = 4;
+const EPSILON : f32 = 0.00001;
+const RAMP_PERIOD : i32 = 7;
+const RAMP_STEP : f32 = 0.05;
+const TAIL_EXAMPLE_COUNT : i32 = 19;
+const EXPECTED_ABOVE_BITS : u32 = 0b0101_0010;
+const SATURATION_PROBE : i16 = 30000;
+
+fn rampSamples(count : i32) : f32[] {
+    var samples = new f32[count];
+    for (i of 0..count) {
+        samples[i] = (i % RAMP_PERIOD) as f32 * RAMP_STEP;
+    }
+    return samples;
+}
+
+test "the frame header layout is the wire format" {
+    assertEq(sizeof<FrameHeader>(), EXPECTED_HEADER_BYTES);
+    assertEq(offsetof<FrameHeader>(sourceId), EXPECTED_SOURCE_ID_OFFSET);
+}
+
+test "decodeHeader refuses a short buffer and a wrong magic" {
+    try {
+        decodeHeader(new u8[HEADER_BYTES - 1]);
+        fail("a short header must be refused");   // (proposé) fail(message)
+    } catch e : DecodeFailed {
+        assertTrue(e.reason.contains("short header"));
+    }
+    try {
+        decodeHeader(new u8[HEADER_BYTES]);
+        fail("an all-zero header has no magic");
+    } catch e : DecodeFailed {
+        assertTrue(e.reason.contains("bad magic"));
+    }
+}
+
+test "a packet survives the trip through the wire format" {
+    let samples = rampSamples(TAIL_EXAMPLE_COUNT);
+    let packet = decodePacket(encodePacket(3, 0, samples));
+    assertEq(packet.sourceId, 3);
+    assertEq(packet.samples.length, TAIL_EXAMPLE_COUNT);
+    for (i of 0..TAIL_EXAMPLE_COUNT) {
+        assertClose(packet.samples[i], samples[i], RAMP_STEP);   // (proposé) assertClose(a, b, tolerance) ; PCM 16 bits arrondit
+    }
+}
+
+test "decodePacket refuses a payload shorter than its header announces" {
+    let wire = encodePacket(1, 0, rampSamples(TAIL_EXAMPLE_COUNT));
+    try {
+        decodePacket(wire.prefix(wire.length - 1));
+        fail("a truncated payload must be refused");
+    } catch e : DecodeFailed {
+        assertTrue(e.reason.contains("short payload"));
+    }
+}
+
+test "eventOf reads the flags as an exhaustive pair" {
+    let audio = FrameHeader { magic: FRAME_MAGIC, sourceId: 1, sampleCount: 64, flags: 0 };
+    let gap = FrameHeader { magic: FRAME_MAGIC, sourceId: 1, sampleCount: 64, flags: FLAG_GAP };
+    let both = FrameHeader { magic: FRAME_MAGIC, sourceId: 1, sampleCount: 64, flags: FLAG_GAP | FLAG_END };
+    assertEq(eventOf(audio), Event::Audio { frames: 64 });
+    assertEq(eventOf(gap), Event::Gap { frames: 64 });
+    assertEq(eventOf(both), Event::End);
+}
+
+test "the vector kernel agrees with the scalar loop on every tail length" {
+    for (count of [0, 1, 7, 8, 9, 64, TAIL_EXAMPLE_COUNT]) {
+        let source = rampSamples(BLOCK_FRAMES);
+        var reference = new f32[BLOCK_FRAMES];
+        mixScalar(mut reference, source, MASTER_GAIN, count);
+        var block = VoiceBlock { samples: f32[BLOCK_FRAMES](0.0) };
+        mixVectorised(mut block, source, MASTER_GAIN, count);
+        for (i of 0..BLOCK_FRAMES) {
+            assertClose(block.samples[i], reference[i], EPSILON);
+        }
+    }
+}
+
+test "the vector kernel clips and counts the lanes it clipped" {
+    var loud = new f32[LANES + 1];
+    for (i of 0..loud.length) {
+        loud[i] = 2.0 * CLIP_LEVEL;
+    }
+    var block = VoiceBlock { samples: f32[BLOCK_FRAMES](0.0) };
+    let clipped = mixVectorised(mut block, loud, 1.0, loud.length);
+    assertEq(clipped, loud.length);
+    assertClose(block.samples[0], CLIP_LEVEL, EPSILON);
+    assertClose(block.samples[LANES], CLIP_LEVEL, EPSILON);
+}
+
+test "a mask counts, selects and reports its lanes" {
+    let values = f32x8(0.5, 2.0, -3.0, 0.1, 1.5, -0.2, 9.0, 0.0);
+    let ceiling = f32x8::splat(CLIP_LEVEL);
+    let above : Mask<f32x8> = values.gt(ceiling);
+    assertEq(above.count(), 3);
+    assertTrue(above.any());
+    assertFalse(above.all());
+    assertEq(above.bits(), EXPECTED_ABOVE_BITS);   // (proposé) Mask::bits : un bit par voie
+    assertEq(above.select(ceiling, values).lane(1), CLIP_LEVEL);
+    assertEq(above.select(ceiling, values).lane(2), -3.0);
+}
+
+test "a stepped loop visits each vector start and leaves the tail to the scalar loop" {
+    let starts = new ArrayList<i32>();
+    let vectorEnd = TAIL_EXAMPLE_COUNT - TAIL_EXAMPLE_COUNT % LANES;
+    for (i of 0..vectorEnd step LANES) {
+        starts.add(i);
+    }
+    var tail = 0;
+    for (i of vectorEnd..TAIL_EXAMPLE_COUNT) {
+        tail += 1;
+    }
+    assertEq(starts.size(), 2);
+    assertEq(starts.get(1), LANES);
+    assertEq(tail, TAIL_EXAMPLE_COUNT % LANES);
+}
+
+test "gain and envelope kernels keep their contracts" {
+    var buffer = rampSamples(BLOCK_FRAMES);
+    applyGain(mut buffer, 0.0, BLOCK_FRAMES);
+    assertEq(peakOf(buffer, BLOCK_FRAMES), 0.0);
+
+    var envelope = new f32[BLOCK_FRAMES];
+    smoothEnvelope(mut envelope, rampSamples(BLOCK_FRAMES), BLOCK_FRAMES);
+    assertTrue(envelope[BLOCK_FRAMES - 1] > 0.0);
+    assertTrue(envelope[BLOCK_FRAMES - 1] <= peakOf(rampSamples(BLOCK_FRAMES), BLOCK_FRAMES));
+}
+
+test "the root mean square of a constant signal is that constant" {
+    var constant = new f32[LANES];
+    for (i of 0..LANES) {
+        constant[i] = 0.5;
+    }
+    assertClose(rootMeanSquare(constant, LANES), 0.5, EPSILON);
+    assertEq(rootMeanSquare(constant, 0), 0.0);
+}
+
+test "mixing two PCM blocks saturates instead of wrapping" {
+    let loud = PcmBlock { sequence: 0, samples: own [SATURATION_PROBE, SATURATION_PROBE], frames: 2, clipped: false };
+    let louder = PcmBlock { sequence: 1, samples: own [SATURATION_PROBE], frames: 1, clipped: true };
+    let mixed = mixPcmBlocks(loud, louder);
+    assertEq(mixed.frames, 2);
+    assertEq(mixed.samples[0], i16::MAX);
+    assertEq(mixed.samples[1], SATURATION_PROBE);
+    assertTrue(mixed.clipped);
+}
+
+test "the checksum wraps on purpose and changes with its input" {
+    let first = checksum([1, 2, 3]);
+    let second = checksum([1, 2, 4]);
+    assertTrue(first != second);
+    assertEq(first, checksum([1, 2, 3]));
+}
+
+test "the mixer drains a block and starts the next one empty" {
+    let mixer = new Mixer(MASTER_GAIN);
+    mixer.add(Packet { sourceId: 0, samples: own rampSamples(TAIL_EXAMPLE_COUNT) }, 1.0);
+    assertTrue(mixer.hasPending());
+    let block = mixer.drain(7);
+    assertEq(block.sequence, 7);
+    assertEq(block.frames, TAIL_EXAMPLE_COUNT);
+    assertFalse(mixer.hasPending());
+}
+
+test "the output thread reports what the mixer sent" {
+    var packets = new Packet[PACKETS_PER_BLOCK + 1];
+    for (i of 0..packets.length) {
+        packets[i] = makeTone(u16::exact(i), TONE_FRAMES);
+    }
+    let tally = runMixer(own packets, own new DiscardSink());
+    assertEq(tally.blocks, 2);
+    assertEq(tally.lastSequence, 1);
+    assertEq(tally.frames, 2 * TONE_FRAMES);
+    assertEq(tally.bytes, (2 * TONE_FRAMES * BYTES_PER_SAMPLE) as i64);
+}
+
+test "the exported C peak agrees with the safe kernel" {
+    let samples = rampSamples(TAIL_EXAMPLE_COUNT);
+    var exported : f32 = 0.0;
+    unsafe {
+        exported = axle_mixer_peak(samples.pointer(), TAIL_EXAMPLE_COUNT);
+    }
+    assertEq(exported, peakOf(samples, TAIL_EXAMPLE_COUNT));
+    assertEq(axle_mixer_version(), MIXER_VERSION);
+}

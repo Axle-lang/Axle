@@ -1,0 +1,186 @@
+//! The file store: a `MemoryStore` that rewrites one tab-separated file after every change.
+//!
+//! Line format: `id`, `priority`, `due date or -`, `finished at (epoch ms) or -`, `title`.
+
+use std::collections::ArrayList;
+use std::io::{BufferedReader, BufferedWriter, File}; // `BufferedWriter::create`, `File::rename` (proposé)
+use std::lang::IOException;
+use std::time::{Date, Instant}; // (proposé)
+
+use crate::model::{AlreadyDone, InvalidTitle, Priority, Task, TaskDraft, TaskId};
+use crate::store::{MemoryStore, Store, StoreFailure, TaskFilter, TaskNotFound};
+
+const FIELD_SEPARATOR : string = "\t";
+const FIELD_COUNT : i32 = 5;
+const NO_VALUE : string = "-";
+const TEMPORARY_SUFFIX : string = ".tmp";
+
+const ID_FIELD : i32 = 0;
+const PRIORITY_FIELD : i32 = 1;
+const DUE_FIELD : i32 = 2;
+const FINISHED_FIELD : i32 = 3;
+const TITLE_FIELD : i32 = 4;
+
+/// Line breaks and tabs would split a record, so they are written as a space.
+fn flatten(title : string) : string {
+    return title.replace("\t", " ").replace("\n", " ");
+}
+
+fn encode(task : Task) : string {
+    let due : string = match task.dueOn {
+        null => NO_VALUE,
+        date => date.toString(),
+    };
+    let finished : string = match task.completedAt {
+        null => NO_VALUE,
+        at => "${at.toEpochMillis()}", // (proposé)
+    };
+    let fields : string[] = ["${task.id.value}", task.priority.label(), due, finished, flatten(task.title)];
+    return fields.join(FIELD_SEPARATOR);
+}
+
+/// Reads one line. Every refusal names the line, so a hand-edited file is repaired from the message alone.
+fn decode(line : string, lineNumber : i32) : Task ! StoreFailure {
+    let fields : string[] = line.split(FIELD_SEPARATOR);
+    if (fields.length != FIELD_COUNT) {
+        throw StoreFailure("line ${lineNumber}: expected ${FIELD_COUNT} fields, found ${fields.length}");
+    }
+
+    let id : i64 = i64::parse(fields[ID_FIELD])
+        catch e => throw StoreFailure("line ${lineNumber}: the id is not a number");
+    let priority : Priority = Priority::parse(fields[PRIORITY_FIELD])
+        catch e => throw StoreFailure("line ${lineNumber}: ${e.message}");
+    let dueOn : Date | null = match fields[DUE_FIELD] {
+        NO_VALUE => null,
+        text => Date::parse(text) catch e => throw StoreFailure("line ${lineNumber}: ${e.message}"),
+    };
+    let completedAt : Instant | null = match fields[FINISHED_FIELD] {
+        NO_VALUE => null,
+        text => Instant::fromEpochMillis(
+            i64::parse(text) catch e => throw StoreFailure("line ${lineNumber}: the finish time is not a number"),
+        ),
+    };
+    return new Task(TaskId { value: id }, fields[TITLE_FIELD], priority, dueOn, completedAt)
+        catch e : InvalidTitle => throw StoreFailure("line ${lineNumber}: ${e.message}");
+}
+
+fn readTasks(path : string) : Task[] ! StoreFailure {
+    let tasks : ArrayList<Task> = new ArrayList();
+    try (reader : BufferedReader = BufferedReader::open(path)) {
+        var lineNumber : i32 = 0;
+        while (true) {
+            let line : string | null = reader.readLine();
+            if (line == null) {
+                break;
+            }
+            lineNumber = lineNumber + 1;
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            tasks.add(decode(line, lineNumber));
+        }
+    } catch e : IOException {
+        throw StoreFailure("cannot read ${path}: ${e.message}");
+    }
+    return tasks.toArray(); // (proposé)
+}
+
+/// Writes next to the target and renames over it, so a crash leaves the old file or the new one, never half of each.
+fn writeTasks(path : string, tasks : Task[]) : void ! StoreFailure {
+    let temporary : string = path + TEMPORARY_SUFFIX;
+    try (writer : BufferedWriter = BufferedWriter::create(temporary)) {
+        for (task of tasks) {
+            writer.writeLine(encode(task));
+        }
+    } catch e : IOException {
+        throw StoreFailure("cannot write ${temporary}: ${e.message}");
+    }
+    File::rename(temporary, path) catch e : IOException {
+        throw StoreFailure("cannot replace ${path}: ${e.message}");
+    };
+}
+
+pub class FileStore(readonly path : string, readonly inner : MemoryStore) implements Store {
+    /// Opens the file when it exists and starts empty when it does not; the file appears on the first change.
+    pub static fn open(path : string) : FileStore ! StoreFailure {
+        let inner : MemoryStore = new MemoryStore();
+        if (File::exists(path)) {
+            inner.restore(readTasks(path));
+        }
+        return new FileStore(path, inner);
+    }
+
+    /// A failed save leaves the change in memory and reports it. The store stays usable, and the next
+    /// save that succeeds writes everything, so the failure costs one retry and no data.
+    pub fn insert(mut self, draft : TaskDraft) : Task ! InvalidTitle, StoreFailure {
+        let task : Task = self.inner.insert(draft);
+        self.save();
+        return task;
+    }
+
+    pub fn find(self, id : TaskId) : Task | null {
+        return self.inner.find(id);
+    }
+
+    pub fn list(self, filter : TaskFilter) : Task[] {
+        return self.inner.list(filter);
+    }
+
+    pub fn complete(mut self, id : TaskId, at : Instant) : Task ! TaskNotFound, AlreadyDone, StoreFailure {
+        let task : Task = self.inner.complete(id, at);
+        self.save();
+        return task;
+    }
+
+    pub fn count(self) : i32 {
+        return self.inner.count();
+    }
+
+    fn save(self) : void ! StoreFailure {
+        writeTasks(self.path, self.inner.snapshot());
+    }
+}
+
+const SAMPLE_ID : i64 = 7;
+const SAMPLE_FINISHED_MS : i64 = 1800000000000;
+
+fn sample(title : string, completedAt : Instant | null) : Task {
+    return new Task(TaskId { value: SAMPLE_ID }, title, Priority::High, null, completedAt);
+}
+
+test "an open task survives a round trip through its line" {
+    let original : Task = sample("call the bank", null);
+    let restored : Task = decode(encode(original), 1);
+
+    assertEq(restored.id, original.id);
+    assertEq(restored.title, original.title);
+    assertEq(restored.priority, Priority::High);
+    assertTrue(!restored.isDone());
+}
+
+test "a finished task keeps the instant it was finished" {
+    let finishedAt : Instant = Instant::fromEpochMillis(SAMPLE_FINISHED_MS);
+    let restored : Task = decode(encode(sample("ship it", finishedAt)), 1);
+    assertEq(restored.completedAt, finishedAt);
+}
+
+test "a tab in a title does not split the record" {
+    let restored : Task = decode(encode(sample("a\tb", null)), 1);
+    assertEq(restored.title, "a b");
+}
+
+test "a line with a missing field names its number" {
+    var reason : string = "";
+    decode("7\thigh\t-", 12) catch e : StoreFailure {
+        reason = e.reason;
+    };
+    assertTrue(reason.startsWith("line 12:"));
+}
+
+test "a line with an unknown priority is refused, not defaulted" {
+    var reason : string = "";
+    decode("7\tsoon\t-\t-\ttitle", 3) catch e : StoreFailure {
+        reason = e.reason;
+    };
+    assertTrue(reason.contains("unknown priority"));
+}

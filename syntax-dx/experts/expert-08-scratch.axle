@@ -1,0 +1,485 @@
+// ledger : ingestion d'un journal d'écritures, validation, application à
+// des soldes, publication vers des puits, puis contrôle de cohérence.
+//
+// Écrit dans la syntaxe proposée dans vision.md : constructeur primaire
+// (c.1), séparateur `,` entre les membres de type (c.2), visibilité d'en-tête
+// (c.3), `::` pour tout ce qui est statique (c.4), inférence des arguments de
+// `new` (c.5), variants nommés (c.6), motifs imbriqués et or-motifs (c.7),
+// conformité explicite (c.8), `|` pour « l'un de » (c.9), annotations
+// `clé: valeur` (c.10), `match` sur `bool` au lieu de `?:` (c.11), `const`
+// de classe (c.12), table `#{ }` (c.13), enum miroir (c.15).
+
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::io::FileOutputStream;
+use std::lang::IOException;
+use std::lang::ParseException;
+use std::lang::IndexOutOfBoundsException;
+use std::text::csvField;
+use std::text::csvFieldCount;
+
+// ─── Domaine : devises et montants ──────────────────────────────────
+
+pub enum Currency {
+    Eur,
+    Usd,
+    Gbp,
+
+    pub fn code(self) : string {
+        return match self {
+            Currency::Eur => "EUR",
+            Currency::Usd => "USD",
+            Currency::Gbp => "GBP",
+        };
+    }
+}
+
+// Un montant est une valeur : pas d'identité, égalité champ à champ.
+pub struct Money {
+    cents : i64,
+    currency : Currency,
+
+    pub static fn zero(currency : Currency) : Money {
+        return Money { cents: 0, currency: currency };
+    }
+
+    pub fn plus(self, other : Money) : Money ! CurrencyMismatch {
+        if (self.currency != other.currency) {
+            throw new CurrencyMismatch(self.currency, other.currency);
+        }
+        return Money { cents: self.cents + other.cents, currency: self.currency };
+    }
+
+    pub fn isNegative(self) : bool {
+        return self.cents < 0;
+    }
+}
+
+// Une fenêtre d'entier, prouvée par le compilateur à chaque écriture.
+pub struct Fee {
+    basisPoints : i32<0..10000>,
+    minimum : i64 = 0,
+}
+
+// Les champs absents viennent de l'en-tête : `Options { }` est complet.
+pub struct Options {
+    retries : i32 = 3,
+    label : string = "ledger",
+    strict : bool = false,
+}
+
+// ─── Événements : un enum à charges utiles nommées ──────────────────
+
+pub enum Kind {
+    Deposit,
+    Withdrawal,
+    Transfer,
+    Adjustment,
+}
+
+// Les charges utiles portent des noms : `Posted { account, amount }` se lit
+// sans savoir dans quel ordre les champs ont été déclarés.
+pub enum Event {
+    Opened { account : i64, owner : string },
+    Posted { account : i64, amount : Money, kind : Kind },
+    Reversed { account : i64, of : i64 },
+    Closed { account : i64 },
+}
+
+// Enum miroir : reprend les cas de `Kind`, plus un cas propre à la sortie.
+pub enum Bucket as i32 from Kind {
+    Unclassified = 9,
+}
+
+// ─── Erreurs : des classes, une seule forme d'objet ────────────────
+
+class ParseError(pub line : i64, pub text : string) extends Exception(text) {
+}
+
+class CurrencyMismatch(pub left : Currency, pub right : Currency) extends Exception("currency mismatch") {
+}
+
+class InsufficientFunds(pub account : i64, pub shortfall : i64) extends Exception("insufficient funds") {
+}
+
+class IoError(pub path : string) extends IOException("i/o error") {
+}
+
+// ─── Puits : un trait, une conformité écrite à un seul endroit ─────
+
+trait Sink<T> {
+    fn write(self, item : T) ! IoError;
+
+    // Un puits sans tampon n'a rien à vider.
+    fn flush(self) : void {
+    }
+}
+
+class MemorySink() : Sink<Event> {
+    pub events : ArrayList<Event> = new ArrayList(),
+
+    pub fn write(mut self, item : Event) ! IoError {
+        self.events.add(item);
+    }
+
+    pub fn size(self) : i64 {
+        return self.events.size();
+    }
+}
+
+class AuditTrail() {
+    pub count : i64 = 0,
+    pub lastAccount : i64 = -1,
+
+    pub fn record(mut self, item : Event) : void {
+        self.count = self.count + 1;
+        self.lastAccount = match item {
+            Event::Opened { account, owner } => account,
+            Event::Posted { account, amount, kind } => account,
+            Event::Reversed { account, of } => account,
+            Event::Closed { account } => account,
+        };
+    }
+}
+
+// Un puits qui partage un journal d'audit : `Shared<T>` dans l'en-tête.
+class AuditSink(trail : Shared<AuditTrail>) : Sink<Event> {
+    pub fn write(self, item : Event) ! IoError {
+        self.trail.record(item);
+    }
+}
+
+// Un puits de fichier : la ressource est fermée à chaque sortie.
+class FileSink(pub path : string) : Sink<Event> {
+    pub fn write(self, item : Event) ! IoError {
+        try (out : FileOutputStream = new FileOutputStream(self.path)) {
+            out.write(describe(item));
+        } catch e : IOException {
+            throw new IoError(self.path);
+        }
+    }
+}
+
+// ─── Table générique : la borne gate une méthode, pas l'instanciation ─
+
+trait Describable {
+    fn describe(self) : string;
+}
+
+class Table<K, V>(pub rows : HashMap<K, V> = new HashMap()) {
+    const MAX_ROWS : i64 = 10000;
+
+    pub fn put(mut self, key : K, value : V) : void {
+        self.rows.put(key, value);
+    }
+
+    pub fn get(self, key : K) : V | null {
+        return self.rows.get(key);
+    }
+
+    // Présente seulement quand V sait se décrire.
+    when V : Describable {
+        pub fn describeAll(self) : string {
+            return "rows";
+        }
+    }
+}
+
+// ─── Le grand livre ─────────────────────────────────────────────────
+
+@derive(Eq)
+class Entry(pub number : i64, pub event : Event) {
+}
+
+class Ledger(pub name : string, pub currency : Currency) {
+    const MAX_OPEN : i64 = 10000;
+
+    pub balances : HashMap<i64, Money> = new HashMap(),
+    pub owners : HashMap<i64, string> = new HashMap(),
+    pub journal : ArrayList<Entry> = new ArrayList(),
+    pub reversals : i64 = 0,
+    pub failures : i64 = 0,
+
+    pub fn open(mut self, account : i64, owner : string) : void {
+        if (self.balances.size() >= Ledger::MAX_OPEN) {
+            return;
+        }
+        self.owners.put(account, owner);
+        self.balances.put(account, Money::zero(self.currency));
+    }
+
+    // Les erreurs de `plus` se propagent : elles figurent dans l'ensemble.
+    pub fn apply(mut self, number : i64, event : Event) : void ! CurrencyMismatch | InsufficientFunds {
+        match event {
+            Event::Opened { account, owner } => {
+                self.open(account, owner);
+            }
+            Event::Posted { account, amount, kind } => {
+                let next : Money = self.balanceOf(account).plus(amount);
+                if (next.isNegative() && kind != Kind::Adjustment) {
+                    throw new InsufficientFunds(account, -next.cents);
+                }
+                self.balances.put(account, next);
+            }
+            Event::Reversed { account, of } => {
+                self.reversals = self.reversals + 1;
+            }
+            Event::Closed { account } => {
+                self.balances.remove(account);
+            }
+        }
+        self.journal.add(new Entry(number, event));
+    }
+
+    pub fn balanceOf(self, account : i64) : Money {
+        return self.balances.get(account) ?? Money::zero(self.currency);
+    }
+
+    pub fn publish(self, sinks : Sink<Event>[], event : Event) : void ! IoError {
+        for (sink of sinks) {
+            sink.write(event);
+        }
+    }
+}
+
+// ─── Analyse : une ligne, puis un morceau du fichier ────────────────
+
+fn kindOf(word : string, line : i64) : Kind ! ParseError {
+    let kinds = #{
+        "deposit" => Kind::Deposit,
+        "withdraw" => Kind::Withdrawal,
+        "transfer" => Kind::Transfer,
+        "adjust" => Kind::Adjustment,
+    };
+    let found : Kind | null = kinds.get(word);
+    if (found != null) {
+        return found;
+    }
+    throw new ParseError(line, "unknown kind: " + word);
+}
+
+// La conversion de la bibliothèque lève ParseException ; la ligne est
+// rejetée sous le nom du domaine, avec le champ fautif.
+fn amountOf(field : string, line : i64) : i64 ! ParseError {
+    try {
+        return field.toI64();
+    } catch e : ParseException {
+        throw new ParseError(line, "not a number: " + field);
+    }
+}
+
+fn currencyOf(code : string, line : i64) : Currency ! ParseError {
+    let currencies = #{
+        "EUR" => Currency::Eur,
+        "USD" => Currency::Usd,
+        "GBP" => Currency::Gbp,
+    };
+    let found : Currency | null = currencies.get(code);
+    if (found != null) {
+        return found;
+    }
+    throw new ParseError(line, "unknown currency: " + code);
+}
+
+// Une ligne : `number,kind,account,cents,currency`. Un retrait s'écrit
+// positif et se range en négatif ici, une seule fois.
+fn parseLine(text : string, number : i64) : Entry ! ParseError | IndexOutOfBoundsException {
+    if (csvFieldCount(text) != 5) {
+        throw new ParseError(number, "expected five fields");
+    }
+    let kind : Kind = kindOf(csvField(text, 1), number);
+    let account : i64 = amountOf(csvField(text, 2), number);
+    let cents : i64 = amountOf(csvField(text, 3), number);
+    let signed : i64 = match kind {
+        Kind::Withdrawal => -cents,
+        _ => cents,
+    };
+    let currency : Currency = currencyOf(csvField(text, 4), number);
+    let amount = Money { cents: signed, currency: currency };
+    let event = Event::Posted { account, amount, kind };
+    return new Entry(number, event);
+}
+
+// Un morceau de lignes, de `first` à `last` inclus. Les erreurs remontent
+// à l'`await` de l'appelant, sans répéter l'ensemble ici.
+fn parseChunk(lines : string[], first : i32, last : i32) : Entry[] ! ParseError | IndexOutOfBoundsException {
+    var out : Entry[] = new Entry[last - first + 1];
+    for (i of first..last + 1) {
+        out[i - first] = parseLine(lines[i], i + 1);
+    }
+    return out;
+}
+
+// Coupe le fichier en morceaux, chacun analysé sur un porteur à part.
+fn parseAll(lines : string[], chunkSize : i32) : ArrayList<Entry> ! ParseError | IndexOutOfBoundsException {
+    let all : ArrayList<Entry> = new ArrayList();
+    var start : i32 = 0;
+    while (start < lines.length) {
+        let stop : i32 = (start + chunkSize - 1).min(lines.length - 1);
+        let job : Future<Entry[]> = spawn parseChunk(lines, start, stop);
+        let entries : Entry[] = await job;
+        for (entry of entries) {
+            all.add(entry);
+        }
+        start = stop + 1;
+    }
+    return all;
+}
+
+// ─── Calculs de bas niveau : des boucles vectorisables ──────────────
+
+fn checksum(cents : i64[], n : i32) : i64 {
+    var total : i64 = 0;
+    @vectorize(width: 4)
+    for (i of 0..n) {
+        total = total + cents[i];
+    }
+    return total;
+}
+
+fn unrolledSum(cents : i64[], n : i32) : i64 {
+    var total : i64 = 0;
+    @unroll(4)
+    for (i of 0..n) {
+        total = total + cents[i];
+    }
+    return total;
+}
+
+// Décrit une valeur selon son type, résolu à la compilation.
+fn label<T>(value : T) : string {
+    return match type T {
+        i64   => "integer",
+        Money => "money",
+        Entry => "journal entry",
+        _     => "other",
+    };
+}
+
+// Compte les écritures au crédit et au débit : un tuple à éléments nommés.
+fn tally(entries : ArrayList<Entry>) : (credits: i64, debits: i64) {
+    var credits : i64 = 0;
+    var debits : i64 = 0;
+    for (entry of entries) {
+        match entry.event {
+            Event::Posted { account, amount, kind } => {
+                if (amount.isNegative()) {
+                    debits = debits + 1;
+                } else {
+                    credits = credits + 1;
+                }
+            }
+            Event::Opened { account, owner } => { }
+            Event::Reversed { account, of } => { }
+            Event::Closed { account } => { }
+        }
+    }
+    return (credits: credits, debits: debits);
+}
+
+fn describe(event : Event) : string {
+    return match event {
+        Event::Opened { account, owner } => "open " + account.toString() + " " + owner,
+        Event::Posted { account, amount, kind } => "post " + account.toString() + " " + amount.cents.toString(),
+        Event::Reversed { account, of } => "reverse " + of.toString(),
+        Event::Closed { account } => "close " + account.toString(),
+    };
+}
+
+// ─── Exécution et contrôle ──────────────────────────────────────────
+
+fn runBook(lines : string[]) : i32 {
+    let entries : ArrayList<Entry> = parseAll(lines, 2) catch e {
+        return 2;
+    };
+    let ledger = new Ledger("main", Currency::Eur);
+    let memory = new MemorySink();
+    let trail = share new AuditTrail();
+    let audit = new AuditSink(trail);
+    let sinks : Sink<Event>[] = [memory, audit];
+
+    var rejected : i64 = 0;
+    for (entry of entries) {
+        try {
+            ledger.apply(entry.number, entry.event);
+            ledger.publish(sinks, entry.event);
+        } catch e : InsufficientFunds | CurrencyMismatch | IoError {
+            rejected = rejected + 1;
+            ledger.failures = ledger.failures + 1;
+        }
+    }
+
+    let tallied = tally(entries);
+    if (memory.size() + rejected != entries.size()) {
+        return 3;
+    }
+    if (trail.count != memory.size()) {
+        return 4;
+    }
+    if (tallied.credits + tallied.debits != entries.size()) {
+        return 5;
+    }
+    if (rejected != 1) {
+        return 6;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let lines : string[] = [
+        "1,deposit,100,5000,EUR",
+        "2,deposit,200,1200,EUR",
+        "3,withdraw,100,900,EUR",
+        "4,transfer,200,300,EUR",
+        "5,adjust,300,-50,EUR",
+        "6,withdraw,300,1000,EUR",
+    ];
+
+    let opts = Options { };
+    if (opts.retries != 3) {
+        return 1;
+    }
+
+    let fee = Fee { basisPoints: 125, minimum: 50 };
+    let rate : i32 = fee.basisPoints;
+
+    let big : i64[] = new i64[6];
+    big[0] = 1;
+    big[1] = 2;
+    big[2] = 3;
+    big[3] = 4;
+    big[4] = 5;
+    big[5] = 6;
+    if (checksum(big, 6) != 21) {
+        return 7;
+    }
+    if (unrolledSum(big, 6) != 21) {
+        return 8;
+    }
+    if (label(big[0]) != "integer") {
+        return 9;
+    }
+
+    let code : i32 = runBook(lines);
+    if (code != 0) {
+        return code;
+    }
+
+    let bucket : Bucket = Bucket::from(Kind::Adjustment);
+    if (bucket == Bucket::Unclassified) {
+        return 10;
+    }
+
+    let table = new Table<string, i64>();
+    table.put("main", 1);
+    let found : i64 | null = table.get("main");
+    if (found == null) {
+        return 11;
+    }
+
+    let file = new FileSink("ledger.log");
+    release file;
+
+    println(rate.toString() + " bps");
+    return 0;
+}

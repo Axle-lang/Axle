@@ -1,0 +1,1421 @@
+// Serveur HTTP asynchrone: routeur, middlewares en traits, pool de connexions, limites de débit, arrêt propre.
+// Syntaxe cible alignée sur syntax-dx/SYNTHESE.md, ne compile pas avec le compilateur actuel; `(proposé)` marque ce qui n'existe pas.
+// `await f(x)` sur une `async fn`, `h.timeout(ms)` pour un délai, `throw X(…)` sans `new`; aucune `async fn` n'écrit `parks`.
+// (proposé) annotations en `clé: valeur`; la forme construite est `clé = valeur`.
+// Chaque section `// ── chemin` simule un fichier; les `use` d'une section ouvrent ce fichier.
+
+// ── net/status.axle ───────────────────────────────────────────────────────────
+
+/// Status codes this server answers with. The backing integer is the wire value.
+pub enum StatusCode as i32 {
+    Ok = 200,
+    Created = 201,
+    NoContent = 204,
+    BadRequest = 400,
+    Unauthorized = 401,
+    NotFound = 404,
+    MethodNotAllowed = 405,
+    PayloadTooLarge = 413,
+    TooManyRequests = 429,
+    InternalError = 500,
+    ServiceUnavailable = 503,
+    GatewayTimeout = 504,
+
+    /// The phrase written on the status line.
+    pub fn reason(self) : string {
+        return match self {
+            StatusCode::Ok => "OK",
+            StatusCode::Created => "Created",
+            StatusCode::NoContent => "No Content",
+            StatusCode::BadRequest => "Bad Request",
+            StatusCode::Unauthorized => "Unauthorized",
+            StatusCode::NotFound => "Not Found",
+            StatusCode::MethodNotAllowed => "Method Not Allowed",
+            StatusCode::PayloadTooLarge => "Payload Too Large",
+            StatusCode::TooManyRequests => "Too Many Requests",
+            StatusCode::InternalError => "Internal Server Error",
+            StatusCode::ServiceUnavailable => "Service Unavailable",
+            StatusCode::GatewayTimeout => "Gateway Timeout",
+        };
+    }
+
+    /// The number a client reads, so no caller casts the enum by hand.
+    pub fn code(self) : i32 {
+        return self as i32;
+    }
+
+    /// True when the same request may succeed if the client tries again later.
+    pub fn isRetryable(self) : bool {
+        return match self {
+            StatusCode::TooManyRequests => true,
+            StatusCode::ServiceUnavailable => true,
+            StatusCode::GatewayTimeout => true,
+            StatusCode::Ok => false,
+            StatusCode::Created => false,
+            StatusCode::NoContent => false,
+            StatusCode::BadRequest => false,
+            StatusCode::Unauthorized => false,
+            StatusCode::NotFound => false,
+            StatusCode::MethodNotAllowed => false,
+            StatusCode::PayloadTooLarge => false,
+            StatusCode::InternalError => false,
+        };
+    }
+}
+
+test "a retryable status is one the client may repeat" {
+    assertEq(StatusCode::TooManyRequests.isRetryable(), true);
+    assertEq(StatusCode::NotFound.isRetryable(), false);
+    assertEq(StatusCode::GatewayTimeout.code(), 504);
+}
+
+// ── net/errors.axle ───────────────────────────────────────────────────────────
+
+use std::time::Duration; // (proposé)
+
+/// A failure the client must be told about. Each subclass fixes the status it maps to,
+/// so the translation to a response never inspects a message.
+pub exception HttpFailure(pub status : StatusCode, pub detail : string) {
+    message = "${status.reason()}: ${detail}";
+}
+
+pub exception BadRequest(detail : string)
+    extends HttpFailure(StatusCode::BadRequest, detail) {
+    message = "Bad Request: ${detail}";
+}
+
+pub exception Unauthorized(realm : string)
+    extends HttpFailure(StatusCode::Unauthorized, "credentials required for ${realm}") {
+    message = "Unauthorized: credentials required for ${realm}";
+}
+
+pub exception NotFound(path : string)
+    extends HttpFailure(StatusCode::NotFound, "no route for ${path}") {
+    message = "Not Found: no route for ${path}";
+}
+
+pub exception MethodNotAllowed(pub method : Method)
+    extends HttpFailure(StatusCode::MethodNotAllowed, "${method.label()} is not served here") {
+    message = "Method Not Allowed: ${method.label()} is not served here";
+}
+
+pub exception PayloadTooLarge(limitBytes : i64)
+    extends HttpFailure(StatusCode::PayloadTooLarge, "body above ${limitBytes} bytes") {
+    message = "Payload Too Large: body above ${limitBytes} bytes";
+}
+
+/// Carries the wait the client must observe, so the response can set `Retry-After`.
+pub exception TooManyRequests(pub retryAfter : Duration)
+    extends HttpFailure(StatusCode::TooManyRequests, "retry in ${retryAfter.toMillis()} ms") {
+    message = "Too Many Requests: retry in ${retryAfter.toMillis()} ms";
+}
+
+pub exception ServerBusy(connections : i32)
+    extends HttpFailure(StatusCode::ServiceUnavailable, "all ${connections} connections are in use") {
+    message = "Service Unavailable: all ${connections} connections are in use";
+}
+
+pub exception RequestTimedOut(pub budget : Duration)
+    extends HttpFailure(StatusCode::GatewayTimeout, "no answer within ${budget.toMillis()} ms") {
+    message = "Gateway Timeout: no answer within ${budget.toMillis()} ms";
+}
+
+/// The upstream pool had no free connection within the caller's patience.
+pub exception PoolExhausted(size : i32, patience : Duration)
+    extends HttpFailure(
+        StatusCode::ServiceUnavailable,
+        "no upstream connection among ${size} within ${patience.toMillis()} ms",
+    ) {
+    message = "Service Unavailable: no upstream connection among ${size} within ${patience.toMillis()} ms";
+}
+
+// ── net/message.axle ──────────────────────────────────────────────────────────
+
+use std::collections::HashMap;
+
+use crate::net::errors::{BadRequest, HttpFailure, TooManyRequests};
+use crate::net::status::StatusCode;
+
+/// The methods this server routes. Anything else is refused at the wire.
+@derive(Eq, Hashable)
+pub enum Method {
+    Get,
+    Post,
+    Put,
+    Delete,
+    Head,
+
+    pub fn label(self) : string {
+        return match self {
+            Method::Get => "GET",
+            Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Delete => "DELETE",
+            Method::Head => "HEAD",
+        };
+    }
+
+    /// Reads the token of a request line; the casing is part of the protocol.
+    pub fn parse(token : string) : Method ! BadRequest {
+        return match token {
+            "GET" => Method::Get,
+            "POST" => Method::Post,
+            "PUT" => Method::Put,
+            "DELETE" => Method::Delete,
+            "HEAD" => Method::Head,
+            other => throw BadRequest("unknown method ${other}"), // (proposé: throw de type never)
+        };
+    }
+}
+
+/// Header names are case-insensitive on the wire, so they are stored lowered.
+pub class Headers {
+    entries : HashMap<string, string> = new HashMap();
+
+    pub fn set(mut self, name : string, value : string) : void {
+        self.entries.put(name.toLowerCase(), value);
+    }
+
+    pub fn get(self, name : string) : string | null {
+        return self.entries.get(name.toLowerCase());
+    }
+
+    pub fn require(self, name : string) : string ! BadRequest {
+        return self.get(name) ?? throw BadRequest("missing header ${name}");
+    }
+
+    pub fn names(self) : string[] {
+        return self.entries.keys().sorted();
+    }
+}
+
+/// Values the router cut out of the path, such as `id` in `/orders/:id`.
+pub class PathParams {
+    values : HashMap<string, string> = new HashMap();
+
+    pub(crate) fn bind(mut self, name : string, value : string) : void {
+        self.values.put(name, value);
+    }
+
+    pub fn require(self, name : string) : string ! BadRequest {
+        return self.values.get(name) ?? throw BadRequest("missing path parameter ${name}");
+    }
+}
+
+pub class Request(
+    pub method : Method,
+    pub path : string,
+    pub headers : Headers,
+    pub body : string,
+    /// The remote address, which is what the rate limiter keys on.
+    pub peer : string,
+) {
+}
+
+pub class Response(pub status : StatusCode, pub body : string) {
+    pub headers : Headers = new Headers();
+
+    pub static fn text(status : StatusCode, body : string) : Response {
+        let response : Response = new Response(status, body);
+        response.headers.set("content-type", "text/plain; charset=utf-8");
+        return response;
+    }
+
+    pub static fn json(status : StatusCode, body : string) : Response {
+        let response : Response = new Response(status, body);
+        response.headers.set("content-type", "application/json");
+        return response;
+    }
+
+    /// The JSON error body is built from the failure alone, so every translation is identical.
+    pub static fn fromFailure(failure : HttpFailure) : Response {
+        let response : Response = Response::json(
+            failure.status,
+            """
+            {"status": ${failure.status.code()}, "error": "${escapeJson(failure.detail)}"}
+            """,
+        );
+        match failure {
+            TooManyRequests retry => response.headers.set("retry-after", "${retry.retryAfter.toSeconds()}"),
+            other => {}
+        }
+        return response;
+    }
+}
+
+/// Escapes the two characters that would end a JSON string early.
+pub(crate) fn escapeJson(text : string) : string {
+    return text.replace("\\", "\\\\").replace("\"", "\\\"");
+}
+
+test "a failure becomes a JSON response with its own status" {
+    let response : Response = Response::fromFailure(BadRequest("the \"id\" is not a number"));
+    assertEq(response.status, StatusCode::BadRequest);
+    assertTrue(response.body.contains("\\\"id\\\""));
+}
+
+test "a rate-limit failure sets Retry-After" {
+    let response : Response = Response::fromFailure(new TooManyRequests(3.s)); // (proposé: littéraux de durée `3.s`, `500.ms`)
+    assertEq(response.headers.get("Retry-After"), "3");
+}
+
+test "an unknown method is a bad request" {
+    var outcome : string = "";
+    Method::parse("TRACE") catch e : BadRequest {
+        outcome = e.detail;
+    };
+    assertEq(outcome, "unknown method TRACE");
+}
+
+// ── net/clock.axle ────────────────────────────────────────────────────────────
+
+use std::time::Instant; // (proposé)
+
+/// Time source of the limiter and the logger; a trait so a test can stop the clock.
+pub trait Clock {
+    fn now(self) : Instant;
+}
+
+pub class SystemClock() implements Clock {
+    pub fn now(self) : Instant {
+        return Instant::now();
+    }
+}
+
+/// A clock that only moves when a test says so.
+pub class FakeClock() implements Clock {
+    pub current : Instant = Instant::EPOCH; // (proposé)
+
+    pub fn now(self) : Instant {
+        return self.current;
+    }
+
+    pub fn advance(mut self, by : Duration) : void {
+        self.current = self.current + by;
+    }
+}
+
+// ── net/limits.axle ───────────────────────────────────────────────────────────
+
+use std::collections::HashMap;
+
+use crate::net::clock::Clock;
+
+/// One token pays for one request.
+const TOKEN_COST : f64 = 1.0;
+
+/// Outcome of asking the limiter for one request.
+@derive(Eq)
+pub enum Admission {
+    Granted,
+    Denied { retryAfter : Duration },
+}
+
+/// A bucket refills continuously instead of on a fixed tick, so a client cannot
+/// burst twice around a boundary.
+class TokenBucket(readonly capacity : f64, readonly refillPerSecond : f64, openedAt : Instant) {
+    tokens : f64 = capacity;
+    lastRefill : Instant = openedAt;
+
+    pub(crate) fn take(mut self, now : Instant) : Admission {
+        let elapsedSeconds : f64 = now.since(self.lastRefill).toSeconds();
+        self.tokens = (self.tokens + elapsedSeconds * self.refillPerSecond).min(self.capacity);
+        self.lastRefill = now;
+
+        if (self.tokens >= TOKEN_COST) {
+            self.tokens = self.tokens - TOKEN_COST;
+            return Admission::Granted;
+        }
+        let missing : f64 = TOKEN_COST - self.tokens;
+        return Admission::Denied { retryAfter: Duration::fromSeconds(missing / self.refillPerSecond) };
+    }
+
+    /// True when the bucket has been full for `idleFor`, so forgetting it loses nothing.
+    pub(crate) fn isIdle(self, now : Instant, idleFor : Duration) : bool {
+        return self.tokens >= self.capacity && now.since(self.lastRefill) >= idleFor;
+    }
+}
+
+/// One bucket per client key. Callers hold it as `Shared<RateLimiter>` and wrap each
+/// call in `synchronized`, which keeps this class free of a lock of its own.
+pub class RateLimiter(readonly capacity : f64, readonly refillPerSecond : f64, readonly clock : Clock) {
+    buckets : HashMap<string, TokenBucket> = new HashMap();
+
+    pub fn admit(mut self, clientKey : string) : Admission {
+        let now : Instant = self.clock.now();
+        let bucket : TokenBucket = self.buckets.getOrInsert( // (proposé)
+            clientKey,
+            new TokenBucket(self.capacity, self.refillPerSecond, now),
+        );
+        return bucket.take(now);
+    }
+
+    /// Drops the buckets that are full again, so the table does not grow with every client ever seen.
+    pub fn forgetIdle(mut self, idleFor : Duration) : i32 {
+        let now : Instant = self.clock.now();
+        var forgotten : i32 = 0;
+        for (key, bucket of self.buckets.entries()) {
+            if (bucket.isIdle(now, idleFor)) {
+                self.buckets.remove(key);
+                forgotten = forgotten + 1;
+            }
+        }
+        return forgotten;
+    }
+}
+
+const TEST_CAPACITY : f64 = 2.0;
+const TEST_REFILL_PER_SECOND : f64 = 1.0;
+
+test "a client past its burst is denied with the wait left" {
+    let clock : FakeClock = new FakeClock();
+    let limiter : RateLimiter = new RateLimiter(TEST_CAPACITY, TEST_REFILL_PER_SECOND, clock);
+
+    assertEq(limiter.admit("10.0.0.1"), Admission::Granted);
+    assertEq(limiter.admit("10.0.0.1"), Admission::Granted);
+    assertEq(limiter.admit("10.0.0.1"), Admission::Denied { retryAfter: 1.s });
+}
+
+test "tokens come back as the clock advances" {
+    let clock : FakeClock = new FakeClock();
+    let limiter : RateLimiter = new RateLimiter(TEST_CAPACITY, TEST_REFILL_PER_SECOND, clock);
+    limiter.admit("10.0.0.1");
+    limiter.admit("10.0.0.1");
+
+    clock.advance(1.s);
+    assertEq(limiter.admit("10.0.0.1"), Admission::Granted);
+}
+
+test "two clients never share a bucket" {
+    let limiter : RateLimiter = new RateLimiter(1.0, TEST_REFILL_PER_SECOND, new FakeClock());
+    assertEq(limiter.admit("10.0.0.1"), Admission::Granted);
+    assertEq(limiter.admit("10.0.0.2"), Admission::Granted);
+}
+
+test "an idle bucket is forgotten and a busy one is kept" {
+    let clock : FakeClock = new FakeClock();
+    let limiter : RateLimiter = new RateLimiter(TEST_CAPACITY, TEST_REFILL_PER_SECOND, clock);
+    limiter.admit("idle-client");
+    limiter.admit("busy-client");
+    limiter.admit("busy-client");
+
+    clock.advance(1.s);
+    assertEq(limiter.forgetIdle(1.s), 1);
+}
+
+// ── net/log.axle ──────────────────────────────────────────────────────────────
+
+use std::collections::ArrayList;
+use std::concurrent::{AtomicI64, Channel}; // `Channel<T>` (proposé)
+use std::lang::IOException;
+
+/// Depth of the queue between request tasks and the writer, so a slow sink costs
+/// dropped lines and never a stalled request.
+const LOG_QUEUE_DEPTH : i32 = 1024;
+
+@derive(Eq)
+pub enum LogLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+
+    pub fn rank(self) : i32 {
+        return match self {
+            LogLevel::Debug => 0,
+            LogLevel::Info => 1,
+            LogLevel::Warn => 2,
+            LogLevel::Error => 3,
+        };
+    }
+
+    pub fn label(self) : string {
+        return match self {
+            LogLevel::Debug => "DEBUG",
+            LogLevel::Info => "INFO",
+            LogLevel::Warn => "WARN",
+            LogLevel::Error => "ERROR",
+        };
+    }
+}
+
+struct LogLine {
+    level : LogLevel;
+    text : string;
+    at : Instant;
+}
+
+/// Where lines end up: the console in production, a list in a test.
+pub trait LogSink {
+    fn write(mut self, line : LogLine) : void ! IOException;
+}
+
+pub class ConsoleSink() implements LogSink {
+    pub fn write(mut self, line : LogLine) : void {
+        println("${line.at.format()} ${line.level.label()} ${line.text}"); // `Instant.format` (proposé)
+    }
+}
+
+pub class MemorySink() implements LogSink {
+    pub lines : ArrayList<string> = new ArrayList();
+
+    pub fn write(mut self, line : LogLine) : void {
+        self.lines.add("${line.level.label()} ${line.text}");
+    }
+}
+
+/// Asynchronous logger: callers enqueue and return, one task owns the sink.
+pub class Logger(
+    readonly minimum : LogLevel,
+    readonly queue : Shared<Channel<LogLine>>,
+    readonly worker : Future<void>,
+    readonly clock : Clock,
+) {
+    dropped : AtomicI64 = new AtomicI64(0);
+
+    pub static fn start(minimum : LogLevel, own sink : LogSink, clock : Clock) : Logger {
+        let queue : Shared<Channel<LogLine>> = share new BoundedQueue<LogLine>(LOG_QUEUE_DEPTH); // (proposé)
+        let worker : Future<void> = spawn drainLog(queue, own sink);
+        return new Logger(minimum, queue, worker, clock);
+    }
+
+    pub fn debug(self, text : string) : void {
+        self.emit(LogLevel::Debug, text);
+    }
+
+    pub fn info(self, text : string) : void {
+        self.emit(LogLevel::Info, text);
+    }
+
+    pub fn warn(self, text : string) : void {
+        self.emit(LogLevel::Warn, text);
+    }
+
+    pub fn error(self, text : string) : void {
+        self.emit(LogLevel::Error, text);
+    }
+
+    pub fn droppedCount(self) : i64 {
+        return self.dropped.get();
+    }
+
+    /// Stops accepting lines, lets the writer drain what is queued, then waits for it.
+    pub async fn close(self) : void {
+        self.queue.close();
+        await self.worker;
+    }
+
+    fn emit(self, level : LogLevel, text : string) : void {
+        if (level.rank() < self.minimum.rank()) {
+            return;
+        }
+        let accepted : bool = self.queue.trySend(LogLine { level, text, at: self.clock.now() });
+        if (!accepted) {
+            self.dropped.increment();
+        }
+    }
+}
+
+/// The one task that touches the sink. A sink failure is reported once on stderr and
+/// the loop goes on, because losing a line must not kill logging for the whole process.
+fn drainLog(queue : Shared<Channel<LogLine>>, own sink : LogSink) : void {
+    while (true) {
+        let line : LogLine | null = queue.receive();
+        if (line == null) {
+            return;
+        }
+        sink.write(line) catch e {
+            eprintln("log sink failed: ${e.message}");
+        };
+    }
+}
+
+test "lines below the minimum level are not written" {
+    let sink : MemorySink = new MemorySink();
+    let logger : Logger = Logger::start(LogLevel::Warn, sink, new FakeClock());
+    logger.info("ignored");
+    logger.error("kept");
+    await logger.close();
+
+    assertEq(sink.lines.size(), 1);
+    assertEq(sink.lines.get(0), "ERROR kept");
+}
+
+// ── net/pool.axle ─────────────────────────────────────────────────────────────
+
+use std::collections::ArrayList;
+use std::concurrent::Semaphore;
+use std::lang::IOException;
+use std::net::Socket;
+
+/// Upper bound on a reply read from the upstream in one call.
+const UPSTREAM_REPLY_BYTES : i64 = 65536;
+
+/// One open connection to the upstream service.
+pub(crate) class UpstreamConnection(pub id : i32, readonly socket : Socket) {
+    pub(crate) static async fn open(endpoint : string, id : i32, port : i32) : UpstreamConnection ! IOException {
+        let socket : Socket = new Socket(endpoint, port);
+        await socket.connectAsync();
+        return new UpstreamConnection(id, socket);
+    }
+
+    pub(crate) async fn query(self, statement : string) : string ! IOException {
+        await self.socket.writeAsync(statement);
+        return await self.socket.readAsync(UPSTREAM_REPLY_BYTES);
+    }
+
+    pub(crate) fn shutdown(self) : void ! IOException {
+        self.socket.close();
+    }
+}
+
+/// A bounded set of upstream connections. The semaphore holds one permit per
+/// connection that may exist, so the pool never opens more than `size` sockets.
+pub class ConnectionPool(readonly endpoint : string, readonly port : i32, readonly size : i32) {
+    permits : Semaphore = new Semaphore(size);
+    idle : ArrayList<UpstreamConnection> = new ArrayList();
+    opened : i32 = 0;
+
+    /// Waits at most `patience` for a connection. A caller that gives up holds no permit.
+    pub async fn lease(mut self, patience : Duration) : Lease ! PoolExhausted, IOException {
+        self.permits.acquireAsync().timeout(patience.toMillis()) // (proposé: acquireAsync)
+            catch e : TimeoutException {
+                throw PoolExhausted(self.size, patience);
+            };
+
+        let reused : UpstreamConnection | null = self.takeIdle();
+        let connection : UpstreamConnection = reused ?? await self.openNext();
+        return new Lease(self, connection);
+    }
+
+    /// Called by `Lease.close`; a broken connection is closed instead of being pooled again.
+    pub(crate) fn giveBack(mut self, connection : UpstreamConnection, healthy : bool) : void {
+        match healthy {
+            true => self.idle.add(connection),
+            false => {
+                connection.shutdown() catch e : IOException {
+                    eprintln("closing a broken upstream: ${e.message}");
+                };
+            },
+        }
+        self.permits.release();
+    }
+
+    pub fn idleCount(self) : i32 {
+        return i32::exact(self.idle.size());
+    }
+
+    fn takeIdle(mut self) : UpstreamConnection | null {
+        synchronized (self.idle) {
+            return self.idle.pop();
+        }
+    }
+
+    async fn openNext(mut self) : UpstreamConnection ! IOException {
+        self.opened = self.opened + 1;
+        return await UpstreamConnection::open(self.endpoint, self.opened, self.port);
+    }
+}
+
+/// Scope of one borrowed connection. Closing returns it to the pool whatever happened.
+pub class Lease(readonly pool : ConnectionPool, pub connection : UpstreamConnection) implements Closeable {
+    healthy : bool = true;
+
+    /// Called after an I/O failure, so the connection is not handed to the next caller.
+    pub fn markBroken(mut self) : void {
+        self.healthy = false;
+    }
+
+    pub fn close(mut self) : void {
+        self.pool.giveBack(self.connection, self.healthy);
+    }
+}
+
+/// What a handler sees of the upstream, so a test can replace the network.
+pub trait Upstream {
+    async fn query(self, statement : string) : string ! HttpFailure;
+}
+
+pub class PooledUpstream(readonly pool : Shared<ConnectionPool>, readonly patience : Duration) implements Upstream {
+    pub async fn query(self, statement : string) : string ! HttpFailure {
+        try (lease : Lease = await self.pool.lease(self.patience)) {
+            return await lease.connection.query(statement) catch e : IOException {
+                lease.markBroken();
+                throw HttpFailure(StatusCode::ServiceUnavailable, "upstream failed: ${e.message}");
+            };
+        }
+    }
+}
+
+// ── net/handler.axle ──────────────────────────────────────────────────────────
+
+/// The end of a chain: something that turns a request into a response.
+pub trait Handler {
+    async fn handle(self, request : Request, params : PathParams) : Response ! HttpFailure;
+}
+
+/// A step around a handler. It may answer without calling `next`, call it, or wrap its failure.
+pub trait Middleware {
+    async fn around(self, request : Request, params : PathParams, next : Handler) : Response ! HttpFailure;
+}
+
+/// Adapts a middleware and the rest of the chain into one handler.
+class Link(readonly middleware : Middleware, readonly next : Handler) implements Handler {
+    pub async fn handle(self, request : Request, params : PathParams) : Response ! HttpFailure {
+        return await self.middleware.around(request, params, self.next);
+    }
+}
+
+/// The first middleware of the list is the outermost one.
+pub fn compose(middlewares : Middleware[], endpoint : Handler) : Handler {
+    var chain : Handler = endpoint;
+    for (middleware of middlewares.reversed()) { // (proposé)
+        chain = new Link(middleware, chain);
+    }
+    return chain;
+}
+
+/// A handler that answers with a fixed response, for tests and for the health route.
+pub class Fixed(readonly response : Response) implements Handler {
+    pub async fn handle(self, request : Request, params : PathParams) : Response {
+        return self.response;
+    }
+}
+
+// ── net/middleware/translate.axle ─────────────────────────────────────────────
+
+/// Turns every failure below it into a response, so nothing above it ever sees an exception.
+/// Its own failure set is empty: an implementation may promise less than the trait allows.
+pub class ErrorTranslation(readonly logger : Logger) implements Middleware {
+    pub async fn around(self, request : Request, params : PathParams, next : Handler) : Response {
+        try {
+            return await next.handle(request, params);
+        } catch e : HttpFailure {
+            return Response::fromFailure(e);
+        } catch e : Exception {
+            self.logger.error("unexpected ${e.name()} on ${request.path}: ${e.message}");
+            return Response::fromFailure(new HttpFailure(StatusCode::InternalError, "internal error"));
+        }
+    }
+}
+
+// ── net/middleware/trace.axle ─────────────────────────────────────────────────
+
+/// One log line per request, with the status it ended on and how long it took.
+pub class RequestTrace(readonly logger : Logger, readonly clock : Clock) implements Middleware {
+    pub async fn around(self, request : Request, params : PathParams, next : Handler) : Response ! HttpFailure {
+        let startedAt : Instant = self.clock.now();
+        defer self.logger.debug("${request.method.label()} ${request.path} finished");
+
+        let response : Response = await next.handle(request, params)
+            catch e : HttpFailure {
+                self.logger.info("${request.method.label()} ${request.path} -> ${e.status.code()} (${self.elapsedSince(startedAt)})");
+                throw e;
+            };
+        self.logger.info("${request.method.label()} ${request.path} -> ${response.status.code()} (${self.elapsedSince(startedAt)})");
+        detach spawn self.countRequest(request.peer);
+        return response;
+    }
+
+    fn elapsedSince(self, startedAt : Instant) : string {
+        return "${self.clock.now().since(startedAt).toMillis()} ms";
+    }
+
+    /// Bookkeeping nobody waits for; its failure is logged, never raised to the request.
+    fn countRequest(self, peer : string) : void {
+        self.logger.debug("request counted for ${peer}");
+    }
+}
+
+// ── net/middleware/deadline.axle ──────────────────────────────────────────────
+
+/// Gives the rest of the chain a budget. On expiry the work is cancelled and the
+/// client gets a 504, whatever the handler was waiting for.
+pub class Deadline(readonly budget : Duration) implements Middleware {
+    pub async fn around(self, request : Request, params : PathParams, next : Handler) : Response ! HttpFailure {
+        let work : Future<Response> = async next.handle(request, params);
+        return work.timeout(self.budget.toMillis())
+            catch e : TimeoutException => throw RequestTimedOut(self.budget);
+    }
+}
+
+// ── net/middleware/rate_limit.axle ────────────────────────────────────────────
+
+/// Refuses a client that spent its tokens. `synchronized` is held for the bucket update
+/// alone; an `await` inside it is refused, so the lock never spans a park.
+pub class RateLimit(readonly limiter : Shared<RateLimiter>) implements Middleware {
+    pub async fn around(self, request : Request, params : PathParams, next : Handler) : Response ! HttpFailure {
+        var admission : Admission = Admission::Granted;
+        synchronized (self.limiter) {
+            admission = self.limiter.admit(request.peer);
+        }
+        match admission {
+            Admission::Granted => {}
+            Admission::Denied { retryAfter } => throw TooManyRequests(retryAfter),
+        }
+        return await next.handle(request, params);
+    }
+}
+
+// ── net/middleware/body_limit.axle ────────────────────────────────────────────
+
+pub class BodyLimit(readonly maxBytes : i64) implements Middleware {
+    pub async fn around(self, request : Request, params : PathParams, next : Handler) : Response ! HttpFailure {
+        if (request.body.byteLength > self.maxBytes) {
+            throw PayloadTooLarge(self.maxBytes);
+        }
+        return await next.handle(request, params);
+    }
+}
+
+// ── net/middleware/auth.axle ──────────────────────────────────────────────────
+
+use std::collections::HashSet;
+
+/// Header value prefix of a bearer credential.
+const BEARER_PREFIX : string = "Bearer ";
+
+/// Protects every path under `prefix`; other paths pass through untouched.
+pub class BearerAuth(readonly prefix : string, readonly tokens : HashSet<string>, readonly realm : string) implements Middleware {
+    pub async fn around(self, request : Request, params : PathParams, next : Handler) : Response ! HttpFailure {
+        if (request.path.startsWith(self.prefix)) {
+            let header : string = request.headers.get("authorization") ?? throw Unauthorized(self.realm);
+            if (!header.startsWith(BEARER_PREFIX)) {
+                throw Unauthorized(self.realm);
+            }
+            let token : string = header.substring(BEARER_PREFIX.length);
+            if (!self.tokens.contains(token)) {
+                throw Unauthorized(self.realm);
+            }
+        }
+        return await next.handle(request, params);
+    }
+}
+
+// ── net/router.axle ───────────────────────────────────────────────────────────
+
+use std::collections::ArrayList;
+
+/// One piece of a route template. A parameter keeps its name, a literal its text.
+pub(crate) enum Segment {
+    Literal { text : string },
+    Param { name : string },
+}
+
+pub(crate) class Pattern(readonly segments : Segment[]) {
+    /// `/orders/:id` becomes a literal followed by a parameter.
+    pub(crate) static fn parse(template : string) : Pattern {
+        let parts : string[] = template.trim("/").split("/"); // `trim(chars)` (proposé)
+        let segments : Segment[] = new Segment[parts.length];
+        for (index, part of parts) {
+            segments[index] = match part.startsWith(":") {
+                true => Segment::Param { name: part.substring(1) },
+                false => Segment::Literal { text: part },
+            };
+        }
+        return new Pattern(segments);
+    }
+
+    /// Binds the parameters when `path` has this shape, and answers `null` otherwise.
+    pub(crate) fn resolve(self, path : string) : PathParams | null {
+        let parts : string[] = path.trim("/").split("/");
+        if (parts.length != self.segments.length) {
+            return null;
+        }
+        let params : PathParams = new PathParams();
+        for (index, segment of self.segments) {
+            match segment {
+                Segment::Literal { text } => {
+                    if (text != parts[index]) {
+                        return null;
+                    }
+                }
+                Segment::Param { name } => params.bind(name, parts[index]),
+            }
+        }
+        return params;
+    }
+}
+
+class Route(pub(crate) method : Method, pub(crate) pattern : Pattern, pub(crate) handler : Handler) {
+}
+
+/// Routes by method and path template. A path that exists for another method is a
+/// 405, so a client can tell a typo in the URL from a typo in the verb.
+pub class Router implements Handler {
+    routes : ArrayList<Route> = new ArrayList();
+
+    pub fn route(mut self, method : Method, template : string, handler : Handler) : void {
+        self.routes.add(new Route(method, Pattern::parse(template), handler));
+    }
+
+    pub async fn handle(self, request : Request, params : PathParams) : Response ! NotFound, MethodNotAllowed, HttpFailure {
+        var pathExists : bool = false;
+        for (route of self.routes) {
+            let found : PathParams | null = route.pattern.resolve(request.path);
+            if (found == null) {
+                continue;
+            }
+            pathExists = true;
+            if (route.method == request.method) {
+                return await route.handler.handle(request, found);
+            }
+        }
+        if (pathExists) {
+            throw MethodNotAllowed(request.method);
+        }
+        throw NotFound(request.path);
+    }
+}
+
+const NO_PARAMS_PATH : string = "/orders";
+
+fn get(path : string) : Request {
+    return new Request(
+        method: Method::Get,
+        path: path,
+        headers: new Headers(),
+        body: "",
+        peer: "test-peer",
+    );
+}
+
+test "a template binds its parameter" {
+    let params : PathParams | null = Pattern::parse("/orders/:id").resolve("/orders/42");
+    assertEq(params?.require("id"), "42");
+}
+
+test "a path of another shape does not match" {
+    assertEq(Pattern::parse("/orders/:id").resolve(NO_PARAMS_PATH), null);
+}
+
+test "an unknown path is a 404 and a known path with the wrong verb is a 405" {
+    let router : Router = new Router();
+    router.route(Method::Post, "/orders", new Fixed(Response::text(StatusCode::Created, "made")));
+
+    let missing : Response = Response::fromFailure(
+        await router.handle(get("/nowhere"), new PathParams()) catch e : HttpFailure => e,
+    );
+    assertEq(missing.status, StatusCode::NotFound);
+
+    let wrongVerb : Response = Response::fromFailure(
+        await router.handle(get(NO_PARAMS_PATH), new PathParams()) catch e : HttpFailure => e,
+    );
+    assertEq(wrongVerb.status, StatusCode::MethodNotAllowed);
+}
+
+// ── net/wire.axle ─────────────────────────────────────────────────────────────
+
+use std::lang::IOException;
+use std::net::Socket;
+
+const MAX_HEAD_BYTES : i64 = 8192;
+const MAX_BODY_BYTES : i64 = 1048576;
+const READ_CHUNK_BYTES : i64 = 4096;
+const LINE_BREAK : string = "\r\n";
+const HEAD_END : string = "\r\n\r\n";
+const HTTP_VERSION : string = "HTTP/1.1";
+
+/// Reads one request. The head and the body are read under the same budget, so a
+/// client that trickles bytes cannot hold a connection longer than the budget.
+pub(crate) async fn readRequest(
+    connection : Socket,
+    peer : string,
+    budget : Duration,
+) : Request ! BadRequest, PayloadTooLarge, IOException, TimeoutException {
+    var received : string = "";
+    while (!received.contains(HEAD_END)) {
+        if (received.byteLength > MAX_HEAD_BYTES) {
+            throw BadRequest("head above ${MAX_HEAD_BYTES} bytes");
+        }
+        let chunk : string = connection.readAsync(READ_CHUNK_BYTES).timeout(budget.toMillis());
+        if (chunk.isEmpty()) {
+            throw BadRequest("connection closed inside the head");
+        }
+        received += chunk;
+    }
+
+    let split : i64 = received.indexOf(HEAD_END);
+    let headLines : string[] = received.substring(0, split).split(LINE_BREAK);
+    var body : string = received.substring(split + HEAD_END.byteLength);
+
+    let requestLine : string[] = headLines[0].split(" ");
+    if (requestLine.length != 3) {
+        throw BadRequest("malformed request line");
+    }
+    let headers : Headers = new Headers();
+    for (line of headLines.slice(1, headLines.length)) {
+        let colon : i64 = line.indexOf(":");
+        if (colon < 0) {
+            throw BadRequest("malformed header line");
+        }
+        headers.set(line.substring(0, colon), line.substring(colon + 1).trim());
+    }
+
+    let declared : i64 = i64::parse(headers.get("content-length") ?? "0")
+        catch e => throw BadRequest("content-length is not a number");
+    match declared {
+        MAX_BODY_BYTES => {}
+        size if size > MAX_BODY_BYTES => throw PayloadTooLarge(MAX_BODY_BYTES),
+        size => {}
+    }
+    while (body.byteLength < declared) {
+        let chunk : string = connection.readAsync(READ_CHUNK_BYTES).timeout(budget.toMillis());
+        if (chunk.isEmpty()) {
+            throw BadRequest("connection closed inside the body");
+        }
+        body += chunk;
+    }
+    return new Request(Method::parse(requestLine[0]), requestLine[1], headers, body, peer);
+}
+
+/// Serialises a response; `Content-Length` is derived from the body, never trusted from a handler.
+pub(crate) fn render(response : Response) : string {
+    var lines : string[] = [
+        "${HTTP_VERSION} ${response.status.code()} ${response.status.reason()}",
+        "content-length: ${response.body.byteLength}",
+        "connection: close",
+    ];
+    for (name of response.headers.names()) {
+        lines = lines.append("${name}: ${response.headers.get(name) ?? ""}"); // `T[].append` (proposé)
+    }
+    return lines.join(LINE_BREAK) + HEAD_END + response.body;
+}
+
+test "a response is rendered with a length that matches its body" {
+    let wire : string = render(Response::text(StatusCode::Ok, "hello"));
+    assertTrue(wire.startsWith("HTTP/1.1 200 OK"));
+    assertTrue(wire.contains("content-length: 5"));
+    assertTrue(wire.endsWith("\r\n\r\nhello"));
+}
+
+// ── net/server.axle ───────────────────────────────────────────────────────────
+
+use std::collections::ArrayList;
+use std::concurrent::{Async, AtomicBoolean, AtomicI64, Semaphore};
+use std::net::{ServerSocket, Socket};
+
+const DEFAULT_PORT : i32 = 8080;
+const DEFAULT_MAX_CONNECTIONS : i32 = 256;
+
+pub struct ServerConfig {
+    pub host : string = "127.0.0.1";
+    pub port : i32 = DEFAULT_PORT;
+    pub maxConnections : i32 = DEFAULT_MAX_CONNECTIONS;
+    pub readBudget : Duration = 10.s;
+    pub drainBudget : Duration = 5.s;
+}
+
+@derive(Eq)
+pub enum DrainOutcome {
+    Completed,
+    TimedOut { abandoned : i32 },
+}
+
+pub struct DrainReport {
+    pub served : i64;
+    pub outcome : DrainOutcome;
+}
+
+/// Accepts connections until `stop`, then waits for the requests in flight.
+pub class Server(
+    readonly config : ServerConfig,
+    readonly root : Handler,
+    readonly logger : Logger,
+    readonly listener : ServerSocket,
+) {
+    stopping : AtomicBoolean = new AtomicBoolean(false);
+    capacity : Semaphore = new Semaphore(config.maxConnections);
+    served : AtomicI64 = new AtomicI64(0);
+
+    /// Binds the socket right away, so the port is known (and a bind failure raised) before `run`.
+    pub static fn bind(config : ServerConfig, root : Handler, logger : Logger) : Server ! IOException {
+        let listener : ServerSocket = new ServerSocket(config.port);
+        listener.bind();
+        return new Server(config, root, logger, listener);
+    }
+
+    pub fn port(self) : i32 {
+        return self.listener.getLocalPort();
+    }
+
+    /// The flag `stop` raises, for background tasks that must end with the server.
+    pub fn stopFlag(self) : AtomicBoolean {
+        return self.stopping;
+    }
+
+    /// Serves until `stop` is called. The connection coroutines live in a list that only
+    /// this loop touches, so the list needs no lock.
+    pub async fn run(self) : DrainReport {
+        self.logger.info("listening on ${self.config.host}:${self.port()}");
+        var inflight : ArrayList<Future<void>> = new ArrayList();
+
+        while (!self.stopping.get()) {
+            let connection : Socket | null = await self.listener.acceptAsync() catch e : IOException => null;
+            if (connection == null) {
+                break;
+            }
+            inflight = await reap(inflight);
+            if (!self.capacity.tryAcquire()) {
+                detach spawn self.refuse(own connection);
+                continue;
+            }
+            inflight.add(async self.serve(own connection));
+        }
+        return await self.drain(inflight);
+    }
+
+    /// Stops accepting. Closing the listener is what wakes the accept loop.
+    pub fn stop(self) : void {
+        self.stopping.set(true);
+        self.listener.close() catch e {
+            self.logger.warn("closing the listener failed: ${e.message}");
+        };
+    }
+
+    async fn serve(self, own connection : Socket) : void {
+        defer self.capacity.release();
+        defer connection.close();
+
+        let response : Response = await self.exchange(connection);
+        await connection.writeAsync(render(response)) catch e : IOException {
+            self.logger.warn("peer left before the response: ${e.message}");
+        };
+        self.served.increment();
+    }
+
+    /// A read failure answers here; failures past the read belong to the middleware chain.
+    async fn exchange(self, connection : Socket) : Response {
+        let request : Request = await readRequest(connection, connection.peerAddress(), self.config.readBudget)
+            catch e : HttpFailure => return Response::fromFailure(e)
+            catch e : TimeoutException => return Response::fromFailure(RequestTimedOut(self.config.readBudget))
+            catch e : IOException => return Response::fromFailure(BadRequest(e.message));
+
+        return await self.root.handle(request, new PathParams())
+            catch e : HttpFailure => Response::fromFailure(e);
+    }
+
+    /// Answers 503 to a client that arrived while every connection slot was taken.
+    async fn refuse(self, own connection : Socket) : void {
+        defer connection.close();
+        let response : Response = Response::fromFailure(new ServerBusy(self.config.maxConnections));
+        await connection.writeAsync(render(response)) catch e : IOException {
+            self.logger.debug("peer left before the 503: ${e.message}");
+        };
+    }
+
+    async fn drain(self, inflight : ArrayList<Future<void>>) : DrainReport {
+        let pending : i32 = i32::exact(inflight.size());
+        self.logger.info("draining ${pending} connections");
+
+        var outcome : DrainOutcome = DrainOutcome::Completed;
+        try {
+            Async::all(inflight).timeout(self.config.drainBudget.toMillis());
+        } catch e : TimeoutException {
+            outcome = DrainOutcome::TimedOut { abandoned: pending };
+        }
+        return DrainReport { served: self.served.get(), outcome };
+    }
+}
+
+/// Settles the connections that already ended and keeps the live ones, so the list does
+/// not grow with every client served. A settled future is awaited here, never dropped.
+async fn reap(inflight : ArrayList<Future<void>>) : ArrayList<Future<void>> {
+    let alive : ArrayList<Future<void>> = new ArrayList();
+    for (connection of inflight) {
+        match connection.isAlive() {
+            true => alive.add(connection),
+            false => await connection,
+        }
+    }
+    return alive;
+}
+
+// ── app/handlers.axle ─────────────────────────────────────────────────────────
+
+use std::collections::{ArrayList, HashSet};
+use std::concurrent::Async;
+
+/// How long a handler waits for the upstream before answering 503.
+const UPSTREAM_PATIENCE : Duration = 500.ms;
+
+/// Longest a deliberately slow route sleeps; it exists to exercise the deadline.
+const SLOW_ROUTE_SLEEP : Duration = 3.s;
+
+/// Bound on how long the digest of a large payload may take.
+const DIGEST_BUDGET : Duration = 2.s;
+
+pub class Health() implements Handler {
+    pub async fn handle(self, request : Request, params : PathParams) : Response {
+        return Response::text(StatusCode::Ok, "ok");
+    }
+}
+
+pub class OrderLookup(readonly upstream : Upstream) implements Handler {
+    pub async fn handle(self, request : Request, params : PathParams) : Response ! HttpFailure {
+        let identifier : i64 = i64::parse(params.require("id"))
+            catch e => throw BadRequest("the order id is not a number");
+        let reply : string = await self.upstream.query("SELECT order ${identifier}");
+        return Response::json(StatusCode::Ok, reply);
+    }
+}
+
+pub class OrderCreate(readonly upstream : Upstream) implements Handler {
+    pub async fn handle(self, request : Request, params : PathParams) : Response ! HttpFailure {
+        let contentType : string = request.headers.require("content-type");
+        if (contentType != "application/json") {
+            throw BadRequest("expected application/json, got ${contentType}");
+        }
+        if (request.body.isEmpty()) {
+            throw BadRequest("an order needs a body");
+        }
+        let reply : string = await self.upstream.query("INSERT order ${escapeJson(request.body)}");
+        return Response::json(StatusCode::Created, reply);
+    }
+}
+
+/// Folds the payload into a checksum. The loop is a plain reduction, so the vectoriser
+/// may take it; if it declines, the answer is the same.
+fn digestOf(payload : string) : i64 {
+    let bytes : u8[] = payload.bytes();
+    var sum : i64 = 0;
+    @vectorize(may) // (proposé)
+    for (index of 0..bytes.length) {
+        sum = sum + bytes[index] as i64;
+    }
+    return sum;
+}
+
+/// The digest runs in a spawned task, whose handle carries the sum: a long fold must not
+/// stall the connection coroutines, and on expiry the task is abandoned, not stopped.
+pub class Digest() implements Handler {
+    pub async fn handle(self, request : Request, params : PathParams) : Response ! HttpFailure {
+        let job : Future<i64> = spawn digestOf(request.body);
+        let sum : i64 = job.timeout(DIGEST_BUDGET.toMillis())
+            catch e : TimeoutException => throw RequestTimedOut(DIGEST_BUDGET);
+        return Response::text(StatusCode::Ok, "${sum}");
+    }
+}
+
+pub class Slow() implements Handler {
+    pub async fn handle(self, request : Request, params : PathParams) : Response {
+        await Async::sleep(SLOW_ROUTE_SLEEP.toMillis());
+        return Response::text(StatusCode::Ok, "late");
+    }
+}
+
+/// Answers every query with a fixed reply and records what it was asked.
+pub class StubUpstream(readonly reply : string) implements Upstream {
+    pub asked : ArrayList<string> = new ArrayList();
+
+    pub async fn query(self, statement : string) : string {
+        self.asked.add(statement);
+        return self.reply;
+    }
+}
+
+const STUB_ORDER : string = """{"id": 7, "state": "paid"}""";
+
+fn buildRouter(upstream : Upstream) : Router {
+    let router : Router = new Router();
+    router.route(Method::Get, "/health", new Health());
+    router.route(Method::Get, "/orders/:id", new OrderLookup(upstream));
+    router.route(Method::Post, "/orders", new OrderCreate(upstream));
+    router.route(Method::Post, "/digest", new Digest());
+    router.route(Method::Get, "/slow", new Slow());
+    return router;
+}
+
+test "an order is looked up through the upstream" {
+    let upstream : StubUpstream = new StubUpstream(STUB_ORDER);
+    let response : Response = await buildRouter(upstream).handle(get("/orders/7"), new PathParams());
+
+    assertEq(response.status, StatusCode::Ok);
+    assertEq(response.body, STUB_ORDER);
+    assertEq(upstream.asked.get(0), "SELECT order 7");
+}
+
+test "a non-numeric order id is a bad request, not a crash" {
+    let router : Router = buildRouter(new StubUpstream(STUB_ORDER));
+    let outcome : Response = Response::fromFailure(
+        await router.handle(get("/orders/seven"), new PathParams()) catch e : HttpFailure => e,
+    );
+    assertEq(outcome.status, StatusCode::BadRequest);
+}
+
+test "the digest of a payload is its byte sum" {
+    let request : Request = new Request(Method::Post, "/digest", new Headers(), "abc", "test-peer");
+    let response : Response = await new Digest().handle(request, new PathParams());
+    assertEq(response.body, "294");
+}
+
+test "the deadline answers 504 for a handler that sleeps past its budget" {
+    let guarded : Handler = compose([new Deadline(100.ms)], new Slow());
+    let outcome : Response = Response::fromFailure(
+        await guarded.handle(get("/slow"), new PathParams()) catch e : HttpFailure => e,
+    );
+    assertEq(outcome.status, StatusCode::GatewayTimeout);
+}
+
+test "a client past the rate limit gets 429 with Retry-After" {
+    let limiter : Shared<RateLimiter> = share new RateLimiter(1.0, TEST_REFILL_PER_SECOND, new FakeClock());
+    let guarded : Handler = compose([new ErrorTranslation(quietLogger()), new RateLimit(limiter)], new Health());
+
+    let first : Response = await guarded.handle(get("/health"), new PathParams());
+    let second : Response = await guarded.handle(get("/health"), new PathParams());
+    assertEq(first.status, StatusCode::Ok);
+    assertEq(second.status, StatusCode::TooManyRequests);
+    assertEq(second.headers.get("retry-after"), "1");
+}
+
+test "the auth middleware guards its prefix and nothing else" {
+    let tokens : HashSet<string> = new HashSet();
+    tokens.add("secret");
+    let guarded : Handler = compose(
+        [new ErrorTranslation(quietLogger()), new BearerAuth("/orders", tokens, "orders")],
+        buildRouter(new StubUpstream(STUB_ORDER)),
+    );
+    let anonymous : Response = await guarded.handle(get("/orders/7"), new PathParams());
+    assertEq(anonymous.status, StatusCode::Unauthorized);
+
+    let open : Response = await guarded.handle(get("/health"), new PathParams());
+    assertEq(open.status, StatusCode::Ok);
+}
+
+fn quietLogger() : Logger {
+    return Logger::start(LogLevel::Error, new MemorySink(), new FakeClock());
+}
+
+// ── app/main.axle ─────────────────────────────────────────────────────────────
+
+use std::collections::HashSet;
+use std::concurrent::AtomicBoolean;
+use std::sys::{exit, Signals}; // `Signals` (proposé)
+use std::sys::cli::argOption; // `argOption(name) : string | null` (proposé)
+
+const EXIT_USAGE : i32 = 2;
+const EXIT_CANNOT_BIND : i32 = 3;
+const EXIT_DRAIN_TIMED_OUT : i32 = 4;
+
+const REQUESTS_PER_SECOND : f64 = 20.0;
+const BURST_REQUESTS : f64 = 40.0;
+const MAX_REQUEST_BODY_BYTES : i64 = 65536;
+const REQUEST_BUDGET : Duration = 2.s;
+const UPSTREAM_POOL_SIZE : i32 = 8;
+const UPSTREAM_PORT : i32 = 5432;
+const BUCKET_SWEEP_PERIOD : Duration = 60.s;
+const BUCKET_IDLE_AFTER : Duration = 5.min;
+
+/// The program cannot continue: say why and leave. `never` lets callers use it as a value.
+@heat(cold) // (proposé)
+fn die(message : string, code : i32) : never {
+    eprintln(message);
+    exit(code);
+}
+
+/// Forgets idle buckets for as long as the server runs. It is launched with `spawn` because
+/// nothing here parks except the sleep, and it ends when `stopping` is set.
+fn sweepBuckets(limiter : Shared<RateLimiter>, stopping : AtomicBoolean) : void {
+    while (!stopping.get()) {
+        sleep(BUCKET_SWEEP_PERIOD.toMillis());
+        synchronized (limiter) {
+            limiter.forgetIdle(BUCKET_IDLE_AFTER);
+        }
+    }
+}
+
+fn main() : i32 {
+    let port : i32 = i32::parse(argOption("port") ?? "${DEFAULT_PORT}")
+        catch e => die("--port is not a number", EXIT_USAGE);
+
+    let clock : Clock = new SystemClock();
+    let logger : Logger = Logger::start(LogLevel::Info, new ConsoleSink(), clock);
+    let limiter : Shared<RateLimiter> = share new RateLimiter(BURST_REQUESTS, REQUESTS_PER_SECOND, clock);
+    let pool : Shared<ConnectionPool> = share new ConnectionPool("127.0.0.1", UPSTREAM_PORT, UPSTREAM_POOL_SIZE);
+    let upstream : Upstream = new PooledUpstream(pool, UPSTREAM_PATIENCE);
+
+    let tokens : HashSet<string> = new HashSet();
+    tokens.add(argOption("token") ?? die("--token is required", EXIT_USAGE));
+
+    let root : Handler = compose(
+        [
+            new ErrorTranslation(logger),
+            new RequestTrace(logger, clock),
+            new Deadline(REQUEST_BUDGET),
+            new RateLimit(limiter),
+            new BodyLimit(MAX_REQUEST_BODY_BYTES),
+            new BearerAuth("/orders", tokens, "orders"),
+        ],
+        buildRouter(upstream),
+    );
+
+    let server : Server = Server::bind(new ServerConfig { port }, root, logger)
+        catch e => die("cannot bind port ${port}: ${e.message}", EXIT_CANNOT_BIND);
+
+    let sweeper : Future<void> = spawn sweepBuckets(limiter, server.stopFlag());
+    let running : Future<DrainReport> = async server.run();
+
+    println("""
+        http server on port ${server.port()}
+        press Ctrl-C to stop
+        """);
+
+    await Signals::interrupt();
+    server.stop();
+    let report : DrainReport = await running;
+    await sweeper;
+    await logger.close();
+
+    println("served ${report.served} requests");
+    return match report.outcome {
+        DrainOutcome::Completed => 0,
+        DrainOutcome::TimedOut { abandoned } => {
+            eprintln("${abandoned} connections were cut off");
+            EXIT_DRAIN_TIMED_OUT
+        }
+    };
+}
+
+// ── app/server_test.axle ──────────────────────────────────────────────────────
+
+const LOOPBACK : string = "127.0.0.1";
+const ANY_FREE_PORT : i32 = 0;
+const CLIENT_BUDGET : Duration = 2.s;
+const STOP_BUDGET : Duration = 3.s;
+const READ_REPLY_BYTES : i64 = 1024;
+
+test "a client gets its answer and the server drains when stopped" {
+    let logger : Logger = quietLogger();
+    let root : Handler = compose([new ErrorTranslation(logger)], buildRouter(new StubUpstream(STUB_ORDER)));
+    let server : Server = Server::bind(new ServerConfig { port: ANY_FREE_PORT }, root, logger);
+    let running : Future<DrainReport> = async server.run();
+
+    let client : Socket = new Socket(LOOPBACK, server.port());
+    client.connectAsync().timeout(CLIENT_BUDGET.toMillis());
+    await client.writeAsync("GET /health HTTP/1.1\r\nhost: test\r\n\r\n");
+    let reply : string = client.readAsync(READ_REPLY_BYTES).timeout(CLIENT_BUDGET.toMillis());
+    client.close();
+
+    server.stop();
+    let report : DrainReport = running.timeout(STOP_BUDGET.toMillis());
+
+    assertTrue(reply.startsWith("HTTP/1.1 200 OK"));
+    assertEq(report.served, 1);
+    assertEq(report.outcome, DrainOutcome::Completed);
+}
+
+test "a malformed request line is answered 400 and does not stop the server" {
+    let logger : Logger = quietLogger();
+    let server : Server = Server::bind(new ServerConfig { port: ANY_FREE_PORT }, new Health(), logger);
+    let running : Future<DrainReport> = async server.run();
+
+    let client : Socket = new Socket(LOOPBACK, server.port());
+    client.connectAsync().timeout(CLIENT_BUDGET.toMillis());
+    await client.writeAsync("NONSENSE\r\n\r\n");
+    let reply : string = client.readAsync(READ_REPLY_BYTES).timeout(CLIENT_BUDGET.toMillis());
+    client.close();
+
+    server.stop();
+    running.timeout(STOP_BUDGET.toMillis());
+    assertTrue(reply.startsWith("HTTP/1.1 400 Bad Request"));
+}

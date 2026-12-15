@@ -1,0 +1,689 @@
+// Ingestion de relevés de capteurs : lots possédés, calibration partagée, étapes parallèles.
+// Exerce : own struct / struct, copy, own à l'appel, drop, defer + Closeable, T | null, Shared / Weak,
+// spawn / async / thread / await, h.timeout(ms), detach, parks en en-tête, implements, constructeur primaire.
+// Syntaxe cible alignée sur SYNTHESE.md ; ne compile pas avec le compilateur actuel ; (proposé) marque ce qui n'existe pas.
+// (proposé) annotations en `clé: valeur` ; la forme construite est `clé = valeur`.
+
+use std::collections::{ArrayList, HashMap};
+use std::concurrent::{AtomicI32, BoundedChannel};
+use std::io::{BufferedReader, FileInputStream};
+use std::text::StringBuilder;
+
+// ─── Constantes ──────────────────────────────────────────────────────────────
+
+const BATCH_CAPACITY : i32 = 64;
+const CHANNEL_DEPTH : i32 = 8;
+const SMOOTHING_WINDOW : i32 = 4;
+const FIELDS_PER_LINE : i32 = 4;
+const FIELD_SEPARATOR : char = ',';
+const COMMENT_PREFIX : string = "#";
+const ALARM_THRESHOLD : f64 = 90.0;
+const STALE_AFTER_SECONDS : i64 = 900;   // (proposé: Instant/Duration) le temps reste un i64 de secondes
+const VERY_STALE_FACTOR : i64 = 4;
+const READER_DEADLINE_MS : i64 = 2000;
+const SUMMARY_DEADLINE_MS : i64 = 250;
+const HEARTBEAT_INTERVAL_MS : i64 = 250;
+const REPORT_RULE_WIDTH : i32 = 40;
+
+const CODE_COMPLETE : i32 = 0;
+const CODE_PARTIAL : i32 = 1;
+const CODE_NOTHING_READ : i32 = 2;
+
+// ─── Valeurs ─────────────────────────────────────────────────────────────────
+
+enum SensorKind {
+    Temperature,
+    Pressure,
+    Humidity,
+}
+
+// Charge nommée : `Stale { ageSeconds }` ne peut pas être lu dans le désordre,
+// là où `Stale(i64, string)` accepterait deux champs permutés.
+enum Quality {
+    Good,
+    Stale { ageSeconds : i64 },
+    Rejected { reason : string },
+}
+
+// Données simples seulement : `let b = a;` copie, sans mot à écrire.
+@derive(Eq)
+struct Measurement {
+    sensorId : i32;
+    kind : SensorKind;
+    value : f64;
+    at : i64;
+}
+
+// Détient un tableau : la nature « se déplace » est dite ici, une fois, et
+// non à chaque affectation qui l'oublierait.
+own struct Batch {
+    source : string;
+    rows : Measurement[];
+    filled : i32;
+}
+
+@derive(Eq)
+struct Summary {
+    source : string;
+    count : i32;
+    stale : i32;
+    minimum : f64;
+    maximum : f64;
+    mean : f64;
+    alarms : i32;
+}
+
+struct PipelineResult {
+    batches : i32;
+    rows : i32;
+    alarms : i32;
+    rejectedLines : i32;
+}
+
+// ─── Erreurs ─────────────────────────────────────────────────────────────────
+
+// Le message est écrit une fois, avec les champs, au lieu d'un `super(...)`
+// recopié dans chaque exception.
+exception MalformedLine(pub lineNumber : i32, pub reason : string) {
+    message = "line ${lineNumber}: ${reason}";
+}
+
+exception FeedExhausted(pub source : string) {
+    message = "no batch left in ${source}";
+}
+
+// ─── Sources de lignes ───────────────────────────────────────────────────────
+
+// Une source se ferme toujours : le compilateur refuse un chemin qui l'oublie.
+trait LineSource : Closeable {
+    parks fn nextLine(mut self) : string | null ! IOException;
+    fn label(self) : string;
+}
+
+class FileLineSource(readonly reader : BufferedReader, readonly path : string) implements LineSource {
+    pub static parks fn open(path : string) : FileLineSource ! IOException {
+        let reader = new BufferedReader(new FileInputStream(path));
+        return new FileLineSource(reader, path);
+    }
+
+    // `readLine` rend `null` en fin de fichier (proposé) : la fin n'est pas une erreur.
+    pub parks fn nextLine(mut self) : string | null ! IOException {
+        return self.reader.readLine();
+    }
+
+    pub fn label(self) : string {
+        return self.path;
+    }
+
+    pub fn close(mut self) : void ! IOException {
+        self.reader.close();
+    }
+}
+
+// Source en mémoire : les tests lisent le même chemin de code que la production.
+class MemoryLineSource(readonly name : string, readonly lines : string[]) implements LineSource {
+    cursor : i32 = 0;
+    closed : bool = false;
+
+    pub static fn of(name : string, text : string) : MemoryLineSource {
+        return new MemoryLineSource(name, text.lines());   // (proposé) string.lines() : string[]
+    }
+
+    pub fn nextLine(mut self) : string | null ! IOException {
+        if (self.cursor >= self.lines.length) {
+            return null;
+        }
+        let line = self.lines[self.cursor];
+        self.cursor += 1;
+        return line;
+    }
+
+    pub fn label(self) : string {
+        return self.name;
+    }
+
+    pub fn isClosed(self) : bool {
+        return self.closed;
+    }
+
+    // Idempotent : le contrat de `Closeable` le promet à tout appelant.
+    pub fn close(mut self) : void {
+        self.closed = true;
+    }
+}
+
+// ─── Calibration et alarmes ──────────────────────────────────────────────────
+
+@derive(Clone)
+class CalibrationCurve(pub offset : f64, pub gain : f64) {
+    pub static fn identity() : CalibrationCurve {
+        return new CalibrationCurve(0.0, 1.0);
+    }
+
+    @inline(hint)
+    pub fn apply(self, raw : f64) : f64 {
+        return (raw - self.offset) * self.gain;
+    }
+}
+
+// Écrit au démarrage seulement, puis partagé en lecture : aucune étape ne
+// mute le registre une fois les tâches lancées, donc il n'a pas de verrou.
+class CalibrationRegistry {
+    curves : HashMap<i32, CalibrationCurve> = new HashMap();
+
+    pub fn register(mut self, sensorId : i32, curve : CalibrationCurve) : void {
+        self.curves.put(sensorId, curve);
+    }
+
+    // Un capteur sans courbe est un cas normal, pas une erreur : `null`.
+    pub fn find(self, sensorId : i32) : CalibrationCurve | null {
+        return self.curves.get(sensorId);
+    }
+}
+
+trait AlarmListener {
+    fn onAlarm(self, sensorId : i32, value : f64) : void;
+}
+
+class AlarmCounter implements AlarmListener {
+    raised : AtomicI32 = new AtomicI32(0);
+    lastSensor : AtomicI32 = new AtomicI32(-1);
+
+    pub fn onAlarm(self, sensorId : i32, value : f64) : void {
+        self.raised.add(1);
+        self.lastSensor.set(sensorId);
+    }
+
+    pub fn total(self) : i32 {
+        return self.raised.get();
+    }
+}
+
+// Les écouteurs sont faibles : le bus ne doit pas garder en vie un écouteur
+// que son propriétaire a lâché.
+class AlarmBus {
+    listeners : ArrayList<Weak<AlarmListener>> = new ArrayList();
+
+    pub fn subscribe(mut self, listener : Shared<AlarmListener>) : void {
+        self.listeners.add(downgrade listener);
+    }
+
+    // Rend le nombre d'écouteurs encore vivants qui ont reçu l'alarme.
+    pub fn publish(self, sensorId : i32, value : f64) : i32 {
+        var delivered = 0;
+        for (weak of self.listeners) {
+            let live = upgrade weak;
+            if (live != null) {
+                live.onAlarm(sensorId, value);
+                delivered += 1;
+            }
+        }
+        return delivered;
+    }
+}
+
+// ─── Lecture et validation ───────────────────────────────────────────────────
+
+fn sensorKindOf(name : string) : SensorKind | null {
+    return match name {
+        "temperature" => SensorKind::Temperature,
+        "pressure" => SensorKind::Pressure,
+        "humidity" => SensorKind::Humidity,
+        _ => null,
+    };
+}
+
+// Un `catch e { … }` qui sort (`throw`) : la cause d'origine est rendue
+// dans le message, la ligne fautive est ajoutée.
+fn parseLine(line : string, lineNumber : i32) : Measurement ! MalformedLine {
+    let fields = line.split(FIELD_SEPARATOR);   // (proposé) split sur un char
+    if (fields.length != FIELDS_PER_LINE) {
+        throw MalformedLine(lineNumber, "expected ${FIELDS_PER_LINE} fields, got ${fields.length}");
+    }
+    let sensorId = i32::parse(fields[0]) catch e {
+        throw MalformedLine(lineNumber, "sensor id: ${e.message}");
+    };
+    let kind = match sensorKindOf(fields[1]) {
+        null => throw MalformedLine(lineNumber, "unknown sensor kind '${fields[1]}'"),
+        known => known,
+    };
+    let value = f64::parse(fields[2]) catch e {
+        throw MalformedLine(lineNumber, "value: ${e.message}");
+    };
+    let at = i64::parse(fields[3]) catch e {
+        throw MalformedLine(lineNumber, "timestamp: ${e.message}");
+    };
+    return Measurement { sensorId, kind, value, at };
+}
+
+fn classify(measurement : Measurement, now : i64) : Quality {
+    if (measurement.value.isNaN()) {
+        return Quality::Rejected { reason: "not a number" };
+    }
+    let age = now - measurement.at;
+    return match age > STALE_AFTER_SECONDS {
+        true => Quality::Stale { ageSeconds: age },
+        false => Quality::Good,
+    };
+}
+
+fn describe(quality : Quality) : string {
+    return match quality {
+        Quality::Good => "good",
+        Quality::Stale { ageSeconds } if ageSeconds > STALE_AFTER_SECONDS * VERY_STALE_FACTOR => "very stale (${ageSeconds}s)",
+        Quality::Stale { ageSeconds } => "stale (${ageSeconds}s)",
+        Quality::Rejected { reason } => "rejected: ${reason}",
+    };
+}
+
+// Majuscule = constante comparée, minuscule = liaison : `other` ne peut pas
+// être une faute de frappe pour `CODE_PARTIAL`.
+fn exitMessage(code : i32) : string {
+    return match code {
+        CODE_COMPLETE => "every batch summarised",
+        CODE_PARTIAL => "some batches missed their deadline",
+        CODE_NOTHING_READ => "the feed held no valid line",
+        other => "unexpected code ${other}",
+    };
+}
+
+// Lit des lots dans une source qu'il possède et ferme avec lui.
+class BatchReader(readonly source : LineSource, readonly sourceName : string) implements Closeable {
+    lineNumber : i32 = 0;
+    rejected : i32 = 0;
+
+    // `null` : la source est épuisée. Une ligne invalide est comptée puis
+    // sautée, car un seul capteur défaillant ne doit pas arrêter le lot.
+    pub parks fn next(mut self) : Batch | null ! IOException {
+        var rows = new Measurement[BATCH_CAPACITY];
+        var filled = 0;
+        while (filled < BATCH_CAPACITY) {
+            let line = self.source.nextLine();
+            if (line == null) {
+                break;
+            }
+            self.lineNumber += 1;
+            if (line.isEmpty() || line.startsWith(COMMENT_PREFIX)) {
+                continue;
+            }
+            let measurement = parseLine(line, self.lineNumber) catch e {
+                self.rejected += 1;
+                println("skipped: ${e.message}");
+                continue;
+            };
+            rows[filled] = measurement;
+            filled += 1;
+        }
+        if (filled == 0) {
+            return null;
+        }
+        return Batch { source: self.sourceName, rows: own rows, filled };
+    }
+
+    pub fn rejectedLines(self) : i32 {
+        return self.rejected;
+    }
+
+    pub fn close(mut self) : void ! IOException {
+        self.source.close();
+    }
+}
+
+// ─── Traitement d'un lot ─────────────────────────────────────────────────────
+
+@noalloc   // (proposé) contrat vérifié : refus à la ligne de l'annotation
+@inline(must)
+fn average(total : f64, count : i32) : f64 {
+    return total / count as f64;
+}
+
+// Consomme le lot : après l'appel l'appelant n'a plus de lot, ce que la
+// signature `own` dit et que `own batch` répète à l'appel.
+fn calibrated(own batch : Batch, curves : Shared<CalibrationRegistry>) : Batch {
+    var result = own batch;
+    let fallback = CalibrationCurve::identity();
+    for (i of 0..result.filled) {
+        let curve = curves.find(result.rows[i].sensorId) ?? fallback;
+        result.rows[i].value = curve.apply(result.rows[i].value);
+    }
+    return result;
+}
+
+// L'appelant garde son lot pour le journal d'audit : l'écriture se fait donc
+// dans un clone à soi, écrit à la main puisque `copy` est refusé sur un own struct.
+fn calibratedForAudit(batch : Batch, curves : Shared<CalibrationRegistry>) : Batch {
+    var adjusted = batch.clone();   // (proposé) clone() écrit à la main : `copy` est refusé sur un own struct
+    let fallback = CalibrationCurve::identity();
+    for (i of 0..adjusted.filled) {
+        let curve = curves.find(adjusted.rows[i].sensorId) ?? fallback;
+        adjusted.rows[i].value = curve.apply(adjusted.rows[i].value);
+    }
+    return adjusted;
+}
+
+// `@local` sur la fenêtre : si elle fuyait (stockée, renvoyée, capturée), la
+// ligne de l'annotation serait refusée au lieu de tomber silencieusement
+// sur le tas.
+fn summarise(batch : Batch, bus : Shared<AlarmBus>, now : i64) : Summary {
+    @local let window   // (proposé) @local = new f64[SMOOTHING_WINDOW];
+    var windowTotal = 0.0;
+    var total = 0.0;
+    var minimum = batch.rows[0].value;
+    var maximum = batch.rows[0].value;
+    var alarms = 0;
+    var stale = 0;
+    for (i of 0..batch.filled) {
+        let row = batch.rows[i];
+        match classify(row, now) {
+            Quality::Good => { }
+            Quality::Stale { ageSeconds: _ } => { stale += 1; }
+            Quality::Rejected { reason: _ } => { continue; }
+        }
+        let slot = i % SMOOTHING_WINDOW;
+        windowTotal += row.value - window[slot];
+        window[slot] = row.value;
+        let seen = (i + 1).min(SMOOTHING_WINDOW);
+        let smoothed = average(windowTotal, seen);
+        minimum = minimum.min(row.value);
+        maximum = maximum.max(row.value);
+        total += row.value;
+        if (smoothed > ALARM_THRESHOLD) {
+            alarms += bus.publish(row.sensorId, smoothed);
+        }
+    }
+    return Summary {
+        source: batch.source,
+        count: batch.filled,
+        stale,
+        minimum,
+        maximum,
+        mean: average(total, batch.filled),
+        alarms,
+    };
+}
+
+// Étape lancée par `spawn` : le lot y entre par `own`, la tâche en est seule
+// propriétaire, aucune autre tâche ne peut le toucher.
+fn summariseStage(own batch : Batch, curves : Shared<CalibrationRegistry>, bus : Shared<AlarmBus>, now : i64) : Summary {
+    let adjusted = calibrated(own batch, curves);
+    let summary = summarise(adjusted, bus, now);
+    // Le rapport peut durer : les lignes sont rendues avant, pas à la fin de la tâche.
+    drop adjusted;
+    return summary;
+}
+
+// ─── Étapes du pipeline ──────────────────────────────────────────────────────
+
+// Capture explicite : seul le seuil, un scalaire, entre dans la fonction rendue.
+fn alarmFilter(threshold : f64) : (f64) => bool {
+    return (value : f64) => value > threshold;
+}
+
+// Deux `defer` : à la sortie, le canal se ferme d'abord (les consommateurs
+// s'arrêtent), puis la source. Le compilateur refuse l'oubli (E0511).
+fn readerStage(own reader : BatchReader, outbox : BoundedChannel<Batch>) : i32 ! IOException {
+    defer reader.close();
+    defer outbox.close();
+    var produced = 0;
+    while (true) {
+        match reader.next() {
+            null => { return produced; }
+            batch => {
+                outbox.send(own batch);   // (proposé) un canal transporte un `own struct` par déplacement
+                produced += 1;
+            }
+        }
+    }
+}
+
+async fn heartbeat(progress : AtomicI32, intervalMs : i64) : i32 {
+    var beats = 0;
+    while (progress.get() >= 0) {
+        await Async::sleep(intervalMs);
+        beats += 1;
+    }
+    return beats;
+}
+
+pub parks fn runPipeline(
+    own reader : BatchReader,
+    curves : Shared<CalibrationRegistry>,
+    bus : Shared<AlarmBus>,
+    now : i64,
+) : PipelineResult ! IOException, TimeoutException {
+    let outbox : BoundedChannel<Batch> = new BoundedChannel(CHANNEL_DEPTH);
+    let progress = new AtomicI32(0);
+    let rejectedLines = reader.rejectedLines();
+
+    let producer = spawn readerStage(own reader, outbox);
+    // Une coroutine rangée dans une variable doit s'écrire `async`.
+    let beat = async heartbeat(progress, HEARTBEAT_INTERVAL_MS);
+
+    let pending = new ArrayList<Future<Summary>>();
+    while (true) {
+        match outbox.receive() {
+            null => { break; }
+            batch => {
+                pending.add(spawn summariseStage(own batch, curves, bus, now));
+                progress.add(1);
+            }
+        }
+    }
+
+    let summaries = Async::all(pending).timeout(SUMMARY_DEADLINE_MS);
+    progress.set(-1);
+    detach beat;   // (proposé) detach
+    let produced = producer.timeout(READER_DEADLINE_MS);
+
+    var rows = 0;
+    var alarms = 0;
+    for (summary of summaries) {
+        rows += summary.count;
+        alarms += summary.alarms;
+    }
+    return PipelineResult { batches: produced, rows, alarms, rejectedLines };
+}
+
+// ─── Rapport ─────────────────────────────────────────────────────────────────
+
+fn renderReport(summaries : Summary[], result : PipelineResult) : string {
+    var lines = new StringBuilder();
+    for (index, summary of summaries) {   // (proposé) indice dans for-of
+        lines.append("${index + 1}. ${summary.source}: ${summary.count} rows, mean ${summary.mean.format(2)}, ");
+        lines.append("range ${summary.minimum.format(1)}..${summary.maximum.format(1)}, stale ${summary.stale}\n");
+    }
+    return """
+        Sensor ingestion report
+        ${"=".repeat(REPORT_RULE_WIDTH)}
+        batches        : ${result.batches}
+        rows           : ${result.rows}
+        alarms         : ${result.alarms}
+        rejected lines : ${result.rejectedLines}
+
+        ${lines.toString()}
+        """;
+}
+
+fn exitCodeOf(result : PipelineResult, expectedBatches : i32) : i32 {
+    if (result.batches == 0) {
+        return CODE_NOTHING_READ;
+    }
+    return match result.batches == expectedBatches {
+        true => CODE_COMPLETE,
+        false => CODE_PARTIAL,
+    };
+}
+
+// ─── Programme ───────────────────────────────────────────────────────────────
+
+const SAMPLE_FEED : string = """
+    # sensorId,kind,value,timestamp
+    1,temperature,21.5,1000
+    1,temperature,95.0,1010
+    2,pressure,101.3,1020
+    3,humidity,48.0,1030
+    bad line
+    2,pressure,not-a-number,1040
+    4,magma,1.0,1050
+    """;
+
+const SAMPLE_NOW : i64 = 1100;
+const SAMPLE_BATCH_COUNT : i32 = 1;
+
+fn main() : i32 ! IOException {
+    let curves : Shared<CalibrationRegistry> = share new CalibrationRegistry();
+    curves.register(1, new CalibrationCurve(0.0, 1.0));
+    curves.register(2, new CalibrationCurve(1.0, 1.0));
+
+    let counter : Shared<AlarmCounter> = share new AlarmCounter();
+    let bus : Shared<AlarmBus> = share new AlarmBus();
+    bus.subscribe(counter);
+
+    let source = MemoryLineSource::of("sample", SAMPLE_FEED);
+    let reader = new BatchReader(source, source.label());
+    let result = runPipeline(own reader, curves, bus, SAMPLE_NOW) catch e {
+        println("pipeline too slow: ${e.message}");
+        return CODE_PARTIAL;
+    };
+    println("alarms raised: ${counter.total()}");
+    let code = exitCodeOf(result, SAMPLE_BATCH_COUNT);
+    println(exitMessage(code));
+    return code;
+}
+
+// ─── Tests ───────────────────────────────────────────────────────────────────
+
+const GOOD_LINE : string = "7,pressure,101.5,2000";
+
+test "parseLine reads the four fields of a well-formed line" {
+    let measurement = parseLine(GOOD_LINE, 1);
+    assertEq(measurement.sensorId, 7);
+    assertEq(measurement.kind, SensorKind::Pressure);
+    assertEq(measurement.value, 101.5);
+    assertEq(measurement.at, 2000);
+}
+
+test "parseLine names the line and the field it refused" {
+    try {
+        parseLine("7,pressure,hot,2000", 12);
+        fail("a value that is not a number must be refused");   // (proposé) fail(message)
+    } catch e : MalformedLine {
+        assertEq(e.lineNumber, 12);
+        assertTrue(e.message.contains("value"));
+    }
+}
+
+test "parseLine refuses an unknown sensor kind with a typed error" {
+    try {
+        parseLine("7,magma,1.0,2000", 3);
+        fail("an unknown kind must be refused");
+    } catch e : MalformedLine {
+        assertTrue(e.reason.contains("magma"));
+    }
+}
+
+test "classify separates good, stale and rejected measurements" {
+    let fresh = Measurement { sensorId: 1, kind: SensorKind::Humidity, value: 40.0, at: 990 };
+    let old = Measurement { sensorId: 1, kind: SensorKind::Humidity, value: 40.0, at: 10 };
+    let broken = Measurement { sensorId: 1, kind: SensorKind::Humidity, value: f64::NAN, at: 990 };
+    assertEq(describe(classify(fresh, 1000)), "good");
+    assertEq(describe(classify(old, 1000)), "stale (990s)");
+    assertEq(describe(classify(broken, 1000)), "rejected: not a number");
+}
+
+test "a very stale measurement is described apart from a stale one" {
+    let ancient = Measurement { sensorId: 1, kind: SensorKind::Humidity, value: 40.0, at: 0 };
+    let now = STALE_AFTER_SECONDS * VERY_STALE_FACTOR + 1;
+    assertTrue(describe(classify(ancient, now)).startsWith("very stale"));
+}
+
+test "exitMessage compares constants and binds anything else" {
+    assertEq(exitMessage(CODE_COMPLETE), "every batch summarised");
+    assertEq(exitMessage(CODE_NOTHING_READ), "the feed held no valid line");
+    assertEq(exitMessage(99), "unexpected code 99");
+}
+
+test "the registry answers null for a sensor it never saw" {
+    let registry = new CalibrationRegistry();
+    registry.register(5, new CalibrationCurve(2.0, 3.0));
+    let known = registry.find(5);
+    assertNotNull(known);                                   // (proposé) assertNotNull / assertNull
+    assertEq(known?.apply(4.0) ?? 0.0, 6.0);
+    assertNull(registry.find(6));
+}
+
+test "a copy of a batch is written without touching the original" {
+    let curves : Shared<CalibrationRegistry> = share new CalibrationRegistry();
+    curves.register(1, new CalibrationCurve(10.0, 1.0));
+    var original = Batch { source: "t", rows: own [Measurement { sensorId: 1, kind: SensorKind::Temperature, value: 25.0, at: 0 }], filled: 1 };
+    let adjusted = calibratedForAudit(original, curves);
+    assertEq(original.rows[0].value, 25.0);
+    assertEq(adjusted.rows[0].value, 15.0);
+}
+
+test "calibrated consumes its batch and returns the adjusted one" {
+    let curves : Shared<CalibrationRegistry> = share new CalibrationRegistry();
+    curves.register(1, new CalibrationCurve(0.0, 2.0));
+    let batch = Batch { source: "t", rows: own [Measurement { sensorId: 1, kind: SensorKind::Temperature, value: 4.0, at: 0 }], filled: 1 };
+    let adjusted = calibrated(own batch, curves);
+    assertEq(adjusted.rows[0].value, 8.0);
+}
+
+test "a source is closed once its reader is closed, even when it was exhausted" {
+    let source = MemoryLineSource::of("closing", GOOD_LINE);
+    let reader = new BatchReader(source, "closing");
+    defer reader.close();
+    let first = reader.next();
+    assertNotNull(first);
+    assertNull(reader.next());
+    reader.close();
+    assertTrue(source.isClosed());
+}
+
+test "the reader skips bad lines and counts them" {
+    let source = MemoryLineSource::of("mixed", "7,pressure,101.5,2000\ngarbage\n8,humidity,40.0,2001");
+    let reader = new BatchReader(source, "mixed");
+    let batch = reader.next();
+    assertEq(batch?.filled ?? 0, 2);
+    assertEq(reader.rejectedLines(), 1);
+}
+
+test "the bus delivers to a live listener and forgets a dropped one" {
+    let bus = new AlarmBus();
+    let kept : Shared<AlarmCounter> = share new AlarmCounter();
+    bus.subscribe(kept);
+    {
+        let transient : Shared<AlarmCounter> = share new AlarmCounter();
+        bus.subscribe(transient);
+        assertEq(bus.publish(1, 99.0), 2);
+    }
+    assertEq(bus.publish(1, 99.0), 1);
+    assertEq(kept.total(), 2);
+}
+
+test "the whole pipeline summarises the sample feed and raises its alarm" {
+    let curves : Shared<CalibrationRegistry> = share new CalibrationRegistry();
+    let counter : Shared<AlarmCounter> = share new AlarmCounter();
+    let bus : Shared<AlarmBus> = share new AlarmBus();
+    bus.subscribe(counter);
+    let source = MemoryLineSource::of("sample", SAMPLE_FEED);
+    let result = runPipeline(own new BatchReader(source, "sample"), curves, bus, SAMPLE_NOW);
+    assertEq(result.batches, 1);
+    assertEq(result.rows, 4);
+    assertEq(result.rejectedLines, 3);
+    assertEq(exitCodeOf(result, SAMPLE_BATCH_COUNT), CODE_COMPLETE);
+    assertTrue(source.isClosed());
+}
+
+test "an alarm filter captures its threshold by value" {
+    let above = alarmFilter(ALARM_THRESHOLD);
+    assertTrue(above(ALARM_THRESHOLD + 1.0));
+    assertFalse(above(ALARM_THRESHOLD));
+}
+
+test "a report names every batch and its counters" {
+    let summaries = [Summary { source: "a", count: 3, stale: 0, minimum: 1.0, maximum: 5.0, mean: 3.0, alarms: 0 }];
+    let report = renderReport(summaries, PipelineResult { batches: 1, rows: 3, alarms: 0, rejectedLines: 0 });
+    assertTrue(report.contains("batches        : 1"));
+    assertTrue(report.contains("1. a: 3 rows, mean 3.00"));
+}

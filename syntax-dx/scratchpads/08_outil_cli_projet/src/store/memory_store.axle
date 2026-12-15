@@ -1,0 +1,101 @@
+//! The in-memory store: the reference behaviour of the `Store` contract, and the base the file store builds on.
+
+use std::collections::ArrayList;
+use std::time::Instant; // (proposé)
+
+use crate::model::{AlreadyDone, InvalidTitle, Task, TaskDraft, TaskId};
+use crate::store::{Store, TaskFilter, TaskNotFound};
+
+const FIRST_ID_VALUE : i64 = 1;
+const UNKNOWN_ID_VALUE : i64 = 99;
+
+pub class MemoryStore() implements Store {
+    tasks : ArrayList<Task> = new ArrayList();
+    nextId : TaskId = TaskId { value: FIRST_ID_VALUE };
+
+    /// The task is built before the counter moves, so a refused title leaves the ids gapless.
+    pub fn insert(mut self, draft : TaskDraft) : Task ! InvalidTitle {
+        let task : Task = new Task(self.nextId, draft.title, draft.priority, draft.dueOn, completedAt: null);
+        self.nextId = self.nextId.next();
+        self.tasks.add(task);
+        return task;
+    }
+
+    pub fn find(self, id : TaskId) : Task | null {
+        for (task of self.tasks) {
+            if (task.id == id) {
+                return task;
+            }
+        }
+        return null;
+    }
+
+    pub fn list(self, filter : TaskFilter) : Task[] {
+        let kept : ArrayList<Task> = new ArrayList();
+        for (task of self.tasks) {
+            if (filter.accepts(task)) {
+                kept.add(task);
+            }
+        }
+        return kept.toArray(); // (proposé)
+    }
+
+    pub fn complete(mut self, id : TaskId, at : Instant) : Task ! TaskNotFound, AlreadyDone {
+        let task : Task = self.find(id) ?? throw TaskNotFound(id);
+        task.complete(at);
+        return task;
+    }
+
+    pub fn count(self) : i32 {
+        return i32::exact(self.tasks.size());
+    }
+
+    /// Replaces the content with tasks that already have their ids, as read from a file.
+    /// The counter resumes after the highest id, so a restored store never reuses one.
+    pub(crate) fn restore(mut self, restored : Task[]) : void {
+        self.tasks = new ArrayList();
+        var highest : TaskId = TaskId { value: 0 };
+        for (task of restored) {
+            self.tasks.add(task);
+            if (task.id.value > highest.value) {
+                highest = task.id;
+            }
+        }
+        self.nextId = highest.next();
+    }
+
+    pub(crate) fn snapshot(self) : Task[] {
+        return self.tasks.toArray();
+    }
+}
+
+test "ids are handed out in order starting at one" {
+    let store : MemoryStore = new MemoryStore();
+    let first : Task = store.insert(TaskDraft { title: "first" });
+    let second : Task = store.insert(TaskDraft { title: "second" });
+    assertEq(first.id.value, FIRST_ID_VALUE);
+    assertEq(second.id.value, FIRST_ID_VALUE + 1);
+}
+
+test "a refused title consumes no id" {
+    let store : MemoryStore = new MemoryStore();
+    store.insert(TaskDraft { title: "" }) catch e : InvalidTitle {};
+    assertEq(store.insert(TaskDraft { title: "kept" }).id.value, FIRST_ID_VALUE);
+}
+
+test "completing an unknown id is refused" {
+    let store : MemoryStore = new MemoryStore();
+    let missing : TaskId = TaskId { value: UNKNOWN_ID_VALUE };
+    let reported : TaskId = store.complete(missing, Instant::EPOCH).id catch e : TaskNotFound => e.id;
+    assertEq(reported, missing);
+}
+
+test "a restored store resumes after the highest id" {
+    let source : MemoryStore = new MemoryStore();
+    source.insert(TaskDraft { title: "a" });
+    source.insert(TaskDraft { title: "b" });
+
+    let target : MemoryStore = new MemoryStore();
+    target.restore(source.snapshot());
+    assertEq(target.insert(TaskDraft { title: "c" }).id.value, FIRST_ID_VALUE + 2);
+}

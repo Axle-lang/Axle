@@ -1,0 +1,148 @@
+//! The task entity and the values that travel with it: its identity, its draft, its refusals.
+
+use std::time::{Date, Instant}; // (proposé)
+
+use crate::model::Priority;
+
+/// Longest title a task may carry, in characters, so a table row stays on one line.
+const MAX_TITLE_CHARS : i32 = 120;
+
+/// Raised when a title cannot name a task.
+pub exception InvalidTitle(pub reason : string) {
+    message = "invalid title: ${reason}";
+}
+
+/// Raised by `Task.complete` on a task that is finished already.
+pub exception AlreadyDone(pub id : TaskId) {
+    message = "task ${id.value} is already done";
+}
+
+/// Identity of a task. A type of its own, so an id is never mixed up with a count or a position.
+@derive(Eq, Hashable)
+pub struct TaskId {
+    pub value : i64;
+
+    pub fn next(self) : TaskId {
+        return TaskId { value: self.value + 1 };
+    }
+}
+
+/// What a caller supplies to create a task; the store adds the identity.
+pub struct TaskDraft {
+    pub title : string;
+    pub priority : Priority = Priority::Normal;
+    pub dueOn : Date | null = null;
+}
+
+/// A unit of work. The invariants (a non-empty title, a completion that happens once)
+/// are held by the constructor and by `complete`, so no stored task can break them.
+pub class Task {
+    pub id : TaskId;
+    pub title : string;
+    pub priority : Priority;
+    pub dueOn : Date | null;
+    pub completedAt : Instant | null;
+
+    /// `completedAt` is `null` for an open task; a store restoring a finished one passes the instant it was finished.
+    constructor(
+        id : TaskId,
+        title : string,
+        priority : Priority,
+        dueOn : Date | null,
+        completedAt : Instant | null,
+    ) ! InvalidTitle {
+        let trimmed : string = title.trim();
+        if (trimmed.isEmpty()) {
+            throw InvalidTitle("the title is empty");
+        }
+        if (trimmed.length > MAX_TITLE_CHARS) {
+            throw InvalidTitle("longer than ${MAX_TITLE_CHARS} characters");
+        }
+        self.id = id;
+        self.title = trimmed;
+        self.priority = priority;
+        self.dueOn = dueOn;
+        self.completedAt = completedAt;
+    }
+
+    pub fn isDone(self) : bool {
+        return self.completedAt != null;
+    }
+
+    /// Only an open task with a due date in the past is overdue; a finished one never is.
+    pub fn isOverdue(self, today : Date) : bool {
+        return match self.dueOn {
+            null => false,
+            due => !self.isDone() && due < today,
+        };
+    }
+
+    pub fn complete(mut self, at : Instant) : void ! AlreadyDone {
+        if (self.isDone()) {
+            throw AlreadyDone(self.id);
+        }
+        self.completedAt = at;
+    }
+}
+
+const FIRST_VALUE : i64 = 1;
+const YEAR : i32 = 2027;
+const MARCH : i32 = 3;
+
+/// A call is not a constant, so the two days of the tests are functions.
+fn someDay() : Date {
+    return Date::of(YEAR, MARCH, 1);
+}
+
+fn theNextDay() : Date {
+    return Date::of(YEAR, MARCH, 2);
+}
+
+fn open(title : string, dueOn : Date | null) : Task ! InvalidTitle {
+    return new Task(TaskId { value: FIRST_VALUE }, title, Priority::Normal, dueOn, completedAt: null);
+}
+
+test "a title is trimmed" {
+    assertEq(open("  buy milk ", null).title, "buy milk");
+}
+
+test "an empty title is refused" {
+    var reason : string = "";
+    open("   ", null) catch e : InvalidTitle {
+        reason = e.reason;
+    };
+    assertEq(reason, "the title is empty");
+}
+
+test "a title past the limit is refused" {
+    var reason : string = "";
+    open("x".repeat(MAX_TITLE_CHARS + 1), null) catch e : InvalidTitle {
+        reason = e.reason;
+    };
+    assertTrue(reason.contains("longer than"));
+}
+
+test "a task completes once" {
+    let task : Task = open("write report", null);
+    task.complete(Instant::EPOCH);
+    assertTrue(task.isDone());
+
+    var refused : bool = false;
+    task.complete(Instant::EPOCH) catch e : AlreadyDone {
+        refused = true;
+    };
+    assertTrue(refused);
+}
+
+test "overdue means open and past due" {
+    let task : Task = open("pay rent", someDay());
+    assertTrue(task.isOverdue(theNextDay()));
+    assertTrue(!task.isOverdue(someDay()));
+
+    task.complete(Instant::EPOCH);
+    assertTrue(!task.isOverdue(theNextDay()));
+}
+
+test "a task without a due date is never overdue" {
+    assertTrue(!open("someday", null).isOverdue(theNextDay()));
+}

@@ -1,0 +1,594 @@
+// axle-mixer : décodage de paquets audio, mixage SIMD et sortie vers un thread
+// de périphérique.
+//
+// Ce fichier est écrit dans la syntaxe PROPOSÉE (voir vision.md). Il ne compile
+// pas avec le compilateur actuel : il sert à juger la lisibilité et la cohérence
+// des constructions, pas à être exécuté. Les décisions sont justifiées dans
+// vision.md, section 3 (C1 à C14).
+
+use std::io::FileInputStream;
+use std::collections::ArrayList;
+use std::concurrent::Thread;
+use std::ffi::libc::libc_free;
+use std::sys::exit as quit;
+
+// ─── Constantes ──────────────────────────────────────────────────────────────
+
+const LANES : i32 = 8;                          // largeur de f32x8
+const MAX_SOURCES : i32 = 32;
+const SAMPLE_RATE : i32<8000..192000> = 48000;  // fenêtre prouvée à la déclaration
+const FRAME_MAGIC : u32 = 0x41584C45;           // "AXLE" en ASCII
+const PCM_SCALE : f32 = 1.0 / 32768.0;
+
+// ─── Format de fil ───────────────────────────────────────────────────────────
+
+// La disposition est une promesse : sizeof et offsetof sont exacts, et le
+// réordonnancement par alignement ne s'applique pas.
+@repr(C, packed)
+struct FrameHeader {
+    magic       : u32;
+    sourceId    : u16;
+    sampleCount : u16;
+    flags       : u8;
+}
+
+exception DecodeFailed {
+    reason : string,
+    constructor(reason : string) {
+        super("decode failed: " + reason);
+        self.reason = reason;
+    }
+}
+
+exception SourceEnded {
+}
+
+enum Event {
+    Audio(i32),        // nombre de trames à mixer
+    Gap(i32),          // silence, en trames
+    End,
+}
+
+struct Packet {
+    sourceId : u16;
+    samples  : f32[];
+}
+
+fn headerBytes() : i32 {
+    return i32.clamp(sizeof<FrameHeader>());
+}
+
+fn decodeHeader(bytes : u8[]) : FrameHeader ! DecodeFailed {
+    if (bytes.length < headerBytes()) {
+        throw DecodeFailed("short header, " + bytes.length.toString() + " bytes");
+    }
+    let magic : u32 = bytes.getU32BE(0);
+    let sourceId : u16 = bytes.getU16BE(i32.clamp(offsetof<FrameHeader>(sourceId)));
+    let sampleCount : u16 = bytes.getU16BE(i32.clamp(offsetof<FrameHeader>(sampleCount)));
+    match magic == FRAME_MAGIC {
+        true  => { }
+        false => { throw DecodeFailed("bad magic"); }
+    }
+    return FrameHeader { magic, sourceId, sampleCount, flags: bytes[8] };
+}
+
+// Échantillons PCM 16 bits big-endian, ramenés dans [-1, 1[.
+fn decodeSamples(bytes : u8[], start : i32, out : mut f32[]) : void {
+    for (i of 0..out.length) {
+        let raw : i32 = bytes.getU16BE(start + i * 2);    // u16 vers i32 : élargissement
+        let signed : i32 = raw >= 32768 ? raw - 65536 : raw;
+        out[i] = signed as f32 * PCM_SCALE;                // entier vers flottant : `as`
+    }
+}
+
+fn decodePacket(bytes : u8[]) : Packet ! DecodeFailed {
+    let header : FrameHeader = decodeHeader(bytes);
+    let count : i32 = header.sampleCount;
+    if (bytes.length < headerBytes() + count * 2) {
+        throw DecodeFailed("short payload for " + count.toString() + " samples");
+    }
+    let samples : f32[] = new f32[count];              // zéroïsé, sûr
+    decodeSamples(bytes, headerBytes(), mut samples);
+    return Packet { sourceId: header.sourceId, samples };
+}
+
+// ─── Lecture de paquets depuis un fichier ────────────────────────────────────
+
+class PacketReader {
+    stream : FileInputStream;
+
+    constructor(path : string) ! IOException {
+        self.stream = new FileInputStream(path);
+    }
+
+    // Lit jusqu'à `want` octets ; le tableau rendu est plus court en fin de fichier.
+    pub fn nextBytes(mut self, want : i32) : u8[] ! IOException {
+        let out : u8[] = new u8[want];
+        var got : i32 = 0;
+        while (got < want) {
+            let b : i32 = self.stream.read();
+            if (b < 0) { break; }
+            out[got] = u8.clamp(b);
+            got = got + 1;
+        }
+        return out.prefix(got);
+    }
+
+    pub fn close(mut self) : void {
+        self.stream.close();
+    }
+}
+
+// Un paquet complet : en-tête, puis charge utile.
+fn readPacket(reader : PacketReader) : u8[] ! IOException, DecodeFailed {
+    let head : u8[] = reader.nextBytes(headerBytes());
+    if (head.length < headerBytes()) {
+        return head;                                   // fin de fichier
+    }
+    let header : FrameHeader = decodeHeader(head);
+    let count : i32 = header.sampleCount;
+    let payload : u8[] = reader.nextBytes(count * 2);
+    return head.concat(payload);
+}
+
+// ─── Saturation et conversion PCM ────────────────────────────────────────────
+
+// Une addition PCM qui sature : un débordement ne doit jamais changer de signe.
+@overflow(saturate)
+fn addPcm(a : i16, b : i16) : i16 {
+    return a + b;
+}
+
+// Tronque vers zéro, puis borne aux bords de i16. Aucun cast silencieux.
+fn toPcm16(x : f32) : i16 {
+    return i16.clamp(x * 32767.0);
+}
+
+// Empreinte d'un bloc (FNV-1a). Chaque pas dépend du précédent : rester scalaire.
+fn hashBlock(samples : f32[]) : u32 {
+    var h : u32 = 2166136261;
+    @vectorize(off)
+    for (i of 0..samples.length) {
+        h = (h ^ samples[i].toBits()) * 16777619;      // le débordement est voulu : wrap
+    }
+    return h;
+}
+
+fn sumSmall(xs : i32[]) : i32 {
+    var total : i32 = 0;
+    @unroll(4)
+    for (i of 0..xs.length) {
+        total = total + xs[i];
+    }
+    return total;
+}
+
+// ─── Niveaux : la division porte sa preuve dans le type ──────────────────────
+
+fn meanLevel(total : i32, count : i32<1..>) : i32 {
+    return total / count;                              // pas de garde : count >= 1
+}
+
+fn averageOf(total : i32, count : i32) : i32 {
+    if (count < 1) {
+        return 0;                                      // sortie anticipée : `count` est >= 1 après
+    }
+    return meanLevel(total, count);
+}
+
+// ─── Noyaux SIMD, écrits à la main ───────────────────────────────────────────
+
+// dst = src * gain + dst. Le contrat (pointeurs valides, deux blocs disjoints
+// ou identiques) est dans la signature, pas dans un commentaire.
+unsafe fn mulAddLanes(dst : ptr<f32>, src : ptr<f32>, gain : f32, n : i32) : void {
+    let g : f32x8 = f32x8.splat(gain);
+    let full : i32 = n - n % LANES;
+    for (i of 0..full step LANES) {
+        f32x8.load(src, i).fma(g, f32x8.load(dst, i)).store(dst, i);
+    }
+    for (i of full..n) {
+        dst[i] = dst[i] + src[i] * gain;               // la queue : même syntaxe
+    }
+}
+
+// Contrat : `p` pointe sur un bloc aligné sur 32 octets (voir allocAligned).
+unsafe fn scaleAligned(p : ptr<f32>, n : i32, gain : f32) : void {
+    let g : f32x8 = f32x8.splat(gain);
+    for (i of 0..n step LANES) {
+        (f32x8.loadAligned(p, i) * g).storeAligned(p, i);
+    }
+}
+
+// Écrête les valeurs hors de [-limit, limit] ; rend le nombre de voies touchées.
+unsafe fn clipLanes(p : ptr<f32>, n : i32, limit : f32) : i32 {
+    let hi : f32x8 = f32x8.splat(limit);
+    let lo : f32x8 = f32x8.splat(0.0 - limit);
+    var clipped : i32 = 0;
+    let full : i32 = n - n % LANES;
+    for (i of 0..full step LANES) {
+        let v : f32x8 = f32x8.load(p, i);
+        let over : Mask<f32x8> = v.gt(hi);
+        let under : Mask<f32x8> = v.lt(lo);
+        if (over.any() || under.any()) {
+            clipped = clipped + 1;
+        }
+        under.select(lo, over.select(hi, v)).store(p, i);
+    }
+    for (i of full..n) {
+        if (p[i] > limit) {
+            p[i] = limit;
+            clipped = clipped + 1;
+        }
+        if (p[i] < 0.0 - limit) {
+            p[i] = 0.0 - limit;
+            clipped = clipped + 1;
+        }
+    }
+    return clipped;
+}
+
+unsafe fn peakOf(p : ptr<f32>, n : i32) : f32 {
+    var peak : f32x8 = f32x8.splat(0.0);
+    let full : i32 = n - n % LANES;
+    for (i of 0..full step LANES) {
+        peak = peak.laneMax(f32x8.load(p, i).abs());
+    }
+    var best : f32 = peak.max();
+    for (i of full..n) {
+        best = best.max(p[i].abs());
+    }
+    return best;
+}
+
+// Bloc aligné pour les chargements alignés. Rend un pointeur opaque converti.
+unsafe fn allocAligned(frames : i32) : ptr<f32> {
+    let raw : ptr = libc_aligned_alloc(32, frames as i64 * 4);
+    return raw as ptr<f32>;
+}
+
+@link(symbol: "aligned_alloc")
+extern "C" fn libc_aligned_alloc(align : i64, size : i64) : ptr;
+
+// Forme que la réécriture de sema couvre : même indice, carte affine.
+// `@vectorize(must)` échoue à la compilation si la forme sort de ce cadre.
+fn mixScalar(mut out : f32[], src : f32[], gain : f32) : void {
+    @vectorize(must)
+    for (i of 0..out.length) {
+        out[i] = out[i] + src[i] * gain;
+    }
+}
+
+// Écrête un bloc ; un appel sûr à partir du tableau géré.
+fn clipBlock(mut out : f32[], limit : f32) : i32 {
+    if (out.length == 0) {
+        return 0;
+    }
+    unsafe {
+        return clipLanes(&out[0], out.length, limit);  // &place rend un ptr<f32>
+    }
+}
+
+fn peakBlock(out : f32[]) : f32 {
+    if (out.length == 0) {
+        return 0.0;
+    }
+    unsafe {
+        return peakOf(&out[0], out.length);
+    }
+}
+
+// ─── Sources et mixeur ───────────────────────────────────────────────────────
+
+trait Source {
+    fn sourceId(self) : u16;
+    fn fill(mut self, out : mut f32[]) : i32 ! SourceEnded;   // trames écrites ; exception à la fin
+}
+
+// Une source qui possède un paquet décodé et le rend trame par trame.
+class PacketSource : Source {
+    pub(crate) packet : Packet;
+    pub(crate) at     : i32 = 0;
+
+    constructor(own packet : Packet) {
+        self.packet = own packet;
+    }
+
+    pub fn sourceId(self) : u16 {
+        return self.packet.sourceId;
+    }
+
+    pub fn fill(mut self, out : mut f32[]) : i32 ! SourceEnded {
+        let left : i32 = self.packet.samples.length - self.at;
+        if (left <= 0) {
+            throw SourceEnded();
+        }
+        let n : i32 = out.length.min(left);
+        for (i of 0..n) {
+            out[i] = self.packet.samples[self.at + i];
+        }
+        self.at = self.at + n;
+        return n;
+    }
+}
+
+// Une onde en dents de scie, pour les tests et le silence de référence.
+class SineSource : Source {
+    pub(crate) id    : u16;
+    pub(crate) step  : f32;
+    pub(crate) left  : i32;
+    phase            : f32 = 0.0;
+
+    constructor(id : u16, step : f32, frames : i32) {
+        self.id = id;
+        self.step = step;
+        self.left = frames;
+    }
+
+    pub fn sourceId(self) : u16 {
+        return self.id;
+    }
+
+    pub fn fill(mut self, out : mut f32[]) : i32 ! SourceEnded {
+        if (self.left <= 0) {
+            throw SourceEnded();
+        }
+        let n : i32 = out.length.min(self.left);
+        for (i of 0..n) {
+            out[i] = self.phase * 2.0 - 1.0;
+            self.phase = self.phase + self.step;
+            if (self.phase >= 1.0) {
+                self.phase = self.phase - 1.0;
+            }
+        }
+        self.left = self.left - n;
+        return n;
+    }
+}
+
+// Mélange chaque source dans `out`, avec son gain. Une source finie ne compte pas
+// comme une erreur : elle cesse simplement de contribuer.
+fn mixOne(src : Source, mut scratch : f32[], mut out : f32[], gain : f32) : i32 {
+    var got : i32 = 0;
+    try {
+        got = src.fill(mut scratch);
+    } catch e : SourceEnded {
+        return 0;
+    }
+    @vectorize(must)
+    for (i of 0..got) {
+        out[i] = out[i] + scratch[i] * gain;           // AXPY : même indice, vectorisé par sema
+    }
+    return got;
+}
+
+class Mixer {
+    pub rate : i32;
+    pub(crate) gains   : f32[];
+    pub(crate) scratch : f32[];
+    pub(crate) frames  : i32;
+
+    constructor(rate : i32<8000..192000>, frames : i32<1..4096>) {
+        self.rate = rate;
+        self.frames = frames;
+        self.gains = new f32[MAX_SOURCES];
+        self.scratch = new f32[frames];
+        for (i of 0..MAX_SOURCES) {
+            self.gains[i] = 1.0;
+        }
+    }
+
+    pub fn setGain(mut self, index : i32<0..32>, gain : f32) : void {
+        self.gains[index] = gain;
+    }
+
+    // Rend le nombre total de trames mélangées dans ce bloc.
+    pub fn mixInto(mut self, sources : Source[], mut out : f32[]) : i32 {
+        var total : i32 = 0;
+        for (i of 0..sources.length) {
+            total = total + mixOne(sources[i], mut self.scratch, mut out, self.gains[i]);
+        }
+        return total;
+    }
+}
+
+// ─── Sortie vers le périphérique, sur un thread à part ───────────────────────
+
+// Écriture brute sur un descripteur : le contrat est que `buf` tient `n` octets.
+@link(symbol: "write")
+extern "C" fn libc_write(fd : i32, buf : ptr<u8>, n : i64) : i64;
+
+class PcmSink {
+    pub(crate) pending : i16[];
+    pub(crate) fill    : i32 = 0;
+
+    constructor(capacity : i32<1..1048576>) {
+        self.pending = new i16[capacity];
+    }
+
+    // Ajoute un bloc flottant, converti en PCM, tant qu'il reste de la place.
+    pub fn push(mut self, block : f32[]) : void {
+        var i : i32 = 0;
+        while (i < block.length && self.fill < self.pending.length) {
+            self.pending[self.fill] = toPcm16(block[i]);
+            self.fill = self.fill + 1;
+            i = i + 1;
+        }
+    }
+
+    // Écrit ce qui est en attente, rend le nombre d'échantillons écrits.
+    pub fn flushOnce(mut self) : i32 {
+        let n : i32 = self.fill;
+        if (n == 0) {
+            return 0;
+        }
+        unsafe {
+            libc_write(1, &self.pending[0] as ptr<u8>, n as i64 * 2);
+        }
+        self.fill = 0;
+        return n;
+    }
+}
+
+fn deviceLoop(sink : Shared<PcmSink>) : void ! InterruptedException {
+    var idle : i32 = 0;
+    while (idle < 3) {
+        var wrote : i32 = 0;
+        synchronized (sink) {
+            wrote = sink.flushOnce();
+        }
+        idle = wrote == 0 ? idle + 1 : 0;
+        sleep(2);                                      // prélude, en millisecondes
+    }
+}
+
+// Résolution de minuterie : seule Windows en a besoin. La même déclaration
+// existe pour chaque plateforme, et `@target` garde celle qui correspond.
+@target(os: windows)
+extern "C" from "winmm" {
+    fn timeBeginPeriod(ms : i32) : i32;
+}
+
+@target(os: windows)
+fn raiseTimerResolution() : void {
+    unsafe {
+        timeBeginPeriod(1);
+    }
+}
+
+@target(os: linux)
+fn raiseTimerResolution() : void {
+    // La résolution par défaut suffit à 48 kHz.
+}
+
+// ─── Export C : l'appelant fournit ses propres tampons ───────────────────────
+
+// Un corps rend le symbole exporté. Les types passent : primitives et pointeurs.
+extern "C" fn axle_mix_f32(dst : ptr<f32>, src : ptr<f32>, n : i32, gain : f32) : void {
+    unsafe {
+        mulAddLanes(dst, src, gain, n);
+    }
+}
+
+// ─── Autotest : les chemins SIMD contre la référence scalaire ────────────────
+
+fn selfTest() : i32 {
+    var a : f32[] = new f32[16];
+    var b : f32[] = new f32[16];
+    var reference : f32[] = new f32[16];
+    for (i of 0..16) {
+        a[i] = i as f32;
+        b[i] = 1.0;
+    }
+    mixScalar(mut reference, a, 0.0);                  // reference reste à zéro
+    for (i of 0..16) {
+        reference[i] = b[i] + a[i] * 2.0;
+    }
+    unsafe {
+        mulAddLanes(&b[0], &a[0], 2.0, 16);
+    }
+    for (i of 0..16) {
+        if (b[i] != reference[i]) {
+            return 1;
+        }
+    }
+    if (clipBlock(mut b, 10.0) == 0) {
+        return 2;
+    }
+
+    unsafe {
+        let p : ptr<f32> = allocAligned(8);
+        p[0] = 3.0;
+        scaleAligned(p, 8, 2.0);
+        let doubled : f32 = p[0];
+        libc_free(p as ptr);
+        if (doubled != 6.0) {
+            return 5;
+        }
+    }
+
+    let good : u8[] = [0x41, 0x58, 0x4C, 0x45, 0, 1, 0, 2, 0];
+    let h : FrameHeader = decodeHeader(good) catch e { return 3; };
+    if (h.sourceId != 1) {
+        return 4;
+    }
+    return 0;
+}
+
+// ─── Programme principal ─────────────────────────────────────────────────────
+
+fn main() : i32 ! IOException, InterruptedException {
+    let check : i32 = selfTest();
+    if (check != 0) {
+        return check;
+    }
+    raiseTimerResolution();
+
+    let reader : PacketReader = new PacketReader("session.axpk");
+    defer reader.close();
+
+    let mixer : Mixer = new Mixer(SAMPLE_RATE, 1024);
+    let sink : Shared<PcmSink> = share new PcmSink(1024 * 8);
+    let device : Thread = Thread::run(deviceLoop, sink);
+
+    let known : ArrayList<u16> = new ArrayList<u16>();
+    known.add(1);
+    known.add(2);
+
+    var packets : i32 = 0;
+    var frames : i32 = 0;
+    var failures : i32 = 0;
+
+    while (true) {
+        var bytes : u8[] = new u8[0];
+        try {
+            bytes = readPacket(reader);
+        } catch e : DecodeFailed {
+            failures = failures + 1;
+            continue;
+        }
+        if (bytes.length == 0) {
+            break;
+        }
+
+        let packet : Packet = decodePacket(bytes) catch e {
+            failures = failures + 1;
+            continue;
+        };
+
+        match known.contains(packet.sourceId) {
+            true  => { }
+            false => {
+                failures = failures + 1;
+                continue;
+            }
+        }
+
+        packets = packets + 1;
+        frames = frames + packet.samples.length;
+
+        let sources : Source[] = [new PacketSource(own packet)];
+        var out : f32[] = new f32[mixer.frames];
+        let mixed : i32 = mixer.mixInto(sources, mut out);
+
+        let clipped : i32 = clipBlock(mut out, 1.0);
+        let peak : f32 = peakBlock(out);
+        let limited : f32 = peak > 1.0 ? 1.0 : peak;
+        if (clipped > 0 || limited > 0.99) {
+            failures = failures + 0;                   // compté à part dans un vrai programme
+        }
+
+        synchronized (sink) {
+            sink.push(out);
+        }
+        if (mixed == 0) {
+            failures = failures + 1;
+        }
+    }
+
+    device.join();
+
+    let average : i32 = averageOf(frames, packets);
+    println("packets " + packets.toString() + ", frames " + frames.toString());
+    println("average frames per packet " + average.toString());
+    return failures;
+}

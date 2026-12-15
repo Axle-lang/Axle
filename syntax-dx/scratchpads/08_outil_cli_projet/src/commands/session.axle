@@ -1,0 +1,89 @@
+//! What every command shares: the `Command` contract, the session it runs in, where it prints,
+//! and the failure that means "the person typed it wrong".
+//! (proposé) annotations en `clé: valeur` (`@target(profile: test)`); la forme construite est `clé = valeur`.
+
+use std::collections::ArrayList;
+use std::lang::IOException;
+use std::time::{Date, Instant}; // (proposé)
+
+use crate::commands::Invocation;
+use crate::model::AlreadyDone;
+use crate::store::{Store, StoreFailure, TaskNotFound};
+
+/// The command line was wrong; the detail says how, in words the person can act on.
+pub(crate) exception UsageError(pub detail : string) {
+    message = detail;
+}
+
+/// Where a command writes. A trait, so a test reads what a command printed instead of capturing the console.
+pub(crate) trait Output {
+    fn line(mut self, text : string) : void;
+}
+
+pub(crate) class ConsoleOutput() implements Output {
+    pub fn line(mut self, text : string) : void {
+        println(text);
+    }
+}
+
+pub(crate) class BufferOutput() implements Output {
+    lines : ArrayList<string> = new ArrayList();
+
+    pub fn line(mut self, text : string) : void {
+        self.lines.add(text);
+    }
+
+    pub(crate) fn text(self) : string {
+        return self.lines.join("\n"); // (proposé)
+    }
+}
+
+/// The source of "now". A trait, so a test decides what was written without reading a real clock.
+pub(crate) trait Clock {
+    fn now(self) : Instant;
+}
+
+pub(crate) class SystemClock() implements Clock {
+    pub fn now(self) : Instant {
+        return Instant::now();
+    }
+}
+
+/// Everything a command may touch, handed in by `main`. A command reads no global, so it can be run in a test.
+pub(crate) class Session(
+    pub(crate) store : Store,
+    pub(crate) output : Output,
+    /// Fixed once per run, so every line of one listing agrees on what "overdue" means.
+    pub(crate) today : Date,
+    pub(crate) clock : Clock,
+) {
+}
+
+/// One verb of the tool. The failure set is the union of what any command may raise; an
+/// implementation lists only what it can actually raise, which is why `main` handles each by name.
+pub(crate) trait Command {
+    fn name(self) : string;
+
+    /// One line for the help screen.
+    fn summary(self) : string;
+
+    fn run(self, call : Invocation, session : Session) : void ! UsageError, StoreFailure, TaskNotFound, AlreadyDone, IOException;
+}
+
+const TEST_YEAR : i32 = 2027;
+const TEST_MONTH : i32 = 3;
+const TEST_DAY : i32 = 10;
+
+/// A clock that always answers the epoch, so a test knows what was written.
+@target(profile: test)
+pub(crate) class StoppedClock() implements Clock {
+    pub fn now(self) : Instant {
+        return Instant::EPOCH;
+    }
+}
+
+/// The session every command test runs in: any store, a buffer to read back, a fixed date and a stopped clock.
+@target(profile: test)
+pub(crate) fn testSession(store : Store, output : BufferOutput) : Session {
+    return new Session(store, output, Date::of(TEST_YEAR, TEST_MONTH, TEST_DAY), new StoppedClock());
+}

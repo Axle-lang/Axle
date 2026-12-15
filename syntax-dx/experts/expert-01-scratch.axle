@@ -1,0 +1,563 @@
+// telemetry — a service-log pipeline: shards are read in parallel, each line
+// becomes a typed record or a typed refusal, records are aggregated per route,
+// and a report is written at the end.
+//
+// This file is written in the surface proposed in vision.md. It is a design
+// artefact: it has not been run through the compiler, and the stdlib names
+// (File, Channel, Mutex, AtomicI64, ...) stand for what the stdlib would need.
+
+use std::io::{File, FileMode, IOException};
+use std::collections::{ArrayList, HashMap};
+use std::concurrent::{AtomicI64, Channel, Mutex};
+use std::text::StringBuilder;
+use std::numeric::math;
+use crate::report::{Format, writeReport};
+use crate::shards::shardPaths;
+
+extern "C" from "c" {
+    fn clock_ms() : i64;
+    fn getpid() : i32;
+}
+
+const LINE_LIMIT : i32 = 4096;
+const WINDOW_MS  : i64 = 60_000;
+const SHARD_COUNT : i32 = 4;
+
+type Percent = i32 in 0..=100;
+
+// ── Vocabulary ──────────────────────────────────────────────────────────
+
+enum Level : u8 {
+    Debug = 10,
+    Info  = 20,
+    Warn  = 30,
+    Error = 40,
+    Fatal = 50,
+
+    pub fn isFailure(self) : bool {
+        return match self {
+            Level::Error => true,
+            Level::Fatal => true,
+            Level::Debug => false,
+            Level::Info  => false,
+            Level::Warn  => false,
+        };
+    }
+
+    pub fn label(self) : string {
+        return match self {
+            Level::Debug => "debug",
+            Level::Info  => "info",
+            Level::Warn  => "warn",
+            Level::Error => "error",
+            Level::Fatal => "fatal",
+        };
+    }
+}
+
+// An event is a value with a payload. Every arm names its variant, so a reader
+// of a match never has to ask whether a bare word is a variant or a binding.
+enum Event {
+    Request(string, i32),
+    Heartbeat,
+    Rejected(string),
+}
+
+struct Record {
+    pub at      : i64;
+    pub level   : Level;
+    pub event   : Event;
+    pub latency : i32 = 0;
+}
+
+// Plain data, copied on demand. A struct with an owned payload is not copied
+// by a bare `let`, so the line below says which of the two it means.
+struct Window {
+    pub start : i64;
+    pub end   : i64;
+}
+
+// Sink is a capability: anything that accepts a record can be a sink.
+trait Sink {
+    fn accept(mut self, r : Record) : void;
+
+    // A default: a sink that buffers nothing has nothing to flush.
+    fn flush(mut self) : void ! IOException {
+    }
+}
+
+// ── Errors ──────────────────────────────────────────────────────────────
+
+exception ParseError extends Exception {
+    pub(file) line : i32;
+
+    constructor(line : i32, why : string) {
+        super("line " + line.toString() + ": " + why);
+        self.line = line;
+    }
+}
+
+exception ShardGone extends IOException {
+    pub(file) shard : i32;
+
+    constructor(shard : i32) {
+        super("shard " + shard.toString() + " went away");
+        self.shard = shard;
+    }
+}
+
+// ── Parsing ─────────────────────────────────────────────────────────────
+
+fn levelNamed(word : string) : Level | null {
+    return match word {
+        "debug" => Level::Debug,
+        "info"  => Level::Info,
+        "warn"  => Level::Warn,
+        "error" => Level::Error,
+        "fatal" => Level::Fatal,
+        _       => null,
+    };
+}
+
+// A record is built from four fields separated by `|`. Each refusal names the
+// line it came from, and a refusal is a value of the error set, never a
+// silent default.
+fn parseLine(lineNo : i32, text : string) : Record ! ParseError {
+    if text.length > LINE_LIMIT {
+        throw new ParseError(lineNo, """line longer than ${LINE_LIMIT} bytes""");
+    }
+
+    let fields : string[] = text.split('|');
+    if fields.length != 4 {
+        throw new ParseError(lineNo, "expected 4 fields, found ${fields.length}");
+    }
+
+    let at : i64 | null = i64.parse(fields[0]);
+    if at == null {
+        throw new ParseError(lineNo, "timestamp is not a number");
+    }
+
+    let level : Level | null = levelNamed(fields[1]);
+    if level == null {
+        throw new ParseError(lineNo, "unknown level '${fields[1]}'");
+    }
+
+    let latency : i32 | null = i32.parse(fields[3]);
+    if latency == null {
+        throw new ParseError(lineNo, "latency is not a number");
+    }
+
+    let event : Event = if fields[2] == "heartbeat" {
+        Event::Heartbeat
+    } else if fields[2].length == 0 {
+        Event::Rejected("empty route")
+    } else {
+        Event::Request(fields[2], latency)
+    };
+
+    return Record { at, level, event, latency };
+}
+
+// The reader is a value that owns its file. `try (…)` closes it at every exit.
+fn readShard(index : i32, path : string, out : Channel<Record>) : i32 ! IOException | ParseError {
+    try (f = File.open(path, FileMode::Read)) {
+        var lineNo : i32 = 0;
+        for text of f.lines() {
+            lineNo = lineNo + 1;
+            let r : Record = parseLine(lineNo, text) catch e {
+                // A bad line is counted and skipped; the shard keeps going.
+                Stats.rejected.incrementAndGet();
+                continue;
+            };
+            out.send(r);
+        }
+    }
+    return index;
+}
+
+// ── Aggregation ─────────────────────────────────────────────────────────
+
+class RouteTotals {
+    pub count     : i64 = 0;
+    pub failures  : i64 = 0;
+    pub latencySum : i64 = 0;
+    pub worst     : i32 = 0;
+
+    fn absorb(mut self, r : Record) : void {
+        self.count = self.count + 1;
+        self.latencySum = self.latencySum + r.latency;
+        if r.level.isFailure() {
+            self.failures = self.failures + 1;
+        }
+        if r.latency > self.worst {
+            self.worst = r.latency;
+        }
+    }
+
+    // A rate in whole percent, clamped by the type it is written into.
+    pub fn failureRate(self) : Percent {
+        if self.count == 0 {
+            return 0;
+        }
+        let rate : i64 = self.failures * 100 / self.count;
+        return Percent.clamp(rate);
+    }
+
+    pub fn meanLatency(self) : i64 {
+        return self.latencySum / math.max(self.count, 1);
+    }
+}
+
+class Aggregator with Sink {
+    pub(crate) routes : HashMap<string, RouteTotals>;
+    pub(crate) seen   : i64 = 0;
+    pub(crate) window : Window;
+
+    constructor(window : Window) {
+        self.routes = new HashMap<string, RouteTotals>();
+        self.window = window;
+    }
+
+    pub fn accept(mut self, r : Record) : void {
+        if r.at < self.window.start || r.at >= self.window.end {
+            return;
+        }
+        self.seen = self.seen + 1;
+        match r.event {
+            Event::Request(route, status) => {
+                var totals : RouteTotals = self.routes.getOrInsert(route, () => new RouteTotals());
+                totals.absorb(r);
+            }
+            Event::Heartbeat => {
+                Stats.heartbeats.incrementAndGet();
+            }
+            Event::Rejected(reason) => {
+                Stats.rejected.incrementAndGet();
+            }
+        }
+    }
+
+    pub fn topRoutes(self, n : i32) : ArrayList<string> {
+        var names : ArrayList<string> = new ArrayList<string>();
+        for name of self.routes.keys() {
+            names.add(name);
+        }
+        names.sortBy((a : string, b : string) => {
+            let ta : RouteTotals = self.routes.get(a) ?? new RouteTotals();
+            let tb : RouteTotals = self.routes.get(b) ?? new RouteTotals();
+            return tb.count - ta.count;
+        });
+        names.truncate(n);
+        return names;
+    }
+}
+
+// ── Shared statistics ───────────────────────────────────────────────────
+
+class Stats {
+    pub static readonly MAX_ROUTES : i32 = 512;
+
+    pub static rejected   : AtomicI64 = new AtomicI64(0);
+    pub static heartbeats : AtomicI64 = new AtomicI64(0);
+}
+
+// Parallel reading: one thread per shard, one channel for the records.
+fn ingestAll(paths : string[], window : Window) : Aggregator ! IOException {
+    let channel : Channel<Record> = new Channel<Record>(256);
+    var workers : ArrayList<Thread> = new ArrayList<Thread>();
+
+    for index, path of paths {
+        let worker : Thread = spawn thread readShard(index, path, channel);
+        workers.add(worker);
+    }
+
+    let sink : Aggregator = new Aggregator(window);
+    var open : i32 = paths.length;
+    let deadline : i64 = clock_ms() + WINDOW_MS;
+
+    while open > 0 {
+        let r : Record | null = channel.receiveWithin(deadline - clock_ms());
+        match r {
+            null => {
+                open = open - 1;
+            }
+            rec => {
+                sink.accept(rec);
+            }
+        }
+    }
+
+    for worker of workers {
+        let done : i32 = await worker within 5000;
+        if done < 0 {
+            throw new ShardGone(done);
+        }
+    }
+    return sink;
+}
+
+// ── Async enrichment ────────────────────────────────────────────────────
+
+// An async function returns a future. The body waits through `await`, and a
+// blocking pause is spelled as `pause`, so the two cannot be confused.
+async fn enrichRoute(route : string) : string {
+    await delay(2);
+    return route.toLowerCase();
+}
+
+async fn enrichAll(routes : string[]) : string[] {
+    var out : ArrayList<string> = new ArrayList<string>();
+    for route of routes {
+        let name : string = await enrichRoute(route);
+        out.add(name);
+    }
+    return out.toArray();
+}
+
+// ── Hot loop: sum latencies with SIMD ───────────────────────────────────
+
+fn totalLatency(samples : i32[], n : i32) : i64 {
+    var total : i64 = 0;
+    var lane : i32 = 0;
+
+    @vectorize(width: 8)
+    for i of 0..n {
+        lane = lane + samples[i];
+    }
+
+    @unroll(4)
+    for i of 0..n {
+        total = total + samples[i];
+    }
+
+    return total + lane;
+}
+
+// A bounded index proves its own window: the caller cannot pass a negative.
+fn slotOf(hash : i64) : i32 in 0..=63 {
+    let folded : i64 = hash % 64;
+    if folded < 0 {
+        return 0;
+    }
+    return i32.exact(folded);
+}
+
+// ── Report ──────────────────────────────────────────────────────────────
+
+class Report {
+    pub readonly version : i32 = 3;
+
+    pub fn render(self, agg : Aggregator, format : Format) : string {
+        var sb : StringBuilder = new StringBuilder();
+        sb.append("""telemetry report v${self.version}
+""");
+        for name of agg.topRoutes(10) {
+            let t : RouteTotals = agg.routes.get(name) ?? new RouteTotals();
+            sb.append("${name}  n=${t.count}  fail=${t.failureRate()}%  mean=${t.meanLatency()}ms\n");
+        }
+        return sb.toString();
+    }
+}
+
+// ── Entry point ─────────────────────────────────────────────────────────
+
+fn main() : i32 ! IOException {
+    let start : i64 = clock_ms();
+    let window : Window = Window { start: start - WINDOW_MS, end: start };
+    let paths : string[] = shardPaths(SHARD_COUNT);
+
+    let agg : Aggregator = ingestAll(paths, window);
+
+    let names : string[] = await enrichAll(agg.topRoutes(3).toArray());
+    let report : string = new Report().render(agg, Format::Text);
+
+    var pid : i32 = getpid();
+    pause(1);
+
+    writeReport("telemetry-" + pid.toString() + ".txt", report);
+    println("routes seen: ${agg.routes.size()}, enriched: ${names.length}");
+    return 0;
+}
+
+// Heartbeat and rejected counters are read after the workers are joined.
+fn summary() : i64 {
+    let h : i64 = Stats.heartbeats.get();
+    let r : i64 = Stats.rejected.get();
+    return h - r;
+}
+
+// A `Mutex` guards a section that is more than one field write. The lock is
+// named by the value it guards, and the section holds nothing that waits.
+class Guarded {
+    pub(file) lock   : Mutex;
+    pub(file) totals : RouteTotals;
+
+    constructor() {
+        self.lock = new Mutex();
+        self.totals = new RouteTotals();
+    }
+
+    pub fn bump(mut self, r : Record) : void {
+        synchronized self.lock {
+            self.totals.absorb(r);
+        }
+    }
+
+    pub fn snapshot(self) : i64 {
+        var copyOut : i64 = 0;
+        synchronized self.lock {
+            copyOut = self.totals.count;
+        }
+        return copyOut;
+    }
+}
+
+// Ownership at the line: `own` hands a record over to the channel, `mut`
+// lends the aggregator for the call, and `copy` makes the one duplicate a
+// struct holding an owned payload needs.
+fn forward(own r : Record, sink : Aggregator) : void {
+    sink.accept(r);
+}
+
+fn replay(records : ArrayList<Record>, sink : Aggregator) : i32 {
+    var delivered : i32 = 0;
+    for r of records {
+        let snapshot : Record = copy r;
+        forward(own snapshot, sink);
+        delivered = delivered + 1;
+    }
+    return delivered;
+}
+
+// A raw view of a shard buffer. Address-of and dereference are only spelled
+// inside `unsafe`, and a pointer parameter says what it points at.
+fn firstSample(buf : i32[]) : i32 {
+    var out : i32 = 0;
+    unsafe {
+        let p : ptr<i32> = &buf[0];
+        out = p[0];
+    }
+    return out;
+}
+
+// Conversions name their target and their intent, so a float never silently
+// becomes an integer.
+fn percentOf(part : i64, whole : i64) : Percent {
+    if whole <= 0 {
+        return 0;
+    }
+    let ratio : f64 = part.toF64() * 100.0 / whole.toF64();
+    return Percent.clamp(i64.floor(ratio));
+}
+
+fn scale(latency : i32) : f32 {
+    return f32.from(latency) ?? 0.0;
+}
+
+// Two traits may name the same method: the call names the trait it means.
+trait Labelled {
+    fn label(self) : string;
+}
+
+trait Describe {
+    fn label(self) : string;
+}
+
+impl Labelled for i32 {
+    fn label(self) : string {
+        return "code " + self.toString();
+    }
+}
+
+impl Describe for i32 {
+    fn label(self) : string {
+        return "status " + self.toString();
+    }
+}
+
+fn describeStatus(status : i32) : string {
+    return Labelled::label(status) + " / " + Describe::label(status);
+}
+
+// A generic box: the argument fixes the type, so the annotation says it once.
+class Box<T> {
+    pub value : T;
+
+    constructor(value : T) {
+        self.value = value;
+    }
+
+    pub fn get(self) : T {
+        return self.value;
+    }
+}
+
+fn boxes() : i32 {
+    let small : Box<i32> = new Box(42);
+    let name : Box<string> = new Box("api");
+    return small.get() + name.get().length;
+}
+
+// Owned resources: `fn drop` is the destructor, `drop x;` ends a value early.
+class Spool {
+    pub(file) path : string;
+    pub(file) bytes : i64 = 0;
+
+    constructor(path : string) {
+        self.path = path;
+    }
+
+    fn drop(self) {
+        writeReport(self.path, "spool closed after ${self.bytes} bytes");
+    }
+}
+
+fn spoolOnce(name : string) : i64 {
+    let s : Spool = new Spool(name);
+    defer writeReport(name, "done");
+    s.bytes = 12;
+    drop s;
+    return 12;
+}
+
+// A small state machine: each branch returns a value, and an `if` is an
+// expression, so the result is named where it is produced.
+fn classify(event : Event) : string {
+    let word : string = match event {
+        Event::Request(route, status) => if status >= 500 {
+            "server:${route}"
+        } else if status >= 400 {
+            "client:${route}"
+        } else {
+            "ok:${route}"
+        },
+        Event::Heartbeat => "beat",
+        Event::Rejected(reason) => "rejected:${reason}",
+    };
+    return word;
+}
+
+// A non-exhaustive guard is refused on purpose: the wildcard states the rest.
+fn bucket(latency : i32) : i32 {
+    return match latency {
+        n if n < 0  => -1,
+        0..=99      => 0,
+        100..=499   => 1,
+        _           => 2,
+    };
+}
+
+fn retry(attempts : i32) : i32 ! ParseError {
+    var tries : i32 = 0;
+    while tries < attempts {
+        try {
+            let r : Record = parseLine(tries, "1|info|route|5");
+            return r.latency;
+        } catch e : ParseError {
+            tries = tries + 1;
+        } finally {
+            Stats.heartbeats.incrementAndGet();
+        }
+    }
+    throw new ParseError(0, "gave up after ${attempts} attempts");
+}

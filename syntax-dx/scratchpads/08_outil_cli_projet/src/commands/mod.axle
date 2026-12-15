@@ -1,0 +1,21 @@
+//! Facade of the commands. `main` imports from here and nowhere deeper; each command is one file.
+//! `testSession` is part of the facade only for the tests of the folder's own files.
+
+// (proposé) `pub(crate) use` ré-exporte à la visibilité écrite et ne peut pas élargir.
+pub(crate) use crate::commands::add::AddCommand;
+pub(crate) use crate::commands::done::DoneCommand;
+pub(crate) use crate::commands::export::ExportCommand;
+pub(crate) use crate::commands::invocation::Invocation;
+pub(crate) use crate::commands::list::ListCommand;
+pub(crate) use crate::commands::session::{
+    BufferOutput,
+    Clock,
+    Command,
+    ConsoleOutput,
+    Output,
+    Session,
+    StoppedClock,
+    SystemClock,
+    testSession,
+    UsageError,
+};

@@ -1,0 +1,112 @@
+//! `taskr done <id | title text>`: finishes one task, found by its number or by a unique part of its title.
+
+use crate::commands::{BufferOutput, Command, Invocation, Session, testSession, UsageError};
+use crate::model::{AlreadyDone, Task, TaskDraft, TaskId};
+use crate::store::{MemoryStore, StoreFailure, TaskFilter, TaskNotFound};
+
+/// How the person named the task: by number or by words.
+enum Selector {
+    ById { id : TaskId },
+    ByTitle { text : string },
+}
+
+/// A word that reads as a number is an id; any other word is a piece of a title.
+fn selectorOf(word : string) : Selector {
+    let number : i64 | null = i64::parse(word) catch e => null;
+    return match number {
+        null => Selector::ByTitle { text: word },
+        value => Selector::ById { id: TaskId { value } },
+    };
+}
+
+/// Resolves the selector to one id. A title that matches zero or several open tasks is refused,
+/// because guessing which one to finish is worse than asking again.
+fn resolve(selector : Selector, session : Session) : TaskId ! UsageError {
+    return match selector {
+        Selector::ById { id } => id,
+        Selector::ByTitle { text } => {
+            let matches : Task[] = session.store.list(TaskFilter { onlyOpen: true, titleContains: text });
+            match matches.length {
+                0 => throw UsageError("no open task matches '${text}'"),
+                1 => matches[0].id,
+                count => throw UsageError("${count} open tasks match '${text}'; use the id"),
+            }
+        }
+    };
+}
+
+pub(crate) class DoneCommand() implements Command {
+    pub fn name(self) : string {
+        return "done";
+    }
+
+    pub fn summary(self) : string {
+        return "finish a task: done <id | part of the title>";
+    }
+
+    pub fn run(self, call : Invocation, session : Session) : void ! UsageError, StoreFailure, TaskNotFound, AlreadyDone {
+        let word : string = call.requirePositional(0, "an id or a title");
+        let id : TaskId = resolve(selectorOf(word), session);
+        let task : Task = session.store.complete(id, session.clock.now());
+        session.output.line("done #${task.id.value} ${task.title}");
+    }
+}
+
+fn seeded() : MemoryStore {
+    let store : MemoryStore = new MemoryStore();
+    store.insert(TaskDraft { title: "buy milk" });
+    store.insert(TaskDraft { title: "buy bread" });
+    store.insert(TaskDraft { title: "call the bank" });
+    return store;
+}
+
+fn finished(store : MemoryStore, word : string) : BufferOutput {
+    let output : BufferOutput = new BufferOutput();
+    new DoneCommand().run(Invocation::parse(["done", word]), testSession(store, output));
+    return output;
+}
+
+test "done finishes the task with that id" {
+    let store : MemoryStore = seeded();
+    assertEq(finished(store, "2").text(), "done #2 buy bread");
+    assertTrue(store.find(TaskId { value: 2 })?.isDone() ?? false);
+}
+
+test "done finds a task by a unique part of its title" {
+    assertEq(finished(seeded(), "bank").text(), "done #3 call the bank");
+}
+
+test "done refuses a title that matches two tasks" {
+    var detail : string = "";
+    finished(seeded(), "buy") catch e : UsageError {
+        detail = e.detail;
+    };
+    assertTrue(detail.startsWith("2 open tasks match"));
+}
+
+test "done refuses a title that matches nothing" {
+    var detail : string = "";
+    finished(seeded(), "tax") catch e : UsageError {
+        detail = e.detail;
+    };
+    assertEq(detail, "no open task matches 'tax'");
+}
+
+test "done on an unknown id reports it" {
+    var missing : TaskId | null = null;
+    finished(seeded(), "99") catch e : TaskNotFound {
+        missing = e.id;
+    };
+    assertEq(missing, TaskId { value: 99 });
+}
+
+test "finishing a task twice is refused" {
+    let store : MemoryStore = seeded();
+    finished(store, "1");
+
+    var refused : bool = false;
+    finished(store, "1") catch e : AlreadyDone {
+        refused = true;
+    };
+    assertTrue(refused);
+}

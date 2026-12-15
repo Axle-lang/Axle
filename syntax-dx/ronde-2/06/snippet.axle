@@ -1,0 +1,226 @@
+// Syntaxe cible : classes, constructeurs, exceptions, traits.
+// Spécification écrite en Axle, NON compilable avec le compilateur actuel.
+// Les noms de stdlib non vérifiés sont marqués (proposé).
+// Règles et codes : voir rapport.md, sections 2 à 6.
+
+use std::collections::ArrayList;
+
+// ─── 1. Traits : nominaux, `extends` pour les super-traits ──────────────────
+
+trait Shape {
+    fn area(self) : f64;
+
+    // Défaut hérité par toute classe, enum ou struct qui `implements Shape`.
+    fn label(self) : string {
+        return "shape";
+    }
+}
+
+trait Solid extends Shape {
+    fn volume(self) : f64;
+}
+
+// ─── 2. Primaire : une marque fait le champ, sans marque c'est un paramètre ─
+
+// `pub` : champ public. Pas de `: Shape` : la relation s'écrit `implements`.
+class Point(pub x : f64, pub y : f64) implements Shape {
+    fn area(self) : f64 {
+        return 0.0;
+    }
+}
+
+// `pub readonly id` : champ en écriture unique, écrit par le primaire.
+// `title` sans marque : paramètre pur, invisible pour `self.title`.
+class Labelled(pub readonly id : i64, title : string) {
+    // Initialiseur de champ : voit le paramètre `title`.
+    pub label : string = title;
+
+    // Corps du primaire : voit `id` et `title`, s'exécute après les initialiseurs.
+    constructor {
+        self.label = self.label + "#" + title;
+    }
+}
+
+// ─── 3. Secondaire : délègue au primaire par `this(...)` ────────────────────
+
+class Rect(pub w : f64, pub h : f64) implements Shape {
+    // `this(...)` est la première instruction ; `super(...)` est refusé ici.
+    constructor(side : f64) {
+        this(side, side);
+    }
+
+    fn area(self) : f64 {
+        return self.w * self.h;
+    }
+}
+
+// ─── 4. Héritage et `! E` : `! E` après la liste, avant `extends` ───────────
+
+exception ParseError(text : string) {
+    // Initialiseur du champ hérité `message` : remplace `super(message)`.
+    message = text;
+}
+
+class Node(pub name : string) {
+    pub fn describe(self) : string {
+        return self.name;
+    }
+}
+
+// `name` passe au parent par `extends Node(name)`. Le `! ParseError` couvre
+// les initialiseurs, les arguments du parent et le corps du primaire.
+class Sprite(name : string, pub depth : i32) ! ParseError extends Node(name) implements Shape {
+    constructor {
+        if (self.depth < 0) {
+            throw ParseError("negative depth");
+        }
+    }
+
+    fn area(self) : f64 {
+        return 1.0;
+    }
+}
+
+// ─── 5. Exceptions : `message = e`, `throw X(...)` sans `new` ───────────────
+
+exception NotFound(pub path : string) {
+    message = "not found: ${path}";
+}
+
+// Redéfinit l'initialiseur hérité de `message` ; `ParseError(text)` est l'appel parent.
+exception ConfigError(pub line : i32, text : string) extends ParseError(text) {
+    message = "line ${line}: ${text}";
+}
+
+// ─── 6. Constructeur qui peut échouer ───────────────────────────────────────
+
+class Config(pub path : string) ! NotFound {
+    constructor {
+        if (self.path.isEmpty()) {
+            throw NotFound(self.path);
+        }
+    }
+}
+
+// ─── 7. Visibilité : le champ porte la visibilité du paramètre marqué ───────
+
+class Store {
+    pub fn count(self) : i32 {
+        return 0;
+    }
+}
+
+class Cache {
+    pub fn size(self) : i32 {
+        return 0;
+    }
+}
+
+class Session(pub(crate) store : Store, cache : Cache) {
+    // Privé à la classe : le paramètre `cache` n'est pas un champ.
+    cached : Cache = cache;
+
+    pub fn size(self) : i32 {
+        return self.cached.size() + self.store.count();
+    }
+}
+
+// ─── 8. Génériques : arguments de type inférés si l'argument ou l'annotation les porte ─
+
+class Box<T>(pub value : T) {
+}
+
+class Table<K, V>(pub capacity : i32) {
+    keys   : ArrayList<K> = new ArrayList<K>();
+    values : ArrayList<V> = new ArrayList<V>();
+}
+
+// ─── 9. `impl Trait for Type` : seulement pour un type déclaré ailleurs ─────
+
+impl Shape for i32 {
+    fn area(self) : f64 {
+        return 0.0;
+    }
+}
+
+// ─── 10. Enum : `as` pour la représentation, `implements` pour les traits ───
+
+enum Level as u8 implements Shape {
+    Low = 1,
+    High = 2,
+
+    pub fn area(self) : f64 {
+        return 0.0;
+    }
+}
+
+// ─── 11. Refusés : chaque ligne porte le code qu'elle doit produire ─────────
+//
+// class Bad { s : Shape; }                  // E0709 : champ de type trait
+// class Plain { fn area(self) : f64 {...} } // pas de conformité structurelle :
+//                                           //   Plain ne passe pas `Shape` sans `implements`
+// fn f(s : dyn Shape) {}                    // `dyn` refusé (PARSE, sample existant)
+// class Gap(x : i32 = 0) {}                 // défaut de paramètre refusé (code à minter)
+// class Two : Shape {}                      // `:` d'en-tête retiré (code à minter)
+// impl Shape for Point {}                   // E0784 : type déclaré ici, utiliser `implements`
+// exception E extends Base implements Shape // E0609 : une exception ne porte aucun trait
+// throw new NotFound("x");                  // E0001 : écrire `throw NotFound("x")`
+// class Loop extends Loop {}                // cycle d'héritage (code existant à vérifier)
+
+// ─── 12. Usage ──────────────────────────────────────────────────────────────
+
+// `Config(path)` peut lever `NotFound` ; la signature doit le porter.
+fn lookup(path : string) : Config ! NotFound {
+    return new Config(path);
+}
+
+// Paramètre de type trait sans `dyn` : le nom de trait est déjà le type.
+fn area(s : Shape) : f64 {
+    return s.area();
+}
+
+fn main() : i32 {
+    let p = new Point(3.0, 4.0);                 // champs x, y publics
+    let r = new Rect(2.0);                       // secondaire : this(2.0, 2.0)
+    let b = new Box(42);                         // Box<i32>, inféré de l'argument
+    let t : Table<string, i32> = new Table(64);  // K, V pris de l'annotation
+    let l = new Labelled(7, "pad");              // label == "pad#pad"
+    let s = new Session(new Store(), new Cache());
+    let hero = new Sprite("hero", 2);            // Node.name = "hero"
+
+    if (l.label != "pad#pad") {
+        return 1;
+    }
+    if (area(p) != 0.0 || r.area() != 4.0) {
+        return 2;
+    }
+    if (b.value != 42 || t.capacity != 64 || s.size() != 0) {
+        return 3;
+    }
+    if (hero.describe() != "hero" || hero.label() != "shape") {
+        return 4;
+    }
+
+    try {
+        let c = lookup("");                      // lève NotFound
+        println(c.path);
+    } catch e : NotFound {
+        println(e.message);                      // "not found: "
+    }
+
+    try {
+        let bad = new Sprite("bad", -1);         // lève ParseError depuis le primaire
+        println(bad.describe());
+    } catch e : ParseError {
+        println(e.message);                      // "negative depth"
+    }
+
+    try {
+        throw ConfigError(3, "missing key");     // `throw X(...)`, sans `new`
+    } catch e : ParseError {
+        println(e.message);                      // "line 3: missing key"
+    }
+
+    println("ok");
+    return 0;
+}

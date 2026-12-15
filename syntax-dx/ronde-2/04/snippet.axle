@@ -1,0 +1,133 @@
+// Syntaxe cible proposée pour la suspension (`parks`), séparée de la clause `!`.
+// NON compilée : c'est un croquis de conception, pas un programme qui passe le compilateur.
+//
+// Deux axes, deux emplacements :
+//   - `!`      : ce qui peut SORTIR par la voie d'exception (types d'exception seulement) ;
+//   - `parks`  : ce qui peut BLOQUER la tâche courante (modificateur d'en-tête, comme `pub`,
+//                `static`, `async`). Le type de retour ne porte aucun des deux.
+
+// ─── 1. Alias de LISTE D'EXCEPTIONS (Q5) ─────────────────────────────────────
+// Écriture seulement : `! NetFailure` se développe en la liste. `parks` n'y entre jamais,
+// et l'alias ne change rien au `catch`, qui nomme toujours un type précis.
+failures NetFailure = IoError, TimeoutError, ChannelDrained;
+
+// ─── 2. Frontière extern : le corps est du C, le compilateur ne le voit pas ───
+extern "C" from "axle_weights" {
+    // `parks` est une affirmation prise sur parole, comme `@link`. Sans elle, l'appel
+    // tient le porteur (carrier) pendant tout le temps du C, mais ne parque pas la tâche.
+    parks fn fetchWeightsBlob(url : string) : string ! IoError;
+
+    // Pas de `parks` : le C ne touche à aucune attente de la tâche.
+    fn crc32(data : string) : i32;
+}
+
+// ─── 3. Bibliothèque : une coroutine, puis une fonction synchrone qui la parque ───
+
+/// Une coroutine. Ses `await` la suspendent ; sa pile ne parque jamais.
+/// Donc pas de `parks` : `async parks fn` est refusé (code à minter).
+pub async fn fetchOne(url : string) : string ! NetFailure {
+    await Async::sleep(10);            // point de suspension : rend la main à la boucle
+    return "body of ${url}";
+}
+
+/// Frontière `pub` et parque (il `await`e) : `parks` est OBLIGATOIRE.
+/// Oublier le mot est une erreur ; l'écrire sur une fonction qui ne parque pas est une erreur.
+pub parks fn fetchAll(urls : ArrayList<string>) : ArrayList<string> ! NetFailure {
+    let out = new ArrayList<string>();
+    for (url of urls) {
+        // `await` sur une coroutine : la fonction sync, elle, parque sa tâche.
+        let body = await fetchOne(url);
+        out.add(body);
+    }
+    return out;
+}
+
+/// Frontière `pub` qui ne parque pas : rien à écrire, et `parks` ici serait refusé.
+pub fn checksum(data : string) : i32 {
+    return crc32(data);
+}
+
+// ─── 4. Trait : le déclaré est le PLAFOND, l'implémentation ne peut qu'en dessous ───
+pub trait Upstream {
+    // Un appel par trait ne voit pas le corps de l'implémentation : la déclaration
+    // est donc la seule chose que l'appelant peut croire.
+    parks fn query(self, statement : string) : string ! HttpFailure;
+
+    // Pas de `parks` : aucun implémenteur ne peut parquer derrière cette méthode.
+    fn label(self) : string;
+}
+
+pub class PooledUpstream(pool : Shared<ConnectionPool>) implements Upstream {
+    // Parque (il lit le pool) : le trait le permet, l'écrire ici est exigé par la frontière.
+    pub parks fn query(self, statement : string) : string ! HttpFailure {
+        let lease = await self.pool.lease(250.ms);   // proposé : nom de stdlib à vérifier
+        return lease.connection.query(statement);
+    }
+
+    // Moins que le trait : accepté, il ne parque pas.
+    pub fn label(self) : string {
+        return "pooled";
+    }
+
+    // Refusé : le trait ne déclare pas `parks` sur `label`, et ce corps parquerait.
+    // pub parks fn label(self) : string { synchronized (self) { ... } }
+}
+
+// ─── 5. synchronized : entrer dans le moniteur parque ───
+
+class Counter {
+    var hits : i32 = 0;
+}
+
+/// Entrer dans `synchronized` peut attendre le moniteur : la fonction parque, donc `parks`.
+pub parks fn bump(c : Counter) : void {
+    synchronized (c) {
+        c.hits = c.hits + 1;
+    }
+}
+
+/// Tenir le moniteur pendant une attente, en sync : ACCEPTÉ. Savoir si l'attendu a besoin du
+/// moniteur n'est pas décidable statiquement ; `axle check --receipts` le signale.
+pub parks fn drainLocked(c : Counter, results : BoundedChannel<i32>) : void {
+    synchronized (c) {
+        let v = results.receive();   // attente bloquante de la tâche, moniteur tenu
+        c.hits = c.hits + v;
+    }
+}
+
+// Dans une `async fn`, le même motif reste refusé par le code existant E0722 :
+// async fn leaves(c : Counter, r : BoundedChannel<i32>) : void {
+//     synchronized (c) { await something(); }      // E0722
+// }
+
+// ─── 6. Appel : le mode de démarrage se marque, le parquage ne se marque pas ───
+
+/// Fonction sync, non frontière : `parks` n'est pas écrit, il est dérivé.
+fn startWork(c : Counter) : void {
+    // `spawn` marque le mode (une tâche à pile propre). Il n'y a pas de marque de parquage.
+    let h = spawn bump(c);
+    await h;
+}
+
+/// Une coroutine qui appellerait un parquant directement est refusée (E0767).
+async fn serve(c : Counter) : void {
+    // bump(c);                          // E0767 : bump parque, une async fn ne le peut pas
+    let h = spawn bump(c);               // la voie permise : la tâche a sa propre pile
+    await h;
+}
+
+// ─── 7. main : pas une frontière, rien à écrire ───
+
+/// `main` parque parce qu'il `await`e : c'est dérivé. Aucun `parks` à l'en-tête.
+fn main() : i32 {
+    let urls = new ArrayList<string>();
+    urls.add("https://example.invalid/a");
+    urls.add("https://example.invalid/b");
+
+    // L'appel n'est pas marqué : `parks` se lit sur la signature de `fetchAll`.
+    let pages = fetchAll(urls);
+
+    let c = new Counter();
+    startWork(c);
+    return pages.size();
+}

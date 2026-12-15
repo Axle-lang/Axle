@@ -1,0 +1,565 @@
+//! Pipeline de relevés capteurs, écrit dans la syntaxe proposée (expert 04).
+//!
+//! Ce fichier n'est pas compilé : il sert à juger la lisibilité et le dialogue
+//! avec le compilateur. Chaque marque (`@noalloc`, `@vectorize`, `@stack`,
+//! `@expect`) est un contrat ou un indice dont le verdict est donné par
+//! `axle check --receipts`.
+//!
+//! Entrée : des lignes `capteur;temps;valeur` lues depuis un flux.
+//! Sortie : des statistiques par capteur, un histogramme et un rapport.
+
+use std::io::{BufferedReader, InputStream};
+use std::text::parseF64;
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::sys::exit;
+
+// ─── Constantes ─────────────────────────────────────────────────────────────
+
+/// Nombre maximal de relevés gardés par lot avant écriture.
+const BATCH_CAPACITY : i32 = 256;
+
+/// Bornes physiques acceptées pour une température en degrés Celsius.
+const TEMP_MIN : f64 = -90.0;
+const TEMP_MAX : f64 = 60.0;
+
+/// Index d'un capteur, borné à 0..=15 : la preuve est faite à la frontière.
+const SENSOR_SLOTS : i32 = 16;
+
+/// Octet de séparation de champs, littéral d'octet (pas de constante nommée).
+const FIELD_SEP : u8 = b';';
+
+// ─── Types de données ───────────────────────────────────────────────────────
+
+/// Niveau d'alerte d'un relevé. `as u8` pour le stockage compact.
+enum Level as u8 : Describable {
+    Ok = 0,
+    Warn,
+    Alarm,
+}
+
+/// Un relevé. Contient une chaîne : `move struct`, déclaré à la déclaration.
+move struct Reading {
+    pub sensor : i32<0..=15>;
+    pub tick   : i64;
+    pub celsius : f64;
+    pub label  : string;
+}
+
+/// Statistiques d'un capteur. Que des scalaires : `struct` (Copy vérifié).
+struct Stats {
+    pub count : i64;
+    pub sum   : f64;
+    pub min   : f64;
+    pub max   : f64;
+}
+
+/// Erreur de lecture d'une ligne. Une classe d'exception, construite par `new`.
+exception ParseFailure {
+    pub line : i32;
+    pub reason : string;
+}
+
+/// Lot plein : le compilateur refuse qu'on écrive au-delà de la capacité.
+exception SinkFull {
+    pub pending : i32;
+}
+
+// ─── Traits ────────────────────────────────────────────────────────────────
+
+/// Tout ce qui peut se présenter dans un rapport. Satisfait par déclaration.
+trait Describable {
+    fn describe(self) : string;
+}
+
+/// Destination d'un relevé. Le receveur `mut self` est écrit dans le contrat.
+trait Sink {
+    fn accept(mut self, r : Reading) : void ! SinkFull;
+    fn flush(mut self) : i32;
+}
+
+impl Describable for Stats {
+    fn describe(self) : string {
+        return "n=${self.count} min=${self.min} max=${self.max}";
+    }
+}
+
+// ─── Classes ───────────────────────────────────────────────────────────────
+
+/// Accumulateur de relevés par lot, avant envoi.
+class Batch : Sink {
+    let capacity : i32;
+    var pending  : i32;
+    var buffer   : Reading[];
+
+    constructor(capacity : i32) {
+        self.capacity = capacity;
+        self.pending = 0;
+        self.buffer = new Reading[capacity];
+    }
+
+    fn accept(mut self, r : Reading) : void ! SinkFull {
+        if (self.pending >= self.capacity) {
+            throw new SinkFull(self.pending);
+        }
+        self.buffer[self.pending] = r;
+        self.pending = self.pending + 1;
+    }
+
+    fn flush(mut self) : i32 {
+        let n = self.pending;
+        self.pending = 0;
+        return n;
+    }
+
+    /// Libère le tampon. Le receveur `own self` dit que le destructeur consomme l'objet.
+    fn release(own self) {
+        println("batch libéré, ${self.pending} relevés non écrits");
+    }
+}
+
+/// Histogramme à 8 classes de largeur fixe. Index borné par construction.
+class Histogram : Describable {
+    let width : f64;
+    let lo : f64;
+    var bins : i64[];
+
+    constructor(lo : f64, hi : f64) {
+        self.lo = lo;
+        self.width = (hi - lo) / 8.0;
+        self.bins = new i64[8];
+    }
+
+    /// Un seul point d'écriture : la classe est choisie par un calcul borné.
+    fn add(mut self, celsius : f64) {
+        let raw = ((celsius - self.lo) / self.width).floorToInt();
+        let slot = i32.clamp(raw, 0, 7);
+        self.bins[slot] = self.bins[slot] + 1;
+    }
+
+    fn describe(self) : string {
+        var out = "";
+        for (i of 0..8) {
+            out = out + "${self.bins[i]} ";
+        }
+        return out;
+    }
+}
+
+// ─── Lecture d'une ligne (erreurs comme valeurs) ───────────────────────────
+
+/// Découpe `sensor;tick;celsius;label`. Chaque échec nomme sa cause.
+fn parseLine(text : string, line : i32) : Reading ! ParseFailure {
+    let fields = text.split(FIELD_SEP);
+    if (fields.length != 4) {
+        throw new ParseFailure(line, "4 champs attendus, ${fields.length} trouvés");
+    }
+    let sensor = i32.exact(fields[0].toInt());
+    let tick = fields[1].toLong();
+    let celsius = parseF64(fields[2]) catch e => {
+        throw new ParseFailure(line, "température illisible : ${e.message}");
+    };
+    if (celsius < TEMP_MIN || celsius > TEMP_MAX) {
+        throw new ParseFailure(line, "hors bornes physiques");
+    }
+    return Reading { sensor: sensor, tick: tick, celsius: celsius, label: fields[3] };
+}
+
+/// Valeur par défaut quand une ligne est rejetée : la ligne est comptée, pas perdue.
+fn parseOrSkip(text : string, line : i32, skipped : i32) : Reading | null {
+    let r = parseLine(text, line) catch e => {
+        println("ligne ${line} rejetée : ${e.reason}");
+        return null;
+    };
+    return r;
+}
+
+// ─── Noyaux numériques : contrats de performance ───────────────────────────
+
+/// Somme des carrés. Contrat : aucune allocation atteignable, boucle vectorisée.
+@noalloc
+fn sumSquares(values : f64[]) : f64 {
+    var acc : f64 = 0.0;
+    @vectorize(width: 4)
+    for (i of 0..values.length) {
+        let v = values[i];
+        acc = acc + v * v;
+    }
+    return acc;
+}
+
+/// Nombre de relevés au-dessus d'un seuil. Indice seulement : le compilateur répond.
+@noalloc
+fn countAbove(values : f64[], threshold : f64) : i64 {
+    var n : i64 = 0;
+    @unroll(4)
+    for (i of 0..values.length) {
+        n = n + (values[i] > threshold ? 1 : 0);
+    }
+    return n;
+}
+
+/// Minimum et maximum en une passe. Pas d'allocation : la pile suffit.
+@noalloc
+fn minMax(values : f64[]) : Stats {
+    var s = Stats { count: 0, sum: 0.0, min: 1000000.0, max: -1000000.0 };
+    for (v of values) {
+        s.count = s.count + 1;
+        s.sum = s.sum + v;
+        if (v < s.min) { s.min = v; }
+        if (v > s.max) { s.max = v; }
+    }
+    return s;
+}
+
+/// Écart-type à partir de la somme des carrés. Contrat : `@float(strict)` exigé.
+@float(strict)
+fn stddev(values : f64[]) : f64 {
+    let n = values.length.toDouble();
+    let mean = minMax(values).sum / n;
+    let variance = sumSquares(values) / n - mean * mean;
+    return variance.sqrt();
+}
+
+// ─── Simulation de flux : fonctions asynchrones et threads ─────────────────
+
+/// Relecture d'un fichier de capteur : coroutine, démarrée seulement quand on l'attend.
+async fn readSensorFile(path : string) : string[] ! IOException {
+    let reader = openReader(path);
+    try (r : BufferedReader = reader) {
+        var lines : ArrayList<string> = new ArrayList<string>();
+        var more = true;
+        while (more) {
+            let line = await r.readLine();
+            if (line == null) {
+                more = false;
+            } else {
+                lines.add(line);
+            }
+        }
+        return lines.toArray();
+    }
+}
+
+/// Calcul lourd sur un lot : une tâche de pile, démarrée sur un carrier tout de suite.
+fn summarise(values : f64[]) : Stats {
+    return minMax(values);
+}
+
+/// Thread OS pour l'écriture disque. Même type de handle que les autres : Future<void>.
+fn writeReport(path : string, body : string) : void ! IOException {
+    let w = openWriter(path);
+    defer { w.close(); }
+    w.write(body);
+}
+
+// ─── Pipeline principal ────────────────────────────────────────────────────
+
+/// Charge les lignes, les convertit, et range les relevés par capteur.
+fn ingest(lines : string[], sink : Sink) : i32 {
+    var rejected = 0;
+    for (i of 0..lines.length) {
+        let r = parseOrSkip(lines[i], i, rejected);
+        if (r == null) {
+            rejected = rejected + 1;
+            continue;
+        }
+        sink.accept(r) catch e => {
+            println("lot plein à la ligne ${i} : ${e.pending} en attente");
+            return rejected;
+        };
+    }
+    return rejected;
+}
+
+/// Calcule les statistiques par capteur, en parallèle. Chaque tâche est liée à un capteur.
+fn perSensor(columns : f64[][]) : Stats[] {
+    var handles : Future<Stats>[] = new Future<Stats>[SENSOR_SLOTS];
+    for (s of 0..SENSOR_SLOTS) {
+        handles[s] = spawn summarise(columns[s]);
+    }
+    // `all(...)` rend un Future<T[]> stockable ; `await` attend le tableau.
+    let joined : Future<Stats[]> = all(handles);
+    return await joined;
+}
+
+/// Point d'entrée. Les contrats `@expect` remplacent les commentaires de test.
+@expect(exit: 0)
+fn main() : i32 {
+    let input = openReader("releves.csv");
+    let lines = await readSensorFile("releves.csv");
+
+    var batch = new Batch(BATCH_CAPACITY);
+    let rejected = ingest(lines, batch);
+    println("rejetées : ${rejected}");
+
+    var hist = new Histogram(TEMP_MIN, TEMP_MAX);
+    var columns : f64[][] = new f64[][SENSOR_SLOTS];
+    for (i of 0..lines.length) {
+        let r = parseOrSkip(lines[i], i, 0);
+        if (r == null) {
+            continue;
+        }
+        hist.add(r.celsius);
+        columns[r.sensor][i] = r.celsius;
+    }
+
+    let stats = perSensor(columns);
+    for (s of 0..SENSOR_SLOTS) {
+        if (stats[s].count == 0) {
+            continue;
+        }
+        println("capteur ${s} : ${stats[s].describe()}");
+    }
+
+    println("histogramme : ${hist.describe()}");
+
+    // Écriture disque sur un thread OS, attendue avant la sortie.
+    let written = thread writeReport("rapport.txt", hist.describe());
+    await written;
+
+    let flushed = batch.flush();
+    println("lot final : ${flushed} relevés");
+    drop batch;
+    return 0;
+}
+
+// ─── Gestion des cas limites ───────────────────────────────────────────────
+
+/// Un niveau d'alerte à partir d'une valeur. Le `match` est exhaustif, sans `_`.
+fn levelOf(celsius : f64) : Level {
+    return match celsius {
+        c if c >= 50.0 => Level::Alarm,
+        c if c >= 35.0 => Level::Warn,
+        _ => Level::Ok,
+    };
+}
+
+/// Un bloc qui rend une valeur par `=>`, comme les bras de `match`.
+fn firstValidOr(values : f64[], fallback : f64) : f64 {
+    let v = values.find(x => x > TEMP_MIN) ?? fallback;
+    return v;
+}
+
+/// Une conversion qui perd de l'information porte le nom de sa politique.
+fn roundedTick(celsius : f64) : i32 {
+    let t : i32 = i32.trunc(celsius);
+    let r : i32 = i32.round(celsius);
+    return t + r;
+}
+
+/// Un entier borné : la preuve doit être donnée à la frontière, pas en silence.
+fn slotFromRaw(raw : i32) : i32<0..=15> {
+    if (raw < 0 || raw > 15) {
+        return 0;
+    }
+    return raw;
+}
+
+/// Un test du contrat d'erreur : la forme `@expect(error:)` remplace le commentaire.
+@expect(error: E0001)
+fn badCatch() : i32 {
+    let x : i32 = parseOrSkip("", 0, 0) catch e => { exit(3); };
+    return x;
+}
+
+/// Un test du contrat de mémoire : un tampon de pile qui ne s'échappe pas.
+@stack
+fn localBuffer() : i32 {
+    let scratch = new Reading[4];
+    return scratch.length;
+}
+
+/// Une fonction de rapport qui ne peut pas s'échapper.
+@noalloc
+fn tally(levels : Level[]) : HashMap<string, i64> {
+    var counts : HashMap<string, i64> = new HashMap<string, i64>();
+    for (l of levels) {
+        let key = l.describe();
+        counts[key] = counts.getOrDefault(key, 0) + 1;
+    }
+    return counts;
+}
+
+// ─── Fonctions d'aide pour les tests et exemples ───────────────────────────
+
+/// Ligne de référence pour les tests de `parseLine`.
+const SAMPLE_LINE : string = "3;1700000000;21.5;salle-nord";
+
+/// Un bloc `catch` sans valeur ni sortie : refusé, la cause est nommée.
+fn logOnly(text : string) : void {
+    parseLine(text, 0) catch e => {
+        println("erreur : ${e.reason}");
+    };
+}
+
+/// Lecture d'un octet dans un flux : `-1` signale la fin, sans ambiguïté.
+fn firstByte(s : InputStream) : i32 ! IOException {
+    let b = await s.read();
+    return b;
+}
+
+/// Une liste de paramètres : `own` seulement quand la valeur est transférée.
+fn archive(own batch : Batch) : i32 {
+    let n = batch.flush();
+    drop batch;
+    return n;
+}
+
+/// Un paramètre `Copy` n'a pas besoin de `own` : la forme juste.
+fn setLevel(mut hist : Histogram, celsius : f64) : void {
+    hist.add(celsius);
+}
+
+/// Un `if` comme instruction, avec des parenthèses.
+fn clampTemp(celsius : f64) : f64 {
+    if (celsius < TEMP_MIN) {
+        return TEMP_MIN;
+    }
+    if (celsius > TEMP_MAX) {
+        return TEMP_MAX;
+    }
+    return celsius;
+}
+
+/// Une structure déstructurée dans un motif, possible grâce à `move struct`.
+fn describeReading(r : Reading) : string {
+    return match r {
+        Reading { sensor: 0, celsius: c } => "capteur zéro à ${c}",
+        Reading { celsius: c } if c > 50.0 => "brûlant",
+        Reading { label: l } => "relevé ${l}",
+    };
+}
+
+/// Une liste de tampons consommée d'un coup : `drain()` transfère chaque élément.
+fn flushAll(batches : Batch[]) : i32 {
+    var total = 0;
+    for (b of batches.drain()) {
+        total = total + archive(own b);
+    }
+    return total;
+}
+
+/// Un calcul flottant strict, sans réassociation : les résultats sont reproductibles.
+@float(strict)
+fn meanOf(values : f64[]) : f64 {
+    let s = minMax(values);
+    return s.sum / s.count.toDouble();
+}
+
+/// Un calcul avec `@float(fast)` : indice, la réassociation est permise.
+@float(fast)
+fn fastSum(values : f64[]) : f64 {
+    var acc : f64 = 0.0;
+    for (i of 0..values.length) {
+        acc = acc + values[i];
+    }
+    return acc;
+}
+
+/// Un octet littéral : remplace une constante par octet, comme dans l'ancien `json.axle`.
+fn isQuote(b : u8) : bool {
+    return b == b'"';
+}
+
+/// Un état de trait : la satisfaction est une déclaration, jamais une forme.
+class Counter : Iterator<i32> {
+    var cursor : i32;
+    let stop : i32;
+
+    constructor(lo : i32, hi : i32) {
+        self.cursor = lo;
+        self.stop = hi;
+    }
+
+    fn hasNext(self) : bool {
+        return self.cursor < self.stop;
+    }
+
+    fn next(mut self) : i32 {
+        let v = self.cursor;
+        self.cursor = v + 1;
+        return v;
+    }
+}
+
+/// Itération : `for (x of ...)` accepte seulement un type qui déclare l'itérateur.
+fn sumCounter(lo : i32, hi : i32) : i32 {
+    var total = 0;
+    for (x of new Counter(lo, hi)) {
+        total = total + x;
+    }
+    return total;
+}
+
+/// Une lambda capturant une valeur par copie explicite.
+fn scaler(factor : f64) : (f64) => f64 {
+    return (x : f64) => x * factor;
+}
+
+/// Un `await` directement opérande d'un opérateur doit être parenthésé.
+async fn isReady(h : Future<i32>) : bool {
+    let v = (await h) + 1;
+    return v != 42;
+}
+
+/// Un compte d'alertes, sur des valeurs bornées.
+fn alarmCount(levels : Level[]) : i32 {
+    var n : i32 = 0;
+    for (l of levels) {
+        n = n + match l {
+            Level::Alarm => 1,
+            _ => 0,
+        };
+    }
+    return n;
+}
+
+/// Une vérification de l'exhaustivité d'un `match` sur une énumération.
+fn label(l : Level) : string {
+    return match l {
+        Level::Ok => "ok",
+        Level::Warn => "attention",
+        Level::Alarm => "alarme",
+    };
+}
+
+/// Un contrat de performance : la boucle doit rester sans allocation.
+@noalloc
+@vectorize(width: 8)
+fn normalise(values : f64[], scale : f64) : void {
+    for (i of 0..values.length) {
+        values[i] = values[i] / scale;
+    }
+}
+
+/// Un reçu visible à la compilation : ce `@inline` n'a pas d'effet, la raison est écrite.
+@inline
+fn tiny(x : i32) : i32 {
+    return x + 1;
+}
+
+/// Un contrat d'inlining exigé : refus si la fonction est récursive.
+@inline(must)
+fn leaf(x : i32) : i32 {
+    return x * 2;
+}
+
+/// Une fin de programme qui ne retourne pas : `@diverges` évite de deviner dans `catch`.
+@diverges
+fn abort(code : i32) : never {
+    exit(code);
+}
+
+/// Une valeur de repli quand une ligne est vide : `??` sur un `string | null`.
+fn labelOrDefault(r : Reading | null) : string {
+    return r?.label ?? "inconnu";
+}
+
+/// Un histogramme qui n'accepte que des valeurs déjà validées.
+fn addChecked(h : Histogram, celsius : f64) : void ! ParseFailure {
+    if (celsius < TEMP_MIN || celsius > TEMP_MAX) {
+        throw new ParseFailure(0, "hors bornes");
+    }
+    h.add(celsius);
+}

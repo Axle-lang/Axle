@@ -1,0 +1,311 @@
+// SYNTAXE CIBLE, non compilée. Motifs, énumérations, match sur bool, bras à bloc.
+// Chaque cas limite porte une ligne `// ✓` (accepté) ou `// ✗ <code>` (refusé, diagnostic donné).
+// Rien ici n'est implémenté: le fichier fixe la sémantique attendue pour les samples futurs.
+
+// ─── 1. Déclarations de variantes ────────────────────────────────────────────
+
+enum Shape {
+    Circle(f64),                 // charge positionnelle
+    Rect { w : f64, h : f64 },   // charge nommée
+    Empty,                       // sans charge
+}
+
+enum Expr {
+    Number(f64),
+    Text(string),
+    Variable { name : string, at : Position },
+    Unary { operator : UnaryOp, operand : Expr, at : Position },
+    Lambda,
+}
+
+class Position(pub line : i32, pub column : i32) {}
+
+enum UnaryOp { Negate, Not }
+
+// ─── 2. Variantes à charge : règle exacte ────────────────────────────────────
+
+// Nue, sans parenthèses ni accolades: n'importe quelle charge, aucune liaison.
+fn isRound(s : Shape) : bool {
+    return match s {
+        Shape::Circle => true,        // ✓ Circle(_) implicite
+        Shape::Rect => false,         // ✓ Rect { … } quelle que soit la charge
+        Shape::Empty => false,
+    };
+}
+
+// Positionnelle: une liaison par champ, arité exacte.
+fn area(s : Shape) : f64 {
+    return match s {
+        Shape::Circle(r) => r * r * 3.0,
+        Shape::Rect { w, h } => w * h,      // ✓ forme nommée, raccourci = liaison du même nom
+        Shape::Empty => 0.0,
+    };
+}
+
+fn badArity(s : Shape) : f64 {
+    return match s {
+        Shape::Circle(a, b) => a,           // ✗ arité: Circle a 1 champ, 2 liaisons
+        Shape::Rect { w, h } => w,
+        Shape::Empty => 0.0,
+    };
+}
+
+fn wrongForm(s : Shape) : f64 {
+    return match s {
+        Shape::Circle { r } => r,           // ✗ Circle est positionnelle: écrire Circle(r)
+        Shape::Rect(w, h) => w,             // ✗ Rect est nommée: écrire Rect { w, h }
+        Shape::Empty => 0.0,
+    };
+}
+
+fn unknownField(s : Shape) : f64 {
+    return match s {
+        Shape::Circle(_) => 0.0,
+        Shape::Rect { w, depth } => w,      // ✗ Rect n'a pas de champ `depth`
+        Shape::Empty => 0.0,
+    };
+}
+
+fn duplicateBinding(s : Shape) : f64 {
+    return match s {
+        Shape::Rect { w, w } => w,          // ✗ liaison `w` deux fois dans le même motif
+        Shape::Circle(r) => r,
+        Shape::Empty => 0.0,
+    };
+}
+
+// Charge partielle: les champs non listés sont ignorés.
+fn width(s : Shape) : f64 {
+    return match s {
+        Shape::Rect { w: 0.0 } => 0.0,      // ✗ littéral flottant refusé (inchangé)
+        Shape::Rect { w: x } => x,          // ✓ sous-motif liant
+        Shape::Circle(r) => r * 2.0,
+        Shape::Empty => 0.0,
+    };
+}
+
+// ─── 3. Casse: le sens est porté par l'orthographe ───────────────────────────
+
+const SPACE : i32 = 32;
+const tab : i32 = 9;                       // constante en minuscules
+const EPS : f64 = 0.001;
+
+fn classify(c : i32) : i32 {
+    return match c {
+        SPACE => 1,                        // ✓ MAJUSCULES: constante comparée
+        n if n < 0 => 2,                   // ✓ minuscule: liaison, avec garde
+        other => 3,                        // ✓ minuscule: liaison
+        _ => 0,                            // ✓ jamais atteint: `other` couvre tout (E si ajouté)
+    };
+}
+
+fn casingErrors(c : i32) : i32 {
+    return match c {
+        tab => 1,                          // ✗ `tab` nomme une constante en scope: écrire TAB
+        MISSING => 2,                      // ✗ MAJUSCULES non déclarées: pas de liaison silencieuse
+        Missing => 3,                      // ✗ Capitalisé et pas un variant de i32
+        _ => 0,
+    };
+}
+
+fn floatConst(x : f64) : i32 {
+    return match x {
+        EPS => 1,                          // ✗ constante f64 refusée (aujourd'hui: liaison silencieuse)
+        _ => 0,
+    };
+}
+
+fn wrongEnumPrefix(s : Shape) : f64 {
+    return match s {
+        Expr::Lambda => 0.0,               // ✗ le préfixe doit être l'enum du scrutinee (Shape)
+        Shape::Empty => 0.0,
+        _ => 1.0,
+    };
+}
+
+fn bareVariantOfOtherEnum(s : Shape) : f64 {
+    return match s {
+        Empty => 0.0,                      // ✓ variant nue, résolue sur l'enum du scrutinee
+        Circle(r) => r,
+        Rect { w, h } => w * h,
+    };
+}
+
+// ─── 4. null : mot-clé, et narrowing dans les bras suivants ──────────────────
+
+class Box {
+    pub value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+
+fn unwrapNull(b : Box | null) : i32 {
+    return match b {
+        null => -1,
+        Box { value: v } => v,             // ✓ après `null`, le reste est `Box`: motif total
+    };                                     // ✓ pas de `_` requis
+}
+
+fn unwrapBinding(b : Box | null) : Box {
+    return match b {
+        null => new Box(0),
+        present => present,                // ✓ `present : Box`, déjà non nul
+    };
+}
+
+fn nullInterleaved(b : Box | null) : i32 {
+    return match b {
+        Box { value: 0 } => 0,            // ✓ refutable: `Box | null` reste à couvrir
+        null => -1,
+        Box { value: v } => v,            // ✓ narrowé à Box par le bras null
+    };
+}
+
+fn nullOnPlain(b : Box) : i32 {
+    return match b {
+        null => 0,                         // ✗ scrutinee non nullable: null mort
+        _ => 1,
+    };
+}
+
+fn guardedNull(b : Box | null) : i32 {
+    return match b {
+        null if false => 0,                // ✓ garde: ne couvre pas null
+        Box { value: v } => v,             // ✗ null n'est pas couvert, sans `_`
+    };
+}
+
+// ─── 5. Exhaustivité imbriquée ───────────────────────────────────────────────
+
+class Inner {
+    pub value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+
+class Outer {
+    pub inner : Inner;
+    constructor(i : Inner) { self.inner = i; }
+}
+
+fn nestedComplete(o : Outer) : i32 {
+    return match o {
+        Outer { inner: Inner { value: 0 } } => 0,
+        Outer { inner: Inner { value: v } } => v,   // ✓ couvre tous les Inner: exhaustif
+    };
+}
+
+fn nestedMissing(o : Outer) : i32 {
+    return match o {
+        Outer { inner: Inner { value: 0 } } => 0,   // ✗ manque: Outer { inner: Inner { value: _ } } hors 0
+    };
+}
+
+fn enumWitness(s : Shape) : f64 {
+    return match s {
+        Shape::Circle(r) => r,
+        Shape::Empty => 0.0,
+    };                                     // ✗ manque `Shape::Rect { w: _, h: _ }`
+}
+
+// ─── 6. Or-motifs ────────────────────────────────────────────────────────────
+
+fn orNoBinding(n : i32) : i32 {
+    return match n {
+        1 | 3 | 5 => 1,                    // ✓ sans liaison
+        0 | 7..=9 | 100 => 3,
+        _ => 4,
+    };
+}
+
+fn orSameBinding(e : Expr) : Position | null {
+    return match e {
+        Expr::Variable { at } | Expr::Unary { at } => at,   // ✓ même nom, même type
+        Expr::Number(_) | Expr::Text(_) | Expr::Lambda => null,
+    };
+}
+
+fn orDifferentNames(s : Shape) : f64 {
+    return match s {
+        Shape::Circle(r) | Shape::Empty(r) => r,   // ✗ Empty n'a pas de liaison: branche sans `r`
+        Shape::Rect { w, h } => w,
+    };
+}
+
+fn orDifferentTypes(e : Expr) : i32 {
+    return match e {
+        Expr::Number(v) | Expr::Text(v) => 0,      // ✗ v: f64 contre v: string
+        _ => 1,
+    };
+}
+
+fn orPartialBinding(o : Shape) : f64 {
+    return match o {
+        Shape::Circle(x) | Shape::Rect { w: x } => x,   // ✗ types f64 et f64 OK, mais forme mixte à décider
+        Shape::Empty => 0.0,
+    };
+}
+
+fn orTotal(n : i32) : i32 {
+    return match n {
+        1 | _ => 1,                        // ✓ une branche irréfutable suffit
+    };
+}
+
+// ─── 7. match sur bool: forme préférée ───────────────────────────────────────
+
+fn sign(fuse : i32) : string {
+    return match fuse >= 0 {
+        true => "chargé",                  // ✓ préféré: pas de `if`, pas de ternaire
+        false => "vide",
+    };
+}
+
+fn boolMissingArm(flag : bool) : i32 {
+    return match flag {
+        true => 1,                         // ✗ `false` absent (pas de `_` sur bool, les deux bras suffisent)
+    };
+}
+
+fn boolWithWildcard(flag : bool) : i32 {
+    return match flag {
+        true => 1,
+        false => 0,
+        _ => 2,                            // ✗ bras inatteignable: E unreachable
+    };
+}
+
+fn boolGuardedDoesNotCount(flag : bool) : i32 {
+    return match flag {
+        true if flag => 1,                // garde: ne compte pas
+        false => 0,                        // ✗ `true` non couvert sans garde
+    };
+}
+
+// ─── 8. Bras à bloc: la dernière expression sans `;` est la valeur ────────────
+
+fn blockArmYields(s : Shape) : f64 {
+    return match s {
+        Shape::Circle(r) => {
+            let d = r * 2.0;
+            d * 3.14                       // ✓ pas de `;`: valeur du bras
+        },
+        Shape::Rect { w, h } => {
+            w * h;                         // ✗ `;` final: le bras rend void, le match mélange void et f64
+        },
+        Shape::Empty => 0.0,
+    };
+}
+
+fn statementMatchOk(s : Shape) : void {
+    match s {
+        Shape::Circle(r) => { println("cercle"); },   // ✓ forme instruction: bras void
+        Shape::Rect { w, h } => { println("rect"); },
+        Shape::Empty => {},
+    }
+}
+
+fn divergingArmOk(n : i32) : i32 {
+    return match n {
+        0 => { throw Failure(); },         // ✓ bras divergent: ne contraint pas le type
+        k => k * 2,
+    };
+}

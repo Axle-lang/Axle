@@ -1,0 +1,238 @@
+// Table de vérité des formes de lancement et d'attente, en syntaxe cible.
+// Non compilée : elle fixe ce que chaque forme fait, et ce qu'elle refuse.
+// Une ligne « refusé » est en commentaire, avec le code d'erreur attendu.
+// Légende : [construit] = présent dans le dépôt aujourd'hui ;
+//           [proposé] = nouvelle forme ou nouvelle règle.
+//
+// Ce fichier n'utilise aucun `.join()` ni `.timeout(...)` : ces deux formes
+// sont retirées dans la cible (voir rapport.md, E0719 et E0804).
+
+use std::concurrent::Thread;
+use std::lang::TimeoutException;
+
+// Corps de fonctions appelées ci-dessous. Aucune ne lève.
+
+fn square(n : i32) : i32 {
+    return n * n;
+}
+
+fn logLine(text : string) : void {
+    println(text);
+}
+
+// `async fn` : appeler la fonction crée une coroutine. Son corps ne tourne
+// qu'à la première attente faite sur le même thread (`await` ou `within`).
+
+async fn fetch(id : i32) : i32 {
+    await Async::sleep(10);
+    return id * 2;
+}
+
+async fn never(id : i32) : i32 {
+    await Async::sleep(60000);
+    return id;
+}
+
+// ---------------------------------------------------------------------------
+// 1. Les quatre lancements, à l'appel
+// ---------------------------------------------------------------------------
+
+fn launches() : i32 {
+    // spawn [construit] : démarre tout de suite sur un porteur. Type Future<i32>.
+    let a : Future<i32> = spawn square(3);
+
+    // async [construit comme appel nu ; mode écrit = proposé] : ne démarre pas.
+    // Type Future<i32>. Le mode est obligatoire pour stocker le handle.
+    let b : Future<i32> = async fetch(4);
+
+    // thread [proposé, sucre de Thread::run] : démarre tout de suite sur un
+    // thread OS. Type Thread (sans valeur), jamais Future<T>.
+    let c : Thread = thread logLine("thread started");
+
+    // Attente immédiate d'un appel async : le mode est l'`await` lui-même.
+    // [construit comme appel nu ; autorisé par Q3 et R5 réconciliés]
+    let d : i32 = await fetch(5);
+
+    // spawn puis attente sur-le-champ : équivaut à un appel direct.
+    let e : i32 = await spawn square(6);
+
+    let total : i32 = (await a) + (await b) + d + e;
+    await c;
+
+    // refusé E0800 : un appel async stocké ou passé sans mode
+    // let f : Future<i32> = fetch(7);
+
+    // refusé E0801 : le mode écrit deux fois
+    // let g : i32 = await async fetch(7);
+
+    // refusé E0801 : `async` ne se place pas devant `spawn`
+    // let h : Future<i32> = async spawn square(7);
+
+    // refusé E0800 : appel async en instruction, la valeur est jetée et rien ne tourne
+    // fetch(8);
+
+    return total;
+}
+
+// ---------------------------------------------------------------------------
+// 2. Attendre : await, await ... within, Thread et Future
+// ---------------------------------------------------------------------------
+
+fn waits() : i32 ! TimeoutException {
+    // await sur Future<T> : rend T, relance l'exception du corps. [construit]
+    let ok : Future<i32> = spawn square(9);
+    let v : i32 = await ok;
+
+    // await ... within : rend T, ou lève TimeoutException à l'expiration. [proposé]
+    // Le nom TimeoutException est celui du dépôt (lang.axle), pas TimeoutError.
+    let slow : Future<i32> = async never(1);
+    try {
+        let r : i32 = await slow within 50.ms;
+        return r;
+    } catch e : TimeoutException {
+        // La coroutine `slow` a été annulée : son cadre est libéré, son corps
+        // n'a jamais fini.
+    }
+
+    // await sur Thread : rend void, relance l'exception du corps. [proposé]
+    // Le type Thread ne change pas ; seul le verbe est celui de Future<T>.
+    let t : Thread = thread logLine("joined by await");
+    await t;
+
+    // refusé E0719 : `.join()` n'existe plus dans la cible
+    // t.join();
+
+    // refusé E0510 : second await sur le même handle
+    // let again : i32 = await ok;
+
+    // refusé E0805 : durée littérale non positive
+    // let z : i32 = await spawn square(1) within 0.ms;
+
+    return v;
+}
+
+// ---------------------------------------------------------------------------
+// 3. Joindre un ensemble : await all
+// ---------------------------------------------------------------------------
+
+fn joins() : i32 ! TimeoutException {
+    // Tableau homogène Future<i32>[] : rend i32[], dans l'ordre du tableau. [construit]
+    let hs : Future<i32>[] = [ spawn square(1), async fetch(2), spawn square(3) ];
+
+    // Forme sans parenthèses (le `all` est un mot contextuel, comme aujourd'hui).
+    // Le temps d'attente est celui du plus lent : la première erreur par index
+    // ne décide qu'une fois tous les enfants réglés. [construit, sauf `within`]
+    let results : i32[] = await all hs within 500.ms;
+
+    // refusé E0510 : hs a été drainé, chaque élément est consommé
+    // let again : i32[] = await all hs;
+
+    // refusé E0738 : opérande qui n'est pas un Future<T>[]
+    // let n : i32[] = [ 1, 2 ];
+    // let bad : i32[] = await all n;
+
+    // Un tableau hétérogène n'existe pas : deux attentes séparées, qui
+    // tournent ensemble puisque les deux handles sont déjà lancés.
+    let left : Future<i32> = spawn square(4);
+    let right : Future<string> = spawn textOf(5);
+    let l : i32 = await left;
+    let r : string = await right;
+
+    // Handle joint stockable : Async::all mint un Future<i32[]> sans attendre.
+    // Il se consomme plus tard, comme n'importe quel Future. [construit]
+    // Le tableau est consommé à la mint : on joint un tableau neuf.
+    let batch : Future<i32>[] = [ spawn square(10), spawn square(11) ];
+    let storable : Future<i32[]> = Async::all(batch);
+    let joinedLater : i32[] = await storable;
+
+    return results[0] + results[1] + results[2] + l + joinedLater[0] + r.length;
+}
+
+fn textOf(n : i32) : string {
+    return "n=" + n;
+}
+
+
+// ---------------------------------------------------------------------------
+// 4. Lancer sans attendre : detach, et le handle non réglé
+// ---------------------------------------------------------------------------
+
+fn fireAndForget(cond : bool) : void {
+    // detach spawn [proposé] : lancement sans attente. Le résultat est libéré,
+    // une exception du corps est jetée sans être relancée.
+    detach spawn logLine("fire and forget");
+
+    // detach thread [proposé] : même règle pour un thread OS.
+    detach thread logLine("background");
+
+    // refusé E0803 : une coroutine n'a pas de driver si personne n'attend.
+    // detach async never(1);
+
+    // refusé E0802 : handle lancé et jamais réglé sur la sortie normale.
+    // spawn square(9);
+
+    // Handle gardé : doit être réglé sur TOUTE sortie normale.
+    let kept : Future<i32> = spawn square(9);
+    if (cond) {
+        let k : i32 = await kept;
+        logLine("consumed");
+    } else {
+        // refusé E0802 : cette branche sort sans réglage.
+        // return;
+
+        // Réglage explicite sur cette branche, par detach de la variable
+        // (ok : la variable a été lancée par spawn dans cette fonction).
+        detach kept;
+    }
+}
+
+// Un handle passé à une fonction est réglé par la fonction qui le reçoit.
+fn settle(h : Future<i32>) : i32 {
+    return await h;
+}
+
+// Un handle renvoyé est réglé par l'appelant.
+fn launchForCaller(n : i32) : Future<i32> {
+    return spawn square(n);
+}
+
+fn callerSide() : i32 {
+    let h : Future<i32> = launchForCaller(4);
+    return settle(h);
+}
+
+// ---------------------------------------------------------------------------
+// 5. Dans une coroutine : mêmes formes, mêmes limites
+// ---------------------------------------------------------------------------
+
+async fn pipeline(id : i32) : i32 ! TimeoutException {
+    // Appel async attendu tout de suite : mode = l'await. [construit]
+    let inner : i32 = await fetch(id);
+
+    // Stocké dans la coroutine : mode obligatoire. [proposé]
+    let later : Future<i32> = async fetch(inner);
+    let out : i32 = await later within 100.ms;
+
+    // refusé E0721 : await dans une boucle, dans une coroutine
+    // var s : i32 = 0;
+    // for (i of 0..3) { s = s + await fetch(i); }
+
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// 6. Point d'entrée
+// ---------------------------------------------------------------------------
+
+// refusé E0723 : `async fn main` n'existe pas
+// async fn main() : i32 { return 0; }
+
+fn main() : i32 ! TimeoutException {
+    var code : i32 = 0;
+    code = code + launches();
+    code = code + waits();
+    code = code + joins();
+    fireAndForget(true);
+    code = code + callerSide();
+    return code - code;
+}

@@ -1,0 +1,56 @@
+//! Facade of the store folder: the `Store` contract, the filter every implementation shares,
+//! and the two implementations. Nothing outside this folder imports `file_store` or `memory_store` directly.
+
+use std::time::Instant; // (proposé)
+
+use crate::model::{AlreadyDone, InvalidTitle, Priority, Task, TaskDraft, TaskId};
+
+pub use crate::store::file_store::FileStore;
+pub use crate::store::memory_store::MemoryStore;
+
+/// The storage could not read or write; the reason is meant for the person at the terminal.
+pub exception StoreFailure(pub reason : string) {
+    message = "store failure: ${reason}";
+}
+
+pub exception TaskNotFound(pub id : TaskId) {
+    message = "no task with id ${id.value}";
+}
+
+/// Which tasks a listing keeps. Every field defaults to "keep everything", so `TaskFilter { }` is a full listing.
+pub struct TaskFilter {
+    pub onlyOpen : bool = false;
+    pub atLeast : Priority = Priority::Low;
+    pub titleContains : string | null = null;
+
+    /// One definition of "matches" for every store, so two implementations cannot disagree on a listing.
+    pub fn accepts(self, task : Task) : bool {
+        if (self.onlyOpen && task.isDone()) {
+            return false;
+        }
+        if (!task.priority.atLeast(self.atLeast)) {
+            return false;
+        }
+        return match self.titleContains {
+            null => true,
+            text => task.title.toLowerCase().contains(text.toLowerCase()),
+        };
+    }
+}
+
+/// Where tasks live. A command talks to this trait only, so it runs unchanged against a file or
+/// against memory.
+pub trait Store {
+    /// Adds a task and returns it with its new id. A refused title consumes no id.
+    fn insert(mut self, draft : TaskDraft) : Task ! InvalidTitle, StoreFailure;
+
+    fn find(self, id : TaskId) : Task | null;
+
+    /// Tasks in the order they were added.
+    fn list(self, filter : TaskFilter) : Task[];
+
+    /// Marks a task done at `at` and returns it.
+    fn complete(mut self, id : TaskId, at : Instant) : Task ! TaskNotFound, AlreadyDone, StoreFailure;
+
+    fn count(self) : i32;
+}

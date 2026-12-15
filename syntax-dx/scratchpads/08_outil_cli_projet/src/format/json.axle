@@ -1,0 +1,78 @@
+//! JSON rendering of a task list: one object per line inside one array, so the output is both
+//! valid JSON and friendly to `grep` and `diff`.
+
+use crate::model::{Priority, Task, TaskId};
+
+const ARRAY_OPEN : string = "[";
+const ARRAY_CLOSE : string = "]";
+const ITEM_INDENT : string = "  ";
+const ITEM_SEPARATOR : string = ",";
+const JSON_NULL : string = "null";
+
+/// Escapes what would end a JSON string early or break its line. The backslash goes first,
+/// otherwise the escapes added by the later replacements would be escaped again.
+fn escape(text : string) : string {
+    return text
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t");
+}
+
+fn quote(text : string) : string {
+    return "\"${escape(text)}\"";
+}
+
+fn objectOf(task : Task) : string {
+    let due : string = match task.dueOn {
+        null => JSON_NULL,
+        date => quote(date.toString()),
+    };
+    let finishedAt : string = match task.completedAt {
+        null => JSON_NULL,
+        at => "${at.toEpochMillis()}", // (proposé)
+    };
+    return """{"id": ${task.id.value}, "title": ${quote(task.title)}, "priority": ${quote(task.priority.label())}, "due": ${due}, "finishedAtMillis": ${finishedAt}}""";
+}
+
+/// Renders the listing. No trailing comma after the last object, and an empty list is `[]`.
+pub(crate) fn renderJson(tasks : Task[]) : string {
+    if (tasks.length == 0) {
+        return ARRAY_OPEN + ARRAY_CLOSE;
+    }
+    var lines : string[] = [ARRAY_OPEN];
+    let last : i32 = tasks.length - 1;
+    for (index, task of tasks) {
+        let separator : string = match index == last {
+            true => "",
+            false => ITEM_SEPARATOR,
+        };
+        lines = lines.append(ITEM_INDENT + objectOf(task) + separator); // `T[].append` (proposé)
+    }
+    lines = lines.append(ARRAY_CLOSE);
+    return lines.join("\n");
+}
+
+fn sample(value : i64, title : string) : Task {
+    return new Task(TaskId { value }, title, Priority::Urgent, null, completedAt: null);
+}
+
+test "an empty list is an empty array" {
+    assertEq(renderJson([]), "[]");
+}
+
+test "the last object has no trailing comma" {
+    let lines : string[] = renderJson([sample(1, "a"), sample(2, "b")]).split("\n");
+    assertTrue(lines[1].endsWith("},"));
+    assertTrue(lines[2].endsWith("}"));
+}
+
+test "quotes, backslashes and line breaks in a title are escaped" {
+    let text : string = renderJson([sample(1, "say \"hi\"\\\nnow")]);
+    assertTrue(text.contains("say \\\"hi\\\"\\\\\\nnow"));
+}
+
+test "a missing due date is written as null" {
+    assertTrue(renderJson([sample(1, "a")]).contains("\"due\": null"));
+}

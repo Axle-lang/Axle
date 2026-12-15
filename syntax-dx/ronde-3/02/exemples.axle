@@ -1,0 +1,143 @@
+// Exemples comparés : même corps de fonction, options A à G.
+//
+// Extrait réel, copié tel quel de syntax-dx/scratchpads/08_outil_cli_projet/src/commands/add.axle :
+//   - dueDateOf : lignes 11-17 (inchangée dans toutes les options)
+//   - run       : lignes 28-40 (le corps comparé ci-dessous)
+//
+// Les formes `catch e : T => v` et `catch e => v` de l'extrait ne sont PAS construites :
+// le parseur n'accepte que `expr catch e { … }`, sans type ni `=>` (parser :
+// crates/1-frontend/axle_parser/src/expressions/mod.rs:176). L'extrait garde la forme du
+// scratchpad, qui est la cible proposée. Ce fichier n'est pas compilé.
+//
+// Marqueurs de statut : [CONSTRUIT] = présent dans le compilateur aujourd'hui ;
+//                       [PROPOSÉ]   = n'existe pas ; rien n'est vérifié par compilation.
+
+// ───────────────────────── Option A : statu quo [CONSTRUIT] ─────────────────────────
+// Aucun marqueur au site. La signature de `run` liste l'ensemble (`! UsageError, StoreFailure`).
+// Le compilateur refuse tout appel faillible non couvert (E0005, exception_check.rs:62).
+
+/// Reads `--due`; a bad date is the person's typo, so it surfaces as a usage error.
+fn dueDateOf(text : string | null) : Date | null ! UsageError {
+    return match text {
+        null => null,
+        value => Date::parse(value) catch e => throw UsageError("--due: ${e.message}"),
+    };
+}
+
+pub fn run(self, call : Invocation, session : Session) : void ! UsageError, StoreFailure {
+    let title : string = call.requirePositional(0, "a title");
+    let priority : Priority = Priority::parse(call.option("priority") ?? DEFAULT_PRIORITY)
+        catch e : InvalidPriority => throw UsageError(e.message);
+    let draft : TaskDraft = TaskDraft {
+        title,
+        priority,
+        dueOn: dueDateOf(call.option("due")),
+    };
+    let task : Task = session.store.insert(draft)
+        catch e : InvalidTitle => throw UsageError(e.message);
+    session.output.line("added #${task.id.value} ${task.title}");
+}
+
+// ───────────── Option B : `try expr` obligatoire à chaque appel faillible [PROPOSÉ] ─────────────
+// Chaque site faillible porte `try`, y compris la simple propagation.
+// Ouvert : la priorité de `try` sur `catch` (`try P::parse(x) catch …`) n'est pas définie.
+
+pub fn run(self, call : Invocation, session : Session) : void ! UsageError, StoreFailure {
+    let title : string = try call.requirePositional(0, "a title");
+    let priority : Priority = try Priority::parse(call.option("priority") ?? DEFAULT_PRIORITY)
+        catch e : InvalidPriority => throw UsageError(e.message);
+    let draft : TaskDraft = TaskDraft {
+        title,
+        priority,
+        dueOn: try dueDateOf(call.option("due")),
+    };
+    let task : Task = try session.store.insert(draft)
+        catch e : InvalidTitle => throw UsageError(e.message);
+    session.output.line("added #${task.id.value} ${task.title}");
+}
+
+// ───────────── Option C : `try` facultatif, vérifié seulement s'il est écrit [PROPOSÉ] ─────────────
+// Ici `try` n'est écrit que sur `requirePositional`. Absent ailleurs, l'appel reste valide.
+// Le compilateur refuserait un `try` posé sur un appel qui ne peut pas échouer (refus à créer).
+
+pub fn run(self, call : Invocation, session : Session) : void ! UsageError, StoreFailure {
+    let title : string = try call.requirePositional(0, "a title");
+    let priority : Priority = Priority::parse(call.option("priority") ?? DEFAULT_PRIORITY)
+        catch e : InvalidPriority => throw UsageError(e.message);
+    let draft : TaskDraft = TaskDraft {
+        title,
+        priority,
+        dueOn: dueDateOf(call.option("due")),
+    };
+    let task : Task = session.store.insert(draft)
+        catch e : InvalidTitle => throw UsageError(e.message);
+    session.output.line("added #${task.id.value} ${task.title}");
+}
+
+// ───────────── Option D : indice d'éditeur, source inchangée [PROPOSÉ, ingrédients CONSTRUITS] ─────────────
+// Le fichier est celui de l'option A. Le LSP affiche le suffixe `! E` à droite de l'appel.
+// Rendu simulé : les crochets ⟨ ⟩ ne sont pas du texte Axle, ils marquent le texte virtuel.
+// Un appel déjà rattrapé sur place (catch) ne devrait pas recevoir l'indice (caught_here).
+
+pub fn run(self, call : Invocation, session : Session) : void ! UsageError, StoreFailure {
+    let title : string = call.requirePositional(0, "a title") ⟨! UsageError⟩;
+    let priority : Priority = Priority::parse(call.option("priority") ?? DEFAULT_PRIORITY)   // pas d'indice : rattrapé
+        catch e : InvalidPriority => throw UsageError(e.message);
+    let draft : TaskDraft = TaskDraft {
+        title,
+        priority,
+        dueOn: dueDateOf(call.option("due")) ⟨! UsageError⟩,
+    };
+    let task : Task = session.store.insert(draft) ⟨! StoreFailure⟩
+        catch e : InvalidTitle => throw UsageError(e.message);
+    session.output.line("added #${task.id.value} ${task.title}");
+}
+
+// ───────────── Option E : marqueur postfixe `f(x)!` ou `f(x)?` [PROPOSÉ, réouvre deux refus CONSTRUITS] ─────────────
+// Variante `!` : refusée par le parseur (messages.rs:206-210 ; test expressions/tests.rs:409 `read()!`).
+// Variante `?` : refusée (messages.rs:211-213 ; expressions/mod.rs:152), et `?` est déjà le jeton du ternaire
+// (infix.rs:23) et de `?.` / `??` (operator.rs:22, :27).
+
+pub fn run(self, call : Invocation, session : Session) : void ! UsageError, StoreFailure {
+    let title : string = call.requirePositional(0, "a title")!;
+    let priority : Priority = Priority::parse(call.option("priority") ?? DEFAULT_PRIORITY)!
+        catch e : InvalidPriority => throw UsageError(e.message);
+    let draft : TaskDraft = TaskDraft {
+        title,
+        priority,
+        dueOn: dueDateOf(call.option("due"))!,
+    };
+    let task : Task = session.store.insert(draft)!
+        catch e : InvalidTitle => throw UsageError(e.message);
+    session.output.line("added #${task.id.value} ${task.title}");
+}
+
+// ───────────── Option F : marqueur seulement où la faille est avalée ou convertie [CONSTRUIT : c'est `catch`] ─────────────
+// Corps identique à l'option A. Les marqueurs existent déjà : les deux `catch` de `run` convertissent
+// l'échec en `UsageError`. Les deux appels propagés (`requirePositional`, `dueDateOf`) restent sans marque.
+// F ne rajoute donc rien au statu quo : c'est lui, vu du côté de l'échec rattrapé.
+
+pub fn run(self, call : Invocation, session : Session) : void ! UsageError, StoreFailure {
+    let title : string = call.requirePositional(0, "a title");           // propagé, sans marque
+    let priority : Priority = Priority::parse(call.option("priority") ?? DEFAULT_PRIORITY)
+        catch e : InvalidPriority => throw UsageError(e.message);       // converti : marqué par catch
+    let draft : TaskDraft = TaskDraft {
+        title,
+        priority,
+        dueOn: dueDateOf(call.option("due")),                           // propagé, sans marque
+    };
+    let task : Task = session.store.insert(draft)
+        catch e : InvalidTitle => throw UsageError(e.message);          // converti : marqué par catch
+    session.output.line("added #${task.id.value} ${task.title}");
+}
+
+// ───────────── Option G : sortie greppable du compilateur, source inchangée [PROPOSÉ] ─────────────
+// Le corps est celui de A. Une commande (nom non choisi, ex. `axle check --explain-throws`) listerait,
+// à partir des faits existants (HirFunction.throws + caught_here), un site par ligne.
+// Sortie simulée, non produite par un outil : les lignes sont celles du fichier source ci-dessus.
+//
+//   add.axle:29  call.requirePositional   ! UsageError                 propagé
+//   add.axle:30  Priority::parse          ! InvalidPriority            rattrapé (catch, ligne 31)
+//   add.axle:35  dueDateOf                ! UsageError                 propagé
+//   add.axle:37  session.store.insert     ! InvalidTitle, StoreFailure rattrapé (catch, ligne 38) pour InvalidTitle
+//                                                                      StoreFailure propagé

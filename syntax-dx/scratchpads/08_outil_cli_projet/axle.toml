@@ -1,0 +1,17 @@
+# Syntaxe cible alignée sur syntax-dx/SYNTHESE.md, ne compile pas avec le compilateur actuel.
+# `edition` (et le codemod qui l'accompagne) n'existe pas encore: sans elle, le compilateur lirait ce projet avec les règles d'aujourd'hui.
+
+[package]
+name = "taskr"
+version = "0.1.0"
+edition = "2027" # (proposé)
+
+[fmt]
+max_line_width = 100
+indent_width = 4
+
+[profile.dev]
+opt-level = 0
+
+[profile.release]
+opt-level = 3

@@ -1,0 +1,245 @@
+// syntax-dx/ronde-3/01/exemples.axle
+//
+// Extraits RÉELS des scratchpads (03, 07, 08), réécrits avec la forme proposée
+// `try expr`. NON COMPILÉ : la forme n'existe pas encore.
+//
+// Convention de lecture, à chaque bloc :
+//   - le tableau « AVANT / APRÈS » en commentaire donne la ligne actuelle et la ligne proposée ;
+//   - le code qui suit est la forme proposée, en entier ;
+//   - `try` marque un appel faillible qui sort du cadre, ou qu'un `try { }` englobant rattrape
+//     (option A du rapport) ;
+//   - `catch` seul marque un appel rattrapé sur place : `try` n'y va pas.
+//
+// Les noms (`BatchReader`, `resolve`, `Invocation`…) viennent des scratchpads et ne sont pas
+// tous vérifiés dans la stdlib. Les signatures stdlib citées sont celles de
+// `crates/5-stdlib/axle_stdlib/axle/`.
+
+
+// ── E1 · 03:114-120 · FileLineSource.close, `! IOException` ─────────────────────────────
+// AVANT                                       APRÈS (proposé)
+// self.reader.close();                        try self.reader.close();
+
+class FileLineSourceClose {
+    pub fn close(mut self) : void ! IOException {
+        try self.reader.close();
+    }
+}
+
+
+// ── E2 · 03:110-112 · FileLineSource.nextLine, `! IOException` ─────────────────────────
+// AVANT                                       APRÈS (proposé)
+// return self.reader.readLine();              return try self.reader.readLine();
+//
+// Note : le scratchpad type `readLine` en `string | null` ; la stdlib le déclare
+// `string ! IOException` (io/io.axle:879). Le `try` ne dépend pas de ce choix.
+
+class FileLineSourceNext {
+    pub parks fn nextLine(mut self) : string | null ! IOException {
+        return try self.reader.readLine();
+    }
+}
+
+
+// ── E3 · 03:297-301 · BatchReader.next, un appel propagé DANS une boucle ───────────────
+// AVANT                                       APRÈS (proposé)
+// let line = self.source.nextLine();          let line : string | null = try self.source.nextLine();
+//
+// Chaque tour est un site : la marque se répète à chaque itération.
+
+class BatchReaderLoop {
+    pub parks fn next(mut self) : Batch | null ! IOException {
+        var filled = 0;
+        while (filled < BATCH_CAPACITY) {
+            let line : string | null = try self.source.nextLine();
+            if (line == null) {
+                break;
+            }
+            filled += 1;
+        }
+        return null;
+    }
+}
+
+
+// ── E4 · 03:424-429 · readerStage : `defer` et `match` sur un appel propagé ─────────────
+// AVANT                                       APRÈS (proposé)
+// defer reader.close();                       defer try reader.close();
+// match reader.next() {                       match try reader.next() {
+
+fn readerStage(own reader : BatchReader, outbox : BoundedChannel<Batch>) : i32 ! IOException {
+    defer try reader.close();
+    defer outbox.close();
+    var produced = 0;
+    while (true) {
+        match try reader.next() {
+            null => { return produced; }
+            batch => {
+                outbox.send(own batch);
+                produced += 1;
+            }
+        }
+    }
+}
+
+
+// ── E5 · 03:327-329 · BatchReader.close ───────────────────────────────────────────────
+// AVANT                                       APRÈS (proposé)
+// self.source.close();                        try self.source.close();
+
+class BatchReaderClose {
+    pub fn close(mut self) : void ! IOException {
+        try self.source.close();
+    }
+}
+
+
+// ── E6 · 07:664-666 · Link.handle : un `await` qui propage ─────────────────────────────
+// AVANT                                       APRÈS (proposé)
+// return await self.middleware.around(...);   return try await self.middleware.around(...);
+//
+// L'échec se lève à l'`await`, pas à l'appel : la marque va AVANT `await`.
+
+class LinkHandle {
+    pub async fn handle(self, request : Request, params : PathParams) : Response ! HttpFailure {
+        return try await self.middleware.around(request, params, self.next);
+    }
+}
+
+
+// ── E7 · 07:1155-1158 · OrderLookup.handle : un `await` propagé, un `catch` gardé ─────
+// AVANT                                       APRÈS (proposé)
+// let identifier = i64::parse(...)            let identifier : i64 = i64::parse(params.require("id"))
+//     catch e => throw BadRequest(...);           catch e => throw BadRequest("the order id is not a number");
+// let reply = await self.upstream.query(...); let reply : string = try await self.upstream.query(...);
+//
+// La première ligne reste `catch` : elle rattrape sur place et ne porte pas de `try`.
+// La signature stdlib de `query` n'est pas vérifiée ici ; le scratchpad la donne en
+// `string ! HttpFailure` (scratchpad 07 L636, probablement `Upstream.query`).
+
+class OrderLookupHandle {
+    pub async fn handle(self, request : Request, params : PathParams) : Response ! HttpFailure {
+        let identifier : i64 = i64::parse(params.require("id"))
+            catch e => throw BadRequest("the order id is not a number");
+        let reply : string = try await self.upstream.query("SELECT order ${identifier}");
+        return Response::json(StatusCode::Ok, reply);
+    }
+}
+
+
+// ── E8 · 08:29, 49, 50 · DoneCommand.run et AddCommand.run, `! UsageError` ───────────────
+// AVANT                                              APRÈS (proposé)
+// let title = call.requirePositional(0, "a title");  let title : string = try call.requirePositional(0, "a title");
+// let id = resolve(selectorOf(word), session);       let id : TaskId = try resolve(selectorOf(word), session);
+// let task = session.store.complete(id, now);        let task : Task = try session.store.complete(id, session.clock.now());
+
+pub(crate) class DoneCommandRun {
+    pub fn run(self, call : Invocation, session : Session) : void ! UsageError, StoreFailure, TaskNotFound, AlreadyDone {
+        let word : string = try call.requirePositional(0, "an id or a title");
+        let id : TaskId = try resolve(selectorOf(word), session);
+        let task : Task = try session.store.complete(id, session.clock.now());
+        session.output.line("done #${task.id.value} ${task.title}");
+    }
+}
+
+
+// ── E9 · 08:55 · openStore : un `match` dont une branche propage ───────────────────────
+// AVANT                                       APRÈS (proposé)
+// false => FileStore::open(...),              false => try FileStore::open(call.option("file") ?? defaultStorePath()),
+
+fn openStoreMatch(call : Invocation) : Store ! StoreFailure {
+    return match call.has("memory") {
+        true => new MemoryStore(),
+        false => try FileStore::open(call.option("file") ?? defaultStorePath()),
+    };
+}
+
+
+// ── E10 · 08:92-101 · dispatch : appels DANS un `try { }`, option A ────────────────────
+// AVANT                                       APRÈS (proposé, option A)
+// let call = Invocation::parse(arguments);    let call : Invocation = try Invocation::parse(arguments);
+// let session = new Session(openStore(call), ...);
+//                                             let session : Session = new Session(try openStore(call), ...);
+// command.run(call, session);                 try command.run(call, session);
+//
+// Option A : le `try` reste, car le bloc englobant rattrape. Option B l'effacerait, et le
+// lecteur ne saurait plus que `command.run` peut échouer sans remonter au bloc.
+// La ligne `commandNamed(...) ?? throw ...` ne porte aucune marque : `commandNamed` rend
+// `Command | null` et n'échoue pas.
+
+fn dispatchA(arguments : string[], commands : Command[]) : i32 {
+    try {
+        let call : Invocation = try Invocation::parse(arguments);
+        let command : Command = commandNamed(call.command, commands)
+            ?? throw UsageError("unknown command '${call.command}'");
+        let session : Session = new Session(try openStore(call), new ConsoleOutput(), Date::today(), new SystemClock());
+        try command.run(call, session);
+        return EXIT_OK;
+    } catch e : UsageError {
+        return fail(e.detail, EXIT_USAGE);
+    }
+}
+
+
+// ── REFUS · 08:37-38 · un `try` posé sur un appel déjà rattrapé par `catch` (E0838) ───
+// AVANT (forme actuelle, à garder)            REFUSÉ si on ajoute `try`
+// let task = session.store.insert(draft)      let task : Task = try session.store.insert(draft)
+//     catch e : InvalidTitle => throw ...;        catch e : InvalidTitle => throw ...;
+//
+// Une seule marque par appel : `catch` seul.
+
+class InsertCatchKept {
+    pub fn add(self, session : Session, draft : TaskDraft) : void ! UsageError {
+        let task : Task = session.store.insert(draft)
+            catch e : InvalidTitle => throw UsageError(e.message);
+        session.output.line("added #${task.id.value} ${task.title}");
+    }
+}
+
+
+// ── P1 · pathologique : deux appels faillibles imbriqués (construit à partir de 08:49-50) ─
+// Variante (a) : une marque par appel. Précise, un peu lourde.
+// Variante (b) : une marque pour l'expression entière. Ambiguë : laquelle échoue ?
+//
+// Recommandation : (a). Une marque unique ne dit pas quel appel a levé.
+
+class NestedOne {
+    pub fn run(self, word : string, session : Session) : void ! UsageError, StoreFailure, TaskNotFound, AlreadyDone {
+        // (a) une marque par appel
+        let task : Task = try session.store.complete(try resolve(selectorOf(word), session), session.clock.now());
+        session.output.line("done #${task.id.value} ${task.title}");
+    }
+
+    pub fn runAmbiguous(self, word : string, session : Session) : void ! UsageError, StoreFailure, TaskNotFound, AlreadyDone {
+        // (b) une marque pour tout : on ne sait pas quel appel échoue
+        let task : Task = try session.store.complete(resolve(selectorOf(word), session), session.clock.now());
+        session.output.line("done #${task.id.value} ${task.title}");
+    }
+}
+
+
+// ── P2 · pathologique : une boucle mêlant une marque `try` et une marque `catch` (03:300-316) ─
+// Dans un même corps de boucle, `try` dit « cet appel sort de next() », `catch` dit
+// « cet appel est rattrapé ici ». Le lecteur lit les deux sorties sans ouvrir de signature.
+
+class LoopMixed {
+    pub parks fn next(mut self) : Batch | null ! IOException {
+        var filled = 0;
+        while (filled < BATCH_CAPACITY) {
+            let line : string | null = try self.source.nextLine();   // propage : sort de next()
+            if (line == null) {
+                break;
+            }
+            self.lineNumber += 1;
+            if (line.isEmpty() || line.startsWith(COMMENT_PREFIX)) {
+                continue;
+            }
+            let measurement = parseLine(line, self.lineNumber) catch e {  // rattrapé ici
+                self.rejected += 1;
+                println("skipped: ${e.message}");
+                continue;
+            };
+            filled += 1;
+        }
+        return null;
+    }
+}

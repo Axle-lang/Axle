@@ -1,0 +1,208 @@
+// Comparatif camp A / camp B sur six extraits réels des scratchpads 03, 06 et 10.
+// Syntaxe cible : ne compile pas avec le compilateur actuel, comme les scratchpads.
+//
+// Camp A (SYNTHESE R4) : la nature est écrite sur le TYPE.
+//   - `struct` : copie silencieuse, possible seulement si aucun champ ne possède.
+//   - `own struct` : déplacement silencieux à chaque affectation.
+//   - `copy` sur un `own struct` : refusé (hypothèse, la SYNTHESE ne le tranche pas).
+//   - le marqueur `own` au site d'appel et sur un littéral reste écrit (réserve 1).
+// Camp B (strict) : tout passage de valeur s'écrit, quel que soit le contenu.
+//   - `let b = a;` sur une struct sans `copy` ni `own` est refusé, même si elle est plate.
+//   - `copy a` duplique, `own a` déplace, et aucune nature n'est lue sur le type.
+//
+// Les scratchpads mélangent les deux camps (le 03 écrit `own struct Batch` et
+// `copy batch` dans le même fichier). Chaque camp est donc réécrit ici cohéremment.
+// Les comptes sont les mots (wc -w) des lignes qui diffèrent entre les deux camps.
+
+// ─── X1 · 03 L57-63 et L320 · déclaration de Batch, puis littéral ────────────
+
+// Camp A : la nature est dite une fois, au type. Le littéral garde `own rows` :
+// le champ reçoit un tableau possédé par une variable locale, et la réserve 1
+// de la SYNTHESE dit que le littéral ramène `own`. Mots de la déclaration : 4.
+own struct Batch {
+    source : string;
+    rows : Measurement[];
+    filled : i32;
+}
+
+// Camp B : pas de nature sur le type. La déclaration ne dit rien de la copie :
+// c'est chaque passage qui l'écrira. Mots de la déclaration : 3 (-1 contre A).
+struct Batch {
+    source : string;
+    rows : Measurement[];
+    filled : i32;
+}
+
+// Littéral identique dans les deux camps (dans BatchReader.next, L320) :
+return Batch { source: self.sourceName, rows: own rows, filled };
+// Lecture seule : `own rows` se lit comme un transfert dans les deux camps.
+// Erreur attrapée : camp A, à la déclaration d'un `struct` qui contient un tableau
+// (une seule ligne à corriger). Camp B, à chaque `let` de Batch sans geste.
+
+// ─── X2 · 03 L342-362 · consommer le lot ou le copier pour l'audit ──────────
+
+// Camp A, fonction qui consomme le lot (calibrated) : `var result = batch;` est un
+// déplacement silencieux, puisque Batch est un `own struct`. 4 mots.
+// Ligne seule : elle se lit comme une copie, c'est le mensonge de la réserve 2.
+// Erreur : si une ligne plus bas lit `batch.filled`, E0501 tombe sur CETTE ligne-là.
+fn calibrated(own batch : Batch, curves : Shared<CalibrationRegistry>) : Batch {
+    var result = batch;
+    // ... boucle de calibration inchangée ...
+    return result;
+}
+
+// Camp A, fonction d'audit (calibratedForAudit) : `copy batch` est refusé, puisque
+// Batch est un `own struct`. Il faut réécrire la copie à la main, avec `[...]` pour
+// le tableau. 12 mots, au lieu de 5. C'est le trou de A : pas de copie d'un type possédé.
+fn calibratedForAudit(batch : Batch, curves : Shared<CalibrationRegistry>) : Batch {
+    var adjusted = Batch { source: batch.source, rows: [...batch.rows], filled: batch.filled };
+    // ... boucle de calibration inchangée ...
+    return adjusted;
+}
+
+// Camp B, fonction qui consomme : le déplacement s'écrit. 5 mots (+1 contre A).
+// Ligne seule : elle dit la vérité sur l'ownership. Erreur attrapée sur cette ligne
+// même si `own` manque : E0794 généralisé, à 343.
+fn calibrated(own batch : Batch, curves : Shared<CalibrationRegistry>) : Batch {
+    var result = own batch;
+    // ... boucle de calibration inchangée ...
+    return result;
+}
+
+// Camp B, fonction d'audit : `copy` est déjà écrit, rien ne change. 5 mots (-7 contre A).
+// Ligne seule : elle dit la copie, courte. Pas d'erreur possible sur cette ligne.
+fn calibratedForAudit(batch : Batch, curves : Shared<CalibrationRegistry>) : Batch {
+    var adjusted = copy batch;
+    // ... boucle de calibration inchangée ...
+    return adjusted;
+}
+
+// Bilan X2 : camp A 16 mots, camp B 10 mots. A paie la copie refusée, B paie le geste.
+
+// ─── X3 · 03 L375-377 · lire un élément plat d'un tableau ───────────────────
+
+// Camp A : Measurement est plate (nombres, enum sans charge, string), donc la copie
+// est silencieuse et ne peut pas modifier la source. Aucun mot. 4 mots.
+// Erreur : aucune ici. Si Measurement reçoit un jour un tableau, le refus tombe à sa
+// déclaration (un seul endroit).
+for (i of 0..batch.filled) {
+    let row = batch.rows[i];
+    // ... row n'est que lu ...
+}
+
+// Camp B : la copie doit s'écrire, même si `row` n'est jamais modifié. 5 mots (+1).
+// C'est le coût contre D1-bis : « `let p = h.pos;` reste une lecture ».
+// Ligne seule : vraie, mais le `copy` ne sert à rien ici. Bruit systématique.
+// Erreur : refus à CETTE ligne pour chaque lecture d'élément, donc à chaque site.
+for (i of 0..batch.filled) {
+    let row = copy batch.rows[i];
+    // ... row n'est que lu ...
+}
+
+// Bilan X3 : A 4 mots, B 5 mots. Sur 644 lignes `let/var x = y;` des samples, c'est
+// la forme qui se multiplie : la borne haute de B est le nombre de ces lignes.
+
+// ─── X4 · 06 L731 et L757-761 · valeur stockée dans un cadre, rendue par lookup ─
+
+// Scratchpad tel quel (mélange des deux camps) : `own enum Value` puis `copy found`.
+// Ce n'est cohérent dans aucun camp : A refuse la copie d'un own, B n'a pas de `own` au type.
+
+// Camp A : Value ne contient que des scalaires, des strings et des Shared<T> (une
+// copie d'un Shared est un incrément du compteur). Elle est donc plate : pas de `own`.
+// Hypothèse à trancher : Shared<T> n'est pas « possédant » sous A. 3 mots (enum Value {).
+enum Value {
+    Number { value : f64 },
+    Boolean { value : bool },
+    Text { content : string },
+    Function { callable : Shared<Callable> },
+    Nothing,
+}
+
+// Dans Scope.lookup : la copie est silencieuse. 3 mots.
+// Ligne seule : `found => found` se lit comme un rendu, la copie est invisible (sans dommage).
+// Erreur : si Value était `own` (version du scratchpad), refus ICI, mais aucune
+// écriture légale ne reste pour rendre la valeur d'une map : il faut changer Scope.
+return match self.bindings.get(name) {
+    null => self.parent?.lookup(name),
+    found => found,
+};
+
+// Camp B : le type n'a pas de nature, la copie s'écrit. 3 mots pour l'enum, 4 pour l'arm.
+// Ligne seule : `copy found` dit la copie, pour un Shared c'est un incrément.
+// Erreur : sans `copy`, refus à la ligne 760. Un seul site.
+return match self.bindings.get(name) {
+    null => self.parent?.lookup(name),
+    found => copy found,
+};
+
+// Bilan X4 : A 6 mots (déclaration + arm), B 7 mots. Le scratchpad en fait 8.
+
+// ─── X5 · 06 L651 · le nœud binaire reprend son fils gauche ─────────────────
+
+// Camp A : Expr est un `own enum` (arbre récursif qui possède ses enfants).
+// Le fils se déplace dans le littéral sans marqueur : 9 mots.
+// Ligne seule : `left` ressemble à une lecture, le transfert est invisible.
+// Pas d'erreur ici : `left` est réassigné dans la même instruction.
+// Erreur si la réassignation manque : E0501 au PROCHAIN lecteur de `left`, loin.
+var left : Expr = self.parseUnary();
+// ...
+left = Expr::Binary { operator, left, right, at };
+
+// Camp B : le transfert vers le champ s'écrit, comme au scratchpad. 13 mots (+4).
+// Ligne seule : elle dit le transfert de chaque fils, et deux `own` par nœud.
+// Erreur : sans `own`, refus à CETTE ligne (E0794 généralisé), donc localisé.
+left = Expr::Binary { operator, left: own left, right: own right, at };
+
+// Bilan X5 : A 9 mots, B 13 mots. Avec X2, c'est l'extrait où B localise l'erreur sur la ligne du geste.
+
+// ─── X6 · 10 L781 · rendre un struct plat d'un objet synchronisé ────────────
+
+// Camp A : CacheStatistics ne contient que des entiers, donc la copie est silencieuse.
+// 2 mots. Le `copy` du scratchpad devient superflu, et un lint pourrait le signaler.
+pub fn statistics(self) : CacheStatistics {
+    synchronized (self.cache) {
+        return self.cache.statistics;
+    }
+}
+
+// Camp B : la copie d'un struct rendu par champ s'écrit. 3 mots (+1 contre A).
+// Ligne seule : vraie et courte. Le `copy` est du bruit : personne ne modifie le résultat.
+// Erreur : sans `copy`, refus à CETTE ligne. Un seul site dans ce fichier.
+pub fn statistics(self) : CacheStatistics {
+    synchronized (self.cache) {
+        return copy self.cache.statistics;
+    }
+}
+
+// Bilan X6 : A 2 mots, B 3 mots.
+
+// ─── Bilan global des six extraits (mots, lignes qui diffèrent) ─────────────
+//
+//   extrait   camp A   camp B   où l'erreur tombe (A / B)
+//   X1          4         3      déclaration / chaque transfert de Batch
+//   X2         16        10      lecture plus loin (E0501) / ligne du geste
+//   X3          4         5      aucune / chaque lecture d'élément
+//   X4          6         7      aucune (Value plate) / ligne 760
+//   X5          9        13      aucune (réaffectée) / ligne du littéral
+//   X6          2         3      aucune / ligne 781
+//   total      41        41
+//
+// Le total est à égalité. Le bruit ne tranche donc pas : A paie des réécritures rares
+// (la copie d'un type possédé), B paie des gestes répétés sur des lectures courantes.
+//
+// Chiffres des samples (tests/samples, lecture seule) :
+//   - 3 190 fichiers .axle (la SYNTHESE dit ~2 300) ;
+//   - 644 lignes `let/var x = y;` : borne haute des sites touchés par B ;
+//   - 174 lignes de champ de type tableau (152 fichiers) : borne haute des
+//     déclarations à passer en `own struct` sous A (surcompte : des classes entrent) ;
+//   - 187 occurrences de `copy`, 972 de `own` (les `own` d'appel ne changent dans aucun camp,
+//     sauf si le marqueur d'appel est retiré : §484 du registre) ;
+//   - 6 samples citent E0794 : la règle au cœur du débat est peu gelée par les tests.
+//
+// Génériques (réserve 3) : LruCache<K, V>.put reçoit `own key : K` (L385) et
+// KeyValueStore écrit `self.cache.put(own key, own value, now, ttl)` (L757) avec
+// K = string. Le tour dit qu'un `string` ne prend pas de marqueur. Le même texte
+// ne se compile donc pas pour K = string et pour K = Batch sous le camp A
+// (le marqueur est requis pour l'un et refusé pour l'autre). Sous B, le marqueur est
+// écrit partout, ce qui change la règle du tour pour string. Aucun des deux ne règle
+// ce point sans une décision explicite.

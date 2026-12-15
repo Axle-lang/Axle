@@ -1,0 +1,270 @@
+// Syntaxe CIBLE du camp A de R4 (nature sur la déclaration), avec les règles
+// R1 à R5 de rapport.md. Rien de ce fichier ne compile avec le compilateur
+// actuel : c'est le banc d'essai. Les lignes `// ✗` disent le diagnostic
+// attendu ; les lignes `// ✓` doivent passer.
+//
+// Règles exercées, une phrase chacune :
+//   R1  Un littéral qui prend une ressource nommée écrit `own` (ou `copy`)
+//       devant le nom, raccourci compris : `Matrix { own rows, cols }`.
+//   R2  Un `own struct` ou un `own enum` ne se déplace et ne se copie jamais
+//       sans mot à une liaison : `let b = a;` est E0794, `let b = own a;` déplace.
+//   R3  La nature d'un paramètre générique se lit dans sa borne : un `T` nu est
+//       un handle, une valeur à ressource exige `T : own` ou `T : copy`, vérifié
+//       à l'instanciation (E0601).
+//   R4  Un enum ne porte pas un enum à charge utile (E0001) et ne se partage pas
+//       (E0789) : un arbre passe par `class`.
+//   R5  Un `struct` dont un champ tient une ressource est refusé à sa déclaration
+//       (E0823, code nouveau) : il doit s'écrire `own struct`.
+
+// ----------------------------------------------------------------------------
+// Cas 1 : le littéral et le raccourci (objection 1)
+// ----------------------------------------------------------------------------
+
+own struct Matrix {
+    pub rows : f64[];
+    pub cols : i32;
+}
+
+// R5 : un struct de données pures n'exige aucun geste.
+struct Size {
+    pub w : i32;
+    pub h : i32;
+}
+
+fn fresh(n : i32) : Matrix {
+    // ✓ R1 : le tableau est une valeur fraîche, le littéral n'écrit rien.
+    return Matrix { rows: new f64[n], cols: n };
+}
+
+fn adopt(own rows : f64[], n : i32) : Matrix {
+    // ✓ R1 : le raccourci porte le mot ; `rows` est morte après le littéral.
+    return Matrix { own rows, cols: n };
+}
+
+fn adoptBare(own rows : f64[], n : i32) : Matrix {
+    // ✗ E0794 — `rows` is an array the literal takes over
+    //   Help: write `own rows` to hand it over, or `copy rows` to keep it.
+    return Matrix { rows, cols: n };
+}
+
+fn twin(m : Matrix) : Matrix {
+    // ✓ R1 : `copy` d'un champ tableau d'un emprunt (nouveauté : aujourd'hui
+    //   `copy` d'un tableau est refusé, cf. structs-copy-and-own.md, Limits).
+    return Matrix { copy m.rows, cols: m.cols };
+}
+
+fn ownedField(m : Matrix) : Matrix {
+    // ✗ E0795 — `own` takes a variable, not a field: only a binding can be dead
+    //   Help: write `copy m.rows` to duplicate it, or hand over all of `m`.
+    return Matrix { own m.rows, cols: m.cols };
+}
+
+fn tempWithMark(n : i32) : Matrix {
+    // ✗ E0795 — `own` written in front of a value with nothing to hand over
+    return Matrix { own new f64[n], cols: n };
+}
+
+// ----------------------------------------------------------------------------
+// Cas 2 : la liaison `let` (objection 2)
+// ----------------------------------------------------------------------------
+
+own struct Buf {
+    pub data : i32[];
+    pub len  : i32;
+}
+
+fn casesLet() : i32 {
+    let p = Size { w: 2, h: 3 };
+    let q = p;                  // ✓ R2 : Size copie, aucun mot n'est dû.
+
+    let a = Buf { data: [1, 2], len: 2 };
+    // ✗ E0794 — `Buf` is an `own struct`: `let b = a` would hand it over
+    //   without a word
+    //   Help: write `own a` to hand it over, or `copy a` to keep both.
+    // let bad = a;
+
+    let b = own a;              // ✓ R2 : le déplacement est écrit sur la ligne.
+    // ✗ E0501 — `a` was handed over by `own a` and is dead
+    // let late = a.len;
+
+    let c = copy b;             // ✓ copie écrite ; `b` reste lisible.
+
+    return q.w * 0 + b.len + c.len - 4;
+}
+
+fn returnsLocal(own x : Buf) : Buf {
+    // ✓ Hérité : `return x` rend la liaison au cadre, qui la quitte. Aucun
+    //   second nom, donc aucun geste n'est dû (into_slot.rs, lower_into_return_slot).
+    return x;
+}
+
+// ----------------------------------------------------------------------------
+// Cas 3 : génériques (objection 3)
+// ----------------------------------------------------------------------------
+
+class Point {
+    pub x : i32;
+    constructor(x : i32) { self.x = x; }
+}
+
+// R3 : `T` nu est un handle. Lire `self.value` ne copie rien, ne déplace rien
+// en silence : c'est la sémantique d'un objet aujourd'hui.
+class Box<T> {
+    pub value : T;
+    constructor(value : T) { self.value = value; }
+    pub fn get(self) : T { return self.value; }
+}
+
+// R3 + R5 : `T : own` admet une valeur à ressource, qui y entre et en sort
+// sans copie silencieuse. La nature est dans la signature, pas dans T.
+own struct Slot<T : own> {
+    pub item : T;
+}
+
+// R3 : `T : copy` admet une valeur copiable ; `Pair` reste un struct simple.
+struct Pair<T : copy> {
+    pub a : T;
+    pub b : T;
+}
+
+// R5 : `own` est décidé par la déclaration, quel que soit `T`.
+own struct LuFactorization<T : own> {
+    pub factor : T;
+    pub pivots : i32[];
+}
+
+// ✗ E0823 — `Bad` holds a field of type `T` that may own storage: declare it
+//   `own struct`, or bound `T : copy`
+//   Help: write `own struct Bad<T>`, or `struct Bad<T : copy>`.
+// struct Bad<T> { pub item : T; }
+
+fn casesGeneric() : i32 {
+    let box : Box<Point> = new Box<Point>(new Point(5));   // ✓ handle, comme aujourd'hui
+    let p : Point = box.get();                              // ✓ lecture de handle
+
+    let slot : Slot<Buf> = Slot<Buf> { item: Buf { data: [1], len: 1 } }; // ✓ T : own
+    let inner : Buf = own slot.item;                         // ✗ E0795 : un champ ne se déplace pas
+    return p.x - 5;
+}
+
+fn casesGenericRefused() : i32 {
+    // ✗ E0601 — `Buf` holds storage, and `Box` admits a handle only
+    //   Help: declare the bound `class Box<T : own>`, or hold a class.
+    let bad : Box<Buf> = new Box<Buf>(Buf { data: [2], len: 1 });
+
+    // ✗ E0601 — `Buf` is not `copy`, so `Pair` cannot hold it
+    let pair : Pair<Buf> = Pair<Buf> { a: Buf { data: [3], len: 1 }, b: Buf { data: [4], len: 1 } };
+    return 0;
+}
+
+// ----------------------------------------------------------------------------
+// Cas 4 : arbres et enums (objection 4)
+// ----------------------------------------------------------------------------
+
+// Un arbre passe par `class` : un handle, sans geste (R4).
+class Node {
+    pub value : i64;
+    pub next  : Node | null;
+    constructor(value : i64, own next : Node | null) {
+        self.value = value;
+        self.next = next;
+    }
+}
+
+// ✗ E0001 — an enum payload may not carry a payload-bearing enum (R4).
+// enum Expr { Num(i64), Pair(Expr, Expr) }
+
+// ✗ E0789 — `share` of an enum value: a value has a single owner (R4).
+// let shared = share Expr::Num(1);
+
+// ✓ R4 : `own enum` porte son geste comme un `own struct` ; ses payloads sont
+//   des handles ou des compteurs, jamais un enum à charge utile.
+own enum Expr {
+    Num(i64),
+    Chain(Node),
+    Tagged(Shared<Node>),
+}
+
+// ✓ Emprunt : `eval` ne consomme rien, aucun geste, `e` reste lisible.
+fn eval(e : Expr) : i64 {
+    return match e {
+        Expr::Num(n) => n,
+        Expr::Chain(node) => node.value,
+        Expr::Tagged(s) => s.value,
+    };
+}
+
+// ✓ `own e` : le paramètre consomme ; l'appelant écrit `own` au site.
+fn drain(own e : Expr) : i64 {
+    return match e {
+        Expr::Num(n) => n,
+        Expr::Chain(node) => sumChain(own node),
+        Expr::Tagged(s) => 0,
+    };
+}
+
+fn sumChain(own head : Node) : i64 {
+    return head.value;
+}
+
+fn rebuild() : i64 {
+    // ✓ consommer puis réaffecter : `var` seul le permet (flow, diagnostics.rs
+    //   `apply_lvalue_write` rétablit la liaison vivante).
+    var head : Node | null = null;
+    head = new Node(1, own head);
+    head = new Node(2, own head);
+
+    // ✗ E0004 — `let` ne se réaffecte pas ; un `let` ne reconstruit rien.
+    // let fixed : Node | null = null;
+    // fixed = new Node(3, own fixed);
+    return 0;
+}
+
+fn consumedThenRead(own e : Expr) : i64 {
+    let first = drain(own e);
+    // ✗ E0501 — `e` was handed over by `own e` and is dead
+    //   Help: pass `copy e` (E0796 unless `Node` declares `clone()`), or read before.
+    let second = eval(e);
+    return first + second;
+}
+
+fn matchTwice(own e : Expr) : i64 {
+    // ✗ E0501 — a binder that took the payload leaves the enum partly moved
+    let first : i64 = match e {
+        Expr::Chain(node) => sumChain(own node),
+        Expr::Num(n) => n,
+        Expr::Tagged(s) => 0,
+    };
+    let second : i64 = match e {
+        Expr::Chain(node) => node.value,
+        Expr::Num(n) => n,
+        Expr::Tagged(s) => 0,
+    };
+    return first + second;
+}
+
+fn tagged() : i64 {
+    // ✓ un payload `Shared` s'écrit par `share new` (E0034 sinon) ; `copy`
+    //   d'un `own enum` incrémente le compteur.
+    let t : Expr = Expr::Tagged(share new Node(7, null));
+    let u : Expr = copy t;
+    // ✗ E0794 — `Expr` is an `own enum`: `let v = t` would hand it over silently
+    // let v = t;
+    return eval(t) + eval(u) - 14;
+}
+
+// ----------------------------------------------------------------------------
+// Point d'entrée : les cas ✓ ne sont pas exécutés, le fichier ne sert qu'à
+// exercer le vocabulaire ci-dessus.
+// ----------------------------------------------------------------------------
+
+fn main() : i32 {
+    let m : Matrix = fresh(2);
+    let rows : f64[] = new f64[2];
+    let a : Matrix = adopt(own rows, 2);
+    let t : Matrix = twin(a);
+    let total : i64 = eval(Expr::Num(1)) + eval(Expr::Chain(new Node(2, null)));
+    let r : i32 = casesLet() + casesGeneric() + casesGenericRefused();
+    rebuild();
+    return r + t.cols - 2 + (total as i32) - 3;
+}

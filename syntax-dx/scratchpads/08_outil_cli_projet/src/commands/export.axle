@@ -1,0 +1,77 @@
+//! `taskr export <path> [--format table|json]`: writes every task, finished ones included, to a file.
+//! Without `--format`, the extension of the path decides.
+
+use std::fs::TempDir; // (proposé), pour les tests de ce fichier
+use std::io::BufferedWriter; // `BufferedWriter::create` (proposé)
+use std::lang::IOException;
+
+use crate::commands::{BufferOutput, Command, Invocation, Session, testSession, UsageError};
+use crate::format::Format;
+use crate::model::{Task, TaskDraft};
+use crate::store::{MemoryStore, TaskFilter};
+
+const JSON_EXTENSION : string = ".json";
+const FILE_END : string = "\n";
+
+fn formatNameFor(path : string) : string {
+    return match path.endsWith(JSON_EXTENSION) {
+        true => "json",
+        false => "table",
+    };
+}
+
+pub(crate) class ExportCommand() implements Command {
+    pub fn name(self) : string {
+        return "export";
+    }
+
+    pub fn summary(self) : string {
+        return "write all tasks to a file: export <path> [--format table|json]";
+    }
+
+    pub fn run(self, call : Invocation, session : Session) : void ! UsageError, IOException {
+        let path : string = call.requirePositional(0, "a target path");
+        let format : Format = Format::parse(call.option("format") ?? formatNameFor(path))
+            catch e => throw UsageError(e.message);
+
+        let tasks : Task[] = session.store.list(TaskFilter { });
+        let text : string = format.render(tasks, session.today);
+
+        try (writer : BufferedWriter = BufferedWriter::create(path)) {
+            writer.write(text);
+            writer.write(FILE_END);
+        }
+        session.output.line("exported ${tasks.length} tasks to ${path}");
+    }
+}
+
+fn seeded() : MemoryStore {
+    let store : MemoryStore = new MemoryStore();
+    store.insert(TaskDraft { title: "first" });
+    store.insert(TaskDraft { title: "second" });
+    return store;
+}
+
+test "export reports how many tasks it wrote" {
+    let output : BufferOutput = new BufferOutput();
+    let target : string = TempDir::create().path + "/tasks.json"; // `TempDir` (proposé)
+    new ExportCommand().run(Invocation::parse(["export", target]), testSession(seeded(), output));
+
+    assertEq(output.text(), "exported 2 tasks to ${target}");
+}
+
+test "the extension picks the format when none is given" {
+    assertEq(formatNameFor("out.json"), "json");
+    assertEq(formatNameFor("out.txt"), "table");
+}
+
+test "an export without a path is a usage error" {
+    var detail : string = "";
+    new ExportCommand().run(
+        Invocation::parse(["export"]),
+        testSession(seeded(), new BufferOutput()),
+    ) catch e : UsageError {
+        detail = e.detail;
+    };
+    assertEq(detail, "export needs a target path");
+}

@@ -1,0 +1,125 @@
+// Contrat du trait `Store`, tenu par les deux implémentations avec les mêmes assertions.
+// Ce fichier est un autre crate: il n'importe que ce que `src/lib.axle` rend `pub`.
+// Syntaxe cible alignée sur syntax-dx/SYNTHESE.md, ne compile pas avec le compilateur actuel; `(proposé)` marque ce qui n'existe pas.
+// `catch e : T { … }` en bloc pour un appel dont on jette la valeur, `catch e : T => v` quand la valeur est utilisée.
+
+use std::fs::TempFile; // (proposé)
+use std::time::Instant; // (proposé)
+
+use taskr::{
+    AlreadyDone,
+    FileStore,
+    MemoryStore,
+    Priority,
+    Store,
+    StoreFailure,
+    Task,
+    TaskDraft,
+    TaskFilter,
+    TaskId,
+    TaskNotFound,
+};
+
+const UNKNOWN_ID_VALUE : i64 = 9999;
+const FINISHED_AT_MS : i64 = 1800000000000;
+
+/// What every store must do, whatever it keeps its tasks in. A new implementation adds one `test`
+/// that calls this, and inherits every case below.
+fn checkContract(store : Store) : void {
+    let report : Task = store.insert(TaskDraft { title: "write the report", priority: Priority::High });
+    let plants : Task = store.insert(TaskDraft { title: "water the plants" });
+
+    assertEq(store.count(), 2);
+    assertTrue(report.id != plants.id);
+    assertEq(store.find(report.id)?.title, "write the report");
+    assertEq(store.find(TaskId { value: UNKNOWN_ID_VALUE }), null);
+
+    let finishedAt : Instant = Instant::fromEpochMillis(FINISHED_AT_MS);
+    let finished : Task = store.complete(report.id, finishedAt);
+    assertEq(finished.completedAt, finishedAt);
+
+    let open : Task[] = store.list(TaskFilter { onlyOpen: true });
+    assertEq(open.length, 1);
+    assertEq(open[0].title, "water the plants");
+
+    let urgent : Task[] = store.list(TaskFilter { atLeast: Priority::High });
+    assertEq(urgent.length, 1);
+
+    let matching : Task[] = store.list(TaskFilter { titleContains: "PLANTS" });
+    assertEq(matching.length, 1);
+}
+
+test "the memory store keeps the contract" {
+    checkContract(new MemoryStore());
+}
+
+test "the file store keeps the contract" {
+    let file : TempFile = TempFile::empty(); // `TempFile`, deleted when it goes out of scope (proposé)
+    checkContract(FileStore::open(file.path));
+}
+
+test "both stores answer the same listing for the same operations" {
+    let file : TempFile = TempFile::empty();
+    let stores : Store[] = [new MemoryStore(), FileStore::open(file.path)];
+
+    var titles : string[][] = [];
+    for (store of stores) {
+        store.insert(TaskDraft { title: "alpha", priority: Priority::Low });
+        store.insert(TaskDraft { title: "beta", priority: Priority::Urgent });
+        store.complete(TaskId { value: 1 }, Instant::EPOCH);
+        titles = titles.append(store.list(TaskFilter { }).map((task : Task) => task.title)); // `T[].map`, `T[].append` (proposé)
+    }
+    assertEq(titles[0], titles[1]);
+}
+
+test "a file store gives back what an earlier one wrote" {
+    let file : TempFile = TempFile::empty();
+    let first : FileStore = FileStore::open(file.path);
+    first.insert(TaskDraft { title: "survives a restart", priority: Priority::Urgent });
+    first.complete(TaskId { value: 1 }, Instant::fromEpochMillis(FINISHED_AT_MS));
+
+    let second : FileStore = FileStore::open(file.path);
+    let restored : Task | null = second.find(TaskId { value: 1 });
+    assertEq(restored?.title, "survives a restart");
+    assertEq(restored?.priority, Priority::Urgent);
+    assertTrue(restored?.isDone() ?? false);
+}
+
+test "ids keep growing after a restart instead of starting again" {
+    let file : TempFile = TempFile::empty();
+    let first : FileStore = FileStore::open(file.path);
+    first.insert(TaskDraft { title: "one" });
+    first.insert(TaskDraft { title: "two" });
+
+    let second : FileStore = FileStore::open(file.path);
+    assertEq(second.insert(TaskDraft { title: "three" }).id.value, 3);
+}
+
+test "a corrupt file is refused with the line to repair" {
+    let file : TempFile = TempFile::withContent("1\thigh\t-\t-\tfine\n2\tbroken line\n");
+    var reason : string = "";
+    FileStore::open(file.path) catch e : StoreFailure {
+        reason = e.reason;
+    };
+    assertTrue(reason.startsWith("line 2:"));
+}
+
+test "completing twice is refused and the first completion is kept" {
+    let store : MemoryStore = new MemoryStore();
+    let task : Task = store.insert(TaskDraft { title: "once" });
+    store.complete(task.id, Instant::EPOCH);
+
+    var refusedWith : TaskId | null = null;
+    store.complete(task.id, Instant::fromEpochMillis(FINISHED_AT_MS)) catch e : AlreadyDone {
+        refusedWith = e.id;
+    };
+    assertEq(refusedWith, task.id);
+    assertEq(store.find(task.id)?.completedAt, Instant::EPOCH);
+}
+
+test "completing an unknown id names it" {
+    let store : MemoryStore = new MemoryStore();
+    let missing : TaskId = TaskId { value: UNKNOWN_ID_VALUE };
+    let reported : TaskId = store.complete(missing, Instant::EPOCH).id catch e : TaskNotFound => e.id;
+    assertEq(reported, missing);
+}
