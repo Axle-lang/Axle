@@ -19,7 +19,9 @@
 //! A [`ParamPassing::ByReadOnlyAddress`] parameter is decided last
 //! ([`read_only`]), from the body, once the lending has made every write channel
 //! a `&place` the walk can see. Its call sites are not rewritten: codegen reads
-//! the callee's stamp and copies the argument into storage of its own.
+//! the callee's stamp and copies the argument into storage of its own, unless
+//! `hir_analyses::read_only_forwarding` stamped the call to pass the caller's own
+//! read-only parameter on.
 //!
 //! Idempotent: the stamp is recomputed from the signature and the body, and an
 //! argument that is already `&place` is not wrapped again.

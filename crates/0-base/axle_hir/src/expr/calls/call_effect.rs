@@ -141,7 +141,7 @@ pub struct CallSiteFacts {
     /// already carries the withheld-announcement verdict, so nothing asks which
     /// pass concluded the bound.
     pub arg_ranges: Vec<ProvenRange>,
-    /// Where the pointer each read-only argument crosses as points,
+    /// Where the pointer handed to each read-only parameter points,
     /// positionally — entry `i` describes `args[i]`. Either empty or exactly as
     /// long as the argument list; read through
     /// [`CallEffect::read_only_arg_source`].
@@ -202,7 +202,7 @@ impl CallEffect {
     }
 
     /// Stamp [`CallSiteFacts::read_only_arg_sources`] at `index` of a call with
-    /// `arg_count` arguments; `hir_passes::param_passing` alone concludes it.
+    /// `arg_count` arguments; `hir_analyses::read_only_forwarding` alone concludes it.
     pub fn set_read_only_arg_source(
         &mut self,
         index: usize,

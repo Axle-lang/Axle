@@ -3,7 +3,7 @@
 use crate::ids::ParamId;
 
 /// Where the pointer handed to a [`ParamPassing::ByReadOnlyAddress`] parameter
-/// points, stamped on the call by `hir_passes::param_passing`.
+/// points, stamped on the call by `hir_analyses::read_only_forwarding`.
 ///
 /// The callee reads through the pointer and nothing can write to what it
 /// addresses for the length of the call; the two sources differ only in who
@@ -12,8 +12,8 @@ use crate::ids::ParamId;
 /// [`ParamPassing::ByReadOnlyAddress`]: super::ParamPassing::ByReadOnlyAddress
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ReadOnlyArgSource {
-    /// A copy of the argument made for this call alone. What a call that nothing
-    /// proved otherwise does, so a HIR built without the pass keeps it.
+    /// A copy of the argument made for this call alone: the answer of a call
+    /// nothing was stamped on.
     #[default]
     FreshCopy,
     /// The storage the enclosing function's own read-only parameter was handed.

@@ -1272,7 +1272,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76545  (438 files)
+  hir_passes/                              76552  (438 files)
     config.rs                                289
     mod.rs                                    63
     temp_local.rs                            140
@@ -1298,7 +1298,7 @@ src/
         segments/                            489  (2 files)
           dispatch.rs                         96
           mod.rs                             393
-    dispatch/                               3983  (21 files)
+    dispatch/                               3985  (21 files)
       bound_dispatch.rs                      252
       mod.rs                                  12
       shared_trait_call.rs                   320
@@ -1316,9 +1316,9 @@ src/
       inline_trivial/                        419  (2 files)
         mod.rs                               366
         substitute.rs                         53
-      param_passing/                        1296  (7 files)
+      param_passing/                        1298  (7 files)
         lend.rs                              161
-        mod.rs                                45
+        mod.rs                                47
         read_only.rs                         316
         read_only_tests.rs                   419
         source_tests.rs                      375  [test]
@@ -1357,7 +1357,7 @@ src/
         shape.rs                             172
         slot_preserving.rs                   327
         tests.rs                            1195  [test]
-    loops/                                 12203  (71 files)
+    loops/                                 12208  (71 files)
       for_of_range_end.rs                    288
       for_of_range_end_tests.rs              588
       mod.rs                                  11
@@ -1416,13 +1416,13 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-      simd_multiversion/                    3275  (20 files)
+      simd_multiversion/                    3280  (20 files)
         body_scan.rs                         295
         candidate.rs                         249
         contraction.rs                        58
         copy.rs                              180
         copyable.rs                          178
-        gaining.rs                            74
+        gaining.rs                            79
         journal.rs                           369
         mod.rs                               316
         tests.rs                            1497  [test]
