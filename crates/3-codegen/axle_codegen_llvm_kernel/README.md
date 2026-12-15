@@ -32,11 +32,11 @@ Its fixtures are in
 
 ## `unsafe`
 
-`#![deny(unsafe_code)]`, with audited `#[allow(unsafe_code)]` in nine production files —
+`#![deny(unsafe_code)]`, with audited `#[allow(unsafe_code)]` in ten production files —
 `builder/mem/gep.rs`, `builder/operators/flags.rs`, `builder/values/symbol.rs`,
 `annotate/attributes/value_range.rs`, `annotate/metadata/distinct.rs`,
 `annotate/metadata/rewrite.rs`, `module/ir_module.rs`, `machine/lld.rs`,
-`module/fold/link_needed.rs` — and no others. (`src/tests/builder/mem/gep.rs` carries one too, to
+`machine/features.rs`, `module/fold/link_needed.rs` — and no others. (`src/tests/builder/mem/gep.rs` carries one too, to
 exercise the `unsafe fn` GEP family the first of them owns.)
 
 Each covers an operation LLVM offers no safe path to, and each is here rather
@@ -72,8 +72,13 @@ re-deriving the same raw plumbing behind its own `// SAFETY:` note.
   no C API, so the fold by need crosses a second shim (`link_shim.cpp`), whose
   order handle `NeededFold` owns and frees exactly once.
 
+- **`features.rs`** — the features a target's backend defines have no C API, so
+  they are read through a third shim (`feature_shim.cpp`), one callback per
+  entry, and answer which entries of a `--target-features` string LLVM would
+  only warn about.
+
 Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
-`forbid` exists only to make those nine `allow`s expressible.
+`forbid` exists only to make those ten `allow`s expressible.
 
 ## The surface
 

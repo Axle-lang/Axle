@@ -32,3 +32,4 @@ pub use intent::{
     AllocStats, DefaultLinkage, FinalArtifact, NativeLeaves, NativeTuning, Profiling,
 };
 pub(crate) use pipeline::module_link_error;
+pub use pipeline::target_features;

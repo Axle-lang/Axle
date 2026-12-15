@@ -273,6 +273,13 @@ impl Processors {
         }
     }
 
+    /// The names a 64-bit machine of this architecture can be built for, in
+    /// the order of the table.
+    #[must_use]
+    pub fn names(&self) -> &'static [&'static str] {
+        self.sixty_four_bit
+    }
+
     /// The fault `name` carries as a processor of this architecture. LLVM
     /// compares names exactly, so `Haswell` is as unknown as `haswel`.
     #[must_use]

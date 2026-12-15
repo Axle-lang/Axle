@@ -528,6 +528,8 @@ mod incremental_workspace;
 mod profiles;
 #[path = "integration/target_cpu_refusal.rs"]
 mod target_cpu_refusal;
+#[path = "integration/target_option_help.rs"]
+mod target_option_help;
 
 #[path = "integration/root_extern_lib.rs"]
 mod root_extern_lib;
