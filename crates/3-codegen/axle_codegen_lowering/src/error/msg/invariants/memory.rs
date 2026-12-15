@@ -195,6 +195,12 @@ pub const DIRECT_PARAM_ADDR_OF: &str =
 pub const BY_ADDRESS_PARAM_NOT_POINTER: &str =
     "a parameter sema stamped ByAddress or ByReadOnlyAddress was declared with a \
      non-pointer LLVM type — the signature and the body disagree about its passing";
+/// A call stamped to hand on a read-only parameter the enclosing function does
+/// not take behind a read-only address.
+pub const FORWARDED_ARG_NOT_READ_ONLY_PARAM: &str =
+    "a call was stamped to pass on the storage of a parameter the enclosing function \
+     does not take behind a read-only address — read_only_forwarding stamped it from \
+     a shape the body no longer has";
 /// A parameter passed through a pointer, stamped for a register slot.
 pub const BY_ADDRESS_PARAM_DIRECT_SLOT: &str =
     "a parameter sema stamped ByAddress or ByReadOnlyAddress was given the Direct slot \

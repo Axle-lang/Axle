@@ -18,7 +18,7 @@ use axle_codegen_llvm_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::ctx::resolve::ctx_hint;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::optimization::intrinsics::assume;
 use crate::{labels, read, slot};
 
@@ -155,37 +155,28 @@ fn lower_read_only<'ctx>(
     arg: &HirExpr,
     source: ReadOnlyArgSource,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let incoming = match source {
-        ReadOnlyArgSource::FreshCopy => None,
-        ReadOnlyArgSource::CallersIncomingCopy(param) => incoming_copy(cg, arg, param)?,
-    };
-    match incoming {
-        Some(storage) => Ok(storage),
-        None => lower_private_copy(cg, arg),
+    match source {
+        ReadOnlyArgSource::FreshCopy => lower_private_copy(cg, arg),
+        ReadOnlyArgSource::CallersIncomingCopy(param) => incoming_storage(cg, param),
     }
 }
 
-/// The storage the enclosing function's read-only parameter `param` was handed,
-/// when `arg` is still that parameter read whole.
+/// The storage the enclosing function's read-only parameter `param` was handed.
 ///
-/// The stamp names a parameter by its id, which a body moved into a function of
-/// its own no longer means: there the stamp is stale, and the argument is copied
-/// like any other. A fresh copy is always correct, so a stamp that no longer
-/// holds costs the copy and nothing else.
-fn incoming_copy<'ctx>(
+/// A parameter the function does not take behind a read-only address is a stamp
+/// that contradicts the signature, and is refused rather than read as storage.
+fn incoming_storage<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    arg: &HirExpr,
     param: ParamId,
-) -> Result<Option<Value<'ctx>>, CodegenError> {
-    let reads_param = matches!(arg.kind, HirExprKind::Param(read) if read == param);
-    let handed_by_address = cg
+) -> Result<Value<'ctx>, CodegenError> {
+    let read_only = cg
         .current_fn()
         .is_some_and(|f| read::parameter::is_read_only_address(f, param));
-    if !(reads_param && handed_by_address) {
-        return Ok(None);
+    if !read_only {
+        return Err(internal_err(msg::FORWARDED_ARG_NOT_READ_ONLY_PARAM));
     }
     let storage = cg.resolve_param(param, ctx_hint::FORWARDED_READ_ONLY_ARG)?;
-    Ok(Some(storage.as_alloca()?.ptr().into()))
+    Ok(storage.as_alloca()?.ptr().into())
 }
 
 /// The address of a copy of the argument, made for this call alone.

@@ -1,19 +1,25 @@
-//! The forwarding half of [`super`]: a read-only parameter handed on to a callee
-//! that only reads it needs no second copy.
+//! Which read-only arguments are the caller's own read-only parameter, passed on.
 //!
-//! Pipeline role: runs after [`super::read_only`], once every parameter carries
-//! its final passing. Entry: every parameter stamped. Exit: each call argument
-//! that is the enclosing function's own [`ParamPassing::ByReadOnlyAddress`]
-//! parameter, read whole and handed to a callee parameter of the same passing,
-//! carries [`ReadOnlyArgSource::CallersIncomingCopy`] on its call, and a journal
-//! line says so.
+//! Pipeline role: an analysis row, run after every structural rewrite so the
+//! shape it reads is the shape codegen lowers, and before `tail_call`, which
+//! reads what it stamps. Entry: every parameter carries its final passing.
+//! Exit: each call argument that is the enclosing function's own
+//! [`ParamPassing::ByReadOnlyAddress`] parameter, read whole and handed to a
+//! callee parameter of the same passing, carries
+//! [`ReadOnlyArgSource::CallersIncomingCopy`] on its call, and a journal line says
+//! so.
 //!
 //! The storage behind such a parameter is a copy the function's caller made for
-//! this very call: the body never writes it ([`super::uses::Offences`]), no
-//! other path reaches it, and the callee only reads. Copying it again would
-//! store the same bytes into a second slot for a reader that cannot tell them
-//! apart. Anything else — a field, a local, a by-value parameter — still gets a
-//! fresh copy, because only these have storage nothing can write for the call.
+//! this very call: the body never writes it, no other path reaches it, and the
+//! callee only reads. Copying it again would store the same bytes into a second
+//! slot for a reader that cannot tell them apart. Anything else — a field, a
+//! local, a by-value parameter — still gets a fresh copy, because only these have
+//! storage nothing can write for the call.
+//!
+//! It runs here and not beside the passing it reads because a body that moves
+//! (inlined, outlined, multiversioned) carries its calls into a function whose
+//! parameters are other bindings: a stamp laid down earlier would name a
+//! parameter the argument no longer is.
 
 use std::collections::{HashMap, HashSet};
 
@@ -28,7 +34,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_sema_decisions::{record, recording, Decision, Outcome, Subject};
 
 /// The schedule label a journal line is filed under.
-const PASS_LABEL: &str = "param_passing";
+const PASS_LABEL: &str = "read_only_forwarding";
 
 /// The passing of every parameter of each callee that takes any by a read-only
 /// address. Sparse on purpose: a program with none is not walked.
@@ -74,7 +80,7 @@ impl Callees {
 
 /// Stamp the source of every read-only argument that is the caller's own
 /// read-only parameter.
-pub(super) fn run(program: &mut HirProgram) {
+pub(crate) fn run(program: &mut HirProgram) {
     let callees = Callees::of(program);
     if callees.functions.is_empty() {
         return;

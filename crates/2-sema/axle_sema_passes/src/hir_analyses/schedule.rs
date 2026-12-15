@@ -51,8 +51,17 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["error_numbering"],
             flips = may_throw
         ),
+        // Which read-only arguments are the caller's own read-only parameter,
+        // passed on. Read by `tail_call` (such storage is not this frame's) and
+        // by codegen (no second copy).
+        analysis!("read_only_forwarding", read_only_forwarding::run),
         // Tail-call sites — read by codegen's `tail` qualifier.
-        analysis!("tail_call", tail_call::compute, flips = tail_call),
+        analysis!(
+            "tail_call",
+            tail_call::compute,
+            requires = &["read_only_forwarding"],
+            flips = tail_call
+        ),
         // Projects both sets above onto each `Call`'s `effect`.
         analysis!(
             "call_effects",
@@ -419,6 +428,7 @@ mod tests {
     const EXPECTED_ORDER: &[&str] = &[
         "error_numbering",
         "may_throw",
+        "read_only_forwarding",
         "tail_call",
         "call_effects",
         "purity",
