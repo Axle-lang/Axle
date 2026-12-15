@@ -170,8 +170,10 @@ impl Describer<'_> {
             CompoundOp::Bit(BitOp::And) => BinaryOp::And,
             CompoundOp::Bit(BitOp::Or) => BinaryOp::Or,
             CompoundOp::Bit(BitOp::Xor) => BinaryOp::Xor,
-            CompoundOp::Arith(ArithOp::Div | ArithOp::Mod)
-            | CompoundOp::Bit(BitOp::Shl | BitOp::Shr | BitOp::Ushr) => {
+            CompoundOp::Bit(BitOp::Shl) => BinaryOp::ShiftLeft,
+            CompoundOp::Bit(BitOp::Shr) => BinaryOp::ShiftRight,
+            CompoundOp::Bit(BitOp::Ushr) => BinaryOp::ShiftRightLogical,
+            CompoundOp::Arith(ArithOp::Div | ArithOp::Mod) => {
                 return Stmt::Unsupported(Unsupported::Operator)
             }
         };

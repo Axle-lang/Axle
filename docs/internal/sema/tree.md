@@ -1272,7 +1272,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76529  (438 files)
+  hir_passes/                              76538  (438 files)
     config.rs                                289
     mod.rs                                    63
     temp_local.rs                            140
@@ -1357,11 +1357,11 @@ src/
         shape.rs                             172
         slot_preserving.rs                   327
         tests.rs                            1195  [test]
-    loops/                                 12201  (71 files)
+    loops/                                 12210  (71 files)
       for_of_range_end.rs                    288
       for_of_range_end_tests.rs              588
       mod.rs                                  11
-      auto_vectorize/                       4931  (29 files)
+      auto_vectorize/                       4933  (29 files)
         bounds.rs                            169
         lane.rs                               46
         mod.rs                                84
@@ -1373,7 +1373,7 @@ src/
         tests.rs                            1526  [test]
         vectorizer.rs                        104
         walk.rs                               77
-        enter/                              2100  (9 files)
+        enter/                              2102  (9 files)
           branch.rs                          187
           counted.rs                         292
           describer.rs                       138
@@ -1382,7 +1382,7 @@ src/
           index.rs                           169
           matched.rs                         228
           mod.rs                             287
-          stmt.rs                            331
+          stmt.rs                            333
         leave/                              1624  (9 files)
           chunk.rs                           233
           covered.rs                          76
@@ -1416,13 +1416,13 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-      simd_multiversion/                    3273  (20 files)
+      simd_multiversion/                    3280  (20 files)
         body_scan.rs                         295
         candidate.rs                         249
         contraction.rs                        56
         copy.rs                              180
         copyable.rs                          178
-        gaining.rs                            74
+        gaining.rs                            79
         journal.rs                           369
         mod.rs                               316
         tests.rs                            1497  [test]
