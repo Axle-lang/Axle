@@ -22,8 +22,9 @@ words that go with it, and what the compiler releases for you.
 | only plain data — numbers, `bool`, `char`, `string`, enums without a payload, and structs made of those | copies. `a` and `b` are independent |
 | an array, an object or a `Shared<T>`, at any depth | does not compile (`E0794`). Write `copy a` or `own a` |
 
-A line therefore has one meaning you can read without opening the struct's
-declaration: it copies, or it tells you to choose.
+A line therefore has one of two outcomes, and the struct's fields decide which:
+a struct of plain data is copied silently, and any other struct is refused until
+you write `copy` or `own`. The declaration is where you find out.
 
 ```axle
 struct Buf {

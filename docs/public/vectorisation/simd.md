@@ -597,7 +597,7 @@ loop, the test is `i < n` or `i <= n`, and the last statement of the body is
 
 ```axle
 fn scaleInto(d : i32[], s : i32[], k : i32, n : i32) {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < n) {
         d[i] = s[i] * k;
         i = i + 1;

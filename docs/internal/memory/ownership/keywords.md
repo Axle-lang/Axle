@@ -14,7 +14,8 @@ compile to one pointer and only the checks differ, so the contract is spelled as
 a prefix, not as a type.
 
 A `mut` struct is lent like a class ([`aggregates.md`](aggregates.md)). A struct
-under another prefix, an enum and a scalar cross as values.
+under another prefix, an enum and a scalar cross as values. A `mut` on an enum
+or a scalar parameter has nothing to write through and is refused (`E0797`).
 
 `Shared<T>` is different, because its layout is distinct, so it is a type (see
 the last section).
@@ -171,6 +172,5 @@ not blessed".
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `mut` on an enum or a scalar parameter | Accepted and meaningless: the value is a word, copied, so the caller's value does not change and nothing says so | a refusal in `hir_checks/ownership/mutate.rs`, or the `mut` removed from the signature |
 | Closure over an `own` parameter returned from the callee | The escape path is not traced here. | Escape analysis in `hir_passes/memory/escape/`. |
 | `Borrowed` as a read-only proof | Not one. The keyword says who keeps ownership, and the LLVM `readonly` bit is decided from the body by `param_ref_attrs`, not from the keyword. | The `param_ref_attrs` walk in `hir_analyses/abi/`. |

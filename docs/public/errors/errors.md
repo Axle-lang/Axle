@@ -295,7 +295,9 @@ the two classes should extend a real base (or nothing).
 ### E0027 — `.` used for a static member
 
 Static members — a `static fn`, an enum variant, a module name —
-are reached with `::`, not `.`:
+are reached with `::`, not `.`. The members of a primitive type and of a SIMD
+vector type (`i32.MAX`, `i8.from(x)`, `f32x8.splat(0.5)`) are the exception and
+are written with `.`:
 
 ```axle
 class Temp { static fn boiling() : f64 { return 100.0; } }

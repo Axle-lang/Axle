@@ -728,9 +728,14 @@ tests a runtime type.
 Static and namespace access uses **`::`**, never `.`. A `static fn`,
 a stdlib utility method, an `enum` variant, and a module-qualified
 name are all reached through `::` — `Account::open("alice")`,
-`Color::Red`, `share p`, `math::pi()`. The `.`
+`Color::Red`, `math::pi()`. The `.`
 operator is for **instance** members only (`account.deposit(5)`);
-spelling a static member with `.` is rejected (**E0027**).
+spelling a static member of a class, an enum or a module with `.` is rejected
+(**E0027**).
+
+The one exception is a type that is not declared in source: the members of a
+primitive integer or float type and of a SIMD vector type are written with `.`,
+as in `i8.from(200)`, `i32.MAX` and `f32x8.splat(0.5)`.
 
 Two guard rails on the numeric operators:
 
