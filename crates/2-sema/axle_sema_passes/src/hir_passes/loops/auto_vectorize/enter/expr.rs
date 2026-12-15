@@ -287,17 +287,9 @@ impl Describer<'_> {
             return self.opaque(Unsupported::ElementType);
         };
 
-        let condition = self.condition(&conditional.cond);
         let taken = self.expr(&conditional.then_expr);
         let otherwise = self.expr(&conditional.else_expr);
-        self.push(
-            Expr::Select {
-                condition,
-                taken,
-                otherwise,
-            },
-            lane,
-        )
+        self.select(&conditional.cond, taken, otherwise, lane)
     }
 
     /// An integer or float conversion as a lane conversion: the vector builtin

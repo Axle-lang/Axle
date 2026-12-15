@@ -30,6 +30,7 @@ mod describer;
 mod expr;
 mod fold;
 mod index;
+mod logic;
 mod matched;
 mod stmt;
 

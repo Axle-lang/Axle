@@ -12,7 +12,7 @@ use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmtKind};
 
-use axle_sema_kernel::vectorize::{Access, Expr, Stmt, Unsupported};
+use axle_sema_kernel::vectorize::{Access, Stmt, Unsupported};
 
 use super::describer::Describer;
 use super::fold::Fold;
@@ -131,18 +131,10 @@ impl Describer<'_> {
 
         for (test, arm) in chain.tests.iter().rev() {
             let taken = self.expr(arm.value);
-            let condition = self.condition(test);
             if self.lane_of(taken) != lane {
                 return Stmt::Unsupported(Unsupported::ElementType);
             }
-            value = self.push(
-                Expr::Select {
-                    condition,
-                    taken,
-                    otherwise: value,
-                },
-                lane,
-            );
+            value = self.select(test, taken, value, lane);
         }
         Stmt::Store { access, value }
     }
