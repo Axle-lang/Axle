@@ -35,6 +35,14 @@ const REMAINDER_LITERALS: &str =
 const FLOAT_CONVERSIONS: &str =
     "tests/samples/compile_pass/simd/autovec_float_conversion_vs_scalar_agree.axle";
 
+/// Loops whose constants are written `lit as T`.
+const CONVERTED_LITERALS: &str =
+    "tests/samples/compile_pass/simd/autovec_converted_literal_vs_scalar_agree.axle";
+
+/// Tests joined by `&&`, `||` and `!`, in every statement form that takes one.
+const LOGICAL_SELECTS: &str =
+    "tests/samples/compile_pass/simd/autovec_logical_select_vs_scalar_agree.axle";
+
 /// The CPU whose 128-bit registers fix the lane counts the guards read.
 const BASELINE_CPU: &str = "x86-64";
 
@@ -128,6 +136,61 @@ fn test_compound_shift_loops_are_vector_shifts_of_the_lane_signedness() {
             "the in-place form of `{function}` must shift whole vectors with `{shift}`:\n{body}"
         );
     }
+}
+
+/// Every function of the logical-select sample whose tests the rewrite selects.
+const LOGICAL_SELECT_LOOPS: [&str; 15] = [
+    "andVector",
+    "orVector",
+    "notVector",
+    "notAndVector",
+    "threeVector",
+    "mixedVector",
+    "orOfAndsVector",
+    "ifElseVector",
+    "elseIfVector",
+    "matchFlagVector",
+    "clampVector",
+    "rangeVector",
+    "floatAndVector",
+    "floatOrVector",
+    "floatNotEqVector",
+];
+
+#[test]
+fn test_logical_tests_select_whole_vectors() {
+    let ir = raw_ir(LOGICAL_SELECTS);
+
+    for function in LOGICAL_SELECT_LOOPS {
+        let body = function_body(&ir, function);
+        assert!(
+            body.contains("select <4 x i1>"),
+            "the tests of `{function}` must choose between whole vectors:\n{body}"
+        );
+    }
+}
+
+#[test]
+fn test_a_conjunction_chains_one_select_per_clause() {
+    let ir = raw_ir(LOGICAL_SELECTS);
+    let body = function_body(&ir, "threeVector");
+    let selects = body.matches("select <4 x i1>").count();
+
+    assert_eq!(
+        selects, 3,
+        "three clauses are three nested selects, no more:\n{body}"
+    );
+}
+
+#[test]
+fn test_a_right_clause_that_alone_reads_a_buffer_stays_scalar() {
+    let ir = raw_ir(LOGICAL_SELECTS);
+    let body = function_body(&ir, "rightOnlyVector");
+
+    assert!(
+        !body.contains("<4 x i32>"),
+        "the load only the right clause makes is one the scalar loop may never perform:\n{body}"
+    );
 }
 
 /// One lane type of the exhaustive sample: its spelling, its width in bits, and

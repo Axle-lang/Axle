@@ -27,6 +27,7 @@ mod auto_vectorize_counted_while;
 mod autovec_compound_store;
 mod autovec_declared_buffer_guard;
 mod autovec_exact_span;
+mod autovec_logical_select;
 mod bound_locals;
 mod bounded_divisor;
 mod bounds_hoist_adversarial;

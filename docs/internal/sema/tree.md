@@ -1272,7 +1272,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76538  (438 files)
+  hir_passes/                              76623  (439 files)
     config.rs                                289
     mod.rs                                    63
     temp_local.rs                            140
@@ -1357,11 +1357,11 @@ src/
         shape.rs                             172
         slot_preserving.rs                   327
         tests.rs                            1195  [test]
-    loops/                                 12210  (71 files)
+    loops/                                 12295  (72 files)
       for_of_range_end.rs                    288
       for_of_range_end_tests.rs              588
       mod.rs                                  11
-      auto_vectorize/                       4933  (29 files)
+      auto_vectorize/                       5018  (30 files)
         bounds.rs                            169
         lane.rs                               46
         mod.rs                                84
@@ -1373,15 +1373,16 @@ src/
         tests.rs                            1526  [test]
         vectorizer.rs                        104
         walk.rs                               77
-        enter/                              2102  (9 files)
-          branch.rs                          187
+        enter/                              2187  (10 files)
+          branch.rs                          179
           counted.rs                         292
           describer.rs                       138
-          expr.rs                            342
+          expr.rs                            334
           fold.rs                            126
           index.rs                           169
-          matched.rs                         228
-          mod.rs                             287
+          logic.rs                           108
+          matched.rs                         220
+          mod.rs                             288
           stmt.rs                            333
         leave/                              1624  (9 files)
           chunk.rs                           233

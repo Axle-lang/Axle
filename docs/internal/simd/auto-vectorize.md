@@ -12,7 +12,7 @@
 > integer), integer conversions and the packed float ones, shifts by a shared count, `%` by a
 > literal, float negation and the reductions listed below, over a
 > `for … of` range or a counted `while`; shifted-index stencils over aliasing
-> buffers and `&&` / `||` conditions stay scalar. See the status table in
+> buffers stay scalar. See the status table in
 > [`README.md`](README.md) and [`## Limits`](#limits).
 
 Axle vectorises along two complementary paths:
@@ -93,6 +93,7 @@ An expression is built from:
 | `& \| ^`, `~x`, `-x` | `BitBinary`, bit-not, a lane-wise negation (the sign bit flipped on a float lane, so `-0.0` and `+0.0` stay distinct; wrapping on an integer one) |
 | `x << n`, `x >> n`, `x >>> n` and their in-place forms on an element (`d[i] <<= n`), `n` the same in every lane (a literal, or built from values the loop never writes) | `BitBinary` on the vector type, the count a `Splat`; `>>` is arithmetic on a signed lane and logical on an unsigned one, `>>>` logical on both |
 | `c ? a : b` with `c` a comparison (`< <= > >= == !=`) | `Select`. An integer `<=` is `>` and `>=` is `<`, each with the arms swapped, so one comparison does it; a float keeps `lt\|eq` and `gt\|eq`, since a NaN makes `!(a > b)` true where `a <= b` is false. `!=` is `eq` with the arms swapped |
+| the same tests joined by `&&`, `\|\|` and `!`, at most 8 comparisons | nested `Select`s, one per comparison: `a && b ? x : y` is `a ? (b ? x : y) : y`, `a \|\| b ? x : y` is `a ? x : (b ? x : y)`, `!a ? x : y` is `a ? y : x`. Every clause is computed on every lane, so a clause that can trap is refused, and so is a load only a right-hand clause makes (the scalar loop never performs it on a lane the left clause rejected): both buffers of `a[i] > b[i] && b[i] > 0` are read by the first clause, those of `a[i] > 0 && b[i] > 0` are not |
 | `x as T` between integer types, from an integer of at most 32 bits (unsigned: under 32) into a float, or between `f32` and `f64` | `Convert` |
 | a float `a * b + c` when the target has an FMA unit and the function is not under `FpMode::Strict` | one `Fma` |
 
@@ -478,7 +479,6 @@ emitted shape.
 | item | state | where it would plug in |
 |---|---|---|
 | A counted `while` stepping by another amount than `1` | not built: the engine's range steps by one | a `step` in the engine's `Loop` description, then the same reading in `enter/counted.rs` |
-| `&&` / `\|\|` conditions as lane selects | not built; refused as an unsupported expression | a `Select` over a mask `or` / `and`, in `enter/expr.rs` |
 | A `match` over an enum, over a range pattern or an or-pattern | not built; the key of a payload-less enum has no lane | an enum tag lane in `lane.rs`, then `Or` of `Eq` masks for an or-pattern |
 | A record cursor kept in a local (`source = source + 3`, then `source`, `source + 1`, `source + 2`) | not built: a second induction the description cannot state, and the buffers of the jpeg encoder are fields, which the alias map does not prove distinct | a secondary induction in the engine's `Loop` and a constant difference between the members' origins in `Access::shape`; a parameter-level `noalias` fact on the `distinct` pairs |
 | A store at a stride (an interleaved write) | not built; refused as `NonUnitStride` | a `StoreInterleaved` op and the matching dependence rows |

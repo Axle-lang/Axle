@@ -544,7 +544,10 @@ at a non-negative literal. Otherwise the loop stays scalar.
 | **A shift by a count that changes from one element to the next**: `d[i] = a[i] << b[i]` | a per-lane count has no single-instruction form before AVX2. A shift by a literal, or by a value the loop never writes, is vectorised |
 | **Runtime or trapping `/`**: `d[i] = a[i] / x` | a vector divide guard would abort a whole chunk, changing which stores had already happened |
 | **Fixed-size `T[N]` destinations** | the array is the storage, and the loop stays scalar |
-| **Multi-statement bodies, conditional stores, computed indices** | outside the single-statement, same-index shape |
+| **`if` with no `else` that stores** | a one-armed store writes only some iterations |
+| **A conditional arm, or the right-hand side of `&&` / `\|\|`, that reads an element nothing else in the iteration reads**: `d[i] = a[i] > 0 && b[i] > 0 ? 1 : 2` | every clause and both arms run for every lane, so the load could touch memory the scalar loop never would. Read each array once before the test (`a[i] > b[i] && b[i] > 0`) and the loop is vectorised |
+| **Calls, nested loops, `break`, stores through a field in the body** | outside the shapes above |
+| **Computed indices**: `s[2 * i]`, `s[j]` | one lane per iteration at a literal distance is what a vector load reads |
 | **A loop whose start is a runtime value, over a buffer of unknown length** | the bounds precheck covers the end of the range only, so it needs a literal start |
 
 A counted `while` is read as the range its counter walks, and is rewritten like

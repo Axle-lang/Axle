@@ -103,20 +103,12 @@ impl Describer<'_> {
             _ => return self.opaque(Unsupported::Expression),
         };
 
-        let condition = self.condition(&m.scrutinee);
         let taken = self.expr(taken);
         let otherwise = self.expr(otherwise);
         if self.lane_of(taken) != lane || self.lane_of(otherwise) != lane {
             return self.opaque(Unsupported::ElementType);
         }
-        self.push(
-            Expr::Select {
-                condition,
-                taken,
-                otherwise,
-            },
-            lane,
-        )
+        self.select(&m.scrutinee, taken, otherwise, lane)
     }
 
     /// The value the comparison selects when it holds, and the one it selects
