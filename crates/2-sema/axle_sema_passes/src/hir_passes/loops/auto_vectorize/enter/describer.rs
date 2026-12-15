@@ -32,6 +32,16 @@ pub(super) enum KeyOwner {
     Param(ParamId),
 }
 
+/// A temporary one `let` of the loop defines.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Temporary {
+    /// Its name in the engine's description.
+    pub(super) id: TempId,
+    /// The lane a mask is read in — that of the comparison it was bound to,
+    /// since a `bool` has none of its own — or `None` for a number.
+    pub(super) mask_lane: Option<Lane>,
+}
+
 /// A position in an arena or table, as the `u32` an id wraps. An arena that
 /// outgrows `u32` saturates: the engine's expansion bound refuses such a body
 /// long before.
@@ -51,7 +61,8 @@ pub(super) struct Describer<'a> {
     pub(super) invariants: HashMap<ExprId, HirExpr>,
     pub(super) buffers: Vec<BufferSite>,
     pub(super) keys: HashMap<KeyOwner, IndexKey>,
-    pub(super) temps: HashMap<LocalId, TempId>,
+    /// The temporaries the loop's `let`s define, by the local that names them.
+    pub(super) temps: HashMap<LocalId, Temporary>,
     /// The locals that name an index (`let t = 3 * i`), each as the recurrence
     /// it stands for. They are read through an index and nowhere else, and the
     /// vector loop never computes them.
@@ -126,6 +137,30 @@ impl<'a> Describer<'a> {
             }
         };
         BufferId(id_of(at))
+    }
+
+    /// A new temporary holding a number, named by `local` from here on.
+    pub(super) fn define_temp(&mut self, local: LocalId) -> TempId {
+        self.bind_temp(local, None)
+    }
+
+    /// A new temporary holding a mask read in `lane`, named by `local` from
+    /// here on.
+    pub(super) fn define_mask_temp(&mut self, local: LocalId, lane: Lane) -> TempId {
+        self.bind_temp(local, Some(lane))
+    }
+
+    fn bind_temp(&mut self, local: LocalId, mask_lane: Option<Lane>) -> TempId {
+        let id = TempId(id_of(self.temps.len()));
+        self.temps.insert(local, Temporary { id, mask_lane });
+        id
+    }
+
+    /// The temporary `local` names when it holds a mask, with its lane.
+    pub(super) fn mask_temp(&self, local: LocalId) -> Option<(TempId, Lane)> {
+        let temporary = self.temps.get(&local)?;
+        let lane = temporary.mask_lane?;
+        Some((temporary.id, lane))
     }
 
     /// The type of a local of the enclosing function, when it has a binding.

@@ -217,9 +217,10 @@ impl ReduceOp {
     }
 }
 
-/// A load under a select arm is evaluated for lanes the scalar loop skips, so
-/// it must name a place the iteration reaches anyway: an unconditional load of
-/// the same offset, or the store's own destination.
+/// A load under a select arm, or under the right clause of a joined mask, is
+/// evaluated for lanes the scalar loop skips, so it must name a place the
+/// iteration reaches anyway: an unconditional load of the same offset, or the
+/// store's own destination.
 fn check_speculation(loads: &[PlacedLoad], stores: &[PlacedStore]) -> Result<(), Refusal> {
     let read_anyway = |site: &LoadSite| {
         loads.iter().any(|other| {
@@ -239,7 +240,7 @@ fn check_speculation(loads: &[PlacedLoad], stores: &[PlacedStore]) -> Result<(),
         .map(|load| &load.site)
         .any(|site| site.speculative && !read_anyway(site) && !stored_there(site));
     match unreached {
-        true => Err(Refusal::ArmLoadsSpeculatively),
+        true => Err(Refusal::SpeculatedLoadUnreached),
         false => Ok(()),
     }
 }

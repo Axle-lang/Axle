@@ -5,47 +5,47 @@ use crate::induction::{Poly, Recurrence};
 
 use super::*;
 
-const I32: Lane = Lane {
+pub(super) const I32: Lane = Lane {
     bits: 32,
     class: LaneClass::Signed,
 };
-const I8: Lane = Lane {
+pub(super) const I8: Lane = Lane {
     bits: 8,
     class: LaneClass::Signed,
 };
-const U32: Lane = Lane {
+pub(super) const U32: Lane = Lane {
     bits: 32,
     class: LaneClass::Unsigned,
 };
-const F32: Lane = Lane {
+pub(super) const F32: Lane = Lane {
     bits: 32,
     class: LaneClass::Float,
 };
-const F64: Lane = Lane {
+pub(super) const F64: Lane = Lane {
     bits: 64,
     class: LaneClass::Float,
 };
-const U8: Lane = Lane {
+pub(super) const U8: Lane = Lane {
     bits: 8,
     class: LaneClass::Unsigned,
 };
-const U16: Lane = Lane {
+pub(super) const U16: Lane = Lane {
     bits: 16,
     class: LaneClass::Unsigned,
 };
-const I64: Lane = Lane {
+pub(super) const I64: Lane = Lane {
     bits: 64,
     class: LaneClass::Signed,
 };
-const SOURCE: u32 = 0;
-const OTHER_SOURCE: u32 = 1;
-const DESTINATION: u32 = 2;
-const BASELINE_BITS: u32 = 128;
-const AVX512_BITS: u32 = 512;
-const MIN_TRIP: u64 = 8;
-const MOST_ACCUMULATORS: u32 = 4;
+pub(super) const SOURCE: u32 = 0;
+pub(super) const OTHER_SOURCE: u32 = 1;
+pub(super) const DESTINATION: u32 = 2;
+pub(super) const BASELINE_BITS: u32 = 128;
+pub(super) const AVX512_BITS: u32 = 512;
+pub(super) const MIN_TRIP: u64 = 8;
+pub(super) const MOST_ACCUMULATORS: u32 = 4;
 
-fn target(widest_register_bits: u32) -> Target {
+pub(super) fn target(widest_register_bits: u32) -> Target {
     Target {
         widest_register_bits,
         narrowest_register_bits: BASELINE_BITS,
@@ -56,12 +56,12 @@ fn target(widest_register_bits: u32) -> Target {
     }
 }
 
-fn access(buffer: u32, offset: i128, guard: GuardOwed) -> Access {
+pub(super) fn access(buffer: u32, offset: i128, guard: GuardOwed) -> Access {
     strided_access(buffer, 1, offset, guard)
 }
 
 /// `buffer[stride * i + offset]`.
-fn strided_access(buffer: u32, stride: i128, offset: i128, guard: GuardOwed) -> Access {
+pub(super) fn strided_access(buffer: u32, stride: i128, offset: i128, guard: GuardOwed) -> Access {
     let origin = Poly::constant(offset).expect("a small literal");
     Access {
         buffer: BufferId(buffer),
@@ -71,15 +71,15 @@ fn strided_access(buffer: u32, stride: i128, offset: i128, guard: GuardOwed) -> 
 }
 
 /// A loop under construction: nodes are appended and named by their position.
-struct Body {
-    nodes: Vec<Node>,
-    stmts: Vec<Stmt>,
-    distinct: Vec<DistinctPair>,
-    residual: Residual,
+pub(super) struct Body {
+    pub(super) nodes: Vec<Node>,
+    pub(super) stmts: Vec<Stmt>,
+    pub(super) distinct: Vec<DistinctPair>,
+    pub(super) residual: Residual,
 }
 
 impl Body {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Body {
             nodes: Vec::new(),
             stmts: Vec::new(),
@@ -88,16 +88,16 @@ impl Body {
         }
     }
 
-    fn node(&mut self, expr: Expr, lane: Lane) -> ExprId {
+    pub(super) fn node(&mut self, expr: Expr, lane: Lane) -> ExprId {
         self.nodes.push(Node { expr, lane });
         ExprId(u32::try_from(self.nodes.len() - 1).expect("a small arena"))
     }
 
-    fn load(&mut self, buffer: u32, offset: i128, lane: Lane) -> ExprId {
+    pub(super) fn load(&mut self, buffer: u32, offset: i128, lane: Lane) -> ExprId {
         self.node(Expr::Load(access(buffer, offset, GuardOwed::Nothing)), lane)
     }
 
-    fn guarded_load(&mut self, buffer: u32, offset: i128, lane: Lane) -> ExprId {
+    pub(super) fn guarded_load(&mut self, buffer: u32, offset: i128, lane: Lane) -> ExprId {
         self.node(
             Expr::Load(access(buffer, offset, GuardOwed::Precheck)),
             lane,
@@ -105,12 +105,18 @@ impl Body {
     }
 
     /// The load of member `member` of the `stride`-wide records of `buffer`.
-    fn member_load(&mut self, buffer: u32, stride: i128, member: i128, lane: Lane) -> ExprId {
+    pub(super) fn member_load(
+        &mut self,
+        buffer: u32,
+        stride: i128,
+        member: i128,
+        lane: Lane,
+    ) -> ExprId {
         let access = strided_access(buffer, stride, member, GuardOwed::Nothing);
         self.node(Expr::Load(access), lane)
     }
 
-    fn binary(&mut self, op: BinaryOp, lhs: ExprId, rhs: ExprId, lane: Lane) -> ExprId {
+    pub(super) fn binary(&mut self, op: BinaryOp, lhs: ExprId, rhs: ExprId, lane: Lane) -> ExprId {
         let expr = Expr::Binary {
             op,
             lhs,
@@ -120,11 +126,17 @@ impl Body {
         self.node(expr, lane)
     }
 
-    fn compare(&mut self, op: CompareOp, lhs: ExprId, rhs: ExprId, lane: Lane) -> ExprId {
+    pub(super) fn compare(
+        &mut self,
+        op: CompareOp,
+        lhs: ExprId,
+        rhs: ExprId,
+        lane: Lane,
+    ) -> ExprId {
         self.node(Expr::Compare { op, lhs, rhs }, lane)
     }
 
-    fn select(
+    pub(super) fn select(
         &mut self,
         condition: ExprId,
         taken: ExprId,
@@ -139,12 +151,34 @@ impl Body {
         self.node(expr, lane)
     }
 
-    fn store(&mut self, buffer: u32, value: ExprId) {
+    pub(super) fn mask_join(&mut self, op: MaskOp, lhs: ExprId, rhs: ExprId, lane: Lane) -> ExprId {
+        self.node(Expr::MaskBinary { op, lhs, rhs }, lane)
+    }
+
+    pub(super) fn mask_not(&mut self, operand: ExprId, lane: Lane) -> ExprId {
+        self.node(Expr::MaskNot { operand }, lane)
+    }
+
+    /// `let temp = value;` and a read of it in `lane`.
+    pub(super) fn bind(&mut self, temp: u32, value: ExprId, lane: Lane) -> ExprId {
+        self.stmts.push(Stmt::Let {
+            temp: TempId(temp),
+            value,
+        });
+        self.node(Expr::Temp(TempId(temp)), lane)
+    }
+
+    /// The id the next node pushed will have.
+    pub(super) fn next_id(&self) -> ExprId {
+        ExprId(u32::try_from(self.nodes.len()).expect("a small arena"))
+    }
+
+    pub(super) fn store(&mut self, buffer: u32, value: ExprId) {
         let access = access(buffer, 0, GuardOwed::Nothing);
         self.stmts.push(Stmt::Store { access, value });
     }
 
-    fn reduce(&mut self, accumulator: u32, op: ReduceOp, operand: ExprId) {
+    pub(super) fn reduce(&mut self, accumulator: u32, op: ReduceOp, operand: ExprId) {
         self.stmts.push(Stmt::Reduce {
             accumulator: AccumulatorId(accumulator),
             op,
@@ -152,7 +186,7 @@ impl Body {
         });
     }
 
-    fn finish(self, trip: Trip) -> Loop {
+    pub(super) fn finish(self, trip: Trip) -> Loop {
         Loop {
             trip,
             start: Start::Literal(0),
@@ -167,7 +201,7 @@ impl Body {
 }
 
 /// `d[i] = a[i] * b[i]` over `trip`.
-fn zip_map(trip: Trip) -> Loop {
+pub(super) fn zip_map(trip: Trip) -> Loop {
     let mut body = Body::new();
     let a = body.load(SOURCE, 0, I32);
     let b = body.load(OTHER_SOURCE, 0, I32);
@@ -177,21 +211,21 @@ fn zip_map(trip: Trip) -> Loop {
 }
 
 /// `acc = acc + a[i]` over `trip`, in `lane`.
-fn sum(trip: Trip, lane: Lane) -> Loop {
+pub(super) fn sum(trip: Trip, lane: Lane) -> Loop {
     let mut body = Body::new();
     let a = body.load(SOURCE, 0, lane);
     body.reduce(0, ReduceOp::Add, a);
     body.finish(trip)
 }
 
-fn plan_of(described: &Loop, on: &Target) -> Plan {
+pub(super) fn plan_of(described: &Loop, on: &Target) -> Plan {
     match plan(described, on) {
         Verdict::Vectorise(plan) => plan,
         Verdict::Refuse(refusal) => panic!("expected a plan, refused with {refusal:?}"),
     }
 }
 
-fn refusal_of(described: &Loop, on: &Target) -> Refusal {
+pub(super) fn refusal_of(described: &Loop, on: &Target) -> Refusal {
     match plan(described, on) {
         Verdict::Refuse(refusal) => refusal,
         Verdict::Vectorise(plan) => panic!("expected a refusal, planned {plan:?}"),
@@ -213,6 +247,16 @@ fn test_plan_takes_the_widest_register_the_trip_fills() {
     let wide = target(AVX512_BITS);
     assert_eq!(plan_of(&zip_map(Trip::Constant(64)), &wide).lanes, 16);
     assert_eq!(plan_of(&zip_map(Trip::Runtime), &wide).lanes, 16);
+}
+
+#[test]
+fn test_plan_chunk_of_a_huge_lane_count_and_two_accumulators_does_not_saturate() {
+    const ACCUMULATORS: u32 = 2;
+
+    let mut plan = plan_of(&zip_map(Trip::Runtime), &target(BASELINE_BITS));
+    plan.lanes = u32::MAX;
+    plan.accumulators = ACCUMULATORS;
+    assert_eq!(plan.chunk(), u64::from(u32::MAX) * u64::from(ACCUMULATORS));
 }
 
 /// Twelve iterations fill eight 32-bit lanes but not sixteen: a wide host must
@@ -917,7 +961,7 @@ fn test_plan_refuses_a_select_whose_condition_is_not_a_comparison() {
     body.store(DESTINATION, chosen);
     assert_eq!(
         refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
-        Refusal::SelectConditionNotAComparison
+        Refusal::MaskExpected
     );
 }
 
@@ -963,7 +1007,7 @@ fn test_plan_refuses_an_arm_load_nothing_else_reaches() {
     body.store(DESTINATION, chosen);
     assert_eq!(
         refusal_of(&body.finish(Trip::Runtime), &target(BASELINE_BITS)),
-        Refusal::ArmLoadsSpeculatively
+        Refusal::SpeculatedLoadUnreached
     );
 }
 
@@ -1612,4 +1656,14 @@ fn test_elements_read_member_at_record_end_answers_the_whole_record() {
 fn test_elements_read_extreme_offsets_answer_the_whole_record_without_overflow() {
     assert_eq!(owed_member(i64::MIN).elements_read(), RECORD_STRIDE);
     assert_eq!(owed_member(i64::MAX).elements_read(), RECORD_STRIDE);
+}
+
+#[test]
+fn test_elements_read_zero_stride_answers_the_one_element() {
+    let access = OwedAccess {
+        buffer: BufferId(SOURCE),
+        stride: 0,
+        offset: 0,
+    };
+    assert_eq!(access.elements_read(), 1);
 }

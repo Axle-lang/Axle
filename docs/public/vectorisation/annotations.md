@@ -181,9 +181,14 @@ change.
 
 | Word | Meaning |
 |---|---|
-| `fast` | every IEEE-754 relaxation: reassociation, no NaN, no infinity, and the rest. This is what lets a float sum vectorise, and what lets a loop of `x.sin()` or `x.cos()` on `f32` values compute four at a time: the vector routine rounds within a few units in the last place of the scalar one. |
+| `fast` | every IEEE-754 relaxation: reassociation, no NaN, no infinity, and the rest. |
 | `strict` | none of them, not even fusing a multiply and an add |
-| `contract` | **the default**: a fused multiply-add is allowed, and nothing else |
+| `contract` | **the default**: a fused multiply-add is allowed, and nothing else. |
+
+More on the rows above:
+
+- `fast`: This is what lets a float sum vectorise, and what lets a loop of `x.sin()` or `x.cos()` on `f32` values compute four at a time: the vector routine rounds within a few units in the last place of the scalar one.
+- `contract`: In a program built for a baseline x86-64 processor that carries CPU-level copies of its vector functions, every function is held to `strict` instead, `@float(contract)` included: use `.fma()` to ask for the fused result
 
 See [LLVM attributes: floating-point fast-math](../optimisations/llvm-attributes.md#floating-point-fast-math).
 

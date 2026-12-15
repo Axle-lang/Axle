@@ -1,30 +1,14 @@
 //! A test written with `&&`, `||` and `!` over comparisons selects per lane as
-//! the nested selects the scalar branches would take, so the loop is vectorised
+//! one mask joined from its clauses, so the loop is vectorised
 //! rather than left scalar. A clause the engine cannot evaluate on every lane
 //! keeps the loop scalar: the right clause of a short circuit runs on lanes the
 //! scalar loop would have skipped. Compiled from source: the shape of the
 //! tests is what the front end hands the vectoriser.
 
-use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use super::loop_shapes::vector_loops_in;
 
-use super::analyze_code;
-
-/// The vector loops the rewrite built: the `for` loops, which a source
-/// written with `for … of` alone does not hold.
-#[derive(Default)]
-struct VectorLoops {
-    found: usize,
-}
-
-impl HirVisit for VectorLoops {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::ForLoop(_)) {
-            self.found += 1;
-        }
-        walk_hir_stmt(self, stmt);
-    }
-}
+/// A chain long enough that a per-clause copy of the arms would have hit a ceiling.
+const LONG_CHAIN_CLAUSES: usize = 16;
 
 /// Vector loops of an `update` that stores through `body` over three buffers.
 fn vector_loops(body: &str) -> usize {
@@ -34,15 +18,7 @@ fn vector_loops(body: &str) -> usize {
 }}
 "
     );
-    let program = analyze_code(&source).expect("the fixture compiles");
-    let update = program
-        .functions
-        .iter()
-        .find(|f| f.name == "update")
-        .expect("the fixture declares `update`");
-    let mut loops = VectorLoops::default();
-    loops.visit_block(&update.body);
-    loops.found
+    vector_loops_in(&source, "update")
 }
 
 #[test]
@@ -103,16 +79,12 @@ fn test_autovec_conjunction_matches_the_nested_ternary_spelled_out() {
     assert_eq!(compound, nested);
 }
 
+/// A chain is one mask, not a copy of the arms per clause, so its length
+/// costs one operation per clause and has no ceiling to hit.
 #[test]
-fn test_autovec_eight_clauses_still_select_per_lane() {
-    let clauses = ["a[i] > 0"; 8].join(" && ");
+fn test_autovec_a_long_chain_selects_per_lane() {
+    let clauses = ["a[i] > 0"; LONG_CHAIN_CLAUSES].join(" && ");
     assert!(vector_loops(&format!("d[i] = {clauses} ? 1 : 2;")) > 0);
-}
-
-#[test]
-fn test_autovec_nine_clauses_stay_scalar() {
-    let clauses = ["a[i] > 0"; 9].join(" && ");
-    assert_eq!(vector_loops(&format!("d[i] = {clauses} ? 1 : 2;")), 0);
 }
 
 /// The right clause of `&&` runs only on the lanes the left one lets through,
@@ -133,37 +105,53 @@ fn test_autovec_right_clause_that_may_trap_stays_scalar() {
     assert_eq!(vector_loops(body), 0);
 }
 
+/// The control of the trapping clause: the same shape with a clause that
+/// cannot trap, so the refusal above is the division's and nothing else's.
+#[test]
+fn test_autovec_right_clause_that_cannot_trap_selects_per_lane() {
+    let body = "d[i] = a[i] != 0 && a[i] < 100 ? 1 : 2;";
+    assert!(vector_loops(body) > 0);
+}
+
+/// A loop-invariant flag is not a comparison the engine can evaluate per lane.
+fn flag_clause_loops(second_clause: &str) -> usize {
+    let source = format!(
+        "fn update(mut d : i32[], a : i32[], flag : bool, n : i32) : void {{
+    for (i of 0..n) {{ d[i] = a[i] > 0 && {second_clause} ? 1 : 2; }}
+}}
+"
+    );
+    vector_loops_in(&source, "update")
+}
+
 #[test]
 fn test_autovec_clause_that_is_not_a_comparison_stays_scalar() {
-    let source = "fn update(mut d : i32[], a : i32[], flag : bool, n : i32) : void {
-    for (i of 0..n) { d[i] = a[i] > 0 && flag ? 1 : 2; }
+    assert_eq!(flag_clause_loops("flag"), 0);
 }
-";
-    let program = analyze_code(source).expect("the fixture compiles");
-    let update = program
-        .functions
-        .iter()
-        .find(|f| f.name == "update")
-        .expect("the fixture declares `update`");
-    let mut loops = VectorLoops::default();
-    loops.visit_block(&update.body);
-    assert_eq!(loops.found, 0);
+
+#[test]
+fn test_autovec_clause_that_is_a_comparison_beside_a_flag_parameter_selects_per_lane() {
+    assert!(flag_clause_loops("a[i] < 100") > 0);
+}
+
+/// The right clause calls `positive` or restates the comparison inline.
+fn call_clause_loops(second_clause: &str) -> usize {
+    let source = format!(
+        "fn positive(x : i32) : bool {{ return x > 0; }}
+fn update(mut d : i32[], a : i32[], n : i32) : void {{
+    for (i of 0..n) {{ d[i] = a[i] > 0 && {second_clause} ? 1 : 2; }}
+}}
+"
+    );
+    vector_loops_in(&source, "update")
 }
 
 #[test]
 fn test_autovec_right_clause_calling_a_function_stays_scalar() {
-    let source = "fn positive(x : i32) : bool { return x > 0; }
-fn update(mut d : i32[], a : i32[], n : i32) : void {
-    for (i of 0..n) { d[i] = a[i] > 0 && positive(a[i]) ? 1 : 2; }
+    assert_eq!(call_clause_loops("positive(a[i])"), 0);
 }
-";
-    let program = analyze_code(source).expect("the fixture compiles");
-    let update = program
-        .functions
-        .iter()
-        .find(|f| f.name == "update")
-        .expect("the fixture declares `update`");
-    let mut loops = VectorLoops::default();
-    loops.visit_block(&update.body);
-    assert_eq!(loops.found, 0);
+
+#[test]
+fn test_autovec_right_clause_restating_the_call_inline_selects_per_lane() {
+    assert!(call_clause_loops("a[i] > 0") > 0);
 }

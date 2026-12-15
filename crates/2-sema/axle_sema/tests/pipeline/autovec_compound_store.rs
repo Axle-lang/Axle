@@ -3,29 +3,15 @@
 //! assignment spelled out. Compiled from source: the front end folds
 //! `d[i] = d[i] op v` into the compound form before the vectoriser runs.
 
-use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use super::loop_shapes::vector_loops_in;
 
-use super::analyze_code;
-
-/// The vector loops the rewrite built: the `for` loops, which a source
-/// written with `for … of` alone does not hold.
-#[derive(Default)]
-struct VectorLoops {
-    found: usize,
-}
-
-impl HirVisit for VectorLoops {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::ForLoop(_)) {
-            self.found += 1;
-        }
-        walk_hir_stmt(self, stmt);
-    }
+/// The vector loops `source` leaves in its function `update`.
+fn update_loops(source: &str) -> usize {
+    vector_loops_in(source, "update")
 }
 
 fn vector_loops(body: &str) -> usize {
-    vector_loops_in(&format!(
+    update_loops(&format!(
         "fn update(mut d : f32[], s : f32[], n : i32) : void {{
     for (i of 0..n) {{ {body} }}
 }}
@@ -35,7 +21,7 @@ fn vector_loops(body: &str) -> usize {
 
 /// An in-place update of an `i32` element, with `k` a count the loop does not change.
 fn integer_update_vector_loops(body: &str) -> usize {
-    vector_loops_in(&format!(
+    update_loops(&format!(
         "fn update(mut d : i32[], s : i32[], k : i32, n : i32) : void {{
     for (i of 0..n) {{ {body} }}
 }}
@@ -45,7 +31,7 @@ fn integer_update_vector_loops(body: &str) -> usize {
 
 /// An integer fold into a scalar local.
 fn integer_fold_vector_loops(body: &str) -> usize {
-    vector_loops_in(&format!(
+    update_loops(&format!(
         "fn update(s : i32[], n : i32) : i32 {{
     var acc : i32 = 0;
     for (i of 0..n) {{ {body} }}
@@ -53,18 +39,6 @@ fn integer_fold_vector_loops(body: &str) -> usize {
 }}
 "
     ))
-}
-
-fn vector_loops_in(source: &str) -> usize {
-    let program = analyze_code(source).expect("the fixture compiles");
-    let update = program
-        .functions
-        .iter()
-        .find(|f| f.name == "update")
-        .expect("the fixture declares `update`");
-    let mut loops = VectorLoops::default();
-    loops.visit_block(&update.body);
-    loops.found
 }
 
 #[test]

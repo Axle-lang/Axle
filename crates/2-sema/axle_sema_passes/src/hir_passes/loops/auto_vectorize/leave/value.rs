@@ -3,7 +3,8 @@
 //! Entry: a [`ChunkLowering`] and the id of a node the engine accepted. Exit:
 //! the HIR expression computing that node for every lane of the chunk, or the
 //! inconsistency refusal when the node is one the engine never lets reach a
-//! lane (a comparison outside a select, the induction, an accumulator).
+//! lane (the induction, an accumulator). A mask node is built as the integer
+//! mask of its lane.
 //!
 //! Every operation is rebuilt as the body wrote it; the one rewrite is the
 //! fused multiply-add, and only where the plan lists the addition.
@@ -47,7 +48,11 @@ impl Vectorizer<'_> {
             }
             Expr::Temp(temp) => {
                 let local = lowering.local_of(*temp)?;
-                Ok(self.local_ref(local, &shape.vec(), span))
+                let ty = emission.vector_type(id)?;
+                Ok(self.local_ref(local, &ty, span))
+            }
+            Expr::Compare { .. } | Expr::MaskBinary { .. } | Expr::MaskNot { .. } => {
+                self.mask_value(lowering, id)
             }
             Expr::Unary { op, operand } => {
                 let operand = self.vector_of(lowering, *operand)?;
@@ -76,7 +81,7 @@ impl Vectorizer<'_> {
                 let operand = self.vector_of(lowering, *operand)?;
                 Ok(self.vector_call(from, VectorOp::Convert { to }, vec![operand], span))
             }
-            Expr::Compare { .. } | Expr::Induction | Expr::Accumulator(_) | Expr::Opaque(_) => {
+            Expr::Induction | Expr::Accumulator(_) | Expr::Opaque(_) => {
                 Err(Refusal::inconsistent())
             }
         }

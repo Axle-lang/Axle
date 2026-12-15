@@ -8,8 +8,14 @@
 // boundary values of every relation, and — for the float cases — NaN lanes,
 // which answer false for every ordered relation and true for `!=`.
 //
-// exit codes: 1..17 — the case of `check` that disagrees with its twin, counted
-// from 1 in the order they are written; a failing size adds 17 per size index.
+// `rightOnly` is the case whose right clause alone loads `b`: it stays scalar,
+// so its twin proves nothing about agreement. It is run twice, once against
+// full buffers, and once against a `b` of one element behind a left clause
+// that is false past the first lane, where a load the engine made on every
+// lane would run off the buffer and trap.
+//
+// exit codes: 1..18 — the case of `check` that disagrees with its twin, counted
+// from 1 in the order they are written; a failing size adds 18 per size index.
 
 fn andVector(mut d : i32[], a : i32[], b : i32[], n : i32) {
     for (i of 0..n) { d[i] = a[i] > b[i] && b[i] > 0 ? a[i] : b[i]; }
@@ -300,6 +306,15 @@ fn check(n : i32) : i32 {
     rightOnlyVector(mut dv, a, b, n);
     rightOnlyScalar(mut ds, a, b, n);
     if (!sameInts(dv, ds)) { return 17; }
+
+    var gate : i32[] = new i32[64];
+    var shortB : i32[] = new i32[1];
+    for (k of 0..64) { gate[k] = -1 - k; dv[k] = -999; ds[k] = -999; }
+    gate[0] = 1;
+    shortB[0] = 1;
+    rightOnlyVector(mut dv, gate, shortB, n);
+    rightOnlyScalar(mut ds, gate, shortB, n);
+    if (!sameInts(dv, ds)) { return 18; }
     return 0;
 }
 
@@ -308,7 +323,7 @@ fn main() : i32 {
     for (k of 0..sizes.length) {
         let failed : i32 = check(sizes[k]);
         if (failed != 0) {
-            return 17 * (k as i32) + failed;
+            return 18 * (k as i32) + failed;
         }
     }
     return 0;

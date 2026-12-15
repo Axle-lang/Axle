@@ -172,9 +172,15 @@ Two call shapes exist, depending on whether the operation *produces* a vector or
 | `Tx<L>.load(buf, i)` | `(elem[] \| elem[N], int) → Tx<L>` | typed load at `&buf[i]`, alignment 1; the index is any integer width |
 | `Tx<L>(v0, …)` | `(elem × L) → Tx<L>` | literal-list constructor: exactly `lanes` arguments |
 | `Tx<L>.select(mask, a, b)` | `(iWxL, Tx<L>, Tx<L>) → Tx<L>` | masked blend; the mask is the matching integer shape (`f32xN` takes `i32xN`, `f64xN` takes `i64xN`); an integer-lane vector is its own mask |
-| `Tx<L>.convert(v)` | `(UxL) → Tx<L>` | each lane converted to `T`, lane count kept: a wider lane extends by `v`'s signedness, a narrower one keeps the low bits; integer lanes only |
+| `Tx<L>.convert(v)` | `(UxL) → Tx<L>` | each lane converted to `T` as the scalar `as` converts it, lane count kept. |
 | `Tx<L>.saturate(v)` | `(UxL) → Tx<L>` | each lane narrowed to `T` and clamped to `T`'s range instead of wrapped: the pack back to 8 or 16 bits; integer lanes only |
 | `Tx<L>.reinterpret(v)` | `(any shape of the same width) → Tx<L>` | the same bits read as `Tx<L>`, as in `u16x8.reinterpret(i16x8)` |
+
+More on the rows above:
+
+- `Tx<L>.convert(v)`: Between integers, a wider lane extends by `v`'s signedness and a narrower one
+  keeps the low bits. An integer becomes the nearest float; a float becomes an integer toward zero,
+  clamped to the range, with a NaN giving `0`; `f32` and `f64` widen and narrow
 
 **Instance methods** are called on the vector **value** (`v.method(…)`):
 
@@ -182,8 +188,8 @@ Two call shapes exist, depending on whether the operation *produces* a vector or
 |---|---|---|
 | `v.store(buf, i)` | `(elem[] \| elem[N], int) → void` | typed store at `&buf[i]`, alignment 1; the index is any integer width |
 | `a.fma(b, c)` | `(Tx<L>, Tx<L>) → Tx<L>` | fused multiply-add, `a * b + c`; float lanes only |
-| `v.sum()` | `() → elem` | horizontal sum |
-| `v.max()` / `v.min()` | `() → elem` | horizontal maximum or minimum; signed lanes use `smax` and `smin`, unsigned lanes `umax` and `umin` |
+| `v.sum()` | `() → elem` | horizontal sum. |
+| `v.max()` / `v.min()` | `() → elem` | horizontal maximum or minimum. |
 | `v.shuffle(idx)` | `(i32[N]) → TxN` | lanes of `v` picked by a compile-time index array; each entry is in `[0, lanes)`. `N` indices give `N` lanes, so this also splits a vector: `v.shuffle([4, 5, 6, 7])` is the high half |
 | `a.shuffle(b, idx)` | `(Tx<L>, i32[N]) → TxN` | the same over two vectors: entries in `[0, L)` pick from `a`, entries in `[L, 2L)` pick from `b`. Joins, interleaves and reorders across both |
 | `a.eq(b)` | `(Tx<L>) → iWxL` | lane-wise equality: `-1` (all bits set) where lanes match, `0` elsewhere, in the matching integer-mask shape |
@@ -198,6 +204,15 @@ Two call shapes exist, depending on whether the operation *produces* a vector or
 | `v.leadingZeros()` / `v.popcount()` | `() → Tx<L>` | leading zero bits (a zero lane answers its width) and set bits, per lane; integer lanes |
 | `v[k]` / `v.lane(k)` | `(const int) → elem` | extracts lane `k`; `k` is a literal constant in `[0, lanes)` |
 | `v.withLane(k, x)` | `(const int, elem) → Tx<L>` | non-destructive lane insert: a new vector; `k` is a constant in `[0, lanes)`; `v` is unchanged |
+
+More on the rows above:
+
+- `v.sum()`: On float lanes the order is fixed: the low half of the lanes is added to the high half,
+  then again, to one lane, so `f32x8` is `((x0+x4)+(x2+x6)) + ((x1+x5)+(x3+x7))`. The answer is the
+  same on every machine, and a sum of `-0.0` lanes is `-0.0`
+- `v.max()` / `v.min()`: Float lanes pair the same halves, each pair by the scalar `max` / `min`
+  rule (`a > b ? a : b`): a NaN answers as that rule composes, deterministically. Signed integer
+  lanes use `smax` and `smin`, unsigned lanes `umax` and `umin`
 
 The split is deliberate. An operation that acts on an existing vector is only
 the value-receiver form. The type-name spelling of an instance operation, such
@@ -381,13 +396,22 @@ let w : f64x4 = v.withLane(2, 99.0);       // <10, 20, 99, 40>; v unchanged
 
 | Code | Trigger |
 |---|---|
-| **E0001** | An operator on mismatched vector shapes (`u32x4 + i32x4`, `a & b` across lane counts), a vector beside a scalar where no broadcast is allowed (`a & 1`), a bitwise operator on float lanes, a shift count of the wrong scalar type, or a literal shift count outside `0..width`. |
+| **E0001** | An operator on mismatched vector shapes (`u32x4 + i32x4`, `a & b` across lane counts). |
 | **E0714** | An unknown method on a vector type (`f32x8.frobnicate()`), or the type-name spelling of an instance operation (`f32x8.sum(v)` instead of `v.sum()`, `i32x4.lt(a, b)` instead of `a.lt(b)`). |
 | **E0715** | Wrong number of arguments, as in `a.fma(b)`: `fma` takes two operands. |
-| **E0716** | An argument of the wrong type. This includes `a.lt(b)` or `a.eq(b)` on two different shapes, such as `i32x8.gt(u32x8)`. Also a lane index (`v[k]`, `lane`, `withLane`) that is not a constant or is outside `[0, lanes)`, a shuffle index that is out of range or whose count makes no vector type (`i32x4` with three indices), a shuffle mask held in a binding, and a conversion that breaks its width rule (`i32x4.convert(i16x8)`, `i32x8.saturate(i16x8)`, `i32x8.reinterpret(i16x8)`). |
+| **E0716** | An argument of the wrong type. This includes `a.lt(b)` or `a.eq(b)` on two different shapes, such as `i32x8.gt(u32x8)`. |
 | **E0717** | A literal-list constructor with the wrong lane count, as in `f32x8(1.0, 2.0)`. |
-| **E0718** | A float-only operation (`fma`) on integer lanes, an integer-only operation (`movemask`, `convert`, `laneMin`, `mulHigh`, …) on float lanes, `abs` on unsigned lanes, or `dotPairs` on lanes with no signed pair sum. |
+| **E0718** | A float-only operation (`fma`, `sqrt`, `floor`, `ceil`, `trunc`, `round`) on integer lanes. |
 | **E0292** | `@vectorize(width: N)` asks for more lanes than the build's target CPU can execute. See [annotations](./annotations.md#vectorizewidth-n). |
+
+More on the rows above:
+
+- **E0001** also: a vector beside a scalar where no broadcast is allowed (`a & 1`), a bitwise operator on float lanes, a shift count of the wrong scalar type, or a literal shift count outside `0..width`.
+- **E0716** Also a lane index (`v[k]`, `lane`, `withLane`) that is not a constant or is outside
+  `[0, lanes)`, a shuffle index that is out of range or whose count makes no vector type (`i32x4` with
+  three indices), a shuffle mask held in a binding, and a conversion that breaks its width rule
+  (`i32x4.convert(i16x8)`, `i32x8.saturate(i16x8)`, `i32x8.reinterpret(i16x8)`).
+- **E0718** also: an integer-only operation (`movemask`, `saturate`, `addSaturating`, `mulHigh`, …) on float lanes, `abs` on unsigned lanes, or `dotPairs` on lanes with no signed pair sum.
 
 ### Constraints
 
@@ -464,12 +488,22 @@ Inside that statement, these expressions vectorise:
 | **AXPY** (scale and add) | `d[i] = k * a[i] + b[i]` | on float lanes, with an FMA-capable host, contracts into one `fma` |
 | `+`, `-`, `*` | `d[i] = a[i] - b[i]` | the core arithmetic |
 | **integer** negation | `d[i] = -a[i]` | lowered to `0 - a[i]`, which is exact for integers |
+| **float** negation | `d[i] = -f[i]` | flips the sign bit, so `-0.0` and `+0.0` stay distinct |
+| **shifts** | `d[i] = a[i] << 3`, `a[i] >> k` | `k` is the same in every lane; `>>` keeps the sign, `>>>` does not |
+| **in-place update** | `d[i] += a[i]`, `d[i] <<= 2` | the element is read and written at one index |
+| **joined tests** | `d[i] = a[i] > b[i] && b[i] > 0 ? 1 : 2` | `&&`, `\|\|` and `!` join comparisons into one condition |
 | `/` by a **non-trapping literal** | `d[i] = a[i] / 4` | integer: the divisor is neither `0` nor `-1`; float: any literal divisor |
 
-**The accumulator reduction.** The body is `acc = acc + <expression>`, where the
-expression is an element-wise addend over `s[i]` as above, and `acc` is a scalar
-local. The addend is vectorised into per-lane partial sums, which are combined
-with a horizontal `sum()` after the loop.
+**Named conditions.** A `bool` bound to a test, `let m = a[i] > b[i] && b[i] > 0;`,
+is computed once and read by every condition that names it: `m ? x : y`,
+`if (m) { … }`, `!m`, `m && n`. It stays a condition: storing it, returning it
+or assigning it a second time keeps the loop scalar. A `bool` parameter, or a
+local the loop never writes, is one answer for every lane and is no test of
+them: a condition that reads one keeps the loop scalar too.
+
+**Conditional stores.** `if (c) { d[i] = x; } else { d[i] = y; }` (and an
+`else if` chain that ends in `else`) is one store of `c ? x : y`. An `if` with no
+`else` is not vectorised: it stores on some iterations only.
 
 - An **integer** accumulator is rewritten unconditionally, because integer
   addition is associative, so the lane split changes nothing.
@@ -539,16 +573,22 @@ at a non-negative literal. Otherwise the loop stays scalar.
 | **Float reductions without `@float(fast)`** | splitting a float sum into lane partials changes its rounding |
 | **A read of the previous result**: `d[i] = d[i-1] + a[i]` | each lane needs the lane before it, so the lanes are not independent |
 | **A shifted read behind the index of an array that may alias the destination**: `d[i] = a[i-1]` where `a` is a parameter | the compiler cannot prove `a` and `d` are different arrays, so it keeps the original order |
-| **A float into an integer, or a 64-bit or unsigned 32-bit integer into a float**: `d[i] = f[i] as i32`, `d[i] = l[i] as f64` over `i64` | the scalar `as` saturates and has no packed instruction, so a vector loop would only run one conversion per element behind a vector prologue. Signed integers of up to 32 bits and unsigned ones of up to 16 into floats, and `f32` with `f64`, are vectorised |
-| **`%` by a divisor that could trap, or over floats**: `d[i] = a[i] % x`, `d[i] = f[i] % 2.0` | a remainder by a literal other than `0` and `-1` is vectorised. By a variable it could trap on an element the scalar loop skips, and a float remainder is one library call per element |
+| **A float into an integer, or a 64-bit or unsigned 32-bit integer into a float**: `d[i] = f[i] as i32`, `d[i] = l[i] as f64` over `i64` | the scalar `as` saturates and has no packed instruction, so a vector loop would only run one conversion per element behind a vector prologue. |
+| **`%` by a divisor that could trap, or over floats**: `d[i] = a[i] % x`, `d[i] = f[i] % 2.0` | a remainder by a literal other than `0` and `-1` is vectorised. |
 | **A shift by a count that changes from one element to the next**: `d[i] = a[i] << b[i]` | a per-lane count has no single-instruction form before AVX2. A shift by a literal, or by a value the loop never writes, is vectorised |
 | **Runtime or trapping `/`**: `d[i] = a[i] / x` | a vector divide guard would abort a whole chunk, changing which stores had already happened |
 | **Fixed-size `T[N]` destinations** | the array is the storage, and the loop stays scalar |
 | **`if` with no `else` that stores** | a one-armed store writes only some iterations |
-| **A conditional arm, or the right-hand side of `&&` / `\|\|`, that reads an element nothing else in the iteration reads**: `d[i] = a[i] > 0 && b[i] > 0 ? 1 : 2` | every clause and both arms run for every lane, so the load could touch memory the scalar loop never would. Read each array once before the test (`a[i] > b[i] && b[i] > 0`) and the loop is vectorised |
+| **A conditional arm, or the right-hand side of `&&` / `\|\|`, that reads an element nothing else in the iteration reads**: `d[i] = a[i] > 0 && b[i] > 0 ? 1 : 2` | every clause and both arms run for every lane, so the load could touch memory the scalar loop never would. |
 | **Calls, nested loops, `break`, stores through a field in the body** | outside the shapes above |
 | **Computed indices**: `s[2 * i]`, `s[j]` | one lane per iteration at a literal distance is what a vector load reads |
 | **A loop whose start is a runtime value, over a buffer of unknown length** | the bounds precheck covers the end of the range only, so it needs a literal start |
+
+More on the rows above:
+
+- Conversions into and out of floats: Signed integers of up to 32 bits and unsigned ones of up to 16 into floats, and `f32` with `f64`, are vectorised
+- Remainders: By a variable it could trap on an element the scalar loop skips, and a float remainder is one library call per element
+- Conditional arms: Read each array once before the test (`a[i] > b[i] && b[i] > 0`) and the loop is vectorised
 
 A counted `while` is read as the range its counter walks, and is rewritten like
 the `for` over that range. The counter is declared on the line just above the
@@ -684,13 +724,18 @@ Sets the unroll factor to `N`. `N` must be a positive integer literal.
 |---|---|
 | No implicit broadcasting: `f64x4 + 1.0` is rejected | use `f64x4.splat(1.0)`. The one exception is a shift count, which may be a scalar of the lane type. |
 | No implicit lane-shape conversion | change a lane type with `convert`, `saturate` or `reinterpret`, and a lane count with `shuffle` |
-| A `f32` lane literal cannot be written directly | a bare `0.0` is an `f64`, and there is no `f32` suffix. Bind an annotated `let` first. |
+| A float literal is an `f32` only where an `f32` is expected | `f32x8.splat(0.5)`, `f32x4(1.0, 2.0, 3.0, 4.0)`, `v.withLane(k, 0.5)` and `let x : f32 = 0.5` take the lane's type. |
 | A `shuffle` index array must sit inline at the call | LLVM's `shufflevector` needs the permutation as a constant operand |
-| The automatic rewrite is deliberately partial | `while` loops that are not counted by a step of one, `match` arms, `%` by a variable, shifts by a per-element count, stencils over arrays that may alias, fixed-size destinations and runtime loop starts over unknown-length buffers stay scalar. Use the manual surface there. |
+| The automatic rewrite is deliberately partial | `while` loops that are not counted by a step of one, `match` arms, `%` by a variable, shifts by a per-element count. |
 | Float reductions need `@float(fast)` | splitting a float sum into lane partials changes its rounding |
 | A signed and an unsigned lane shape never mix | `u32x4 + i32x4` is rejected with **E0001** |
 | `dotPairs` and `abs` are signed-only | each violation is **E0718** |
 | The lane cap follows the build's target CPU | `@vectorize(width: N)` above the cap is **E0292**; the default target allows 128-bit vectors, raised by `--target-cpu`, `--target-features` or `native` |
+
+More on the rows above:
+
+- Float literals: A negated literal (`-1.5`) and a literal in arithmetic with an `f32` stay `f64`: bind an annotated `let` first.
+- Automatic rewrite, continued: stencils over arrays that may alias, fixed-size destinations and runtime loop starts over unknown-length buffers stay scalar. Use the manual surface there.
 
 The per-construct tables above ([Constraints](#constraints) and
 [What the rewrite does NOT do](#what-the-rewrite-does-not-do)) carry the detail

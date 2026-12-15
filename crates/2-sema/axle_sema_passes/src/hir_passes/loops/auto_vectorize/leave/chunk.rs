@@ -139,7 +139,7 @@ impl Vectorizer<'_> {
         let emission = lowering.emission;
         let span = emission.site.span;
         let lane = emission.node(value)?.lane;
-        let ty = emission.shape(lane)?.vec();
+        let ty = emission.vector_type(value)?;
         let init = self.vector_of(lowering, value)?;
         let local = self.fresh_local(&ty, span).ok_or_else(Refusal::exhausted)?;
         Ok(BoundVector {

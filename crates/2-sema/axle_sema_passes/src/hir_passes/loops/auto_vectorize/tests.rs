@@ -1524,3 +1524,97 @@ fn test_run_leaves_the_index_additions_of_an_unguarded_read_wrapping() {
         "{additions:?}"
     );
 }
+
+// ── a `bool` read as a test ───────────────────────────────────────────────
+
+const FLAG_PARAMETER: u32 = 3;
+const NAMED_FLAG: u32 = 31;
+
+fn flag_parameter() -> HirExpr {
+    node(
+        HirType::Bool,
+        HirExprKind::Param(ParamId::new(FLAG_PARAMETER)),
+    )
+}
+
+fn not(operand: HirExpr) -> HirExpr {
+    node(
+        HirType::Bool,
+        HirExprKind::Unary(HirUnaryExpr {
+            op: UnaryOp::LogicalNot,
+            operand: Box::new(operand),
+            exactness: Default::default(),
+        }),
+    )
+}
+
+/// `d[i] = test ? a[i] : b[i]`.
+fn selected_by_test(test: HirExpr) -> Vec<HirStmt> {
+    let chosen = ternary(
+        test,
+        load(SOURCE, HirType::I32),
+        load(OTHER_SOURCE, HirType::I32),
+        HirType::I32,
+    );
+    vec![counted(
+        local(BOUND, HirType::I32),
+        vec![store(DESTINATION, HirType::I32, chosen)],
+    )]
+}
+
+/// A value the loop never writes is one answer for every lane, so it is no test
+/// of them: the journal names the flag, not an unknown expression.
+#[test]
+fn test_run_names_a_bool_parameter_read_as_a_test_a_flag() {
+    let outcome = rewrite(selected_by_test(flag_parameter()), FpMode::default());
+    assert!(!vectorised(&outcome));
+    assert_eq!(declined(&outcome).0, Blocker::FlagNotATest);
+}
+
+#[test]
+fn test_run_names_a_negated_bool_parameter_a_flag() {
+    let outcome = rewrite(selected_by_test(not(flag_parameter())), FpMode::default());
+    assert!(!vectorised(&outcome));
+    assert_eq!(declined(&outcome).0, Blocker::FlagNotATest);
+}
+
+/// `let m = !flag; d[i] = m ? a[i] : b[i]`: the refusal is the one the negated
+/// operand names, not the statement's.
+#[test]
+fn test_run_names_a_bool_bound_to_a_negated_parameter_a_flag() {
+    let declaration = statement(HirStmtKind::VariableDecl(HirVariableDecl {
+        local: LocalId::new(NAMED_FLAG),
+        name: "m".into(),
+        ty: HirType::Bool,
+        init: Some(not(flag_parameter())),
+        mutability: Mutability::Immutable,
+    }));
+    let chosen = ternary(
+        local(NAMED_FLAG, HirType::Bool),
+        load(SOURCE, HirType::I32),
+        load(OTHER_SOURCE, HirType::I32),
+        HirType::I32,
+    );
+    let body = vec![counted(
+        local(BOUND, HirType::I32),
+        vec![declaration, store(DESTINATION, HirType::I32, chosen)],
+    )];
+    let outcome = rewrite(body, FpMode::default());
+    assert!(!vectorised(&outcome));
+    assert_eq!(declined(&outcome).0, Blocker::FlagNotATest);
+}
+
+/// The control: the same select over a comparison vectorises.
+#[test]
+fn test_run_vectorises_a_select_over_a_comparison_beside_the_flag_cases() {
+    let wins = compare(
+        CmpOp::Greater,
+        load(SOURCE, HirType::I32),
+        load(OTHER_SOURCE, HirType::I32),
+        HirType::I32,
+    );
+    assert!(vectorised(&rewrite(
+        selected_by_test(not(wins)),
+        FpMode::default()
+    )));
+}

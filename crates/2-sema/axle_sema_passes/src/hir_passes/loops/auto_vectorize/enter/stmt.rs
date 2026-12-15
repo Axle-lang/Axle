@@ -14,7 +14,7 @@ use axle_hir::expr::{HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLV
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use axle_sema_kernel::vectorize::{
-    AccumulatorId, BinaryOp, Expr, Lane, ReduceOp, Stmt, TempId, TrapRisk, Unsupported,
+    AccumulatorId, BinaryOp, Expr, Lane, ReduceOp, Stmt, TrapRisk, Unsupported,
 };
 
 use super::describer::{id_of, Describer};
@@ -80,8 +80,30 @@ impl Describer<'_> {
         }
     }
 
+    /// `let m = test;` — a mask the loop names and reads as a condition.
+    fn mask_declaration(&mut self, declaration: &HirVariableDecl) -> Stmt {
+        let init = declaration
+            .init
+            .as_ref()
+            .filter(|init| self.is_test(init))
+            .filter(|_| !self.written.locals.contains(&declaration.local));
+        let Some(init) = init else {
+            return Stmt::Unsupported(Unsupported::Flag);
+        };
+
+        // A part with no lane is an `Opaque` node, refused before this statement.
+        let value = self.mask(init);
+        let lane = self.lane_of(value);
+        let temp = self.define_mask_temp(declaration.local, lane);
+        Stmt::Let { temp, value }
+    }
+
     /// `let x = value;` — a temporary the loop defines and reads.
     fn declaration(&mut self, declaration: &HirVariableDecl) -> Stmt {
+        if declaration.ty.is_bool() {
+            return self.mask_declaration(declaration);
+        }
+
         let (Some(init), Some(lane)) = (declaration.init.as_ref(), lane::of_type(&declaration.ty))
         else {
             return Stmt::Unsupported(Unsupported::Statement);
@@ -96,8 +118,7 @@ impl Describer<'_> {
             return Stmt::Unsupported(Unsupported::ElementType);
         }
 
-        let temp = TempId(id_of(self.temps.len()));
-        self.temps.insert(declaration.local, temp);
+        let temp = self.define_temp(declaration.local);
         Stmt::Let { temp, value }
     }
 

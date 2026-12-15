@@ -4,7 +4,12 @@
 // `>>>` is logical on both, and a count the loop does not change is the same in
 // every lane. Each vector loop is compared with a scalar twin carrying
 // `@vectorize(disable)`, over negative values, the lane's extremes and the
-// counts at both ends of the lane width.
+// counts across the lane width and well beyond both of its ends: a count is
+// taken modulo the width, so one past it or below zero must agree with its twin.
+
+// The counts the loops below sweep: negative ones and ones past the 32-bit lane.
+const LOWEST_COUNT : i32 = -40;
+const HIGHEST_COUNT : i32 = 80;
 
 fn shiftRightVector(mut d : i32[], s : i32[], n : i32) {
     for (i of 0..n) { d[i] = s[i] >> 2; }
@@ -124,7 +129,7 @@ fn main() : i32 {
     shiftUnsignedScalar(mut unsignedScalar, unsigned, count);
     for (k of 0..19) { if (unsignedVector[k] != unsignedScalar[k]) { return 4; } }
 
-    for (rotation of 1..32) {
+    for (rotation of LOWEST_COUNT..HIGHEST_COUNT) {
         shiftByCountVector(mut unsignedVector, unsigned, rotation as u32, count);
         shiftByCountScalar(mut unsignedScalar, unsigned, rotation as u32, count);
         for (k of 0..19) { if (unsignedVector[k] != unsignedScalar[k]) { return 5; } }
@@ -144,7 +149,7 @@ fn main() : i32 {
     shiftInPlaceLogicalScalar(mut signedScalar, count);
     for (k of 0..19) { if (signedVector[k] != signedScalar[k]) { return 8; } }
 
-    for (shift of 0..32) {
+    for (shift of LOWEST_COUNT..HIGHEST_COUNT) {
         for (k of 0..19) { unsignedVector[k] = unsigned[k]; unsignedScalar[k] = unsigned[k]; }
         shiftInPlaceLeftByCountVector(mut unsignedVector, shift as u32, count);
         shiftInPlaceLeftByCountScalar(mut unsignedScalar, shift as u32, count);

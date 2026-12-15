@@ -68,6 +68,12 @@ impl Lane {
         }
     }
 
+    /// `true` when both lanes are as many bits wide, whatever they mean: the
+    /// one comparison a mask admits, since a mask has a width and no class.
+    pub fn has_width_of(self, other: Lane) -> bool {
+        self.bits == other.bits
+    }
+
     /// `true` for an integer lane, signed or not.
     pub fn is_integer(self) -> bool {
         !self.is_float()

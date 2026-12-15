@@ -16,11 +16,15 @@ then the dependence rule, then the plan.
 | Module | Carries | Engine guarantees | Caller must guarantee | Consumer |
 |---|---|---|---|---|
 | `description` | `Loop`: the trip count, the start, the expression arena (`Expr`), the statements (`Stmt`), the proven-distinct buffer pairs | an id that names nothing, or a node that reads a later one, is a refusal (`MalformedDescription`), never a panic | each access index is a `Recurrence` over `INDUCTION_LEVEL` with the induction's first value as origin; a value it broadcasts is one the body never writes; a form it cannot express is `Opaque` | `axle_sema_passes::hir_passes::loops::auto_vectorize::enter` |
-| `access` | `Access`: a buffer, an index `Recurrence`, the guard its scalar access owed; `AccessShape`: one element per iteration at an offset, or one *member* of a record of 2 to `MAX_INTERLEAVE_STRIDE` elements | a stride outside that range, a backward walk or a runtime offset is a refusal (`NonUnitStride`, `OffsetNotConstant`); a member outside its record is `InterleaveOffsetOutsideStride` | the index is the one the scalar access computed, so `3 * i + 1` is member 1 of a record of 3 | the same |
+| `access` | `Access`: a buffer, an index `Recurrence`, the guard its scalar access owed; `AccessShape` | a stride outside that range, a backward walk or a runtime offset is a refusal (`NonUnitStride`, `OffsetNotConstant`); a member outside its record is `InterleaveOffsetOutsideStride` | the index is the one the scalar access computed, so `3 * i + 1` is member 1 of a record of 3 | the same |
 | `lane` | `Lane { bits, class }`: signed, unsigned or float, with its width; `Lane::can_hold` says whether a literal is one the lane represents exactly | a width with no vector form is refused (`LaneNotVectorisable`) | the class is the language's own for the scalar type | the same |
+| `operators` | `BinaryOp`, `UnaryOp`, `CompareOp`, `MaskOp`, `TrapRisk`: what a node computes with | a bitwise or shift operator over floats, a remainder over floats and a shift count that varies are refusals | `TrapRisk::May` where a lane the scalar loop skips could trap | `check` |
+| `mask` | which nodes hold a mask, how many the loop computes, and where a mask may be read | a mask read as a number is `MaskUsedAsValue`, a non-mask where a mask is expected is `MaskExpected`, masks agree by width alone | masks are only comparisons, joins, negations and temporaries bound to them | `check`, `Plan::is_mask`, `Plan::masks_computed` |
 | `check` | every reason a loop stays scalar | the first reason found, as a `Refusal` variant | the `Target`'s float contract is the function's | `plan` |
 | `plan` | `Target` in; `Plan` out: lanes, remainder (`Tail`), accumulators, cleanup, fused multiply-adds, guards owed | total — every description gets a `Verdict`; `#[must_use]` | the target's register widths are the code's, not the compiling machine's | `axle_sema_passes::hir_passes::loops::auto_vectorize::leave` |
 | `refusal` | one `Refusal` variant per reason | no text: the consumer words each in its own journal, behind an exhaustive `match` | — | `auto_vectorize/refusal.rs` |
+
+`AccessShape` is one element per iteration at an offset, or one *member* of a record of 2 to `MAX_INTERLEAVE_STRIDE` elements.
 
 ```text
 caller's loop ──► description::Loop ──► plan(&Loop, &Target) ──► Verdict
@@ -60,24 +64,67 @@ touches nothing the scalar iterations did not:
 |---|---|
 | every member offset is in `[0, s)` | `InterleaveOffsetOutsideStride` |
 | the members the body reads, per `(buffer, stride)`, cover `0..s`: a wide read of a record with a member missing would touch the elements of the gap | `InterleaveGroupHasGap` |
-| no buffer read at a stride may overlap a buffer the body stores into: the wide read comes before the chunk's stores, where a later lane's read would have followed an earlier lane's write. The proof is the caller's distinct pairs; a buffer is never distinct from itself | `InterleavedBufferMayBeWritten` |
+| no buffer read at a stride may overlap a buffer the body stores into | `InterleavedBufferMayBeWritten` |
 | a store is at the induction's own element | `NonUnitStride` |
+
+The wide read comes before the chunk's stores, where a later lane's read would have followed an earlier lane's write. The proof is the caller's distinct pairs; a buffer is never distinct from itself.
 
 A restated guard of a member walks the record: `OwedAccess` carries the stride, so
 the last index checked is `s · (end − 1) + member`. A load under a select arm is
 reached only when the same `(buffer, shape)` is read unconditionally, the members
 of a record included.
 
-`OwedAccess::elements_read` answers how far a restated guard must reach from the
-index it names: `stride - member` for a member inside its record, the whole record
-for a member outside it (below the record, at its end, or at an extreme offset), so
-the arithmetic never leaves the record width and cannot overflow.
+`OwedAccess::elements_read` answers how far a restated guard must reach from the index it names: `stride - member` for a member inside its record, the whole record for a member outside it (below the record, at its end, or at an extreme offset).
+
+The arithmetic never leaves the record width and cannot overflow.
+
+## Masks
+
+A comparison produces a mask: the lanes where a relation holds. The engine
+treats a mask as a thing of its own, not as a value of any lane
+(`mask.rs`, `Plan::is_mask`, `Plan::masks_computed`).
+
+| Node | Is a mask when |
+|---|---|
+| `Compare` | always |
+| `MaskBinary { And \| Or }` | always; both operands are masks of one lane width |
+| `MaskNot` | always; the operand is a mask |
+| `Temp` | the `let` that defines it binds a mask |
+
+A mask is read by three things, and refused anywhere else
+(`MaskUsedAsValue`):
+
+| Reader | What it takes the mask for |
+|---|---|
+| a `Select`, as its condition | the lanes that take the first arm |
+| `MaskBinary`, `MaskNot` | the masks it joins or negates |
+| a `let` | a name for it; later reads are the temporary |
+
+A joined mask evaluates both operands for every lane, where the scalar test
+skips the right one after a decisive left one. The right operand is therefore
+walked like a select arm: a load under it is *speculative* and is accepted only
+when the iteration reads the same `(buffer, offset)` anyway
+(`SpeculatedLoadUnreached`). A mask has a width and no class: the lane of a
+mask node says how wide its vector is, masks join, negate and select by width
+alone (`MaskWidthMismatch`), and the caller builds a mask node as the integer
+mask of that width, `-1` where it holds and `0` elsewhere. A select condition or
+an operand of a mask operation that holds no mask is `MaskExpected`, one refusal
+for one fault.
+
+`Plan::masks_computed` counts the masks the vector loop builds: a comparison, a
+join and a negation each count one, and a read of a named mask counts none, so a
+mask read by two selects is one mask.
+
+The per-node checks run before the mask-use check, so a loop that breaks both is
+refused for the per-node reason first. A temporary defined twice is named by its
+first `let`, and the statement checks refuse the second.
 
 ## Bounded walks
 
 Every walk over the description's expression tree stops at one visit budget,
 `EXPANSION_LIMIT` (`crates/2-sema/axle_sema_kernel/src/vectorize/loads.rs`), and
-answers `Refusal::TooLarge` past it: the load walk of a statement and the
+answers `Refusal::TooLarge` past it: the load walk of a statement (a chain of joined tests included: each clause is
+a few nodes of the budget) and the
 uniformity walk of a shift count (`check.rs::is_uniform`). A shared operand is
 visited once per path to it, so a description built as layered sharing is
 exponential in its depth; the budget makes the cost and the stack independent of
@@ -105,10 +152,13 @@ zero or below structurally unable to pass the end.
 
 ## Speculated lanes
 
-A `Select` evaluates both arms for every lane. A load under an arm is accepted only
-when the iteration reaches the same `(buffer, offset)` anyway — an unconditional
-load or the destination of a store — so no lane touches memory the scalar loop
-would not. A `Binary` flagged `TrapRisk::May` is refused anywhere.
+A `Select` evaluates both arms for every lane, and a joined mask evaluates its right
+operand for every lane. A load under an arm or under a right operand, however
+deeply nested, is accepted only when the iteration reaches the same
+`(buffer, offset)` anyway — an unconditional load or the destination of a store —
+so no lane touches memory the scalar loop would not
+(`SpeculatedLoadUnreached`). A `Binary` flagged `TrapRisk::May` is refused
+anywhere.
 
 ## The plan
 
@@ -116,10 +166,13 @@ would not. A `Binary` flagged `TrapRisk::May` is refused anywhere.
 |---|---|
 | `lanes` | the widest lane in the loop divides the widest register; halved down to the narrowest until a constant trip count fills it (a runtime count fills any) |
 | `tail` | `Empty` for a literal trip count that is a multiple of `lanes`; `Overlap` when the replay is sound (`Always` for a literal count, `WhenRoom` for a runtime one); else `Scalar` |
-| `accumulators`, `cleanup` | a reduction splits across up to `Target::max_accumulators`, fewer when a literal count cannot fill them; a single-vector cleanup loop is `Needed` unless a literal count is a multiple of the interleaved chunk |
+| `accumulators` | a reduction splits across up to `Target::max_accumulators`, fewer when a literal count cannot fill them |
+| `cleanup` | a single-vector cleanup loop is `Needed` unless a literal count is a multiple of the interleaved chunk |
 | `fused` | float additions with a product operand, when `Target::contraction` is `Fuse` |
-| `guards` | the guarded accesses to restate once (deduplicated, each with its stride), and the literal start every guarded index must keep non-negative. Every guard reaches the end of the whole range, never the aligned end of the vector span: the scalar remainder traps on the same element, so the check only moves the abort earlier, and the range's own bound is a term a bounds analysis can relate to a length |
+| `guards` | the guarded accesses to restate once (deduplicated, each with its stride), and the literal start every guarded index must keep non-negative |
 | `exact` | the plain-element accesses whose lane index addition carries a no-overflow claim, and which one ([the claim about a lane index](#the-claim-about-a-lane-index)) |
+
+Every guard reaches the end of the whole range, never the aligned end of the vector span: the scalar remainder traps on the same element, so the check only moves the abort earlier, and the range's own bound is a term a bounds analysis can relate to a length.
 
 ## Float contract
 
@@ -142,7 +195,7 @@ Element-wise float operations are lane-for-lane identical to the scalar ones.
 - [`../kernels.md`](../kernels.md) — the L0 kernels overview
 - [`induction.md`](induction.md) — the `Recurrence` an access index is
 - [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md) — the pass around the engine
-- `crates/2-sema/axle_sema_kernel/src/vectorize/` — `description.rs`, `access.rs`, `lane.rs`, `check.rs` (with `loads.rs` and `interleave.rs`), `exact.rs`, `plan.rs`, `refusal.rs`, `tests.rs`
+- `crates/2-sema/axle_sema_kernel/src/vectorize/` — `description.rs`, `operators.rs`, `access.rs`, `lane.rs`, `check.rs` (with `statements.rs`, `loads.rs` and `interleave.rs`), `mask.rs`, `floor.rs`, `exact.rs`, `plan.rs`, `refusal.rs`, `tests.rs` and `mask_tests.rs`
 
 ## Limits / Uncabled
 

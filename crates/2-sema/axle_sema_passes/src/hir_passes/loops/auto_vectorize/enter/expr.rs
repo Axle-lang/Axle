@@ -7,7 +7,7 @@
 //! variant, so a new kind must be classified here before the workspace builds.
 
 use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp, UnaryOp};
+use axle_hir_core::ops::{ArithOp, BitOp, CastKind, UnaryOp};
 
 use axle_hir::expr::{
     HirArithBinary, HirBitBinary, HirCastExpr, HirConditional, HirExpr, HirExprKind, HirIndexExpr,
@@ -15,7 +15,7 @@ use axle_hir::expr::{
 };
 
 use axle_sema_kernel::vectorize::{
-    BinaryOp, CompareOp, Expr, ExprId, Lane, TrapRisk, UnaryOp as LaneUnary, Unsupported,
+    BinaryOp, Expr, ExprId, Lane, TrapRisk, UnaryOp as LaneUnary, Unsupported,
 };
 
 use super::describer::Describer;
@@ -98,31 +98,6 @@ impl Describer<'_> {
         }
     }
 
-    /// A comparison as the condition of a select: a `Compare` node over the
-    /// lane the operands share.
-    pub(super) fn condition(&mut self, e: &HirExpr) -> ExprId {
-        let HirExprKind::CmpBinary(comparison) = &e.kind else {
-            return self.opaque(Unsupported::Expression);
-        };
-
-        let Some(lane) = lane::of_type(&comparison.unified_ty) else {
-            return self.opaque(Unsupported::ElementType);
-        };
-
-        let op = match comparison.op {
-            CmpOp::Eq => CompareOp::Eq,
-            CmpOp::NotEq => CompareOp::Ne,
-            CmpOp::Less => CompareOp::Lt,
-            CmpOp::LessEq => CompareOp::Le,
-            CmpOp::Greater => CompareOp::Gt,
-            CmpOp::GreaterEq => CompareOp::Ge,
-        };
-
-        let lhs = self.expr(&comparison.lhs);
-        let rhs = self.expr(&comparison.rhs);
-        self.push(Expr::Compare { op, lhs, rhs }, lane)
-    }
-
     /// `receiver[idx]` as a load at a constant offset from the induction.
     fn load(&mut self, e: &HirExpr, index: &HirIndexExpr) -> ExprId {
         let Some(lane) = lane::of_type(&e.ty) else {
@@ -163,8 +138,16 @@ impl Describer<'_> {
             return self.opaque(Unsupported::Expression);
         }
 
-        if let Some(temp) = self.temps.get(&id).copied() {
-            return self.push(Expr::Temp(temp), lane);
+        if let Some((temp, mask_lane)) = self.mask_temp(id) {
+            return self.push(Expr::Temp(temp), mask_lane);
+        }
+
+        if e.ty.is_bool() {
+            return self.opaque(Unsupported::Flag);
+        }
+
+        if let Some(temporary) = self.temps.get(&id).copied() {
+            return self.push(Expr::Temp(temporary.id), lane);
         }
 
         if let Some(accumulator) = self.accumulators.get(&id).copied() {

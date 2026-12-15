@@ -66,7 +66,7 @@ counted `while` (next section). Its body is any run of the statements below.
 | Body statement | Meaning to the engine | Vector form |
 |---|---|---|
 | `d[i] = <expr>` | store at the induction's own index | `Store` of the rebuilt value |
-| `d[i] ⊕= <expr>`, ⊕ ∈ `+ - * & \| ^` | the store of `d[i] ⊕ <expr>`, the element read and written at one access | `Load`, the operator, `Store` |
+| `d[i] ⊕= <expr>`, ⊕ ∈ `+ - * & \| ^ << >> >>>` | the store of `d[i] ⊕ <expr>`, the element read and written at one access | `Load`, the operator, `Store` |
 | `let t = <expr>;` | temporary | a vector local, read by every use |
 | `if (c) { d[i] = a } else { d[i] = b }` (any `else if` chain ending in `else`) | store of a select | `Select` over a comparison mask |
 | `acc = acc ⊕ <expr>` or `acc ⊕= <expr>`, ⊕ ∈ `+ * & \| ^` | reduction | per-lane partials, folded after the loop |
@@ -92,10 +92,17 @@ An expression is built from:
 | `+ - *`; `/` and `%` by a literal other than `0` and `-1`, or any float `/` (a float `%` is refused: it is a library call per lane) | `ArithBinary` on the vector type |
 | `& \| ^`, `~x`, `-x` | `BitBinary`, bit-not, a lane-wise negation (the sign bit flipped on a float lane, so `-0.0` and `+0.0` stay distinct; wrapping on an integer one) |
 | `x << n`, `x >> n`, `x >>> n` and their in-place forms on an element (`d[i] <<= n`), `n` the same in every lane (a literal, or built from values the loop never writes) | `BitBinary` on the vector type, the count a `Splat`; `>>` is arithmetic on a signed lane and logical on an unsigned one, `>>>` logical on both |
-| `c ? a : b` with `c` a comparison (`< <= > >= == !=`) | `Select`. An integer `<=` is `>` and `>=` is `<`, each with the arms swapped, so one comparison does it; a float keeps `lt\|eq` and `gt\|eq`, since a NaN makes `!(a > b)` true where `a <= b` is false. `!=` is `eq` with the arms swapped |
-| the same tests joined by `&&`, `\|\|` and `!`, at most 8 comparisons | nested `Select`s, one per comparison: `a && b ? x : y` is `a ? (b ? x : y) : y`, `a \|\| b ? x : y` is `a ? x : (b ? x : y)`, `!a ? x : y` is `a ? y : x`. Every clause is computed on every lane, so a clause that can trap is refused, and so is a load only a right-hand clause makes (the scalar loop never performs it on a lane the left clause rejected): both buffers of `a[i] > b[i] && b[i] > 0` are read by the first clause, those of `a[i] > 0 && b[i] > 0` are not |
+| `c ? a : b` with `c` a comparison (`< <= > >= == !=`) | `Select`, built as the notes below the table say |
+| the same tests joined by `&&`, `\|\|` and `!` | one mask over the clauses ([tests](#tests-joined-and-named)) |
+| a `bool` bound to a test: `let m = a[i] > b[i];` | a mask named once ([tests](#tests-joined-and-named)) |
 | `x as T` between integer types, from an integer of at most 32 bits (unsigned: under 32) into a float, or between `f32` and `f64` | `Convert` |
 | a float `a * b + c` when the target has an FMA unit and the function is not under `FpMode::Strict` | one `Fma` |
+
+How the comparison of a `c ? a : b` is built:
+
+- An integer `<=` is `>` and `>=` is `<`, each with the arms swapped, so one comparison does it.
+- A float keeps `lt|eq` and `gt|eq`, since a NaN makes `!(a > b)` true where `a <= b` is false.
+- `!=` is `eq` with the arms swapped.
 
 The lane count is the widest register the target executes **that the trip count
 fills**: the widest lane in the loop (a conversion's wider side) divides the
@@ -111,12 +118,14 @@ by three readers. What differs is the evidence, never the rule:
 
 | Evidence | Short when | Asked by |
 |---|---|---|
-| `Exact(n)`, a count proven literally | `n < floor` | the engine's lane choice; `loop_unroll`'s ladder |
+| `Exact(n)`, a count proven literally, or an `AtMost` bound compared strictly | `n < floor` | the engine's lane choice; `loop_unroll`'s ladder |
 | `Ceiling(n)`, the most iterations the intervals allow | `n <= floor` | `short_trip` |
 
 A ceiling at the floor is short because the loop reaches it only on its longest
-run and mostly runs fewer. An exact count at the floor is long enough. The engine
-adds its own second condition, a count of at least one vector, on top.
+run and mostly runs fewer. An exact count at the floor is long enough.
+`loop_unroll` reads its stamped `AtMost` bound as `Exact`, so a bound at the
+floor is not called short either: the loop may reach the floor. The engine adds
+its own second condition, a count of at least one vector, on top.
 
 ### A counted `while`
 
@@ -180,8 +189,19 @@ for i of lo..hi {                      let n_vec = lo + ((hi - lo) / W) * W;
                                        }
 ```
 
-Explicit SIMD remains available through the typed builtins
-([`builtins.md`](builtins.md)).
+| Choice | Rule (all the engine's) |
+|---|---|
+| **Overlapping final vector** replaces the scalar remainder | the body only stores (no reduction), and every loaded buffer is *provably distinct* from every stored one, so replaying an iteration changes nothing |
+| **Interleaved accumulators** (up to `AUTOVEC_REDUCTION_ACCUMULATORS`) | a reduction with an exact operator: `accumulators` independent vector partials hide the latency of the dependent chain |
+| **Seed** | an idempotent operator (`& \| min max`) starts every lane from the accumulator's own value; `+ ^` start at `0`, `*` at `1`, and the scalar accumulator is folded in once |
+| **Lane register width** | the level the body runs at; `HirProgram::target_tier` names the level |
+
+How each choice is settled:
+
+- **Overlapping final vector.** Distinct means both are bare locals the function's alias map traces to different fresh allocations (`array_idioms::alias`); two parameters are never distinct. A constant trip count is at least one vector, so it always runs; a runtime count runs it only after a full vector ran, else the scalar loop covers the short range.
+- **Interleaved accumulators.** A single-vector cleanup loop covers whole vectors the interleaved loop leaves; the partials are combined once, then folded into the scalar accumulator.
+- **Lane register width.** It is `SimdCapabilities::max_lane_bits` of the build for an original body, of `SimdCapabilities::upgraded` (256 bits) for an `x86-64-v3` copy and of `SimdCapabilities::upgraded_v4` (512 bits) for an `x86-64-v4` copy ([`multiversion.md`](multiversion.md)).
+- `simd_multiversion` runs first, so each body is planned in registers it holds whole; one 256-bit plan for both cost the original a third more on a widening loop, its lanes run as halves plus the shuffles a conversion needs.
 
 ## Preconditions for the sema rewrite
 
@@ -264,13 +284,36 @@ a second induction the description has no way to state, and a call that inlining
 left in the body is a statement the vocabulary has no form for: such a loop stays
 scalar.
 
+### Tests joined and named
+
+A comparison is `Compare`, `a && b` and `a || b` are `MaskBinary`, `!a` is
+`MaskNot`, and one `Select` reads the result, so a chain costs one operation per
+clause. A mask has a width and no class: a float comparison joins an integer one
+of the same width, whichever comes first.
+
+| Case | Verdict |
+|---|---|
+| A clause that can trap | refused: every clause runs on every lane |
+| A load only a right clause makes | refused (`SpeculatedLoadUnreached`) |
+| `a[i] > b[i] && b[i] > 0` | accepted: the left clause reads both buffers |
+| `a[i] > 0 && b[i] > 0` | refused: `b[i]` is read by the right clause alone |
+| `let m = <test>;` | the mask is computed once, and every reader of `m` reads the vector |
+| `m` stored, added, returned or reassigned | the loop stays scalar (`MaskUsedAsValue`) |
+| A `bool` parameter or a local the loop never writes, read as a test | the loop stays scalar (`Unsupported::Flag`) |
+
+The engine walks a chain within its visit budget (`EXPANSION_LIMIT`) and refuses
+past it as `TooLarge`; the entry door recurses along the test only as deep as the
+parser's chain and nesting caps allow.
+
 ### Speculated lanes
 
-A select evaluates both arms for every lane. A load under an arm is therefore
-accepted only when the same offset of the same buffer is read unconditionally in
-the iteration (the condition, another statement, the store's own destination): the
-scalar loop already reached it. Any other arm load could touch memory the scalar
-loop never would, and an integer division is refused for the same reason.
+A select evaluates both arms for every lane, and a joined mask evaluates its right
+operand for every lane too. A load under an arm or under a right operand is
+therefore accepted only when the same offset of the same buffer is read
+unconditionally in the iteration (the left clause, another statement, the store's
+own destination): the scalar loop already reached it. Any other such load could
+touch memory the scalar loop never would, and an integer division is refused for
+the same reason.
 
 ### Dependence
 
@@ -381,11 +424,23 @@ directive at the latch and turns it into `!llvm.loop.*` metadata.
 
 ## SimdCapabilities
 
-`axle_common::SimdCapabilities` carries the lane-relevant capabilities (`has_sse2_or_neon` / `has_avx2` / `has_avx512f` / `has_fma`) of the code being emitted. It is parsed from the LLVM feature string of the CPU and feature pair the build stamps on its functions.
+`axle_common::SimdCapabilities` carries the lane-relevant capabilities (`has_sse2_or_neon` / `has_avx2` / `has_avx512f` / `has_fma`) of the code being emitted and the `RuntimeUpgrade` the build may switch to.
 
-Sema consumes the snapshot via `AnalyzeOptions::simd_capabilities` (`Option<SimdCapabilities>`). The CLI takes it from the compiler it emits with, so `--target`, `--target-cpu` and `--target-features` decide the lane widths. LSP and tests leave it `None` and fall back to the permissive baseline. Sema rejects `@vectorize(width: N)` requests the emitted target cannot satisfy through `vectorize_width_unsupported` (**E0292**, `error::msg::simd`).
+`SimdCapabilities::from_target` builds it from the CPU and feature pair the build stamps on its functions: the CPU name sets the starting level from two tables, then the feature string is applied token by token.
 
-The snapshot also reaches `hir_passes::loops::auto_vectorize`, through `PipelineConfig::simd_capabilities` and the transform schedule's `XformInputs` sink: `max_lane_bits()` picks the lane width, and `has_fma` licenses the FMA contraction.
+Sema consumes the snapshot via `AnalyzeOptions::simd_capabilities` (a `SimdCapabilities`, never absent).
+
+The CLI takes it from the compiler it emits with, so `--target`, `--target-cpu` and `--target-features` decide the lane widths.
+
+The LSP and the tests keep the default, `SimdCapabilities::baseline()`.
+
+Sema rejects `@vectorize(width: N)` requests the emitted target cannot satisfy through `vectorize_width_unsupported` (**E0292**, `error::msg::simd`).
+
+The snapshot also reaches `hir_passes::loops::auto_vectorize`, through `PipelineConfig::simd_capabilities` and the transform schedule's `XformInputs` sink:
+
+- `max_lane_bits()` of the body's level (`upgraded()` for a v3 copy, `upgraded_v4()` for a v4 one) is the register width the engine plans against; and
+- `has_fma` licenses the FMA contraction (with the function's `FpMode`, which also decides whether a float reduction may be reassociated).
+
 See [`target-features.md`](target-features.md).
 
 ## Limits
@@ -398,7 +453,7 @@ conservatism runs towards *not vectorising*, never towards dropping a guard.
 |---|---|---|
 | The statement is neither a `for … of` over a range with one induction nor a counted `while` | `enter` | A destructuring pattern names no single induction to index by; a `while` that fails a premise of [its reading](#a-counted-while) stays as written |
 | The loop carries `@vectorize(disable)` | `enter` | The author asked for the scalar loop |
-| A body statement outside the table above (a call, a nested loop, `break`, a store through a field, an `if` with no `else` that stores) | `Unsupported::Statement` | The soundness argument is "lane `i` touches only column `i`"; a statement with no lane meaning has none. A one-armed conditional store would write the old value back to elements the scalar loop never read |
+| A body statement outside the table above (a call, a nested loop, `break`, a store through a field, an `if` with no `else` that stores) | `Unsupported::Statement` | The soundness argument is "lane `i` touches only column `i`"; a statement with no lane meaning has none |
 | A load whose buffer is not one place (`c.next()[i]`, `t[k][i]`) | `enter` (`names_one_buffer`) | The vector loop evaluates the receiver once per `lanes` elements where the scalar loop did it per element: a call would run fewer times, an indexed buffer could change under the loop |
 | An index that is neither the induction plus a literal nor a member of a record (`s[j]`, `s[i + n]`, `s[5 * i]`, `s[-i]`), or a store at a stride | `NonUnitStride`, `IndexDoesNotMove`, `OffsetNotConstant` | One lane per iteration at a literal distance, or one member of a record of at most four elements, is what a vector load reads |
 | A record read with a member missing (`s[3*i]` and `s[3*i + 2]` only), or naming an element outside the record (`s[3*i + 3]`) | `InterleaveGroupHasGap`, `InterleaveOffsetOutsideStride` | The wide read would touch elements the scalar loop never does |
@@ -409,16 +464,26 @@ conservatism runs towards *not vectorising*, never towards dropping a guard.
 | A read of an accumulator, or of a local the body writes | `AccumulatorRead`, `Unsupported::Expression` | It changes every iteration, so it cannot be splatted |
 | An integer division or remainder by anything but a safe literal | `MayTrap` | A lane the scalar loop would skip could trap, changing which stores happened first |
 | A bitwise operator over floats; a remainder over floats | `BitwiseOnFloat`, `RemainderOnFloat` | They have no lane form: a float remainder is one library call per lane |
-| A float into an integer; a 64-bit or unsigned 32-bit integer into a float | `ConversionWithoutPackedForm` | The scalar `as` saturates and reads a NaN as zero, which no packed instruction does, and the baseline has no packed form for the others: LLVM expands each into one scalar conversion per lane, so the loop would gain a vector prologue and nothing else |
+| A float into an integer; a 64-bit or unsigned 32-bit integer into a float | `ConversionWithoutPackedForm` | The scalar `as` saturates and reads a NaN as zero, which no packed instruction does, and the baseline has no packed form for the others |
 | A shift whose count is read from a buffer, the induction or a temporary | `ShiftCountVaries` | A per-lane count has no single-instruction form before AVX2. A count the front end confined (`k & 31`) is built from invariants and passes |
-| Operands in different lanes; a comparison used as a value or as wide as neither arm | `MixedLanes`, `MaskUsedAsValue`, `MaskWidthMismatch` | The vector types would not agree |
-| A select arm that loads a place nothing else in the iteration reads | `ArmLoadsSpeculatively` | See *Speculated lanes* |
+| Operands in different lanes | `MixedLanes` | The vector types would not agree |
+| A mask not as wide as the values it selects between, or as the masks it joins or negates | `MaskWidthMismatch` | The vector types would not agree |
+| A select condition, or an operand of `&&` / `\|\|` / `!`, that is no mask | `MaskExpected` | Only a mask is a test of the lanes |
+| A comparison, or a `bool` bound to one, read as a number | `MaskUsedAsValue` (blocker `MaskReadAsValue`) | A mask has no lane value; only a condition reads it |
+| A `bool` read as a test that the body reassigns, binds to something no comparison computes, or never writes | `Unsupported::Flag` (blocker `FlagNotATest`) | No mask can name it, and one value for every lane is no test of them |
+| A select arm, or the right clause of `&&` / `||`, that loads a place nothing else in the iteration reads | `SpeculatedLoadUnreached` (blocker `ClauseReadsPlaceNothingElseReads`) | See *Speculated lanes* |
 | A float reduction without `@float(fast)`; a bitwise float reduction | `FloatReassociation`, `BitwiseReductionOnFloat` | Splitting a float sum reorders it |
 | A reduction whose accumulator is also one of its bounds, or a bound the body writes | `BoundWrittenByLoop` | The fold writes the accumulator before the remainder is built, and the remainder re-reads both bounds |
-| A bound that could carry an effect (a call, an index) | `BoundNotDuplicable` | The bound is duplicated across the loop condition, the guards and the remainder. Only a local read, a parameter or an integer literal may be; a read of a top-level `const` arrives already resolved to its literal (`hir_passes::const_fold`) |
+| A bound that could carry an effect (a call, an index) | `BoundNotDuplicable` | The bound is duplicated across the loop condition, the guards and the remainder. Only a local read, a parameter or an integer literal may be |
 | Constant trip count below `AUTOVEC_MIN_TRIP_COUNT` (8) or below the lane count at every width | `TripCountBelowVectorFloor` | A vector loop plus a remainder costs more than the scalar loop it replaces. A **runtime** trip count is always considered profitable |
 | A guard is owed and `lo` is not a non-negative literal that the offsets keep non-negative | `StartNotNonNegativeLiteral` | A guard bounds the span from above only |
 | An element type with no vector lane (`bool`, `char`, a struct) | `LaneNotVectorisable`, `Unsupported::ElementType` | There is no `Vec` of it |
+
+Three rows carry a detail their cell leaves out:
+
+- **A statement outside the table.** A one-armed conditional store would write the old value back to elements the scalar loop never read.
+- **A float into an integer; a 64-bit or unsigned 32-bit integer into a float.** LLVM expands each into one scalar conversion per lane, so the loop would gain a vector prologue and nothing else.
+- **A bound that could carry an effect.** A read of a top-level `const` arrives already resolved to its literal (`hir_passes::const_fold`).
 
 Two further boundaries are worth naming because they are not refusals:
 
@@ -485,3 +550,13 @@ emitted shape.
 | The overflow claim on the lane index of a read ahead of the induction over a runtime range (`a[i + 1]`), and on the product that forms a record's index | not made: the restated guard carries no ceiling on the counter's type, and the language lowers a product with no flags | an `index_limit` on the restated guard (which the relational discharge of the guard must then accept), and a flagged product in `ops/arith.rs` |
 | A shift by a count that differs per lane | not built; refused as `ShiftCountVaries` | lift the uniform-count rule of the engine's `check_node` once a target-level cost is known |
 | A constant-offset load against a buffer the alias map cannot trace (a parameter) | refused when it may alias a store (`LoopCarriedDependence`) | a parameter-level `noalias` fact on the entry door's `distinct` pairs |
+
+## What the journal says of a loop
+
+A vectorised loop is filed with the plan it was given, not a fixed phrase: the
+lane count, how the remainder is covered (a scalar residual, an overlapping
+final vector, or none), the accumulators a reduction was split across, whether
+multiply-adds were fused, and how many masks the conditions computed (each
+comparison, join and negation counts one; a read of a named mask counts none). A refused
+loop is filed under the blocker of the premise it missed, with the remedy that
+blocker carries.

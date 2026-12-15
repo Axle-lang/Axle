@@ -48,15 +48,18 @@ pub enum Refusal {
     ConversionWithoutPackedForm,
     /// The two operands of an operation are in different lanes.
     MixedLanes,
-    /// A select's condition is not a comparison.
-    SelectConditionNotAComparison,
-    /// A comparison is consumed as a value instead of selecting.
+    /// A select's condition, or an operand of a mask operation, holds no mask.
+    MaskExpected,
+    /// A mask is read as a number: as an arm, an operand, a stored value or a
+    /// reduced one.
     MaskUsedAsValue,
-    /// A comparison's lanes are not as wide as the arms it selects between.
+    /// A mask is not as wide as the lanes it selects between, or as the masks
+    /// it joins or negates.
     MaskWidthMismatch,
-    /// A select arm loads from a place nothing else in the iteration reaches, so
-    /// evaluating both arms could touch memory the scalar loop never would.
-    ArmLoadsSpeculatively,
+    /// A load evaluated for lanes the scalar loop skips — under a select arm or
+    /// the right clause of a joined mask — names a place nothing else in the
+    /// iteration reaches, so it could touch memory the scalar loop never would.
+    SpeculatedLoadUnreached,
     /// A body is too large to walk within the engine's bound.
     TooLarge,
     /// A temporary is read before its `let`, or defined twice.

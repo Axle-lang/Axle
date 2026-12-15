@@ -8,9 +8,40 @@
 //! machine; the optimised module would show what LLVM made of it, not what the
 //! rewrite built.
 
+use std::fs;
+
 use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw_for_cpu, function_body, workspace_root};
+
+/// Bits of the baseline register, which every lane count divides.
+const REGISTER_BITS: u32 = 128;
+
+/// Width of an `f32`, `f64` and `i32` lane in bits.
+const F32_BITS: u32 = 32;
+const F64_BITS: u32 = 64;
+const I32_BITS: u32 = 32;
+
+/// The suffix of the loop functions the samples pair with a `...Scalar` twin.
+const VECTOR_LOOP_SUFFIX: &str = "Vector";
+
+/// The IR spelling of the baseline vector of `f32`, `f64` and `i32` lanes.
+fn f32_vector() -> String {
+    format!("<{} x float>", REGISTER_BITS / F32_BITS)
+}
+
+fn f64_vector() -> String {
+    format!("<{} x double>", REGISTER_BITS / F64_BITS)
+}
+
+fn i32_vector() -> String {
+    format!("<{} x i32>", REGISTER_BITS / I32_BITS)
+}
+
+/// The mask vector a select over `i32` or `f32` lanes is controlled by.
+fn mask_vector() -> String {
+    format!("<{} x i1>", REGISTER_BITS / I32_BITS)
+}
 
 /// A float negation over `f32`, `f64` and `i32` lanes.
 const NEGATION: &str =
@@ -43,6 +74,30 @@ const CONVERTED_LITERALS: &str =
 const LOGICAL_SELECTS: &str =
     "tests/samples/compile_pass/simd/autovec_logical_select_vs_scalar_agree.axle";
 
+/// Tests bound to a `bool` the body names, read by later conditions.
+const NAMED_MASKS: &str = "tests/samples/compile_pass/simd/autovec_named_mask_vs_scalar_agree.axle";
+
+/// The functions of `sample` named `...Vector`, which the sample pairs with a
+/// scalar twin: read from the source, so a loop added to the sample is held at
+/// the IR level without a list to keep in step.
+fn vector_loops_of(sample: &str) -> Vec<String> {
+    let source = fs::read_to_string(workspace_root().join(sample))
+        .unwrap_or_else(|e| panic!("{sample} must be readable: {e}"));
+    let loops: Vec<String> = source
+        .lines()
+        .filter_map(|line| line.strip_prefix("fn "))
+        .filter_map(|rest| rest.split('(').next())
+        .filter(|name| name.ends_with(VECTOR_LOOP_SUFFIX))
+        .map(str::to_owned)
+        .collect();
+    assert!(!loops.is_empty(), "{sample} declares no `...Vector` loop");
+    loops
+}
+
+/// The loops of [`LOGICAL_SELECTS`] that stay scalar by design: the right clause
+/// alone makes a load the scalar loop may never perform.
+const LOGICAL_SELECT_SCALAR_LOOPS: [&str; 1] = ["rightOnlyVector"];
+
 /// The CPU whose 128-bit registers fix the lane counts the guards read.
 const BASELINE_CPU: &str = "x86-64";
 
@@ -57,14 +112,10 @@ fn test_float_negation_loop_is_a_vector_fneg() {
     let ir = raw_ir(NEGATION);
 
     for (function, vector) in [
-        ("negateVector", "fneg <4 x float>"),
-        ("negateVectorWide", "fneg <2 x double>"),
+        ("negateVector", f32_vector()),
+        ("negateVectorWide", f64_vector()),
     ] {
-        let body = function_body(&ir, function);
-        assert!(
-            body.contains(vector),
-            "`{function}` must negate whole vectors with `{vector}`:\n{body}"
-        );
+        assert_vector_op(function_body(&ir, function), function, "fneg", &vector);
     }
 }
 
@@ -74,7 +125,7 @@ fn test_float_negation_is_never_a_subtraction_from_zero() {
     let body = function_body(&ir, "negateVector");
 
     assert!(
-        !body.contains("fsub <4 x float> zeroinitializer"),
+        !body.contains(&format!("fsub {} zeroinitializer", f32_vector())),
         "`0.0 - x` answers `+0.0` for a `+0.0` lane, which `-x` does not:\n{body}"
     );
 }
@@ -85,7 +136,7 @@ fn test_integer_negation_loop_stays_a_vector() {
     let body = function_body(&ir, "negateIntegerVector");
 
     assert!(
-        body.contains("<4 x i32>"),
+        body.contains(&i32_vector()),
         "the integer negation must stay vectorised:\n{body}"
     );
 }
@@ -95,16 +146,12 @@ fn test_shift_loops_are_vector_shifts_of_the_lane_signedness() {
     let ir = raw_ir(SHIFTS);
 
     for (function, shift) in [
-        ("shiftRightVector", "ashr <4 x i32>"),
-        ("shiftRightLogicalVector", "lshr <4 x i32>"),
-        ("shiftLeftVector", "shl <4 x i32>"),
-        ("shiftUnsignedVector", "lshr <4 x i32>"),
+        ("shiftRightVector", "ashr"),
+        ("shiftRightLogicalVector", "lshr"),
+        ("shiftLeftVector", "shl"),
+        ("shiftUnsignedVector", "lshr"),
     ] {
-        let body = function_body(&ir, function);
-        assert!(
-            body.contains(shift),
-            "`{function}` must shift whole vectors with `{shift}`:\n{body}"
-        );
+        assert_vector_op(function_body(&ir, function), function, shift, &i32_vector());
     }
 }
 
@@ -113,11 +160,8 @@ fn test_shift_by_a_parameter_count_shifts_whole_vectors() {
     let ir = raw_ir(SHIFTS);
     let body = function_body(&ir, "shiftByCountVector");
 
-    for shift in ["shl <4 x i32>", "lshr <4 x i32>"] {
-        assert!(
-            body.contains(shift),
-            "a rotation by a count the loop does not change must use `{shift}`:\n{body}"
-        );
+    for shift in ["shl", "lshr"] {
+        assert_vector_op(body, "shiftByCountVector", shift, &i32_vector());
     }
 }
 
@@ -126,59 +170,62 @@ fn test_compound_shift_loops_are_vector_shifts_of_the_lane_signedness() {
     let ir = raw_ir(SHIFTS);
 
     for (function, shift) in [
-        ("shiftInPlaceRightVector", "ashr <4 x i32>"),
-        ("shiftInPlaceLogicalVector", "lshr <4 x i32>"),
-        ("shiftInPlaceLeftByCountVector", "shl <4 x i32>"),
+        ("shiftInPlaceRightVector", "ashr"),
+        ("shiftInPlaceLogicalVector", "lshr"),
+        ("shiftInPlaceLeftByCountVector", "shl"),
     ] {
-        let body = function_body(&ir, function);
-        assert!(
-            body.contains(shift),
-            "the in-place form of `{function}` must shift whole vectors with `{shift}`:\n{body}"
-        );
+        assert_vector_op(function_body(&ir, function), function, shift, &i32_vector());
     }
 }
-
-/// Every function of the logical-select sample whose tests the rewrite selects.
-const LOGICAL_SELECT_LOOPS: [&str; 15] = [
-    "andVector",
-    "orVector",
-    "notVector",
-    "notAndVector",
-    "threeVector",
-    "mixedVector",
-    "orOfAndsVector",
-    "ifElseVector",
-    "elseIfVector",
-    "matchFlagVector",
-    "clampVector",
-    "rangeVector",
-    "floatAndVector",
-    "floatOrVector",
-    "floatNotEqVector",
-];
 
 #[test]
 fn test_logical_tests_select_whole_vectors() {
     let ir = raw_ir(LOGICAL_SELECTS);
 
-    for function in LOGICAL_SELECT_LOOPS {
+    for function in vector_loops_of(LOGICAL_SELECTS)
+        .iter()
+        .filter(|name| !LOGICAL_SELECT_SCALAR_LOOPS.contains(&name.as_str()))
+    {
         let body = function_body(&ir, function);
-        assert!(
-            body.contains("select <4 x i1>"),
-            "the tests of `{function}` must choose between whole vectors:\n{body}"
-        );
+        assert_vector_op(body, function, "select", &mask_vector());
     }
 }
 
 #[test]
-fn test_a_conjunction_chains_one_select_per_clause() {
+fn test_a_conjunction_joins_its_masks_under_one_select() {
     let ir = raw_ir(LOGICAL_SELECTS);
     let body = function_body(&ir, "threeVector");
-    let selects = body.matches("select <4 x i1>").count();
+    let selects = body.matches(&format!("select {}", mask_vector())).count();
+    let joins = body.matches(&format!("and {}", i32_vector())).count();
 
     assert_eq!(
-        selects, 3,
-        "three clauses are three nested selects, no more:\n{body}"
+        selects, 1,
+        "three clauses are one mask and one select, not nested selects:\n{body}"
+    );
+    assert!(joins >= 2, "three masks are joined by two `and`s:\n{body}");
+}
+
+#[test]
+fn test_named_masks_select_whole_vectors() {
+    let ir = raw_ir(NAMED_MASKS);
+
+    for function in vector_loops_of(NAMED_MASKS) {
+        let body = function_body(&ir, &function);
+        assert_vector_op(body, &function, "select", &mask_vector());
+    }
+}
+
+/// A mask read twice is computed once: the comparison is bound to a local, not
+/// rebuilt where each condition reads it.
+#[test]
+fn test_a_named_mask_read_twice_is_compared_once() {
+    let ir = raw_ir(NAMED_MASKS);
+    let body = function_body(&ir, "reusedVector");
+    let comparisons = body.matches(&format!("icmp sgt {}", i32_vector())).count();
+
+    assert_eq!(
+        comparisons, 1,
+        "the named mask is one comparison however often it is read:\n{body}"
     );
 }
 
@@ -188,7 +235,7 @@ fn test_a_right_clause_that_alone_reads_a_buffer_stays_scalar() {
     let body = function_body(&ir, "rightOnlyVector");
 
     assert!(
-        !body.contains("<4 x i32>"),
+        !body.contains(&i32_vector()),
         "the load only the right clause makes is one the scalar loop may never perform:\n{body}"
     );
 }
@@ -243,9 +290,6 @@ const INTEGER_LANES: [LaneType; 8] = [
         signed: false,
     },
 ];
-
-/// Bits of the baseline register, which the lane count divides.
-const REGISTER_BITS: u32 = 128;
 
 impl LaneType {
     /// The vector type the baseline plan gives this lane.
@@ -332,22 +376,22 @@ fn test_every_signed_and_float_lane_negates_whole_vectors() {
     let ir = raw_ir(EXHAUSTIVE);
 
     for (function, vector) in [
-        ("neg_f32_v", "<4 x float>"),
-        ("neg_f64_v", "<2 x double>"),
-        ("negprod_f32_v", "<4 x float>"),
-        ("negprod_f64_v", "<2 x double>"),
-        ("negsel_f64_v", "<2 x double>"),
+        ("neg_f32_v", f32_vector()),
+        ("neg_f64_v", f64_vector()),
+        ("negprod_f32_v", f32_vector()),
+        ("negprod_f64_v", f64_vector()),
+        ("negsel_f64_v", f64_vector()),
     ] {
-        assert_vector_op(function_body(&ir, function), function, "fneg", vector);
+        assert_vector_op(function_body(&ir, function), function, "fneg", &vector);
     }
 
     for (function, vector) in [
-        ("negneg_f32_v", "<4 x float>"),
-        ("negneg_f64_v", "<2 x double>"),
+        ("negneg_f32_v", f32_vector()),
+        ("negneg_f64_v", f64_vector()),
     ] {
         let body = function_body(&ir, function);
         assert!(
-            body.contains(vector) && !body.contains("fneg"),
+            body.contains(&vector) && !body.contains("fneg"),
             "`{function}` must fold a double negation away on whole vectors:\n{body}"
         );
     }
@@ -421,8 +465,9 @@ fn test_a_float_literal_a_single_precision_lane_holds_exactly_compares_whole_vec
         let body = function_body(&ir, function);
 
         assert!(
-            body.contains("fcmp") && body.contains("<4 x float>"),
-            "`{function}` must compare `<4 x float>` lanes:\n{body}"
+            body.contains("fcmp") && body.contains(&f32_vector()),
+            "`{function}` must compare `{}` lanes:\n{body}",
+            f32_vector()
         );
     }
 }
@@ -441,13 +486,12 @@ fn test_a_float_literal_a_single_precision_lane_would_round_keeps_its_comparison
     ] {
         let body = function_body(&ir, function);
 
-        assert!(
-            !body.contains("fcmp olt <4 x float>")
-                && !body.contains("fcmp ole <4 x float>")
-                && !body.contains("fcmp oge <4 x float>")
-                && !body.contains("fcmp oeq <4 x float>"),
-            "`{function}` must not compare the rounded literal in single precision:\n{body}"
-        );
+        for relation in ["olt", "ole", "oge", "oeq"] {
+            assert!(
+                !body.contains(&format!("fcmp {relation} {}", f32_vector())),
+                "`{function}` must not compare the rounded literal in single precision:\n{body}"
+            );
+        }
     }
 }
 
@@ -467,7 +511,7 @@ fn test_a_selected_shift_and_a_selected_negation_run_on_whole_vectors() {
         function_body(&ir, "negsel_f32_v"),
         "negsel_f32_v",
         "fneg",
-        "<4 x float>",
+        &f32_vector(),
     );
 }
 
@@ -597,4 +641,25 @@ fn test_a_conversion_without_a_packed_form_stays_a_scalar_loop() {
             );
         }
     }
+}
+
+/// `x * (2.0 as f32)` is `x * 2.0`: the conversion of a constant is a constant,
+/// so the loop runs on whole vectors with no conversion left in it.
+#[test]
+fn test_a_converted_constant_is_a_constant_in_a_vector_loop() {
+    let ir = raw_ir(CONVERTED_LITERALS);
+
+    for (function, op) in [
+        ("scaleVector", "fmul"),
+        ("tenthVector", "fadd"),
+        ("offsetVector", "fsub"),
+    ] {
+        assert_vector_op(function_body(&ir, function), function, op, &f32_vector());
+    }
+
+    let narrow = function_body(&ir, "narrowVector");
+    assert!(
+        narrow.contains("fptrunc <"),
+        "`narrowVector` must run on whole vectors with `fptrunc <`:\n{narrow}"
+    );
 }

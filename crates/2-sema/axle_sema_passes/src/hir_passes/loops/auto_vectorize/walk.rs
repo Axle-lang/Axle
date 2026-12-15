@@ -22,6 +22,7 @@ use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_sema_decisions::{record, Decision, Outcome, Subject};
 use axle_sema_kernel::pass::Changed;
 
+use crate::hir_passes::loops::auto_vectorize::account::Detail;
 use crate::hir_passes::loops::auto_vectorize::refusal::Standing;
 use crate::hir_passes::loops::auto_vectorize::Vectorizer;
 
@@ -48,11 +49,14 @@ impl HirVisitMut for Vectorizer<'_> {
                 // The journal needs both the premise and the term this loop
                 // missed; only `analyze` saw the loop's own shape.
                 let (outcome, detail) = match &attempt {
-                    Ok(_) => (
+                    Ok(rewrite) => (
                         Outcome::Applied(Reason::LoopInvariantVerified),
-                        "rewritten into a vector main loop with a scalar residual",
+                        Detail::Rewritten(rewrite.account),
                     ),
-                    Err(refusal) => (Outcome::Declined(refusal.blocker), refusal.detail),
+                    Err(refusal) => (
+                        Outcome::Declined(refusal.blocker),
+                        Detail::Refused(refusal.detail),
+                    ),
                 };
 
                 let site = block.stmts[i].kind.as_loop().and_then(|l| l.anchor());
@@ -63,11 +67,12 @@ impl HirVisitMut for Vectorizer<'_> {
                     node: site,
                     subject: Subject::Vectorisation,
                     outcome,
-                    detail: detail.to_string(),
+                    detail: detail.words(),
                 });
             }
 
-            if let Ok(mut rewritten) = attempt {
+            if let Ok(rewrite) = attempt {
+                let mut rewritten = rewrite.stmt;
                 axle_hir::build::refresh_stmt_ids(&mut rewritten, self.ids);
                 block.stmts[i] = rewritten;
                 self.rewrote = Changed::Yes;

@@ -12,9 +12,18 @@ use axle_sema_facts::place::counts::BufferCounts;
 use axle_sema_kernel::pass::Changed;
 use axle_sema_kernel::vectorize::{self, Contraction, Reassociation, Target, Verdict};
 
+use super::account::Account;
 use super::refusal::Refusal;
 use crate::hir_passes::idioms::array_idioms::alias::AliasMap;
 
+/// A loop rewritten, and the journal's account of what was built.
+pub(super) struct Rewrite {
+    pub(super) stmt: HirStmt,
+    pub(super) account: Account,
+}
+
+/// The function-wide state every loop rewrite of one function shares: the node
+/// ids and locals it mints from, borrowed from the pass that owns them.
 pub(super) struct Vectorizer<'a> {
     pub(super) ids: &'a mut NodeIdAllocator,
     pub(super) locals: &'a mut Vec<HirLocal>,
@@ -84,7 +93,7 @@ impl Vectorizer<'_> {
         &mut self,
         stmts: &[HirStmt],
         at: usize,
-    ) -> Result<HirStmt, Refusal> {
+    ) -> Result<Rewrite, Refusal> {
         let next_before = self.next_local;
         let attempt = self.attempt_at(stmts, at);
 
@@ -94,10 +103,14 @@ impl Vectorizer<'_> {
         attempt
     }
 
-    fn attempt_at(&mut self, stmts: &[HirStmt], at: usize) -> Result<HirStmt, Refusal> {
+    fn attempt_at(&mut self, stmts: &[HirStmt], at: usize) -> Result<Rewrite, Refusal> {
         let entered = self.enter_at(stmts, at)?;
         match vectorize::plan(&entered.description, &self.target()) {
-            Verdict::Vectorise(plan) => self.leave(entered, plan),
+            Verdict::Vectorise(plan) => {
+                let account = Account::of(&plan);
+                let stmt = self.leave(entered, plan)?;
+                Ok(Rewrite { stmt, account })
+            }
             Verdict::Refuse(reason) => Err(Refusal::of(reason)),
         }
     }

@@ -63,6 +63,7 @@
 //! a loop from the pass; every candidate's verdict is recorded once through
 //! `axle_sema_decisions::record` under `Subject::Vectorisation`.
 
+mod account;
 mod bounds;
 mod enter;
 mod lane;

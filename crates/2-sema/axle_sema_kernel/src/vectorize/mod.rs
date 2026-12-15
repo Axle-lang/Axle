@@ -14,6 +14,7 @@
 //! ```
 //!
 //! - [`description`] — the vocabulary the caller speaks.
+//! - [`operators`] — the lane-wise operators a node computes with.
 //! - [`access`] — how an access moves with the induction: one element per
 //!   iteration, or one member of an interleaved record.
 //! - [`floor`] — whether the evidence about a trip count says "too short".
@@ -22,6 +23,7 @@
 //!   statement half, including the dependence rule; `loads` (what a statement
 //!   reads) and `interleave` (the rule for a record read at a stride) are its
 //!   two parts.
+//! - `mask` — which nodes hold a mask, and where a mask may be read.
 //! - `exact` — what the plan may claim about the addition forming a lane index.
 //! - [`plan`] — lane count, remainder strategy, accumulators, fusion, guards.
 //! - [`refusal`] — one variant per reason.
@@ -38,18 +40,20 @@ pub mod floor;
 mod interleave;
 pub mod lane;
 mod loads;
+mod mask;
+pub mod operators;
 pub mod plan;
 pub mod refusal;
 mod statements;
 
 pub use access::{Access, AccessShape, MAX_INTERLEAVE_STRIDE};
 pub use description::{
-    AccumulatorId, BinaryOp, Bounds, BufferId, CompareOp, Counter, DistinctPair, Expr, ExprId,
-    GuardOwed, IndexKey, Loop, Node, ReduceOp, Residual, Start, Stmt, TempId, TrapRisk, Trip,
-    UnaryOp, Unsupported, INDUCTION_LEVEL,
+    AccumulatorId, Bounds, BufferId, Counter, DistinctPair, Expr, ExprId, GuardOwed, IndexKey,
+    Loop, Node, ReduceOp, Residual, Start, Stmt, TempId, Trip, Unsupported, INDUCTION_LEVEL,
 };
 pub use floor::TripEvidence;
 pub use lane::{Lane, LaneClass};
+pub use operators::{BinaryOp, CompareOp, MaskOp, TrapRisk, UnaryOp};
 pub use plan::{
     Cleanup, Contraction, ExactIndex, FusedMultiplyAdd, Guards, IndexWrap, OverlapEntry,
     OwedAccess, Plan, Reassociation, Tail, Target, Verdict,
@@ -73,5 +77,7 @@ pub fn plan(loop_: &Loop, target: &Target) -> Verdict {
     }
 }
 
+#[cfg(test)]
+mod mask_tests;
 #[cfg(test)]
 mod tests;

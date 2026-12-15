@@ -106,9 +106,7 @@ pub enum Subject {
     /// Whether a function takes the private calling convention or keeps the C
     /// one.
     CallingConvention,
-    /// Whether the program's `a * b + c` may be fused into one rounding, the
-    /// answer a build without its own fused multiply-add gives for every
-    /// function when a CPU-level copy exists.
+    /// Whether an `a * b + c` may be fused into one rounding.
     FloatContraction,
 }
 
