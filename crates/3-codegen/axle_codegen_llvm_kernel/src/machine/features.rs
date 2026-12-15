@@ -106,8 +106,9 @@ impl Features {
     }
 
     fn fault_of(&self, entry: &str) -> Option<FeatureFault> {
-        let signed = entry.starts_with(FEATURE_SIGNS);
-        let name = entry.trim_start_matches(FEATURE_SIGNS);
+        let unsigned = entry.strip_prefix(FEATURE_SIGNS);
+        let signed = unsigned.is_some();
+        let name = unsigned.unwrap_or(entry);
         if name.is_empty() {
             return Some(FeatureFault::NoName);
         }
@@ -287,6 +288,19 @@ mod tests {
                 candidates: vec!["avx2".to_string()]
             })
         );
+    }
+
+    #[test]
+    fn test_refusal_of_a_doubled_sign_is_not_a_feature() {
+        for entry in ["++avx2", "+-avx2", "-+avx2"] {
+            assert!(
+                matches!(
+                    entry_fault(&x86(), entry),
+                    Some(FeatureFault::Unknown { .. })
+                ),
+                "{entry}"
+            );
+        }
     }
 
     #[test]

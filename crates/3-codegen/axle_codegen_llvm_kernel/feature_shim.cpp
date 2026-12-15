@@ -9,6 +9,8 @@
 // The names come from the LLVM the compiler links, so a feature the backend
 // gains is a feature the compiler accepts with no table of ours to update.
 
+#include <string>
+
 #include "llvm/ADT/StringRef.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/Target/TargetMachine.h"

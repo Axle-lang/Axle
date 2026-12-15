@@ -5,7 +5,7 @@
 //
 // A `while (i < n) { …; i = i + 1; }` seeded by the `let` above it is the range
 // `lo..n` with its step in the body. The rewrite takes the step out of the
-// body, so the counter is no longer written by any loop it builds: it is set
+// body, so no loop it builds writes the counter: it is set
 // once after them, to the end of the range, or left at its seed when the range
 // is empty. The function returns the counter, so a rewrite that forgot to set
 // it, or set it to the aligned end of the vector span, is read directly.

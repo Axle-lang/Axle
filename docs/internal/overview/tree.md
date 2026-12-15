@@ -411,10 +411,10 @@ src/
     mod.rs                                     8
     operators.rs                             358
     update.rs                                 28
-  stamp/                                     600  (3 files)
+  stamp/                                     545  (3 files)
     mod.rs                                   131
     pass.rs                                   87
-    reason.rs                                382
+    reason.rs                                327
   tables/                                   1601  (11 files)
     atomics.rs                               144
     builtin_properties.rs                    120
@@ -1106,10 +1106,10 @@ src/
     context.rs                               115
     identity.rs                               77
     mod.rs                                    31
-  machine/                                  1821  (13 files)
+  machine/                                  1822  (13 files)
     cache.rs                                  63
     emit.rs                                  105
-    features.rs                              215
+    features.rs                              216
     host.rs                                   93
     layout.rs                                 70
     lld.rs                                   197

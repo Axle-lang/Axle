@@ -206,166 +206,122 @@ pub enum Reason {
 
     /// The body holds a vector of 256 bits or more and loops or runs enough
     /// statements per call to repay the call into its copy for a wider CPU level.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     CopyRepaysItsCall,
 
     /// The body holds an exact `fma`, a call into a CPU-selected kernel at the
     /// build's level and one instruction in the copy.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     CopyExecutesFusedMultiplyAdd,
 
     /// Loops the vectoriser rewrites on float lanes at the copy's level make up
     /// most of the body.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     CopyHoldsFloatLoops,
 
     /// A copied function hands this one a wide vector, so the call stays
     /// within one level only if this one is copied too.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     CopyCalledWithAWideVector,
 
     /// The body holds a vector of 512 bits or more, one register at the
     /// `x86-64-v4` level where a v3 body uses two.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     CopyHoldsAvx512Vectors,
 
     /// A loop of the body calls a copied function once per iteration, so the
     /// body is entered once, and its copy calls the callee's copy, where the
     /// call can be inlined.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     CopyCallsACopyInALoop,
 
     /// A hot loop moved into a function of its own, which alone is entered by
     /// a switch on the host's level.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     HotLoopLeftForACopy,
 
     /// The dividend's proven interval lies inside the window on which
     /// `(x & M) + (x >> k)` and one conditional subtract equal `x % M`, for a
     /// divisor `M = 2^k - 1`.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     DividendInsideMersenneWindow,
 
     /// The allocation replaces a buffer whose live prefix is copied across and
     /// which is then released, so one `realloc` carries the prefix and the copy
     /// and the release are deleted.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     GrowCopyFoldedIntoRealloc,
 
     /// `range` proved a finite upper bound for an allocation's element count,
     /// so the size-overflow trap is decided against that ceiling.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     CountBoundedAbove,
 
     /// The body reads no memory and writes none: every statement and expression
     /// is arithmetic over values, or a call to a function already proven so.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     BodyTouchesNoMemory,
 
     /// The body reads memory and writes none, every read reached through the
     /// function's own pointer parameters.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     BodyReadsOnlyThroughParameters,
 
     /// The body reads memory and writes none, but at least one read is rooted
     /// outside the parameters (a local pointer, a global, a callee's reads).
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     BodyReadsOtherMemory,
 
     /// A libm symbol whose only effect is one the language cannot observe: a pure
     /// operation, or a write to `errno`.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     NativeLibmHasNoMemoryEffect,
 
     /// No statement or expression of the body frees, and every function it can
     /// reach is itself proven to free nothing.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     NoPathFrees,
 
     /// Every path of the body leaves by `throw`, so it never returns normally.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     EveryPathThrows,
 
     /// The arm leaves by `throw`, or by an unconditional call to a function that
     /// always throws, on every path.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     ArmAlwaysLeavesByThrow,
 
     /// The `if` is the function's leading fault guard, whose then-arm is the
     /// fault path whatever it returns.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     LeadingFaultGuardArm,
 
     /// Every argument of the returned call is a by-value scalar, so no pointer
     /// into this frame can be read by the callee after the frame is released.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     ReturnedCallTakesOnlyScalars,
 
     /// The `if` assigns only cheap scalars and its condition orders two loaded
     /// values, so the data decides the choice and no predictor can learn it.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     ChoiceFollowsLoadedData,
 
     /// The loaded value is an owning or borrowing pointer wrapper, which the
     /// ownership rules keep non-null once its object is constructed.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     OwnedPointerLoadIsNonNull,
 
     /// The binding's type is a pointer wrapper and its nullability was proven
     /// non-null, so a zeroed slot's null cannot reach a load of it.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     BindingProvenNonNull,
 
     /// Every caller of the function is a direct call this program compiles, so
     /// the declaration and each call site can agree on a private convention.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     EveryCallerIsADirectCall,
 
     /// The body bumps arena storage and none of it reaches a place that outlives
     /// one iteration, so each turn of the loop may rewind to its entry mark.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     ArenaStorageConfinedToIteration,
 
     /// The compiler demanded the fold of a copy it made, and no gate refused
     /// it, so the body is folded into every call site whatever its size.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     DemandedInlineAlways,
 
     /// The compiler demanded the fold of a copy it made, but a gate refused it
     /// — a call cycle, an arena body — so only the hint is left to give.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     DemandedInlineFoldRefused,
 
     /// A build with no fused multiply-add of its own gave every function one
     /// rounding per operation, so a CPU-level copy that has the unit answers the
     /// bits the build does.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     FusionForbiddenForTheCopies,
+
+    /// The argument is the caller's own read-only parameter, whose storage is
+    /// already a copy made for the caller's call that nothing writes, so the
+    /// callee reads that storage and no second copy is made.
+    ArgumentForwardedWithoutCopy,
+
+    /// Every argument of the returned call is a by-value scalar or the caller's
+    /// own read-only parameter passed on as the storage it was given, so none
+    /// points into this frame and the call may carry `tail`.
+    ReturnedCallTakesNothingFromThisFrame,
 }

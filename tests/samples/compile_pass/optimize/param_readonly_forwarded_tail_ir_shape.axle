@@ -1,3 +1,4 @@
+// EXPECTED_EXIT: 0
 // A function that returns the call it hands its read-only parameter to may jump
 // to the callee: the storage it passes belongs to its own caller, which the jump
 // does not release. `relay_tail` carries the `tail` qualifier; `relay_copy_tail`

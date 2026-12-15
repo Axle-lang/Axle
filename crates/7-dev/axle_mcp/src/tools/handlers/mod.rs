@@ -25,8 +25,7 @@ use axle_common::Profiler;
 use axle_codegen::{FinalArtifact, OptLevel};
 
 use crate::compile::{
-    codegen_fail, compile_input, compile_input_profiled, compile_input_without, make_compiler,
-    parse_only, Unit,
+    codegen_fail, compile_input, compile_input_profiled, compile_input_without, parse_only, Unit,
 };
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
@@ -71,7 +70,10 @@ pub fn check(args: &Value) -> Envelope {
     if !deep {
         return Envelope::pass(format!("compile OK — {functions} function(s)"));
     }
-    match make_compiler("mcp_check", OptLevel::O0).verify_lowering(&unit.hir) {
+    match unit
+        .compiler("mcp_check", OptLevel::O0)
+        .verify_lowering(&unit.hir)
+    {
         Ok(()) => Envelope::pass(format!(
             "compile OK — {functions} function(s), lowering verified"
         )),

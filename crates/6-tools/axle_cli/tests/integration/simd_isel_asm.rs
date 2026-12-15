@@ -167,6 +167,6 @@ fn test_simd_isel_baseline_x86_64_confines_avx_registers_to_the_v3_copies() {
 
     assert!(
         all_ymm > original_ymm,
-        "no `ymm` in any `{COPY_SUFFIX}` copy: the sample no longer reaches a copy, so the scoping above is vacuous"
+        "no `ymm` in any `{COPY_SUFFIX}` copy: the sample reaches no copy, so the scoping above is vacuous"
     );
 }
