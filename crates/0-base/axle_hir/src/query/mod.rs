@@ -25,7 +25,7 @@ pub use locals::{binders, local_collect, local_mentions, param_copies};
 pub use lookup::{function_extent, indices, span_index};
 pub use memory::{array_fill, borrowed_return, memory_effects, recomputable, window_checks};
 pub use places::{field_chain, field_slot_writes, named_type, place_peel};
-pub use vectors::{gather_lanes, raw_gather, raw_reader, vector_lanes};
+pub use vectors::{float_values, gather_lanes, raw_gather, raw_reader, vector_lanes};
 
 pub use call_result::CallResult;
 pub use field_slot_writes::FieldSlotWrites;
