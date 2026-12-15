@@ -35,6 +35,14 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 1112 | An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it | 🟢 | sema bounds |
 | 1114 | A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element | 🟡 | sema bounds |
 | 1115 | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | 🔴 | sema multiversion |
+| 1118 | `simd_multiversion` probes every function of the program, reached or not, so a project of 15 000 bodies pays seconds of sema for five copies | 🟡 | sema multiversion |
+| 1119 | A field filled from a fixed-size array literal keeps its bounds check, where `new T[N]` proves it | 🔴 | sema bounds |
+| 1120 | A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack | 🔴 | sema heat + codegen |
+| 1121 | A loop re-reads what does not change: an array length, a guard on a second array, a result returned through fields | 🟡 | sema bounds + codegen |
+| 1122 | A read-only argument forwarded to a read-only call is copied again, and a large result is copied field by field | 🟡 | codegen ABI |
+| 1123 | `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` | 🟡 | sema numeric + codegen |
+| 1124 | Scalar shading code is compiled for the baseline x86-64-v2 only, and the per-CPU copies cover vector loops alone | 🟡 | sema multiversion + runtime dispatch |
+| 1125 | With eight codegen units the dev build emits about 1.8 times the machine code of the installed compiler for the same program | 🟡 | codegen units |
 | 325 | `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured | 🟢 | stdlib + sema |
 | 328 | A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | 🟢 | sema + codegen |
 | 330 | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | 🟡 | runtime + codegen |
@@ -3433,3 +3441,81 @@ Consumer: `calx`, a constant-size table for the sRGB kernels (`§1110`). It appl
 **Guard.** `--alloc-stats` balance on a sample returning an owned value through a copy, the `alloc_balanced` sweep, and a bench row where dev is not slower than 0.24.0 at 24×24 and 48×48. The commit that brings it runs `cargo test --workspace` and `cargo test -p axle_cli --test integration` with their `--ignored` sweeps, which the journal commit did not.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/copyable.rs` (`Uncopyable::ResultNeedsRelease`), `copy.rs` (`open_with_switches`).
 **Size**: M
+
+### §1118 — `simd_multiversion` probes every function of the program, reached or not, so a project of 15 000 bodies pays seconds of sema for five copies 🟡
+
+`simd_multiversion::run` asks `GainingLoops::of` (the scratch rewrite of `auto_vectorize::accepted_loops`) for every function in `program.functions`, then `Selection::of` runs `BodyScan::of` over all of them again after the second outlining round. Nothing in the pass reads the `reach` stamp computed just before post-check, so a body the program never calls is probed like a hot one. On `blockland` the pass alone takes 6.8 s of a 12 s sema (the installed 0.24.0 has no such pass) and ends with five copies, none on a hot path; the whole build goes from 8.5 s to 18.6 s.
+
+**Repro**: `axle build -O3 -v` on `ludax/games/blockland` with the dev compiler, the `sema/post-check/simd_multiversion` timing line.
+**Fix to study**: skip functions stamped unreached, and run the cheap `BodyScan` gain filter before the scratch vectoriser.
+**Guard.** A test that a program with an unreached function holding a vector loop gets no probe for it (no journal line, no scratch rewrite), and a build-time row in the bench that fails above a ratio of the pass-free build.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/` (`mod.rs::run`, `GainingLoops::of`, `Selection::of`).
+**Size**: S
+> **To reconfirm:** the 6.8 s is measured, the attribution to the unreached bodies is read from the code and not profiled.
+
+### §1119 — A field filled from a fixed-size array literal keeps its bounds check, where `new T[N]` proves it 🔴
+
+`field_len` records the element count of a field that every write allocates with `new T[N]`. A field assigned once from an array literal in a local (`let table : f64[] = [1.0, …]; self.grad = table;`) records nothing, so `grad[h & 7]` keeps its guard (refused by `field_len NoRecognisedLengthAccessor` and `range`). `NoisePerlin.grad` in `blockland` is a 48-element literal read three times per `gradDot`, 179 M calls.
+
+**Repro**: a class with `grad : f64[]` set from a local 8-element literal and `lit : f64[]` set from `new f64[8]`, both read at `[h & 7]`: `--emit checks` keeps the first and proves the second (`StaticRangeBelowLength`).
+**Guard.** An IR test: both reads carry no `axle_panic_oob` at `-O3`; a literal assigned in two places with different lengths keeps its guard.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` (`field_len`: the count of an array literal stored once into a field, as for `new T[N]`).
+**Size**: S
+
+### §1120 — A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack 🔴
+
+`McTracer.traceBlocks` (the DDA walker of `blockland`) is declined for inlining (`BodyTooLarge`, 763 statements), yet LLVM inlines the cold hit tails (resolve result handling, fluid, model, texel) into it. The frame is 0x2c8 bytes, the air step runs about 80 instructions of which about 15 are stack loads and stores, and the `tm += td` chain goes through store-to-load forwarding. No stamp tells codegen which regions are cold, so nothing outlines them `noinline cold`. A branchless axis choice was tried and is 1.4 to 1.6 times slower: the branches are predictable and stay.
+
+**Repro**: the asm of `traceBlocks` in `blockland` at `-O3` (`--emit=asm`, a debug-info build): `tmx/tmy/tmz` at `0xcc/0xd0/0x100(%rsp)`.
+**Guard.** An IR test on a loop with a large cold tail: the tail is a `noinline cold` call, and the loop's phis stay in registers; the bench row of the walker.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/` (a cold-region stamp beside `cold_fn`/`unpredictable_branch`), `crates/3-codegen/axle_codegen_lowering/src/optimization/` (the attribute the stamp drives).
+**Size**: M
+> **To reconfirm:** the 10 to 20 % of walker time attributed to the spills is an estimate.
+
+### §1121 — A loop re-reads what does not change: an array length, a guard on a second array, a result returned through fields 🟡
+
+In `traceBlocks`: the length of a local array not reassigned in the loop is reloaded every iteration (length loads carry only `!range`, by design in `mem/index/length.rs`); `gaps[at]` and `cache[at]` are both checked (`DominatingGuardOnAnotherArray`); `kinds[s]` keeps `NoUpperRelation`; the same gap byte is loaded twice across the back edge; `McTraceHits.resolve` (not inlined) returns through five tracer-field stores and five reloads instead of values. In the DFG lookup the `at` and `at + 1` check pairs are not merged (four nodes, eight checks). In `McEnv.probe`, `lightAt` is called eight times, not inlined, with `curve` reloaded after each call (`lightAt` has `inlinehint nofree nounwind` and no `memory`/`nosync`; cause unknown).
+
+**Repro**: `--emit checks` and the `-O3` IR of `traceBlocks` in `blockland` (43 `axle_panic_oob` sites).
+**Guard.** IR tests: an invariant-length stamp hoists the length load; a pair of adjacent indexes is one check.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/`, `crates/3-codegen/axle_codegen_lowering/src/mem/index/length.rs`.
+**Size**: M
+> **To reconfirm:** the cause of the missing memory attributes on `lightAt` (a guess that `axle_panic_oob` strips them was refuted by a repro).
+
+### §1122 — A read-only argument forwarded to a read-only call is copied again, and a large result is copied field by field 🟡
+
+`lower_private_copy` (`expr/args.rs`) always copies a by-address read-only argument into a fresh alloca, even when the source is itself a `ptr noalias readonly` parameter, so forwarding `ray` from one call to the next stores it again. A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes at a time into a global and `radianceOf` holds 15 such copies.
+
+**Repro**: a `struct Ray` read-only parameter forwarded to an `@inline(never)` callee that returns a 12-field `struct Hit`: the IR shows `%readonly.arg.copy = alloca %T.Ray` and a store before the call.
+**Guard.** An IR test: the forwarded argument is passed as the incoming pointer, no second alloca.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/args.rs` (`lower_private_copy`); the stamp "argument already private and read-only" is a sema fact (`hir_passes/dispatch/param_passing/`).
+**Size**: M
+
+### §1123 — `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` 🟡
+
+`let i : i32 = v as i32; if ((i as f32) > v) { return i - 1; }` lowers to `fptosi.sat`, `sitofp` and three compares (asm: `cvttss2si, ucomiss, cmovbe, ucomiss, cmovnp, cvtsi2ss, ucomiss, seta, sub`), where `roundss` (SSE4.1, present at the default baseline) plus `cvttss2si` does it; `traceBlocks` has ten such sites. `w < 0.0001` on an `f32` becomes `fpext` and an `fcmp olt double`. About 34 `fdiv` by constants (`/3`, `/15`, `/31`, `/255`) stay divisions because `FpMode::Contract` has no reciprocal licence (the reciprocal is inexact for 31, 15 and 255; replacing one in `blockland` changed nothing measurable, so low value).
+
+**Repro**: `cellOf(v : f32)` and `tiny(w : f32)` as above, two `@inline(never)` functions, `-O3`.
+**Guard.** An IR test per shape: the floor idiom becomes `llvm.floor` or `roundss`, the `f32` compare stays in `float`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/numeric/` (the floor idiom, a range stamp that drops the saturation), `crates/3-codegen/axle_codegen_lowering/src/ops/` (the literal compare).
+**Size**: S
+
+### §1124 — Scalar shading code is compiled for the baseline x86-64-v2 only, and the per-CPU copies cover vector loops alone 🟡
+
+`blockland` built with `--target-cpu znver5` shades a pixel in 219 to 223 ns where the default build takes 240 to 276 ns, and the shaded sample goes from 445–532 to 388–458 ns a pixel; the DDA walker does not move. The shading functions (`mcShade`, `fogUnder`, `sky.view`) are scalar `f32` and `f64` code with `fma` and `libm` calls (`exp2` goes through the `f64` `Pure64::exp2`, 74 double operations), and no copy is selected at run time because the multiversion pass only copies functions holding a vectorisable loop.
+
+**Repro**: the interleaved `--bench` of `blockland` built at the default and at `--target-cpu znver5`.
+**Guard.** A bench row; an IR test that a scalar function with a fusable multiply-add earns a copy under the rule of the pass and keeps its result bit for bit.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/` (what earns a copy), `docs/internal/simd/multiversion.md`.
+**Size**: L
+> **To reconfirm:** the 10 to 15 % of shading the dispatch could give; the machine was loaded by another job, ±15 %.
+
+### §1125 — With eight codegen units the dev build emits about 1.8 times the machine code of the installed compiler for the same program 🟡
+
+`blockland` at `-O3`: the eight Axle units hold 2.96 MB of code in dev against 1.89 MB in 0.24.0 (4.5 MB against 3.0 MB on disk), and with `--codegen-units 1` the binaries are 2.82 and 2.70 MB. The growth is the split alone: dev exports fewer functions (1 047 against 1 282), which fits more bodies being defined as internal copies in every unit.
+
+**Repro**: `axle build -O3` and `axle build -O3 --codegen-units 1` of `blockland` with each compiler, then the section sizes.
+**Guard.** A test counting the `BodyRole::Replicated` bodies of a plan against a ceiling, and the size of the bench binaries.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/units.rs` (`plan`, the foldable-body rule).
+**Size**: M
+> **To reconfirm:** that `BodyRole::Replicated` is what grew; not counted per unit yet.

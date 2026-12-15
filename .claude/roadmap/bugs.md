@@ -106,6 +106,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1063` | The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1126` | The dev compiler refuses a SIMD kernel that stores a vector through a read-only array parameter, which blocks every `--emit` but `binary` and `checks` on `blockland` | 🟡 | Sema, checks and diagnostics |
 
 ## Leaks and memory releases
 
@@ -2156,3 +2157,13 @@ Same queue as §139, a different symptom: here the queue grows.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/net/httpcall.axle`, `crates/2-sema/axle_sema_passes/src/hir_checks/`
 **Size**: M
 **Source**: found while testing the cross-origin redirect change.
+
+### §1126 — The dev compiler refuses a SIMD kernel that stores a vector through a read-only array parameter, which blocks every `--emit` but `binary` and `checks` on `blockland` 🟡
+
+`axle build --emit=llvm|asm|hir|decisions` of `blockland` with the dev compiler fails with E0283 and then E0798 at the call sites of calx kernels that store a vector through a parameter not declared `mut`: `Shading8.store`, `Dct8.storeRows`/`aanScaled`/`line16`, `RayBatch32.triLanes`, `Bvh.closestHit8`, `EntropyScan.lanes`, `AngleBatch32.pseudoLanes`, `VoxelMask16`. A binary build does not trip because it drops unreached bodies; the other emits keep them. Adding `mut` is refused by the installed compiler (E0281 "never mutated"), so one library cannot satisfy both. Each run reports a different subset of the errors. Both compilers also answer E0513 on `Vec.getOr` and `popOr` for a class `T`.
+
+**Repro**: `axle build --emit=hir` in `ludax/games/blockland` with the dev compiler.
+**Guard.** A compile_pass sample: a `Vec` store through an array parameter with and without `mut`, whichever the language decides is the rule; the same sample at every `--emit`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/` (`mutate.rs`, `receiver_mut.rs`), the store-through-parameter rule.
+**Size**: M
+> **To reconfirm:** which rule is intended (a store through an array parameter needs `mut`, or does not); the error subset was read from several runs.
