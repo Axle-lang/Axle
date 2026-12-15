@@ -54,13 +54,19 @@ Implements the Red Hat / glibc `x86-64-v{1..4}` levels:
   instruction on a host whose OS has that state off faults with `#UD`. V3 needs
   the SSE and YMM bits, V4 also the opmask and ZMM bits.
 
-The probe runs once, at startup. SSE2 is mandated by x86-64 itself, so
-`Baseline` is reached without probing. The V2 path requires
-`SSSE3 + SSE4.1 + SSE4.2 + POPCNT` (SSE3 is not probed: every x86-64 CPU
-since Prescott has it, so the probe assumes it); V3 additionally requires
-`AVX + FMA + AVX2 + BMI1 + BMI2 + F16C + LZCNT + MOVBE` with the OS saving YMM
-state; V4
-additionally requires the five AVX-512 bits above with the OS saving ZMM state.
+Every bit and mask is named once, in the `bits` module of `cpu_features.rs`,
+which the decision, the probe and the tests all read; one test writes the
+architectural positions out in digits so a mistyped constant cannot agree with
+itself.
+
+The probe runs once, at startup. The bits each level requires:
+
+| Level | Requires |
+|---|---|
+| `Baseline` | SSE2, mandated by x86-64 itself, so it is reached without probing |
+| `V2` | `SSSE3 + SSE4.1 + SSE4.2 + POPCNT`. SSE3 is not probed: every x86-64 CPU since Prescott has it, so the probe assumes it |
+| `V3` | additionally `AVX + FMA + AVX2 + BMI1 + BMI2 + F16C + LZCNT + MOVBE`, with the OS saving YMM state |
+| `V4` | additionally the five AVX-512 bits above, with the OS saving ZMM state |
 
 On every non-x86_64 architecture `detect()` is a hard-coded
 `Baseline` return. NEON-specific kernels would slot into the

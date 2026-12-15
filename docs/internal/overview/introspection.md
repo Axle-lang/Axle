@@ -69,7 +69,9 @@ widths and the licence to fuse `a * b + c` against the target's capabilities and
 codegen emits for the same target, so a cell on `x86-64-v3` (which has FMA) and
 one on the baseline are different programs, not two prints of one. Every compile
 tool accepts the same two keys. A source is `inline`, `file` or `project`, so a
-whole library can be a column of the grid.
+whole library can be a column of the grid. A cell whose target codegen refuses
+(a feature the target does not define) reports the refusal's own text in its
+`error`, so a typo in one cell names itself instead of reading as a failed build.
 
 **`stage` is not a formatting choice.** An `llvm` cell counts what was emitted;
 a `hir` cell counts what sema decided. The two answer different questions and

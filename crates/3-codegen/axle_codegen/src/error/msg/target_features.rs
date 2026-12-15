@@ -22,6 +22,10 @@ pub fn invalid_target_features(refusal: &FeatureRefusal) -> String {
             "invalid --target-features entry `{entry}`: it names no feature. Write each one \
              as `+name` or `-name`, separated by a single comma, as in `+avx2,+fma`"
         ),
+        FeatureFault::Padded => format!(
+            "invalid --target-features entry `{entry}`: it has whitespace around it, which \
+             LLVM does not trim. Write the entries with no space, as in `+avx2,+fma`"
+        ),
         FeatureFault::MissingSign => format!(
             "invalid --target-features entry `{entry}`: a feature is turned on with `+` and \
              off with `-`. Did you mean `+{entry}`?"
@@ -94,9 +98,17 @@ mod tests {
     }
 
     #[test]
+    fn test_invalid_target_features_a_padded_entry_names_the_whitespace_not_a_sign() {
+        let text = invalid_target_features(&refusal(" +fma", FeatureFault::Padded));
+        assert!(text.contains("whitespace"), "{text}");
+        assert!(!text.contains("Did you mean"), "{text}");
+    }
+
+    #[test]
     fn test_invalid_target_features_each_fault_has_its_own_message() {
         let empty = invalid_target_features(&refusal("", FeatureFault::Empty));
         let nameless = invalid_target_features(&refusal("+", FeatureFault::NoName));
+        let padded = invalid_target_features(&refusal(" +fma", FeatureFault::Padded));
         let unsigned = invalid_target_features(&refusal("avx2", FeatureFault::MissingSign));
         let nothing_close = invalid_target_features(&refusal(
             "+zz",
@@ -104,7 +116,7 @@ mod tests {
                 candidates: Vec::new(),
             },
         ));
-        let texts = [&empty, &nameless, &unsigned, &nothing_close];
+        let texts = [&empty, &nameless, &padded, &unsigned, &nothing_close];
         for (index, text) in texts.iter().enumerate() {
             for other in &texts[index + 1..] {
                 assert_ne!(text, other);

@@ -13,6 +13,7 @@
 //! name it does not define cannot sit in one.
 
 use axle_common::edit_distance;
+use axle_common::target::{FeatureEntry, FeatureEntryFault};
 
 use super::target::{
     build_machine, Machine, OptLevel, TargetMachineError, DEFAULT_RELOC, UNNAMED_CPU,
@@ -21,9 +22,6 @@ use super::target::{
 /// The most features offered as "did you mean": enough to show a family
 /// (`avx512f`, `avx512bw`, …) without printing the table.
 const MAX_SUGGESTIONS: usize = 6;
-
-/// The characters that turn a feature on or off in an LLVM feature string.
-const FEATURE_SIGNS: [char; 2] = ['+', '-'];
 
 /// One feature of a target, with LLVM's description of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +39,8 @@ pub enum FeatureFault {
     Empty,
     /// An entry with no name: a comma with nothing beside it, or a bare sign.
     NoName,
+    /// An entry with whitespace before or after it, which LLVM does not trim.
+    Padded,
     /// A feature of the target with no `+` or `-` before it.
     MissingSign,
     /// The target has no feature of that name. `candidates` are the ones it
@@ -105,20 +105,26 @@ impl Features {
         })
     }
 
+    /// The fault of one entry, by the grammar `axle_common::target` holds: the
+    /// shape of an entry is settled there, whether its name is a feature of
+    /// this target is settled here.
     fn fault_of(&self, entry: &str) -> Option<FeatureFault> {
-        let unsigned = entry.strip_prefix(FEATURE_SIGNS);
-        let signed = unsigned.is_some();
-        let name = unsigned.unwrap_or(entry);
-        if name.is_empty() {
-            return Some(FeatureFault::NoName);
+        match FeatureEntry::parse(entry) {
+            Ok(parsed) => self.unknown_name(parsed.name),
+            Err(FeatureEntryFault::NoName) => Some(FeatureFault::NoName),
+            Err(FeatureEntryFault::Padded) => Some(FeatureFault::Padded),
+            Err(FeatureEntryFault::Unsigned) => match self.defines(entry) {
+                true => Some(FeatureFault::MissingSign),
+                false => self.unknown_name(entry),
+            },
         }
+    }
 
-        let lowered = name.to_ascii_lowercase();
-        match (self.defines(&lowered), signed) {
-            (true, true) => None,
-            (true, false) => Some(FeatureFault::MissingSign),
-            (false, _) => Some(FeatureFault::Unknown {
-                candidates: self.candidates_for(&lowered),
+    fn unknown_name(&self, name: &str) -> Option<FeatureFault> {
+        match self.defines(name) {
+            true => None,
+            false => Some(FeatureFault::Unknown {
+                candidates: self.candidates_for(&name.to_ascii_lowercase()),
             }),
         }
     }
@@ -257,11 +263,23 @@ mod tests {
     }
 
     #[test]
+    fn test_refusal_of_a_capitalised_feature_is_refused_with_its_lowercase_spelling() {
+        let refusal = x86()
+            .refusal_of("+AVX2")
+            .expect("LLVM ignores a name it does not spell the same");
+        assert_eq!(
+            refusal.fault,
+            FeatureFault::Unknown {
+                candidates: vec!["avx2".to_string()],
+            }
+        );
+    }
+
+    #[test]
     fn test_refusal_of_accepts_signed_known_features() {
         let features = x86();
         assert_eq!(features.refusal_of("+avx2"), None);
         assert_eq!(features.refusal_of("+avx2,+fma,-sse4.2"), None);
-        assert_eq!(features.refusal_of("+AVX2"), None);
     }
 
     #[test]
@@ -324,6 +342,28 @@ mod tests {
             .refusal_of("+avx2,+avx512,+fma")
             .expect("one entry fails");
         assert_eq!(refusal.entry, "+avx512");
+    }
+
+    #[test]
+    fn test_refusal_of_an_entry_padded_with_whitespace_is_not_an_unknown_feature() {
+        let features = x86();
+        for list in ["+avx2, +fma", "+avx2 ,+fma", "+avx2,\t+fma"] {
+            assert_eq!(
+                entry_fault(&features, list),
+                Some(FeatureFault::Padded),
+                "{list:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_refusal_of_an_unsigned_unknown_name_offers_the_nearest_feature() {
+        assert_eq!(
+            entry_fault(&x86(), "avx22"),
+            Some(FeatureFault::Unknown {
+                candidates: vec!["avx2".to_string()]
+            })
+        );
     }
 
     #[test]

@@ -6,59 +6,26 @@
 //! `'+avx512' is not a recognized feature for this target (ignoring feature)`
 //! and builds the program without the instructions the user asked for.
 
-use std::fs;
-use std::process::{Command, Output};
+use crate::cli_build::{
+    assert_refused, build_source, build_with, stderr_of, stdout_of, LLVM_WARNING_MARK,
+};
 
-use crate::support::workspace_root;
-
-/// A program that compiles; only the flag under test can make the build fail.
-const PROGRAM: &str = "fn main() : i32 { return 0; }\n";
-
-/// What LLVM prints for a feature it does not know.
-const LLVM_WARNING_MARK: &str = "not a recognized feature";
-
-/// The triple the listings are asked for, so the answers do not depend on the
-/// machine running the test.
+/// The triple every test below names, so the answers do not depend on the
+/// machine running the test: an x86 backend is always linked, and a
+/// `--target-features` entry is judged against the target, not the host.
 const LINUX_X86: &str = "x86_64-unknown-linux-gnu";
 
-/// Run `axle build` over [`PROGRAM`] with `flags`.
-fn build_with(flags: &[&str], tag: &str) -> Output {
-    let dir = std::env::temp_dir().join(format!("axle_target_help_{}", std::process::id()));
-    fs::create_dir_all(&dir).expect("scratch directory");
-    let source = dir.join(format!("{tag}.axle"));
-    let binary = dir.join(format!("{tag}.out"));
-    fs::write(&source, PROGRAM).expect("write the program");
+/// A program with enough functions for the codegen-unit planner to give each of
+/// four units some of them.
+const SEVERAL_FUNCTIONS: &str = "fn a() : i32 { return 1; }\n\
+    fn b() : i32 { return 2; }\n\
+    fn c() : i32 { return 3; }\n\
+    fn d() : i32 { return 4; }\n\
+    fn main() : i32 { return a() + b() + c() + d() - 10; }\n";
 
-    let output = Command::new(env!("CARGO_BIN_EXE_axle"))
-        .current_dir(workspace_root())
-        .arg("build")
-        .arg(&source)
-        .arg("-o")
-        .arg(&binary)
-        .args(flags)
-        .output()
-        .expect("run axle build");
-    let _ = fs::remove_file(&source);
-    let _ = fs::remove_file(&binary);
-    output
-}
-
-fn stdout_of(out: &Output) -> String {
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
-fn stderr_of(out: &Output) -> String {
-    String::from_utf8_lossy(&out.stderr).into_owned()
-}
-
-/// A refusal that comes from the compiler's own check, not from LLVM.
-fn assert_refused(out: &Output) -> String {
-    let stderr = stderr_of(out);
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    assert!(!stderr.contains(LLVM_WARNING_MARK), "{stderr}");
-    assert!(!stderr.contains("LLVM ERROR"), "{stderr}");
-    stderr
-}
+/// Emit IR only: the refusal and the acceptance both happen before any link,
+/// which a cross target would otherwise need a linker for.
+const EMIT_IR: &str = "--emit=llvm";
 
 #[test]
 fn test_target_cpu_help_lists_the_processors_and_builds_nothing() {
@@ -66,10 +33,19 @@ fn test_target_cpu_help_lists_the_processors_and_builds_nothing() {
     let stdout = stdout_of(&out);
 
     assert_eq!(out.status.code(), Some(0), "{out:?}");
-    for name in ["x86-64-v3", "x86-64-v4", "skylake", "znver3", "native"] {
+    for name in ["x86-64-v3", "x86-64-v4", "skylake", "znver3"] {
         assert!(stdout.contains(name), "{name}\n{stdout}");
     }
     assert!(stdout.contains("--target-features"), "{stdout}");
+}
+
+#[test]
+fn test_target_cpu_help_offers_native_for_the_host_target() {
+    let out = build_with(&["--target-cpu", "help"], "cpu_help_host");
+    let stdout = stdout_of(&out);
+
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(stdout.contains("native"), "{stdout}");
 }
 
 #[test]
@@ -162,4 +138,60 @@ fn test_target_features_refusal_holds_below_the_optimiser_tier() {
     let out = build_with(&["-O0", "--target-features", "+avx512"], "o0");
 
     assert_refused(&out);
+}
+
+#[test]
+fn test_target_features_value_led_by_a_minus_is_taken_as_the_value() {
+    let out = build_with(
+        &["--target", LINUX_X86, EMIT_IR, "--target-features", "-avx2"],
+        "minus_led",
+    );
+
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(!stderr_of(&out).contains(LLVM_WARNING_MARK), "{out:?}");
+}
+
+#[test]
+fn test_target_features_capitalised_name_is_refused_with_its_lowercase_spelling() {
+    let out = build_with(
+        &["--target", LINUX_X86, EMIT_IR, "--target-features=+AVX2"],
+        "capitalised",
+    );
+    let stderr = assert_refused(&out);
+
+    assert!(stderr.contains("entry `+AVX2`"), "{stderr}");
+    assert!(stderr.contains("Did you mean `+avx2`?"), "{stderr}");
+}
+
+#[test]
+fn test_target_features_space_after_a_comma_is_refused_as_whitespace_not_as_a_sign() {
+    let out = build_with(
+        &[
+            "--target",
+            LINUX_X86,
+            EMIT_IR,
+            "--target-features=+avx2, +fma",
+        ],
+        "padded",
+    );
+    let stderr = assert_refused(&out);
+
+    assert!(stderr.contains("whitespace"), "{stderr}");
+    assert!(!stderr.contains("Did you mean"), "{stderr}");
+}
+
+#[test]
+fn test_target_features_several_codegen_units_report_one_refusal() {
+    let out = build_source(
+        SEVERAL_FUNCTIONS,
+        &["--target-features", "+avx512", "--codegen-units", "4"],
+        "units",
+    );
+    let stderr = assert_refused(&out);
+
+    assert_eq!(
+        stderr.matches("invalid --target-features").count(),
+        1,
+        "{stderr}"
+    );
 }

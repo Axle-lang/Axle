@@ -11,6 +11,7 @@
 //! `avx512`), then does the architecture have a processor of that name
 //! ([`Processors`]).
 
+use axle_common::target::feature_entry::{DISABLE_SIGN, ENABLE_SIGN};
 use axle_common::target::Arch;
 
 use super::processors::Processors;
@@ -22,9 +23,6 @@ use super::processors::Processors;
 const FEATURE_FAMILIES: &[&str] = &[
     "sse", "ssse", "avx", "fma", "bmi", "popcnt", "lzcnt", "f16c", "neon",
 ];
-
-/// Characters that start a signed LLVM feature token (`+avx2`, `-sse`).
-const FEATURE_SIGNS: [char; 2] = ['+', '-'];
 
 /// Why a `--target-cpu` value cannot name a processor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,7 +66,7 @@ impl CpuNameFault {
         }
 
         let lowered = name.to_ascii_lowercase();
-        let signed = lowered.starts_with(FEATURE_SIGNS);
+        let signed = lowered.starts_with([ENABLE_SIGN, DISABLE_SIGN]);
         let family = FEATURE_FAMILIES
             .iter()
             .any(|family| lowered.starts_with(*family));

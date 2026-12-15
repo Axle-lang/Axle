@@ -85,8 +85,7 @@ fn reads_stdlib_contracts(command: &Commands) -> bool {
 fn target_or_exit(triple: Option<&str>) -> Option<Target> {
     let triple = triple?;
     if triple == OPTION_HELP_VALUE {
-        print!("{}", target_help::triples_listing());
-        process::exit(0);
+        target_help::print_and_exit(&target_help::triples_listing());
     }
 
     match Target::from_triple(triple) {

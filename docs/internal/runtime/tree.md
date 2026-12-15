@@ -412,8 +412,8 @@ src/
     stop_event.rs                             65
     stop_signal.rs                            55
     tree.rs                                  158
-  simd_dispatch/                            1136  (7 files)
-    cpu_features.rs                          274
+  simd_dispatch/                            1151  (7 files)
+    cpu_features.rs                          289
     fma.rs                                   307
     fused_f32.rs                             152
     level_cap.rs                              38

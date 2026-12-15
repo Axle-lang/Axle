@@ -4,10 +4,9 @@
 //! on purpose: `pipeline::deep_check`'s unit tests hand the lowering a HIR sema would never
 //! produce.
 
-use std::fs;
 use std::process::{Command, Output};
 
-use crate::support::workspace_root;
+use crate::cli_build::check_source;
 
 /// A program that lexes, parses, passes sema and lowers.
 const VALID: &str = "fn main() : i32 { return 0; }\n";
@@ -16,21 +15,11 @@ const VALID: &str = "fn main() : i32 { return 0; }\n";
 const REFUSED: &str = "fn main() : i32 { return missing; }\n";
 
 fn check(source: &str, deep: bool, name: &str) -> Output {
-    let dir = std::env::temp_dir().join(format!("axle_check_deep_{}", std::process::id()));
-    fs::create_dir_all(&dir).expect("scratch directory");
-    let path = dir.join(format!("{name}.axle"));
-    fs::write(&path, source).expect("write the program");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_axle"));
-    command
-        .current_dir(workspace_root())
-        .arg("check")
-        .arg(&path);
-    if deep {
-        command.arg("--deep");
-    }
-    let output = command.output().expect("run axle check");
-    let _ = fs::remove_file(&path);
-    output
+    let flags: &[&str] = match deep {
+        true => &["--deep"],
+        false => &[],
+    };
+    check_source(source, flags, name)
 }
 
 #[test]

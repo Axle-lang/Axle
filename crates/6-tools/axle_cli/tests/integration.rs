@@ -148,6 +148,9 @@ mod ir_text;
 #[path = "integration/scratch.rs"]
 mod scratch;
 
+#[path = "integration/cli_build.rs"]
+mod cli_build;
+
 #[path = "integration/parallel.rs"]
 mod parallel;
 

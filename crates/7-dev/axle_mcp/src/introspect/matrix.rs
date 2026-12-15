@@ -406,14 +406,19 @@ fn compile_cell(
     let ir = unit
         .compiler("matrix", cfg.opt)
         .compile_hir_to_ir_str(&unit.hir)
-        .map_err(|e| format!("codegen failed: {} error(s)", e.len()))?;
+        .map_err(|errors| match errors.first() {
+            Some(first) => format!("codegen failed: {first} ({} error(s))", errors.len()),
+            None => "codegen failed without a diagnostic".to_string(),
+        })?;
     Ok(Counts::of_ir(&ir))
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_codegen::OptLevel;
+
     use super::*;
-    use crate::compile::compile_once;
+    use crate::compile::{compile_once, Target};
 
     /// An index the front end cannot fold: `now()` is opaque to sema, so the
     /// guard survives and the access is stamped `Checked`. A literal index into
@@ -436,6 +441,47 @@ fn main() : i32 ! IndexOutOfBoundsException {
             .find(|(k, _)| *k == name)
             .map(|(_, v)| *v)
             .unwrap_or_else(|| panic!("no count `{name}`"))
+    }
+
+    /// A feature the target does not define is refused by codegen, and the cell
+    /// reports that refusal itself: a count of errors with the text dropped
+    /// leaves a typo in a matrix cell indistinguishable from any other failure.
+    #[test]
+    fn test_compile_cell_reports_the_codegen_refusal_text() {
+        let source = SourceText::Single("fn main() : i32 { return 0; }\n".to_string());
+        let cell = Config {
+            label: "typo".to_string(),
+            opt: OptLevel::O0,
+            target: Target {
+                cpu: None,
+                features: Some("+avx512".to_string()),
+            },
+            without: Vec::new(),
+        };
+
+        let failure = compile_cell(&source, "cell.axle", &cell, Stage::Llvm)
+            .expect_err("the target has no `avx512` feature");
+        assert!(failure.contains("invalid --target-features"), "{failure}");
+    }
+
+    /// A second fault kind, so the cell is shown to carry the text of whichever
+    /// refusal codegen made and not one fixed sentence.
+    #[test]
+    fn test_compile_cell_reports_an_unsigned_feature_with_its_remedy() {
+        let source = SourceText::Single("fn main() : i32 { return 0; }\n".to_string());
+        let cell = Config {
+            label: "unsigned".to_string(),
+            opt: OptLevel::O0,
+            target: Target {
+                cpu: None,
+                features: Some("avx2".to_string()),
+            },
+            without: Vec::new(),
+        };
+
+        let failure = compile_cell(&source, "cell.axle", &cell, Stage::Llvm)
+            .expect_err("a feature needs a sign");
+        assert!(failure.contains("turned on with `+`"), "{failure}");
     }
 
     /// The half that was missing: an indexed **store** is an index access, and

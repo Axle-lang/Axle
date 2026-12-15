@@ -14,16 +14,14 @@
 
 use serde_json::Value;
 
+use axle_common::target::NATIVE_CPU;
 use axle_common::SimdCapabilities;
 
 use axle_codegen::{Compiler, NativeTuning, OptLevel};
 
-/// The `--target-cpu` value meaning "the machine compiling": host tuning, not a
-/// CPU name LLVM would have to know.
-const NATIVE_TARGET_CPU: &str = "native";
-
-/// Joins the CPU and the feature list in a [`Target::label`]: a feature name
-/// carries no sign requirement, so concatenation would fuse it into the CPU name.
+/// Joins the CPU and the feature list in a [`Target::label`]: a CPU name can end
+/// in a character a feature list may start with, so concatenation would fuse
+/// the two.
 const CPU_FEATURES_SEPARATOR: &str = "/";
 
 /// A CPU and a feature string, each absent meaning the build default — the
@@ -60,7 +58,7 @@ impl Target {
     /// emits cannot name different targets.
     fn base(&self, name: &str) -> Compiler {
         match self.cpu.as_deref() {
-            Some(NATIVE_TARGET_CPU) => Compiler::new(name)
+            Some(NATIVE_CPU) => Compiler::new(name)
                 .with_native_tuning(NativeTuning::Host)
                 .with_target_cpu_attrs(None, self.features.clone()),
             _ => Compiler::new(name)
@@ -122,9 +120,9 @@ mod tests {
     fn test_target_label_separates_cpu_from_features() {
         let target = Target {
             cpu: Some("x86-64-v3".to_string()),
-            features: Some("avx2".to_string()),
+            features: Some("+avx2".to_string()),
         };
-        assert_eq!(target.label(), "x86-64-v3/avx2");
+        assert_eq!(target.label(), "x86-64-v3/+avx2");
     }
 
     /// The axis is real: a CPU with FMA and one without answer differently, or

@@ -115,16 +115,60 @@ struct ProbeRegisters {
     xcr0: u64,
 }
 
-/// Leaf 1 ECX: the FMA3 extension.
+/// The register bits the level decision reads, one name each, so the decision,
+/// the probe and the tests name a bit the same way.
 #[cfg(target_arch = "x86_64")]
-const ECX_FMA: u32 = 1 << 12;
-/// Leaf 1 ECX: the AVX extension.
+mod bits {
+    // ── Leaf 1, ECX. ─────────────────────────────────────────────────
+    pub(super) const ECX_SSSE3: u32 = 1 << 9;
+    pub(super) const ECX_FMA: u32 = 1 << 12;
+    pub(super) const ECX_SSE41: u32 = 1 << 19;
+    pub(super) const ECX_SSE42: u32 = 1 << 20;
+    pub(super) const ECX_MOVBE: u32 = 1 << 22;
+    pub(super) const ECX_POPCNT: u32 = 1 << 23;
+    /// The OS has enabled `XSAVE`, so `xgetbv` may be executed.
+    pub(super) const ECX_OSXSAVE: u32 = 1 << 27;
+    pub(super) const ECX_AVX: u32 = 1 << 28;
+    pub(super) const ECX_F16C: u32 = 1 << 29;
+    /// Every ECX bit `x86-64-v2` promises.
+    pub(super) const ECX_V2_MASK: u32 = ECX_SSSE3 | ECX_SSE41 | ECX_SSE42 | ECX_POPCNT;
+    /// Every ECX bit `x86-64-v3` promises: the `x86-64-v2` bits plus FMA, AVX,
+    /// MOVBE and F16C. The decision reads the bits one by one, so only the
+    /// tests that build a complete register need the union.
+    #[cfg(test)]
+    pub(super) const ECX_V3_MASK: u32 = ECX_V2_MASK | ECX_FMA | ECX_AVX | ECX_MOVBE | ECX_F16C;
+
+    // ── Leaf 7 sub-leaf 0, EBX. ──────────────────────────────────────
+    pub(super) const EBX_BMI1: u32 = 1 << 3;
+    pub(super) const EBX_AVX2: u32 = 1 << 5;
+    pub(super) const EBX_BMI2: u32 = 1 << 8;
+    pub(super) const EBX_AVX512F: u32 = 1 << 16;
+    pub(super) const EBX_AVX512DQ: u32 = 1 << 17;
+    pub(super) const EBX_AVX512CD: u32 = 1 << 28;
+    pub(super) const EBX_AVX512BW: u32 = 1 << 30;
+    pub(super) const EBX_AVX512VL: u32 = 1 << 31;
+    /// BMI1, AVX2 and BMI2: the EBX bits `x86-64-v3` promises.
+    pub(super) const EBX_V3_MASK: u32 = EBX_AVX2 | EBX_BMI1 | EBX_BMI2;
+    /// AVX-512 F, DQ, CD, BW and VL: the EBX bits `x86-64-v4` promises.
+    pub(super) const EBX_V4_MASK: u32 =
+        EBX_AVX512F | EBX_AVX512DQ | EBX_AVX512CD | EBX_AVX512BW | EBX_AVX512VL;
+
+    /// Extended leaf `0x8000_0001`, ECX: LZCNT, which `x86-64-v3` also promises.
+    pub(super) const EXT_ECX_LZCNT: u32 = 1 << 5;
+
+    // ── XCR0: the state components the OS must save. ─────────────────
+    /// SSE and `ymm` state, which the OS must save for a 256-bit instruction
+    /// not to fault.
+    pub(super) const XCR0_SSE_AND_YMM: u64 = 0b110;
+    /// Opmask and the two `zmm` state components.
+    pub(super) const XCR0_OPMASK_AND_ZMM: u64 = 0b1110_0000;
+}
+
 #[cfg(target_arch = "x86_64")]
-const ECX_AVX: u32 = 1 << 28;
-/// `XCR0` bits for the SSE and `ymm` state, which the OS must save for a
-/// 256-bit instruction not to fault.
-#[cfg(target_arch = "x86_64")]
-const XCR0_SSE_AND_YMM: u64 = 0b110;
+use bits::{
+    EBX_V3_MASK, EBX_V4_MASK, ECX_AVX, ECX_F16C, ECX_FMA, ECX_MOVBE, ECX_OSXSAVE, ECX_V2_MASK,
+    EXT_ECX_LZCNT, XCR0_OPMASK_AND_ZMM, XCR0_SSE_AND_YMM,
+};
 
 #[cfg(target_arch = "x86_64")]
 impl ProbeRegisters {
@@ -145,42 +189,15 @@ impl ProbeRegisters {
 /// faults with `#UD`, so the AVX levels need both.
 #[cfg(target_arch = "x86_64")]
 fn level_of(regs: ProbeRegisters) -> CpuLevel {
-    // ── x86-64-v2 bits (leaf 1, ECX). ───────────────────────────────
-    const ECX_SSSE3: u32 = 1 << 9;
-    const ECX_SSE41: u32 = 1 << 19;
-    const ECX_SSE42: u32 = 1 << 20;
-    const ECX_POPCNT: u32 = 1 << 23;
-    const ECX_MOVBE: u32 = 1 << 22;
-    const ECX_F16C: u32 = 1 << 29;
-    const V2_MASK: u32 = ECX_SSSE3 | ECX_SSE41 | ECX_SSE42 | ECX_POPCNT;
-
-    // ── x86-64-v3 + v4 bits (leaf 7, sub-leaf 0, EBX). ──────────────
-    const EBX_BMI1: u32 = 1 << 3;
-    const EBX_AVX2: u32 = 1 << 5;
-    const EBX_BMI2: u32 = 1 << 8;
-    const EBX_AVX512F: u32 = 1 << 16;
-    const EBX_AVX512DQ: u32 = 1 << 17;
-    const EBX_AVX512CD: u32 = 1 << 28;
-    const EBX_AVX512BW: u32 = 1 << 30;
-    const EBX_AVX512VL: u32 = 1 << 31;
-    const V4_MASK: u32 = EBX_AVX512F | EBX_AVX512DQ | EBX_AVX512CD | EBX_AVX512BW | EBX_AVX512VL;
-
-    // ── x86-64-v3 also promises LZCNT (extended leaf 0x8000_0001, ECX). ──
-    const EXT_ECX_LZCNT: u32 = 1 << 5;
-
-    // ── XCR0 state components the OS must enable. ───────────────────
-    const XCR0_OPMASK_AND_ZMM: u64 = 0b1110_0000;
-
     // SSE2 is mandated by x86-64 itself, so Baseline is always reached
     // without probing. SSE3 (ECX bit 0) ships everywhere since Prescott
     // and is not gated separately.
-    if (regs.leaf1_ecx & V2_MASK) != V2_MASK {
+    if (regs.leaf1_ecx & ECX_V2_MASK) != ECX_V2_MASK {
         return CpuLevel::Baseline;
     }
 
     let has_v3_leaf1 = (regs.leaf1_ecx & (ECX_MOVBE | ECX_F16C)) == (ECX_MOVBE | ECX_F16C);
-    let v3_ebx_mask = EBX_AVX2 | EBX_BMI1 | EBX_BMI2;
-    let has_v3_leaf7 = (regs.leaf7_ebx & v3_ebx_mask) == v3_ebx_mask;
+    let has_v3_leaf7 = (regs.leaf7_ebx & EBX_V3_MASK) == EBX_V3_MASK;
     let has_lzcnt = (regs.leaf_ext1_ecx & EXT_ECX_LZCNT) != 0;
     if regs.max_leaf < 7 || !regs.admits_fused_ymm() || !has_v3_leaf1 || !has_lzcnt || !has_v3_leaf7
     {
@@ -188,7 +205,7 @@ fn level_of(regs: ProbeRegisters) -> CpuLevel {
     }
 
     let os_saves_zmm = (regs.xcr0 & XCR0_OPMASK_AND_ZMM) == XCR0_OPMASK_AND_ZMM;
-    match (regs.leaf7_ebx & V4_MASK) == V4_MASK && os_saves_zmm {
+    match (regs.leaf7_ebx & EBX_V4_MASK) == EBX_V4_MASK && os_saves_zmm {
         true => CpuLevel::V4,
         false => CpuLevel::V3,
     }
@@ -226,8 +243,6 @@ pub fn detect_host() -> HostSimd {
 fn probe_registers() -> ProbeRegisters {
     use core::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};
 
-    /// Leaf 1, ECX: the OS has enabled `XSAVE`, so `xgetbv` may be executed.
-    const ECX_OSXSAVE: u32 = 1 << 27;
     /// The basic leaf that reports the structured extended features.
     const LEAF_STRUCTURED_EXTENDED_FEATURES: u32 = 7;
     /// The first extended leaf: its `eax` is the highest extended leaf answered.
@@ -276,36 +291,11 @@ pub fn detect_host() -> HostSimd {
 mod tests {
     use super::*;
 
-    /// `x86-64-v2` ECX bits: SSSE3, SSE4.1, SSE4.2, POPCNT.
     #[cfg(target_arch = "x86_64")]
-    const ECX_V2: u32 = (1 << 9) | (1 << 19) | (1 << 20) | (1 << 23);
-    /// The rest of the v3 ECX bits, one name each so a test can withhold one.
-    #[cfg(target_arch = "x86_64")]
-    const ECX_FMA: u32 = 1 << 12;
-    #[cfg(target_arch = "x86_64")]
-    const ECX_AVX: u32 = 1 << 28;
-    #[cfg(target_arch = "x86_64")]
-    const ECX_MOVBE: u32 = 1 << 22;
-    #[cfg(target_arch = "x86_64")]
-    const ECX_F16C: u32 = 1 << 29;
-    /// Every ECX bit `x86-64-v3` promises.
-    #[cfg(target_arch = "x86_64")]
-    const ECX_V3: u32 = ECX_V2 | ECX_FMA | ECX_AVX | ECX_MOVBE | ECX_F16C;
-    /// LZCNT, in extended leaf 0x8000_0001 ECX.
-    #[cfg(target_arch = "x86_64")]
-    const ECX_EXT_V3: u32 = 1 << 5;
-    /// BMI1, AVX2 and BMI2.
-    #[cfg(target_arch = "x86_64")]
-    const EBX_V3: u32 = (1 << 3) | (1 << 5) | (1 << 8);
-    /// AVX-512 F, DQ, CD, BW and VL.
-    #[cfg(target_arch = "x86_64")]
-    const EBX_AVX512: u32 = (1 << 16) | (1 << 17) | (1 << 28) | (1 << 30) | (1 << 31);
-    /// `XCR0`: SSE and YMM state.
-    #[cfg(target_arch = "x86_64")]
-    const XCR0_YMM: u64 = 0b110;
-    /// `XCR0`: opmask and the two ZMM state components.
-    #[cfg(target_arch = "x86_64")]
-    const XCR0_ZMM: u64 = 0b1110_0000;
+    use super::bits::{
+        EBX_V3_MASK, EBX_V4_MASK, ECX_F16C, ECX_MOVBE, ECX_V3_MASK, EXT_ECX_LZCNT,
+        XCR0_OPMASK_AND_ZMM, XCR0_SSE_AND_YMM,
+    };
 
     #[cfg(target_arch = "x86_64")]
     fn registers(leaf1_ecx: u32, leaf7_ebx: u32, xcr0: u64) -> ProbeRegisters {
@@ -313,15 +303,34 @@ mod tests {
             max_leaf: 7,
             leaf1_ecx,
             leaf7_ebx,
-            leaf_ext1_ecx: ECX_EXT_V3,
+            leaf_ext1_ecx: EXT_ECX_LZCNT,
             xcr0,
         }
+    }
+
+    /// The bit positions are the architecture's, written out in digits so a
+    /// constant mistyped in `bits` cannot be mirrored by the tests reading it.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_bits_are_the_positions_the_architecture_defines() {
+        use super::bits::{EBX_AVX2, ECX_AVX, ECX_FMA, ECX_OSXSAVE};
+
+        assert_eq!(ECX_FMA, 1 << 12);
+        assert_eq!(ECX_OSXSAVE, 1 << 27);
+        assert_eq!(ECX_AVX, 1 << 28);
+        assert_eq!(EBX_AVX2, 1 << 5);
+        assert_eq!(XCR0_SSE_AND_YMM, 0b110);
+        assert_eq!(XCR0_OPMASK_AND_ZMM, 0b1110_0000);
+        assert_eq!(EXT_ECX_LZCNT, 1 << 5);
     }
 
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn test_level_of_a_cpu_without_the_v2_bits_is_baseline() {
-        assert_eq!(level_of(registers(0, EBX_V3, XCR0_YMM)), CpuLevel::Baseline);
+        assert_eq!(
+            level_of(registers(0, EBX_V3_MASK, XCR0_SSE_AND_YMM)),
+            CpuLevel::Baseline
+        );
     }
 
     /// The feature bits say the CPU has AVX2; `XCR0` says the OS will not carry
@@ -329,13 +338,19 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn test_level_of_an_avx2_cpu_whose_os_saves_no_ymm_state_is_v2() {
-        assert_eq!(level_of(registers(ECX_V3, EBX_V3, 0)), CpuLevel::V2);
+        assert_eq!(
+            level_of(registers(ECX_V3_MASK, EBX_V3_MASK, 0)),
+            CpuLevel::V2
+        );
     }
 
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn test_level_of_an_avx2_cpu_with_ymm_state_is_v3() {
-        assert_eq!(level_of(registers(ECX_V3, EBX_V3, XCR0_YMM)), CpuLevel::V3);
+        assert_eq!(
+            level_of(registers(ECX_V3_MASK, EBX_V3_MASK, XCR0_SSE_AND_YMM)),
+            CpuLevel::V3
+        );
     }
 
     /// Every instruction `x86-64-v3` promises is required: a CPU missing one is
@@ -343,12 +358,15 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn test_level_of_an_avx2_cpu_missing_a_promised_v3_instruction_is_v2() {
-        for ecx in [ECX_V3 & !ECX_F16C, ECX_V3 & !ECX_MOVBE] {
-            assert_eq!(level_of(registers(ecx, EBX_V3, XCR0_YMM)), CpuLevel::V2);
+        for ecx in [ECX_V3_MASK & !ECX_F16C, ECX_V3_MASK & !ECX_MOVBE] {
+            assert_eq!(
+                level_of(registers(ecx, EBX_V3_MASK, XCR0_SSE_AND_YMM)),
+                CpuLevel::V2
+            );
         }
         let no_lzcnt = ProbeRegisters {
             leaf_ext1_ecx: 0,
-            ..registers(ECX_V3, EBX_V3, XCR0_YMM)
+            ..registers(ECX_V3_MASK, EBX_V3_MASK, XCR0_SSE_AND_YMM)
         };
         assert_eq!(level_of(no_lzcnt), CpuLevel::V2);
     }
@@ -357,7 +375,11 @@ mod tests {
     #[test]
     fn test_level_of_an_avx512_cpu_whose_os_saves_no_zmm_state_is_v3() {
         assert_eq!(
-            level_of(registers(ECX_V3, EBX_V3 | EBX_AVX512, XCR0_YMM)),
+            level_of(registers(
+                ECX_V3_MASK,
+                EBX_V3_MASK | EBX_V4_MASK,
+                XCR0_SSE_AND_YMM
+            )),
             CpuLevel::V3
         );
     }
@@ -366,7 +388,11 @@ mod tests {
     #[test]
     fn test_level_of_an_avx512_cpu_with_zmm_state_is_v4() {
         assert_eq!(
-            level_of(registers(ECX_V3, EBX_V3 | EBX_AVX512, XCR0_YMM | XCR0_ZMM)),
+            level_of(registers(
+                ECX_V3_MASK,
+                EBX_V3_MASK | EBX_V4_MASK,
+                XCR0_SSE_AND_YMM | XCR0_OPMASK_AND_ZMM
+            )),
             CpuLevel::V4
         );
     }
@@ -377,7 +403,7 @@ mod tests {
     fn test_level_of_a_cpu_with_no_leaf_seven_is_v2() {
         let regs = ProbeRegisters {
             max_leaf: 6,
-            ..registers(ECX_V3, EBX_V3, XCR0_YMM)
+            ..registers(ECX_V3_MASK, EBX_V3_MASK, XCR0_SSE_AND_YMM)
         };
         assert_eq!(level_of(regs), CpuLevel::V2);
     }
@@ -386,7 +412,7 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn test_fma_unit_of_an_fma_cpu_without_avx2_is_fused_at_level_v2() {
-        let regs = registers(ECX_V3, 0, XCR0_YMM);
+        let regs = registers(ECX_V3_MASK, 0, XCR0_SSE_AND_YMM);
         assert_eq!(level_of(regs), CpuLevel::V2);
         assert_eq!(fma_unit_of(regs), FmaUnit::Fused);
     }
@@ -395,8 +421,14 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn test_fma_unit_of_an_fma_cpu_whose_os_saves_no_ymm_state_is_absent() {
-        assert_eq!(fma_unit_of(registers(ECX_V3, EBX_V3, 0)), FmaUnit::Absent);
-        assert_eq!(fma_unit_of(registers(0, EBX_V3, XCR0_YMM)), FmaUnit::Absent);
+        assert_eq!(
+            fma_unit_of(registers(ECX_V3_MASK, EBX_V3_MASK, 0)),
+            FmaUnit::Absent
+        );
+        assert_eq!(
+            fma_unit_of(registers(0, EBX_V3_MASK, XCR0_SSE_AND_YMM)),
+            FmaUnit::Absent
+        );
     }
 
     #[test]

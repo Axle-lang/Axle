@@ -204,7 +204,11 @@ pub(crate) enum Commands {
         /// the baseline) still chooses the CPU. Each entry carries a sign
         /// (`+avx2` enables, `-avx2` disables) and names a feature the
         /// target defines; `--target-features help` lists them.
-        #[arg(long = "target-features", value_name = "FEATURES")]
+        #[arg(
+            long = "target-features",
+            value_name = "FEATURES",
+            allow_hyphen_values = true
+        )]
         target_features: Option<String>,
 
         /// Force a position-independent executable (PIE), re-enabling

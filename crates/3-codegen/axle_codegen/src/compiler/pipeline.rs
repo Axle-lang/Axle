@@ -80,6 +80,17 @@ impl Compiler {
         }
     }
 
+    /// Refuse a CPU or a feature string the target cannot take.
+    ///
+    /// A verdict on the build, not on a module: the entry points that lower one
+    /// module ask it themselves, and a split build asks it once before its
+    /// units fan out, so a refusal is reported once however many units there
+    /// are and no unit builds a machine only to repeat it.
+    pub(crate) fn admit_target(&self) -> Result<(), Vec<CodegenError>> {
+        self.check_target_cpu()?;
+        self.check_target_features()
+    }
+
     /// Lower HIR to a fresh module whose per-fn `target-cpu` /
     /// `target-features` attributes come from
     /// [`Compiler::effective_cpu_attrs`].
@@ -89,8 +100,18 @@ impl Compiler {
         context: &'ctx Context,
         unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-        self.check_target_cpu()?;
-        self.check_target_features()?;
+        self.admit_target()?;
+        self.lower_admitted_module(hir, context, unit)
+    }
+
+    /// [`Compiler::compile_module`] for a caller that has already asked
+    /// [`Compiler::admit_target`].
+    pub(crate) fn lower_admitted_module<'ctx>(
+        &self,
+        hir: &HirProgram,
+        context: &'ctx Context,
+        unit: &UnitPlan,
+    ) -> Result<Module<'ctx>, Vec<CodegenError>> {
         // Mirror of sema's end-of-build check for a `HirProgram` built outside
         // the sema pipeline (tests, alternate front-ends), before any id is
         // read as a table index.
@@ -135,7 +156,19 @@ impl Compiler {
         context: &'ctx Context,
         unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-        let module = self.compile_module(hir, context, unit)?;
+        self.admit_target()?;
+        self.prepare_admitted_module(hir, context, unit)
+    }
+
+    /// [`Compiler::prepare_user_module`] for a caller that has already asked
+    /// [`Compiler::admit_target`]: the units of a split build.
+    pub(super) fn prepare_admitted_module<'ctx>(
+        &self,
+        hir: &HirProgram,
+        context: &'ctx Context,
+        unit: &UnitPlan,
+    ) -> Result<Module<'ctx>, Vec<CodegenError>> {
+        let module = self.lower_admitted_module(hir, context, unit)?;
         machine::pin_to_triple(&module, self.effective_target().triple());
 
         // The triple pin has no relocation context, so the PIC/PIE module

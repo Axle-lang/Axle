@@ -10,17 +10,14 @@
 //! value against, and the features are the ones the target's own backend
 //! defines, so what is listed is what is accepted.
 
+use std::io::{self, ErrorKind, Write};
 use std::process;
 
 use colored::Colorize;
 
-use axle_common::target::{self, Target, OPTION_HELP_VALUE};
+use axle_common::target::{self, Target, NATIVE_CPU, OPTION_HELP_VALUE};
 
 use axle_codegen::{target_features, Processors};
-
-/// The name that stands for the machine compiling, accepted by `--target-cpu`
-/// beside the processors.
-const NATIVE_CPU: &str = "native";
 
 /// The width the feature names are padded to in the listing, so the
 /// descriptions line up.
@@ -46,9 +43,11 @@ pub(crate) fn processors_listing(target: Target) -> String {
     for name in Processors::of(target.arch).names() {
         listing.push_str(&format!("  {name}\n"));
     }
-    listing.push_str(&format!(
-        "  {NATIVE_CPU}  (the machine compiling; not for a binary shipped elsewhere)\n"
-    ));
+    if target == Target::host() {
+        listing.push_str(&format!(
+            "  {NATIVE_CPU}  (the machine compiling; not for a binary shipped elsewhere)\n"
+        ));
+    }
     listing.push_str("\nCPU features go to `--target-features`, as in `+avx2,+fma`.\n");
     listing
 }
@@ -70,22 +69,37 @@ pub(crate) fn features_listing(target: Target) -> Result<String, String> {
     Ok(listing)
 }
 
+/// Write `listing` to stdout and end the process successfully.
+///
+/// A reader that stops early (`| head`) closes the pipe, which is its choice
+/// and not a failure of the listing, so that error alone is not reported.
+pub(crate) fn print_and_exit(listing: &str) -> ! {
+    let mut stdout = io::stdout().lock();
+    match stdout
+        .write_all(listing.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Ok(()) => process::exit(0),
+        Err(e) if e.kind() == ErrorKind::BrokenPipe => process::exit(0),
+        Err(e) => {
+            eprintln!("{}", format!("error: cannot write the listing: {e}").red());
+            process::exit(1);
+        }
+    }
+}
+
 /// Print the listing of each option whose value is `help` and end the process;
 /// return when none is. `target` is the build's, the host's when none was named.
 pub(crate) fn answer_and_exit(target: Option<Target>, cpu: Option<&str>, features: Option<&str>) {
     let target = target.unwrap_or_else(Target::host);
 
     if cpu == Some(OPTION_HELP_VALUE) {
-        print!("{}", processors_listing(target));
-        process::exit(0);
+        print_and_exit(&processors_listing(target));
     }
 
     if features == Some(OPTION_HELP_VALUE) {
         match features_listing(target) {
-            Ok(listing) => {
-                print!("{listing}");
-                process::exit(0);
-            }
+            Ok(listing) => print_and_exit(&listing),
             Err(e) => {
                 eprintln!("{}", format!("error: {e}").red());
                 process::exit(1);
@@ -114,10 +128,22 @@ mod tests {
     #[test]
     fn test_processors_listing_offers_the_levels_the_cpu_flag_takes() {
         let listing = processors_listing(linux_x86());
-        for name in ["x86-64-v3", "x86-64-v4", "skylake", "znver3", "native"] {
+        for name in ["x86-64-v3", "x86-64-v4", "skylake", "znver3"] {
             assert!(listing.contains(name), "{name}\n{listing}");
         }
         assert!(listing.contains("--target-features"), "{listing}");
+    }
+
+    #[test]
+    fn test_processors_listing_offers_native_only_for_the_host_target() {
+        let host = Target::host();
+        let cross = target::all_triples()
+            .iter()
+            .filter_map(|triple| Target::from_triple(triple))
+            .find(|candidate| *candidate != host)
+            .expect("more than one triple is supported");
+        assert!(processors_listing(host).contains(NATIVE_CPU));
+        assert!(!processors_listing(cross).contains(NATIVE_CPU));
     }
 
     #[test]

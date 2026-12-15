@@ -89,14 +89,26 @@ axle build --incremental      # skip codegen and link when nothing changed
 | `--link-lib LIB` | link a native library (repeatable), e.g. `--link-lib SDL2` |
 | `--lib-path DIR` | add a directory to the native-library search path (repeatable) |
 | `--target TRIPLE` | cross-compile. Unrecognised triples are rejected before codegen. `--target help` lists the supported ones |
-| `--target-cpu CPU` | tune for a named processor or level (`znver3`, `skylake`, `x86-64-v4`, ...), or `native` for the building machine. A CPU feature such as `avx512` or `+avx2` is not a processor and is refused with a diagnostic: pass it to `--target-features`. An empty value, or one holding spaces or commas, is refused too, and so is a name the target architecture has no processor for: the diagnostic names the closest one. `--target-cpu help` lists the processors of the target |
-| `--target-features F` | a feature string such as `+avx2,+fma`, or `+avx512f` for AVX-512. Each entry carries a sign (`+` enables, `-` disables) and names a feature the target defines; an entry that does not is refused, with the features it may have meant (`+avx512` offers `+avx512f`, `+avx512bw`, …). `--target-features help` lists every feature of the target with a description |
+| `--target-cpu CPU` | tune for a named processor or level (`znver3`, `skylake`, `x86-64-v4`, ...), or `native` for the building machine. |
+| `--target-features F` | a feature string such as `+avx2,+fma`, or `+avx512f` for AVX-512. |
 | `--pie` | force a position-independent executable |
 | `--codegen-units N` | how many object files to build from, concurrently (see below) |
 | `--alloc-stats` | print the program's allocation tally to its stderr when it exits (see below) |
 | `--timings` | per-phase timings (lex, parse, sema) on stderr |
-| `--features NAMES` | turn features on in the **root** crate, comma-separated or repeated; a single `.axle` file takes it for the crate whose `axle.toml` sits above the file, and a file with no manifest has no feature to turn on |
+| `--features NAMES` | turn features on in the **root** crate, comma-separated or repeated. |
 | `-v`, `--verbose` | per-phase detail. `-v` prints the same timings as `--timings` |
+
+More on the rows above:
+
+- `--target-cpu CPU`: A CPU feature such as `avx512` or `+avx2` is not a processor and is refused
+  with a diagnostic: pass it to `--target-features`. An empty value, or one holding spaces or
+  commas, is refused too, and so is a name the target architecture has no processor for: the
+  diagnostic names the closest one. `--target-cpu help` lists the processors of the target
+- `--target-features F`: Each entry carries a sign (`+` enables, `-` disables) and names a feature
+  the target defines in lowercase, with no whitespace around it; an entry that does not is refused,
+  with the features it may have meant (`+avx512` offers `+avx512f`, `+avx512bw`, …).
+  `--target-features help` lists every feature of the target with a description
+- `--features NAMES`: a single `.axle` file takes it for the crate whose `axle.toml` sits above the file, and a file with no manifest has no feature to turn on
 
 `--codegen-units` defaults to a value that follows the program's size and the
 machine's cores. A small program stays at one unit, because splitting it would
@@ -440,10 +452,18 @@ waived (`getUnchecked` / `setUnchecked`).
 | `run` with the build cache | Not used | A binary about to run is always built fresh, so `--incremental` does nothing for `run` |
 | `--alloc-stats` and `--profile-hooks` | Change the program | `--alloc-stats` instruments every allocation. `--profile-hooks` (hidden, set by `profile`) emits entry and exit hooks. Both measure a program that is not the one you would ship, so the build cache keys on them |
 | `-O` above `3` | Accepted, treated as `3` | Use `0` to `3` |
-| `--target-cpu` and `--target-features` | Override the portable default | Left unset, the compiler tunes for the target triple's baseline: `x86-64-v2` on x86-64 (SSE4.2 and POPCNT, present on every x86-64 CPU since about 2009) and `generic` on AArch64. A binary built at `-O3` therefore still runs on another machine. `--target-cpu x86-64-v3` adds AVX2 and FMA, for a machine known to have them. `--target-cpu native` tunes for the machine doing the compiling, which suits a throwaway build and not a shipped one. A feature you name applies to the code the `--target` triple describes, whether or not the running machine has it |
+| `--target-cpu` and `--target-features` | Override the portable default | Left unset, the compiler tunes for the target triple's baseline: `x86-64-v2` on x86-64 (SSE4.2 and POPCNT, present on every x86-64 CPU since about 2009) and `generic` on AArch64. |
 | Vector width for loops and `@vectorize` | Follows the target | 128-bit by default, 256-bit with AVX2, 512-bit with AVX-512. It never follows the width of the compiling machine unless you ask for `native` |
 | `profile --sample` | Needs an OS sampler | `perf` on Linux, or an ETW session on Windows. Only frames with a symbol appear |
 | `bench --min-seconds` | Capped | At most 5000 rounds, to avoid runaway loops on very short programs |
+
+More on the rows above:
+
+- `--target-cpu` and `--target-features`: A binary built at `-O3` therefore still runs on another
+  machine. `--target-cpu x86-64-v3` adds AVX2 and FMA, for a machine known to have them.
+  `--target-cpu native` tunes for the machine doing the compiling, which suits a throwaway build and
+  not a shipped one. A feature you name applies to the code the `--target` triple describes, whether
+  or not the running machine has it
 
 ## See also
 
