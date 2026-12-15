@@ -36,7 +36,8 @@ impl Contraction {
             .iter()
             .find(|f| f.id == required_by)
             .map_or_else(String::new, |f| f.name.clone());
-        record(move || Decision {
+        record(move || {
+            Decision {
             pass: "simd_multiversion",
             function: None,
             node: None,
@@ -45,6 +46,7 @@ impl Contraction {
             detail: format!(
                 "every function rounds each multiply and add once, so the x86-64-v3 copy of `{copy}` answers the bits of the build, which has no fused multiply-add of its own"
             ),
+        }
         });
         for function in &mut program.functions {
             function.fp_mode = match function.fp_mode {

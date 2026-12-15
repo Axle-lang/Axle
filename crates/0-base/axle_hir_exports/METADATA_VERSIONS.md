@@ -1606,3 +1606,19 @@ carried stdlib body holds.
 **What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
 is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
 see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 95 — `Reason` gains the forwarded read-only argument
+
+**What changed:** `Reason` gains `ArgumentForwardedWithoutCopy`, appended after the last variant 94
+carried. It is the rule the journal files when a call hands on its function's own read-only struct
+parameter as the storage that function was given, instead of copying it again.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 94 reader produced decodes
+identically. `Reason` rides `Stamped<T>`, which a carried stdlib body holds. The call-site fact
+itself (`CallSiteFacts::read_only_arg_sources`) is not serialised: it is proved against the callers
+of one build.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.

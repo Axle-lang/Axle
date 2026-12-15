@@ -5,7 +5,8 @@
 //! so the sites stay a single `args::lower_args(...)?` call and the
 //! per-argument bounds sema proved are announced from one place.
 
-use axle_hir_core::verdict::{ParamPassing, ProvenRange};
+use axle_hir_core::ids::ParamId;
+use axle_hir_core::verdict::{ParamPassing, ProvenRange, ReadOnlyArgSource};
 
 use axle_hir::expr::{CallEffect, HirExpr, HirExprKind};
 use axle_hir::program::HirParameter;
@@ -42,6 +43,14 @@ impl ArgProofs<'_> {
         match self {
             ArgProofs::Stamped(e) => e.arg_range(index),
             ArgProofs::NoCarrier => ProvenRange::Unknown,
+        }
+    }
+
+    /// Where the pointer the read-only parameter at `index` receives points.
+    fn read_only_source(self, index: usize) -> ReadOnlyArgSource {
+        match self {
+            ArgProofs::Stamped(e) => e.read_only_arg_source(index),
+            ArgProofs::NoCarrier => ReadOnlyArgSource::FreshCopy,
         }
     }
 }
@@ -111,7 +120,14 @@ fn lower_arg_values_to<'ctx>(
         let passing = params
             .get(index)
             .map_or(ParamPassing::ByValue, read::parameter::passing);
-        values.push(lower_arg_passed(cg, arg, proofs.at(index), passing)?);
+        let source = proofs.read_only_source(index);
+        values.push(lower_arg_passed(
+            cg,
+            arg,
+            proofs.at(index),
+            passing,
+            source,
+        )?);
     }
 
     Ok(values)
@@ -123,12 +139,53 @@ fn lower_arg_passed<'ctx>(
     arg: &HirExpr,
     range: ProvenRange,
     passing: ParamPassing,
+    source: ReadOnlyArgSource,
 ) -> Result<Value<'ctx>, CodegenError> {
     match passing {
         // A by-address argument is the `&place` sema lent: an ordinary pointer.
         ParamPassing::ByValue | ParamPassing::ByAddress => lower_arg(cg, arg, range),
-        ParamPassing::ByReadOnlyAddress => lower_private_copy(cg, arg),
+        ParamPassing::ByReadOnlyAddress => lower_read_only(cg, arg, source),
     }
+}
+
+/// The address a read-only parameter receives: the storage the caller's own
+/// parameter was handed when sema stamped the call so, else a copy made here.
+fn lower_read_only<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    arg: &HirExpr,
+    source: ReadOnlyArgSource,
+) -> Result<Value<'ctx>, CodegenError> {
+    let incoming = match source {
+        ReadOnlyArgSource::FreshCopy => None,
+        ReadOnlyArgSource::CallersIncomingCopy(param) => incoming_copy(cg, arg, param)?,
+    };
+    match incoming {
+        Some(storage) => Ok(storage),
+        None => lower_private_copy(cg, arg),
+    }
+}
+
+/// The storage the enclosing function's read-only parameter `param` was handed,
+/// when `arg` is still that parameter read whole.
+///
+/// The stamp names a parameter by its id, which a body moved into a function of
+/// its own no longer means: there the stamp is stale, and the argument is copied
+/// like any other. A fresh copy is always correct, so a stamp that no longer
+/// holds costs the copy and nothing else.
+fn incoming_copy<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    arg: &HirExpr,
+    param: ParamId,
+) -> Result<Option<Value<'ctx>>, CodegenError> {
+    let reads_param = matches!(arg.kind, HirExprKind::Param(read) if read == param);
+    let handed_by_address = cg
+        .current_fn()
+        .is_some_and(|f| read::parameter::is_read_only_address(f, param));
+    if !(reads_param && handed_by_address) {
+        return Ok(None);
+    }
+    let storage = cg.resolve_param(param, ctx_hint::FORWARDED_READ_ONLY_ARG)?;
+    Ok(Some(storage.as_alloca()?.ptr().into()))
 }
 
 /// The address of a copy of the argument, made for this call alone.

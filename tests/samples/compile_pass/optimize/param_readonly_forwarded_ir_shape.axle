@@ -1,0 +1,48 @@
+// A read-only struct parameter handed on whole to a callee that only reads it
+// is passed as the storage the function was itself given: the callee reads the
+// bytes its caller already copied, so no second slot is filled for the call.
+//
+// `relay` forwards its parameter. `relay_copy` hands on a local that holds a
+// copy of it, which is another value with storage of its own, so it still
+// copies; it is the control that shows the forwarding is the parameter's.
+
+struct Hit {
+    t : f32 = 0.0; a : i32 = 0; b : i32 = 0; c : i32 = 0; d : i32 = 0;
+    nx : f32 = 0.0; ny : f32 = 0.0; nz : f32 = 0.0;
+    e : i32 = 0; f : i32 = 0; g : i32 = 0; m : i32 = 0;
+    u : f32 = 0.0; k : i32 = 0;
+}
+
+@inline(never)
+fn shade(hit : Hit, s : f32) : f32 {
+    return hit.t * s
+        + (hit.a + hit.b + hit.c + hit.d + hit.e + hit.f + hit.g + hit.m + hit.k) as f32
+        + hit.nx * hit.ny * hit.nz
+        + hit.u;
+}
+
+@inline(never)
+fn relay(hit : Hit, s : f32) : f32 {
+    return shade(hit, s) + 1.0;
+}
+
+@inline(never)
+fn relay_copy(hit : Hit, s : f32) : f32 {
+    let again : Hit = hit;
+    return shade(again, s) + 1.0;
+}
+
+@inline(never)
+fn trace(i : i32) : Hit {
+    return Hit { t : i as f32, a : i, b : i + 1, k : i * 2, nx : 1.0 };
+}
+
+fn main() : i32 {
+    var total = 0;
+    for (i of 0..10) {
+        let hit = trace(i);
+        total = total + relay(hit, 0.5) as i32 + relay_copy(hit, 0.5) as i32;
+    }
+    if (total != 440) { return 1; }
+    return 0;
+}

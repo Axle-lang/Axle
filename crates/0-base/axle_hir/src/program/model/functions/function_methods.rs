@@ -239,6 +239,13 @@ impl HirFunction {
             .any(|p| p.passing == ParamPassing::ByAddress)
     }
 
+    /// `true` when some parameter is passed by a read-only address.
+    pub fn has_read_only_address_param(&self) -> bool {
+        self.params
+            .iter()
+            .any(|p| p.passing == ParamPassing::ByReadOnlyAddress)
+    }
+
     /// Iterator over parameters declared `mut<T>`. Used by the
     /// E0281-emitting walker that flags `mut<T>` params declared
     /// but never assigned in the body.

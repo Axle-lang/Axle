@@ -381,7 +381,7 @@ src/
     tests.rs                                 559  [test]
     thunk.rs                                 436
     thunk_cache.rs                            90
-  ctx/                                      3227  (25 files)
+  ctx/                                      3228  (25 files)
     cleanup_chain.rs                         173
     compile_passes.rs                         94
     emit_fn_ctx.rs                            62
@@ -394,7 +394,7 @@ src/
     module_target.rs                          28
     program_codegen.rs                       158
     program_codegen_tests.rs                 352
-    resolve.rs                               199
+    resolve.rs                               200
     runtime_decl.rs                          110
     scope_stacks.rs                          355
     synth_state.rs                            31
@@ -452,8 +452,8 @@ src/
     mod.rs                                    16
     termination.rs                            38
     tests.rs                                 148  [test]
-  expr/                                     4605  (29 files)
-    args.rs                                  297
+  expr/                                     4662  (29 files)
+    args.rs                                  354
     args_tests.rs                            353
     calls.rs                                 358
     casts.rs                                 340
@@ -586,11 +586,11 @@ src/
     cmp/                                     315  (2 files)
       nullable.rs                            129
       strings.rs                             186
-  optimization/                             5923  (39 files)
+  optimization/                             5924  (39 files)
     mod.rs                                    28
-    attrs/                                  4220  (19 files)
+    attrs/                                  4221  (19 files)
       call_conv.rs                            72
-      inline_hint.rs                          91
+      inline_hint.rs                          92
       memory_effect.rs                        66
       mod.rs                                  42
       names.rs                                37
@@ -632,13 +632,13 @@ src/
         mod.rs                                39
         plan.rs                              124
         tree.rs                              389
-  read/                                     2463  (18 files)
+  read/                                     2473  (18 files)
     function.rs                              339
     layout.rs                                 43
     local.rs                                  43
     memory.rs                                 30
     mod.rs                                    36
-    parameter.rs                              32
+    parameter.rs                              42
     place.rs                                 189
     program.rs                               102
     program_tests.rs                         220

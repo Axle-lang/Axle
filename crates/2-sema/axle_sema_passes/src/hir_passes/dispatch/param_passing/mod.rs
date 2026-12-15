@@ -21,9 +21,14 @@
 //! a `&place` the walk can see. Its call sites are not rewritten: codegen reads
 //! the callee's stamp and copies the argument into storage of its own.
 //!
+//! A read-only parameter handed on to another read-only parameter needs no copy of
+//! its own ([`forward`]): the call is stamped with the storage the function was
+//! given, which nothing writes for the length of the call.
+//!
 //! Idempotent: the stamp is recomputed from the signature and the body, and an
 //! argument that is already `&place` is not wrapped again.
 
+mod forward;
 mod lend;
 mod read_only;
 #[cfg(test)]
@@ -36,10 +41,11 @@ pub(crate) use lend::AddressLender;
 use axle_hir::program::HirProgram;
 
 /// Stamp every parameter's passing, lend each by-address argument's place to its
-/// callee, then pass the struct parameters a body only reads by a read-only
-/// address.
+/// callee, pass the struct parameters a body only reads by a read-only address,
+/// then let a call forward such a parameter it was itself given.
 pub(crate) fn run(program: &mut HirProgram) {
     let launched = stamp::run(program);
     lend::run(program);
     read_only::run(program, &launched);
+    forward::run(program);
 }

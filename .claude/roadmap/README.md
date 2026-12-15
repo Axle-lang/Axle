@@ -671,7 +671,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1115` | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | [`perf.md`](perf.md) |
 | `§1120` | A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack | [`perf.md`](perf.md) |
 | `§1121` | A loop re-reads what does not change: an array length, a guard on a second array, a result returned through fields | [`perf.md`](perf.md) |
-| `§1122` | A read-only argument forwarded to a read-only call is copied again, and a large result is copied field by field | [`perf.md`](perf.md) |
+| `§1122` | A large result is copied field by field | [`perf.md`](perf.md) |
 | `§1123` | `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` | [`perf.md`](perf.md) |
 | `§1124` | Scalar shading code is compiled for the baseline x86-64-v2 only, and the per-CPU copies cover vector loops alone | [`perf.md`](perf.md) |
 | `§1125` | With eight codegen units the dev build emits about 1.8 times the machine code of the installed compiler for the same program | [`perf.md`](perf.md) |

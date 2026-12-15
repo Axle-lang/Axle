@@ -379,4 +379,11 @@ pub enum Reason {
     ///
     /// Appended, not placed by family: the metadata blob tags reasons by index.
     FusionForbiddenForTheCopies,
+
+    /// The argument is the caller's own read-only parameter, whose storage is
+    /// already a copy made for the caller's call that nothing writes, so the
+    /// callee reads that storage and no second copy is made.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    ArgumentForwardedWithoutCopy,
 }

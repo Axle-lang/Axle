@@ -17,7 +17,7 @@
 use axle_hir_core::tables::vector_math::VectorMath;
 use axle_hir_core::verdict::{
     AccessBytes, BufferElementCount, CallReturn, CallerBuffers, HirLenSource, IntExtremum,
-    ProvenRange, TailPosition,
+    ProvenRange, ReadOnlyArgSource, TailPosition,
 };
 
 use crate::expr::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
@@ -141,6 +141,14 @@ pub struct CallSiteFacts {
     /// already carries the withheld-announcement verdict, so nothing asks which
     /// pass concluded the bound.
     pub arg_ranges: Vec<ProvenRange>,
+    /// Where the pointer each read-only argument crosses as points,
+    /// positionally — entry `i` describes `args[i]`. Either empty or exactly as
+    /// long as the argument list; read through
+    /// [`CallEffect::read_only_arg_source`].
+    ///
+    /// Only a call that forwards one of its function's own read-only parameters
+    /// allocates it: an absent list answers a fresh copy for every argument.
+    pub read_only_arg_sources: Vec<ReadOnlyArgSource>,
     /// The math routine this call computes, when the runtime also carries it
     /// over whole vectors; read through [`CallEffect::vector_math`].
     ///
@@ -180,6 +188,32 @@ impl CallEffect {
             .and_then(|f| f.arg_ranges.get(index))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Where the pointer a read-only parameter receives at argument `index`
+    /// points, [`ReadOnlyArgSource::FreshCopy`] when nothing was stamped —
+    /// including every position of an empty list.
+    pub fn read_only_arg_source(&self, index: usize) -> ReadOnlyArgSource {
+        self.site
+            .as_ref()
+            .and_then(|f| f.read_only_arg_sources.get(index))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Stamp [`CallSiteFacts::read_only_arg_sources`] at `index` of a call with
+    /// `arg_count` arguments; `hir_passes::param_passing` alone concludes it.
+    pub fn set_read_only_arg_source(
+        &mut self,
+        index: usize,
+        arg_count: usize,
+        source: ReadOnlyArgSource,
+    ) {
+        let sources = &mut self.site_mut().read_only_arg_sources;
+        sources.resize(arg_count, ReadOnlyArgSource::FreshCopy);
+        if let Some(slot) = sources.get_mut(index) {
+            *slot = source;
+        }
     }
 
     /// Stamp [`Self::tail_position`]; `hir_analyses::call_effects` alone

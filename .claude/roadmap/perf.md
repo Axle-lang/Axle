@@ -3460,13 +3460,13 @@ In `traceBlocks`: the length of a local array not reassigned in the loop is relo
 **Size**: M
 > **To reconfirm:** the cause of the missing memory attributes on `lightAt` (a guess that `axle_panic_oob` strips them was refuted by a repro).
 
-### §1122 — A read-only argument forwarded to a read-only call is copied again, and a large result is copied field by field 🟡
+### §1122 — A large result is copied field by field 🟡
 
-`lower_private_copy` (`expr/args.rs`) always copies a by-address read-only argument into a fresh alloca, even when the source is itself a `ptr noalias readonly` parameter, so forwarding `ray` from one call to the next stores it again. A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes at a time into a global and `radianceOf` holds 15 such copies.
+A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes at a time into a global and `radianceOf` holds 15 such copies.
 
-**Repro**: a `struct Ray` read-only parameter forwarded to an `@inline(never)` callee that returns a 12-field `struct Hit`: the IR shows `%readonly.arg.copy = alloca %T.Ray` and a store before the call.
-**Guard.** An IR test: the forwarded argument is passed as the incoming pointer, no second alloca.
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/args.rs` (`lower_private_copy`); the stamp "argument already private and read-only" is a sema fact (`hir_passes/dispatch/param_passing/`).
+**Repro**: an `@inline(never)` callee that returns a 12-field `struct Hit`: the IR shows the result copied field by field into its destination.
+**Guard.** An IR test: the result is written through the `sret` pointer, with no intermediate copy.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/` (the `sret` result path).
 **Size**: M
 
 ### §1123 — `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` 🟡

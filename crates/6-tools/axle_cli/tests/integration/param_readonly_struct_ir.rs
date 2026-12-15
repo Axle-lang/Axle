@@ -90,3 +90,69 @@ fn test_param_readonly_struct_call_site_passes_the_address_of_a_copy() {
         "the pointer addresses a slot of the caller's own, filled before the call"
     );
 }
+
+const FORWARDED: &str =
+    "tests/samples/compile_pass/optimize/param_readonly_forwarded_ir_shape.axle";
+
+/// The slots a function fills for the copies it makes of read-only arguments.
+fn argument_copies(body: &[&str]) -> usize {
+    body.iter()
+        .filter(|l| l.contains("readonly.arg.copy") && l.contains("alloca"))
+        .count()
+}
+
+/// The name of the first parameter a `define` line declares, `%hit` in
+/// `ptr noalias readonly %hit`.
+fn first_parameter_name(define: &str, function: &str) -> String {
+    first_argument(define, function)
+        .split_whitespace()
+        .last()
+        .unwrap_or_else(|| panic!("`{function}` declares a first parameter: {define}"))
+        .to_string()
+}
+
+#[test]
+fn test_param_readonly_forwarded_call_passes_the_incoming_pointer() {
+    for level in [OptLevel::O0, OptLevel::O2] {
+        let ir = raw_ir_at(FORWARDED, level);
+        let (define, body) = definition_of(&ir, "relay");
+        let own = first_parameter_name(define, "relay");
+        let call = body
+            .iter()
+            .find(|l| l.contains("call ") && l.contains("@shade("))
+            .unwrap_or_else(|| panic!("`relay` calls `shade`:\n{}", body.join("\n")));
+
+        assert!(
+            first_argument(call, "shade").ends_with(&own),
+            "{level:?}: the argument is `relay`'s own pointer `{own}`: {call}"
+        );
+        assert_eq!(
+            argument_copies(&body),
+            0,
+            "{level:?}: a forwarded parameter fills no slot of its own:\n{}",
+            body.join("\n")
+        );
+    }
+}
+
+#[test]
+fn test_param_readonly_forwarded_local_copy_still_gets_its_own_slot() {
+    let ir = raw_ir_at(FORWARDED, OptLevel::O2);
+    let (define, body) = definition_of(&ir, "relay_copy");
+    let own = first_parameter_name(define, "relay_copy");
+    let call = body
+        .iter()
+        .find(|l| l.contains("call ") && l.contains("@shade("))
+        .unwrap_or_else(|| panic!("`relay_copy` calls `shade`:\n{}", body.join("\n")));
+
+    assert!(
+        !first_argument(call, "shade").ends_with(&own),
+        "a local is not the parameter, so it is not forwarded as it: {call}"
+    );
+    assert_eq!(
+        argument_copies(&body),
+        1,
+        "the local's own copy is the one slot the call needs:\n{}",
+        body.join("\n")
+    );
+}
