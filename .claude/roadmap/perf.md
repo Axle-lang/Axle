@@ -35,8 +35,6 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 1112 | An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it | 🟢 | sema bounds |
 | 1114 | A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element | 🟡 | sema bounds |
 | 1115 | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | 🔴 | sema multiversion |
-| 1118 | `simd_multiversion` probes every function of the program, reached or not, so a project of 15 000 bodies pays seconds of sema for five copies | 🟡 | sema multiversion |
-| 1119 | A field filled from a fixed-size array literal keeps its bounds check, where `new T[N]` proves it | 🔴 | sema bounds |
 | 1120 | A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack | 🔴 | sema heat + codegen |
 | 1121 | A loop re-reads what does not change: an array length, a guard on a second array, a result returned through fields | 🟡 | sema bounds + codegen |
 | 1122 | A read-only argument forwarded to a read-only call is copied again, and a large result is copied field by field | 🟡 | codegen ABI |
@@ -3441,26 +3439,6 @@ Consumer: `calx`, a constant-size table for the sRGB kernels (`§1110`). It appl
 **Guard.** `--alloc-stats` balance on a sample returning an owned value through a copy, the `alloc_balanced` sweep, and a bench row where dev is not slower than 0.24.0 at 24×24 and 48×48. The commit that brings it runs `cargo test --workspace` and `cargo test -p axle_cli --test integration` with their `--ignored` sweeps, which the journal commit did not.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/copyable.rs` (`Uncopyable::ResultNeedsRelease`), `copy.rs` (`open_with_switches`).
 **Size**: M
-
-### §1118 — `simd_multiversion` probes every function of the program, reached or not, so a project of 15 000 bodies pays seconds of sema for five copies 🟡
-
-`simd_multiversion::run` asks `GainingLoops::of` (the scratch rewrite of `auto_vectorize::accepted_loops`) for every function in `program.functions`, then `Selection::of` runs `BodyScan::of` over all of them again after the second outlining round. Nothing in the pass reads the `reach` stamp computed just before post-check, so a body the program never calls is probed like a hot one. On `blockland` the pass alone takes 6.8 s of a 12 s sema (the installed 0.24.0 has no such pass) and ends with five copies, none on a hot path; the whole build goes from 8.5 s to 18.6 s.
-
-**Repro**: `axle build -O3 -v` on `ludax/games/blockland` with the dev compiler, the `sema/post-check/simd_multiversion` timing line.
-**Fix to study**: skip functions stamped unreached, and run the cheap `BodyScan` gain filter before the scratch vectoriser.
-**Guard.** A test that a program with an unreached function holding a vector loop gets no probe for it (no journal line, no scratch rewrite), and a build-time row in the bench that fails above a ratio of the pass-free build.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/` (`mod.rs::run`, `GainingLoops::of`, `Selection::of`).
-**Size**: S
-> **To reconfirm:** the 6.8 s is measured, the attribution to the unreached bodies is read from the code and not profiled.
-
-### §1119 — A field filled from a fixed-size array literal keeps its bounds check, where `new T[N]` proves it 🔴
-
-`field_len` records the element count of a field that every write allocates with `new T[N]`. A field assigned once from an array literal in a local (`let table : f64[] = [1.0, …]; self.grad = table;`) records nothing, so `grad[h & 7]` keeps its guard (refused by `field_len NoRecognisedLengthAccessor` and `range`). `NoisePerlin.grad` in `blockland` is a 48-element literal read three times per `gradDot`, 179 M calls.
-
-**Repro**: a class with `grad : f64[]` set from a local 8-element literal and `lit : f64[]` set from `new f64[8]`, both read at `[h & 7]`: `--emit checks` keeps the first and proves the second (`StaticRangeBelowLength`).
-**Guard.** An IR test: both reads carry no `axle_panic_oob` at `-O3`; a literal assigned in two places with different lengths keeps its guard.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` (`field_len`: the count of an array literal stored once into a field, as for `new T[N]`).
-**Size**: S
 
 ### §1120 — A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack 🔴
 
