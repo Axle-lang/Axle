@@ -14,8 +14,9 @@
 //!   folded back. `inlinehint` keeps the nudge toward folding and leaves the
 //!   verdict to the model.
 //!
-//! A body the author asked to be folded (`@inline(always)`) stays
-//! `alwaysinline` at every level: that is a demand, not an estimate.
+//! A body whose fold was demanded, by the author (`@inline(always)`) or by the
+//! compiler for a copy it made, stays `alwaysinline` at every level: that is a
+//! demand, not an estimate.
 //!
 //! A replicated body — one every codegen unit defines — is the exception to the
 //! cost model's say: above the hint tier the model weighs it near its refusal
@@ -77,7 +78,7 @@ fn earned(
 ) -> Option<AttrKind> {
     let above_the_hint_tier = expanded_size > limits::INLINE_HINT_STMT_THRESHOLD as u32;
     match hint {
-        InlineHint::Always if request == InlineRequest::Always => Some(AttrKind::Alwaysinline),
+        InlineHint::Always if request.folds_into_every_caller() => Some(AttrKind::Alwaysinline),
         InlineHint::Always if role == BodyRole::Replicated && above_the_hint_tier => {
             Some(AttrKind::Alwaysinline)
         }
@@ -130,26 +131,25 @@ mod tests {
         }
     }
 
+    /// An author's `@inline(always)` and the compiler's own demand for a copy it
+    /// made are both demands, not estimates.
     #[test]
-    fn test_earned_an_authored_demand_is_forced_at_every_level() {
-        for level in [
-            OptLevel::O0,
-            OptLevel::O1,
-            OptLevel::O2,
-            OptLevel::O3,
-            OptLevel::Os,
-            OptLevel::Oz,
-        ] {
-            assert_eq!(
-                earned(
-                    InlineHint::Always,
-                    InlineRequest::Always,
-                    level,
-                    BodyRole::Owned,
-                    0
-                ),
-                Some(AttrKind::Alwaysinline)
-            );
+    fn test_earned_a_demand_is_forced_at_every_level() {
+        for request in [InlineRequest::Always, InlineRequest::Demanded] {
+            for level in [
+                OptLevel::O0,
+                OptLevel::O1,
+                OptLevel::O2,
+                OptLevel::O3,
+                OptLevel::Os,
+                OptLevel::Oz,
+            ] {
+                assert_eq!(
+                    earned(InlineHint::Always, request, level, BodyRole::Owned, 0),
+                    Some(AttrKind::Alwaysinline),
+                    "{request:?} at {level:?}"
+                );
+            }
         }
     }
 

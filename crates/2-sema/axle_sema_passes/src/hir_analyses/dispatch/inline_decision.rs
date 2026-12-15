@@ -128,10 +128,13 @@ fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSi
         };
     }
     if folds_into_caller(f, unfoldable) {
-        let reason = f
-            .inline_request
-            .folded_reason()
-            .unwrap_or(Reason::BodyWithinUnconditionalInlineThreshold);
+        let reason = match f.inline_request {
+            InlineRequest::Always => Reason::AuthoredInlineAlways,
+            InlineRequest::Demanded => Reason::DemandedInlineAlways,
+            InlineRequest::Unmarked | InlineRequest::Never => {
+                Reason::BodyWithinUnconditionalInlineThreshold
+            }
+        };
         return Verdict {
             hint: InlineHint::Always,
             applied: Some(reason),
@@ -143,7 +146,12 @@ fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSi
     // unconditional threshold yet sits in `unfoldable` — a call-cycle member,
     // or a fold the growth budget withdrew — is hinted; anything else is hinted
     // only for measuring small.
-    if let Some(rule) = f.inline_request.refused_reason() {
+    let refused_demand = match f.inline_request {
+        InlineRequest::Always => Some(Reason::AuthoredInlineAlwaysFoldRefused),
+        InlineRequest::Demanded => Some(Reason::DemandedInlineFoldRefused),
+        InlineRequest::Unmarked | InlineRequest::Never => None,
+    };
+    if let Some(rule) = refused_demand {
         return Verdict {
             hint: InlineHint::Hint,
             applied: Some(rule),
@@ -315,10 +323,10 @@ mod tests {
         verdict(f, unfoldable, &ExpandedSizes::new()).applied
     }
 
-    /// The journal names who asked: a source `@inline(always)` and a demanded
-    /// fold file their own rules.
+    /// The journal names who asked: a source `@inline(always)` and the
+    /// compiler's own demand fold the same body and file different rules.
     #[test]
-    fn test_verdict_authored_and_demanded_folds_file_their_own_rule() {
+    fn test_verdict_names_who_asked_for_the_fold() {
         assert_eq!(
             rule_of(&requesting(InlineRequest::Always), &HashSet::new()),
             Some(Reason::AuthoredInlineAlways)
@@ -330,7 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn test_verdict_refused_authored_and_demanded_folds_file_their_own_rule() {
+    fn test_verdict_names_who_asked_when_a_gate_refuses_the_fold() {
         let id = FunctionId::new(4);
         let recursive = HashSet::from([id]);
         let authored = HirFunction {

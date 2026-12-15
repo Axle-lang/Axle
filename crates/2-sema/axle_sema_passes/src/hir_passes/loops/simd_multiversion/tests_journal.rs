@@ -203,3 +203,39 @@ fn test_simd_multiversion_journal_v4_loop_caller_files_the_loop_rule() {
         ]
     );
 }
+
+/// The step that holds every body to one rounding per operation changes
+/// functions that have no copy, so it is filed once against the program, and
+/// names the copy that required it.
+#[test]
+fn test_simd_multiversion_journal_files_the_strict_float_step_against_the_program() {
+    let (_, log) = journalled(WIDE);
+
+    let lines: Vec<&Decision> = log
+        .iter()
+        .filter(|d| d.subject == Subject::FloatContraction)
+        .collect();
+
+    assert_eq!(lines.len(), 1, "one program-level line: {lines:?}");
+    assert_eq!(lines[0].function, None);
+    assert_eq!(
+        lines[0].outcome,
+        Outcome::Applied(Reason::FusionForbiddenForTheCopies)
+    );
+    assert!(
+        lines[0].detail.contains("`scale`"),
+        "the line names the copy that required the step: {}",
+        lines[0].detail
+    );
+}
+
+/// A program no copy was made of keeps its float contract, and says nothing.
+#[test]
+fn test_simd_multiversion_journal_files_no_strict_float_step_without_a_copy() {
+    let (_, log) = journalled("fn main() : i32 { return 0; }\n");
+
+    assert!(
+        log.iter().all(|d| d.subject != Subject::FloatContraction),
+        "no copy, no float step: {log:?}"
+    );
+}

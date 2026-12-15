@@ -2,7 +2,6 @@
 //! each one's first admitted region out.
 
 use axle_common::limits;
-use axle_hir_core::verdict::InlineRequest;
 
 use axle_hir::program::{HirFunction, HirProgram};
 
@@ -46,7 +45,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// so nothing is kept small by splitting it, and the question here is the body
 /// as written — the region leaves it before any callee is folded in.
 fn is_candidate(f: &HirFunction) -> bool {
-    let folds = f.inline_request == InlineRequest::Always
+    let folds = f.inline_request.folds_into_every_caller()
         || f.body.stmt_count() <= limits::INLINE_HINT_STMT_THRESHOLD;
     folds
         && !f.is_kept_out_of_line()
