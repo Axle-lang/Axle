@@ -4,6 +4,7 @@
 
 pub mod float_values;
 pub mod gather_lanes;
+pub mod literal_list;
 pub mod raw_gather;
 pub mod raw_reader;
 pub mod vector_lanes;

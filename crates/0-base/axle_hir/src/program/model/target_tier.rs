@@ -20,3 +20,19 @@ pub enum TargetTier {
     /// holds a 512-bit vector, run when the host reports that level.
     X86V4,
 }
+
+impl TargetTier {
+    /// Whether a body of this tier may use a feature, `build_has` saying whether
+    /// the build itself has it: a copy has what its level promises whatever the
+    /// build's own level, since only a host of that level ever enters it.
+    ///
+    /// Holds for the features `x86-64-v3` and `x86-64-v4` both carry (AVX2,
+    /// FMA), which is every feature the codegen asks it of.
+    #[must_use]
+    pub fn may_use(self, build_has: bool) -> bool {
+        match self {
+            TargetTier::X86V3 | TargetTier::X86V4 => true,
+            TargetTier::Build => build_has,
+        }
+    }
+}

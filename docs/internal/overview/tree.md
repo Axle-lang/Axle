@@ -659,7 +659,7 @@ src/
       mod.rs                                 324
       ops.rs                                  45
       stmt.rs                                414
-  program/                                  7654  (63 files)
+  program/                                  7677  (63 files)
     analyses_run.rs                          150
     doors.rs                                 206
     fact_doors.rs                            281
@@ -676,9 +676,9 @@ src/
     mint/                                    121  (2 files)
       mod.rs                                   7
       node_id_alloc.rs                       114
-    model/                                  3608  (26 files)
+    model/                                  3631  (26 files)
       mod.rs                                  17
-      target_tier.rs                          22
+      target_tier.rs                          38
       bindings/                              484  (4 files)
         binding.rs                           258
         binding_doors.rs                     139
@@ -735,7 +735,7 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     113
         trait_slot.rs                        113
-  query/                                    4041  (45 files)
+  query/                                    4050  (46 files)
     mod.rs                                    37
     classes/                                 268  (3 files)
       exception_coverage.rs                  118
@@ -783,11 +783,12 @@ src/
       mod.rs                                   8
       named_type.rs                           42
       place_peel.rs                          146
-    vectors/                                 469  (6 files)
+    vectors/                                 478  (7 files)
       float_values.rs                         34
-      gather_lanes.rs                        154
-      mod.rs                                   9
-      raw_gather.rs                           70
+      gather_lanes.rs                        142
+      literal_list.rs                         30
+      mod.rs                                  10
+      raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
   stmt/                                     2007  (18 files)

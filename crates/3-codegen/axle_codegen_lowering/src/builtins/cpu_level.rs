@@ -11,8 +11,8 @@
 //! The two builtins are one lowering over the level a row names: the level is a
 //! fact of the row, never an operand read off the call's HIR. The byte is
 //! declared here, not defined: the runtime archive defines it, and it is read
-//! without an atomic instruction because the entry thread writes it once,
-//! before any user code runs.
+//! without an atomic instruction because the entry thread stores it before any
+//! user code or thread runs, and a later init stores the same value.
 
 use axle_common::abi::symbol;
 use axle_common::{limits, IntBits};

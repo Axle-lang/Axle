@@ -10,8 +10,6 @@
 
 use axle_hir_core::vector::{VectorElem, VectorShape};
 
-use axle_hir::program::TargetTier;
-
 use crate::{read, ProgramCodegen};
 
 /// A shape the runtime holds a kernel for.
@@ -40,11 +38,11 @@ impl RuntimeKernel {
     /// [`TargetTier::X86V4`] has FMA whatever the build's own level, since only
     /// a host of that level ever enters it.
     pub(super) fn for_fma(cg: &ProgramCodegen<'_, '_>, shape: VectorShape) -> Option<Self> {
-        let tier = cg.current_fn().map(|f| read::function::target_tier(cg, f));
-        let body_has_fma = match tier {
-            Some(TargetTier::X86V3 | TargetTier::X86V4) => true,
-            Some(TargetTier::Build) | None => cg.opts.simd.has_fma,
-        };
+        let tier = cg
+            .current_fn()
+            .map(|f| read::function::target_tier(cg, f))
+            .unwrap_or_default();
+        let body_has_fma = tier.may_use(cg.opts.simd.has_fma);
         Self::of(shape).filter(|_| !body_has_fma)
     }
 

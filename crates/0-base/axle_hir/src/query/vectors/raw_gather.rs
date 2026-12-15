@@ -12,7 +12,7 @@
 //! change what the program observes.
 
 use axle_hir_core::ty::HirType;
-use axle_hir_core::vector::{VectorElem, VectorOp};
+use axle_hir_core::vector::VectorElem;
 
 use super::raw_reader::RawReaders;
 use crate::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -28,18 +28,8 @@ impl HirExpr {
     /// reads may be issued together, and moving every address computation ahead
     /// of the first read changes no fault.
     pub fn raw_gather_addresses(&self, readers: &RawReaders) -> Option<Vec<HirExpr>> {
-        let HirExprKind::Call(call) = &self.kind else {
-            return None;
-        };
-
-        let HirCallTarget::VectorBuiltin { shape, op } = &call.target else {
-            return None;
-        };
-
-        if *op != VectorOp::LiteralConstruct || call.args.len() != shape.lanes as usize {
-            return None;
-        }
-        call.args
+        let (shape, lanes) = self.literal_lanes()?;
+        lanes
             .iter()
             .map(|lane| lane.raw_read_address(readers, shape.elem).cloned())
             .collect()
@@ -74,10 +64,11 @@ mod tests {
 
     use axle_diagnostics::Span;
 
-    use super::*;
-    use crate::expr::HirCallExpr;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
-    use axle_hir_core::vector::VectorShape;
+    use axle_hir_core::vector::{VectorOp, VectorShape};
+
+    use super::*;
+    use crate::expr::{HirCallExpr, HirCallTarget};
 
     const LANES: u32 = 4;
     const READER: u32 = 7;

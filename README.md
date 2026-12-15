@@ -402,8 +402,9 @@ compiled several times: the portable body, an AVX2 + FMA copy, an AVX-512 copy.
 The program asks the CPU once at startup and each call takes the widest copy the
 machine can run. You ship one file.
 
-Floating point: a multiply and an add may fuse, but a sum is reordered only
-under `@float(fast)`, so a result does not depend on the machine.
+Floating point: `a * b + c` is rounded twice in every copy, and `.fma()` asks
+for the fused result; a sum is reordered only under `@float(fast)`, so a result
+does not depend on the machine.
 
 ### Ask the compiler why
 

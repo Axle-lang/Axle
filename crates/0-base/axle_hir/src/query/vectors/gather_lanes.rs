@@ -15,10 +15,10 @@ use std::num::NonZeroU32;
 
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::vector::{VectorOp, VectorShape};
+use axle_hir_core::vector::VectorShape;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 
-use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirIndexExpr};
+use crate::expr::{HirExpr, HirExprKind, HirIndexExpr};
 
 /// The operands of the gather a literal vector list stands for, owned so the list
 /// can be rewritten in place while they are read.
@@ -73,22 +73,10 @@ impl HirExpr {
     /// lane's evaluation can change what another reads, or abort before another
     /// lane's bounds guard runs.
     pub fn gather_lanes(&self) -> Option<GatherLanes> {
-        let HirExprKind::Call(call) = &self.kind else {
-            return None;
-        };
-
-        let HirCallTarget::VectorBuiltin { shape, op } = &call.target else {
-            return None;
-        };
-
-        if *op != VectorOp::LiteralConstruct || call.args.len() != shape.lanes as usize {
-            return None;
-        }
-
-        let reads = call
-            .args
+        let (shape, lanes) = self.literal_lanes()?;
+        let reads = lanes
             .iter()
-            .map(|lane| lane.guarded_lane_read(*shape))
+            .map(|lane| lane.guarded_lane_read(shape))
             .collect::<Option<Vec<_>>>()?;
         let first = reads.first()?;
         let reads_the_first_buffer = |read: &LaneRead<'_>| {
@@ -159,11 +147,11 @@ mod tests {
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::ArraySize;
-    use axle_hir_core::vector::VectorElem;
+    use axle_hir_core::vector::{VectorElem, VectorOp};
     use axle_hir_core::verdict::{AccessBytes, IndexSignedness};
 
     use super::*;
-    use crate::expr::{HirArithBinary, HirCallExpr};
+    use crate::expr::{HirArithBinary, HirCallExpr, HirCallTarget};
 
     const LANES: u32 = 4;
     const BUFFER_ELEMENTS: u64 = 16;

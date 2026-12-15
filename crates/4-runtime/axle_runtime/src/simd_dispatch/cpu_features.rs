@@ -78,9 +78,10 @@ pub struct HostSimd {
 
 impl HostSimd {
     /// The host held to `cap`, the ordinal of the highest level it may use. A
-    /// host the cap lowers below `V3` uses what that level promises, which has
-    /// no FMA unit; a cap that lowers nothing, or no cap, leaves the host as it
-    /// is, its FMA unit included.
+    /// cap that lowers the level below `V3` also drops the FMA unit, so a capped
+    /// run behaves as a host of that level; a cap that lowers nothing, or no
+    /// cap, leaves the host as it is, its FMA unit included (a `V2` host with
+    /// FMA3 keeps it).
     #[must_use]
     pub fn capped(self, cap: Option<u8>) -> HostSimd {
         let Some(cap) = cap else {
@@ -114,6 +115,28 @@ struct ProbeRegisters {
     xcr0: u64,
 }
 
+/// Leaf 1 ECX: the FMA3 extension.
+#[cfg(target_arch = "x86_64")]
+const ECX_FMA: u32 = 1 << 12;
+/// Leaf 1 ECX: the AVX extension.
+#[cfg(target_arch = "x86_64")]
+const ECX_AVX: u32 = 1 << 28;
+/// `XCR0` bits for the SSE and `ymm` state, which the OS must save for a
+/// 256-bit instruction not to fault.
+#[cfg(target_arch = "x86_64")]
+const XCR0_SSE_AND_YMM: u64 = 0b110;
+
+#[cfg(target_arch = "x86_64")]
+impl ProbeRegisters {
+    /// Whether a fused 256-bit instruction may run: the CPU has FMA3 and AVX,
+    /// and the OS carries the `ymm` state.
+    fn admits_fused_ymm(self) -> bool {
+        let has_avx_and_fma = (self.leaf1_ecx & (ECX_AVX | ECX_FMA)) == (ECX_AVX | ECX_FMA);
+        let os_saves_ymm = (self.xcr0 & XCR0_SSE_AND_YMM) == XCR0_SSE_AND_YMM;
+        has_avx_and_fma && os_saves_ymm
+    }
+}
+
 /// The level the registers admit.
 ///
 /// A feature bit says the CPU has an instruction; `XCR0` says the OS will carry
@@ -127,8 +150,6 @@ fn level_of(regs: ProbeRegisters) -> CpuLevel {
     const ECX_SSE41: u32 = 1 << 19;
     const ECX_SSE42: u32 = 1 << 20;
     const ECX_POPCNT: u32 = 1 << 23;
-    const ECX_FMA: u32 = 1 << 12;
-    const ECX_AVX: u32 = 1 << 28;
     const ECX_MOVBE: u32 = 1 << 22;
     const ECX_F16C: u32 = 1 << 29;
     const V2_MASK: u32 = ECX_SSSE3 | ECX_SSE41 | ECX_SSE42 | ECX_POPCNT;
@@ -148,32 +169,26 @@ fn level_of(regs: ProbeRegisters) -> CpuLevel {
     const EXT_ECX_LZCNT: u32 = 1 << 5;
 
     // ── XCR0 state components the OS must enable. ───────────────────
-    const XCR0_SSE_AND_YMM: u64 = 0b110;
     const XCR0_OPMASK_AND_ZMM: u64 = 0b1110_0000;
 
     // SSE2 is mandated by x86-64 itself, so Baseline is always reached
     // without probing. SSE3 (ECX bit 0) ships everywhere since Prescott
     // and is not gated separately.
-    if regs.leaf1_ecx & V2_MASK != V2_MASK {
+    if (regs.leaf1_ecx & V2_MASK) != V2_MASK {
         return CpuLevel::Baseline;
     }
 
-    let has_avx_and_fma = (regs.leaf1_ecx & (ECX_AVX | ECX_FMA)) == (ECX_AVX | ECX_FMA);
-    let has_v3_leaf1 = regs.leaf1_ecx & (ECX_MOVBE | ECX_F16C) == (ECX_MOVBE | ECX_F16C);
+    let has_v3_leaf1 = (regs.leaf1_ecx & (ECX_MOVBE | ECX_F16C)) == (ECX_MOVBE | ECX_F16C);
     let v3_ebx_mask = EBX_AVX2 | EBX_BMI1 | EBX_BMI2;
-    let os_saves_ymm = regs.xcr0 & XCR0_SSE_AND_YMM == XCR0_SSE_AND_YMM;
-    if regs.max_leaf < 7
-        || !has_avx_and_fma
-        || !has_v3_leaf1
-        || regs.leaf_ext1_ecx & EXT_ECX_LZCNT == 0
-        || !os_saves_ymm
-        || regs.leaf7_ebx & v3_ebx_mask != v3_ebx_mask
+    let has_v3_leaf7 = (regs.leaf7_ebx & v3_ebx_mask) == v3_ebx_mask;
+    let has_lzcnt = (regs.leaf_ext1_ecx & EXT_ECX_LZCNT) != 0;
+    if regs.max_leaf < 7 || !regs.admits_fused_ymm() || !has_v3_leaf1 || !has_lzcnt || !has_v3_leaf7
     {
         return CpuLevel::V2;
     }
 
-    let os_saves_zmm = regs.xcr0 & XCR0_OPMASK_AND_ZMM == XCR0_OPMASK_AND_ZMM;
-    match regs.leaf7_ebx & V4_MASK == V4_MASK && os_saves_zmm {
+    let os_saves_zmm = (regs.xcr0 & XCR0_OPMASK_AND_ZMM) == XCR0_OPMASK_AND_ZMM;
+    match (regs.leaf7_ebx & V4_MASK) == V4_MASK && os_saves_zmm {
         true => CpuLevel::V4,
         false => CpuLevel::V3,
     }
@@ -183,13 +198,7 @@ fn level_of(regs: ProbeRegisters) -> CpuLevel {
 /// state the fused kernels' 256-bit shapes need the OS to carry.
 #[cfg(target_arch = "x86_64")]
 fn fma_unit_of(regs: ProbeRegisters) -> FmaUnit {
-    const ECX_FMA: u32 = 1 << 12;
-    const ECX_AVX: u32 = 1 << 28;
-    const XCR0_SSE_AND_YMM: u64 = 0b110;
-
-    let has_avx_and_fma = (regs.leaf1_ecx & (ECX_AVX | ECX_FMA)) == (ECX_AVX | ECX_FMA);
-    let os_saves_ymm = regs.xcr0 & XCR0_SSE_AND_YMM == XCR0_SSE_AND_YMM;
-    match has_avx_and_fma && os_saves_ymm {
+    match regs.admits_fused_ymm() {
         true => FmaUnit::Fused,
         false => FmaUnit::Absent,
     }

@@ -77,8 +77,10 @@ use core::sync::atomic::{AtomicU8, Ordering};
 /// that carries an `x86-64-v3` copy. `0` until the probe runs, so a read before
 /// it takes the compiled-level copy, which runs on every host.
 ///
-/// A plain byte the generated code loads without an atomic instruction: it is
-/// written once, by the entry thread, before any user code or thread exists.
+/// The generated code loads it without an atomic instruction. The entry thread
+/// stores it as the first statement of `main`, before any user code or thread
+/// exists, and a later call to [`__axle_simd_init`] stores the same value
+/// again, so a plain load never sees a level in transition.
 #[no_mangle]
 #[allow(non_upper_case_globals)]
 pub static __axle_simd_cpu_level: AtomicU8 = AtomicU8::new(0);
