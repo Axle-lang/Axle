@@ -52,6 +52,12 @@ pub(super) struct Describer<'a> {
     pub(super) buffers: Vec<BufferSite>,
     pub(super) keys: HashMap<KeyOwner, IndexKey>,
     pub(super) temps: HashMap<LocalId, TempId>,
+    /// The lane each temporary that names a mask is read in: that of the
+    /// comparison it was bound to, since a `bool` has none of its own.
+    pub(super) mask_lanes: HashMap<TempId, Lane>,
+    /// The `bool` locals no mask names (reassigned, or bound to no test): a
+    /// read of one is refused as such, not as an unknown expression.
+    pub(super) unmasked_flags: HashSet<LocalId>,
     /// The locals that name an index (`let t = 3 * i`), each as the recurrence
     /// it stands for. They are read through an index and nowhere else, and the
     /// vector loop never computes them.
@@ -83,6 +89,8 @@ impl<'a> Describer<'a> {
             buffers: Vec::new(),
             keys: HashMap::new(),
             temps: HashMap::new(),
+            mask_lanes: HashMap::new(),
+            unmasked_flags: HashSet::new(),
             index_aliases: HashMap::new(),
             accumulators: HashMap::new(),
             accumulator_sites: Vec::new(),
@@ -126,6 +134,20 @@ impl<'a> Describer<'a> {
             }
         };
         BufferId(id_of(at))
+    }
+
+    /// A new temporary, named by `local` from here on.
+    pub(super) fn define_temp(&mut self, local: LocalId) -> TempId {
+        let temp = TempId(id_of(self.temps.len()));
+        self.temps.insert(local, temp);
+        temp
+    }
+
+    /// The temporary `local` names when it holds a mask, with its lane.
+    pub(super) fn mask_temp(&self, local: LocalId) -> Option<(TempId, Lane)> {
+        let temp = self.temps.get(&local).copied()?;
+        let lane = self.mask_lanes.get(&temp).copied()?;
+        Some((temp, lane))
     }
 
     /// The type of a local of the enclosing function, when it has a binding.

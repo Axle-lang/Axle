@@ -55,7 +55,8 @@ pub(super) struct Reach {
 }
 
 /// What the tree under `root` loads and which temporaries it reads. Loads under
-/// a select arm are marked: the arm is evaluated for every lane.
+/// a select arm or the right clause of a joined mask are marked: both are
+/// evaluated for every lane.
 pub(super) fn reach(loop_: &Loop, root: ExprId) -> Result<Reach, Refusal> {
     let mut found = Reach {
         loads: Vec::new(),
@@ -88,10 +89,15 @@ pub(super) fn reach(loop_: &Loop, root: ExprId) -> Result<Reach, Refusal> {
                 pending.push((*taken, true));
                 pending.push((*otherwise, true));
             }
+            Expr::MaskBinary { lhs, rhs, .. } => {
+                pending.push((*lhs, speculative));
+                pending.push((*rhs, true));
+            }
             Expr::Invariant
             | Expr::Induction
             | Expr::Accumulator(_)
             | Expr::Opaque(_)
+            | Expr::MaskNot { .. }
             | Expr::Unary { .. }
             | Expr::Binary { .. }
             | Expr::Compare { .. }

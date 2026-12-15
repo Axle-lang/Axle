@@ -10,6 +10,7 @@
 use super::check::Facts;
 use super::description::{BufferId, ExprId, Loop, Residual, Start, Trip};
 use super::floor::TripEvidence;
+use super::mask::Masks;
 use super::refusal::Refusal;
 
 /// Whether `a * b + c` may round once.
@@ -175,9 +176,18 @@ pub struct Plan {
     pub guards: Guards,
     /// The plain-element accesses whose lane index does not wrap.
     pub exact: Vec<ExactIndex>,
+    /// Which nodes hold a mask: the caller builds those as masks, not as
+    /// values of their lane.
+    pub masks: Masks,
 }
 
 impl Plan {
+    /// Whether the node `id` holds a mask.
+    #[must_use]
+    pub fn is_mask(&self, id: ExprId) -> bool {
+        self.masks.holds(id)
+    }
+
     /// What is proven about the index of the access at `offset` of `buffer`;
     /// `None` when nothing is, and the sum keeps the language's wrapping.
     pub fn index_wrap(&self, buffer: BufferId, offset: i64) -> Option<IndexWrap> {
@@ -248,6 +258,7 @@ pub(super) fn decide(loop_: &Loop, target: &Target, facts: Facts) -> Result<Plan
             accesses: facts.owed,
         },
         exact,
+        masks: facts.masks,
     })
 }
 

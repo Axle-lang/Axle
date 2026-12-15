@@ -123,6 +123,11 @@ impl Refusal {
                 detail: "the body writes a local a loop bound reads, which the residual \
                          re-reads after the fold writes it",
             },
+            Reason::Unsupported(Unsupported::Flag) => Self {
+                blocker: Blocker::FlagNotATest,
+                standing: Standing::Candidate,
+                detail: Self::unsupported(Unsupported::Flag),
+            },
             Reason::Unsupported(what) => Self::shape(Self::unsupported(what)),
             Reason::MalformedDescription => Self::shape("the loop's description was inconsistent"),
             Reason::NoEffect => {
@@ -167,16 +172,26 @@ impl Refusal {
                  scalar conversion per lane",
             ),
             Reason::MixedLanes => Self::shape("an operation's operands are in different lanes"),
-            Reason::SelectConditionNotAComparison => {
-                Self::shape("a conditional value's condition is not a comparison")
-            }
-            Reason::MaskUsedAsValue => Self::shape("a comparison is used as a value"),
+            Reason::SelectConditionNotAComparison => Self::shape(
+                "a conditional value's condition is not a test of the lanes: a comparison, a \
+                 joined or negated one, or a `bool` bound to one",
+            ),
+            Reason::MaskUsedAsValue => Self {
+                blocker: Blocker::MaskReadAsValue,
+                standing: Standing::Candidate,
+                detail: "a comparison, or a `bool` bound to one, is read as a number: a mask \
+                         has no lane value, only a condition reads it",
+            },
             Reason::MaskWidthMismatch => Self::shape(
-                "a comparison's lanes are not as wide as the values it selects between",
+                "a comparison's lanes are not as wide as the values it selects between, or as \
+                 the comparison it is joined with",
             ),
-            Reason::ArmLoadsSpeculatively => Self::shape(
-                "a conditional arm loads from a place nothing else in the iteration reads",
-            ),
+            Reason::ArmLoadsSpeculatively => Self {
+                blocker: Blocker::ClauseReadsPlaceNothingElseReads,
+                standing: Standing::Candidate,
+                detail: "a conditional arm, or the right clause of `&&` / `||`, loads from a \
+                         place nothing else in the iteration reads",
+            },
             Reason::TooLarge => Self::shape("the body is too large to walk within the bound"),
             Reason::TemporaryNotDefined => {
                 Self::shape("a temporary is read before its `let`, or defined twice")
@@ -222,6 +237,10 @@ impl Refusal {
             }
             Unsupported::ElementType => "an element type has no vector lane form",
             Unsupported::Index => "an index is not the induction plus a literal",
+            Unsupported::Flag => {
+                "a `bool` the body binds is reassigned, or bound to something no comparison \
+                 computes"
+            }
         }
     }
 }

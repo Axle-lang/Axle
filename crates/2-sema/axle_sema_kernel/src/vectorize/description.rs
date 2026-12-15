@@ -15,6 +15,7 @@ use crate::induction::LevelId;
 
 use super::access::Access;
 use super::lane::Lane;
+use super::operators::{BinaryOp, CompareOp, MaskOp, TrapRisk, UnaryOp};
 
 /// The one loop level a description has. Every index is a [`crate::induction::Recurrence`] over it.
 pub const INDUCTION_LEVEL: LevelId = LevelId(0);
@@ -127,92 +128,6 @@ pub enum Counter {
     Other,
 }
 
-/// A unary lane-wise operator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnaryOp {
-    /// Arithmetic negation.
-    Negate,
-    /// Bitwise complement.
-    Complement,
-}
-
-/// A binary lane-wise operator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BinaryOp {
-    /// `+`.
-    Add,
-    /// `-`.
-    Sub,
-    /// `*`.
-    Mul,
-    /// `/`.
-    Div,
-    /// `%`: the sign of the result follows the dividend, as the scalar one does.
-    Rem,
-    /// `&`.
-    And,
-    /// `|`.
-    Or,
-    /// `^`.
-    Xor,
-    /// `<<`: the right operand is the count, the same for every lane.
-    ShiftLeft,
-    /// `>>`: arithmetic on a signed lane, logical on an unsigned one.
-    ShiftRight,
-    /// `>>>`: logical on every lane.
-    ShiftRightLogical,
-}
-
-impl BinaryOp {
-    /// `true` for the operators that treat a lane as bits and have no float form.
-    pub fn is_bitwise(self) -> bool {
-        match self {
-            BinaryOp::And
-            | BinaryOp::Or
-            | BinaryOp::Xor
-            | BinaryOp::ShiftLeft
-            | BinaryOp::ShiftRight
-            | BinaryOp::ShiftRightLogical => true,
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => false,
-        }
-    }
-
-    /// `true` for the operators whose right operand counts bits.
-    pub fn is_shift(self) -> bool {
-        matches!(
-            self,
-            BinaryOp::ShiftLeft | BinaryOp::ShiftRight | BinaryOp::ShiftRightLogical
-        )
-    }
-}
-
-/// A lane-wise comparison, producing a mask.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CompareOp {
-    /// `==`.
-    Eq,
-    /// `!=`.
-    Ne,
-    /// `<`.
-    Lt,
-    /// `<=`.
-    Le,
-    /// `>`.
-    Gt,
-    /// `>=`.
-    Ge,
-}
-
-/// Whether evaluating an operation for a lane the scalar loop would not reach
-/// could trap.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrapRisk {
-    /// Total on every operand.
-    Cannot,
-    /// Traps on some operand (an integer division by anything but a safe literal).
-    May,
-}
-
 /// What the caller could not express in this vocabulary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unsupported {
@@ -231,6 +146,9 @@ pub enum Unsupported {
     ElementType,
     /// An index the caller could not state as a recurrence.
     Index,
+    /// A `bool` the loop binds that is no test of the lanes: reassigned, or
+    /// bound to something no comparison computes.
+    Flag,
 }
 
 /// A lane-wise value, with the lane it computes in.
@@ -274,7 +192,8 @@ pub enum Expr {
         /// Whether a lane the scalar loop would skip could trap.
         trap: TrapRisk,
     },
-    /// A comparison of two values of one lane; only a select may consume it.
+    /// A comparison of two values of one lane, producing a mask; only a select
+    /// or another mask operation may consume it.
     Compare {
         /// The relation.
         op: CompareOp,
@@ -285,12 +204,28 @@ pub enum Expr {
     },
     /// `condition ? taken : otherwise`, both arms evaluated.
     Select {
-        /// A [`Expr::Compare`] node.
+        /// A mask: a [`Expr::Compare`], a mask operation over masks, or a
+        /// temporary bound to one.
         condition: ExprId,
-        /// The value where the comparison holds.
+        /// The value where the condition holds.
         taken: ExprId,
         /// The value elsewhere.
         otherwise: ExprId,
+    },
+    /// Two masks of one lane width joined lane by lane: the lanes where both
+    /// hold, or where either does.
+    MaskBinary {
+        /// How the two join.
+        op: MaskOp,
+        /// Left mask.
+        lhs: ExprId,
+        /// Right mask.
+        rhs: ExprId,
+    },
+    /// The lanes where a mask does not hold.
+    MaskNot {
+        /// The mask negated.
+        operand: ExprId,
     },
     /// The operand converted to the node's lane, integers only.
     Convert {
@@ -311,8 +246,12 @@ impl Expr {
             | Expr::Accumulator(_)
             | Expr::Temp(_)
             | Expr::Opaque(_) => Vec::new(),
-            Expr::Unary { operand, .. } | Expr::Convert { operand } => vec![*operand],
-            Expr::Binary { lhs, rhs, .. } | Expr::Compare { lhs, rhs, .. } => vec![*lhs, *rhs],
+            Expr::Unary { operand, .. } | Expr::MaskNot { operand } | Expr::Convert { operand } => {
+                vec![*operand]
+            }
+            Expr::Binary { lhs, rhs, .. }
+            | Expr::Compare { lhs, rhs, .. }
+            | Expr::MaskBinary { lhs, rhs, .. } => vec![*lhs, *rhs],
             Expr::Select {
                 condition,
                 taken,

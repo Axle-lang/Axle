@@ -48,9 +48,9 @@ impl HirVisitMut for Vectorizer<'_> {
                 // The journal needs both the premise and the term this loop
                 // missed; only `analyze` saw the loop's own shape.
                 let (outcome, detail) = match &attempt {
-                    Ok(_) => (
+                    Ok(rewrite) => (
                         Outcome::Applied(Reason::LoopInvariantVerified),
-                        "rewritten into a vector main loop with a scalar residual",
+                        rewrite.detail.as_str(),
                     ),
                     Err(refusal) => (Outcome::Declined(refusal.blocker), refusal.detail),
                 };
@@ -67,7 +67,8 @@ impl HirVisitMut for Vectorizer<'_> {
                 });
             }
 
-            if let Ok(mut rewritten) = attempt {
+            if let Ok(rewrite) = attempt {
+                let mut rewritten = rewrite.stmt;
                 axle_hir::build::refresh_stmt_ids(&mut rewritten, self.ids);
                 block.stmts[i] = rewritten;
                 self.rewrote = Changed::Yes;

@@ -6,10 +6,10 @@
 //! consistency — an id that names nothing is a refusal, not a panic — and no
 //! check reads a name the caller chose.
 
-use super::description::{
-    BinaryOp, Bounds, BufferId, Expr, ExprId, Loop, Node, Stmt, TrapRisk, UnaryOp,
-};
+use super::description::{Bounds, BufferId, Expr, ExprId, Loop, Node};
 use super::loads::EXPANSION_LIMIT;
+use super::mask::Masks;
+use super::operators::{BinaryOp, TrapRisk, UnaryOp};
 use super::plan::{Contraction, FusedMultiplyAdd, OwedAccess, Target};
 use super::refusal::Refusal;
 use super::statements;
@@ -31,6 +31,8 @@ pub(super) struct Facts {
     pub covered: Vec<CoveredAccess>,
     /// Additions that fuse.
     pub fused: Vec<FusedMultiplyAdd>,
+    /// Which nodes hold a mask.
+    pub masks: Masks,
 }
 
 /// A plain-element access whose whole index range is known to lie in its buffer.
@@ -50,13 +52,15 @@ pub(super) fn check(loop_: &Loop, target: &Target) -> Result<Facts, Refusal> {
         Bounds::NotDuplicable => return Err(Refusal::BoundNotDuplicable),
     }
 
+    let masks = loop_.masks();
     for (index, node) in loop_.nodes.iter().enumerate() {
-        loop_.check_node(index, node)?;
+        loop_.check_node(index, node, &masks)?;
     }
-    loop_.check_masks_only_select()?;
+    loop_.check_mask_uses(&masks)?;
 
     let mut facts = Facts {
         widest_lane_bits: loop_.nodes.iter().map(|n| n.lane.bits).max().unwrap_or(0),
+        masks,
         ..Facts::default()
     };
 
@@ -73,6 +77,17 @@ impl Loop {
         let at = usize::try_from(id.0).map_err(|_| Refusal::MalformedDescription)?;
         match at < before {
             true => self.nodes.get(at).ok_or(Refusal::MalformedDescription),
+            false => Err(Refusal::MalformedDescription),
+        }
+    }
+
+    /// The node `id` names, when it is defined before position `before` and
+    /// holds a mask: an operand of a mask operation that is none describes a
+    /// loop that cannot be one.
+    fn earlier_mask(&self, before: usize, id: ExprId, masks: &Masks) -> Result<&Node, Refusal> {
+        let node = self.earlier(before, id)?;
+        match masks.holds(id) {
+            true => Ok(node),
             false => Err(Refusal::MalformedDescription),
         }
     }
@@ -110,6 +125,8 @@ impl Loop {
                 | Expr::Accumulator(_)
                 | Expr::Temp(_)
                 | Expr::Compare { .. }
+                | Expr::MaskBinary { .. }
+                | Expr::MaskNot { .. }
                 | Expr::Select { .. }
                 | Expr::Opaque(_) => return Ok(false),
             }
@@ -117,7 +134,7 @@ impl Loop {
         Ok(true)
     }
 
-    fn check_node(&self, index: usize, node: &Node) -> Result<(), Refusal> {
+    fn check_node(&self, index: usize, node: &Node, masks: &Masks) -> Result<(), Refusal> {
         match &node.expr {
             Expr::Opaque(why) => return Err(Refusal::Unsupported(*why)),
             Expr::Induction => return Err(Refusal::InductionUsedAsValue),
@@ -172,15 +189,15 @@ impl Loop {
                 }
             }
             Expr::Select {
-                condition,
+                condition: mask,
                 taken,
                 otherwise,
             } => {
-                let condition = self.earlier(index, *condition)?;
+                let condition = self.earlier(index, *mask)?;
                 let taken = self.earlier(index, *taken)?;
                 let otherwise = self.earlier(index, *otherwise)?;
 
-                if !matches!(condition.expr, Expr::Compare { .. }) {
+                if !masks.holds(*mask) {
                     return Err(Refusal::SelectConditionNotAComparison);
                 }
 
@@ -190,6 +207,25 @@ impl Loop {
 
                 if condition.lane.bits != node.lane.bits {
                     return Err(Refusal::MaskWidthMismatch);
+                }
+            }
+            Expr::MaskBinary { lhs, rhs, .. } => {
+                let lhs = self.earlier_mask(index, *lhs, masks)?;
+                let rhs = self.earlier_mask(index, *rhs, masks)?;
+
+                if lhs.lane != node.lane {
+                    return Err(Refusal::MixedLanes);
+                }
+
+                if rhs.lane.bits != lhs.lane.bits {
+                    return Err(Refusal::MaskWidthMismatch);
+                }
+            }
+            Expr::MaskNot { operand } => {
+                let operand = self.earlier_mask(index, *operand, masks)?;
+
+                if operand.lane != node.lane {
+                    return Err(Refusal::MixedLanes);
                 }
             }
             Expr::Convert { operand } => {
@@ -205,41 +241,6 @@ impl Loop {
             true => Ok(()),
             false => Err(Refusal::LaneNotVectorisable),
         }
-    }
-
-    /// A comparison produces a mask, and only a select consumes one.
-    fn check_masks_only_select(&self) -> Result<(), Refusal> {
-        let is_mask = |id: ExprId| {
-            self.node(id)
-                .is_some_and(|node| matches!(node.expr, Expr::Compare { .. }))
-        };
-
-        for node in &self.nodes {
-            let consumed = match &node.expr {
-                Expr::Select {
-                    taken, otherwise, ..
-                } => vec![*taken, *otherwise],
-                other => other.operands(),
-            };
-
-            if consumed.into_iter().any(is_mask) {
-                return Err(Refusal::MaskUsedAsValue);
-            }
-        }
-
-        for stmt in &self.stmts {
-            let root = match stmt {
-                Stmt::Let { value, .. } | Stmt::Store { value, .. } => Some(*value),
-                Stmt::Reduce { operand, .. } => Some(*operand),
-                Stmt::Unsupported(_) => None,
-            };
-
-            if root.is_some_and(is_mask) {
-                return Err(Refusal::MaskUsedAsValue);
-            }
-        }
-
-        Ok(())
     }
 
     /// Every float addition with a product operand, when the contract fuses.

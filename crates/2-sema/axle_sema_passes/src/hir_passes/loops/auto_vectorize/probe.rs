@@ -87,8 +87,8 @@ impl HirVisit for Probe<'_> {
     fn visit_block(&mut self, block: &HirBlock) {
         for (at, stmt) in block.stmts.iter().enumerate() {
             if let Some(anchor) = stmt.kind.as_loop().and_then(|l| l.anchor()) {
-                if let Ok(rewritten) = self.vectorizer.try_vectorize_at(&block.stmts, at) {
-                    let lanes = match rewritten.holds_float_vector() {
+                if let Ok(rewrite) = self.vectorizer.try_vectorize_at(&block.stmts, at) {
+                    let lanes = match rewrite.stmt.holds_float_vector() {
                         true => LaneKind::Float,
                         false => LaneKind::Integer,
                     };

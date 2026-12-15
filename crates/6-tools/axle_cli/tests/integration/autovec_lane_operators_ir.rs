@@ -43,6 +43,25 @@ const CONVERTED_LITERALS: &str =
 const LOGICAL_SELECTS: &str =
     "tests/samples/compile_pass/simd/autovec_logical_select_vs_scalar_agree.axle";
 
+/// Tests bound to a `bool` the body names, read by later conditions.
+const NAMED_MASKS: &str = "tests/samples/compile_pass/simd/autovec_named_mask_vs_scalar_agree.axle";
+
+/// The loops of [`NAMED_MASKS`] that must run on whole vectors.
+const NAMED_MASK_LOOPS: [&str; 12] = [
+    "namedVector",
+    "reusedVector",
+    "conjunctionVector",
+    "disjunctionVector",
+    "negatedVector",
+    "joinedVector",
+    "negatedThenJoinedVector",
+    "guardedStoreVector",
+    "floatNamedVector",
+    "floatNegatedVector",
+    "floatConjunctionVector",
+    "boundBeforeStoreVector",
+];
+
 /// The CPU whose 128-bit registers fix the lane counts the guards read.
 const BASELINE_CPU: &str = "x86-64";
 
@@ -171,14 +190,43 @@ fn test_logical_tests_select_whole_vectors() {
 }
 
 #[test]
-fn test_a_conjunction_chains_one_select_per_clause() {
+fn test_a_conjunction_joins_its_masks_under_one_select() {
     let ir = raw_ir(LOGICAL_SELECTS);
     let body = function_body(&ir, "threeVector");
     let selects = body.matches("select <4 x i1>").count();
+    let joins = body.matches("and <4 x i32>").count();
 
     assert_eq!(
-        selects, 3,
-        "three clauses are three nested selects, no more:\n{body}"
+        selects, 1,
+        "three clauses are one mask and one select, not nested selects:\n{body}"
+    );
+    assert!(joins >= 2, "three masks are joined by two `and`s:\n{body}");
+}
+
+#[test]
+fn test_named_masks_select_whole_vectors() {
+    let ir = raw_ir(NAMED_MASKS);
+
+    for function in NAMED_MASK_LOOPS {
+        let body = function_body(&ir, function);
+        assert!(
+            body.contains("select <4 x i1>"),
+            "the conditions of `{function}` must choose between whole vectors:\n{body}"
+        );
+    }
+}
+
+/// A mask read twice is computed once: the comparison is bound to a local, not
+/// rebuilt where each condition reads it.
+#[test]
+fn test_a_named_mask_read_twice_is_compared_once() {
+    let ir = raw_ir(NAMED_MASKS);
+    let body = function_body(&ir, "reusedVector");
+    let comparisons = body.matches("icmp sgt <4 x i32>").count();
+
+    assert_eq!(
+        comparisons, 1,
+        "the named mask is one comparison however often it is read:\n{body}"
     );
 }
 

@@ -1,8 +1,11 @@
-//! A select over a comparison: `cond ? taken : otherwise` over `lanes` lanes.
+//! A select over a mask, and the mask a node stands for.
 //!
-//! Entry: the comparison node and the two vector arms already built. Exit: one
-//! `Select` call whose mask the comparison produced. The vector builtins have
-//! `eq`, `lt` and `gt`; the other three relations are their exact compositions:
+//! Entry: the condition node and the two vector arms already built. Exit: one
+//! `Select` call whose mask the condition produced, and for a mask node the
+//! integer vector it computes (`-1` where it holds, `0` elsewhere), which is
+//! what a named mask is bound to and what `&`, `|` and `~` join. The vector
+//! builtins have `eq`, `lt` and `gt`; the other three relations are their exact
+//! compositions:
 //!
 //! | relation | mask | note |
 //! |---|---|---|
@@ -15,7 +18,7 @@ use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use axle_hir::expr::HirExpr;
 
-use axle_sema_kernel::vectorize::{CompareOp, Expr, ExprId};
+use axle_sema_kernel::vectorize::{CompareOp, Expr, ExprId, MaskOp, Node};
 
 use super::chunk::ChunkLowering;
 use crate::hir_passes::loops::auto_vectorize::refusal::Refusal;
@@ -32,6 +35,10 @@ enum Polarity {
 
 impl Vectorizer<'_> {
     /// `select(mask(condition), taken, otherwise)` in the arms' shape.
+    ///
+    /// A bare comparison reaches the select by its polarity, which swaps the
+    /// arms where the relation is the negation of a builtin; any other mask is
+    /// the vector it computes.
     pub(super) fn select(
         &mut self,
         lowering: &ChunkLowering<'_, '_>,
@@ -42,7 +49,77 @@ impl Vectorizer<'_> {
     ) -> Result<HirExpr, Refusal> {
         let emission = lowering.emission;
         let span = emission.site.span;
-        let comparison = emission.node(condition)?;
+        if !emission.plan.is_mask(condition) {
+            return Err(Refusal::inconsistent());
+        }
+
+        let node = emission.node(condition)?;
+        let (mask, polarity) = match matches!(node.expr, Expr::Compare { .. }) {
+            true => self.comparison_mask(lowering, node)?,
+            false => (self.vector_of(lowering, condition)?, Polarity::Direct),
+        };
+
+        let arms = match polarity {
+            Polarity::Direct => vec![mask, taken, otherwise],
+            Polarity::Inverted => vec![mask, otherwise, taken],
+        };
+
+        Ok(self.vector_call(shape, VectorOp::Select, arms, span))
+    }
+
+    /// The integer mask the node `id` computes, true where it holds.
+    pub(super) fn mask_value(
+        &mut self,
+        lowering: &ChunkLowering<'_, '_>,
+        id: ExprId,
+    ) -> Result<HirExpr, Refusal> {
+        let emission = lowering.emission;
+        let span = emission.site.span;
+        let node = emission.node(id)?;
+        let mask_ty = emission.vector_type(id)?;
+
+        match &node.expr {
+            Expr::Compare { .. } => {
+                let (mask, polarity) = self.comparison_mask(lowering, node)?;
+                match polarity {
+                    Polarity::Direct => Ok(mask),
+                    Polarity::Inverted => Ok(self.bit_not(mask, &mask_ty, span)),
+                }
+            }
+            Expr::MaskBinary { op, lhs, rhs } => {
+                let lhs = self.vector_of(lowering, *lhs)?;
+                let rhs = self.vector_of(lowering, *rhs)?;
+                let join = match op {
+                    MaskOp::And => BitOp::And,
+                    MaskOp::Or => BitOp::Or,
+                };
+                Ok(self.bit(join, lhs, rhs, &mask_ty, span))
+            }
+            Expr::MaskNot { operand } => {
+                let operand = self.vector_of(lowering, *operand)?;
+                Ok(self.bit_not(operand, &mask_ty, span))
+            }
+            Expr::Load(_)
+            | Expr::Invariant
+            | Expr::Induction
+            | Expr::Accumulator(_)
+            | Expr::Temp(_)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Select { .. }
+            | Expr::Convert { .. }
+            | Expr::Opaque(_) => Err(Refusal::inconsistent()),
+        }
+    }
+
+    /// The mask of the comparison `comparison`, and whether it is true where
+    /// the written relation holds.
+    fn comparison_mask(
+        &mut self,
+        lowering: &ChunkLowering<'_, '_>,
+        comparison: &Node,
+    ) -> Result<(HirExpr, Polarity), Refusal> {
+        let emission = lowering.emission;
         let Expr::Compare { op, lhs, rhs } = &comparison.expr else {
             return Err(Refusal::inconsistent());
         };
@@ -91,13 +168,7 @@ impl Vectorizer<'_> {
                 ),
             },
         };
-
-        let arms = match polarity {
-            Polarity::Direct => vec![mask, taken, otherwise],
-            Polarity::Inverted => vec![mask, otherwise, taken],
-        };
-
-        Ok(self.vector_call(shape, VectorOp::Select, arms, span))
+        Ok((mask, polarity))
     }
 
     /// `lhs <relation> rhs` as the builtin's integer mask.

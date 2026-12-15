@@ -965,20 +965,22 @@ src/
       row.rs                                  53
       tests.rs                               320  [test]
       walk.rs                                107
-  vectorize/                                2076  (13 files)
+  vectorize/                                2257  (15 files)
     access.rs                                122
-    check.rs                                 297
-    description.rs                           434
+    check.rs                                 298
+    description.rs                           373
     exact.rs                                  71
     floor.rs                                  33
     interleave.rs                             78
     lane.rs                                  101
-    loads.rs                                 107
-    mod.rs                                    77
-    plan.rs                                  389
+    loads.rs                                 113
+    mask.rs                                  118
+    mod.rs                                    82
+    operators.rs                             101
+    plan.rs                                  400
     refusal.rs                                90
     statements.rs                            277
-    tests.rs                                1642  [test]
+    tests.rs                                2269  [test]
 ```
 
 `axle_codegen_kernel`:

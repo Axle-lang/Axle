@@ -163,6 +163,14 @@ impl Describer<'_> {
             return self.opaque(Unsupported::Expression);
         }
 
+        if self.unmasked_flags.contains(&id) {
+            return self.opaque(Unsupported::Flag);
+        }
+
+        if let Some((temp, mask_lane)) = self.mask_temp(id) {
+            return self.push(Expr::Temp(temp), mask_lane);
+        }
+
         if let Some(temp) = self.temps.get(&id).copied() {
             return self.push(Expr::Temp(temp), lane);
         }

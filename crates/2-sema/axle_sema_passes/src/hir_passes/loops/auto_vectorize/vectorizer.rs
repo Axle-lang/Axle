@@ -10,10 +10,53 @@ use axle_hir::stmt::HirStmt;
 
 use axle_sema_facts::place::counts::BufferCounts;
 use axle_sema_kernel::pass::Changed;
-use axle_sema_kernel::vectorize::{self, Contraction, Reassociation, Target, Verdict};
+use axle_sema_kernel::vectorize::{self, Contraction, Plan, Reassociation, Tail, Target, Verdict};
 
 use super::refusal::Refusal;
 use crate::hir_passes::idioms::array_idioms::alias::AliasMap;
+
+/// A loop rewritten, and the journal's account of what was built.
+pub(super) struct Rewrite {
+    pub(super) stmt: HirStmt,
+    pub(super) detail: String,
+}
+
+impl Rewrite {
+    /// The account of `plan`: the lane count, how the remainder is covered, and
+    /// what else the plan decided about this loop — a reduction split across
+    /// accumulators, fused multiply-adds, conditions held as masks.
+    fn account_of(plan: &Plan) -> String {
+        let remainder = match plan.tail {
+            Tail::Empty => "no remainder",
+            Tail::Scalar => "a scalar residual",
+            Tail::Overlap(_) => "an overlapping final vector",
+        };
+
+        let mut detail = format!(
+            "rewritten into a vector main loop of {} lanes with {remainder}",
+            plan.lanes
+        );
+
+        if plan.accumulators > 1 {
+            detail.push_str(&format!(
+                ", its reduction split across {} accumulators",
+                plan.accumulators
+            ));
+        }
+
+        if !plan.fused.is_empty() {
+            detail.push_str(", its multiply-adds fused");
+        }
+
+        match plan.masks.count() {
+            0 => {}
+            1 => detail.push_str(", its conditions computed as 1 mask"),
+            masks => detail.push_str(&format!(", its conditions computed as {masks} masks")),
+        }
+
+        detail
+    }
+}
 
 pub(super) struct Vectorizer<'a> {
     pub(super) ids: &'a mut NodeIdAllocator,
@@ -84,7 +127,7 @@ impl Vectorizer<'_> {
         &mut self,
         stmts: &[HirStmt],
         at: usize,
-    ) -> Result<HirStmt, Refusal> {
+    ) -> Result<Rewrite, Refusal> {
         let next_before = self.next_local;
         let attempt = self.attempt_at(stmts, at);
 
@@ -94,10 +137,14 @@ impl Vectorizer<'_> {
         attempt
     }
 
-    fn attempt_at(&mut self, stmts: &[HirStmt], at: usize) -> Result<HirStmt, Refusal> {
+    fn attempt_at(&mut self, stmts: &[HirStmt], at: usize) -> Result<Rewrite, Refusal> {
         let entered = self.enter_at(stmts, at)?;
         match vectorize::plan(&entered.description, &self.target()) {
-            Verdict::Vectorise(plan) => self.leave(entered, plan),
+            Verdict::Vectorise(plan) => {
+                let detail = Rewrite::account_of(&plan);
+                let stmt = self.leave(entered, plan)?;
+                Ok(Rewrite { stmt, detail })
+            }
             Verdict::Refuse(reason) => Err(Refusal::of(reason)),
         }
     }

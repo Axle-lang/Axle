@@ -489,6 +489,11 @@ Inside that statement, these expressions vectorise:
 **Temporaries.** `let t = a[i] * 2;` followed by uses of `t` vectorises the same
 as the expression written out.
 
+**Named conditions.** A `bool` bound to a test, `let m = a[i] > b[i] && b[i] > 0;`,
+is computed once and read by every condition that names it: `m ? x : y`,
+`if (m) { … }`, `!m`, `m && n`. It stays a condition: storing it, returning it
+or assigning it a second time keeps the loop scalar.
+
 **Conditional stores.** `if (c) { d[i] = x; } else { d[i] = y; }` (and an
 `else if` chain that ends in `else`) is one store of `c ? x : y`. An `if` with no
 `else` is not vectorised: it stores on some iterations only.

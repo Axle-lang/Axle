@@ -94,7 +94,8 @@ An expression is built from:
 | `& \| ^`, `~x`, `-x` | `BitBinary`, bit-not, a lane-wise negation (the sign bit flipped on a float lane, so `-0.0` and `+0.0` stay distinct; wrapping on an integer one) |
 | `x << n`, `x >> n`, `x >>> n` and their in-place forms on an element (`d[i] <<= n`), `n` the same in every lane (a literal, or built from values the loop never writes) | `BitBinary` on the vector type, the count a `Splat`; `>>` is arithmetic on a signed lane and logical on an unsigned one, `>>>` logical on both |
 | `c ? a : b` with `c` a comparison (`< <= > >= == !=`) | `Select`. An integer `<=` is `>` and `>=` is `<`, each with the arms swapped, so one comparison does it; a float keeps `lt\|eq` and `gt\|eq`, since a NaN makes `!(a > b)` true where `a <= b` is false. `!=` is `eq` with the arms swapped |
-| the same tests joined by `&&`, `\|\|` and `!`, at most 8 comparisons | nested `Select`s, one per comparison: `a && b ? x : y` is `a ? (b ? x : y) : y`, `a \|\| b ? x : y` is `a ? x : (b ? x : y)`, `!a ? x : y` is `a ? y : x`. Every clause is computed on every lane, so a clause that can trap is refused, and so is a load only a right-hand clause makes (the scalar loop never performs it on a lane the left clause rejected): both buffers of `a[i] > b[i] && b[i] > 0` are read by the first clause, those of `a[i] > 0 && b[i] > 0` are not |
+| the same tests joined by `&&`, `\|\|` and `!` | one mask: a comparison is `Compare`, `a && b` and `a \|\| b` are `MaskBinary`, `!a` is `MaskNot`, and one `Select` reads the result, so a chain costs one operation per clause and has no length ceiling. Every clause is computed on every lane, so a clause that can trap is refused, and so is a load only a right-hand clause makes (the scalar loop never performs it on a lane the left clause rejected): both buffers of `a[i] > b[i] && b[i] > 0` are read by the first clause, those of `a[i] > 0 && b[i] > 0` are not |
+| a `bool` bound to a test: `let m = a[i] > b[i];`, `let m = a[i] > b[i] && b[i] > 0;` | a mask named once. The `let` evaluates the mask into a local of its own, so every condition that reads `m` (a ternary, an `if`, a `match`, `!m`, `m && n`) reads the vector instead of recomputing the comparison. A mask is read only as a condition: stored, added, returned or reassigned, it keeps the loop scalar. The right clause of a bound `&&` follows the same load rule as an inline one |
 | `x as T` between integer types, from an integer of at most 32 bits (unsigned: under 32) into a float, or between `f32` and `f64` | `Convert` |
 | a float `a * b + c` when the target has an FMA unit and the function is not under `FpMode::Strict` | one `Fma` |
 
@@ -459,8 +460,10 @@ towards dropping a guard.
 | A bitwise operator over floats; a remainder over floats | `BitwiseOnFloat`, `RemainderOnFloat` | They have no lane form: a float remainder is one library call per lane |
 | A float into an integer; a 64-bit or unsigned 32-bit integer into a float | `ConversionWithoutPackedForm` | The scalar `as` saturates and reads a NaN as zero, which no packed instruction does, and the baseline has no packed form for the others: LLVM expands each into one scalar conversion per lane, so the loop would gain a vector prologue and nothing else |
 | A shift whose count is read from a buffer, the induction or a temporary | `ShiftCountVaries` | A per-lane count has no single-instruction form before AVX2. A count the front end confined (`k & 31`) is built from invariants and passes |
-| Operands in different lanes; a comparison used as a value or as wide as neither arm | `MixedLanes`, `MaskUsedAsValue`, `MaskWidthMismatch` | The vector types would not agree |
-| A select arm that loads a place nothing else in the iteration reads | `ArmLoadsSpeculatively` | See *Speculated lanes* |
+| Operands in different lanes; a comparison as wide as neither arm | `MixedLanes`, `MaskWidthMismatch` | The vector types would not agree |
+| A comparison, or a `bool` bound to one, read as a number | `MaskUsedAsValue` (blocker `MaskReadAsValue`) | A mask has no lane value; only a condition reads it |
+| A `bool` the body reassigns, or binds to something no comparison computes | `Unsupported::Flag` (blocker `FlagNotATest`) | No mask can name it |
+| A select arm, or the right clause of `&&` / `||`, that loads a place nothing else in the iteration reads | `ArmLoadsSpeculatively` (blocker `ClauseReadsPlaceNothingElseReads`) | See *Speculated lanes* |
 | A float reduction without `@float(fast)`; a bitwise float reduction | `FloatReassociation`, `BitwiseReductionOnFloat` | Splitting a float sum reorders it |
 | A reduction whose accumulator is also one of its bounds, or a bound the body writes | `BoundWrittenByLoop` | The fold writes the accumulator before the remainder is built, and the remainder re-reads both bounds |
 | A bound that could carry an effect (a call, an index) | `BoundNotDuplicable` | The bound is duplicated across the loop condition, the guards and the remainder. Only a local read, a parameter or an integer literal may be; a read of a top-level `const` arrives already resolved to its literal (`hir_passes::const_fold`) |
@@ -527,3 +530,12 @@ IR guards that pin the emitted shape:
 | The overflow claim on the lane index of a read ahead of the induction over a runtime range (`a[i + 1]`), and on the product that forms a record's index | not made: the restated guard carries no ceiling on the counter's type, and the language lowers a product with no flags | an `index_limit` on the restated guard (which the relational discharge of the guard must then accept), and a flagged product in `ops/arith.rs` |
 | A shift by a count that differs per lane | not built; refused as `ShiftCountVaries` | lift the uniform-count rule of the engine's `check_node` once a target-level cost is known |
 | A constant-offset load against a buffer the alias map cannot trace (a parameter) | refused when it may alias a store (`LoopCarriedDependence`) | a parameter-level `noalias` fact on the entry door's `distinct` pairs |
+
+## What the journal says of a loop
+
+A vectorised loop is filed with the plan it was given, not a fixed phrase: the
+lane count, how the remainder is covered (a scalar residual, an overlapping
+final vector, or none), the accumulators a reduction was split across, whether
+multiply-adds were fused, and how many masks the conditions computed. A refused
+loop is filed under the blocker of the premise it missed, with the remedy that
+blocker carries.

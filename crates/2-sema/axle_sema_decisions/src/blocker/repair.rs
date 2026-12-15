@@ -192,6 +192,15 @@ impl Blocker {
             Blocker::LoopShapeNotVectorisable => {
                 "write the loop as `for i of lo..hi { d[i] = <expr over s_k[i]> }`"
             }
+            Blocker::MaskReadAsValue => {
+                "read the test only as a condition (`m ? x : y`, `if (m)`), and compare again where a number is wanted"
+            }
+            Blocker::ClauseReadsPlaceNothingElseReads => {
+                "read that element in the left clause or in an unconditional load of the iteration, so every lane may read it"
+            }
+            Blocker::FlagNotATest => {
+                "bind the `bool` once to a comparison (joined with `&&`, `||`, `!`) and read it only as a condition"
+            }
             Blocker::LoopStartNotANonNegativeLiteral => {
                 "start the loop at a non-negative literal, or accept the per-access guards"
             }

@@ -1272,7 +1272,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76639  (439 files)
+  hir_passes/                              76827  (439 files)
     config.rs                                289
     mod.rs                                    63
     temp_local.rs                            140
@@ -1357,43 +1357,43 @@ src/
         shape.rs                             172
         slot_preserving.rs                   327
         tests.rs                            1195  [test]
-    loops/                                 12295  (72 files)
+    loops/                                 12483  (72 files)
       for_of_range_end.rs                    288
       for_of_range_end_tests.rs              588
       mod.rs                                  11
-      auto_vectorize/                       5018  (30 files)
+      auto_vectorize/                       5206  (30 files)
         bounds.rs                            169
         lane.rs                               46
         mod.rs                                84
         node.rs                              245
         pass.rs                               78
         probe.rs                             106
-        refusal.rs                           227
+        refusal.rs                           246
         site.rs                               71
         tests.rs                            1526  [test]
-        vectorizer.rs                        104
-        walk.rs                               77
-        enter/                              2187  (10 files)
+        vectorizer.rs                        151
+        walk.rs                               78
+        enter/                              2221  (10 files)
           branch.rs                          179
           counted.rs                         292
-          describer.rs                       138
-          expr.rs                            334
+          describer.rs                       160
+          expr.rs                            342
           fold.rs                            126
           index.rs                           169
-          logic.rs                           108
+          logic.rs                            86
           matched.rs                         220
           mod.rs                             288
-          stmt.rs                            333
-        leave/                              1624  (9 files)
+          stmt.rs                            359
+        leave/                              1711  (9 files)
           chunk.rs                           233
           covered.rs                          76
           loops.rs                           149
-          mask.rs                            129
-          mod.rs                             135
+          mask.rs                            200
+          mod.rs                             146
           reduction.rs                       307
           span.rs                            255
           tail.rs                            157
-          value.rs                           183
+          value.rs                           188
       gather_prefetch/                       697  (3 files)
         mod.rs                               336
         recognise.rs                         361
@@ -1944,12 +1944,12 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      43
   recorder.rs                                 48
-  blocker/                                  1342  (5 files)
-    all.rs                                   156
-    classify.rs                              183
-    kind.rs                                  571
+  blocker/                                  1368  (5 files)
+    all.rs                                   159
+    classify.rs                              186
+    kind.rs                                  582
     mod.rs                                     9
-    repair.rs                                423
+    repair.rs                                432
   entry/                                     288  (4 files)
     decision.rs                               37
     mod.rs                                    10

@@ -18,6 +18,7 @@ then the dependence rule, then the plan.
 | `description` | `Loop`: the trip count, the start, the expression arena (`Expr`), the statements (`Stmt`), the proven-distinct buffer pairs | an id that names nothing, or a node that reads a later one, is a refusal (`MalformedDescription`), never a panic | each access index is a `Recurrence` over `INDUCTION_LEVEL` with the induction's first value as origin; a value it broadcasts is one the body never writes; a form it cannot express is `Opaque` | `axle_sema_passes::hir_passes::loops::auto_vectorize::enter` |
 | `access` | `Access`: a buffer, an index `Recurrence`, the guard its scalar access owed; `AccessShape`: one element per iteration at an offset, or one *member* of a record of 2 to `MAX_INTERLEAVE_STRIDE` elements | a stride outside that range, a backward walk or a runtime offset is a refusal (`NonUnitStride`, `OffsetNotConstant`); a member outside its record is `InterleaveOffsetOutsideStride` | the index is the one the scalar access computed, so `3 * i + 1` is member 1 of a record of 3 | the same |
 | `lane` | `Lane { bits, class }`: signed, unsigned or float, with its width; `Lane::can_hold` says whether a literal is one the lane represents exactly | a width with no vector form is refused (`LaneNotVectorisable`) | the class is the language's own for the scalar type | the same |
+| `mask` | which nodes hold a mask, and where a mask may be read | a description with a mask used as a value is refused, and a join of non-masks is malformed | masks are only comparisons, joins, negations and temporaries bound to them | `check`, `plan` |
 | `check` | every reason a loop stays scalar | the first reason found, as a `Refusal` variant | the `Target`'s float contract is the function's | `plan` |
 | `plan` | `Target` in; `Plan` out: lanes, remainder (`Tail`), accumulators, cleanup, fused multiply-adds, guards owed | total — every description gets a `Verdict`; `#[must_use]` | the target's register widths are the code's, not the compiling machine's | `axle_sema_passes::hir_passes::loops::auto_vectorize::leave` |
 | `refusal` | one `Refusal` variant per reason | no text: the consumer words each in its own journal, behind an exhaustive `match` | — | `auto_vectorize/refusal.rs` |
@@ -69,6 +70,36 @@ reached only when the same `(buffer, shape)` is read unconditionally, the member
 of a record included.
 
 `OwedAccess::elements_read` answers how far a restated guard must reach from the index it names: `stride - member` for a member inside its record, the whole record for a member outside it (below the record, at its end, or at an extreme offset). The arithmetic never leaves the record width and cannot overflow.
+
+## Masks
+
+A comparison produces a mask: the lanes where a relation holds. The engine
+treats a mask as a thing of its own, not as a value of any lane
+(`mask.rs`, `Plan::is_mask`).
+
+| Node | Is a mask when |
+|---|---|
+| `Compare` | always |
+| `MaskBinary { And \| Or }` | always; both operands are masks of one lane width |
+| `MaskNot` | always; the operand is a mask |
+| `Temp` | the `let` that defines it binds a mask |
+
+A mask is read by three things, and refused anywhere else
+(`MaskUsedAsValue`):
+
+| Reader | What it takes the mask for |
+|---|---|
+| a `Select`, as its condition | the lanes that take the first arm |
+| `MaskBinary`, `MaskNot` | the masks it joins or negates |
+| a `let` | a name for it; later reads are the temporary |
+
+A joined mask evaluates both operands for every lane, where the scalar test
+skips the right one after a decisive left one. The right operand is therefore
+walked like a select arm: a load under it is *speculative* and is accepted only
+when the iteration reads the same `(buffer, offset)` anyway
+(`ArmLoadsSpeculatively`). A mask has no lane of its own: a node's lane is the
+lane its comparison was made in, and the caller builds a mask node as the
+integer mask of that lane, `-1` where it holds and `0` elsewhere.
 
 ## Bounded walks
 

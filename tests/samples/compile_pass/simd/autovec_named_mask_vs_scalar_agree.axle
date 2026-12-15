@@ -1,0 +1,242 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorisation × a `bool` bound to a test × float NaN lanes —
+// CROSS-CHECKED against twins that stay scalar.
+//
+// A `bool` the body binds to a test is a mask: it is computed once, per lane,
+// and read by every later condition, joined with `&&` / `||` and negated with
+// `!`. Each case must pick exactly the lane its scalar twin picks, in every
+// size around the vector width, and — for the float cases — on NaN lanes, where
+// a negated `<` is true.
+//
+// exit codes: 1..12 — the case of `check` that disagrees with its twin, counted
+// from 1 in the order they are written; a failing size adds 12 per size index.
+// The last case binds its mask before a store into the buffer the mask read,
+// so the mask must keep the value it had.
+
+fn namedVector(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    for (i of 0..n) { let m = a[i] > b[i]; d[i] = m ? a[i] : b[i]; }
+}
+
+fn namedScalar(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let m = a[i] > b[i]; d[i] = m ? a[i] : b[i]; }
+}
+
+fn reusedVector(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    for (i of 0..n) { let m = a[i] > b[i]; d[i] = m ? a[i] : b[i]; if (m) { d[i] = a[i] + 1; } else { d[i] = b[i] - 1; } }
+}
+
+fn reusedScalar(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let m = a[i] > b[i]; d[i] = m ? a[i] : b[i]; if (m) { d[i] = a[i] + 1; } else { d[i] = b[i] - 1; } }
+}
+
+fn conjunctionVector(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    for (i of 0..n) { let m = a[i] > b[i] && b[i] > 0; d[i] = m ? a[i] : b[i]; }
+}
+
+fn conjunctionScalar(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let m = a[i] > b[i] && b[i] > 0; d[i] = m ? a[i] : b[i]; }
+}
+
+fn disjunctionVector(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    for (i of 0..n) { let m = a[i] > b[i] || b[i] > 0; d[i] = m ? a[i] : b[i]; }
+}
+
+fn disjunctionScalar(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let m = a[i] > b[i] || b[i] > 0; d[i] = m ? a[i] : b[i]; }
+}
+
+fn negatedVector(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    for (i of 0..n) { let m = a[i] > b[i]; d[i] = !m ? a[i] : b[i]; }
+}
+
+fn negatedScalar(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let m = a[i] > b[i]; d[i] = !m ? a[i] : b[i]; }
+}
+
+fn joinedVector(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    for (i of 0..n) { let p = a[i] > b[i]; let q = b[i] > 0; d[i] = p && q ? a[i] : b[i]; }
+}
+
+fn joinedScalar(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let p = a[i] > b[i]; let q = b[i] > 0; d[i] = p && q ? a[i] : b[i]; }
+}
+
+fn negatedThenJoinedVector(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    for (i of 0..n) { let p = a[i] > b[i]; let q = !p; d[i] = q || b[i] > 0 ? a[i] : b[i]; }
+}
+
+fn negatedThenJoinedScalar(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let p = a[i] > b[i]; let q = !p; d[i] = q || b[i] > 0 ? a[i] : b[i]; }
+}
+
+fn guardedStoreVector(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    for (i of 0..n) { let m = a[i] > b[i]; if (m) { d[i] = a[i]; } else { d[i] = b[i] - 1; } }
+}
+
+fn guardedStoreScalar(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let m = a[i] > b[i]; if (m) { d[i] = a[i]; } else { d[i] = b[i] - 1; } }
+}
+
+fn floatNamedVector(mut d : f32[], a : f32[], b : f32[], n : i32) {
+    for (i of 0..n) { let m = a[i] < b[i]; d[i] = m ? 1.0 : 2.0; }
+}
+
+fn floatNamedScalar(mut d : f32[], a : f32[], b : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let m = a[i] < b[i]; d[i] = m ? 1.0 : 2.0; }
+}
+
+fn floatNegatedVector(mut d : f32[], a : f32[], b : f32[], n : i32) {
+    for (i of 0..n) { let m = a[i] < b[i]; d[i] = !m ? 1.0 : 2.0; }
+}
+
+fn floatNegatedScalar(mut d : f32[], a : f32[], b : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let m = a[i] < b[i]; d[i] = !m ? 1.0 : 2.0; }
+}
+
+fn floatConjunctionVector(mut d : f32[], a : f32[], b : f32[], n : i32) {
+    for (i of 0..n) { let m = a[i] != b[i] && a[i] == a[i]; d[i] = m ? 1.0 : 0.0; }
+}
+
+fn floatConjunctionScalar(mut d : f32[], a : f32[], b : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let m = a[i] != b[i] && a[i] == a[i]; d[i] = m ? 1.0 : 0.0; }
+}
+
+fn boundBeforeStoreVector(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    for (i of 0..n) { let m = d[i] > b[i]; d[i] = -1; d[i] = m ? b[i] : d[i]; }
+}
+
+fn boundBeforeStoreScalar(mut d : i32[], a : i32[], b : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { let m = d[i] > b[i]; d[i] = -1; d[i] = m ? b[i] : d[i]; }
+}
+
+fn sameInts(x : i32[], y : i32[]) : bool {
+    for (k of 0..64) {
+        if (x[k] != y[k]) { return false; }
+    }
+    return true;
+}
+
+fn sameFloats(x : f32[], y : f32[]) : bool {
+    for (k of 0..64) {
+        if (x[k] != y[k]) { return false; }
+    }
+    return true;
+}
+
+fn check(n : i32) : i32 {
+    var a : i32[] = new i32[64];
+    var b : i32[] = new i32[64];
+    var fa : f32[] = new f32[64];
+    var fb : f32[] = new f32[64];
+    for (k of 0..64) {
+        a[k] = ((k * 37 + 11) % 101) - 50;
+        b[k] = ((k * 53 + 7) % 97) - 48;
+        fa[k] = (a[k] as f32) * (0.25 as f32);
+        fb[k] = (b[k] as f32) * (0.25 as f32);
+    }
+    a[0] = 0;
+    b[0] = 0;
+    a[1] = 0;
+    b[1] = 1;
+    a[2] = 1;
+    b[2] = 0;
+    a[3] = -2147483647 - 1;
+    b[3] = 2147483647;
+    a[9] = 101;
+    b[9] = a[9];
+    let zero : f32 = 0.0;
+    let nan : f32 = zero / zero;
+    fa[10] = nan;
+    fb[11] = nan;
+    fa[12] = nan;
+    fb[12] = nan;
+
+    var dv : i32[] = new i32[64];
+    var ds : i32[] = new i32[64];
+    var fv : f32[] = new f32[64];
+    var fs : f32[] = new f32[64];
+
+    for (k of 0..64) { dv[k] = -999; ds[k] = -999; }
+    namedVector(mut dv, a, b, n);
+    namedScalar(mut ds, a, b, n);
+    if (!sameInts(dv, ds)) { return 1; }
+
+    for (k of 0..64) { dv[k] = -999; ds[k] = -999; }
+    reusedVector(mut dv, a, b, n);
+    reusedScalar(mut ds, a, b, n);
+    if (!sameInts(dv, ds)) { return 2; }
+
+    for (k of 0..64) { dv[k] = -999; ds[k] = -999; }
+    conjunctionVector(mut dv, a, b, n);
+    conjunctionScalar(mut ds, a, b, n);
+    if (!sameInts(dv, ds)) { return 3; }
+
+    for (k of 0..64) { dv[k] = -999; ds[k] = -999; }
+    disjunctionVector(mut dv, a, b, n);
+    disjunctionScalar(mut ds, a, b, n);
+    if (!sameInts(dv, ds)) { return 4; }
+
+    for (k of 0..64) { dv[k] = -999; ds[k] = -999; }
+    negatedVector(mut dv, a, b, n);
+    negatedScalar(mut ds, a, b, n);
+    if (!sameInts(dv, ds)) { return 5; }
+
+    for (k of 0..64) { dv[k] = -999; ds[k] = -999; }
+    joinedVector(mut dv, a, b, n);
+    joinedScalar(mut ds, a, b, n);
+    if (!sameInts(dv, ds)) { return 6; }
+
+    for (k of 0..64) { dv[k] = -999; ds[k] = -999; }
+    negatedThenJoinedVector(mut dv, a, b, n);
+    negatedThenJoinedScalar(mut ds, a, b, n);
+    if (!sameInts(dv, ds)) { return 7; }
+
+    for (k of 0..64) { dv[k] = -999; ds[k] = -999; }
+    guardedStoreVector(mut dv, a, b, n);
+    guardedStoreScalar(mut ds, a, b, n);
+    if (!sameInts(dv, ds)) { return 8; }
+
+    for (k of 0..64) { fv[k] = -999.0; fs[k] = -999.0; }
+    floatNamedVector(mut fv, fa, fb, n);
+    floatNamedScalar(mut fs, fa, fb, n);
+    if (!sameFloats(fv, fs)) { return 9; }
+
+    for (k of 0..64) { fv[k] = -999.0; fs[k] = -999.0; }
+    floatNegatedVector(mut fv, fa, fb, n);
+    floatNegatedScalar(mut fs, fa, fb, n);
+    if (!sameFloats(fv, fs)) { return 10; }
+
+    for (k of 0..64) { fv[k] = -999.0; fs[k] = -999.0; }
+    floatConjunctionVector(mut fv, fa, fb, n);
+    floatConjunctionScalar(mut fs, fa, fb, n);
+    if (!sameFloats(fv, fs)) { return 11; }
+
+    for (k of 0..64) { dv[k] = a[k] - 3; ds[k] = a[k] - 3; }
+    boundBeforeStoreVector(mut dv, a, b, n);
+    boundBeforeStoreScalar(mut ds, a, b, n);
+    if (!sameInts(dv, ds)) { return 12; }
+    return 0;
+}
+
+fn main() : i32 {
+    let sizes : i32[] = [0, 1, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 33, 64];
+    for (k of 0..sizes.length) {
+        let failed : i32 = check(sizes[k]);
+        if (failed != 0) {
+            return 12 * (k as i32) + failed;
+        }
+    }
+    return 0;
+}

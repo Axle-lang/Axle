@@ -32,6 +32,7 @@ mod span;
 mod tail;
 mod value;
 
+use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::VectorShape;
 
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -63,6 +64,16 @@ impl Emission<'_> {
     pub(super) fn shape(&self, lane: Lane) -> Result<VectorShape, Refusal> {
         let elem = lane::elem_of(lane).ok_or_else(Refusal::inconsistent)?;
         Ok(VectorShape::new(elem, self.plan.lanes))
+    }
+
+    /// The type of the vector the node `id` computes: the integer mask of its
+    /// lane for a mask, the lane's own vector for a value.
+    pub(super) fn vector_type(&self, id: ExprId) -> Result<HirType, Refusal> {
+        let shape = self.shape(self.node(id)?.lane)?;
+        match self.plan.is_mask(id) {
+            true => Ok(shape.integer_mask().vec()),
+            false => Ok(shape.vec()),
+        }
     }
 
     /// The buffer `id` names.

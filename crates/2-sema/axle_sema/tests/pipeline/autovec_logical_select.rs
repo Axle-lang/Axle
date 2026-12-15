@@ -1,5 +1,5 @@
 //! A test written with `&&`, `||` and `!` over comparisons selects per lane as
-//! the nested selects the scalar branches would take, so the loop is vectorised
+//! one mask joined from its clauses, so the loop is vectorised
 //! rather than left scalar. A clause the engine cannot evaluate on every lane
 //! keeps the loop scalar: the right clause of a short circuit runs on lanes the
 //! scalar loop would have skipped. Compiled from source: the shape of the
@@ -103,16 +103,12 @@ fn test_autovec_conjunction_matches_the_nested_ternary_spelled_out() {
     assert_eq!(compound, nested);
 }
 
+/// A chain is one mask, not a copy of the arms per clause, so its length
+/// costs one operation per clause and has no ceiling to hit.
 #[test]
-fn test_autovec_eight_clauses_still_select_per_lane() {
-    let clauses = ["a[i] > 0"; 8].join(" && ");
+fn test_autovec_sixteen_clauses_select_per_lane() {
+    let clauses = ["a[i] > 0"; 16].join(" && ");
     assert!(vector_loops(&format!("d[i] = {clauses} ? 1 : 2;")) > 0);
-}
-
-#[test]
-fn test_autovec_nine_clauses_stay_scalar() {
-    let clauses = ["a[i] > 0"; 9].join(" && ");
-    assert_eq!(vector_loops(&format!("d[i] = {clauses} ? 1 : 2;")), 0);
 }
 
 /// The right clause of `&&` runs only on the lanes the left one lets through,

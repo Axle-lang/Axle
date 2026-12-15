@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 142] = [
+    pub const ALL: [Blocker; 145] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -82,6 +82,9 @@ impl Blocker {
         Blocker::TripCountBelowVectorFloor,
         Blocker::StridedScatterAccess,
         Blocker::LoopShapeNotVectorisable,
+        Blocker::MaskReadAsValue,
+        Blocker::ClauseReadsPlaceNothingElseReads,
+        Blocker::FlagNotATest,
         Blocker::LoopStartNotANonNegativeLiteral,
         Blocker::LocalIdSpaceExhausted,
         Blocker::ClassHasNoConstructor,
@@ -239,7 +242,10 @@ mod tests {
             Blocker::InnerLoopNotProvenSmall => Some(Blocker::TripCountBelowVectorFloor),
             Blocker::TripCountBelowVectorFloor => Some(Blocker::StridedScatterAccess),
             Blocker::StridedScatterAccess => Some(Blocker::LoopShapeNotVectorisable),
-            Blocker::LoopShapeNotVectorisable => Some(Blocker::LoopStartNotANonNegativeLiteral),
+            Blocker::LoopShapeNotVectorisable => Some(Blocker::MaskReadAsValue),
+            Blocker::MaskReadAsValue => Some(Blocker::ClauseReadsPlaceNothingElseReads),
+            Blocker::ClauseReadsPlaceNothingElseReads => Some(Blocker::FlagNotATest),
+            Blocker::FlagNotATest => Some(Blocker::LoopStartNotANonNegativeLiteral),
             Blocker::LoopStartNotANonNegativeLiteral => Some(Blocker::LocalIdSpaceExhausted),
             Blocker::LocalIdSpaceExhausted => Some(Blocker::ClassHasNoConstructor),
             Blocker::ClassHasNoConstructor => Some(Blocker::ConstructorLeavesAFieldUnwritten),
