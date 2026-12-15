@@ -38,6 +38,11 @@ impl GainingLoops {
     pub(super) fn of(&mut self, f: &HirFunction) -> &[HirNodeId] {
         let upgraded = self.upgraded;
         self.by_function.entry(f.id).or_insert_with(|| {
+            // A float lane needs a float in the body: the probe, which clones
+            // the locals and builds the alias map, is spared a body with none.
+            if !f.body.holds_float_value() {
+                return Vec::new();
+            }
             auto_vectorize::accepted_loops(f, upgraded)
                 .into_iter()
                 .filter(|accepted| accepted.lanes == LaneKind::Float)
