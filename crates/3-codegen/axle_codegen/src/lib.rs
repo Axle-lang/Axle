@@ -45,13 +45,14 @@ mod timings;
 // rather than several frames inside an emit path, and `OptLevel` and
 // `CodegenError` are what the builder takes and what every flavour returns.
 pub use axle_codegen_llvm_kernel::annotate::{AttrKind, FnAttrPlan};
-pub use axle_codegen_llvm_kernel::machine::{ensure_backends_for, Reloc};
+pub use axle_codegen_llvm_kernel::machine::{ensure_backends_for, Processors, Reloc};
 pub use axle_codegen_lowering::error::CodegenError;
 pub use axle_codegen_lowering::OptLevel;
 pub use binary::{ir_to_binary, module_to_binary};
 pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::{
-    AllocStats, Compiler, DefaultLinkage, FinalArtifact, NativeLeaves, NativeTuning, Profiling,
+    target_features, AllocStats, Compiler, DefaultLinkage, FinalArtifact, NativeLeaves,
+    NativeTuning, Profiling,
 };
 
 use std::sync::OnceLock;

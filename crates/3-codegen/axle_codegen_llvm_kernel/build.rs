@@ -57,6 +57,7 @@ const LLVM_EXTRA_LIBS: &[&str] = &["LLVMWindowsDriver", "LLVMDebugInfoPDB", "LLV
 fn main() {
     println!("cargo:rerun-if-changed=lld_shim.cpp");
     println!("cargo:rerun-if-changed=link_shim.cpp");
+    println!("cargo:rerun-if-changed=feature_shim.cpp");
     println!("cargo:rerun-if-env-changed={PREFIX_ENV}");
 
     let prefix = PathBuf::from(env::var(PREFIX_ENV).unwrap_or_else(|_| {
@@ -74,6 +75,7 @@ fn main() {
         .std("c++17")
         .file("lld_shim.cpp")
         .file("link_shim.cpp")
+        .file("feature_shim.cpp")
         .include(prefix.join("include"))
         // `cc` is told the target's own crt-static feature, so this follows
         // `.cargo/config.toml` rather than restating it and being able to

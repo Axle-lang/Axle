@@ -243,11 +243,11 @@ src/
     runtime_fn/                              770  (2 files)
       catalogue.rs                           634
       mod.rs                                 136
-  target/                                    980  (6 files)
+  target/                                    985  (6 files)
     axis.rs                                   20
     features.rs                              396
     identity.rs                              388
-    mod.rs                                    29
+    mod.rs                                    34
     predicate.rs                             123
     relocation.rs                             24
 ```
@@ -1103,16 +1103,17 @@ src/
     context.rs                               115
     identity.rs                               77
     mod.rs                                    31
-  machine/                                  1596  (12 files)
+  machine/                                  1821  (13 files)
     cache.rs                                  63
     emit.rs                                  105
+    features.rs                              215
     host.rs                                   93
     layout.rs                                 70
     lld.rs                                   197
-    mod.rs                                    36
+    mod.rs                                    39
     module_target.rs                         117
     passes.rs                                155
-    processors.rs                            302
+    processors.rs                            309
     target.rs                                277
     target_cpu.rs                             81
     units.rs                                 100

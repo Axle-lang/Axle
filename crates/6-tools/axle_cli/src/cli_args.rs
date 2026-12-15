@@ -181,7 +181,7 @@ pub(crate) enum Commands {
         /// Cross-compilation target triple (e.g.
         /// `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin`).
         /// Defaults to the host. Unrecognised triples are rejected
-        /// before codegen runs.
+        /// before codegen runs. `--target help` lists them.
         #[arg(long, value_name = "TRIPLE")]
         target: Option<String>,
 
@@ -193,14 +193,17 @@ pub(crate) enum Commands {
         /// the only spelling that does, and the one to avoid for a
         /// binary you will ship to other machines. A CPU *feature*
         /// (`avx512`, `+avx2`) is not a processor and is refused: give it
-        /// to `--target-features`.
+        /// to `--target-features`. `--target-cpu help` lists the
+        /// processors of the target.
         #[arg(long = "target-cpu", value_name = "CPU")]
         target_cpu: Option<String>,
 
         /// Target feature string (e.g. `+avx2,+fma`), passed through to
         /// LLVM as `target-features`. Its own axis: an explicit value
         /// overrides the default feature set while `--target-cpu` (or
-        /// the baseline) still chooses the CPU.
+        /// the baseline) still chooses the CPU. Each entry carries a sign
+        /// (`+avx2` enables, `-avx2` disables) and names a feature the
+        /// target defines; `--target-features help` lists them.
         #[arg(long = "target-features", value_name = "FEATURES")]
         target_features: Option<String>,
 

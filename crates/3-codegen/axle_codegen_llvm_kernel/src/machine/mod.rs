@@ -7,6 +7,7 @@
 
 pub(crate) mod cache;
 pub(crate) mod emit;
+pub(crate) mod features;
 pub(crate) mod host;
 pub(crate) mod layout;
 pub(crate) mod lld;
@@ -20,6 +21,7 @@ pub(crate) mod units;
 pub use crate::cleanup_function_passes;
 pub use cache::MachineCache;
 pub use emit::{verify_and_write, BackendError, EmitFormat, EmitTimings};
+pub use features::{Feature, FeatureFault, FeatureRefusal, Features};
 pub use host::{
     baseline_cpu, ensure_backends_for, host_cpu, host_triple, X86_64_BASELINE_FEATURES,
 };

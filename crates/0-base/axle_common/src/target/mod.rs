@@ -27,3 +27,8 @@ pub use identity::{
 };
 pub use predicate::TargetPredicate;
 pub use relocation::Reloc;
+
+/// The value that makes `--target`, `--target-cpu` and `--target-features` list
+/// what they take instead of building: the spelling `llc -mcpu=help` made the
+/// one a compiler user already tries.
+pub const OPTION_HELP_VALUE: &str = "help";
