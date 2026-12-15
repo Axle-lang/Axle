@@ -31,11 +31,22 @@ impl LoopMove {
     /// A function may be asked for its moves in more than one round, and a name
     /// is what a function is found by: restarting the count would mint a second
     /// `<parent>$loop0` beside the one an earlier round made.
-    pub(super) fn first_free_ordinal(program: &HirProgram, parent: &str) -> usize {
-        let taken: HashSet<&str> = program.functions.iter().map(|f| f.name.as_str()).collect();
-        (0..)
-            .find(|ordinal| !taken.contains(naming::outlined_loop(parent, *ordinal).as_str()))
-            .unwrap_or(program.functions.len())
+    ///
+    /// `taken` is every function name of the program, read once by
+    /// [`Self::function_names`] and kept up to date by the caller, so the answer
+    /// does not read the whole table once per function asked.
+    pub(super) fn first_free_ordinal(taken: &HashSet<String>, parent: &str) -> usize {
+        // Ends: the table holds finitely many names, so some ordinal is free.
+        let mut ordinal = 0;
+        while taken.contains(naming::outlined_loop(parent, ordinal).as_str()) {
+            ordinal += 1;
+        }
+        ordinal
+    }
+
+    /// The name of every function of `program`.
+    pub(super) fn function_names(program: &HirProgram) -> HashSet<String> {
+        program.functions.iter().map(|f| f.name.clone()).collect()
     }
 
     /// Move the loop out of the function at `index` into
