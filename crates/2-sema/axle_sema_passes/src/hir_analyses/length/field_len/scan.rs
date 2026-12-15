@@ -5,7 +5,8 @@
 //! lambda table beside the function table, because an expression names a lambda
 //! body only by its id.
 //!
-//! Only one write shape can carry a count: a plain `self.f = <allocation>`.
+//! Only one write shape can carry a count: a plain `self.f = <allocation>`, or
+//! `self.f = local` where the local was declared with one.
 //! Every other route into a field's slot disqualifies it —
 //!
 //!   * an `op=`, an `++`, or any `HirLValue` variant added later, all of which
@@ -32,6 +33,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use super::candidates::candidates;
 use super::constructors::{self, CtorSites};
 use super::count::allocation_count;
+use super::local_count::LocalCounts;
 use super::FieldKey;
 
 /// What the scan has learnt about one candidate field.
@@ -83,6 +85,7 @@ pub(super) fn qualified_fields(program: &HirProgram) -> HashMap<FieldKey, u64> {
         globals: &program.globals,
         constructors: &constructors,
         current_ctor: None,
+        locals: LocalCounts::outside_any_function(&program.globals),
     };
     // Every function, including native ones: a native body is empty, and reading
     // the whole table makes "no write was missed" a property of the loop, not of
@@ -97,9 +100,11 @@ pub(super) fn qualified_fields(program: &HirProgram) -> HashMap<FieldKey, u64> {
             HirFunctionKind::Constructor { class, .. } => Some(class),
             _ => None,
         };
+        scan.locals.enter(f);
         scan.visit_block(&f.body);
     }
     scan.current_ctor = None;
+    scan.locals.leave();
     for l in program.lambdas.iter() {
         scan.visit_block(&l.body);
     }
@@ -128,6 +133,9 @@ struct Scan<'a> {
     /// a free function or a lambda. The write's field `origin` must equal this
     /// before a parameter count is resolved — see [`qualified_fields`].
     current_ctor: Option<TypeId>,
+    /// What the walked function's locals were declared with: a field assigned
+    /// from a local has the count of the buffer that local was declared with.
+    locals: LocalCounts<'a>,
 }
 
 impl Scan<'_> {
@@ -178,7 +186,8 @@ impl HirVisit for Scan<'_> {
                     // The count is read before the mutable borrow `observe`
                     // needs: `ctor` and `globals` are borrows of `self`, and
                     // both must end first.
-                    let seen = allocation_count(self.globals, ctor, &a.value);
+                    let seen = allocation_count(self.globals, ctor, &a.value)
+                        .or_else(|| self.locals.of_value(&a.value));
                     self.observe(
                         FieldKey {
                             origin: *origin,

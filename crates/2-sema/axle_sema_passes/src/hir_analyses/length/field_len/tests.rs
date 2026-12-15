@@ -5,7 +5,7 @@
 //! `tests/samples/compile_pass/bounds/field_len_*.axle` (which must still trap)
 //! and `optimize/field_len_*.axle` (the IR-text pair).
 
-use axle_common::DataInit;
+use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
@@ -24,7 +24,7 @@ use axle_hir::program::{
     ClassFacts, HirConstValue, HirField, HirFunction, HirGlobal, HirParameter, HirProgram,
     HirTypeDef,
 };
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::run;
 
@@ -586,4 +586,102 @@ fn test_field_len_ctor_param_inside_a_product_folds() {
     p.push_function(site_function("make", vec![int_literal(32)]));
     run(&mut p);
     assert_eq!(stamp_of(&p, 0), HirLenSource::Const(64));
+}
+
+const BUFFER: LocalId = LocalId::new(7);
+
+/// `let <BUFFER> = <init>;`
+fn declare_buffer(init: HirExpr) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: BUFFER,
+            name: "table".to_string(),
+            ty: dyn_arr(),
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }),
+        Span::dummy(),
+    )
+}
+
+/// `<BUFFER> = <value>;`
+fn rebind_buffer(value: HirExpr) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::Expression(expr(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(BUFFER),
+                value: Box::new(value),
+            }),
+        )),
+        Span::dummy(),
+    )
+}
+
+fn buffer_read() -> HirExpr {
+    expr(dyn_arr(), HirExprKind::Local(BUFFER))
+}
+
+/// A field filled from a local declared with a counted buffer has that count:
+/// the buffer an array literal makes is the one the field then holds.
+#[test]
+fn test_field_len_field_filled_from_a_counted_local_folds_the_count() {
+    let mut p = program_with(vec![
+        declare_buffer(malloc(8)),
+        store_field(0, buffer_read()),
+        read_element(0),
+    ]);
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 2), HirLenSource::Const(8));
+}
+
+/// The local holds another buffer by the time it is stored: its declared count
+/// describes a buffer the field never receives.
+#[test]
+fn test_field_len_field_filled_from_a_rebound_local_keeps_the_header() {
+    let mut p = program_with(vec![
+        declare_buffer(malloc(8)),
+        rebind_buffer(malloc(2)),
+        store_field(0, buffer_read()),
+        read_element(0),
+    ]);
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 3), HirLenSource::Header);
+}
+
+/// A local declared with a runtime count has no count to hand the field.
+#[test]
+fn test_field_len_field_filled_from_a_runtime_sized_local_keeps_the_header() {
+    let mut p = program_with(vec![
+        declare_buffer(new_array_of(param_read(1))),
+        store_field(0, buffer_read()),
+        read_element(0),
+    ]);
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 2), HirLenSource::Header);
+}
+
+/// Two writes agree only when both counts do, whichever way each was spelled.
+#[test]
+fn test_field_len_local_and_direct_writes_of_different_counts_keep_the_header() {
+    let mut p = program_with(vec![
+        declare_buffer(malloc(8)),
+        store_field(0, buffer_read()),
+        store_field(0, malloc(4)),
+        read_element(0),
+    ]);
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 3), HirLenSource::Header);
+}
+
+#[test]
+fn test_field_len_local_and_direct_writes_of_one_count_fold() {
+    let mut p = program_with(vec![
+        declare_buffer(malloc(8)),
+        store_field(0, buffer_read()),
+        store_field(0, malloc(8)),
+        read_element(0),
+    ]);
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 3), HirLenSource::Const(8));
 }

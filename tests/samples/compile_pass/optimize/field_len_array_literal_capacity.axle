@@ -1,0 +1,31 @@
+// A buffer built from an array literal has the length of the literal, the same
+// way `new T[N]` does: a field filled once from a local declared with one has
+// that count in every instance, so its guard compares against a constant and
+// no header word is read.
+//
+// Both fields are filled from a local, and the two literals differ in length to
+// show each field takes its own count. The paired control is
+// `field_len_runtime_capacity.axle`, where the count arrives at run time.
+
+class Table {
+    near : i32[],
+    far : i32[],
+
+    constructor() {
+        let near : i32[] = [1, 2, 3, 4, 5, 6, 7, 8];
+        let far : i32[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+        self.near = near;
+        self.far = far;
+    }
+
+    pub fn fill(mut self, i : i32) : void {
+        self.near[i] = 1;
+        self.far[i] = 2;
+    }
+}
+
+fn main() : i32 {
+    let t : Table = new Table();
+    t.fill(7);
+    return 0;
+}

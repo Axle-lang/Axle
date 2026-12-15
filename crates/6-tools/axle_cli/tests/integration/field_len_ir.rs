@@ -38,6 +38,10 @@
 //! header loads must come back. It is the channel a `kind.class()` lookup
 //! cannot see: the shim owns nothing and is in no class's method list.
 //!
+//! A sixth sample, `field_len_array_literal_capacity.axle`, fills the fields from
+//! locals declared with array literals of two lengths: the count is the
+//! literal's, so it must fold like a `new T[N]` does.
+//!
 //! Both signals are asserted, because they fail apart: a `field_len` that
 //! stops folding leaves the header loads in, and a `bounds_dom` that stops
 //! keying on the constant leaves the traps in. Read on the **raw**
@@ -55,6 +59,8 @@ const CONST_CAP: &str = "tests/samples/compile_pass/optimize/field_len_const_cap
 const COMPUTED_CAP: &str = "tests/samples/compile_pass/optimize/field_len_computed_capacity.axle";
 const CTOR_PARAM_CAP: &str =
     "tests/samples/compile_pass/optimize/field_len_ctor_param_capacity.axle";
+const LITERAL_CAP: &str =
+    "tests/samples/compile_pass/optimize/field_len_array_literal_capacity.axle";
 const RUNTIME_CAP: &str = "tests/samples/compile_pass/optimize/field_len_runtime_capacity.axle";
 const NATIVE_REACHABLE: &str =
     "tests/samples/compile_pass/optimize/field_len_native_reachable_class_declines.axle";
@@ -200,5 +206,27 @@ fn test_field_len_declines_a_class_a_native_free_function_can_reach() {
         header_loads(&declined) > 0,
         "a class named in the signature of a function whose body is not in the HIR must keep reading each buffer's own header — the shim is free to have replaced it:
 {declined}"
+    );
+}
+
+/// A field filled from a local array literal has the literal's length, so its
+/// guards read no header word, where the same fields built at run time do.
+#[test]
+fn test_field_len_array_literal_capacity_folds_the_length() {
+    let literal = emit_ir_raw(&workspace_root().join(LITERAL_CAP), OptLevel::O1)
+        .expect("O1 emit of the array-literal sample");
+    let control = emit_ir_raw(&workspace_root().join(RUNTIME_CAP), OptLevel::O1)
+        .expect("O1 emit of the runtime-capacity sample");
+
+    assert!(
+        header_loads(&control) > 0,
+        "the runtime-capacity control must keep its header loads, else this \
+         test compares nothing:\n{control}"
+    );
+    assert_eq!(
+        header_loads(&literal),
+        0,
+        "a field filled from an array literal has its length as a constant, \
+         leaving no header load to make:\n{literal}"
     );
 }
