@@ -675,7 +675,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1123` | `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` | [`perf.md`](perf.md) |
 | `§1124` | Scalar shading code is compiled for the baseline x86-64-v2 only, and the per-CPU copies cover vector loops alone | [`perf.md`](perf.md) |
 | `§1125` | With eight codegen units the dev build emits about 1.8 times the machine code of the installed compiler for the same program | [`perf.md`](perf.md) |
-| `§1126` | The dev compiler refuses a SIMD kernel that stores a vector through a read-only array parameter, which blocks every `--emit` but `binary` and `checks` on `blockland` | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |
