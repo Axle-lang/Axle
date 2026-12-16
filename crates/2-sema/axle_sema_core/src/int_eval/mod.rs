@@ -57,7 +57,7 @@ pub fn try_eval(expr: &HirExpr) -> Option<i128> {
         }
         HirExprKind::ArithBinary(ab) => {
             let (lhs, rhs) = plain_operands(ab)?;
-            apply_arith(ab.op, lhs, rhs)
+            apply_arith(ab.op, lhs, rhs, &ab.unified_ty)
         }
         HirExprKind::BitBinary(bb) => {
             let lhs = eval_operand(&bb.lhs)?;
@@ -93,7 +93,7 @@ fn eval_operand(expr: &HirExpr) -> Option<i128> {
         }
         HirExprKind::ArithBinary(ab) => {
             let (lhs, rhs) = plain_operands(ab)?;
-            let v = apply_arith(ab.op, lhs, rhs)?;
+            let v = apply_arith(ab.op, lhs, rhs, &ab.unified_ty)?;
             limits::fits(v, &ab.unified_ty).then_some(v)
         }
         HirExprKind::BitBinary(bb) => {
@@ -122,7 +122,9 @@ fn plain_operands(ab: &HirArithBinary) -> Option<(i128, i128)> {
 ///
 /// Division and modulo with `rhs == 0` also return `None` — sema's E0019 path
 /// already diagnoses literal-zero divisors elsewhere.
-fn apply_arith(op: ArithOp, lhs: i128, rhs: i128) -> Option<i128> {
+///
+/// `ty` is the type the operation is computed in.
+fn apply_arith(op: ArithOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
     match op {
         ArithOp::Add => lhs.checked_add(rhs),
         ArithOp::Sub => lhs.checked_sub(rhs),
@@ -132,8 +134,18 @@ fn apply_arith(op: ArithOp, lhs: i128, rhs: i128) -> Option<i128> {
         // poison pair. Exhaustive (no `_`) so a new `ArithOp` breaks
         // compilation rather than silently folding to `None`.
         ArithOp::Div => (rhs != 0).then(|| lhs.checked_div(rhs)).flatten(),
-        ArithOp::Mod => (rhs != 0).then(|| lhs.checked_rem(rhs)).flatten(),
+        ArithOp::Mod => quotient_fits(lhs, rhs, ty)
+            .then(|| lhs.checked_rem(rhs))
+            .flatten(),
     }
+}
+
+/// Whether `lhs / rhs` has a value in `ty`. A remainder is a value only where
+/// its quotient is: the machine stops on `MIN % -1` although the remainder
+/// itself would be `0`. A zero divisor has no quotient either.
+fn quotient_fits(lhs: i128, rhs: i128, ty: &HirType) -> bool {
+    lhs.checked_div(rhs)
+        .is_some_and(|quotient| limits::fits(quotient, ty))
 }
 
 /// Combine two evaluated integers through a bitwise / shift op. A shift
@@ -390,10 +402,25 @@ mod tests {
         assert_eq!(apply_bit(BitOp::Shl, 1, 32, &HirType::I32), None);
     }
 
+    /// The remainder of the type's minimum by `-1` is `0` in arithmetic and a
+    /// trap on the machine, so it is not a constant; any other remainder at the
+    /// same type still folds.
+    #[test]
+    fn test_try_eval_minimum_remainder_negative_one_is_not_a_constant() {
+        let minimum = i128::from(i32::MIN);
+
+        assert_eq!(try_eval(&arith(ArithOp::Mod, lit(minimum), lit(-1))), None);
+        assert_eq!(
+            try_eval(&arith(ArithOp::Mod, lit(minimum), lit(2))),
+            Some(0)
+        );
+        assert_eq!(try_eval(&arith(ArithOp::Mod, lit(7), lit(-1))), Some(0));
+    }
+
     #[test]
     fn test_apply_arith_mod_by_zero_returns_none() {
-        assert_eq!(apply_arith(ArithOp::Mod, 7, 0), None);
-        assert_eq!(apply_arith(ArithOp::Mod, 7, 3), Some(1));
+        assert_eq!(apply_arith(ArithOp::Mod, 7, 0, &HirType::I32), None);
+        assert_eq!(apply_arith(ArithOp::Mod, 7, 3, &HirType::I32), Some(1));
     }
 
     const NEGATIVE_DIVIDEND: i128 = -7;

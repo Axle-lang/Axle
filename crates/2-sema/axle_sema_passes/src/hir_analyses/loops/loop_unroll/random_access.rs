@@ -6,12 +6,19 @@
 //! compute the index, then load, then store it back — and bumping the unroll
 //! factor puts several of those chains in flight at once.
 //!
-//! What counts as scattered is [`axle_sema_facts::place::index::classify`]'s answer, and
-//! asking it of the whole index expression is what makes the detector see a
+//! What counts as scattered is the answer of [`LoopInductions::class_of`].
+//! Asking it of the whole index expression is what lets the detector see a
 //! *composed* index. `count1[seq[idx]]` scatters exactly as `count2[k]` does
 //! after `let k = seq[idx] * 4 + seq[idx + 1]`; only the second names its index.
 //! Reading the index's shape instead — a bare non-induction `Local` — answers
 //! for the spelling and misses the first.
+//!
+//! A counter the body steps by a literal once per turn (`source = source + 3`)
+//! moves in step with the loop, so it walks the table in order like the
+//! induction variable does
+//! ([`axle_sema_facts::place::induction::LoopInductions`]). Taking it for a
+//! scatter would boost a loop the back end already vectorises, and the copies
+//! multiply the vector width.
 //!
 //! **The win is the chain, not the cache miss**, and the difference decides
 //! whether the table's size belongs in the condition. It does not: the factor
@@ -43,31 +50,33 @@ use axle_hir_core::ids::LocalId;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
-use axle_sema_facts::place::index::{classify, IndexClass};
+use axle_sema_facts::place::index::IndexClass;
+use axle_sema_facts::place::induction::LoopInductions;
 
 /// `true` when `body` contains an indexed read whose index is scattered with
-/// respect to the for-of `induction` local.
+/// respect to the for-of `induction` local and the counters `body` steps in
+/// lockstep with it.
 pub(super) fn has_non_affine_indexed_read(body: &HirBlock, induction: LocalId) -> bool {
     let mut scan = Scan {
-        induction,
+        inductions: LoopInductions::of_loop(induction, body),
         found: false,
     };
     scan.block(body);
     scan.found
 }
 
-/// The walk's state: the induction local every index is classified against, and
-/// whether one has already answered [`IndexClass::Scattered`] — the walk stops
+/// The walk's state: the locals every index is classified against, and whether
+/// one has already answered [`IndexClass::Scattered`] — the walk stops
 /// descending once it has, since one such read decides the loop.
 struct Scan {
-    induction: LocalId,
+    inductions: LoopInductions,
     found: bool,
 }
 
 impl Scan {
     /// Record `idx`, used as the index of a read, when it scatters.
     fn index(&mut self, idx: &HirExpr) {
-        if classify(idx, self.induction) == IndexClass::Scattered {
+        if self.inductions.class_of(idx) == IndexClass::Scattered {
             self.found = true;
         }
     }
@@ -78,6 +87,7 @@ impl Scan {
         for s in &b.stmts {
             self.stmt(s);
         }
+
         if let Some(tail) = &b.result {
             self.expr(tail);
         }
@@ -91,11 +101,13 @@ impl Scan {
                     self.expr(&a.value);
                     return;
                 }
+
                 if let HirExprKind::Compound(c) = &e.kind {
                     self.lvalue_rmw(&c.target);
                     self.expr(&c.value);
                     return;
                 }
+
                 if let HirExprKind::IncDec(d) = &e.kind {
                     self.lvalue_rmw(&d.target);
                     return;
@@ -110,9 +122,11 @@ impl Scan {
             HirStmtKind::If(s) => {
                 self.expr(&s.condition);
                 self.block(&s.then_block);
+
                 if let Some(eb) = s.else_block() {
                     self.block(eb);
                 }
+
                 if let Some(elif) = s.else_if() {
                     self.stmt(elif);
                 }

@@ -2,13 +2,13 @@
 //!
 //! # Pipeline role
 //!
-//! The question [`super::random_access`] asks of every indexed read in a loop
-//! body — is this access scattered? — is a question about the *index*, and it
-//! has exactly three answers. An index that does not move reads one slot; an
-//! index affine in the induction variable walks the table in order, which the
-//! hardware prefetches and the vectoriser can widen; anything else lands
-//! somewhere the previous iteration does not predict, and that is the access
-//! whose serial `index → load → store` chain the unroll factor exists to
+//! The question the loop-unroll analysis (`random_access`) asks of every indexed
+//! read in a loop body — is this access scattered? — is a question about the
+//! *index*, and it has exactly three answers. An index that does not move reads
+//! one slot; an index affine in the induction variable walks the table in order,
+//! which the hardware prefetches and the vectoriser can widen; anything else
+//! lands somewhere the previous iteration does not predict, and that is the
+//! access whose serial `index → load → store` chain the unroll factor exists to
 //! overlap.
 //!
 //! Asking it as a classification of the whole expression, rather than testing
@@ -23,20 +23,29 @@
 //! bias is stated rather than derived:
 //!
 //! - Towards [`IndexClass::Invariant`] for anything unrecognised, which loses a
-//!   boost (the direction [`super::random_access`] documents as benign).
+//!   boost (the direction the loop-unroll analysis documents as benign).
 //! - A load's value is [`IndexClass::Scattered`] as soon as its own address
 //!   moves, because a loaded value carries no arithmetic relation to the
 //!   induction variable even when the address is affine — that is precisely the
 //!   gather `arr[other[i]]`.
 //!
-//! One assumption is inherited rather than proven: a non-induction local is
-//! taken to move. Proving otherwise needs a loop-invariance analysis this
-//! detector does not run, and the assumption is the one the bare-`Local` test
-//! already made.
-
-use axle_hir_core::ids::LocalId;
+//! One assumption is inherited rather than proven: a local that is neither the
+//! induction variable nor a [`LoopInductions`] follower is taken to move.
+//! Proving otherwise needs a loop-invariance analysis this detector does not
+//! run, and the assumption is the one the bare-`Local` test already made.
+//!
+//! # Two sets of inductions
+//!
+//! [`LoopInductions::class_of`] answers for the set it is asked of.
+//! [`LoopInductions::own`] holds the loop's own variable only: the answer for a
+//! pass that re-emits the index at another iteration, which can write
+//! `variable + k` but cannot write the same for a second counter.
+//! [`LoopInductions::of_loop`] also holds the counters the body steps in
+//! lockstep, which is what a pass that merely reads the verdict wants.
 
 use axle_hir::expr::{HirExpr, HirExprKind};
+
+use super::induction::LoopInductions;
 
 /// What an index expression does across the iterations of one loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,91 +63,159 @@ pub enum IndexClass {
     Scattered,
 }
 
-/// Classify `e` used as an index inside a loop whose induction local is
-/// `induction`.
-pub fn classify(e: &HirExpr, induction: LocalId) -> IndexClass {
-    match &e.kind {
-        HirExprKind::Local(id) => {
-            if *id == induction {
-                IndexClass::Affine
-            } else {
-                IndexClass::Scattered
+impl LoopInductions {
+    /// The class of `index` inside the loop these inductions belong to: a
+    /// local among them walks in order.
+    ///
+    /// The set decides the answer. A pass that re-emits the index at another
+    /// iteration can substitute the loop's own variable and nothing else, so
+    /// it asks [`LoopInductions::own`]; a pass that only reads the verdict
+    /// asks [`LoopInductions::of_loop`], lockstep counters included.
+    pub fn class_of(&self, index: &HirExpr) -> IndexClass {
+        match &index.kind {
+            // A local that is no induction is taken to move: proving it still
+            // would need the loop-invariance analysis this module does not run.
+            HirExprKind::Local(local) => match self.advances_with_loop(*local) {
+                true => IndexClass::Affine,
+                false => IndexClass::Scattered,
+            },
+            // Arithmetic composes: `i * 4 + 1` stays affine, `k + 1` stays
+            // scattered. A width cast or a negation changes neither.
+            HirExprKind::ArithBinary(binary) => self.class_of_both(&binary.lhs, &binary.rhs),
+            HirExprKind::BitBinary(binary) => self.class_of_both(&binary.lhs, &binary.rhs),
+            HirExprKind::Cast(cast) => self.class_of(&cast.expr),
+            HirExprKind::Unary(unary) => self.class_of(&unary.operand),
+            // Either arm may be the one taken, so the choice moves as the
+            // worse of the two does.
+            HirExprKind::Ternary(choice) => {
+                self.class_of_both(&choice.then_expr, &choice.else_expr)
             }
+            HirExprKind::NullCoalesce(coalesce) => self.class_of_both(&coalesce.lhs, &coalesce.rhs),
+            // The loaded value, not the address: `seq[idx]` is scattered
+            // although `idx` is affine.
+            HirExprKind::Index(read) => self.class_of(&read.idx).loaded(),
+            HirExprKind::Field(read) | HirExprKind::SafeField(read) => {
+                self.class_of(&read.receiver).loaded()
+            }
+            // A call's result moves when what it is given moves. A call with
+            // no argument reads as invariant: a missed boost, the benign
+            // direction.
+            HirExprKind::Call(call) => call
+                .args
+                .iter()
+                .map(|argument| self.class_of(argument))
+                .fold(IndexClass::Invariant, IndexClass::joined),
+            // The shapes this module does not model, a parameter the body may
+            // assign among them: each reads as invariant and forfeits a boost
+            // where it could have claimed one.
+            HirExprKind::Param(_)
+            | HirExprKind::SelfExpr
+            | HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Global(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::NewArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Prefetch(_)
+            | HirExprKind::Error => IndexClass::Invariant,
         }
-        // A parameter is not written by the loop's own index arithmetic; a
-        // parameter the body *does* assign reads as invariant here, which
-        // forfeits a boost rather than inventing one.
-        HirExprKind::Param(_) | HirExprKind::SelfExpr | HirExprKind::IntLiteral(_) => {
-            IndexClass::Invariant
-        }
-        // Arithmetic composes: `i * 4 + 1` stays affine, `k + 1` stays
-        // scattered. A width cast or a negation changes neither.
-        HirExprKind::ArithBinary(b) => {
-            join(classify(&b.lhs, induction), classify(&b.rhs, induction))
-        }
-        HirExprKind::BitBinary(b) => join(classify(&b.lhs, induction), classify(&b.rhs, induction)),
-        HirExprKind::Cast(c) => classify(&c.expr, induction),
-        HirExprKind::Unary(u) => classify(&u.operand, induction),
-        HirExprKind::Ternary(t) => join(
-            classify(&t.then_expr, induction),
-            classify(&t.else_expr, induction),
-        ),
-        HirExprKind::NullCoalesce(n) => {
-            join(classify(&n.lhs, induction), classify(&n.rhs, induction))
-        }
-        // The loaded value, not the address: `seq[idx]` is scattered although
-        // `idx` is affine, because nothing relates one loaded element to the
-        // next.
-        HirExprKind::Index(i) => loaded(classify(&i.idx, induction)),
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
-            loaded(classify(&f.receiver, induction))
-        }
-        // A call's result moves when what it is given moves. An argument-less
-        // call reads as invariant — a missed boost, the benign direction.
-        HirExprKind::Call(c) => c
-            .args
-            .iter()
-            .map(|a| classify(a, induction))
-            .fold(IndexClass::Invariant, join),
-        // Every other shape answers `Invariant`, so an index this module does
-        // not model forfeits the boost instead of claiming one.
-        _ => IndexClass::Invariant,
+    }
+
+    /// The class of an expression whose value depends on both operands.
+    fn class_of_both(&self, lhs: &HirExpr, rhs: &HirExpr) -> IndexClass {
+        self.class_of(lhs).joined(self.class_of(rhs))
     }
 }
 
-/// The class of an expression built from two operands of these classes.
-/// Scattered dominates affine, which dominates invariant.
-fn join(a: IndexClass, b: IndexClass) -> IndexClass {
-    match (a, b) {
-        (IndexClass::Scattered, _) | (_, IndexClass::Scattered) => IndexClass::Scattered,
-        (IndexClass::Affine, _) | (_, IndexClass::Affine) => IndexClass::Affine,
-        (IndexClass::Invariant, IndexClass::Invariant) => IndexClass::Invariant,
+impl IndexClass {
+    /// The class of an expression built from two operands of these classes:
+    /// the one that moves least predictably wins.
+    fn joined(self, other: IndexClass) -> IndexClass {
+        match (self, other) {
+            (IndexClass::Scattered, _) | (_, IndexClass::Scattered) => IndexClass::Scattered,
+            (IndexClass::Affine, _) | (_, IndexClass::Affine) => IndexClass::Affine,
+            (IndexClass::Invariant, IndexClass::Invariant) => IndexClass::Invariant,
+        }
     }
-}
 
-/// The class of a value *loaded* from an address of this class. A load through
-/// a moving address yields a value with no relation to the induction variable,
-/// affine address or not; a load through a fixed one yields the same value each
-/// iteration.
-fn loaded(addr: IndexClass) -> IndexClass {
-    match addr {
-        IndexClass::Invariant => IndexClass::Invariant,
-        IndexClass::Affine | IndexClass::Scattered => IndexClass::Scattered,
+    /// The class of a value loaded from an address of this class. Nothing
+    /// relates one loaded element to the next, so only an address that does
+    /// not move loads a value that does not.
+    fn loaded(self) -> IndexClass {
+        match self {
+            IndexClass::Invariant => IndexClass::Invariant,
+            IndexClass::Affine | IndexClass::Scattered => IndexClass::Scattered,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
-    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirIndexExpr};
+    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirBitBinary, HirIndexExpr, HirLValue};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
+
+    /// The class under the loop's own variable alone.
+    fn classify(e: &HirExpr, induction: LocalId) -> IndexClass {
+        LoopInductions::own(induction).class_of(e)
+    }
 
     const IND: LocalId = LocalId(7);
 
@@ -261,6 +338,37 @@ mod tests {
             classify(&bit_and(local(3), lit(63)), IND),
             IndexClass::Scattered
         );
+    }
+
+    /// `source = source + 3` beside the loop variable: reading `source + 1`
+    /// walks in order for the loop's whole set, and is still a scatter for
+    /// the loop's own variable alone, whose askers cannot re-emit a second
+    /// counter.
+    #[test]
+    fn test_classify_following_counter_stepped_by_the_body_is_affine() {
+        let stepped = HirStmt::new(
+            HirStmtKind::Expression(expr(HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(3)),
+                value: Box::new(add(local(3), lit(3))),
+            }))),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![stepped], Span::dummy());
+        let inductions = LoopInductions::of_loop(IND, &body);
+        let index = add(local(3), lit(1));
+        assert_eq!(inductions.class_of(&index), IndexClass::Affine);
+        assert_eq!(classify(&index, IND), IndexClass::Scattered);
+    }
+
+    /// A counter the body does not step stays a scatter; so does a load
+    /// through one.
+    #[test]
+    fn test_classify_following_counter_the_body_does_not_step_is_scattered() {
+        let inductions = LoopInductions::of_loop(IND, &HirBlock::new(vec![], Span::dummy()));
+        let counter = local(3);
+        let load = read(1, local(3));
+        assert_eq!(inductions.class_of(&counter), IndexClass::Scattered);
+        assert_eq!(inductions.class_of(&load), IndexClass::Scattered);
     }
 
     /// An unmodelled shape forfeits the boost rather than claiming one.

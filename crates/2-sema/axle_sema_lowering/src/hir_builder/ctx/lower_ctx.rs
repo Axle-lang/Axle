@@ -356,8 +356,9 @@ impl LowerCtx {
     /// span)` onto the current function's `current_locals` buffer. Folds the
     /// repeated `fn_ctx.current_locals.push(HirLocal { id, name, ty, span,
     /// ..Default::default() })` boilerplate; the analysis-phase fields default
-    /// until their passes stamp them. Sites needing a non-default field (e.g.
-    /// `static_buf_count`) still build `HirLocal { field, ..HirLocal::new(…) }`.
+    /// until their passes stamp them. A site needing a non-default stamp (e.g.
+    /// `static_buf_count`) builds the local itself and writes it through the
+    /// stamp's `set_…` door.
     pub(crate) fn push_local(
         &mut self,
         id: LocalId,

@@ -66,6 +66,11 @@
 //!   ([`scope::ScopeStack`]): the frame-stack discipline (push/pop a nested
 //!   scope, inner bindings shadow outer, clear-across-all-frames on
 //!   invalidation) a flow-sensitive walker repeats for every scoped fact.
+//! - [`vectorize`] — the vectorisation engine: a caller describes a counted
+//!   loop ([`vectorize::Loop`]) and gets a [`vectorize::Verdict`] — a
+//!   [`vectorize::Plan`] (lane count, remainder strategy, accumulator count,
+//!   fused operations, guards owed) or the one [`vectorize::Refusal`] that keeps
+//!   it scalar. Accesses ride the [`induction`] algebra.
 //!
 //! The integer interval domain the range engines solve over is a crate of its
 //! own, [`axle_interval`]: the program model stores an interval and must not

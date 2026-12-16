@@ -72,6 +72,7 @@ pub fn render(unit: &Unit, log: &[Decision], target: &str, budget: &Budget) -> E
 fn decision_json(unit: &Unit, d: &Decision) -> serde_json::Value {
     let (outcome, why, unblock) = match d.outcome {
         Outcome::Applied(reason) => ("applied", format!("{reason:?}"), None),
+        Outcome::PassChangedProgram => ("changed-program", d.detail.clone(), None),
         Outcome::Declined(blocker) => (
             "declined",
             format!("{blocker:?}"),
@@ -105,6 +106,13 @@ fn function_name<'u>(unit: &'u Unit, d: &Decision) -> Option<&'u str> {
         .map(|f| f.name.as_str())
 }
 
+/// How often one pass's question about one subject was answered in each way.
+#[derive(Default)]
+struct Tally {
+    applied: usize,
+    declined: usize,
+}
+
 /// What was decided across the whole program — the shape that says where to
 /// look next without printing anything per site.
 ///
@@ -116,7 +124,7 @@ fn function_name<'u>(unit: &'u Unit, d: &Decision) -> Option<&'u str> {
 /// as though a pass declining to exist were the same kind of event as a proof
 /// failing.
 fn summary(log: &[Decision], budget: &Budget) -> Envelope {
-    let mut sites: HashMap<(&str, Subject), (usize, usize)> = HashMap::new();
+    let mut sites: HashMap<(&str, Subject), Tally> = HashMap::new();
     let mut touched: Vec<&str> = Vec::new();
     let mut inert: Vec<&str> = Vec::new();
     for d in log {
@@ -128,37 +136,42 @@ fn summary(log: &[Decision], budget: &Budget) -> Envelope {
             }
             continue;
         }
-        let slot = sites.entry((d.pass, d.subject)).or_insert((0, 0));
+        let tally = sites.entry((d.pass, d.subject)).or_default();
         if d.outcome.applied() {
-            slot.0 += 1;
+            tally.applied += 1;
         } else {
-            slot.1 += 1;
+            tally.declined += 1;
         }
     }
 
     // Most-refused first: a reader opening a summary is looking for where the
     // proofs are failing, not for an alphabet.
     let mut rows: Vec<_> = sites.into_iter().collect();
-    rows.sort_by(|a, b| {
-        b.1 .1
-            .cmp(&a.1 .1)
-            .then(a.0 .0.cmp(b.0 .0))
-            .then(a.0 .1.label().cmp(b.0 .1.label()))
-    });
+    rows.sort_by(
+        |((pass_a, subject_a), tally_a), ((pass_b, subject_b), tally_b)| {
+            tally_b
+                .declined
+                .cmp(&tally_a.declined)
+                .then(pass_a.cmp(pass_b))
+                .then(subject_a.label().cmp(subject_b.label()))
+        },
+    );
 
-    let declined: usize = rows.iter().map(|r| r.1 .1).sum();
+    let declined: usize = rows.iter().map(|(_, tally)| tally.declined).sum();
     let by_subject: Vec<_> = rows
         .iter()
         .take(budget.grep_max)
-        .map(|((pass, subject), (applied, refused))| {
-            json!({ "pass": pass, "subject": subject.label(), "applied": applied, "declined": refused })
+        .map(|((pass, subject), tally)| {
+            json!({ "pass": pass, "subject": subject.label(), "applied": tally.applied, "declined": tally.declined })
         })
         .collect();
 
     Envelope::pass(format!(
         "{} per-site decision(s), {declined} declined, across {} pass(es) that \
          changed something and {} that ran without changing anything",
-        rows.iter().map(|r| r.1 .0 + r.1 .1).sum::<usize>(),
+        rows.iter()
+            .map(|(_, tally)| tally.applied + tally.declined)
+            .sum::<usize>(),
         touched.len(),
         inert.len()
     ))

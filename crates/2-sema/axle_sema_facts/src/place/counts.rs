@@ -19,6 +19,11 @@
 //! field therefore comes through [`BufferCounts`], which refuses that count: a
 //! re-bound local answers [`BufferCount::Rebound`], never a number.
 //!
+//! A parameter's count is read the same way. `HirFunction::entry_buffer_counts`
+//! is what the one caller of a split-off function passes, true at entry only:
+//! [`BufferCounts::of_function`] refuses it for a parameter the body re-binds
+//! or takes the address of, as it refuses a local's.
+//!
 //! Entry: a function body and its locals, at any point of the pipeline. Exit:
 //! a [`BufferCount::Trusted`] count names a buffer the binding still holds.
 //!

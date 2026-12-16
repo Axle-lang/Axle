@@ -19,6 +19,10 @@ use std::fmt::Write as _;
 
 use axle_sema_decisions::{Decision, Outcome};
 
+/// How a pass that changed the program renders: no rule to parenthesise, since
+/// none was proved.
+const PASS_CHANGED_TOKEN: &str = "changed-program";
+
 /// One record per line, in the order the passes filed them.
 ///
 /// Order is the pass sequence, not a sort: a reader following a refusal wants
@@ -43,6 +47,16 @@ pub(crate) fn render(log: &[Decision]) -> String {
                     d.detail
                 );
             }
+            Outcome::PassChangedProgram => {
+                let _ = writeln!(
+                    out,
+                    "{} [{}] {} {PASS_CHANGED_TOKEN}: {}",
+                    d.pass,
+                    d.subject.label(),
+                    site,
+                    d.detail
+                );
+            }
             Outcome::Declined(blocker) => {
                 let _ = writeln!(
                     out,
@@ -57,4 +71,33 @@ pub(crate) fn render(log: &[Decision]) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_sema_decisions::Subject;
+
+    use super::*;
+
+    fn pass_effect(outcome: Outcome) -> Decision {
+        Decision {
+            pass: "some_pass",
+            function: None,
+            node: None,
+            subject: Subject::PassEffect,
+            outcome,
+            detail: "changed a decision field".to_string(),
+        }
+    }
+
+    #[test]
+    fn test_render_pass_changed_program_names_no_reason() {
+        let text = render(&[pass_effect(Outcome::PassChangedProgram)]);
+        assert!(
+            text.contains(&format!("{PASS_CHANGED_TOKEN}: changed a decision field")),
+            "{text}"
+        );
+        assert!(!text.contains("applied("), "{text}");
+        assert!(!text.contains("Conservative"), "{text}");
+    }
 }

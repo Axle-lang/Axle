@@ -17,6 +17,9 @@
 //! - [`index`] — how an index expression relates to a loop's induction
 //!   variable: fixed, affine, or unpredictable. Three answers, and the third is
 //!   the access whose serial dependence an unroll factor exists to overlap.
+//! - [`induction`] — which locals a loop body advances in step with its own
+//!   variable, so [`index`] reads `source` in `source = source + 3` as the walk
+//!   it is.
 //! - [`storage_names`] — which bindings' storage a local's value may be: the
 //!   second name `let d = c;` gives an object, a field object read out of a
 //!   parameter, a loop cursor, a `for` variable, a `match` binder. A rule about
@@ -57,6 +60,7 @@ pub mod addr_taken;
 pub mod counts;
 pub mod escape;
 pub mod index;
+pub mod induction;
 pub mod receiver;
 pub mod result_sources;
 pub mod storage_names;

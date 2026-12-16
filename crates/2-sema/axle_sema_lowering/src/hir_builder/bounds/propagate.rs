@@ -76,7 +76,7 @@ fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsSc
 fn place_literal_pair(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp) -> Option<(PlaceKey, CmpOp, i128)> {
     match (place_key_of(lhs), place_key_of(rhs)) {
         (Some(key), None) => int_literal(rhs).map(|n| (key, op, n)),
-        (None, Some(key)) => int_literal(lhs).map(|n| (key, mirror_cmp(op), n)),
+        (None, Some(key)) => int_literal(lhs).map(|n| (key, op.mirrored(), n)),
         _ => None,
     }
 }
@@ -86,19 +86,6 @@ fn int_literal(expr: &HirExpr) -> Option<i128> {
     match &expr.kind {
         HirExprKind::IntLiteral(n) => Some(*n),
         _ => None,
-    }
-}
-
-/// Mirror a comparison op across its operands: `5 < i` viewed from the
-/// local's side is `i > 5`. `Eq` / `NotEq` are symmetric and stay as-is.
-fn mirror_cmp(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Less => CmpOp::Greater,
-        CmpOp::LessEq => CmpOp::GreaterEq,
-        CmpOp::Greater => CmpOp::Less,
-        CmpOp::GreaterEq => CmpOp::LessEq,
-        CmpOp::Eq => CmpOp::Eq,
-        CmpOp::NotEq => CmpOp::NotEq,
     }
 }
 
@@ -123,21 +110,21 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
         }
         HirExprKind::CmpBinary(cb) => {
             if let Some((key, op, n)) = place_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
-                apply_cmp(key, negate_cmp(op), n, scope);
+                apply_cmp(key, op.negated(), n, scope);
             }
             // The negated form of a length compare: `!(i >= arr.length)` is
             // `i < arr.length`, the guard-clause shape
             // `if (i >= arr.length) return;`. Apply the length bound under
             // the flipped predicate so the fall-through elides `arr[i]`.
-            apply_len_bound(&cb.lhs, &cb.rhs, negate_cmp(cb.op), scope);
+            apply_len_bound(&cb.lhs, &cb.rhs, cb.op.negated(), scope);
         }
         _ => {}
     }
 }
 
 /// Apply a single `binding <op> literal` constraint to `scope`. The op enum is
-/// taken as-is; callers (e.g. the negation path) flip the predicate via
-/// [`negate_cmp`] before this point.
+/// taken as-is; callers (e.g. the negation path) flip the predicate with
+/// [`CmpOp::negated`] before this point.
 ///
 /// Each arm names a kernel narrowing and nothing else. What `i <= n` does to an
 /// upper bound — and what it does at `i64::MAX`, where the exclusive form cannot
@@ -154,18 +141,6 @@ fn apply_cmp(key: PlaceKey, op: CmpOp, n: i128, scope: &mut BoundsScope) {
         CmpOp::GreaterEq => scope.narrow_place(key, |iv| iv.narrow_ge(bound)),
         CmpOp::Eq => scope.narrow_place(key, |iv| iv.narrow_eq(bound)),
         CmpOp::NotEq => scope.narrow_place(key, |iv| iv.narrow_ne(bound)),
-    }
-}
-
-/// Inverse comparison op — `<` ↔ `>=`, `<=` ↔ `>`, `==` ↔ `!=`.
-fn negate_cmp(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Less => CmpOp::GreaterEq,
-        CmpOp::LessEq => CmpOp::Greater,
-        CmpOp::Greater => CmpOp::LessEq,
-        CmpOp::GreaterEq => CmpOp::Less,
-        CmpOp::Eq => CmpOp::NotEq,
-        CmpOp::NotEq => CmpOp::Eq,
     }
 }
 
