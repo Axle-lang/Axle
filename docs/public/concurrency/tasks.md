@@ -137,9 +137,13 @@ back, even if the asking thread has not run anything since.
 
 ## Streaming from one task to another
 
-A channel carries values between tasks. Either side may reach the queue first.
+A channel carries values between tasks.
+
+Either side may reach the queue first.
 The one that finds the queue empty (or full, for a bounded channel) waits as a
-**task**, so the other stage runs and the wait ends. Two stages on one carrier
+**task**, so the other stage runs and the wait ends.
+
+Two stages on one carrier
 form a pipeline, not a handoff.
 
 ```text
@@ -184,13 +188,19 @@ fn main() : i32 ! InterruptedException, IOException {
 
 Neither `await` is load-bearing. The consumer is spawned second, and its first
 `receive()` meets an empty queue. That wait suspends the task and hands the
-carrier to the producer, so the value arrives and the wait ends. The awaits
+carrier to the producer, so the value arrives and the wait ends.
+
+The awaits
 collect the results. They do not make the pipeline work. Swap them and the same
 total comes out.
 
-The `-1` is a protocol that this program chose. It is not a language feature. A
+The `-1` is a protocol that this program chose. It is not a language feature.
+
+A
 channel carries `i32`, so a stream that ends has to say so with a value that the
-payload never uses. This is the one thing a channel cannot carry for you. A
+payload never uses. This is the one thing a channel cannot carry for you.
+
+A
 result of any other type comes back through `Future<T>`.
 
 ## What may cross into a task
