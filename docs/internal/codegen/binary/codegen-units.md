@@ -6,7 +6,7 @@
 
 **How.** The live bodies are read off sema's reach stamp, or off a reachability probe when nothing was stamped; a partition assigns each body to a unit, and shared module state is given one owner. The partition is deterministic, so the same program at the same unit count yields the same binary.
 
-```
+```text
  HirProgram
     │
     ├─► reach probe: whole-program module, lowered serially ─► defined_symbols
@@ -80,9 +80,13 @@ has happened.
 
 Placement is longest-processing-time-first: heaviest function into the lightest
 unit so far. `units::plan` sorts the bodies by `(weight descending, index
-ascending)`, and `lightest_unit` answers the earliest unit on a tie. The
+ascending)`, and `lightest_unit` answers the earliest unit on a tie.
+
+The
 same program at the same unit count therefore yields the same partition, the
-same objects, and the same binary. The derived count follows the machine's parallelism, so
+same objects, and the same binary.
+
+The derived count follows the machine's parallelism, so
 across machines that is one program per thread count; `--incremental` folds
 the parallelism into its key for the same reason, and `--codegen-units N` pins
 it.
@@ -98,18 +102,28 @@ declaration and keeps the C convention on both sides
 (`axle_codegen_lowering/src/optimization/attrs/call_conv.rs` is the one predicate both the
 definition and the call site read).
 
-**`Always` bodies are replicated, not partitioned.** A callee has to be a
-*definition* in the module that calls it — a `declare` cannot be inlined — and an
-inliner runs at every level from `-O1` (the `always-inline` pass, then the cost
-model, the same stamp an `inlinehint` from there; the whole `default<O…>`
-pipeline from `-O2`).
-A body stamped `InlineHint::Always` therefore carries `BodyRole::Replicated`:
-every unit emits it, with `internal` linkage so K copies are not K definitions
-of one symbol, and `globaldce` drops the copies a unit never calls before the
-backend sees them. Without this a split build silently emits out-of-line calls
-where a whole-program build inlines, which no exit-code guard would notice. An
-`extern "C"` export and the entry point are excluded: the binary owes the outside
-world exactly one of each.
+**A body the inliner may fold is replicated, not partitioned.** A callee
+has to be a *definition* in the module that calls it, because a `declare` cannot
+be inlined, and an inliner runs at every level from `-O1`.
+
+| Stamp on the body | Role in a split build | What the unit's inliner sees |
+|---|---|---|
+| `Always` | `Replicated` | a definition: forced at `-O0`, an `inlinehint` the cost model weighs from `-O1`, forced again when the expanded size is past the hint tier |
+| `Hint` or none | `Owned` by one unit | a `declare` everywhere else: every call from another unit stays a call |
+| `Never` | `Owned` by one unit | the body was moved out of its caller or declared cold on purpose |
+| an `extern "C"` export, the entry point | `Owned` | the binary owes the outside world exactly one of each |
+
+A replicated body is emitted by every unit with `internal` linkage, so K copies
+are not K definitions of one symbol, and `globaldce` drops the copies a unit
+never calls before the backend sees them.
+
+A replicated `Always` body past the hint tier carries `alwaysinline` and not
+`inlinehint`. The cost model weighs such a body near its refusal edge, and
+whether a unit holds the definition must not decide whether a call is folded.
+
+Without replication a split build silently emits out-of-line calls where a
+whole-program build inlines, and no exit-code guard would notice. The guards are
+the plan tests in `units.rs` and `axle_cli/tests/integration/codegen_unit_equivalence.rs`.
 
 ### 2. Only live bodies are partitioned
 
@@ -131,7 +145,9 @@ The stamp is the coarser of the two: it follows calls, while the probe reads
 what `globaldce` left after inlining. A body every caller inlined is reached for
 sema and gone for the probe, so a build planned from the stamp emits a few
 bodies the probe would have dropped. That is size, never behaviour, and the
-probe stays the answer whenever the stamp has nothing to say. Bodies
+probe stays the answer whenever the stamp has nothing to say.
+
+Bodies
 nothing reaches are then lowered by no unit at all, rather than by one of them
 and deleted.
 
@@ -163,7 +179,9 @@ So the linkage follows the unit's
 [`GlobalScope`](/crates/3-codegen/axle_codegen_llvm_kernel/src/module/globals.rs):
 `Module` (`internal`) when one module is the whole binary, and one
 `BinaryOwner` (`external`, with the initializer) plus N `BinaryImport`
-(`external`, declaration only) when it is not. Unit 0 is the owner, and it
+(`external`, declaration only) when it is not.
+
+Unit 0 is the owner, and it
 defines all seven unconditionally — it is chosen before the partition is known,
 so it may draw no arena allocation and no hash at all, and the importers'
 declarations still have to resolve against something.
@@ -232,7 +250,7 @@ which is the wall clock of a stage every unit runs at once. Summing would report
 CPU time and read as a regression against the serial build the row exists to be
 compared with. `link` is the one link, unchanged.
 
-```
+```text
 reach-probe            the whole-program module, lowered serially (absent when sema stamped the reach)
 emit+link
 ├── ir-build           max across units
@@ -252,7 +270,9 @@ module was built to find out.
 Which of the two names the whole-program module is filed under is decided
 **before** it is built, by `Compiler::may_split` reading the HIR alone. That
 estimate only ever over-counts — it weighs every emittable body, and asking the
-built module for reachability can only remove some — so a "no" is final. The
+built module for reachability can only remove some — so a "no" is final.
+
+The
 point of deciding early is the memory column: `Profiler::time` samples RSS
 around the block it wraps, and a duration measured first and named afterwards
 has no such block, so it would render `—` where every other stage renders a
@@ -266,7 +286,7 @@ fail — it prints a second row nobody compares against the first.
 
 ## The flag
 
-```
+```text
 axle build --codegen-units N <project>
 ```
 
