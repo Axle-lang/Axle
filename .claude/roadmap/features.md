@@ -149,7 +149,9 @@
 | `§1066` | No `i32` bit-reverse or rotate builtin, no float to integer bit cast, no string to pointer decay | 🟡 | Open items consolidated from the audits |
 | `§1067` | A generic `T` cannot require `Hashable`, so `hash_key` cannot be written for `i32` and `i64` in Axle | 🟢 | Open items consolidated from the audits |
 | `§1068` | The runtime cannot call Axle code, so its pure logic stays Rust | 🟡 | Open items consolidated from the audits |
-| `§1113` | `getUnchecked` has no switch that makes it checked again, and no expression form | 🟡 | Open items consolidated from the audits |
+| `§1113` | `getUnchecked` has no switch that makes it checked again | 🟡 | Requested by `ludax` |
+| `§1127` | `getUnchecked` is reserved at both ends, so a library cannot re-export it for use in an expression | 🟡 | Requested by `ludax` |
+| `§1128` | `Mem` has no element-typed views of its own blocks | 🟢 | Requested by `ludax` |
 
 ---
 
@@ -4077,14 +4079,33 @@ Decoders in `result_drop` and `types`, the injector predicates, the `cpu_count` 
 **Size**: L
 **Source**: scout hunt of stdlib and runtime natives, third pass.
 
-### §1113 — `getUnchecked` has no switch that makes it checked again, and no expression form 🟡
+### §1113 — `getUnchecked` has no switch that makes it checked again 🟡
 
-A library that wraps `getUnchecked` behind a sealed type (a slice-of-cells container, an id that only its table can build) rests its safety on an invariant written in a comment: a wrong invariant is silent memory corruption, and the test suite cannot tell. `axle build` has no option that turns every `getUnchecked` / `setUnchecked` / unchecked word access into its ordinary checked read (`--help` lists none), so a suite cannot run once with them all armed. Two related gaps reported by `ludax` (not re-verified here): `getUnchecked` is reserved at both ends, so a library cannot re-export it as a plain function with another name for use in an expression (it needs the statement form `var x = 0; unsafe { x = getUnchecked(a, i); }`), and `Mem` has no element-typed views of its own blocks (`u8`, `u16`, `i32`, `f32` of a given length), so every renderer writes its own word and float casts.
+A library that wraps `getUnchecked` behind a sealed type (a slice-of-cells container, an id that only its table can build) rests its safety on an invariant written in a comment: a wrong invariant is silent memory corruption, and the test suite cannot tell. `axle build` has no option that turns every `getUnchecked` / `setUnchecked` / unchecked word access into its ordinary checked read (`--help` lists none), so a suite cannot run once with them all armed. The switch itself costs nothing in a release build.
 
-Requested by `ludax` (the voxel renderer) to adopt a sealed `Cells<T>` and a `Table<T>` with private ids; none of it is worth adopting without the switch. The switch itself costs nothing in a release build.
-
-**Shape.** One compile-time constant (a `--features` name, or a `[profile.*]` key) read by the lowering of every unchecked access, which then emits the bounds check of an ordinary `Index`; an `unsafe` that is an expression; typed views on a `Mem` block.
+**Shape.** One compile-time constant (a `--features` name, or a `[profile.*]` key) read by the lowering of every unchecked access, which then emits the bounds check of an ordinary `Index`.
 **Guard.** A test that builds one program with and without the switch: the unchecked read is absent from the IR in the first case, and an out-of-range index traps in the second.
-**Where**: `crates/0-base/axle_hir_core/src/verdict/access/bounds_check.rs`, `crates/6-tools/axle_cli/` (the option), the parser for the expression form.
+**Where**: `crates/0-base/axle_hir_core/src/verdict/access/bounds_check.rs`, `crates/6-tools/axle_cli/` (the option).
 **Size**: M
 **Depends on**: `§1110` to `§1112`: the less a program needs `getUnchecked`, the fewer sites the switch must cover.
+**Source**: requested by `ludax` (the voxel renderer), to adopt a sealed `Cells<T>` and a `Table<T>` with private ids; none of it is worth adopting without the switch.
+
+### §1127 — `getUnchecked` is reserved at both ends, so a library cannot re-export it for use in an expression 🟡
+
+`getUnchecked` is reserved, so a library cannot offer it as a plain function under another name: it is used through the statement form `var x = 0; unsafe { x = getUnchecked(a, i); }`. Reported by `ludax`, not re-verified here.
+
+**Shape.** An `unsafe` that is an expression, so the unchecked read can sit inside one.
+**Guard.** A sample that reads an unchecked element inside an expression, refused outside `unsafe`.
+**Where**: the parser (the expression form), `crates/2-sema/axle_sema_lowering/src/hir_builder/` (the unsafe gate).
+**Size**: M
+**Source**: requested by `ludax`.
+
+### §1128 — `Mem` has no element-typed views of its own blocks 🟢
+
+A `Mem` block has no view typed `u8`, `u16`, `i32` or `f32` of a given length, so every renderer writes its own word and float casts. Reported by `ludax`, not re-verified here.
+
+**Shape.** Element-typed views on a `Mem` block, bounds-checked against the block's length.
+**Guard.** A sample that writes `f32` through a view and reads the bytes back, and an out-of-range view that traps.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/` (`Mem`).
+**Size**: M
+**Source**: requested by `ludax`.

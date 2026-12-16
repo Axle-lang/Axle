@@ -35,19 +35,13 @@ Module paths in the tables below are relative to
 
 ## Pre-check transforms (before safety walkers)
 
-Every row here declares `PassTier::Lower`, and the declaration is a statement
-about position: `check_order` refuses an optional row ahead of a verifier,
-because a diagnostic that moved with the optimisation level could not be
-explained. It is not always a statement about removability. The four
-canonicalisers (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`) are gated
-by `Optimise` toggles, so the `-O0` floor skips them; what lets them sit
-upstream of a verifier is that skipping them moves no diagnostic, which
-`axle_sema/tests/transform_independence.rs` holds. `param_passing`, `for_of_range_end`, `retention`, `result_alias`,
-`factory_inline`, `ctor_inline`, `escape_analyse` and `escape_promote` are `Lower` in both senses
-and stay on at the floor. The LSP preset (`for_lsp` in `hir_passes/config.rs`), which keeps user expressions
-intact for the span index, also switches off `inline_trivial`, `ctor_inline`,
-`factory_inline`, `dce`, `peephole` and `strength_reduce`, among others (the
-list is in [`../pipeline/config.md`](../pipeline/config.md)).
+Every row here declares `PassTier::Lower`, and the declaration is a statement about position: `check_order` refuses an optional row ahead of a verifier, because a diagnostic that moved with the optimisation level could not be explained.
+
+It is not always a statement about removability. The four canonicalisers (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`) are gated by `Optimise` toggles, so the `-O0` floor skips them; what lets them sit upstream of a verifier is that skipping them moves no diagnostic, which `axle_sema/tests/transform_independence.rs` holds.
+
+`param_passing`, `for_of_range_end`, `retention`, `result_alias`, `factory_inline`, `ctor_inline`, `escape_analyse` and `escape_promote` are `Lower` in both senses and stay on at the floor.
+
+The LSP preset (`for_lsp` in `hir_passes/config.rs`), which keeps user expressions intact for the span index, also switches off `inline_trivial`, `ctor_inline`, `factory_inline`, `dce`, `peephole` and `strength_reduce`, among others (the list is in [`../pipeline/config.md`](../pipeline/config.md)).
 
 | Order | Pass | Module | Role |
 |---|---|---|---|
@@ -91,7 +85,8 @@ Three steps, in order (`stamp`, `lend`, `read_only`):
 2. Each argument of such a parameter is rewritten to `&argument`, the shape a
    struct `mut self` receiver has.
 3. A wide struct parameter its body only reads becomes `ByReadOnlyAddress`. No
-   call is rewritten: codegen passes the address of a copy made for the call.
+   call is rewritten: codegen passes the address of a copy made for the call, or
+   the caller's own incoming storage where `read_only_forwarding` stamps it.
 
 It is mandatory because the checks after it read the stamp and the lent address.
 A call written by a later pass is not lent, so that pass refuses a by-address
@@ -238,32 +233,41 @@ exhausts the stack, so it runs at `-O0` too.
 
 Per-row constraints beyond the table:
 
-- Pre-check: `string_acquire` requires `returns_owned_string` and `upsert_idiom`,
-  `returns_owned_string_after_acquire` requires `string_acquire`, and
-  `materialize_temps` requires that second reading; `for_of_range_end` requires `param_passing` (the address-taken
-  set it reads holds the `&place` arguments that pass lends), `escape_analyse`
-  requires `ctor_inline` (a verdict taken before the constructor's stores are
-  spliced in is about another program), `escape_promote` requires
-  `escape_analyse`.
-- Post-check: `const_fold_cleanup` and `safe_field_narrow` require `inline_trivial`;
-  `peephole_cleanup` requires `const_fold_cleanup`; `div_guard` requires
-  `peephole_cleanup`; `licm` requires `peephole_cleanup` and `div_guard`; `cse`
-  requires `licm` and `div_guard`; `dce` requires `licm` and `cse`;
-  `branch_outline` and `unzeroed_alloc` require `dce`; `monotonic_break` requires
-  `inline_trivial` and `dce`; `auto_vectorize` requires `dce`, `monotonic_break`
-  and `div_guard`; `gather_prefetch` and `strength_reduce` require
-  `auto_vectorize`; `slot_class` requires `self_tail_call` and `auto_vectorize`.
-- Some positions are authored order with no `requires` edge, because a
-  mandatory row may not require an optional one: `self_tail_call` runs after
-  `inline_trivial`, `gather_prefetch` runs before
-  `strength_reduce`, and
-  `ptr_offset` runs before `slot_class`, the last row. A test pins the authored
-  order.
+- Pre-check:
+  - `string_acquire` requires `returns_owned_string` and `upsert_idiom`.
+  - `returns_owned_string_after_acquire` requires `string_acquire`.
+  - `materialize_temps` requires that second reading.
+  - `for_of_range_end` requires `param_passing` (the address-taken set it reads holds the `&place` arguments that pass lends).
+  - `escape_analyse` requires `ctor_inline` (a verdict taken before the constructor's stores are spliced in is about another program).
+  - `escape_promote` requires `escape_analyse`.
+
+- Post-check:
+  - `const_fold_cleanup` and `safe_field_narrow` require `inline_trivial`.
+  - `peephole_cleanup` requires `const_fold_cleanup`.
+  - `div_guard` requires `peephole_cleanup`.
+  - `licm` requires `peephole_cleanup` and `div_guard`.
+  - `cse` requires `licm` and `div_guard`.
+  - `dce` requires `licm` and `cse`.
+  - `branch_outline` and `unzeroed_alloc` require `dce`.
+  - `monotonic_break` requires `inline_trivial` and `dce`.
+  - `auto_vectorize` requires `dce`, `monotonic_break` and `div_guard`.
+  - `gather_prefetch` and `strength_reduce` require `auto_vectorize`.
+  - `slot_class` requires `self_tail_call` and `auto_vectorize`.
+
+- Some positions are authored order with no `requires` edge, because a mandatory row may not require an optional one:
+  - `self_tail_call` runs after `inline_trivial`.
+  - `simd_multiversion` runs before `auto_vectorize` (each body is then planned for the level it runs at).
+  - `gather_prefetch` runs before `strength_reduce`.
+  - `ptr_offset` runs before `slot_class`, the last row.
+
+  A test pins the authored order.
+
 - This half may carry only facts that hold at every position: a literal, or the
   declared window of a slot the body never writes (`BoundedSlots`). A flow fact is
   true at the position of its node and the rows `licm`, `cse` and `auto_vectorize`
   move positions, so every flow-fact writer (`range` and what reads it) runs in the
   analyses phase after them; `whole_order` holds that order.
+
 - A rewrite that needs a proof from the analyses phase cannot be a row of this
   table: `range` has not run yet. `mersenne_modulo` (`x % (2^k - 1)` on a
   dividend proven inside `[0, 2^(2k) - 2]`) is a `rewrite!` row of the analyses

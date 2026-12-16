@@ -458,7 +458,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§855` | E0004 carries two meanings: writing an immutable, reaching a member that is not visible | [`bugs.md`](bugs.md) |
 | `§860` | A diagnostic does not say which crate a homonymous trait comes from | [`bugs.md`](bugs.md) |
 | `§861` | Two modules of the same crate cannot declare the same type name | [`features.md`](features.md) |
-| `§863` | A vector `store` into a parameter does not count as a write: E0281 makes an exact `mut` be removed | [`bugs.md`](bugs.md) |
 | `§864` | A struct or a method `pub(file)` declared further down the file cannot be found | [`bugs.md`](bugs.md) |
 | `§865` | No `axle fix`: a syntax break is migrated by hand | [`tooling.md`](tooling.md) |
 | `§866` | D2 "A+": what remains after `extends`, `impl Trait for X` and `E::from` | [`features.md`](features.md) |
@@ -666,7 +665,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1110` | A `u8` value, or a lane of a vector masked as a whole, indexes a table whose length is prechecked, and the guard stays | [`perf.md`](perf.md) |
 | `§1111` | A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it | [`perf.md`](perf.md) |
 | `§1112` | An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it | [`perf.md`](perf.md) |
-| `§1113` | `getUnchecked` has no switch that makes it checked again, and no expression form | [`features.md`](features.md) |
+| `§1113` | `getUnchecked` has no switch that makes it checked again | [`features.md`](features.md) |
 | `§1114` | A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element | [`perf.md`](perf.md) |
 | `§1115` | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | [`perf.md`](perf.md) |
 | `§1120` | A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack | [`perf.md`](perf.md) |
@@ -675,6 +674,9 @@ The table below says where each id lives today. It is the only place to update w
 | `§1123` | `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` | [`perf.md`](perf.md) |
 | `§1124` | Scalar shading code is compiled for the baseline x86-64-v2 only, and the per-CPU copies cover vector loops alone | [`perf.md`](perf.md) |
 | `§1125` | With eight codegen units the dev build emits about 1.8 times the machine code of the installed compiler for the same program | [`perf.md`](perf.md) |
+| `§1126` | The cost of `simd_multiversion` on a large project is not measured | [`perf.md`](perf.md) |
+| `§1127` | `getUnchecked` is reserved at both ends, so a library cannot re-export it for use in an expression | [`features.md`](features.md) |
+| `§1128` | `Mem` has no element-typed views of its own blocks | [`features.md`](features.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

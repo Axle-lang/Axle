@@ -37,10 +37,11 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 1115 | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | 🔴 | sema multiversion |
 | 1120 | A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack | 🔴 | sema heat + codegen |
 | 1121 | A loop re-reads what does not change: an array length, a guard on a second array, a result returned through fields | 🟡 | sema bounds + codegen |
-| 1122 | A read-only argument forwarded to a read-only call is copied again, and a large result is copied field by field | 🟡 | codegen ABI |
+| 1122 | A large result is copied field by field | 🟡 | codegen ABI |
 | 1123 | `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` | 🟡 | sema numeric + codegen |
 | 1124 | Scalar shading code is compiled for the baseline x86-64-v2 only, and the per-CPU copies cover vector loops alone | 🟡 | sema multiversion + runtime dispatch |
 | 1125 | With eight codegen units the dev build emits about 1.8 times the machine code of the installed compiler for the same program | 🟡 | codegen units |
+| 1126 | The cost of `simd_multiversion` on a large project is not measured | 🟡 | sema multiversion |
 | 325 | `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured | 🟢 | stdlib + sema |
 | 328 | A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | 🟢 | sema + codegen |
 | 330 | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | 🟡 | runtime + codegen |
@@ -3497,3 +3498,13 @@ In `traceBlocks`: the length of a local array not reassigned in the loop is relo
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/units.rs` (`plan`, the foldable-body rule).
 **Size**: M
 > **To reconfirm:** that `BodyRole::Replicated` is what grew; not counted per unit yet.
+
+### §1126 — The cost of `simd_multiversion` on a large project is not measured 🟡
+
+The pass probes each function of the program with a scratch rewrite to learn whether a copy would gain, then runs the body scan over all of them again after the second outlining round. A prefilter now skips a function whose body holds no float, but nothing shows what the pass costs on a project of thousands of bodies once it is in place, nor that the cost was ever the probe of bodies the program never calls: that attribution was read from the code, not profiled.
+
+**Repro**: `axle build -O3 -v` on `ludax/games/blockland`, the `sema/post-check/simd_multiversion` timing line, against the same build with the pass disabled.
+**Guard.** A build-time row in the bench that fails above a ratio of the pass-free build, and a test that a function the program never calls gets no probe.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/` (`mod.rs::run`, `GainingLoops::of`, `Selection::of`).
+**Size**: S
+> **To reconfirm:** the attribution of the cost to the bodies the program never calls.

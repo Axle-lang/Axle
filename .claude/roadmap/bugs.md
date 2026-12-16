@@ -53,7 +53,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§854` | A static field or an enum variant reached by `.` gives "Undefined variable" instead of E0027 | 🟢 | sema · field access |
 | `§855` | E0004 carries two meanings: writing an immutable, reaching a member not visible | 🟢 | sema · diagnostic codes |
 | `§860` | A diagnostic does not say which crate a same-named trait comes from | 🟢 | sema · type rendering |
-| `§863` | A vector `store` into a parameter does not count as a write: E0281 has an exact `mut` removed | 🟡 | sema · `mut` rule |
 | `§864` | A struct or a `pub(file)` method declared further down the file cannot be found | 🟢 | sema · declaration order |
 | `§1015` | A swap whose temporary is declared inside a loop body corrupts the heap (exit `0xC0000374`) | 🟠 | sema · drop_insertion × loops |
 | `§1016` | A field assigned from a local array that then leaves scope is left dangling, with no diagnostic | 🟠 | sema · ownership (field store) |
@@ -1429,30 +1428,6 @@ takes it (`LiteralTakeover::taken`), and disqualify it as soon as a literal carr
 `alloc_balanced`.
 
 **Severity** : 🟢 (leak, never a double release).
-
-### §863 — A vector `store` into a parameter does not count as a write: E0281 asks for an exact `mut` to be removed 🟡
-
-```axle
-fn fill(mut o : f32[]) : void { f32x8.splat(1.0 as f32).store(o, 0); }
-```
-
-**Repro** : `axle check` → E0281 « `mut` parameter 'o' is never mutated ». The form without `mut`
-compiles, and the parameter declared as read-only then writes its array. With the call mirror, the
-caller writes `fill(o)` without `mut`: the signature and the call say « reads » for a function that
-writes, and E0283 guards nothing since it does not see the write either. Reported by ludax
-(`AXLE_COMPILER_FINDINGS.md`, F12).
-
-**Cause** : the write of a vector builtin (`store`, and the other builtins that write their array)
-is neither an lvalue nor an argument lent to a `mut` parameter: `hir_checks/ownership/mutate.rs`
-(`MutationTracker`) and `receiver_mut.rs` do not count it.
-
-**Lead** : the builtin declares its array as written; E0281 and E0283 read it through the same door
-as `lent_arguments`. To be settled together with the mirror: is the call written `v.store(mut o, 0)`?
-Handled on a separate branch.
-
-**Guard** : `fill(mut o)` compiles without E0281; a `store` into a parameter without `mut` is E0283.
-
-**Severity** : 🟡 (a signature that lies, not a wrong binary).
 
 ### §864 — A struct or a `pub(file)` method declared further down the file cannot be found 🟢
 
