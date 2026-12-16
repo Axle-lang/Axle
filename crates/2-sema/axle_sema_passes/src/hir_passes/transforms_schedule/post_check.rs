@@ -90,7 +90,7 @@ pub(super) fn post_check_schedule(
         // is already a literal; before every motion, because a flow fact stays
         // true only at the position it was computed at and `licm` moves positions.
         Row {
-            label: "div_guard",
+            label: div_guard::PASS_NAME,
             tier: PassTier::Optimise,
             destroys: FactSet::NONE,
             requires: &["peephole_cleanup"],
@@ -198,12 +198,12 @@ pub(super) fn post_check_schedule(
         // copy's 256-bit registers and the build's own. Before the analyses,
         // which then stamp the copy as any other function.
         Row {
-            label: "simd_multiversion",
+            label: simd_multiversion::PASS_LABEL,
             tier: PassTier::Optimise,
             destroys: FactSet::NONE,
             requires: &["dce", "monotonic_break"],
             gate: |t, _| t.simd_multiversion,
-            body: RowBody::WithInputs(|p, x| crate::hir_passes::simd_multiversion::run(p, x.simd)),
+            body: RowBody::WithInputs(|p, x| simd_multiversion::run(p, x.simd)),
         }
         .into_entry(),
         // After the restructuring passes, so it sees the final loop shapes.

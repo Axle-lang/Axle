@@ -35,6 +35,8 @@ impl Region {
         ids: &mut NodeIdAllocator,
     ) {
         let Some(bound) = program.functions.get(index).and_then(|caller| {
+            // `Region::admit` refuses every write to a binding outside the
+            // region, so no capture is written through.
             let captures = self.captures.iter().map(|capture| Captured {
                 capture: *capture,
                 written: Written::No,

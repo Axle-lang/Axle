@@ -34,7 +34,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         region.split_out(program, *index, &mut ids);
     }
     program.restore_node_id_allocator(ids);
-    body_stamps::keep_through_outlining(program);
+    // Sound only because the stamps were recomputed on entry and `push_function`
+    // is the sole rewrite since: the candidate gate admits no arena, raising or
+    // templated body, so what moves out carries the default stamps and the
+    // caller only lost code.
+    program.record_body_stamps_fresh();
 }
 
 /// Whether `f` is a body worth splitting: one some inline tier may fold into

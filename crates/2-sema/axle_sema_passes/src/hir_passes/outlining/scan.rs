@@ -76,6 +76,27 @@ pub(in crate::hir_passes) struct Scan<'p> {
     pub(in crate::hir_passes) direct_locals: HashSet<LocalId>,
 }
 
+/// Whether a store replaces its binding whole (`x = …`) or writes through it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rebinds {
+    Yes,
+    No,
+}
+
+impl Rebinds {
+    /// A store into a bare local or parameter replaces it; one into a field, an
+    /// element or through a pointer writes inside what it already holds.
+    fn of(lvalue: &HirLValue) -> Self {
+        match lvalue {
+            HirLValue::Local(_) | HirLValue::Param(_) => Rebinds::Yes,
+            HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => Rebinds::No,
+        }
+    }
+}
+
 impl<'p> Scan<'p> {
     /// The scan of `stmts`, a run of `f`'s body.
     pub(in crate::hir_passes) fn of(
@@ -109,9 +130,7 @@ impl<'p> Scan<'p> {
         }
         scan
     }
-}
 
-impl Scan<'_> {
     /// Whether the run does something that cannot leave its function.
     pub(in crate::hir_passes) fn is_refused(&self) -> bool {
         self.refusal.is_some()
@@ -131,16 +150,7 @@ impl Scan<'_> {
             .copied()
             .collect()
     }
-}
 
-/// Whether a store replaces its binding whole (`x = …`) or writes through it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Rebinds {
-    Yes,
-    No,
-}
-
-impl Scan<'_> {
     /// A store into `root`: a local is written (and rebound, for a whole
     /// assignment). A parameter refuses, since an outer value reaches the new
     /// function by value and the write would land in the copy — unless it is a
@@ -181,12 +191,11 @@ impl Scan<'_> {
             HirCallTarget::Function(_) | HirCallTarget::Method { .. } => {
                 self.callee_of(&call.target)
             }
-            HirCallTarget::Builtin(_)
-            | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::TraitMethod { .. }
+            HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => return,
+            HirCallTarget::TraitMethod { .. }
             | HirCallTarget::Constructor(_)
             | HirCallTarget::Indirect(_)
-            | HirCallTarget::Import(_) => return,
+            | HirCallTarget::Import(_) => None,
         };
 
         let paired = callee.filter(|f| f.params.len() == call.args.len());
@@ -216,77 +225,7 @@ impl Scan<'_> {
             | HirCallTarget::Import(_) => true,
         }
     }
-}
 
-impl HirVisit for Scan<'_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::VariableDecl(decl) => {
-                self.declared.insert(decl.local);
-            }
-            HirStmtKind::ForOf(for_of) => match &for_of.pattern {
-                HirForPattern::Identifier(local) => {
-                    self.declared.insert(*local);
-                }
-                HirForPattern::Destructure(locals) => self.declared.extend(locals.iter().copied()),
-            },
-            HirStmtKind::DropEnumPayload { local, .. } => {
-                self.direct_locals.insert(*local);
-            }
-            HirStmtKind::DropClosureEnv { env_local, .. } => {
-                self.direct_locals.insert(*env_local);
-            }
-            // A statement that leaves the region, unwinds from it, or names
-            // something the new function would not have.
-            HirStmtKind::Return(_) | HirStmtKind::Throw(_) => {
-                self.refuse(RunRefusal::LeavesTheFunction)
-            }
-            HirStmtKind::TryCatch(_) | HirStmtKind::Synchronized(_) | HirStmtKind::Defer(_) => {
-                self.refuse(RunRefusal::BoundToTheFrame)
-            }
-            HirStmtKind::SuperCall(_) => self.refuse(RunRefusal::SuperCall),
-            HirStmtKind::NestedItem(_) => self.refuse(RunRefusal::NestedItem),
-            HirStmtKind::Error => self.refuse(RunRefusal::Malformed),
-            // A `break` / `continue` in a top-level region targets a loop the
-            // region holds: the body's top level is inside none.
-            HirStmtKind::Expression(_)
-            | HirStmtKind::If(_)
-            | HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::Free(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropTraitObject { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::Block(_) => {}
-            // A bulk store writes its destination as surely as `d[i] = x` does,
-            // though the destination is an expression the walk reads.
-            HirStmtKind::ArrayFill(fill) => self.record_store(fill.dst.root_binding(), Rebinds::No),
-            HirStmtKind::ArrayCopy(copy) => self.record_store(copy.dst.root_binding(), Rebinds::No),
-            HirStmtKind::ArrayMove(moved) => {
-                self.record_store(moved.dst.root_binding(), Rebinds::No)
-            }
-        }
-        walk_hir_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        self.record_write_of(expr);
-        self.record_node(expr);
-        walk_hir_expr(self, expr);
-    }
-}
-
-impl<'p> Scan<'p> {
     /// The body of the function a direct call enters, when it resolves to one.
     fn callee_of(&self, target: &HirCallTarget) -> Option<&'p HirFunction> {
         let program = self.program;
@@ -295,28 +234,19 @@ impl<'p> Scan<'p> {
             .and_then(|fid| program.try_function(fid))
     }
 
-    /// What `expr` writes, when it is a write.
+    /// What `expr` writes, when it is a write. A store into a field or an
+    /// element writes its root binding, which the new function would receive by
+    /// value. Taking the address of any place rooted at a binding, a field or
+    /// element included, lets a later write land in the caller's copy: refused.
     fn record_write_of(&mut self, expr: &HirExpr) {
         match expr.kind.write() {
-            // A store into a field or an element of a binding writes that
-            // binding: an outer value is handed to the new function by value,
-            // so a write through it would land in the copy.
             Some(ExprWrite::Place(lvalue)) => {
-                let rebinds = match lvalue {
-                    HirLValue::Local(_) => Rebinds::Yes,
-                    HirLValue::Param(_)
-                    | HirLValue::Field { .. }
-                    | HirLValue::Index { .. }
-                    | HirLValue::Deref(_)
-                    | HirLValue::Error => Rebinds::No,
-                };
-                self.record_store(lvalue.root_binding(), rebinds);
+                self.record_store(lvalue.root_binding(), Rebinds::of(lvalue));
             }
-            Some(ExprWrite::AddrOf(inner)) => {
-                if matches!(
-                    inner.kind,
-                    HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
-                ) {
+            Some(ExprWrite::AddrOf(place)) => {
+                let is_self = matches!(place.kind, HirExprKind::SelfExpr);
+
+                if is_self || place.root_binding().is_some() {
                     self.refuse(RunRefusal::TakesTheAddressOfABinding);
                 }
             }
@@ -417,6 +347,74 @@ impl<'p> Scan<'p> {
             | HirExprKind::FnValue(_)
             | HirExprKind::Prefetch(_) => {}
         }
+    }
+}
+
+impl HirVisit for Scan<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        match &stmt.kind {
+            HirStmtKind::VariableDecl(decl) => {
+                self.declared.insert(decl.local);
+            }
+            HirStmtKind::ForOf(for_of) => match &for_of.pattern {
+                HirForPattern::Identifier(local) => {
+                    self.declared.insert(*local);
+                }
+                HirForPattern::Destructure(locals) => self.declared.extend(locals.iter().copied()),
+            },
+            HirStmtKind::DropEnumPayload { local, .. } => {
+                self.direct_locals.insert(*local);
+            }
+            HirStmtKind::DropClosureEnv { env_local, .. } => {
+                self.direct_locals.insert(*env_local);
+            }
+            // A statement that leaves the region, unwinds from it, or names
+            // something the new function would not have.
+            HirStmtKind::Return(_) | HirStmtKind::Throw(_) => {
+                self.refuse(RunRefusal::LeavesTheFunction)
+            }
+            HirStmtKind::TryCatch(_) | HirStmtKind::Synchronized(_) | HirStmtKind::Defer(_) => {
+                self.refuse(RunRefusal::BoundToTheFrame)
+            }
+            HirStmtKind::SuperCall(_) => self.refuse(RunRefusal::SuperCall),
+            HirStmtKind::NestedItem(_) => self.refuse(RunRefusal::NestedItem),
+            HirStmtKind::Error => self.refuse(RunRefusal::Malformed),
+            // A `break` / `continue` in a top-level region targets a loop the
+            // region holds: the body's top level is inside none.
+            HirStmtKind::Expression(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Block(_) => {}
+            // A bulk store writes its destination as surely as `d[i] = x` does,
+            // though the destination is an expression the walk reads.
+            HirStmtKind::ArrayFill(fill) => self.record_store(fill.dst.root_binding(), Rebinds::No),
+            HirStmtKind::ArrayCopy(copy) => self.record_store(copy.dst.root_binding(), Rebinds::No),
+            HirStmtKind::ArrayMove(moved) => {
+                self.record_store(moved.dst.root_binding(), Rebinds::No)
+            }
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        self.record_write_of(expr);
+        self.record_node(expr);
+        walk_hir_expr(self, expr);
     }
 }
 
@@ -575,5 +573,65 @@ fn main() : i32 {
         let scan = Scan::of(&program, run, &run.body.stmts);
         assert!(scan.written_locals.contains(&acc));
         assert!(!scan.written_locals.contains(&seen));
+    }
+
+    /// The address of a field is rooted at its binding: a later store through
+    /// it would land wherever the new function put the copy, so the run
+    /// refuses as it does for the address of a bare binding.
+    #[test]
+    fn test_scan_address_of_a_field_refuses() {
+        let src = "
+struct Pair {
+    pub value : i64;
+}
+
+fn poke() : i64 {
+    var p : Pair = Pair { value: 0 };
+    unsafe {
+        var q : ptr<i64> = (&p.value) as ptr<i64>;
+        *q = 1;
+    }
+    return p.value;
+}
+
+fn main() : i32 {
+    return poke() as i32 - 1;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let poke = program
+            .functions
+            .iter()
+            .find(|f| f.name == "poke")
+            .expect("the fixture defines it");
+        let scan = Scan::of(&program, poke, &poke.body.stmts);
+        assert_eq!(scan.refusal, Some(RunRefusal::TakesTheAddressOfABinding));
+    }
+
+    /// The same rule for an element of a binding.
+    #[test]
+    fn test_scan_address_of_an_element_refuses() {
+        let src = "
+fn poke(mut buf : i32[]) : i32 {
+    unsafe {
+        var q : ptr<i32> = (&buf[0]) as ptr<i32>;
+        *q = 1;
+    }
+    return buf[0];
+}
+
+fn main() : i32 {
+    var data : i32[] = new i32[4];
+    return poke(mut data) - 1;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let poke = program
+            .functions
+            .iter()
+            .find(|f| f.name == "poke")
+            .expect("the fixture defines it");
+        let scan = Scan::of(&program, poke, &poke.body.stmts);
+        assert_eq!(scan.refusal, Some(RunRefusal::TakesTheAddressOfABinding));
     }
 }

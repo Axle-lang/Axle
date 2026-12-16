@@ -158,9 +158,9 @@ impl HirProgram {
     }
 
     /// Record that every function's template, arena and raise-set stamps
-    /// describe its body as it stands. `hir_analyses::effects::body_stamps`
-    /// alone calls it, after deriving them or after proving a rewrite left them
-    /// true.
+    /// describe its body as it stands. `hir_analyses::effects::body_stamps` calls
+    /// it after deriving them, and `branch_outline` after splitting bodies it
+    /// proved leave them true.
     pub fn record_body_stamps_fresh(&mut self) {
         self.analyses_run.body_stamps = true;
     }

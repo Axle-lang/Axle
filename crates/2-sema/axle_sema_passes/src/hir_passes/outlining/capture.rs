@@ -61,6 +61,10 @@ impl Captured {
     /// The parameter and argument the module doc's table gives, or `None` when
     /// the caller does not hold what the run reads: the move is then not made,
     /// rather than made with a parameter of the wrong type.
+    ///
+    /// A written capture of any type becomes a `mut` parameter here; that the
+    /// written capture is a `T[]` is the consumer's admission rule, not this
+    /// table's.
     pub(in crate::hir_passes) fn bind(self, caller: &HirFunction) -> Option<Bound> {
         let param_named = |p: ParamId| caller.params.iter().find(|q| q.id == p).cloned();
 
@@ -80,7 +84,13 @@ impl Captured {
                 };
 
                 Some(Bound {
-                    param: HirParameter { ownership, ..param },
+                    param: HirParameter {
+                        name: param.name,
+                        ty: param.ty,
+                        ownership,
+                        span: param.span,
+                        ..Default::default()
+                    },
                     arg: HirExprKind::Param(p),
                 })
             }

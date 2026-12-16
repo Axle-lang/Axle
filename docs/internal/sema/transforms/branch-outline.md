@@ -47,7 +47,9 @@ reserve:                             reserve:
 ## Candidates
 
 A body is a candidate when `inline_decision` would fold it. That means it is no larger
-than `limits::INLINE_HINT_STMT_THRESHOLD` statements, or it is declared `@inline(always)`.
+than `limits::INLINE_HINT_STMT_THRESHOLD` statements, or it folds into every caller
+(`InlineRequest::folds_into_every_caller`): declared `@inline(always)`, or a copy the
+compiler demanded.
 
 Those three verdicts (`is_template_body`, `uses_arena`, `may_throw()` — the
 error mask's answer) are official
@@ -97,8 +99,9 @@ The region is **refused**, and the body is left as written, when it:
 - calls anything that may throw, or a constructor that runs a body;
 - reads a caller local that owns something, writes a caller local (read back or
   not: a capture reaches `$tail` by value, so the write would land in the
-  callee's copy; `region::admit` closes over `read_locals` ∪ `written_locals`),
-  or takes the address of a local, a parameter or the receiver;
+  callee's copy; `Region::admit` closes over `read_locals` ∪ `written_locals`),
+  or takes the address of a local, a parameter or the receiver (the binding itself,
+  a field of it or an element of it);
 - writes a parameter, or reads an owned parameter that owns something;
 - reads a receiver that is not passed by pointer;
 - holds a cleanup statement that names a local it does not declare.
@@ -106,6 +109,25 @@ The region is **refused**, and the body is left as written, when it:
 Every refusal costs the fold and never a behaviour.
 
 ## The move
+
+The scan (`outlining::scan::Scan`) and the capture table
+(`outlining::capture`: `Captured::bind`, `call`, `CaptureMap`) are shared with
+`simd_multiversion::outline`, which moves a hot loop out
+([`../../simd/multiversion.md`](../../simd/multiversion.md#hot-loops-moved-out)):
+one classifier of what a run touches and one rule for how a capture is passed,
+under two callers' admission rules.
+
+The scan counts every store as a write to its root binding: an assignment, a
+store through a field or an element, and a bulk array statement
+(`ArrayFill`, `ArrayCopy`, `ArrayMove`) into its destination. A region that
+writes an outer binding it would receive by value refuses. Handing out the
+address of a place rooted at a local or a parameter (`&x`, `&x.f`, `&a[i]`) is
+the same refusal: a later store through it would land in the callee's copy.
+
+An argument granted `mut` or `own` is a write too (`Scan::record_granted_arguments`):
+the callee stores through that parameter, and the store lands in whatever the
+caller passed. A callee whose parameters cannot be paired with the arguments is
+read as writing every one of them.
 
 The new function is a `Free` function named `naming::outlined_tail(parent)`, which
 is `<parent>$tail`. A `$` cannot occur in a source identifier, so the name never

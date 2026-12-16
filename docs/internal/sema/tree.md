@@ -717,7 +717,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            50929  (375 files)
+  hir_analyses/                            51409  (384 files)
     mod.rs                                   150
     schedule.rs                              422
     schedule_bounds.rs                       132
@@ -952,9 +952,9 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   53
-    effects/                                4183  (37 files)
+    effects/                                4172  (37 files)
       arena_usage.rs                          49
-      body_stamps.rs                          76
+      body_stamps.rs                          47
       call_effects.rs                        378
       call_effects_tables.rs                  72
       callee_writes.rs                        81
@@ -1272,15 +1272,15 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              77050  (441 files)
+  hir_passes/                              77066  (441 files)
     config.rs                                289
     mod.rs                                    63
     temp_local.rs                            140
     write_effects.rs                         242
-    branch_outline/                          419  (5 files)
-      extract.rs                             133
-      mod.rs                                  32
-      pass.rs                                 61
+    branch_outline/                          426  (5 files)
+      extract.rs                             135
+      mod.rs                                  33
+      pass.rs                                 65
       region.rs                              193
       tests.rs                               606  [test]
     concurrency/                            3043  (12 files)
@@ -1758,11 +1758,11 @@ src/
         narrow.rs                            298
         three_way.rs                         132
         vector.rs                             84
-    outlining/                               696  (4 files)
-      capture.rs                             185
+    outlining/                               705  (4 files)
+      capture.rs                             195
       mod.rs                                  15
       refusal.rs                              75
-      scan.rs                                421
+      scan.rs                                420
     reach/                                   547  (5 files)
       mod.rs                                 125
       reached.rs                             211
