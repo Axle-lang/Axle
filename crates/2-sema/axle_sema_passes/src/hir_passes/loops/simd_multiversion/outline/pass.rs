@@ -15,10 +15,16 @@ use crate::hir_passes::loops::simd_multiversion::gaining::GainingLoops;
 /// Move every qualifying hot loop of the program into a function of its own.
 /// `entered` are the functions a switch enters, which a loop calling one makes
 /// hot; it is empty on the first round, before any is chosen.
+///
+/// `already_outlined` are the functions an earlier round made out of a loop,
+/// each little more than that loop: asking one for its own loops would nest a
+/// call inside the call just made. The ids of the functions this round makes
+/// join the set.
 pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
     program: &mut HirProgram,
     gaining: &mut GainingLoops,
     entered: &HashSet<FunctionId>,
+    already_outlined: &mut HashSet<FunctionId>,
     ids: &mut NodeIdAllocator,
 ) {
     let existing = program.functions.len();
@@ -43,7 +49,7 @@ pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
         let taken = taken_names.get_or_insert_with(|| LoopMove::function_names(program));
         let first_ordinal = LoopMove::first_free_ordinal(taken, &f.name);
 
-        let moved = moves
+        let made: Vec<FunctionId> = moves
             .into_iter()
             .enumerate()
             .filter_map(|(offset, planned)| {

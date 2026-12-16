@@ -324,4 +324,21 @@ pub enum Reason {
     /// own read-only parameter passed on as the storage it was given, so none
     /// points into this frame and the call may carry `tail`.
     ReturnedCallTakesNothingFromThisFrame,
+
+    /// The one call into this split-off function passes a buffer of constant
+    /// size for the parameter (`HirFunction::entry_buffer_counts`), and the
+    /// body neither re-binds the parameter nor takes its address.
+    ParamGrantConstCount,
+
+    /// The relational engine discharged the upper half `index < bound` alone,
+    /// for a restated loop precheck whose lower half is the loop's own premise
+    /// (a non-negative literal start ascending by one). Appended rather than
+    /// placed beside the other bounds reasons: `Reason` reaches the stdlib
+    /// metadata blob, which bincode writes by variant index.
+    RelationalUpperBound,
+
+    /// The parameter is passed by read-only address, so the callee holds a copy
+    /// the caller made for this call and nothing else names it; `noalias` is
+    /// sound without any ownership premise.
+    ReadOnlyAddressIsTheCallersCopy,
 }

@@ -16,7 +16,6 @@ use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 use axle_interval::{Interval, NEG_INF};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-use axle_hir::stmt::HirBoundsPrecheck;
 use axle_hir::visitor::HirVisit;
 
 use super::shape::{CallEffectScan, Mode};
@@ -25,7 +24,7 @@ use crate::hir_analyses::relational::container::grow::scan_grow_calls;
 use crate::hir_analyses::relational::domain::terms::Overwrite;
 use crate::hir_analyses::relational::graph::extract::collect_writes;
 use crate::hir_analyses::relational::graph::field_barrier::contains_field_barrier;
-use crate::hir_analyses::relational::graph::record::{build_precheck_rec, build_rec};
+use crate::hir_analyses::relational::graph::record::build_rec;
 
 impl Cfg<'_> {
     /// Walk the unconditional spine recording (Build) / stamping (Stamp) each
@@ -228,34 +227,6 @@ impl Cfg<'_> {
                     PassId::Relational,
                     Reason::RelationalUpperAndLower,
                 )),
-        }
-    }
-
-    /// Record the guards a loop restates before its first test, each posed as the
-    /// access at the last index the loop reaches (Build only; Stamp drops them
-    /// through [`Self::drop_discharged_prechecks`]).
-    ///
-    /// Every precheck takes a sequence number, recorded or not, as an access
-    /// does, so the numbering never depends on which shapes were understood.
-    pub(super) fn note_prechecks(&mut self, prechecks: &[HirBoundsPrecheck]) {
-        if !self.mode.is_build() {
-            return;
-        }
-
-        for precheck in prechecks {
-            let seq = self.access_ix;
-            if let Some(rec) = build_precheck_rec(&mut self.keys, precheck, seq, self.receiver) {
-                self.cur.accesses.push(rec);
-            }
-            self.access_ix += 1;
-        }
-    }
-
-    /// Remove the restated guards the solver proved, keyed by the receiver node
-    /// like an access: one that sits on a path the solver never proved stays.
-    pub(super) fn drop_discharged_prechecks(&self, prechecks: &mut Vec<HirBoundsPrecheck>) {
-        if let Mode::Stamp = self.mode {
-            prechecks.retain(|precheck| !self.elide_nodes.contains(&precheck.receiver.id));
         }
     }
 

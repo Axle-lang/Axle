@@ -50,6 +50,7 @@ impl Contraction {
                 "every function rounds each multiply and add once, so the {} copy of `{entry_name}` answers the bits of the build, which has no fused multiply-add of its own",
                 CopyLevel::V3.label(),
             ),
+        }
         });
         for function in &mut program.functions {
             function.fp_mode = match function.fp_mode {

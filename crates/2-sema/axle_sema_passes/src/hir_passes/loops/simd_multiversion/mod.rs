@@ -31,10 +31,12 @@
 //! loops moved out (see `outline`) and entered instead; its copy then calls the
 //! callee's copy, which the copy asks LLVM to fold into the loop.
 //!
-//! Only a body an ordinary call can enter is copied (see `candidate`): a free
-//! function, the program entry included, that owns none of its parameters,
-//! returns a scalar, a vector or nothing, neither throws nor allocates in the
-//! arena, and is no template, native, async body or closure.
+//! Only a body an ordinary call can enter is copied (see `copyable`): a free
+//! function, a static method or a method whose receiver is its first parameter
+//! (its copy is a free function under the same receiver ABI), the program entry
+//! included, that owns none of its parameters, returns a scalar, a vector or
+//! nothing, neither throws nor allocates in the arena, and is no template,
+//! native, async body, closure, constructor or destructor.
 //!
 //! No call between two levels carries a vector the levels pass differently: a
 //! v3 body passes a 256-bit one in a single register where a build-level body
@@ -108,17 +110,26 @@ pub(crate) fn run(program: &mut HirProgram, simd: SimdCapabilities) -> Changed {
     if !holds_a_candidate(program, &mut gaining) {
         return Changed::No;
     }
-    let outlined = outline_loops(program, &mut gaining, &HashSet::new());
+    let mut already_outlined = HashSet::new();
+    let outlined = outline_loops(
+        program,
+        &mut gaining,
+        &HashSet::new(),
+        &mut already_outlined,
+    );
     let mut selection = Selection::of(program, &mut gaining);
+    // The second round may replace this selection; only the installed one files.
     if selection.is_empty() {
+        selection.file_journal();
         return outlined;
     }
     // The entries are known now: a loop that calls one on every iteration
     // moves out of a large function like any other hot loop.
     let entered: HashSet<FunctionId> = selection.v3.entries.iter().copied().collect();
-    if outline_loops(program, &mut gaining, &entered) == Changed::Yes {
+    if outline_loops(program, &mut gaining, &entered, &mut already_outlined) == Changed::Yes {
         selection = Selection::of(program, &mut gaining);
     }
+    selection.file_journal();
     install_copies(program, &selection, host);
 
     // A build with its own FMA unit fuses in the original too, so the copy
@@ -175,16 +186,18 @@ fn holds_a_candidate(program: &HirProgram, gaining: &mut GainingLoops) -> bool {
 ///
 /// [`run`] asks twice, the second time once the entries are known, and a
 /// function that gave a loop up in the first round may give another in the
-/// second: the names of the second round continue the first's.
+/// second: the names of the second round continue the first's. A function a
+/// round made out of a loop (`already_outlined`) is not asked for loops again.
 fn outline_loops(
     program: &mut HirProgram,
     gaining: &mut GainingLoops,
     entered: &HashSet<FunctionId>,
+    already_outlined: &mut HashSet<FunctionId>,
 ) -> Changed {
     body_stamps::ensure(program);
     let mut ids = program.take_node_id_allocator();
     let functions_before = program.functions.len();
-    outline::outline_hot_loops(program, gaining, entered, &mut ids);
+    outline::outline_hot_loops(program, gaining, entered, already_outlined, &mut ids);
     program.restore_node_id_allocator(ids);
     match program.functions.len() > functions_before {
         true => Changed::Yes,

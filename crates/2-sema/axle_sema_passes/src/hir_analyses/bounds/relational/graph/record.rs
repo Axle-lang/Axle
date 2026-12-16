@@ -182,8 +182,10 @@ pub(crate) fn build_rec(
     })
 }
 
-/// Build the record of the guard a vector loop restates before its first
-/// test, posed as the access at the last index the loop reaches.
+/// Build the record of a loop's preheader bounds check — the guard
+/// `auto_vectorize` restates for its vector main loop, or the one
+/// `loop_bounds_hoist` hoists ahead of a counted loop of any of the three forms
+/// — posed as the access at the last index the loop reaches.
 ///
 /// The precheck must be one unit-step level over a literal start, with the
 /// buffer's length read from a stamped source and the loop's end an affine term

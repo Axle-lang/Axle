@@ -373,7 +373,9 @@ parameters and literals — no memory reads, calls, or allocations —
 and a division or modulo in it must be one that cannot trap: a float
 division, a literal divisor other than `0` and `-1`, or a divisor proven
 at least `1` (materialising it early must not move a divide-by-zero
-trap). The search also looks inside an index,
+trap).
+
+The search also looks inside an index,
 a call's arguments, a cast or a field's receiver, so `a[r * 3]` and
 `f(r * 3)` share their `r * 3`. The pass does not run on the language
 server's path. Its operands must be **stable across

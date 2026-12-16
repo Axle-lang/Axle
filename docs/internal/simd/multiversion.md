@@ -144,7 +144,7 @@ it replaced. An exact `fma` is exempt because, at the build's level, it is a
 call into a CPU-selected kernel.
 
 A function that is little more than loops the vectoriser rewrites on float
-lanes at the copy's level gains at v3 as well (`GainingLoops::make_up_most_of`,
+lanes at the copy's level gains at v3 as well (`GainingLoops::float_loops_make_up_most_of`,
 over `auto_vectorize::accepted_loops`, the rewrite itself run on scratch
 copies); such a loop gives no v4 copy, since the body holds no 512-bit vector
 before the rewrite.
@@ -168,7 +168,7 @@ should be entered once instead.
 
 | The function | What the selection does |
 |---|---|
-| little more than loops that call an entry (`HotLoops::make_up_most_of`) | becomes an entry itself, to a fixed point: its caller's loop may then call it |
+| little more than loops that call an entry or hold wide work (`HotLoops::wide_or_entering_loops_make_up_most_of`; the float-lane loops are `GainingLoops`' count, which has its own admission) | becomes an entry itself, to a fixed point: its caller's loop may then call it |
 | holds more than those loops | the loop moves into `<name>$loop<k>` ([Hot loops moved out](#hot-loops-moved-out)), which is little more than the loop, and becomes an entry |
 | cannot be copied, or has no narrow signature | unchanged: its loop keeps paying per iteration |
 
@@ -179,9 +179,11 @@ receiver first, as the switch forwards it.
 LLVM's cost model prices the callee copy at each of its uses and keeps the
 call, so the pass asks the fold itself (`HirFunction::demand_inlining`, the
 state `@inline(always)` gives) of every copy a loop of another copy calls. The
-demand is withheld from a body on a direct-call cycle, where `alwaysinline` is an
-LLVM error, and from one whose expanded size is past
-`limits::INLINE_HINT_STMT_THRESHOLD`.
+demand is withheld from a body on a call cycle, where `alwaysinline` is an
+LLVM error. The pass also compares the copy's `expanded_size` with
+`limits::INLINE_HINT_STMT_THRESHOLD`, but that size is stamped by the inline
+analysis, which runs after this transform, so the field still reads zero and the
+comparison withholds nothing: a copy off a cycle is demanded whatever its size.
 
 ## Hot loops moved out
 
@@ -306,10 +308,14 @@ loop that reads it takes a copy of its own.
 When the build has no upgrade to switch to, nothing is copied:
 `SimdCapabilities::runtime_upgrade` is `RuntimeUpgrade::None`. That is the case
 for a `-C target-cpu=x86-64-v3` or `native` build on an AVX2 + FMA host, for a
-build whose features already name `+avx2,+fma`, and for AArch64. A path that
+build whose features already name `+avx2,+fma`, and for AArch64.
+
+A path that
 never asked for capabilities (tests, the editor) uses the baseline and also
 gets no copy. The pass is in `SPAN_REWRITING`, so the editor preset turns it
-off anyway. `RuntimeUpgrade::X86V3` is the whole ladder: a build below v3 can
+off anyway.
+
+`RuntimeUpgrade::X86V3` is the whole ladder: a build below v3 can
 carry both copies, and `SimdCapabilities::upgraded` and `upgraded_v4` answer
 what each executes.
 
@@ -363,12 +369,16 @@ the loop's anchor node:
 | applied, `HotLoopLeftForACopy` | the loop moved into `<name>$loop<k>`, which alone is entered by a switch |
 | declined, `HotLoopCannotLeave` | the loop stays; the detail names why it is hot (float lanes, wide work, or the entry it calls), the premise it broke down to the local or parameter, and why the whole function cannot be copied instead |
 
-The premises are `LoopStays` (`crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/outline/stays.rs`): a construct the new function
-cannot stand for (`RunRefusal`, named by the scan that refused it), a cleanup of
-an outer local, a receiver the call cannot lend, several outer scalars assigned
-whole, of whatever type (a call returns one), a carried value that is not plain, and a parameter
-or outer local that owns storage, is passed by address, is wider than 128 bits
-or is written. A loop that rides the whole copy of its function files nothing.
+The premises are `LoopStays` (`crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/outline/stays.rs`):
+
+- a construct the new function cannot stand for (`RunRefusal`, named by the scan that refused it);
+- a cleanup of an outer local;
+- a receiver the call cannot lend;
+- several outer scalars assigned whole, of whatever type (a call returns one);
+- a carried value that is not plain;
+- a parameter or outer local that owns storage, is passed by address, is wider than 128 bits or is written.
+
+A loop that rides the whole copy of its function files nothing.
 
 ## What the pass costs the compiler
 
@@ -402,9 +412,13 @@ the machine it runs on.
 The `Contract → Strict` step is the one cost a copy pays for agreement, and
 it is taken by **every** function of a program that has a copy, not by the
 copy alone: a callee the copy inlines keeps its own mode, and its `a * b + c`
-would fuse under the copy's FMA unit while the original rounds twice. The
+would fuse under the copy's FMA unit while the original rounds twice.
+
+The
 original has no FMA unit, so the step changes none of its bits. A build with
-its own FMA unit fuses in the original too and keeps `Contract`. Code that
+its own FMA unit fuses in the original too and keeps `Contract`.
+
+Code that
 wants the fused answer writes `.fma()`, which is exact at every level and fast
 at v3 and v4.
 

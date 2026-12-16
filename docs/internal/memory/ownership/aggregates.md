@@ -288,18 +288,22 @@ would hand it a copy (**E0792**).
 
 ## A struct only read: the read-only address
 
-A struct parameter a body only reads crosses the call behind a pointer to **a copy the caller makes for that call**,
+A struct parameter a body only reads crosses the call behind a pointer to **a copy the caller makes for that call** (or, below, the caller's own incoming copy),
 where the by-value form hands the callee the aggregate spread over scalar arguments (every field costs an
 `insertvalue` and `extractvalue` and an outgoing stack store, at every call). Nothing reaches the caller's storage or the copy
 while the call runs, so the callee reads the value the argument had at the call whatever it, or another path to the
 original, does meanwhile — the copy is the soundness argument, and why no alias question is asked of the caller.
+
+One argument needs no new copy: the caller's own read-only parameter, read whole, is passed on as the storage it was
+given (`ReadOnlyArgSource::CallersIncomingCopy`). The mechanism and its freshness check are in
+[`calls.md`](../../codegen/lowering/calls.md).
 
 | Decided by | What |
 |---|---|
 | `param_passing/read_only.rs` (sema) | stamps `ByReadOnlyAddress`, after the lending, from the body |
 | `functions/bind_params.rs`, `types/table.rs` (codegen) | the slot is `ptr`, bound to the `Alloca` over the incoming pointer; `slot_class` stamps it `Alloca` |
 | `expr/args.rs` (codegen) | the call site reads the callee's stamp, evaluates the argument as a value and stores it into an entry-block slot (`readonly.arg.copy`) whose address it passes |
-| `param_ref_attrs`, `param_abi_attrs` | `readonly` and `noalias` on the slot: the pointer is private and the body writes none of it |
+| `param_ref_attrs`, `param_abi_attrs` | `readonly` and `noalias` on the slot: the storage is written by no one for the call and the body writes none of it |
 | `hir_analyses/effects/purity.rs` | a function with such a parameter is never `memory(none)`: a bare use of the parameter is a load |
 
 The gates, each refusing toward by value and each journalled per parameter (`--emit=decisions`, subject *parameter
@@ -307,8 +311,14 @@ abi*, pass `param_passing`):
 
 | Gate | Refused when |
 |---|---|
-| the function | it is native, `async`, a constructor, a destructor, a C export or a closure body; it is launched by a `spawn`; a trait slot can select it (a method of a type that lists a trait, its bases', an impl-block arm); it is named as a function value; it calls itself; its body is a precompiled generic's |
-| the parameter | `own`; narrow enough for the argument registers (fewer than six scalar leaves, nested structs flattened, a static array counting as wide); the body stores to it or to a part of it, takes its address (`&p`, a part of it, or a lend to a `mut` callee) or lets a closure capture it |
+| the function | it is native, `async`, a constructor, a destructor, a C export or a closure body |
+| the function | it is launched by a `spawn` |
+| the function | a trait slot can select it (a method of a type that lists a trait, its bases', an impl-block arm) |
+| the function | it is named as a function value, or it calls itself |
+| the function | its body is a precompiled generic's |
+| the parameter | `own` |
+| the parameter | narrow enough for the argument registers (fewer than six scalar leaves, nested structs flattened, a static array counting as wide) |
+| the parameter | the body stores to it or to a part of it, takes its address (`&p`, a part of it, or a lend to a `mut` callee) or lets a closure capture it |
 
 A whole-value read (`return p`, `let q = p`, handing `p` on to a by-value parameter) is not an offence: it loads the
 aggregate from the copy, and the next callee gets a copy of its own. A write through a pointer held in a field

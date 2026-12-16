@@ -98,8 +98,9 @@ pub extern "C" fn __axle_simd_init() {
   | neither | | `Baseline`, `V2`: the build's own body |
 - `HostSimd::capped` holds the host to `AXLE_SIMD_LEVEL`
   (`runtime_env::SIMD_LEVEL_ENV`) when that is set, before either half reads
-  it. The cap only lowers the level, never raises it past the host's. A host
-  held below `V3` also loses its FMA unit, since that level promises none, so
+  it. The cap only lowers the level, never raises it past the host's.
+
+  A host held below `V3` also loses its FMA unit, since that level promises none, so
   a capped run takes both the copies and the kernels of the lower level: that
   is what lets a `V3` machine run the portable kernels under test. `2` holds an
   AVX-512 host to the v3 copies, `1` to the build-level bodies.

@@ -64,6 +64,10 @@ const ORGANIC: &[Oversized] = &[
         why: "the one struct that carries every fact sema stamps on a function, each field a documented row: a flat declaration with no behaviour to cut at (its methods already live in function_methods.rs)",
     },
     Oversized {
+        path: "crates/2-sema/axle_sema_decisions/src/blocker/kind.rs",
+        why: "the one enumeration of every premise a pass can lack, each variant a documented row naming the missing premise: a flat declaration with no behaviour to cut at, whose texts live in `repair.rs`",
+    },
+    Oversized {
         path: "crates/0-base/axle_common/src/abi/symbol.rs",
         why: "one `pub const NAME: &str` per linker symbol — a flat name table whose value is that every symbol reads in one place (sibling of limits.rs)",
     },

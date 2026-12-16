@@ -125,8 +125,6 @@ fn whole_function(program: &HirProgram, f: &HirFunction) -> String {
 
 #[cfg(test)]
 mod tests {
-    use axle_sema_decisions::{Decision, Outcome};
-
     use super::*;
     use crate::hir_passes::loops::simd_multiversion::tests::{journalled, OUTER_VECTOR_TEMPLATE};
 

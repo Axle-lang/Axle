@@ -29,19 +29,15 @@ use axle_hir::program::HirFunction;
 use axle_hir::query::return_sites::tail_is_a_return;
 use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 
+use axle_sema_kernel::dataflow::loop_jumps::Jump;
+
 use super::loop_exec::{exec_do_while, exec_for_loop, exec_for_of, exec_while};
 use crate::hir_analyses::range::env::{env_set, join_env, Env};
 use crate::hir_analyses::range::eval::eval;
-use crate::hir_analyses::range::jumps::{record_jump, Jump};
+use crate::hir_analyses::range::jumps::record_jump;
 use crate::hir_analyses::range::narrow::{condition_is_write_free, narrow_false, narrow_true};
 use crate::hir_analyses::range::try_catch::exec_try_catch;
 use crate::hir_analyses::range::{RangeCtx, RangeMode};
-
-/// Fixpoint round cap. Under the 0-threshold widening each tracked
-/// endpoint moves at most a few times, so a real loop converges well
-/// within this bound; exhausting it falls back to the ⊤ environment
-/// (every index stays `Checked` — sound, just unoptimised).
-pub(super) const WIDEN_ROUND_LIMIT: u32 = 32;
 
 /// Interpret a block, threading `env` through its statements and trailing
 /// expression. Returns the exit environment.
@@ -238,22 +234,16 @@ fn merge_branches(then_env: Env, then_leaves: bool, else_env: Env, else_leaves: 
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
 
-    use axle_hir::expr::{
-        HirCmpBinary, HirCompoundExpr, HirExpr, HirExprKind, HirLValue, HirRangeBinary,
-    };
-    use axle_hir::stmt::{HirForPattern, HirIfStmt};
+    use axle_hir::expr::{HirCmpBinary, HirCompoundExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::stmt::HirIfStmt;
 
     use super::*;
     use crate::hir_analyses::range::env::env_get;
-    use crate::hir_analyses::range::jumps::BodyExit;
-    use crate::hir_analyses::range::loop_exec::{induction_seed, run_loop, LoopSeeds};
 
     fn ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())

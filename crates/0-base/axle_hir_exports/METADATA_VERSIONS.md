@@ -1570,15 +1570,62 @@ see it. `PINNED_SCHEMA_VERSION` moves with it.
 ## 94 — `InlineRequest` and `Reason` gain the compiler's own inlining request
 
 **What changed:** `InlineRequest` gains `Demanded`, and `Reason` gains `DemandedInlineAlways`,
-`DemandedInlineFoldRefused` and `FusionForbiddenForTheCopies`, each appended after the last variant 93
-carried. `Demanded` is what
-`HirFunction::demand_inlining` stamps on a copy the compiler made, where it stamped `Always`, so the
-journal no longer files the compiler's request as the source's `@inline(always)`.
+`DemandedInlineFoldRefused` and `FusionForbiddenForTheCopies`, each appended after the last variant
+93 carried. `Demanded` is what `HirFunction::demand_inlining` stamps on a copy the compiler made,
+so the journal tells the compiler's request from the source's `@inline(always)`.
 
 **Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
 every index already written where it was, so a blob a 93 reader produced decodes
 identically. `InlineRequest` rides `HirFunction` and `Reason` rides `Stamped<T>`, both of which a
 carried stdlib body holds.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 95 — `Reason` gains the forwarded read-only argument
+
+**What changed:** `Reason` gains `ArgumentForwardedWithoutCopy`, appended after the last variant 94
+carried. It is the rule the journal files when a call hands on its function's own read-only struct
+parameter as the storage that function was given, instead of copying it again.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 94 reader produced decodes
+identically. `Reason` rides `Stamped<T>`, which a carried stdlib body holds. The call-site fact
+itself (`CallSiteFacts::read_only_arg_sources`) is not serialised: it is proved against the callers
+of one build.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 96 — `Reason` gains the tail call that takes nothing from its frame
+
+**What changed:** `Reason` gains `ReturnedCallTakesNothingFromThisFrame`, appended after the last
+variant 95 carried. It is the rule the journal files when a returned call may carry `tail` because
+each argument is a by-value scalar or the function's own read-only parameter passed on as the storage
+it was given.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 95 reader produced decodes
+identically. `Reason` rides `Stamped<T>`, which a carried stdlib body holds.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 97 — `Reason` gains three appended variants
+
+**What changed:** `Reason` gains `ParamGrantConstCount` (the `len_source` journal's
+line for a parameter whose element count comes from the one call into a split-off
+function, `HirFunction::entry_buffer_counts`), `RelationalUpperBound` (an `UpperOnly`
+precheck discharged by the relational engine, where `RelationalUpperAndLower` used to
+overclaim both halves) and `ReadOnlyAddressIsTheCallersCopy` (the `noalias` grant on a
+`ByReadOnlyAddress` parameter). All three are appended after the last variant 96 carried.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 96 reader produced decodes
+identically. `Reason` rides `Stamped<T>`, which a carried stdlib body holds.
 
 **What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
 is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can

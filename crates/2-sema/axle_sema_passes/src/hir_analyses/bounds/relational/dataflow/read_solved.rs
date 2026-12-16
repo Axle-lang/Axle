@@ -156,7 +156,7 @@ impl SolvedUnit<'_> {
             };
 
             let outcome = match (rec.halves, discharged) {
-                (Halves::UpperOnly, true) => Outcome::Applied(Reason::RelationalUpperAndLower),
+                (Halves::UpperOnly, true) => Outcome::Applied(Reason::RelationalUpperBound),
                 (Halves::UpperOnly, false) => Outcome::Declined(Blocker::NoUpperRelation),
                 (Halves::Both, _) => outcome_of(v),
             };

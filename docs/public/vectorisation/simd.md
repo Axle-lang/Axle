@@ -472,12 +472,16 @@ treated the same.
 
 **Element-wise stores.** `d[i] = <expression>`. Every array read in the expression
 is `s[i]`, or `s[i + k]` / `s[i - k]` for a literal `k`. The index is used only to
-address arrays, never as a value. Same-index access means each lane touches only
-its own element, so the lanes are independent. That makes the rewrite sound even
-when `d` aliases a source, as in `d[i] = d[i] + s[i]`. A read ahead of the index
-(`s[i + 1]`) is also safe against an aliasing destination; a read behind it
-(`s[i - 1]`) is vectorised only when the compiler can prove `s` and `d` are
-different allocations, such as two arrays created in the same function.
+address arrays, never as a value.
+
+Same-index access means each lane touches only its own element, so the lanes
+are independent. That makes the rewrite sound even when `d` aliases a source,
+as in `d[i] = d[i] + s[i]`.
+
+A read ahead of the index (`s[i + 1]`) is also safe against an aliasing
+destination. A read behind it (`s[i - 1]`) is vectorised only when the compiler
+can prove `s` and `d` are different allocations, such as two arrays created in
+the same function.
 
 Inside that statement, these expressions vectorise:
 
@@ -536,9 +540,12 @@ target `d` is a dynamic `T[]`, or an owned or borrowed pointer. A fixed-size
 
 **Lane width.** The rewrite uses the widest register the target executes that
 the trip count can fill. That is 512 bits on AVX-512F, 256 on AVX2, and the
-128-bit baseline otherwise. A default x86-64 build plans 256-bit lanes too: it
-carries an AVX2 copy of its vector functions, chosen at startup on a host that
-has AVX2 and FMA, and on any other host the same lanes run as two 128-bit halves.
+128-bit baseline otherwise.
+
+A default x86-64 build plans 256-bit lanes too: it carries an AVX2 copy of its
+vector functions, chosen at startup on a host that has AVX2 and FMA. On any
+other host the same lanes run as two 128-bit halves.
+
 When a constant trip count cannot fill the widest shape, the width halves until
 it fits. The lane count therefore depends on the machine you compile for, and a
 loop of twelve `i32` iterations fills eight lanes but not sixteen. A loop that
@@ -605,12 +612,14 @@ fn scaleInto(d : i32[], s : i32[], k : i32, n : i32) {
 }
 ```
 
-Code after the loop reads the same counter the scalar loop leaves. A `while`
-that steps by another amount, writes its counter anywhere else, uses `break` or
-`continue`, or changes a name its test reads stays scalar. Loops over a range
-that the body itself changes stay scalar too. For a reduction the rewrite does
-not cover, write the manual form (`v.max()` over `f64x4` accumulators) when the
-loop is hot.
+Code after the loop reads the same counter the scalar loop leaves.
+
+A `while` that steps by another amount, writes its counter anywhere else, uses
+`break` or `continue`, or changes a name its test reads stays scalar. Loops over
+a range that the body itself changes stay scalar too.
+
+For a reduction the rewrite does not cover, write the manual form (`v.max()`
+over `f64x4` accumulators) when the loop is hot.
 
 ### Steering the rest with annotations
 

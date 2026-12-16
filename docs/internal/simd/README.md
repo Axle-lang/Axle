@@ -17,17 +17,12 @@ plus the `XCR0` state the OS saves (`cpu_features::detect_host`).
 A float reduction is always inline: the halving tree the language defines its
 order by.
 
-For ordinary scalar loops,
-Axle vectorises along two complementary paths: (1) a **sema-side
-rewrite** (`hir_passes::loops::auto_vectorize`) that describes a counted
-`for i of lo..hi` to the vectorisation engine
-([`../overview/kernels/vectorize.md`](../overview/kernels/vectorize.md)) and, on its
-plan, rebuilds it as a vector main loop (the widest lane count the trip count
-fills, never narrower than the 128-bit `SIMD_BASELINE_LANE_BITS`) plus a
-remainder, emitted through the existing `VectorBuiltin` / Vec-typed
-`ArithBinary` path; and (2) `@vectorize` / `@unroll` loop hints stamped as
-`!llvm.loop.*` metadata (the `loop_unroll` pass), delegating the rest to
-LLVM's loop pipeline. See [`auto-vectorize.md`](auto-vectorize.md).
+For ordinary scalar loops, Axle vectorises along two complementary paths:
+
+1. A **sema-side rewrite** (`hir_passes::loops::auto_vectorize`). It describes a counted `for i of lo..hi` to the vectorisation engine ([`../overview/kernels/vectorize.md`](../overview/kernels/vectorize.md)). On the engine's plan it rebuilds the loop as a vector main loop plus a remainder. The lane count is the widest one the trip count fills, never narrower than the 128-bit `SIMD_BASELINE_LANE_BITS`. The rebuilt loop is emitted through the existing `VectorBuiltin` / Vec-typed `ArithBinary` path.
+2. `@vectorize` / `@unroll` loop hints, stamped as `!llvm.loop.*` metadata by the `loop_unroll` pass. LLVM's loop pipeline does the rest.
+
+See [`auto-vectorize.md`](auto-vectorize.md).
 
 This folder documents the entire SIMD subsystem end-to-end (lexer →
 sema → HIR → codegen → runtime). The matching user-facing pages live
@@ -69,22 +64,19 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 | Sema-side scalar-loop → SIMD rewrite | `hir_passes::loops::auto_vectorize` rewrites affine same-index element-wise loops → vector main loop + scalar tail | Partial |
 
 > **STATUS** : the typed SIMD surface (types, builtins, arithmetic, CPU
-> dispatch, `@vectorize`/`@unroll` hints) is **shipped**. The **sema-side
-> auto-vectoriser** (`hir_passes::loops::auto_vectorize`) is **PARTIAL**: it
-> rewrites element-wise stores over `+ - * & | ^ ~`, negation, shifts by a count
-> every lane shares,
-> a non-trapping `/` and integer conversions; `let` temporaries; conditional
-> values (`c ? a : b`, `if … else` stores, a `match` over an integer key) as lane
-> selects; a record read at a constant stride (`s[3 * i + k]`, every member read,
-> the buffer proven apart from every stored one); and reductions
-> (`+ * & | ^ min max`, interleaved across independent accumulators; integer
-> unconditionally, float only under `FpMode::Fast`). A reduction-free store whose
-> destination is provably distinct from every source ends in one overlapping
-> vector instead of a scalar tail. A `while` that steps a counter by one is read
-> as the range the counter walks. It does **not** cover shifts by a count that differs per lane,
-> interleaved stores, or shifted-index stencils over buffers
-> that may alias — those loops fall back to the LLVM-delegated hint path. See
-> [`auto-vectorize.md`](auto-vectorize.md), its Limits section.
+> dispatch, `@vectorize`/`@unroll` hints) is **shipped**.
+>
+> The **sema-side auto-vectoriser** (`hir_passes::loops::auto_vectorize`) is **PARTIAL**. It rewrites:
+>
+> - element-wise stores over `+ - * & | ^ ~`, negation, shifts by a count every lane shares, a non-trapping `/` and integer conversions;
+> - `let` temporaries;
+> - conditional values as lane selects: `c ? a : b`, `if … else` stores, a `match` over an integer key;
+> - a record read at a constant stride (`s[3 * i + k]`, every member read, the buffer proven apart from every stored one);
+> - reductions (`+ * & | ^ min max`, interleaved across independent accumulators; integer unconditionally, float only under `FpMode::Fast`).
+>
+> A reduction-free store whose destination is provably distinct from every source ends in one overlapping vector instead of a scalar tail. A `while` that steps a counter by one is read as the range the counter walks.
+>
+> It does **not** cover shifts by a count that differs per lane, interleaved stores, or shifted-index stencils over buffers that may alias. Those loops fall back to the LLVM-delegated hint path. See [`auto-vectorize.md`](auto-vectorize.md), its Limits section.
 
 ## Navigation
 

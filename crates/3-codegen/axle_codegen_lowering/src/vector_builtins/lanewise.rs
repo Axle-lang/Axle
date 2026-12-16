@@ -254,8 +254,8 @@ fn every_other_lane<'ctx>(
     let mask = cg
         .types()
         .vector(index, count)
-        .and_then(|ty| ty.const_lanes(&lanes))
-        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?
+        .try_const_lanes(&lanes)?;
     let unused = v.repr().poison();
     Ok(cg.ir().shuffle_vector(v, unused, mask, label)?)
 }

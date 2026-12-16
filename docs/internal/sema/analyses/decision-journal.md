@@ -66,11 +66,13 @@ the pass's source, which is the trip the journal exists to save.
 A refusal that is a choice or a dead end (`ObligationNeverPosed`,
 `ProvenButNothingWouldUseIt`, `NothingToDo`, `LoadReadsTheRawSlot`, and the
 others whose line opens with `nothing —`) has no premise to supply, and says so
-in that line. `Blocker::points_at_a_premise()`
-(`crates/2-sema/axle_sema_decisions/src/blocker/classify.rs`) reads that
-opening, so the classification has one source: the repair text. A listing puts
-the refusals that point at a premise first, which is what `Outcome::names_missing_premise`
-asks.
+in that line. `Blocker::repair_class()`
+(`crates/2-sema/axle_sema_decisions/src/blocker/classify.rs`) decides it with an
+exhaustive `match` over the enum, so a new variant cannot compile unclassified;
+the repair text is prose, and a test over `Blocker::ALL` fails when a line's
+opening and its class disagree. A listing puts the refusals that point at a
+premise first, which is what `Outcome::names_missing_premise` asks through
+`Blocker::points_at_a_premise()`.
 
 **A verdict names its node.** A per-site verdict filed with `node: None` cannot
 be reached by `axle_why fn:<name>`, which is the query a reader actually types.
@@ -403,7 +405,7 @@ to compare them, and two runs on two threads must not interleave their records.
 | a hinted branch is a diamond at the shared verdict | `test_select_verdict_names_the_first_premise_a_diamond_lacks` in `crates/0-base/axle_hir/src/stmt/select_diamond.rs` |
 | every `Blocker` has a repair | the exhaustive `match` of `what_would_unblock` in `crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`: a variant without an answer does not compile |
 | a filed `Blocker` is not listed as unfiled | `test_accounted_for_blocker_is_a_variant_no_site_files` in `crates/7-dev/axle_internal_lint/src/passes/blocker_has_a_producer.rs` |
-| a dead-end refusal ranks after one that names a premise | `test_points_at_a_premise_*` in `crates/2-sema/axle_sema_decisions/src/blocker/classify.rs` |
+| a dead-end refusal ranks after one that names a premise | `test_repair_class_agrees_with_how_the_repair_line_opens` and `test_points_at_a_premise_*` in `crates/2-sema/axle_sema_decisions/src/blocker/classify.rs` |
 | `Subject::ALL` and `Transform::ALL` list every variant | `test_all_equals_the_enums_own_declaration_chain` in `crates/2-sema/axle_sema_decisions/src/entry/subject.rs` and `crates/2-sema/axle_sema_core/src/transform.rs`, each over an exhaustive `match` |
 | a refusal is reachable from `fn:` | `axle_mcp` `test_why_fn_reports_the_bounds_refusal_taken_inside_that_function` |
 | a pass that abandons a whole loop still files | `axle_mcp` `test_why_not_names_the_loop_the_hoist_abandoned` |

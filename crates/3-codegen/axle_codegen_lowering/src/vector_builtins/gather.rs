@@ -138,7 +138,7 @@ pub(super) fn gather_intrinsic<'ctx, 'hir>(
     }
 
     let enabled = cg.ir().const_bits(flag_ty, 1, SignFill::Zeroed);
-    let mask = mask_ty.splat(enabled);
+    let mask = mask_ty.try_splat(enabled)?;
     let alignment = cg
         .ir()
         .const_bits(index_ty, GATHER_ALIGNMENT_OPERAND, SignFill::Zeroed);

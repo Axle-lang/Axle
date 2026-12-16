@@ -1,14 +1,26 @@
 //! Which refusals point at something a reader can make true.
 //!
-//! Entry: a [`Blocker`]. Exit: a yes or no derived from the blocker's own
-//! repair line, so the classification and the text a reader is shown cannot
-//! disagree and no second list of dead ends exists to drift.
+//! Entry: a [`Blocker`]. Exit: a [`RepairClass`] decided by an exhaustive
+//! `match` over the enum, so a new variant must be classified to compile. The
+//! repair line is prose and is not the source of truth; a test holds the two in
+//! agreement, so rewording a line without reclassifying its blocker goes red.
 
 use super::Blocker;
 
 /// How a repair line opens when the refusal has nothing to supply: a choice the
 /// pass made, a site that was never examined, or a design limit.
+#[cfg(test)]
 const NO_ACTION_OPENING: &str = "nothing";
+
+/// What a reader can do about a refusal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepairClass {
+    /// A premise the reader can supply: a guard, a bound, a different shape.
+    Premise,
+    /// A choice the pass made, a site it never examined, or a design limit:
+    /// inventing a premise for it would mislead.
+    DeadEnd,
+}
 
 impl Blocker {
     /// Whether a reader can act on this refusal, or it is a dead end.
@@ -164,12 +176,11 @@ impl Blocker {
 
     /// Whether a reader can act on this refusal: it names a premise to supply,
     /// rather than a choice, a dead end or a gap in what the pass examined.
-    ///
-    /// Conservative toward the reader: an answer is a premise unless the repair
-    /// line says outright that there is nothing to do, so a new variant is
-    /// listed as actionable until its text says otherwise.
     pub fn points_at_a_premise(self) -> bool {
-        !self.what_would_unblock().starts_with(NO_ACTION_OPENING)
+        match self.repair_class() {
+            RepairClass::Premise => true,
+            RepairClass::DeadEnd => false,
+        }
     }
 }
 
@@ -177,47 +188,45 @@ impl Blocker {
 mod tests {
     use super::*;
 
-    /// Refusals whose repair line opens with `nothing`: a premise would be
-    /// invented for them.
-    const DEAD_ENDS: [Blocker; 14] = [
-        Blocker::ObligationNeverPosed,
-        Blocker::CastOutsideBoundedIndexSlot,
-        Blocker::BodyNotAnalysable,
-        Blocker::SplitOutOfItsCaller,
-        Blocker::HandleClassHasNoStorage,
-        Blocker::NothingToDo,
-        Blocker::ProvenButNothingWouldUseIt,
-        Blocker::SiblingPointerParameter,
-        Blocker::AccessAlreadyWalksInStep,
-        Blocker::TripCountBelowVectorFloor,
-        Blocker::LocalIdSpaceExhausted,
-        Blocker::NativeNotWhitelisted,
-        Blocker::BothArmsLeaveColdly,
-        Blocker::LoadReadsTheRawSlot,
-    ];
-
-    /// Refusals that name a premise a reader can supply.
-    const ACTIONABLE: [Blocker; 8] = [
-        Blocker::NoUpperRelation,
-        Blocker::IndexNotProvenNonNegative,
-        Blocker::DivisorNotProvenPositive,
-        Blocker::DivisorNotLoopInvariant,
-        Blocker::TripCountUnknown,
-        Blocker::LoopContainsCall,
-        Blocker::BindingNullabilityNotProven,
-        Blocker::PassGatedOut,
-    ];
+    /// A reworded repair line, or a reclassified blocker, that disagrees with
+    /// the other half is caught here rather than rendered to a reader.
+    #[test]
+    fn test_repair_class_agrees_with_how_the_repair_line_opens() {
+        for blocker in Blocker::ALL {
+            let opens_with_nothing = blocker.what_would_unblock().starts_with(NO_ACTION_OPENING);
+            let dead_end = match blocker.repair_class() {
+                RepairClass::DeadEnd => true,
+                RepairClass::Premise => false,
+            };
+            assert_eq!(
+                dead_end,
+                opens_with_nothing,
+                "{blocker:?}: {}",
+                blocker.what_would_unblock()
+            );
+        }
+    }
 
     #[test]
     fn test_points_at_a_premise_dead_ends_do_not() {
-        for blocker in DEAD_ENDS {
+        for blocker in [
+            Blocker::ObligationNeverPosed,
+            Blocker::NothingToDo,
+            Blocker::ProvenButNothingWouldUseIt,
+            Blocker::LoadReadsTheRawSlot,
+        ] {
             assert!(!blocker.points_at_a_premise(), "{blocker:?}");
         }
     }
 
     #[test]
     fn test_points_at_a_premise_a_supplied_premise_does() {
-        for blocker in ACTIONABLE {
+        for blocker in [
+            Blocker::NoUpperRelation,
+            Blocker::DivisorNotProvenPositive,
+            Blocker::TripCountUnknown,
+            Blocker::PassGatedOut,
+        ] {
             assert!(blocker.points_at_a_premise(), "{blocker:?}");
         }
     }

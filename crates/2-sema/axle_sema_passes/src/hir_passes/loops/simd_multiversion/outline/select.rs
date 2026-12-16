@@ -95,10 +95,11 @@ impl<'p> HotLoops<'p> {
 }
 
 impl HotLoops<'_> {
-    /// Whether `f` is little more than the loops that call one of `entered`:
+    /// Whether `f` is little more than its loops that hold wide work or call one
+    /// of `entered` (not the float-lane loops, which `GainingLoops` counts):
     /// copied whole it costs about what those loops alone would, and spares the
     /// call a moved loop would add.
-    pub(in crate::hir_passes::loops::simd_multiversion) fn make_up_most_of(
+    pub(in crate::hir_passes::loops::simd_multiversion) fn wide_or_entering_loops_make_up_most_of(
         program: &HirProgram,
         f: &HirFunction,
         entered: &HashSet<FunctionId>,

@@ -10,13 +10,11 @@ how eagerly a function body should be folded into its callers.
 | Writes | `HirCallExpr.effect.tail_position`, on every call | `HirFunction::inline_hint`, `HirFunction::expanded_size` |
 | Codegen reads | the `tail` qualifier on the call instruction | `alwaysinline` / `inlinehint` / nothing / `noinline` on the declaration |
 
-**What.** `tail_call` finds `return f(args)` sites; `inline_decision` assigns each
-function an `InlineHint`.
-**Why.** Both are sema decisions. The `tail` qualifier and the inline attribute are
-only as good as the facts behind them, and a size budget that spans the whole program
-(how many sites a body lands in) is not something LLVM's per-call-site model computes.
-**How.** `tail_call` stamps each call node directly. `inline_decision` reads the body's statement count and its expanded
-count, then picks one of four hints.
+**What.** `tail_call` finds `return f(args)` sites; `inline_decision` assigns each function an `InlineHint`.
+
+**Why.** Both are sema decisions. The `tail` qualifier and the inline attribute are only as good as the facts behind them, and a size budget that spans the whole program (how many sites a body lands in) is not something LLVM's per-call-site model computes.
+
+**How.** `tail_call` stamps each call node directly. `inline_decision` reads the body's statement count and its expanded count, then picks one of four hints.
 
 ```text
 tail_call ──▶ HirCallExpr.effect.tail_position
@@ -43,11 +41,9 @@ detector is conservative:
   a C-style `for` or a bare nested block stays untagged; every other statement kind
   is listed explicitly, so a new `HirStmtKind` breaks compilation instead of being
   dropped.
-- **Arguments.** Every argument must be a by-value scalar
-  (`args_are_by_value_scalar`, `a.ty.is_by_value_scalar()`). A call passing a
-  non-scalar argument is not recorded, because a tail call may not outlive a frame
-  that still owns such a value: a pointer into a caller alloca passed through a
-  `tail` call lets LLVM release that alloca before the jump.
+- **Arguments.** Every argument must be a by-value scalar (`a.ty.is_by_value_scalar()`) or the function's own read-only parameter passed on as the storage it was given (`read_only_forwarding`, asked through `HirCallExpr::argument_reaches`, which keeps the stamp only while the argument still is that parameter).
+
+  Any other argument is not recorded, because a tail call may not outlive a frame that still owns such a value: a pointer into a caller alloca passed through a `tail` call lets LLVM release that alloca before the jump, whereas a read-only parameter's storage belongs to the caller's caller.
 
 The pass is the sole writer of `HirCallExpr.effect.tail_position`. It first resets
 every call to `TailPosition::No`, then stamps `TailPosition::Tail` on each
@@ -59,36 +55,37 @@ which would lose every call a rewrite re-minted. Codegen reads the per-node fiel
 emits the `tail` qualifier on the matching call instruction, which is "sema decides,
 codegen reads" (CONV-001).
 
-Guard: `stamp_freshness.rs`'s `test_every_tail_call_is_returned_with_scalar_arguments`,
-which holds every `Tail` on the final bodies of the corpus to a `return f(scalars)`.
+Guard: `stamp_freshness.rs`'s
+`test_every_tail_call_is_returned_with_arguments_that_leave_nothing_in_the_frame`, which holds
+every `Tail` on the final bodies of the corpus to a `return f(..)` whose arguments are scalars or
+forwarded read-only parameters.
 
-**The journal.** Each returned call the walk reaches files one line at the call
-(`Subject::TailQualifier`): `ReturnedCallTakesOnlyScalars` when it is marked, or
-the refusal `ArgumentNotByValueScalar` naming the first argument that is not a
-by-value scalar. The verdict (`TailVerdict`,
-`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/verdict.rs`) is one
-value the stamp and the line both read. Each run files under its own row label,
-`tail_call` or `tail_call_post_fault`. A `return` whose value is not a call, a call
-under a `for` or a bare block (the walk does not descend there), and an implicit
-tail result are not candidates and file nothing. The tests are
-`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/journal_tests.rs`.
+**The journal.** Each returned call the walk reaches files one line at the call (`Subject::TailQualifier`):
 
-**Fresh after the rewrites.** `fault_lower`, `accessor_coalesce` and
-`narrowing_roundtrip` rebuild nodes under fresh ids, so a call they moved or
-copied is not in the set `tail_call` built before them. The optional row
-`tail_call_post_fault` runs the same walk again on the rewritten bodies
-(`tail_call::compute_after_rewrites`), and `call_effects_post_fault` projects it. The projection stamps **both** ways,
-so a `Tail` the fresh set no longer holds is cleared rather than kept:
+- `ReturnedCallTakesOnlyScalars` when every argument is a by-value scalar;
+- `ReturnedCallTakesNothingFromThisFrame` when at least one is a forwarded read-only parameter and the rest are scalars;
+- or the refusal `ArgumentNotByValueScalar` naming the first argument that is neither.
+
+The verdict (`TailVerdict`, `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/verdict.rs`) is one value the stamp and the line both read. Each run files under its own row label, `tail_call` or `tail_call_post_fault`.
+
+A `return` whose value is not a call, a call under a `for` or a bare block (the walk does not descend there), and an implicit tail result are not candidates and file nothing.
+
+The tests are `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/journal_tests.rs`.
+
+**Fresh after the rewrites.** `fault_lower`, `accessor_coalesce` and `narrowing_roundtrip` rebuild nodes under fresh ids, so a call they moved or copied is not in the set `tail_call` built before them.
+
+The optional row `tail_call_post_fault` runs the same walk again on the rewritten bodies (`tail_call::compute_after_rewrites`), and `call_effects_post_fault` projects it.
+
+The projection stamps **both** ways, so a `Tail` the fresh set no longer holds is cleared rather than kept:
 
 | Row | Set it reads | What a call ends with |
 |---|---|---|
 | `tail_call` → `call_effects` | the sites of the lowered bodies | `Tail` exactly at those sites |
 | `tail_call_post_fault` → `call_effects_post_fault` | the sites of the rewritten bodies | `Tail` exactly at those sites, any earlier `Tail` cleared |
 
-Skipped at `-O0` with every optional row, the first projection stands; a stale
-`Tail` there costs nothing, because none of the three rewrites ran either. A
-test of `call_effects` pins the clearing and that every `Tail` reaching codegen
-is a site of the final set.
+Skipped at `-O0` with every optional row, the first projection stands; a stale `Tail` there costs nothing, because none of the three rewrites ran either.
+
+A test of `call_effects` pins the clearing and that every `Tail` reaching codegen is a site of the final set.
 
 LLVM can then do **tail call optimisation**: reuse the current frame instead of
 pushing a new one. The qualifier is a hint that permits it; the strict `musttail`
@@ -113,7 +110,7 @@ ahead of everything: there is no Axle-side body to fold.
 
 | Hint | Reads | Stamped as | Meaning |
 |---|---|---|---|
-| `Always` | the body's **own** statement count, at most `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`), or an authored `@inline(always)` | `InlineHint::Always` | fold it; codegen emits `alwaysinline` at `-O0` and for an authored `@inline(always)` |
+| `Always` | the body's **own** statement count, at most `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`), or a requested fold (`@inline(always)` or `InlineRequest::Demanded`) | `InlineHint::Always` | fold it; codegen emits `alwaysinline` at `-O0` and for a requested fold |
 | `Hint` | the **expanded** size, at most `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates withdrew | `InlineHint::Hint` | `inlinehint`; LLVM's cost model decides. A split build defines it in every codegen unit so the model can see it |
 | `None` | anything larger | `InlineHint::None` | LLVM's cost model decides, with no hint. A split build still defines it in every codegen unit up to `CODEGEN_UNIT_REPLICATE_MAX_STMTS` |
 | `Never` | a structural fact, not a size (see below) | `InlineHint::Never` | `noinline` |
@@ -126,13 +123,13 @@ The thresholds are in `axle_common::limits`. The two budgets rank one scale, and
   LLVM's cost-model inliner runs, so the verdict there becomes an `inlinehint` and
   the model keeps its say (see
   `crates/3-codegen/axle_codegen_lowering/src/optimization/attrs/inline_hint.rs`).
-  An authored `@inline(always)` stays `alwaysinline` at every level: that is a
-  demand, not an estimate. The tier and the bodies it charges read one predicate,
-  so they cannot disagree.
+  A requested fold (`@inline(always)` or `InlineRequest::Demanded`) stays
+  `alwaysinline` at every level: that is a demand, not an estimate. The tier and
+  the bodies it charges read one predicate, so they cannot disagree.
 - **`Always` exclusions.** A function on a direct-call cycle is excluded, since
   `alwaysinline` on one is an LLVM hard error; a `uses_arena` body is excluded,
-  since folding it merges two arena scopes. These gates bind `@inline(always)` too,
-  which then takes `Hint`.
+  since folding it merges two arena scopes. These gates bind a requested fold
+  too, which then takes `Hint`.
 - **The global budget.** The body threshold is local: it is the callee's size, and
   says nothing of how often the body lands.
   - A body above `INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD` also answers to
@@ -144,7 +141,7 @@ The thresholds are in `axle_common::limits`. The two budgets rank one scale, and
     table both read it, so they still agree on what a body costs.
   - The budget reads an expansion computed with every small body folded. That is an
     over-estimate, so it errs towards a call at `-O1`, never towards the explosion.
-  - An authored `@inline(always)` body is never charged.
+  - A requested fold body is never charged.
 - **`Hint` on the expanded size.** Expanded is what the body becomes once its
   `Always` callees have landed in it, which is the size LLVM's cost model will see.
 
@@ -155,9 +152,9 @@ bypassed.
 
 ### The overrides that answer `Never`
 
-`Never` sits ahead of the size tiers and is not a size verdict. `HirFunction::is_kept_out_of_line`
-is the one predicate for it (`inline_trivial`, `factory_inline` and `ctor_inline` read the same answer, so the
-sema-side substitution and the LLVM hint cannot disagree). It is the answer for:
+`Never` sits ahead of the size tiers and is not a size verdict.
+
+`HirFunction::is_kept_out_of_line` is the one predicate for it (`inline_trivial`, `factory_inline` and `ctor_inline` read the same answer, so the sema-side substitution and the LLVM hint cannot disagree). It is the answer for:
 
 - a body `branch_outline` moved out of a small caller (`HirFunction::split_from`),
   the heavy half of a growth path. Folding it back would undo the split the caller
@@ -168,20 +165,18 @@ sema-side substitution and the LLVM hint cannot disagree). It is the answer for:
   whatever its size.
 - `@inline(never)` (`HirFunction::inline_request == InlineRequest::Never`).
 
-`@inline(always)` makes `folds_into_caller` true whatever the size and
-`over_budget` stops counting the body, but the cycle and arena gates still refuse
-it and leave `Hint`. Sema refuses `@inline(always)` on a `@heat(cold)` function
-(E0001) instead of picking a winner.
+A requested fold (`@inline(always)` or `InlineRequest::Demanded`) makes
+`folds_into_caller` true whatever the size and `over_budget` stops counting the
+body, but the cycle and arena gates still refuse it and leave `Hint`. Sema refuses
+`@inline(always)` on a `@heat(cold)` function (E0001) instead of picking a winner.
 
 ### The decision journal
 
 Every function files one verdict, a body kept out of line included, so "why was
 this not inlined" has an answer:
 
-| Outcome | Rule or blocker |
-|---|---|
-| applied | `AuthoredInlineAlways`, `BodyWithinUnconditionalInlineThreshold`, `AuthoredInlineAlwaysFoldRefused`, `BodyWithinAlwaysThresholdHeldToHint`, `BodyWithinHintThreshold`, `DemandedInlineAlways`, `DemandedInlineFoldRefused` |
-| declined | `BodyNotAnalysable` (native or async), `DeclaredCold`, `DeclaredNeverInline`, `SplitOutOfItsCaller`, `BodyTooLarge` |
+- **applied**: `AuthoredInlineAlways`, `BodyWithinUnconditionalInlineThreshold`, `AuthoredInlineAlwaysFoldRefused`, `BodyWithinAlwaysThresholdHeldToHint`, `BodyWithinHintThreshold`, `DemandedInlineAlways`, `DemandedInlineFoldRefused`.
+- **declined**: `BodyNotAnalysable` (native or async), `DeclaredCold`, `DeclaredNeverInline`, `SplitOutOfItsCaller`, `BodyTooLarge`.
 
 ### The stamp
 
@@ -261,6 +256,6 @@ difference.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `tail_call` matches only the canonical `Return(Some(Call(_)))` shape | Wrapped tail calls such as `return f() + 0;` are not normalised | A normalisation step before `tail_call` in the schedule |
-| A `return` whose call passes a non-scalar argument | Not recorded as a tail site (`args_are_by_value_scalar`), so no `tail` qualifier | A widened argument rule in `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call.rs` |
+| A `return` whose call passes a non-scalar argument other than the function's own read-only parameter handed on whole | Journalled as refused at that argument, so no `tail` qualifier | A widened argument rule in `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call.rs` |
 | A `return f()` inside a C-style `for` or a bare nested block | Not descended into, so untagged | A position-aware walk in `tail_call.rs` |
 | A `noinline` keyed on the cost of a call rather than the body size | Not built: `noinline` comes only from the structural `Never` overrides | A sema criterion in `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/inline_decision.rs` |

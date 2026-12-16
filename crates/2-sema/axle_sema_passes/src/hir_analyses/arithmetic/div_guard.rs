@@ -131,11 +131,14 @@ enum VectorLiteralShape {
 /// What the divisor of one division is, as far as this pass can read it.
 #[derive(Clone, Copy)]
 enum Divisor {
-    Positive(i128),
-    NonPositive(i128),
+    Positive(LiteralDivisor),
+    NonPositive(LiteralDivisor),
     /// A lane literal the lane type cannot hold, so the lane's value is not
     /// the literal's.
-    PastLaneRange(i128),
+    PastLaneRange {
+        value: i128,
+        lane_max: i128,
+    },
     /// A read of a bounded slot whose window has a floor of `>= 1`.
     PositiveWindow(Interval),
     /// A read of a bounded slot whose window admits `0` or a negative value.
@@ -183,17 +186,17 @@ impl Divisor {
             return Self::Computed;
         };
 
-        let builds_from_lanes = matches!(
-            &call.target,
+        let shape = match &call.target {
             HirCallTarget::VectorBuiltin {
-                op: VectorOp::Splat | VectorOp::LiteralConstruct,
+                op: VectorOp::Splat,
                 ..
-            }
-        );
-
-        if !builds_from_lanes {
-            return Self::Computed;
-        }
+            } => VectorLiteralShape::Splat,
+            HirCallTarget::VectorBuiltin {
+                op: VectorOp::LiteralConstruct,
+                ..
+            } => VectorLiteralShape::List,
+            _ => return Self::Computed,
+        };
 
         let Some(lanes) = call
             .args
@@ -208,10 +211,17 @@ impl Divisor {
             return Self::Computed;
         };
 
+        let literal = match shape {
+            VectorLiteralShape::Splat => LiteralDivisor::Splat(smallest),
+            VectorLiteralShape::List => LiteralDivisor::Lanes { smallest, largest },
+        };
         match (smallest >= 1, largest <= lane_max) {
-            (true, true) => Self::Positive(smallest),
-            (false, _) => Self::NonPositive(smallest),
-            (true, false) => Self::PastLaneRange(largest),
+            (true, true) => Self::Positive(literal),
+            (false, _) => Self::NonPositive(literal),
+            (true, false) => Self::PastLaneRange {
+                value: largest,
+                lane_max,
+            },
         }
     }
 
@@ -220,7 +230,7 @@ impl Divisor {
         match self {
             Self::Positive(_) | Self::PositiveWindow(_) => true,
             Self::NonPositive(_)
-            | Self::PastLaneRange(_)
+            | Self::PastLaneRange { .. }
             | Self::UnprovenWindow(_)
             | Self::Computed => false,
         }
@@ -235,7 +245,7 @@ impl Divisor {
                 Outcome::Applied(Reason::ProvenPositiveDivisorRange),
                 literal.words(),
             ),
-            Self::NonPositive(n) | Self::PastLaneRange(n) => (
+            Self::NonPositive(literal) => (
                 Outcome::Declined(Blocker::DivisorNotProvenPositive),
                 literal.words(),
             ),
@@ -1005,6 +1015,43 @@ mod tests {
             .collect();
         assert_eq!(decided.len(), 1, "one division, one verdict: {log:?}");
         assert!(decided[0].outcome.applied());
+    }
+
+    /// The journal names the literal shape: a scalar literal, a vector splat,
+    /// and a lane value past the lane type's range read differently.
+    #[test]
+    fn test_journal_distinguishes_literal_splat_and_lane_range_divisors() {
+        let detail_of = |f: HirFunction| -> String {
+            let r = recorder().expect("nothing else is recording");
+            let _ = run(f);
+            let log = r.take();
+            assert_eq!(log.len(), 1, "{log:?}");
+            log[0].detail.clone()
+        };
+
+        let scalar = detail_of(fn_with(vec![ret(div_mod(
+            1,
+            ArithOp::Div,
+            int_lit(2, 100),
+            int_lit(3, 4),
+        ))]));
+        assert_eq!(scalar, "divisor literal 4");
+
+        let shape = lanes_of(axle_hir_core::vector::VectorElem::U8);
+        let splat = detail_of(fn_with(vec![ret(vector_div(
+            shape,
+            lane_builder(shape, VectorOp::Splat, vec![int_lit(51, 3)]),
+        ))]));
+        assert_eq!(splat, "divisor splat of 3");
+
+        let past = detail_of(fn_with(vec![ret(vector_div(
+            shape,
+            lane_builder(shape, VectorOp::Splat, vec![int_lit(52, 256)]),
+        ))]));
+        assert!(
+            past.contains("lane literal 256") && past.contains("255"),
+            "got {past}"
+        );
     }
 
     /// The node id of the vector division the fixtures below build.

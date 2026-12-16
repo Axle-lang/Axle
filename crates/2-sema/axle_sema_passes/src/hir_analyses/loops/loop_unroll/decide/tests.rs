@@ -18,7 +18,7 @@ use axle_hir_core::verdict::{
 };
 
 use axle_hir::expr::{HirExprKind, HirIndexExpr, HirRangeBinary};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, LoopRole};
 
 use super::*;
 
@@ -140,7 +140,7 @@ fn vector_main_body() -> HirBlock {
 /// The meta of a loop `auto_vectorize` emitted over whole vectors.
 fn vector_main(source: Option<VectorizeHint>) -> HirLoopMeta {
     let mut stamped = meta(source, HirTripCount::Unknown);
-    stamped.set_role(axle_hir::stmt::LoopRole::VectorMain);
+    stamped.set_role(LoopRole::VectorMain);
     stamped
 }
 

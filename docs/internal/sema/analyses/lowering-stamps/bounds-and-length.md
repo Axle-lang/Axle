@@ -427,6 +427,9 @@ The readers:
 | `hir_passes::loops::auto_vectorize` | `BufferCounts::trusted`, the `Trusted` map | keeps the bounds precheck the vector lanes owe |
 | `hir_passes::idioms::array_idioms` | `BufferCounts::trusted` | settles no fill, copy or same-array move on the count |
 
+`len_source` reads the field plus the frame-resident and array-literal counts it
+reads off the declarations.
+
 ### A parameter's count
 
 `BufferCounts::of_function` adds the count a split-off function's one caller
@@ -474,6 +477,14 @@ count is the span itself, so the weight derived from it is exact too.
   disagree about which loops are short.
 - An empty or reversed range (`5..0`) stamps `AtMost(1)`: the header is still
   visited once and leaves by the exit edge.
+
+### Bounded — a bound read from a bounded slot
+
+The same range where a bound is a read of a bounded slot: `for x of 0..d` with
+`d : i32<0..9>`. The slot's declared window gives a ceiling, never a count, so
+the stamp is an upper bound and an empty range clamps to one header visit. Only
+the window is read, never a flow fact, so the answer holds wherever a transform
+moves the loop.
 
 ### Additive counter — a `while` stepped by a literal
 

@@ -85,14 +85,34 @@ impl InlineRequest {
             InlineRequest::Unmarked | InlineRequest::Never => false,
         }
     }
+
+    /// The rule that records a demanded fold granted, naming who asked for it;
+    /// `None` when nothing demanded one.
+    pub fn folded_reason(self) -> Option<Reason> {
+        match self {
+            InlineRequest::Always => Some(Reason::AuthoredInlineAlways),
+            InlineRequest::Demanded => Some(Reason::DemandedInlineAlways),
+            InlineRequest::Unmarked | InlineRequest::Never => None,
+        }
+    }
+
+    /// The rule that records a demanded fold a gate refused, naming who asked
+    /// for it; `None` when nothing demanded one.
+    pub fn refused_reason(self) -> Option<Reason> {
+        match self {
+            InlineRequest::Always => Some(Reason::AuthoredInlineAlwaysFoldRefused),
+            InlineRequest::Demanded => Some(Reason::DemandedInlineFoldRefused),
+            InlineRequest::Unmarked | InlineRequest::Never => None,
+        }
+    }
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
 ///
 /// Sema's offer, not the verdict: codegen forces `alwaysinline` only at `-O0`,
-/// where no pass runs, and for a demanded fold (`InlineRequest::Always` or
-/// `Demanded`); from `-O1` a
-/// size-derived `Always` is an `inlinehint` the cost model weighs.
+/// where no pass runs, and for a requested fold (`@inline(always)` or
+/// `InlineRequest::Demanded`); from `-O1` a size-derived `Always` is an
+/// `inlinehint` the cost model weighs.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InlineHint {
     /// No hint — let LLVM's cost model decide. Also the tier of a native or

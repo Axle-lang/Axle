@@ -78,9 +78,10 @@ Both refusals come from one fact: the range evaluates its bounds once, so a term
 a call can move between iterations would turn `v < hi_at_entry` into
 `v < hi_now`, a bound the loop never held.
 
-**The restated guard of a vector loop** (`HirForLoopStmt::bounds_prechecks`,
-written by `auto_vectorize`) is judged as the access at the range's last index.
-It runs once, after `init` and before the first test, so it is recorded on a
+**A loop's preheader bounds check** (`bounds_prechecks` on the `while`, `for`
+and `for-of` loop statements, written by `loop_bounds_hoist` and by
+`auto_vectorize` for its vector main loop) is judged as the access at the
+range's last index. It runs once, before the first test, so it is recorded on a
 node of its own at that point (`note_prechecks`, `record::build_precheck_rec`).
 
 ```text

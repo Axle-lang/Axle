@@ -176,12 +176,11 @@ Every guard reaches the end of the whole range, never the aligned end of the vec
 
 ## Float contract
 
-A float reduction is refused unless `Target::reassociation` is `Allowed`; a bitwise
-reduction over floats always. A float conversion is admitted only where the baseline target
-has a packed instruction (`Lane::has_packed_conversion_to`): a float into an integer
-saturates, which none does. A float negation flips
-the sign bit of every lane, so it is lane-for-lane the scalar one.
-Element-wise float operations are lane-for-lane identical to the scalar ones.
+A float reduction is refused unless `Target::reassociation` is `Allowed`. A bitwise reduction over floats is always refused.
+
+A float conversion is admitted only where the baseline target has a packed instruction (`Lane::has_packed_conversion_to`). A float into an integer saturates, which none does.
+
+A float negation flips the sign bit of every lane, so it is lane-for-lane the scalar one. Element-wise float operations are lane-for-lane identical to the scalar ones.
 
 ## Consumers
 

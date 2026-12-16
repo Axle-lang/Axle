@@ -108,9 +108,13 @@ impl OwedAccess {
     /// record-wide vector, so its guard must reach the last element of the
     /// record: `stride - member` elements. A member outside its record is
     /// answered the whole record, the widest read a member can make.
+    ///
+    /// A zero stride cannot be described, since the access shape refuses it, but
+    /// the fields are public: an access always reads at least itself, so a zero
+    /// stride is answered the one element rather than a guard that covers none.
     pub fn elements_read(self) -> u32 {
         match self.stride {
-            1 => 1,
+            0 | 1 => 1,
             record => match u32::try_from(self.offset) {
                 Ok(member) if member < record => record - member,
                 Ok(_) | Err(_) => record,
@@ -208,8 +212,8 @@ impl Plan {
     }
 
     /// Iterations one trip of the interleaved loop covers.
-    pub fn chunk(&self) -> u32 {
-        self.lanes.saturating_mul(self.accumulators)
+    pub fn chunk(&self) -> u64 {
+        chunk_iterations(self.lanes, self.accumulators)
     }
 }
 

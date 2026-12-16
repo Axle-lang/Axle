@@ -30,7 +30,7 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 324 | `f64x8.fma` becomes eight `fma` calls from libm at the baseline target | 🟡 | simd + runtime |
 | 1108 | A bounds precheck on a `While`/`DoWhile`/`ForOf` is never discharged relationally | 🟢 | sema bounds |
 | 1109 | The lane indices of `gather(buf, i0, …)` carry no bounds or signedness verdict, so every lane is checked | 🟢 | sema bounds |
-| 1110 | A `u8` value, or a lane of a vector masked as a whole, indexes a table whose length is prechecked, and the guard stays | 🟡 | sema bounds |
+| 1110 | A lane of a vector masked as a whole indexes a table whose length is prechecked, and the guard stays | 🟡 | sema bounds |
 | 1111 | A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it | 🟢 | sema bounds |
 | 1112 | An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it | 🟢 | sema bounds |
 | 1114 | A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element | 🟡 | sema bounds |
@@ -3362,30 +3362,26 @@ The fix is a stamp, not a codegen shortcut: a per-lane verdict on the call (a se
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/vector_builtins/gather.rs` (`lower_gather`); `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/`.
 **Size**: M
 
-### §1110 — A `u8` value, or a lane of a vector masked as a whole, indexes a table whose length is prechecked, and the guard stays 🟡
+### §1110 — A lane of a vector masked as a whole indexes a table whose length is prechecked, and the guard stays 🟡
 
-Two index forms still keep their guard against a table whose length is established before the loop (`table.length >= 256`), where the scalar `x & 255` is now proved by `relational` (`mask_ceiling`): a **`u8`** (`src[i] as i64`, an index in `[0, 255]` by its type), and a **lane of a masked vector** (`(p & i32x8.splat(255))[3]`, the mask applied to the whole vector before the lane is read, so the index is not a bare `x & c`). The refusals name `range NoRecognisedLengthAccessor` (the table is a parameter, its length is not constant) and, for the lane form, `bounds_dom` ("access is not a bare `base[index]` this walk can key on").
+The scalar `x & 255` and an unsigned value (`src[i] as i64` over a `u8` buffer) are proved against a table whose length is established before the loop (`table.length >= 256`). A **lane of a masked vector** is not: `r = p & i32x8.splat(255)` then `table[r[0]]`, the mask applied to the whole vector before the lane is read, so the index is a lane read of a local, not a bare `x & c`. The refusals name `range NoRecognisedLengthAccessor` (the table is a parameter, its length is not constant) and, for the lane form, `bounds_dom` ("access is not a bare `base[index]` this walk can key on").
 
-Consumer: `calx` `SrgbRows32.decodeRow` (9 guards, the `u8` form) and `SrgbRows32.decodeRgba` written as a vector mask followed by lane reads. The scalar-lane form `table[p[0] & 255]` is proved.
+Consumer: `calx` `SrgbRows32.decodeRgba`, written as a vector mask followed by lane reads. The scalar-lane form `table[p[0] & 255]` is proved.
 
 **Repro** (`axle build -O 3 --emit checks`, one entry per line in `## kept`):
 
 ```axle
-fn narrow(src : u8[], table : f32[], mut out : f32[], n : i64) : void {
-    if (n < 0 || n > src.length || n > out.length || table.length < 256) { return; }
-    for (i of 0..n) { out[i] = table[src[i] as i64]; }       // kept
-}
 fn laneMask(src : i32[], table : f32[], mut out : f32[], n : i64) : void {
-    // same precheck, then in a `while (i + 8 <= n)` loop:
+    // `table.length < 256` returns above, then in a `while (i + 8 <= n)` loop:
     let r = i32x8.load(src, i) & i32x8.splat(255);
     out[i] = table[r[0]];                                    // kept: lane extraction of a masked vector
 }
 ```
 
-**Missing fact.** The interval of a `u8` / `u16` value (`[0, 255]` / `[0, 65535]`) as a ceiling in `affine_index`; and the ceiling of a lane read of a vector whose mask is a splat of a non-negative literal. Each is `κ0 + ceiling`, discharged against `table.length >= ceiling + 1` as the scalar mask is.
-**Guard.** An IR test per form in `axle_cli` asserting no `axle_panic_oob` in the raw IR, and one asserting `table.length >= 255` keeps the guard (an off-by-one must not be proved).
+**Missing fact.** The ceiling of a lane read of a local whose only definition is `v & splat(c)` with a non-negative literal `c`: `κ0 + c`, discharged against `table.length >= c + 1` as the scalar mask is. The extraction in `affine_index` sees one expression and not the local's definition, so the fact is a stamp on the local (a single-definition vector local masked by a literal), read by the extraction.
+**Guard.** An IR test asserting no `axle_panic_oob` in the raw IR for the form above, and one asserting `table.length >= 255` keeps the guard (an off-by-one must not be proved), and one with the local reassigned keeping it.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/graph/extract.rs` (`affine_index`).
-**Size**: S
+**Size**: M
 **Depends on**: `§1109` (verdict on a lane).
 
 ### §1111 — A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it 🟢
@@ -3461,13 +3457,13 @@ In `traceBlocks`: the length of a local array not reassigned in the loop is relo
 **Size**: M
 > **To reconfirm:** the cause of the missing memory attributes on `lightAt` (a guess that `axle_panic_oob` strips them was refuted by a repro).
 
-### §1122 — A read-only argument forwarded to a read-only call is copied again, and a large result is copied field by field 🟡
+### §1122 — A large result is copied field by field 🟡
 
-`lower_private_copy` (`expr/args.rs`) always copies a by-address read-only argument into a fresh alloca, even when the source is itself a `ptr noalias readonly` parameter, so forwarding `ray` from one call to the next stores it again. A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes at a time into a global and `radianceOf` holds 15 such copies.
+A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes at a time into a global and `radianceOf` holds 15 such copies.
 
-**Repro**: a `struct Ray` read-only parameter forwarded to an `@inline(never)` callee that returns a 12-field `struct Hit`: the IR shows `%readonly.arg.copy = alloca %T.Ray` and a store before the call.
-**Guard.** An IR test: the forwarded argument is passed as the incoming pointer, no second alloca.
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/args.rs` (`lower_private_copy`); the stamp "argument already private and read-only" is a sema fact (`hir_passes/dispatch/param_passing/`).
+**Repro**: an `@inline(never)` callee that returns a 12-field `struct Hit`: the IR shows the result copied field by field into its destination.
+**Guard.** An IR test: the result is written through the `sret` pointer, with no intermediate copy.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/` (the `sret` result path).
 **Size**: M
 
 ### §1123 — `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` 🟡

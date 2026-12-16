@@ -6,20 +6,19 @@
 //! Every loop opens a header the kernel builder widens, and closes with the
 //! body's latch edge back to it.
 
-use std::collections::HashSet;
-
-use axle_hir_core::ids::{LocalId, ParamId};
-
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::query::BindingWrites;
-use axle_hir::stmt::{HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirWhileStmt};
+use axle_hir::stmt::{
+    HirBoundsPrecheck, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirWhileStmt,
+};
 
 use axle_sema_kernel::graph::build::{Frontier, LoopOpening, LoopPlan, Shape};
 
+use super::shape::Mode;
 use super::Cfg;
 use crate::hir_analyses::relational::domain::decompose::{operand_affine, to_edge, GuardOutcome};
 use crate::hir_analyses::relational::domain::terms::{Overwrite, Rel, Term};
 use crate::hir_analyses::relational::graph::cfg_types::Payload;
+use crate::hir_analyses::relational::graph::record::build_precheck_rec;
 
 impl Cfg<'_> {
     /// `while (cond) { body }`: a pre-test loop with no update, so a `continue`
@@ -73,12 +72,7 @@ impl Cfg<'_> {
 
         // The restated guards run once, after `init` and before the first test,
         // so they are judged under the state `init` leaves.
-        if !looped.bounds_prechecks.is_empty() {
-            self.note_prechecks(&looped.bounds_prechecks);
-            self.drop_discharged_prechecks(&mut looped.bounds_prechecks);
-            let payload = self.take_payload();
-            current = self.wire(&current, Shape::Leaf { payload });
-        }
+        current = self.prechecks_leaf(&mut looped.bounds_prechecks, current);
 
         if let Some(condition) = looped.condition.as_mut() {
             self.spine(condition);
@@ -192,6 +186,51 @@ impl Cfg<'_> {
         self.close_opened(opening, &body_tail)
     }
 
+    /// Record the guards a loop restates before its first test, each posed as the
+    /// access at the last index the loop reaches (Build only; Stamp drops them
+    /// through [`Self::drop_discharged_prechecks`]).
+    ///
+    /// Every precheck takes a sequence number, recorded or not, as an access
+    /// does, so the numbering never depends on which shapes were understood.
+    pub(super) fn note_prechecks(&mut self, prechecks: &[HirBoundsPrecheck]) {
+        if !self.mode.is_build() {
+            return;
+        }
+
+        for precheck in prechecks {
+            let seq = self.access_ix;
+            if let Some(rec) = build_precheck_rec(&mut self.keys, precheck, seq, self.receiver) {
+                self.cur.accesses.push(rec);
+            }
+            self.access_ix += 1;
+        }
+    }
+
+    /// Remove the restated guards the solver proved, keyed by the receiver node
+    /// like an access: one that sits on a path the solver never proved stays.
+    pub(super) fn drop_discharged_prechecks(&self, prechecks: &mut Vec<HirBoundsPrecheck>) {
+        if let Mode::Stamp = self.mode {
+            prechecks.retain(|precheck| !self.elide_nodes.contains(&precheck.receiver.id));
+        }
+    }
+
+    /// A loop's preheader checks, each judged once on a node of its own before
+    /// the loop's first test; the frontier passes through unchanged when there
+    /// are none.
+    fn prechecks_leaf(
+        &mut self,
+        prechecks: &mut Vec<HirBoundsPrecheck>,
+        current: Frontier,
+    ) -> Frontier {
+        if prechecks.is_empty() {
+            return current;
+        }
+        self.note_prechecks(prechecks);
+        self.drop_discharged_prechecks(prechecks);
+        let payload = self.take_payload();
+        self.wire(&current, Shape::Leaf { payload })
+    }
+
     /// Where the body of an opened loop starts: nowhere when the builder
     /// refused the loop.
     fn body_entry_of(opening: &Option<LoopOpening>) -> Frontier {
@@ -257,18 +296,15 @@ impl Cfg<'_> {
         let HirExprKind::RangeBinary(range) = &looped.iterable.kind else {
             return Payload::default();
         };
-        let BindingWrites {
-            locals: written_locals,
-            params: written_params,
-        } = looped.body.binding_writes();
-        if written_locals.contains(v) {
+        let writes = looped.body.binding_writes();
+        if writes.locals.contains(v) {
             return Payload::default();
         }
         let binding = Term::Local(v.0);
         let mut payload = Payload::default();
         // `lo <= v`, with `lo = lt + loff`: `lt − v <= −loff`.
         if let Some((lt, loff)) = operand_affine(&range.lo, self.receiver) {
-            if stable_term(lt, &written_locals, &written_params) {
+            if lt.frozen_across(&writes) {
                 if let Some(edge) = to_edge(
                     &mut self.keys,
                     Rel {
@@ -284,7 +320,7 @@ impl Cfg<'_> {
         // `v <= hi` (inclusive) / `v <= hi − 1` (exclusive), with `hi = ht + hoff`:
         // `v − ht <= hoff` (inclusive) / `v − ht <= hoff − 1` (exclusive).
         if let Some((ht, hoff)) = operand_affine(&range.hi, self.receiver) {
-            if stable_term(ht, &written_locals, &written_params) {
+            if ht.frozen_across(&writes) {
                 let c = if range.inclusive { hoff } else { hoff - 1 };
                 if let Some(edge) = to_edge(
                     &mut self.keys,
@@ -299,22 +335,5 @@ impl Cfg<'_> {
             }
         }
         payload
-    }
-}
-
-/// Whether a term is frozen across a loop body: the constant `0` always, a bare
-/// `Local`/`Param` no write in the body touches — those are the only terms a
-/// call cannot move. A field or a length is refused even with no visible write,
-/// because the range evaluates it once and a call may change it in between.
-fn stable_term(
-    t: Term,
-    written_locals: &HashSet<LocalId>,
-    written_params: &HashSet<ParamId>,
-) -> bool {
-    match t {
-        Term::Zero => true,
-        Term::Local(id) => !written_locals.contains(&LocalId::new(id)),
-        Term::Param(id) => !written_params.contains(&ParamId::new(id)),
-        _ => false,
     }
 }

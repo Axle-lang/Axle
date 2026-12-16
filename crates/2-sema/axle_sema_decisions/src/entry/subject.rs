@@ -275,6 +275,18 @@ mod tests {
     #[test]
     fn test_all_holds_the_subjects_queries_depend_on() {
         assert!(Subject::ALL.contains(&Subject::HotLoopMove));
+        assert!(Subject::ALL.contains(&Subject::RemainderFold));
+        assert!(Subject::ALL.contains(&Subject::ReallocFusion));
+        assert!(Subject::ALL.contains(&Subject::ArrayCountGuard));
+        assert!(Subject::ALL.contains(&Subject::MemoryEffect));
+        assert!(Subject::ALL.contains(&Subject::NoFree));
+        assert!(Subject::ALL.contains(&Subject::ColdFunction));
+        assert!(Subject::ALL.contains(&Subject::ColdBranchArm));
+        assert!(Subject::ALL.contains(&Subject::TailQualifier));
+        assert!(Subject::ALL.contains(&Subject::BranchHint));
+        assert!(Subject::ALL.contains(&Subject::IterationRewind));
+        assert!(Subject::ALL.contains(&Subject::LoadAssumption));
+        assert!(Subject::ALL.contains(&Subject::CallingConvention));
         assert!(Subject::ALL.contains(&Subject::PassEffect));
     }
 }

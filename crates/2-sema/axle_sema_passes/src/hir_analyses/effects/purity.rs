@@ -185,26 +185,8 @@ pub(in crate::hir_analyses) fn raise_no_free(
     }
 }
 
-/// Per-symbol purity whitelist for a **native** declaration, keyed on its
-/// linked symbol (`@link(symbol = …)`, else the bare name). `None` — codegen
-/// then stamps only `nounwind` — for every symbol not proven pure here.
-///
-/// Two families are claimed `memory(none)`, because an over-claim on a foreign
-/// body miscompiles silently:
-///
-/// - the faithful libm ops the compiler already lowers to a pure
-///   `@llvm.<op>` intrinsic
-///   ([`axle_hir_core::tables::intrinsics::IntrinsicLowering::for_symbol`], pinned
-///   by a test below);
-/// - the `errno`-only family ([`libm_symbol::ERRNO_ONLY`]): the one memory
-///   effect is the `errno` write, which no Axle code reads, whereas LLVM's own
-///   inference leaves them `memory(errnomem: write)` and blocks merging and
-///   hoisting the calls.
-///
-/// The catalogue stops at libm. The runtime symbols (`__axle_*`) have their own
-/// on the codegen side (`runtime_attrs`), disjoint by construction: listing
-/// them here would double-stamp them. A symbol whose body this repository
-/// ships belongs in that checkable catalogue, not here.
+/// Per-symbol purity whitelist for a native declaration, keyed on its linked
+/// symbol; `None` for every symbol not proven pure here.
 fn native_purity(f: &HirFunction) -> Option<PurityInfo> {
     libm_symbol::claims_no_memory_effect(f.linked_symbol()).then_some(PurityInfo {
         memory_effect: MemoryEffect::None,
@@ -502,6 +484,31 @@ mod tests {
             let lent = classify_function(&f(pointer), &HashMap::new());
             assert_eq!(lent.memory_effect, MemoryEffect::ArgMemRead, "{pointer:?}");
         }
+    }
+
+    /// A body that never mentions its through-pointer parameter still claims
+    /// `memory(argmem: read)` rather than `memory(none)`: the walk cannot tell
+    /// a bare use of such a parameter from a register read, so the conservative
+    /// claim stands whether or not the body names it.
+    #[test]
+    fn test_classify_unused_through_pointer_param_stays_arg_mem_read() {
+        let parameter = HirParameter {
+            id: ParamId::new(0),
+            passing: ParamPassing::ByReadOnlyAddress,
+            ..Default::default()
+        };
+        let f = HirFunction {
+            params: vec![parameter],
+            body: make_block(vec![HirStmt::new(
+                HirStmtKind::Return(Some(i32_expr(HirExprKind::IntLiteral(1)))),
+                Span::dummy(),
+            )]),
+            ..Default::default()
+        };
+        assert_eq!(
+            classify_function(&f, &HashMap::new()).memory_effect,
+            MemoryEffect::ArgMemRead
+        );
     }
 
     #[test]
