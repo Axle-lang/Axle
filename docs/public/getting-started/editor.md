@@ -69,7 +69,7 @@ shows the server state:
 
 All keys live under the `axle.*` prefix in your `settings.json`.
 
-Server lifecycle (changes restart the server) :
+Server lifecycle (changes restart the server):
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -78,7 +78,7 @@ Server lifecycle (changes restart the server) :
 | `axle.server.env` | `{}` | Extra environment variables — useful for `RUST_LOG`. |
 | `axle.trace.server` | `off` | LSP-trace level (`off` / `messages` / `verbose`). |
 
-Live filters (applied without restart) :
+Live filters (applied without restart):
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -89,7 +89,7 @@ Live filters (applied without restart) :
 | `axle.completion.snippets` | `true` | Include snippet items in completion proposals. |
 | `axle.codeLens.enable` | `true` | Show the server's code lenses. Toggle at runtime with the `Axle: Toggle Code Lens` command. |
 
-Toggled at extension start :
+Toggled at extension start:
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -209,7 +209,9 @@ Works in every IDE of the IntelliJ platform (IntelliJ IDEA, RustRover, CLion, Py
 
 What you get: everything the server answers (see the table above), colouring before the server starts, run configurations for `axle build | run | check | fmt | bench | profile` (use the gutter of a `.axle` file or an `axle.toml`), **Tools | Axle | New Project…** and the toolchain actions.
 
-Settings live under **Settings | Languages & Frameworks | Axle**: the server path (empty means `<project>/target/release|debug/axle-lsp`, then `PATH`), extra arguments and environment, and the inlay-hint, code-lens and snippet switches. Server settings apply at the next server start; the language servers tool window of LSP4IJ restarts it and shows its log.
+Settings live under **Settings | Languages & Frameworks | Axle**: the server path (empty means `<project>/target/release|debug/axle-lsp`, then `PATH`), extra arguments and environment, and the inlay-hint, code-lens and snippet switches.
+
+Server settings apply at the next server start. The language servers tool window of LSP4IJ restarts it and shows its log.
 
 Not available: a debugger, and the separate type / parameter-name inlay switches of VS Code.
 
@@ -223,14 +225,18 @@ recipe is:
    whose extension is `.axle` or whose language id is `axle`.
 
 The protocol speaks plain LSP — no custom extensions, no proprietary
-methods. Semantic-token rendering depends on the editor mapping the
+methods.
+
+Semantic-token rendering depends on the editor mapping the
 token types the server advertises (`namespace`, `type`, `class`,
 `struct`, `interface`, `enum`, `enumMember`, `typeParameter`,
 `builtinType`, `function`, `method`, `parameter`, `variable`,
 `property`, `selfKeyword`, `boolean`, `nullLiteral`, `keyword`,
-`decorator`, `string`, `number`) to its theme. The VS Code extension does this
-through `semanticTokenScopes`; other editors typically need a few lines
-of configuration to point each token type at the right theme colour.
+`decorator`, `string`, `number`) to its theme.
+
+The VS Code extension does this through `semanticTokenScopes`. Other editors
+typically need a few lines of configuration to point each token type at the
+right theme colour.
 
 A TextMate grammar ships with the VS Code extension as a
 syntax-only fallback for editors without an LSP client; it can be

@@ -24,7 +24,9 @@ that, and both are automatic.
 The standard library is shipped as LLVM bitcode. When your program is
 compiled, that bitcode (and the
 runtime's inlinable leaves, below) is **merged into your module's IR
-before** LLVM's optimizer runs. There is then a single IR unit — your
+before** LLVM's optimizer runs.
+
+There is then a single IR unit — your
 code, the stdlib bodies, the folded runtime leaves — and one
 `default<O…>` pipeline pass over all of it. `mem2reg`, the inliner,
 LICM, DSE, GVN and the vectorizer all see straight through the stdlib
@@ -57,16 +59,21 @@ source modules, fold:
 
 Because these are `available_externally`, the folded body is only a
 copy for the inliner to consume: the real symbol still lives in the
-runtime archive, so nothing changes when the fold doesn't apply. And it
+runtime archive, so nothing changes when the fold doesn't apply.
+
+And it
 doesn't always apply — below `-O 2`, or when cross-compiling to a non-host
 target, the leaves stay ordinary calls. That's deliberate: debug builds
 stay fast to compile and keep clean stack traces, and the inlining is a
-release-build win. (One leaf, `axle_weak_decrement`, is also kept
+release-build win.
+
+(One leaf, `axle_weak_decrement`, is also kept
 out-of-line on purpose — it would otherwise collide with a sibling under
 LLVM's function-merging pass. The signed-division helper `axle_sdiv_magic`
 is compiled the same way but marked `#[inline(never)]`, so it stays a call.)
 
 The fold is one of two ways a standard-library call stops being a call.
+
 The other does not wait for the backend at all: an **atomic cell**
 method — `AtomicI32.get`, `AtomicI64.compareAndSet`,
 `AtomicBoolean.set` and their siblings — is a single hardware atomic,

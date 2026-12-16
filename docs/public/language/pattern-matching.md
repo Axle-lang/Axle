@@ -7,8 +7,9 @@ tags: ["match", "pattern", "destructuring", "guards", "exhaustiveness", "control
 # Pattern matching
 
 `match` chooses one arm by testing a value — the **scrutinee** — against a
-list of **patterns**, top to bottom, and runs the first arm that fits. It
-is the single construct that unifies three jobs other languages split
+list of **patterns**, top to bottom, and runs the first arm that fits.
+
+It is the single construct that unifies three jobs other languages split
 apart: a multi-way branch (like `switch`), a value test, and
 **destructuring** (pulling a class or enum apart into its parts and
 binding them to names in one step).
@@ -284,8 +285,10 @@ binding into its own arm.
 
 A `Class { field: pattern, … }` pattern tests a **class** scrutinee field
 by field. Each listed field is read and matched against its sub-pattern;
-**unlisted fields are implicit wildcards**. A field's sub-pattern can be a
-literal (test), a binding (capture), or a nested class pattern.
+**unlisted fields are implicit wildcards**.
+
+A field's sub-pattern can be a literal (test), a binding (capture), or a nested
+class pattern.
 
 A destructuring pattern reads the named fields through the field's own
 visibility. A field reached from outside its declaring class needs a
@@ -381,9 +384,11 @@ fn unwrap(b : Box | null) : i32 {
 ## Guards — `pattern if condition`
 
 A **guard** adds a boolean side-condition to an arm: the arm fires only
-when the pattern matches **and** the guard is `true`. If the guard is
-`false`, matching continues to the next arm. Guards let one binding drive
-several outcomes:
+when the pattern matches **and** the guard is `true`.
+
+If the guard is `false`, matching continues to the next arm.
+
+Guards let one binding drive several outcomes:
 
 ```axle
 fn sign(n : i32) : i32 {
@@ -408,10 +413,13 @@ A guard can read the bindings the pattern introduced, which is what makes
 ## Exhaustiveness — the rule
 
 A `match` must be **exhaustive**: for every possible scrutinee value, some
-arm must match. A `match` that can fall through every arm is rejected at
-compile time with **E0001** ("match on `T` is not exhaustive"). This is the
-guarantee that a new enum variant, or a forgotten case, becomes a build
-error instead of a silent gap.
+arm must match.
+
+A `match` that can fall through every arm is rejected at compile time with
+**E0001** ("match on `T` is not exhaustive").
+
+This is the guarantee that a new enum variant, or a forgotten case, becomes a
+build error instead of a silent gap.
 
 An arm is **irrefutable** when it matches every value of the scrutinee's
 type. A `match` is exhaustive when it *either* contains an irrefutable

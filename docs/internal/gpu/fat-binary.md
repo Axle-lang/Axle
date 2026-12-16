@@ -36,10 +36,13 @@ experimental GPU backends.
 The NVIDIA path ships PTX only. The others are easier once the cross-compile
 harness exists, but each adds a separate runtime loader.
 
-The blob is built in-process, never by shelling out to `llc`: the repository's
-binary path builds a target machine with `build_machine`
-(`crates/3-codegen/axle_codegen_llvm_kernel/src/machine/target.rs`), and the device path
-would reuse the door consumers already use: `MachineCache::get_or_try_build`, which builds through `build_machine_for_key` from the key's parameters.
+The blob is built in-process, never by shelling out to `llc`.
+
+- The repository's binary path builds a target machine with `build_machine`
+  (`crates/3-codegen/axle_codegen_llvm_kernel/src/machine/target.rs`).
+- The device path would reuse the door consumers already use:
+  `MachineCache::get_or_try_build`, which builds through
+  `build_machine_for_key` from the key's parameters.
 
 ## Toolchain gap
 

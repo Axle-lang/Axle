@@ -8,7 +8,9 @@ tags: ["errors", "exceptions", "checked-exceptions"]
 
 Axle's failure model lives **in the return type**. A function that can
 fail lists its error set after the return type with `!` — `: R ! E1, E2`
-reads "returns `R`, **or** fails with `E1` / `E2`". The compiler then
+reads "returns `R`, **or** fails with `E1` / `E2`".
+
+The compiler then
 guarantees two things at every call site: the failure is **visible** (it
 is part of the type) and it is **never silent** (the caller must declare
 it onward or handle it).
@@ -23,7 +25,9 @@ Three spellings cover the whole surface:
 Think of it as the two failure shapes split across two spellings: a value
 that **may be absent** is a nullable `T | null` (see
 [Nullable types](../language/tour.md#nullable-types)); a value that **may
-fail** is the error set `T ! E`. There is no `Result<T, E>` / `Option<T>`
+fail** is the error set `T ! E`.
+
+There is no `Result<T, E>` / `Option<T>`
 type to construct — `!` is a surface spelling over the exception
 machinery, not a separate value type.
 
@@ -349,11 +353,18 @@ failure leaves the frame, it does not produce a value.
 
 `expr catch e { … }` handles a **single** fallible expression in value
 position. On success it yields `expr`'s value; on failure it binds the
-exception and runs the handler, which must either supply a value of the
-expected type — as its **final statement**, written `value;` with the
-trailing semicolon like any statement — or exit on every path: a `return` /
-`throw`, a call that never returns (`exit`, `panicMsg`), or a statement such as
-an `if` / `else` whose two sides both return. `catch _ { … }` discards the
+exception and runs the handler.
+
+The handler must do one of two things:
+
+1. Supply a value of the expected type as its **final statement**, written `value;` with the
+   trailing semicolon like any statement.
+2. Exit on every path, with one of:
+   - a `return` / `throw`;
+   - a call that never returns (`exit`, `panicMsg`);
+   - a statement such as an `if` / `else` whose two sides both return.
+
+`catch _ { … }` discards the
 binding:
 
 ```axle
@@ -613,13 +624,18 @@ fn applyBuiltinTemplate(name : string) : void {
 
 A hard abort is for "this can't happen / the program is broken" — it is
 never listed in an error set and never caught. Reach for `throw` + `!` for a
-failure a caller can handle. `panicMsg` is typed `: void` (Axle has no diverging /
+failure a caller can handle.
+
+`panicMsg` is typed `: void` (Axle has no diverging /
 `Never` type), so it cannot stand inside an operand or an initialiser:
-`let x : i32 = panicMsg("m");` and `1 + exit(2)` are type errors. The
+`let x : i32 = panicMsg("m");` and `1 + exit(2)` are type errors.
+
+The
 compiler still knows the call never returns, so it is accepted where its
 path simply ends — as a statement, as an arm of a value `match` (the arm is
-typed by its siblings) and as the tail of a value `catch` handler — and a
-guard clause that ends in `panicMsg(...)` or `exit(...)` narrows what
+typed by its siblings) and as the tail of a value `catch` handler.
+
+A guard clause that ends in `panicMsg(...)` or `exit(...)` narrows what
 follows it, exactly as one that ends in `return` does.
 
 ```axle

@@ -19,8 +19,12 @@ A `@gpu` fn must satisfy strict rules. Each restriction emits a dedicated diagno
 
 - `if`, `while`, `for`, `return`, `break`, `continue`
 - Arithmetic, comparison, bitwise on primitives
-- Reading / writing to `ptr<T>` parameters, inside an `unsafe` block: every dereference, index and `ptr` cast is refused outside one (E0707), so a kernel body is wrapped in `unsafe` or the gate is relaxed for `@gpu` (not decided here)
+- Reading / writing to `ptr<T>` parameters, inside an `unsafe` block
 - Calling other `@gpu` fns (same-target)
+
+Every dereference, index and `ptr` cast is refused outside an `unsafe` block
+(E0707). So a kernel body is wrapped in `unsafe`, or the gate is relaxed for
+`@gpu`. That choice is not decided here.
 
 ## Why
 

@@ -11,11 +11,13 @@ a value of the enum is exactly one variant at a time. It is Axle's tool
 for modelling a fixed alphabet of states — a colour, a direction, a
 message kind — so the compiler can check you handled every case.
 
-The defining property: an enum is a **value type**. A plain enum is a
-single named integer tag — never heap-allocated, copied by value, with no
-object identity and no RTTI header. Even a *data-carrying* enum stays a
-value type: its payload is stored **inline**, so passing an enum around
-copies its bytes, not a pointer.
+The defining property: an enum is a **value type**.
+
+A plain enum is a single named integer tag — never heap-allocated, copied by
+value, with no object identity and no RTTI header.
+
+Even a *data-carrying* enum stays a value type: its payload is stored **inline**,
+so passing an enum around copies its bytes, not a pointer.
 
 Enums pair naturally with [`match`](./pattern-matching.md): a `match` over
 an enum is checked for exhaustiveness, so adding a variant turns every
@@ -252,13 +254,16 @@ fn main() : i32 {
 ```
 
 The compiler releases the field only when it can see that nothing else holds
-the payload. An enum is an inline value, so copying it out of the field as a
-whole (`let t : Slot = h.s;`, or returning `self.s` from a method and keeping the
-result) makes a second name for the same payload; the field is then left
-unreleased rather than freed under that copy, and the payload lives to the end of
-the program. Reading the payload through a `match` binder does not count as a
-copy. A nullable enum field (`Slot | null`) and a field of a class that has a base
-or a subclass are likewise left unreleased.
+the payload.
+
+An enum is an inline value, so copying it out of the field as a whole (`let t : Slot = h.s;`, or returning `self.s` from a method and keeping the result) makes a
+second name for the same payload. The field is then left unreleased rather than
+freed under that copy, and the payload lives to the end of the program.
+
+Reading the payload through a `match` binder does not count as a copy.
+
+A nullable enum field (`Slot | null`) and a field of a class that has a base or a
+subclass are likewise left unreleased.
 
 Handing such a copy to a function that takes it `own` is refused (**E0502**), as
 handing the field itself is: the callee and the holder would both release the
@@ -268,8 +273,9 @@ holder.
 ## Enums with behaviour
 
 An enum body may declare **methods** and **associated functions** after
-its variants, just like a class — while staying a value type (dispatch is
-static; there is no vtable).
+its variants, just like a class.
+
+It stays a value type: dispatch is static, and there is no vtable.
 
 ### Methods — an instance operation
 
@@ -298,10 +304,13 @@ fn main() : i32 {
 
 Because an enum is a value type, `self` crosses **by value**: a method
 receives a copy, and the caller's binding keeps its variant whatever the
-method does. A `mut self` receiver is accepted, but there is nothing to
-write through — an enum carries no named field, and assigning `self`
-itself is rejected (**E0001**, invalid assignment target). The idiomatic
-"mutating" operation therefore **returns a new value**:
+method does.
+
+A `mut self` receiver is accepted, but there is nothing to write through. An enum
+carries no named field, and assigning `self` itself is rejected (**E0001**,
+invalid assignment target).
+
+The idiomatic "mutating" operation therefore **returns a new value**:
 
 ```axle
 enum Switch {

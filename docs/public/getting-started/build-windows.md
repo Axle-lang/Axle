@@ -52,12 +52,14 @@ $env:LLVM_SYS_211_PREFIX = "C:\clang+llvm-21.1.8-x86_64-pc-windows-msvc"
 ```
 
 Nothing else comes with it. That release was built with libxml2 and does not
-ship it, and the build handles both halves: the one LLVM component that needs
-libxml2 — the manifest merger LLD links — is replaced by
-`axle_codegen_llvm_kernel`'s LLD shim with LLVM's own no-libxml2 version (the
-compiler never merges manifests), and the empty `libxml2s.lib` that
-`llvm-config --system-libs` names is written by that crate's build script. No
-libxml2 to install, and no stub to create by hand.
+ship it, and the build handles both halves.
+
+The one LLVM component that needs libxml2 — the manifest merger LLD links — is
+replaced by `axle_codegen_llvm_kernel`'s LLD shim with LLVM's own no-libxml2
+version (the compiler never merges manifests).
+
+The empty `libxml2s.lib` that `llvm-config --system-libs` names is written by that
+crate's build script. No libxml2 to install, and no stub to create by hand.
 
 ### 3. Rust Toolchain
 
@@ -82,12 +84,14 @@ rustup update
 ### `.cargo/config.toml` (static CRT + Windows SDK lib paths)
 
 The LLVM 21 libraries are built against the static release CRT (`/MT`). Rust
-links the dynamic CRT (`/MD`) by default; mixing the two puts two C runtimes
-(two heaps) in one process, and a string LLVM allocates
-(`LLVMPrintModuleToString`, the `LLVMVerifyModule` message) is then freed by
-`LLVMDisposeMessage` on the wrong heap — a guaranteed access violation on
-every `Module::verify()` / `print_to_string()`. The fix is to link Rust with
-`+crt-static` too, so both sides share one heap.
+links the dynamic CRT (`/MD`) by default.
+
+Mixing the two puts two C runtimes (two heaps) in one process. A string LLVM
+allocates (`LLVMPrintModuleToString`, the `LLVMVerifyModule` message) is then
+freed by `LLVMDisposeMessage` on the wrong heap — a guaranteed access violation
+on every `Module::verify()` / `print_to_string()`.
+
+The fix is to link Rust with `+crt-static` too, so both sides share one heap.
 
 `+crt-static` also makes `llvm-sys` request the Windows system import libs and
 the static ucrt as *static* libraries, which rustc resolves only from explicit

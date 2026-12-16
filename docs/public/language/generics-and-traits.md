@@ -99,20 +99,25 @@ class Box<T>  (one template)
 ```
 
 This is the opposite of **type erasure**, where every instantiation shares
-one body and the element type is forgotten at runtime. Axle
-**monomorphises**: each instantiation is fully typed, its calls
+one body and the element type is forgotten at runtime.
+
+Axle **monomorphises**: each instantiation is fully typed, its calls
 dispatch statically, and primitives are never boxed. The cost is code size
 (more copies); the benefit is zero abstraction overhead.
 
 > **Note** — generic free functions infer their type arguments, or take them
-> explicitly. A free function may be generic — `fn id<T>(v : T) : T` — and the
+> explicitly.
+>
+> A free function may be generic — `fn id<T>(v : T) : T` — and the
 > type argument is **inferred from the call** (`id(42)` instantiates `T = i32`).
+>
 > When a type parameter can't be inferred — it appears only in the return type
 > or only in the body (`fn make<T>() : T`, `fn pick<T>() { match type T { … } }`)
-> — pass it explicitly with a **turbofish** call: `make<i32>()`. Inference with
-> no usable position and no turbofish is refused with **E0603**; a turbofish on a
-> non-generic function is **E0608**. Each distinct instantiation is monomorphised,
-> exactly like a generic class.
+> — pass it explicitly with a **turbofish** call: `make<i32>()`.
+>
+> Inference with no usable position and no turbofish is refused with **E0603**; a
+> turbofish on a non-generic function is **E0608**. Each distinct instantiation is
+> monomorphised, exactly like a generic class.
 
 ## Generic classes
 
@@ -258,12 +263,15 @@ accepts the first match:
 
 A bound also makes the trait's methods **callable through the type
 parameter**: inside the class body `item.mark()` (where `item : K` and
-`K : Marker`) resolves against `Marker`'s contract and, at each
-instantiation, dispatches to the type argument's own method — a class
-argument dispatches dynamically off its RTTI header, and a primitive
-argument dispatches to its impl-block body. A block may answer any number
-of contract methods; a class is not a block target (it carries its own `:`
-clause), and a generic trait is refused until a bound binds its arguments.
+`K : Marker`) resolves against `Marker`'s contract.
+
+At each instantiation, the call dispatches to the type argument's own method. A
+class argument dispatches dynamically off its RTTI header, and a primitive
+argument dispatches to its impl-block body.
+
+A block may answer any number of contract methods. A class is not a block target
+(it carries its own `:` clause), and a generic trait is refused until a bound
+binds its arguments.
 
 ## Monomorphisation
 
@@ -307,9 +315,13 @@ that concrete field exactly once at scope exit.
 
 `match type T { Pattern => arm, … }` (a bare type, **no angle brackets**)
 selects a value by the **static identity of a type**, resolved entirely
-at compile time. It is the type-level counterpart of a value `match`, and is
-written inside a generic body — a class method or a free function — switching
-on a type parameter in scope. The arm arrow is `=>`.
+at compile time.
+
+It is the type-level counterpart of a value `match`. It is written inside a
+generic body — a class method or a free function — switching on a type parameter
+in scope.
+
+The arm arrow is `=>`.
 
 ```axle
 class Tag<T> {
@@ -394,9 +406,12 @@ fn main() : i32 {
 
 The block obeys the **orphan rule**: the trait is one this crate declares
 (**E0800** otherwise), so two crates can never give the same type the same
-trait twice. A type this crate declares is refused as a target — it writes
-the trait in its header (**E0784**) — and so is a class or an exception. A
-method's signature is the trait's, parameter names excepted (**E0029**), and a
+trait twice.
+
+A type this crate declares is refused as a target — it writes the trait in its
+header (**E0784**) — and so is a class or an exception.
+
+A method's signature is the trait's, parameter names excepted (**E0029**), and a
 generic trait is refused (**E0780**).
 
 A method with a default may be omitted; the default runs for that type. A
@@ -423,9 +438,12 @@ fn main() : i32 {
 ```
 
 A value typed by the trait (`m : Metric`) or a bound (`<T : Metric>`) names
-the trait already. Only the bare `n.size()` names none, and it is refused
-where it is written (**E0785**), with the qualified form in the hint. The
-qualified call works on any value the trait reaches: a value given it by a
+the trait already.
+
+Only the bare `n.size()` names none, and it is refused where it is written
+(**E0785**), with the qualified form in the hint.
+
+The qualified call works on any value the trait reaches: a value given it by a
 block, a class implementing it, a struct or enum naming it in its header.
 
 A class, struct or enum that implements both traits gives each its own body
@@ -566,13 +584,18 @@ one you wrote — so a class with `@derive(Clone)` can sit in a struct that is
 copied. See [Structs: `copy` and `own`](../memory/structs-copy-and-own.md#a-class-says-how-it-is-copied).
 
 `@derive` applies to a **concrete `class`**, and `@derive(Eq, Hashable)` to a
-concrete `struct` or `enum` as well. A struct folds its fields; an enum
-compares the tag, then the payload (and hashes the variant position, then the
-payload). The parser refuses it on an `exception` — an exception implements no
-trait — on a generic class, struct or enum, whose synthesised members would
-have to carry the type's own arguments, and on a struct or enum for any trait
-but `Eq` and `Hashable`. On a function it is **E0012**, the error an annotation
-on the wrong site earns anywhere else.
+concrete `struct` or `enum` as well.
+
+A struct folds its fields. An enum compares the tag, then the payload (and hashes
+the variant position, then the payload).
+
+The parser refuses it on an `exception` — an exception implements no trait — on a
+generic class, struct or enum, whose synthesised members would have to carry the
+type's own arguments, and on a struct or enum for any trait but `Eq` and
+`Hashable`.
+
+On a function it is **E0012**, the error an annotation on the wrong site earns
+anywhere else.
 
 `==` is what makes the derived `equals` useful: on a struct, an enum with a
 payload or a class, `a == b` is `a.equals(b)`, and `!=` its negation. A type

@@ -74,15 +74,21 @@ Most errors leave the cursor in the middle of the statement, and resynchronising
 looks like the start of a statement, and resynchronising would read them one by one, each earning an error of its
 own for one mistake.
 
-So such an error carries `Recovery::DiscardStatement` (`ParseError::discarding_statement`), and the block loop that
-catches it returns to where the statement began and consumes all of it (`discard_statement_from`). Where a
-statement ends depends on how it begins: one that carries a block ends at the `}` of its body and goes on through
-`else`, `catch`, `finally`, or the `while` of a `do`; any other ends at its `;`. Brackets are balanced on the way,
-and a closer with nothing open belongs to the enclosing block and is left alone.
-Returning to the start also undoes the `>>` splits made inside the dropped statement
-(`undo_token_splits_to`, the door `with_speculation` rolls back through), so the token array is what the lexer produced.
-A `do … while (cond);` ends at the `;` after its condition, and an `@annotation(…)` or `defer` in front of a
-statement does not change what kind of statement it is.
+So such an error carries `Recovery::DiscardStatement` (`ParseError::discarding_statement`). The block loop that
+catches it returns to where the statement began and consumes all of it (`discard_statement_from`).
+
+Where a statement ends depends on how it begins:
+
+| The statement | Ends at |
+|---|---|
+| Carries a block | The `}` of its body, then goes on through `else`, `catch`, `finally`, or the `while` of a `do` |
+| Anything else | Its `;` |
+
+Brackets are balanced on the way. A closer with nothing open belongs to the enclosing block and is left alone.
+
+Returning to the start also undoes the `>>` splits made inside the dropped statement (`undo_token_splits_to`, the door `with_speculation` rolls back through). The token array is then what the lexer produced.
+
+A `do … while (cond);` ends at the `;` after its condition. An `@annotation(…)` or `defer` in front of a statement does not change what kind of statement it is.
 
 The refusals are signposted (a hint names the way out: a `let`, a function, a `match`), so a speculative parse
 reports one instead of retrying another reading of the same text.
