@@ -34,6 +34,8 @@ mod boost_cost;
 mod decide;
 mod nested;
 mod random_access;
+#[cfg(test)]
+mod secondary_induction_tests;
 mod small_unroll;
 mod strided;
 mod vector_main;

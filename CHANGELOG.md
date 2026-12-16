@@ -13,6 +13,11 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- A value computed in a loop from a variable the loop's own test changes (`while (i++ < n) { let k = i * 2; … }`) is computed on every pass again. It was moved ahead of the loop and kept its first value.
+
+
 ## [0.25.0] - 2026-12-14 — A new license, a JetBrains plugin and a round of security fixes
 
 ### Added
