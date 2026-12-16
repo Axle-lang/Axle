@@ -71,6 +71,7 @@ pub(super) fn find(program: &HirProgram, f: &HirFunction) -> Option<Region> {
         let HirStmtKind::If(branch) = &stmt.kind else {
             continue;
         };
+
         let rest = &stmts[i + 1..];
         let has_rest = !rest.is_empty() || f.body.result.is_some();
         if f.return_type == HirType::Unit && returns_at_once(&branch.then_block) && has_rest {
@@ -79,11 +80,13 @@ pub(super) fn find(program: &HirProgram, f: &HirFunction) -> Option<Region> {
                 return Some(region);
             }
         }
+
         if let Some(region) =
             admit_block(program, f, &branch.then_block, RegionAt::Then { stmt: i })
         {
             return Some(region);
         }
+
         if let Some(HirElse::Block(block)) = &branch.else_arm {
             if let Some(region) = admit_block(program, f, block, RegionAt::Else { stmt: i }) {
                 return Some(region);
@@ -136,9 +139,11 @@ fn admit(
     if let Some(result) = result {
         scan.visit_expr(result);
     }
+
     if scan.refused || !scan.heavy {
         return None;
     }
+
     // The closure is the caller's bindings the region reads **and** writes: a
     // written local is captured by value like a read one. Every outer write
     // refuses below, so the union is what reaches a write never read back.
@@ -148,6 +153,7 @@ fn admit(
         .into_iter()
         .filter(|l| !scan.declared.contains(l))
         .collect();
+
     let admitted_locals = outer.iter().all(|l| {
         !scan.written_locals.contains(l)
             && f.locals
@@ -163,17 +169,20 @@ fn admit(
                 param.ownership != OwnershipKind::Owned || owns_nothing(program, &param.ty)
             })
     });
+
     let admitted_self = !scan.reads_self || f.self_abi == SelfAbiKind::Pointer;
     let cleanups_inner = scan.direct_locals.iter().all(|l| scan.declared.contains(l));
     if !(admitted_locals && admitted_params && admitted_self && cleanups_inner) {
         return None;
     }
+
     let mut captures: Vec<Capture> = Vec::new();
     if scan.reads_self {
         captures.push(Capture::SelfValue);
     }
     captures.extend(scan.read_params.iter().map(|p| Capture::Param(*p)));
     captures.extend(outer.into_iter().map(Capture::Local));
+
     Some(Region {
         at,
         captures,

@@ -15,20 +15,14 @@ presets that build them.
                                                                     ConstOnly lets
 ```
 
-`PipelineConfig` is `pub` in `axle_sema_passes::pipeline`, with `pub(crate)` fields and presets: the **internal** wiring between
-`analyze_with_opts` and the transforms pipeline. `TransformsToggle` is `pub`,
-but every door on it is `pub(crate)`: its presets, its raw setters and
-`try_disable`, which refuses a mandatory transform. Callers shape the
-pipeline through
-[`AnalyzeOptions`](../README.md), not by constructing a `PipelineConfig`
-directly. The editor preset has a named constructor —
-`AnalyzeOptions::for_lsp(meta)` — which sets `TrivialInlining::Disabled`
-(and `EntryPoint::Optional`); the request reads that signal through
-`RunRequest::emits_code()` (which is `trivial_inlining.is_enabled()`) and
-selects `PipelineConfig::for_lsp()` (see below). The CLI path uses
-`AnalyzeOptions::for_user()` / `with_stdlib(meta)`, leaving
-`TrivialInlining::Enabled` → `PipelineConfig::full()`, or `PipelineConfig::floor()` when the level
-runs no optional transform.
+`PipelineConfig` is `pub` in `axle_sema_passes::pipeline`, with `pub(crate)` fields and presets. It is the **internal** wiring between `analyze_with_opts` and the transforms pipeline. `TransformsToggle` is `pub`, but every door on it is `pub(crate)`: its presets, its raw setters and `try_disable`, which refuses a mandatory transform.
+
+Callers shape the pipeline through [`AnalyzeOptions`](../README.md), not by constructing a `PipelineConfig` directly.
+
+| Caller | Entry | Result |
+|---|---|---|
+| Editor | `AnalyzeOptions::for_lsp(meta)` | sets `TrivialInlining::Disabled` (and `EntryPoint::Optional`); `RunRequest::emits_code()` (which is `trivial_inlining.is_enabled()`) selects `PipelineConfig::for_lsp()` |
+| CLI | `AnalyzeOptions::for_user()` / `with_stdlib(meta)` | `TrivialInlining::Enabled` → `PipelineConfig::full()`, or `PipelineConfig::floor()` when the level runs no optional transform |
 
 ## `TransformsToggle`
 
@@ -149,20 +143,17 @@ or `TransformsToggle::floor()`. The CLI derives that bit from
 | `PipelineConfig::floor()` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower`. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is; [`overview.md`](overview.md) names them and gives each its reason. |
 | `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), and sets `lets = LetPropagation::ConstOnly` so an unwritten `let` keeps its name for hover. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
 
-The floor is *not* the empty table, and the distinction is load-bearing: a
-transform classified `Lower` is not an optimisation too valuable to skip, it is
-not optional at all. `escape_analyse` stamps the verdict `drop_insertion` reads
-to decide who owes a release, and without it neither reading of a surviving
-`HeapAlloc` is correct — which is why the floor is defined by the tier rather
-than by turning everything off.
+The floor is *not* the empty table, and the distinction is load-bearing. A transform classified `Lower` is not an optimisation too valuable to skip; it is not optional at all.
 
-And the floor is not the only way a pass can go missing:
-`AnalyzeOptions::with_disabled_transforms` names individual passes, which is how
-the introspection tooling attributes an effect to one. That door refuses a mandatory transform —
-`TransformsToggle::try_disable` returns `MandatoryTransform`, reported as an
-internal diagnostic rather than granted. So the `analyses_run` bit
-`escape_analysis` is one no configuration can leave false, which is what lets `drop_insertion` trust that
-every allocation carries a verdict and `assert_analyses_ran` hold it.
+`escape_analyse` stamps the verdict `drop_insertion` reads to decide who owes a release. Without it, neither reading of a surviving `HeapAlloc` is correct, which is why the floor is defined by the tier rather than by turning everything off.
+
+The floor is not the only way a pass can go missing. `AnalyzeOptions::with_disabled_transforms` names individual passes, which is how the introspection tooling attributes an effect to one. That door refuses a mandatory transform:
+
+1. `TransformsToggle::try_disable` returns `MandatoryTransform`.
+2. The refusal is reported as an internal diagnostic rather than granted.
+3. So the `analyses_run` bit `escape_analysis` is one no configuration can leave false.
+
+That is what lets `drop_insertion` trust that every allocation carries a verdict, and what lets `assert_analyses_ran` hold it.
 
 | Request | Answer |
 |---|---|
@@ -173,41 +164,26 @@ every allocation carries a verdict and `assert_analyses_ran` hold it.
 
 ## Why LSP disables some passes
 
-The LSP needs to see expressions **as the user wrote them** for
-hover / signature-help / goto-def. Transforms that rewrite or remove
-user expressions break the `HirNodeId` → source-span mapping, so
-`for_lsp()` turns off the fourteen transforms of its `SPAN_REWRITING` list
-(`hir_passes/config.rs`):
+The LSP needs to see expressions **as the user wrote them** for hover, signature-help and goto-def. Transforms that rewrite or remove user expressions break the `HirNodeId` → source-span mapping. So `for_lsp()` turns off the fourteen transforms of its `SPAN_REWRITING` list (`hir_passes/config.rs`). The table names the fourteen rewrites this page covers, with the reason each one is off.
 
-- `ctor_inline` splices a constructor body into the caller at the
-  `new C(...)` site; the original allocation shape vanishes from the index.
-- `factory_inline` replaces `f(args)` with the allocation `f` returns; hover
-  on the call would find a `new T(...)` the user never wrote at that position.
-- `inline_trivial` substitutes the callee's body; the original `Call`
-  shape vanishes from the index.
-- `dce` removes unused bindings.
-- `peephole` rewrites expression shapes (`a + 0` → `a`, etc.).
-- `strength_reduce` rewrites operators (`x * 2` → `x << 1`).
-- `self_tail_call` (TRE) rewrites the body into a `while(true)` and
-  replaces parameter reads with shadow locals.
-- `licm` moves a `let` out of the loop body, losing its source position.
-- `cse` rewrites repeated subexpressions into synthesised temporaries.
-- `auto_vectorize` rewrites the loop into a SIMD main loop + scalar tail.
-- `safe_field_narrow` rewrites a `SafeField` access node into a plain
-  `Field`; the LSP wants the source-shaped `?.` for hover / semantic tokens.
-- `gather_prefetch` prepends a statement built out of copies of the table, the
-  index array and the affine index, each carrying the original's span at a
-  position the user never wrote — and an editor never codegens, so the hint
-  buys it nothing to offset that.
-- `branch_outline` moves user statements into a synthesised `<name>$tail`;
-  hover on them would resolve inside a body the user never wrote.
-- `ptr_offset` replaces the `(p as i64 + k) as ptr<T>` cast nodes the user wrote
-  with an `AddrOf(Index …)` the span index never saw.
+| Transform | Why the LSP turns it off |
+|---|---|
+| `ctor_inline` | splices a constructor body into the caller at the `new C(...)` site; the original allocation shape vanishes from the index |
+| `factory_inline` | replaces `f(args)` with the allocation `f` returns; hover on the call would find a `new T(...)` the user never wrote at that position |
+| `inline_trivial` | substitutes the callee's body; the original `Call` shape vanishes from the index |
+| `dce` | removes unused bindings |
+| `peephole` | rewrites expression shapes (`a + 0` → `a`, etc.) |
+| `strength_reduce` | rewrites operators (`x * 2` → `x << 1`) |
+| `self_tail_call` (TRE) | rewrites the body into a `while(true)` and replaces parameter reads with shadow locals |
+| `licm` | moves a `let` out of the loop body, losing its source position |
+| `cse` | rewrites repeated subexpressions into synthesised temporaries |
+| `auto_vectorize` | rewrites the loop into a SIMD main loop + scalar tail |
+| `safe_field_narrow` | rewrites a `SafeField` access node into a plain `Field`; the LSP wants the source-shaped `?.` for hover and semantic tokens |
+| `gather_prefetch` | prepends a statement built out of copies of the table, the index array and the affine index, each carrying the original's span at a position the user never wrote; an editor never codegens, so the hint buys it nothing to offset that |
+| `branch_outline` | moves user statements into a synthesised `<name>$tail`; hover on them would resolve inside a body the user never wrote |
+| `ptr_offset` | replaces the `(p as i64 + k) as ptr<T>` cast nodes the user wrote with an `AddrOf(Index …)` the span index never saw |
 
-Beside the fourteen, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`, so
-a `let` bound to a literal keeps its identifier in the HIR rather than being
-replaced by the value — the same reason as the fourteen above, applied to a fold
-that does not have its own toggle row.
+Beside these, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`. A `let` bound to a literal then keeps its identifier in the HIR rather than being replaced by the value. This is the same reason as the rows above, applied to a fold that has no toggle row of its own.
 
 ## See also
 

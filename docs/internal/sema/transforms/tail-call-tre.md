@@ -88,9 +88,13 @@ the rewrite, which works on `return` statements, would not see the self-call.
 
 A tail self-return is rewritable only at the function **top level** or inside
 `if` branches. The rewrite does not descend into a loop, because a `continue`
-there would target the wrong loop. It does not descend into `try`,
+there would target the wrong loop.
+
+It does not descend into `try`,
 `synchronized` or `defer` either, because turning `return` into `continue` would
-skip the finalisation those constructs run. A self-call that does not qualify is
+skip the finalisation those constructs run.
+
+A self-call that does not qualify is
 left as an ordinary recursive call, which is correct, just not loop-optimised.
 
 ## Owned body locals
@@ -99,9 +103,13 @@ Eligibility constrains only the **parameters**. The body may still declare
 owned heap locals (`let b = new Thing()`, a `new T[n]` array). Their lifetimes
 stay correct because `drop_insertion`, a blocking-check transform that runs
 before this pass, has already placed the explicit scope-exit drop
-(`DropOwnedObject`, `StackDtor` or `DropArray`) ahead of the tail `return`. The
+(`DropOwnedObject`, `StackDtor` or `DropArray`) ahead of the tail `return`.
+
+The
 rewrite re-emits those drops unchanged and changes only the `Return` into the
-continue sequence. Each drop therefore runs before the `continue`, and the next
+continue sequence.
+
+Each drop therefore runs before the `continue`, and the next
 iteration re-initialises the local. The sample
 `tests/samples/compile_pass/optimize/tre_owned_body_local.axle` covers this.
 

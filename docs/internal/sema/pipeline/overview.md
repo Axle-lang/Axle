@@ -75,11 +75,14 @@ HIR even when a file does not compile; `run()` turns a non-empty diagnostic list
 into `Err`.
 
 Name registration always runs. An empty error list gates everything after it:
-once before the passes, once after the blocking checks, and again after each
-later step that can refuse (async lowering, the second reach verdict, the
-post-check transforms). Refusals found before the lowering — the AST vetting —
-enter the same list on both doors, so the LSP door and the strict door agree on
-what stops the passes; the strict door simply returns before lowering.
+
+- once before the passes;
+- once after the blocking checks;
+- again after each later step that can refuse (async lowering, the second reach verdict, the post-check transforms).
+
+Refusals found before the lowering (the AST vetting) enter the same list on both
+doors. The LSP door and the strict door therefore agree on what stops the passes.
+The strict door simply returns before lowering.
 
 ```text
 run_recovering()

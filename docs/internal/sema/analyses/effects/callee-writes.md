@@ -68,13 +68,16 @@ Two rows of the analyses table, one writer module, the shape `may_throw` and
 | `callee_writes` | `purity`, `arena_usage`, `nofree`, `template_body` (and `realloc_idiom`) | unknown (`TraitPolicy::Opaque`) | the pin needs `purity` and `nofree`; the dispatch rows are not whole until `trait_box_synth` |
 | `callee_writes_final` | `trait_box_synth`, `field_inline` | every body the rows can run (`TraitPolicy::Expand`) | immediately before `loop_bounds_hoist`, on the bodies it reads |
 
-Both rows are `PassTier::Optimise` and flip no `analyses_run` bit: an unstamped
-function reads `Anything`, which is every reader's conservative answer. The
-rows sit after `call_effects`, not before it: the pin needs `purity`, which runs
-after `call_effects`, so the first `call_effects` run sees every function at
-`Anything`. A call graph that cannot be built leaves every function at
-`Anything` and files the refusal in the decision journal (`CalleeWrites`,
-declined `CallGraphNotBuilt`), so the fallback is not read as an unrun row.
+Both rows are `PassTier::Optimise` and flip no `analyses_run` bit. An unstamped
+function reads `Anything`, which is every reader's conservative answer.
+
+The rows sit after `call_effects`, not before it. The pin needs `purity`, which
+runs after `call_effects`, so the first `call_effects` run sees every function at
+`Anything`.
+
+A call graph that cannot be built leaves every function at `Anything`. It files the
+refusal in the decision journal (`CalleeWrites`, declined `CallGraphNotBuilt`), so
+the fallback is not read as an unrun row.
 
 Guard beside the unit tests: `crates/2-sema/axle_sema/tests/callee_writes_agreement.rs`
 holds the purity floor over the corpus — a function purity proves to write and
@@ -90,12 +93,13 @@ not prove, one `ScalarStores`).
 | `preserves_caller_locals` (`CallEffectPass`), on a callee whose mask lets nothing out | a `Function` or resolved `Method` keeps the caches, pointer arguments included | a `Function` keeps them only when every argument is a by-value scalar | same as `ScalarStores`; a `Method` is refused |
 | `caller_buffers` (`CallEffectPass`), on a callee whose mask lets nothing out | `Stay` | `Stay`: no buffer moves, so codegen keeps the cached buffer pointers | `MayMove` |
 
-Each reader lifts a snapshot of the field before it walks bodies mutably: the
-relational pass and `call_effects` a `HashSet<FunctionId>` of the functions
-summarised `Nothing` (`RelationalInputs::writes_nothing`,
-`CallEffectPass::writes_nothing`, and `CallEffectPass::moves_no_buffer` for the
-ones at most `ScalarStores`), the hoist a `StableCallees` table of the
-slots (`loop_bounds_hoist`, which requires `callee_writes_final`).
+Each reader lifts a snapshot of the field before it walks bodies mutably:
+
+| Reader | Snapshot |
+|---|---|
+| relational pass | a `HashSet<FunctionId>` of the functions summarised `Nothing` (`RelationalInputs::writes_nothing`) |
+| `call_effects` | the same set (`CallEffectPass::writes_nothing`), and `CallEffectPass::moves_no_buffer` for the ones at most `ScalarStores` |
+| loop-bounds hoist (`loop_bounds_hoist`, which requires `callee_writes_final`) | a `StableCallees` table of the slots |
 
 ## What it does not answer
 

@@ -13,7 +13,7 @@ Code: `crates/2-sema/axle_sema_passes/src/hir_passes/reach/`. Stamp:
 
 ## Where it runs
 
-```
+```text
  pre-check ─▶ string passes ─▶ reach ─▶ blocking checks ─▶ async lowering ─▶ reach ─▶ post-check ─▶ analyses
                                (drop_unjudged)                              (run)
                                dependencies only                            every crate

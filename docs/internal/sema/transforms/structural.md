@@ -21,11 +21,11 @@ the removal until a round removes nothing:
 - **A pure expression statement.** A bare expression statement with no side
   effect is dropped. `f();` is kept, because the call is the side effect.
 
-"Pure" means the `is_pure_arith_leaf` predicate used by the inliner. It admits
-literals, locals, parameters, `self`, and arithmetic, bit and comparison trees
-over those. Anything reachable through a call, a field, an index or an
-allocation is kept, because the initializer may have allocated, written or
-thrown.
+"Pure" means the `is_pure_arith_leaf` predicate used by the inliner. It admits literals,
+locals, parameters, `self`, and arithmetic, bit and comparison trees over those.
+
+Anything reachable through a call, a field, an index or an allocation is kept. The
+initializer may have allocated, written or thrown.
 
 ```axle
 let a = 5;      // read only by b, which is dead: a is dropped on round 2
@@ -59,11 +59,12 @@ all of the following hold:
 - The target is a `Function`, or a `Method` whose body the class's method table
   names (`HirProgram::resolve_call_fid`). `self` reads the receiver argument.
 
-Some accessors keep their call. A **scalar** read such as `size()` or `get(i)`
-keeps its call, because the relational and conditional-fault analyses model the
-accessor at the call. A field read in its place would hand them a value they do
-not know. An accessor returning a `string`, an object or a `Shared<T>` keeps its
-call too.
+Some accessors keep their call:
+
+- A **scalar** read such as `size()` or `get(i)` keeps its call, because the relational
+  and conditional-fault analyses model the accessor at the call. A field read in its
+  place would hand them a value they do not know.
+- An accessor returning a `string`, an object or a `Shared<T>` keeps its call too.
 
 ```text
   before                                    after
@@ -156,14 +157,16 @@ once per inner iteration and nothing else touching the buffer, every cell is
 written once before the nest ends. The extents are integer literals, which is
 what a `const` reads as once constants are folded.
 
-The callee clause asks one question, whether evaluating the stored value can
-leave the iteration. A callee that raises would leave the tail of the buffer raw
-for a `catch` to read, so `HirFunction::may_raise_or_suspend` decides: the set of
-functions answering no is collected before the pass rewrites anything
-(`QuietCallees`) and read through `HirExpr::is_read_only_but_for_quiet_calls`. A
-trap aborts the process and observes nothing, so it does not count. A method may
-be overridden and a trait call selects its body at run time, so neither has a
-single body to ask; a builtin is refused unasked.
+The callee clause asks one question: can evaluating the stored value leave the iteration?
+
+A callee that raises would leave the tail of the buffer raw for a `catch` to read. So
+`HirFunction::may_raise_or_suspend` decides, and the set of functions answering no is
+collected before the pass rewrites anything (`QuietCallees`). It is read through
+`HirExpr::is_read_only_but_for_quiet_calls`.
+
+A trap aborts the process and observes nothing, so it does not count. A method may be
+overridden, and a trait call selects its body at run time. Neither has a single body to
+ask. A builtin is refused unasked.
 
 One false positive would expose uninitialised memory. The matcher therefore
 declines whenever it cannot prove the form, and a declined fill keeps its zero.

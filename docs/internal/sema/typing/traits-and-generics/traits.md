@@ -1,13 +1,13 @@
 # Traits
 
-**What this page answers:** what a trait is at the HIR level, how a class, struct
-or enum is checked against a contract, how a header-less value is boxed into a
-trait-typed slot, and how a trait application carries its type arguments. **Why
-it is shaped this way:** a trait-typed call dispatches by the receiver's RTTI word
-through a per-`(trait, class)` row, so every pair must have a row, and every
-coercion that changes representation must build a box. **How to read it:** the
-contract and default-method rules come first; the value-to-trait coercion section
-is the representation decision; the generic-trait section covers the arguments.
+- **What this page answers:** what a trait is at the HIR level, how a class, struct
+  or enum is checked against a contract, how a header-less value is boxed into a
+  trait-typed slot, and how a trait application carries its type arguments.
+- **Why it is shaped this way:** a trait-typed call dispatches by the receiver's RTTI word
+  through a per-`(trait, class)` row, so every pair must have a row, and every
+  coercion that changes representation must build a box.
+- **How to read it:** the contract and default-method rules come first; the value-to-trait
+  coercion section is the representation decision; the generic-trait section covers the arguments.
 
 ## Traits are the capability contract
 
@@ -22,7 +22,9 @@ supertrait it inherits from; a redeclaration keeps the inherited signature
 (`hir_checks::traits::trait_redeclared_methods`, E0803). The arms of the
 `switch` are the classes serving the *receiver's* trait
 (`HirProgram::trait_call_arms`): a value typed `InputStream` calling a slot
-`Closeable` declares reaches `InputStream` implementers only. The emitted `method_index` indexes the declaring
+`Closeable` declares reaches `InputStream` implementers only.
+
+The emitted `method_index` indexes the declaring
 trait's `trait_dispatch_rows` row, so losing that order is not a matter of
 picking another equivalent body: it indexes another row
 (`test_trait_dispatch_redeclared_method_resolves_against_the_receivers_own_contract`). The trait surface carries:
@@ -34,7 +36,9 @@ picking another equivalent body: it indexes another row
   `has_default` **and** a `trait_default_impls` entry exists for the omission —
   the one table the dispatch row also reads, so conformance cannot accept a
   default the row cannot supply; without the entry it raises E0026,
-  `trait_default_unavailable`). The graft is split across two passes so it is
+  `trait_default_unavailable`).
+
+  The graft is split across two passes so it is
   order-independent: pass 1 (`type_def::reserve_trait_default_grafts`, from
   `preregister_ids::on_class`) takes the decision from the AST — which
   defaulted methods the class omits — reserves a `FunctionId`, and records the
@@ -44,6 +48,7 @@ picking another equivalent body: it indexes another row
   (`convert_default_method`, a `Method`-kind free function pinned on the class
   so `self.…` resolves). **Static dispatch** (concrete receiver) falls back
   through `trait_fallback::try_trait_default_method` → `HirCallTarget::Function`.
+
   **Dynamic dispatch** (trait-typed receiver) works because the graft fid fills
   the omitted contract slot in `program.trait_dispatch_rows`
   (`axle_sema_facts::call::trait_rows::build_table`), so a `TraitMethod` call
@@ -69,15 +74,21 @@ picking another equivalent body: it indexes another row
   enums. A workspace lowers every crate into one program, but a dependency's
   AST is gone by the time its dependent is lowered, so `record_exports` keeps
   each trait's declaration beside its id (`ExportTable::trait_source`, with the
-  supertraits resolved in the declaring crate). `type_def::trait_source`'s
+  supertraits resolved in the declaring crate).
+
+  `type_def::trait_source`'s
   `TraitScope` is the one door pass 1 and pass 3 read: a name in the unit's own
   trait map, or a name an import bound to a dependency trait's id. The closure
   walk is by id for a dependency trait, because a supertrait name written there
-  may mean nothing in the dependent crate. The body is lowered in the
+  may mean nothing in the dependent crate.
+
+  The body is lowered in the
   implementer's crate against the trait's **resolved contract**
   (`convert_dependency_default_method`: parameters, return and `throws` come
   from `HirTraitMethod`, so a type the dependent crate never imported still
-  resolves). A body is carried only when it names nothing but literals, `self`,
+  resolves).
+
+  A body is carried only when it names nothing but literals, `self`,
   the method's own parameters and the methods and fields reached through them
   (`type_def/trait_default_carry.rs`); any other body — a free function, a type
   written by name, a local declaration — and a generic trait are refused with
@@ -170,14 +181,22 @@ service the contract:
   under a lent argument would release what the caller still owns and a
   borrowing body under `own` would leak — both E0029. The receiver is not held
   to it: the stdlib streams close and read through `mut self` under `self`
-  contracts, and a borrowed receiver is not otherwise held read-only. An `impl Trait for Type` block asks the same question of each non-receiver parameter through `HirProgram::parameter_honours_contract` (ownership honours **and** the call convention is the same, since a `mut` struct goes by address and the block is judged before `passing` is stamped); its receiver must match exactly. The check re-walks the full
+  contracts, and a borrowed receiver is not otherwise held read-only.
+
+  An `impl Trait for Type` block asks the same question of each non-receiver parameter through `HirProgram::parameter_honours_contract` (ownership honours **and** the call convention is the same, since a `mut` struct goes by address and the block is judged before `passing` is stamped); its receiver must match exactly.
+
+  The check re-walks the full
   **base chain**, so an inherited / overriding method whose signature drifts
-  from the contract is caught (E0029), not silently accepted. A **static**
+  from the contract is caught (E0029), not silently accepted.
+
+  A **static**
   class method never satisfies an instance contract: `TraitBinding::signature_matches`
   (`axle_hir`) rejects a receiver-less method (trait dispatch prepends a receiver with no
   parameter slot to land in), so the contract method is reported missing
   (**E0026**). `HirProgram::class_satisfies_trait` is the reusable structural predicate
-  the bound check also calls. A **struct** or **enum** satisfies a trait too:
+  the bound check also calls.
+
+  A **struct** or **enum** satisfies a trait too:
   a value type carries no base chain, so conformance walks its
   `value_type_trait_closure` and resolves each contract slot through the
   type's own inherent `methods` (`resolve_value_method_fid`) — the same
@@ -218,13 +237,18 @@ A header-less value that *satisfies* a trait also **coerces into a trait-typed
 slot**. This covers a **primitive** and a **value type** — a `struct` / `enum`,
 both stored inline with no `__type_id` header — equipped by an impl block, or a
 struct/enum that names the trait in its `:` clause. When such a
-value flows into a trait-typed slot — a call/ctor argument (`take(v)` for `fn
-take(x : D)`, through a resolved or a trait-typed receiver alike), a variable
-init (`let x : D = v;`), a store (`x = v;`, `obj.f = v;`, `xs[i] = v;`), a
-struct literal's field or a function return —
-`calls::traits::trait_box::try_box_coercion` wraps it in a synthesised one-field **box
-class** laid out so its RTTI tag sits at offset 0 like any class. Every one of
-those boundaries reaches it through `coerce::slot_fit::fit_to_declared_slot`
+value flows into a trait-typed slot, `calls::traits::trait_box::try_box_coercion`
+wraps it in a synthesised one-field **box class** laid out so its RTTI tag sits at
+offset 0 like any class.
+
+The boundaries are:
+
+- a call or ctor argument, through a resolved or a trait-typed receiver alike (`take(v)` for `fn take(x : D)`);
+- a variable init (`let x : D = v;`);
+- a store (`x = v;`, `obj.f = v;`, `xs[i] = v;`);
+- a struct literal's field or a function return.
+
+Every one of those boundaries reaches it through `coerce::slot_fit::fit_to_declared_slot`
 (`signature::coerce_call_args` for arguments, `stmt::var_decl` for the init,
 `assignment::assign` for a store, `stmt::return_stmt` against the
 builder-pinned `current_return_type` for the return; the late
@@ -362,7 +386,9 @@ A `struct` or `enum` clause takes bare names, so type arguments on one are a par
 - A trait is **not monomorphised** the way a class is. `Box<i32>` is a second `HirTypeDef` with its own `TypeId`, which is where its arguments live; a trait application has no such second id — one declaration carries the dispatch rows, the conformance edges and the RTTI path — so the arguments ride on the type instead.
 - A call through the value binds the contract with them (`HirTraitMethod::with_type_params_bound`): `Source<i32>`'s `pull(self) : T` is an `i32` at that site, and `push(self, v : T)` takes one. Only a slot that *is* a type parameter is rewritten; one nested in another type (`Wrapper<T>`) is that type's own argument list, which no edge records — see the Limits table below.
 - A method reached through `extends` is written over the **declaring** trait's parameters. The lowering of `trait Sub<T> : Source<T>` records a row in `trait_edge_args` owned by `Sub` (not by a class), carrying the arguments it applies `Source` to in its own scope; `closure_args_of(class, Source)` binds them to what the class wrote for `Sub` (`class C : Sub<i32>` binds `Source`'s `T` to `i32`), and conformance reads the slots through that answer.
-- Two applications are one type only when they agree on their arguments (`assignability::rules`, refined by the clause check in `assignability::is_assignable_in_program`, the one door): a `Source<string>` does not reach a `Source<i32>` slot, because the callee would read its contract through arguments the value does not satisfy. A **class** value reaches an applied slot when its own clause bound the same arguments — or through a coercion box, which writes no clause. A **trait** reference reaches one only with its own arguments, so a bare reference and an application of *another* trait reach none: neither states this trait's arguments, and this test does not follow the supertrait edges conformance follows (see the Limits table). An applied value reaches a **bare** slot freely: the slots it leaves unbound are the ones the callee cannot type.
+- Two applications are one type only when they agree on their arguments (`assignability::rules`, refined by the clause check in `assignability::is_assignable_in_program`, the one door): a `Source<string>` does not reach a `Source<i32>` slot, because the callee would read its contract through arguments the value does not satisfy. A **class** value reaches an applied slot when its own clause bound the same arguments — or through a coercion box, which writes no clause.
+  - A **trait** reference reaches one only with its own arguments, so a bare reference and an application of *another* trait reach none: neither states this trait's arguments, and this test does not follow the supertrait edges conformance follows (see the Limits table).
+  - An applied value reaches a **bare** slot freely: the slots it leaves unbound are the ones the callee cannot type.
 - Codegen adds no case of its own: a trait object lowers to the object pointer either way, and the dispatch still keys on the declaration.
 
 ## See also

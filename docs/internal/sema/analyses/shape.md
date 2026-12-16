@@ -86,12 +86,18 @@ What counts, and what keeps the flag `false`:
 | a constructor that may throw (`may_throw`) | `false`: a `self.field = <throwing expr>` unwinds before its store lands, so the field and every field the throw skips stay unwritten |
 | a class with a base class, or with zero fields | `false` |
 
-**Which way a wrong answer fails.** A wrong `false` costs a memset. A wrong `true`
-skips it, and the synthesised destructor then builds an owned field's teardown on
-the strength of that memset (`DropOwnedObject { nullable: true }`): an unwritten
-field holds allocator garbage, the null guard waves it through, and the
-teardown frees an address the program never owned. The two terminator guards in
-`body_writes_every_field` are the load-bearing point of the file.
+**Which way a wrong answer fails.**
+
+| Wrong answer | Cost |
+|---|---|
+| `false` | a memset is kept: a missed optimisation |
+| `true` | the memset is skipped, and the synthesised destructor builds an owned field's teardown on the strength of it (`DropOwnedObject { nullable: true }`) |
+
+With a wrong `true`, an unwritten field holds allocator garbage. The null guard
+waves it through, and the teardown frees an address the program never owned.
+
+The two terminator guards in `body_writes_every_field` are the load-bearing point
+of the file.
 
 ## `loop_shape.rs`
 
@@ -179,8 +185,9 @@ emits `builtins::emit_hash_seed_init`, the two
 `hash_key` site — the inline SplitMix64 mix for integer / class keys, the
 `hashStringSeeded` call for string keys — loads those two globals.
 
-**Why a whole-program scan and not a flip at the lowering site.** A
-`hash_key` call reaches the program through two disjoint doors:
+**Why a whole-program scan and not a flip at the lowering site.**
+
+A `hash_key` call reaches the program through two disjoint doors:
 
 1. AST lowering of a user source that spells `hash_key(k)`;
 2. instantiation of a stdlib container template (`HashMap<K, V>` /
@@ -188,23 +195,28 @@ emits `builtins::emit_hash_seed_init`, the two
    `stdlib_class::instantiate` and never crosses the AST lowerer (see
    [`../lowering/stdlib-generic-monomorphisation.md`](../lowering/stdlib-generic-monomorphisation.md)).
 
-A flag flipped at door 1 answers for door 1 only — and door 2 is the one
-every real program uses. The analysis instead keys on the property codegen
-itself dispatches on (a `HirCallTarget::Builtin` naming `hash_key`), so both
-doors, and any future third one, report the same answer.
+A flag flipped at door 1 answers for door 1 only, and door 2 is the one every real
+program uses. The analysis instead keys on the property codegen itself dispatches
+on (a `HirCallTarget::Builtin` naming `hash_key`). So both doors, and any future
+third one, report the same answer.
 
-**Which way conservative runs.** Over-approximating costs one runtime draw
-and two stores in the prologue of a program that never hashes.
-Under-approximating ships a key of zero: every hash degenerates to the
-unkeyed public mix (`hash_key(s)` becomes exactly
-`std::text::hashing::hashString(s)`), the HashDoS resistance the containers
-advertise is gone, and — an `internal` global that is never stored being a
-constant to LLVM — GlobalOpt is free to fold the zero into every use. So the
-analysis runs **last** in the schedule, after every body-rewriting pass, and
-flags a call it sees whether or not that call is reachable. The unset default
-is the unsafe direction, so `assert_analyses_ran` checks the bit with a plain
-`assert!`, with no `cfg(debug_assertions)` gate, so it fires in every build
-where it is called.
+**Which way conservative runs.** Over-approximating costs one runtime draw and two
+stores in the prologue of a program that never hashes.
+
+Under-approximating ships a key of zero:
+
+1. every hash degenerates to the unkeyed public mix (`hash_key(s)` becomes exactly
+   `std::text::hashing::hashString(s)`);
+2. the HashDoS resistance the containers advertise is gone;
+3. an `internal` global that is never stored is a constant to LLVM, so GlobalOpt is
+   free to fold the zero into every use.
+
+So the analysis runs **last** in the schedule, after every body-rewriting pass. It
+flags a call it sees whether or not that call is reachable.
+
+The unset default is the unsafe direction. `assert_analyses_ran` therefore checks the
+bit with a plain `assert!`, with no `cfg(debug_assertions)` gate, so it fires in every
+build where it is called.
 
 Guards: `tools/watchdogs/check_hash_seed_before_use.sh` keeps the writer a
 whole-program analysis and the analysis scheduled;

@@ -1,18 +1,20 @@
 # Stdlib class synthesis
 
-**What.** How sema turns a stdlib class, trait, enum, struct or generic
-application named by user code into a definition of the program being
-compiled. **Why.** The stdlib metadata blob is the only description of the
-library a user unit has, so each stdlib name must become a program-local
-`HirTypeDef` whose layout, constructor shape and FFI symbols match what the
-library was compiled against. **How to read.** The roster below names the
-files; [How it works](#how-it-works) gives the sequence; the generic
-instantiation and value-type sections cover the two harder cases; the
-Limits table lists what is not wired.
+- **What.** How sema turns a stdlib class, trait, enum, struct or generic
+  application named by user code into a definition of the program being
+  compiled.
+- **Why.** The stdlib metadata blob is the only description of the
+  library a user unit has, so each stdlib name must become a program-local
+  `HirTypeDef` whose layout, constructor shape and FFI symbols match what the
+  library was compiled against.
+- **How to read.** The roster below names the
+  files; [How it works](#how-it-works) gives the sequence; the generic
+  instantiation and value-type sections cover the two harder cases; the
+  Limits table lists what is not wired.
 
 `hir_builder/stdlib_class/` synthesises `HirType` for stdlib classes referenced by user code without explicit `use`. Split into role-specific sub-modules:
 
-```
+```text
 stdlib_class/
 ├── mod.rs                   — entry / dispatch (also: `synthesize_module_namespace`
 │                              for `use std::module` reachability)
@@ -112,7 +114,7 @@ and one with no receiver to invent is a free function of its module.
 
 ## How it works
 
-```
+```text
 name written in user code (annotation, catch, throw, `!` clause, call)
         │
         ▼
@@ -143,6 +145,7 @@ generic application ──► instantiate/   clone the template per concrete arg
      answers `ParentBlock::CyclicExtends` for is reported
      (`stdlib_metadata_class_cycle`, a malformed blob) and dropped, because
      its placeholder would hand the child an empty layout with nothing red.
+
      The name is inserted around that single lookup and removed after it, not
      around the whole of `materialise`: the field walk and the method table
      re-enter `synthesize` for every type they name, and a *descendant*
@@ -273,7 +276,9 @@ The **handle-vs-regular** verdict is `declares_native_instance_method` (see "The
   an **extern** `Constructor` bound to the `__ctor` symbol `stdlib.bc` exports.
   Methods reuse `synthesise_native_fn` (the mangled extern resolves against the
   compiled body). `StringBuilder` (`axle/text/text.axle`) is the first such
-  class. Two enablers make the symbols line up: `build.rs::rewrite_stdlib_names`
+  class.
+
+  Two enablers make the symbols line up: `build.rs::rewrite_stdlib_names`
   mangles a non-generic `Class::__ctor` through `mangle_method`, and
   `type_ref::lower_type_ref` collapses a doubled `HeapOwned` (a class name
   already resolves to `HeapOwned(User)`, so a metadata `HeapOwned<Class>`
