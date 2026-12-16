@@ -7,9 +7,9 @@
 //!
 //! The outer mask changes no value, since the difference is already below `M`.
 //! It states, in a form the back end reads, that the result has no bit above
-//! the divisor's width: without it the remainder the fold replaces is no longer
-//! visibly non-negative, and a later remainder by a runtime divisor stays the
-//! signed instruction.
+//! the divisor's width: without it the value the fold yields is not visibly
+//! non-negative, and a later remainder by a runtime divisor stays the signed
+//! instruction.
 
 use axle_diagnostics::Span;
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
@@ -40,7 +40,8 @@ impl NodeBuilder for MersenneFold<'_> {
 
 impl MersenneFold<'_> {
     /// `x % M` for a dividend the divisor admitted. The dividend and the sum are
-    /// each read twice, and every second read is a copy owning fresh node ids.
+    /// each read twice (counted by [`super::dividend::DIVIDEND_EVALUATIONS`]), and
+    /// every second read is a copy owning fresh node ids.
     pub(super) fn build(&mut self, dividend: HirExpr) -> HirExpr {
         let mut high_source = dividend.clone();
         refresh_subtree_ids(&mut high_source, self.ids);

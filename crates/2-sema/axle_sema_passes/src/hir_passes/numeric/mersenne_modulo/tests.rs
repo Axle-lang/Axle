@@ -15,11 +15,17 @@ use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::visitor::HirVisitMut;
 
+use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
+
 use super::divisor::MersenneDivisor;
 use super::MersenneFolder;
 
 /// `2^31 - 1`, the divisor of the Park-Miller generator.
 const PARK_MILLER_MODULUS: i128 = 2_147_483_647;
+/// The shift `k` with `PARK_MILLER_MODULUS = 2^k - 1`.
+const PARK_MILLER_SHIFT: u32 = 31;
+/// The multiplier of the Park-Miller generator, `7^5`.
+const PARK_MILLER_MULTIPLIER: i128 = 48_271;
 /// The first node id the test allocator mints, far from the ids the hand-built
 /// nodes carry.
 const FIRST_FRESH_ID: u32 = 1_000;
@@ -65,11 +71,11 @@ fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr, ty: &HirType) -> HirExpr {
 fn remainder(dividend: HirExpr, modulus: i128, ty: &HirType, proven: Option<Interval>) -> HirExpr {
     let mut site = arith(ArithOp::Mod, dividend, literal(modulus, ty), ty);
     if let (Some(interval), HirExprKind::ArithBinary(binary)) = (proven, &mut site.kind) {
-        binary.div_mut().lhs_range = Stamped::new(
+        binary.div_mut().set_lhs_range(Stamped::new(
             ProvenRange::Proven(interval),
             PassId::Range,
             Reason::ProvenNonNegativeCount,
-        );
+        ));
     }
     site
 }
@@ -176,7 +182,7 @@ fn test_fold_is_wrong_exactly_one_past_the_window() {
     // The bound is tight: the value that follows it is the first the single
     // subtract cannot finish, so the gate's refusal there is not slack.
     let ty = HirType::I64;
-    for shift in EXHAUSTIVE_SHIFTS.into_iter().chain([31]) {
+    for shift in EXHAUSTIVE_SHIFTS.into_iter().chain([PARK_MILLER_SHIFT]) {
         let modulus = (1i128 << shift) - 1;
         let bound = largest_exact(modulus, IntKind::I64);
         let site = folded(modulus, &ty, Interval::range(0, bound))
@@ -197,7 +203,7 @@ fn test_fold_equals_remainder_at_the_boundaries_of_the_park_miller_divisor() {
     let bound = largest_exact(m, IntKind::I64);
     let site = folded(m, &ty, Interval::range(0, bound))
         .expect("a dividend proven up to the bound is folded");
-    let two_to_k = 1i128 << 31;
+    let two_to_k = 1i128 << PARK_MILLER_SHIFT;
     let boundaries = [
         0,
         1,
@@ -214,7 +220,7 @@ fn test_fold_equals_remainder_at_the_boundaries_of_the_park_miller_divisor() {
         m * two_to_k + m - 1,
         bound - 1,
         bound,
-        48_271 * (m - 1),
+        PARK_MILLER_MULTIPLIER * (m - 1),
     ];
     for x in boundaries {
         assert_eq!(evaluate(&site, x, IntKind::I64), x % m, "x = {x}");
@@ -329,19 +335,27 @@ fn test_gate_refuses_a_dividend_that_could_fault_or_is_large() {
 #[test]
 fn test_fold_of_a_product_dividend_keeps_the_site_id_and_mints_fresh_ones() {
     let ty = HirType::I64;
-    let product = arith(ArithOp::Mul, dividend_local(&ty), literal(48_271, &ty), &ty);
+    let product = arith(
+        ArithOp::Mul,
+        dividend_local(&ty),
+        literal(PARK_MILLER_MULTIPLIER, &ty),
+        &ty,
+    );
     let mut site = remainder(
         product,
         PARK_MILLER_MODULUS,
         &ty,
-        Some(Interval::range(0, 48_271 * (PARK_MILLER_MODULUS - 1))),
+        Some(Interval::range(
+            0,
+            PARK_MILLER_MULTIPLIER * (PARK_MILLER_MODULUS - 1),
+        )),
     );
-    site.id = HirNodeId::new(7);
+    site.id = HirNodeId::new(SITE_NODE);
     run_fold(&mut site);
     assert!(!is_remainder(&site));
-    assert_eq!(site.id, HirNodeId::new(7));
+    assert_eq!(site.id, HirNodeId::new(SITE_NODE));
     for x in [0, 1, PARK_MILLER_MODULUS - 1, 123_456_789] {
-        let value = x * 48_271;
+        let value = x * PARK_MILLER_MULTIPLIER;
         assert_eq!(
             evaluate(&site, x, IntKind::I64),
             value % PARK_MILLER_MODULUS
@@ -372,4 +386,212 @@ fn test_gate_refuses_a_dividend_of_a_different_type_from_its_result() {
     );
     run_fold(&mut same_type);
     assert!(!is_remainder(&same_type));
+}
+
+// ── The decision journal ────────────────────────────────────────────
+
+/// The id the remainder under test carries, so a line can be told to name it.
+const SITE_NODE: u32 = 7;
+/// A dividend interval inside the window of every divisor the tests use.
+const SMALL_DIVIDEND: Interval = Interval::Range { lo: 0, hi: 100 };
+/// `2^32 - 1`: a Mersenne literal whose shift is the width of a 32-bit type.
+const FULL_WIDTH_MODULUS: i128 = 4_294_967_295;
+
+/// Run the fold over `site` with a recorder live and hand back what was filed.
+fn journalled(site: &mut HirExpr) -> Vec<Decision> {
+    let recording = recorder().expect("a fresh thread is not recording");
+    run_fold(site);
+    recording.take()
+}
+
+/// The one line a considered remainder files.
+fn the_line(mut log: Vec<Decision>) -> Decision {
+    assert_eq!(log.len(), 1, "one remainder, one line: {log:?}");
+    log.remove(0)
+}
+
+/// `dividend % modulus` in `ty`, named `SITE_NODE`.
+fn named_remainder(
+    dividend: HirExpr,
+    modulus: i128,
+    ty: &HirType,
+    proven: Option<Interval>,
+) -> HirExpr {
+    let mut site = remainder(dividend, modulus, ty, proven);
+    site.id = HirNodeId::new(SITE_NODE);
+    site
+}
+
+fn declined(line: &Decision, blocker: Blocker) {
+    assert_eq!(line.outcome, Outcome::Declined(blocker), "{line:?}");
+    assert_eq!(line.subject, Subject::RemainderFold);
+    assert_eq!(line.node, Some(HirNodeId::new(SITE_NODE)));
+    assert_eq!(line.pass, "mersenne_modulo");
+}
+
+#[test]
+fn test_journal_admitted_remainder_files_the_window_rule() {
+    let ty = HirType::I64;
+    let mut site = named_remainder(
+        dividend_local(&ty),
+        PARK_MILLER_MODULUS,
+        &ty,
+        Some(SMALL_DIVIDEND),
+    );
+    let line = the_line(journalled(&mut site));
+    assert_eq!(
+        line.outcome,
+        Outcome::Applied(Reason::DividendInsideMersenneWindow)
+    );
+    assert_eq!(line.subject, Subject::RemainderFold);
+    assert_eq!(line.node, Some(HirNodeId::new(SITE_NODE)));
+    assert!(line.detail.contains("2147483647"), "{}", line.detail);
+    assert!(!is_remainder(&site), "the fold was applied");
+}
+
+#[test]
+fn test_journal_operand_types_that_differ_name_the_type_premise() {
+    let mut site = named_remainder(
+        dividend_local(&HirType::I32),
+        PARK_MILLER_MODULUS,
+        &HirType::I64,
+        Some(SMALL_DIVIDEND),
+    );
+    declined(
+        &the_line(journalled(&mut site)),
+        Blocker::OperandTypesDiffer,
+    );
+}
+
+#[test]
+fn test_journal_divisor_that_is_not_a_literal_names_the_literal_premise() {
+    let ty = HirType::I64;
+    let mut site = arith(ArithOp::Mod, dividend_local(&ty), dividend_local(&ty), &ty);
+    site.id = HirNodeId::new(SITE_NODE);
+    declined(&the_line(journalled(&mut site)), Blocker::DivisorNotLiteral);
+}
+
+#[test]
+fn test_journal_divisor_that_is_not_mersenne_names_the_literal() {
+    let ty = HirType::I64;
+    let mut site = named_remainder(dividend_local(&ty), 100, &ty, Some(SMALL_DIVIDEND));
+    let line = the_line(journalled(&mut site));
+    declined(&line, Blocker::DivisorNotMersenne);
+    assert!(line.detail.contains("100"), "{}", line.detail);
+}
+
+#[test]
+fn test_journal_divisor_below_the_smallest_shift_names_the_shift() {
+    let ty = HirType::I64;
+    let mut site = named_remainder(dividend_local(&ty), 1, &ty, Some(SMALL_DIVIDEND));
+    let line = the_line(journalled(&mut site));
+    declined(&line, Blocker::DivisorNotMersenne);
+    assert!(line.detail.contains("smallest"), "{}", line.detail);
+    let smallest = format!("2^{} - 1", super::divisor::MIN_MERSENNE_SHIFT);
+    assert!(line.detail.contains(&smallest), "{}", line.detail);
+}
+
+#[test]
+fn test_journal_divisor_shift_outside_the_width_names_the_width() {
+    let ty = HirType::U32;
+    let mut site = named_remainder(
+        dividend_local(&ty),
+        FULL_WIDTH_MODULUS,
+        &ty,
+        Some(SMALL_DIVIDEND),
+    );
+    let line = the_line(journalled(&mut site));
+    declined(&line, Blocker::DivisorShiftOutsideWidth);
+    assert!(line.detail.contains("32 bits"), "{}", line.detail);
+}
+
+#[test]
+fn test_journal_dividend_without_a_proof_names_the_missing_range() {
+    let ty = HirType::I64;
+    let mut site = named_remainder(dividend_local(&ty), PARK_MILLER_MODULUS, &ty, None);
+    declined(
+        &the_line(journalled(&mut site)),
+        Blocker::DividendRangeNotProven,
+    );
+}
+
+#[test]
+fn test_journal_dividend_that_may_be_negative_names_the_window_and_the_interval() {
+    let ty = HirType::I64;
+    let mut site = named_remainder(
+        dividend_local(&ty),
+        PARK_MILLER_MODULUS,
+        &ty,
+        Some(Interval::range(-1, 10)),
+    );
+    let line = the_line(journalled(&mut site));
+    declined(&line, Blocker::DividendOutsideExactWindow);
+    assert!(line.detail.contains("-1 to 10"), "{}", line.detail);
+}
+
+#[test]
+fn test_journal_dividend_that_could_fault_names_the_operation() {
+    let ty = HirType::I64;
+    let quotient = arith(ArithOp::Div, dividend_local(&ty), literal(3, &ty), &ty);
+    let mut site = named_remainder(quotient, PARK_MILLER_MODULUS, &ty, Some(SMALL_DIVIDEND));
+    let line = the_line(journalled(&mut site));
+    declined(&line, Blocker::DividendNotCheapToRepeat);
+    assert!(line.detail.contains("division"), "{}", line.detail);
+}
+
+#[test]
+fn test_journal_dividend_with_too_many_nodes_names_the_count() {
+    let ty = HirType::I64;
+    let mut wide = dividend_local(&ty);
+    for _ in 0..5 {
+        wide = arith(ArithOp::Add, wide, dividend_local(&ty), &ty);
+    }
+    let mut site = named_remainder(wide, PARK_MILLER_MODULUS, &ty, Some(SMALL_DIVIDEND));
+    let line = the_line(journalled(&mut site));
+    declined(&line, Blocker::DividendNotCheapToRepeat);
+    assert!(line.detail.contains("11 nodes"), "{}", line.detail);
+}
+
+/// Only an integer `%` was ever a candidate: an addition files nothing.
+#[test]
+fn test_journal_expression_that_is_not_a_remainder_files_nothing() {
+    let ty = HirType::I64;
+    let mut sum = arith(ArithOp::Add, dividend_local(&ty), literal(1, &ty), &ty);
+    assert!(journalled(&mut sum).is_empty());
+}
+
+/// The journal reads the verdict the rewrite is taken from: the same fixtures
+/// fold, or keep their remainder, with a recorder open or not.
+#[test]
+fn test_journal_rewrite_is_unchanged_by_recording() {
+    let ty = HirType::I64;
+    let fixtures: [fn(&HirType) -> HirExpr; 3] = [
+        |ty| {
+            named_remainder(
+                dividend_local(ty),
+                PARK_MILLER_MODULUS,
+                ty,
+                Some(SMALL_DIVIDEND),
+            )
+        },
+        |ty| named_remainder(dividend_local(ty), PARK_MILLER_MODULUS, ty, None),
+        |ty| named_remainder(dividend_local(ty), 100, ty, Some(SMALL_DIVIDEND)),
+    ];
+    for fixture in fixtures {
+        let mut quiet = fixture(&ty);
+        run_fold(&mut quiet);
+        let mut noisy = fixture(&ty);
+        let _log = journalled(&mut noisy);
+        assert_eq!(is_remainder(&quiet), is_remainder(&noisy));
+        assert_eq!(quiet.id, noisy.id);
+        if !is_remainder(&quiet) {
+            for x in [0, 1, PARK_MILLER_MODULUS - 1, 100] {
+                assert_eq!(
+                    evaluate(&quiet, x, IntKind::I64),
+                    evaluate(&noisy, x, IntKind::I64),
+                    "x = {x}"
+                );
+            }
+        }
+    }
 }

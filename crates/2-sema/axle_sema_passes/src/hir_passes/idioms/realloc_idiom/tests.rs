@@ -18,16 +18,27 @@ use axle_hir_core::verdict::{
 };
 
 use axle_hir::expr::{
-    HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr,
-    HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
+    HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
+    HirFieldExpr, HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
 };
-use axle_hir::program::HirTypeDef;
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::stmt::{
-    HirArrayCopyStmt, HirBoundsPrecheck, HirForOfStmt, HirForPattern, HirLoopMeta, HirVariableDecl,
-    HirWhileStmt,
+    HirArrayCopyStmt, HirBlock, HirBoundsPrecheck, HirForOfStmt, HirForPattern, HirLoopMeta,
+    HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
 };
 
-use super::*;
+use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
+
+use super::miss::PASS_NAME;
+use super::rewrite::{rewrite_block, run};
+use super::site::allocation_expr_mut;
+
+/// The local a checked copy's count is read from, and the window statement
+/// writes or declares.
+const COUNT_LOCAL: LocalId = LocalId::new(5);
+
+/// The callee a window statement calls.
+const CALLED_FUNCTION: FunctionId = FunctionId::new(9);
 
 fn sp() -> Span {
     Span::new(0, 1)
@@ -808,7 +819,7 @@ fn test_realloc_idiom_checked_copy_whose_count_changes_before_it_is_refused() {
         read: BoundsCheckPolicy::Checked,
         ..PROVEN
     };
-    let count = expr(HirType::I64, HirExprKind::Local(LocalId::new(5)));
+    let count = expr(HirType::I64, HirExprKind::Local(COUNT_LOCAL));
     let mut copy = copy_while_checked(self_data(), local(0), false, checks);
     if let HirStmtKind::While(w) = &mut copy.kind {
         if let HirExprKind::CmpBinary(c) = &mut w.condition.kind {
@@ -819,7 +830,7 @@ fn test_realloc_idiom_checked_copy_whose_count_changes_before_it_is_refused() {
         HirStmtKind::Expression(expr(
             HirType::I64,
             HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(5)),
+                target: HirLValue::Local(COUNT_LOCAL),
                 value: Box::new(int(16)),
             }),
         )),
@@ -844,7 +855,7 @@ fn test_realloc_idiom_checked_copy_whose_count_is_declared_after_the_allocation_
         read: BoundsCheckPolicy::Checked,
         ..PROVEN
     };
-    let count = expr(HirType::I64, HirExprKind::Local(LocalId::new(5)));
+    let count = expr(HirType::I64, HirExprKind::Local(COUNT_LOCAL));
     let mut copy = copy_while_checked(self_data(), local(0), false, checks);
     if let HirStmtKind::While(w) = &mut copy.kind {
         if let HirExprKind::CmpBinary(c) = &mut w.condition.kind {
@@ -853,7 +864,7 @@ fn test_realloc_idiom_checked_copy_whose_count_is_declared_after_the_allocation_
     }
     let declare_count = HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {
-            local: LocalId::new(5),
+            local: COUNT_LOCAL,
             name: "n".to_string(),
             ty: HirType::I64,
             init: Some(int(16)),
@@ -1263,7 +1274,7 @@ fn test_realloc_idiom_published_temp_with_a_call_before_the_copy_is_refused() {
                     init: Some(expr(
                         HirType::I64,
                         HirExprKind::Call(HirCallExpr {
-                            target: HirCallTarget::Function(FunctionId::new(9)),
+                            target: HirCallTarget::Function(CALLED_FUNCTION),
                             args: Vec::new(),
                             callee_span: sp(),
                             effect: Default::default(),
@@ -1654,4 +1665,295 @@ fn test_realloc_idiom_publishing_a_buffer_over_itself_is_refused() {
         stamp_of(&distinct).is_some(),
         "publishing a distinct buffer is the control"
     );
+}
+
+// ── The decision journal ────────────────────────────────────────────
+
+/// The id the first allocation of a fixture carries, so a line can be told to
+/// name it.
+const ALLOC_NODE: u32 = 5;
+
+/// Give the allocation of `block` the id [`ALLOC_NODE`].
+fn name_allocation(block: &mut HirBlock) {
+    for st in &mut block.stmts {
+        if let Some(alloc) = allocation_expr_mut(st) {
+            alloc.id = HirNodeId::new(ALLOC_NODE);
+        }
+    }
+}
+
+/// Rewrite `block` with a recorder live and hand back what was filed.
+fn journalled(block: &mut HirBlock) -> Vec<Decision> {
+    name_allocation(block);
+    let recording = recorder().expect("a fresh thread is not recording");
+    rewrite_block(block);
+    recording.take()
+}
+
+/// The one line a candidate block files.
+fn the_line(mut log: Vec<Decision>) -> Decision {
+    assert_eq!(log.len(), 1, "one block, one line: {log:?}");
+    log.remove(0)
+}
+
+/// `block` is refused for `blocker`, filed under its allocation.
+fn assert_refused_for(mut block: HirBlock, blocker: Blocker) {
+    let line = the_line(journalled(&mut block));
+    assert_eq!(line.outcome, Outcome::Declined(blocker), "{line:?}");
+    assert_eq!(line.subject, Subject::ReallocFusion);
+    assert_eq!(line.node, Some(HirNodeId::new(ALLOC_NODE)));
+    assert_eq!(line.pass, PASS_NAME);
+    assert!(stamp_of(&block).is_none(), "a refusal stamps nothing");
+}
+
+/// The overwritten spelling whose checked copy counts to a local the window
+/// between the allocation and the copy writes.
+fn checked_copy_whose_count_moves() -> HirBlock {
+    let checks = CopyChecks {
+        read: BoundsCheckPolicy::Checked,
+        ..PROVEN
+    };
+    let count = expr(HirType::I64, HirExprKind::Local(COUNT_LOCAL));
+    let mut copy = copy_while_checked(self_data(), local(0), false, checks);
+    if let HirStmtKind::While(w) = &mut copy.kind {
+        if let HirExprKind::CmpBinary(c) = &mut w.condition.kind {
+            *c.rhs = count;
+        }
+    }
+    let write_count = HirStmt::new(
+        HirStmtKind::Expression(expr(
+            HirType::I64,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(COUNT_LOCAL),
+                value: Box::new(int(16)),
+            }),
+        )),
+        sp(),
+    );
+    let mut block = idiom(copy);
+    block.stmts.insert(2, write_count);
+    block
+}
+
+#[test]
+fn test_journal_overwritten_grow_files_the_fold_rule() {
+    let mut block = idiom(bulk_copy());
+    let line = the_line(journalled(&mut block));
+    assert_eq!(
+        line.outcome,
+        Outcome::Applied(Reason::GrowCopyFoldedIntoRealloc)
+    );
+    assert_eq!(line.subject, Subject::ReallocFusion);
+    assert_eq!(line.node, Some(HirNodeId::new(ALLOC_NODE)));
+    assert_eq!(line.pass, PASS_NAME);
+    assert!(line.detail.contains("proven"), "{}", line.detail);
+    assert!(stamp_of(&block).is_some());
+}
+
+#[test]
+fn test_journal_published_grow_files_the_fold_rule() {
+    let mut block = published_idiom(bulk_copy_into_temp());
+    let line = the_line(journalled(&mut block));
+    assert_eq!(
+        line.outcome,
+        Outcome::Applied(Reason::GrowCopyFoldedIntoRealloc)
+    );
+    assert_eq!(line.node, Some(HirNodeId::new(ALLOC_NODE)));
+}
+
+#[test]
+fn test_journal_guarded_copy_says_one_comparison_stands_in_front() {
+    let guarded = RangeCopy {
+        checks: CopyChecks {
+            write: BoundsCheckPolicy::Checked,
+            ..PROVEN
+        },
+        ..range_copy()
+    };
+    let mut block = idiom(copy_for_of(guarded));
+    let line = the_line(journalled(&mut block));
+    assert_eq!(
+        line.outcome,
+        Outcome::Applied(Reason::GrowCopyFoldedIntoRealloc)
+    );
+    assert!(line.detail.contains("guarded"), "{}", line.detail);
+}
+
+#[test]
+fn test_journal_block_without_a_grow_shape_names_both_spellings() {
+    let block = HirBlock::new(
+        vec![
+            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            free_field(),
+        ],
+        sp(),
+    );
+    assert_refused_for(block, Blocker::NoRecognisedGrowShape);
+}
+
+#[test]
+fn test_journal_release_that_tears_down_elements_names_the_cleanup() {
+    let block = HirBlock::new(
+        vec![
+            decl_old(),
+            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            bulk_copy(),
+            free_old(ArrayElementCleanup::RefcountDec(
+                None,
+                RefcountAtomicity::Atomic,
+            )),
+        ],
+        sp(),
+    );
+    assert_refused_for(block, Blocker::ReleaseCarriesElementCleanup);
+}
+
+#[test]
+fn test_journal_overwritten_allocation_in_another_tier_names_the_tier() {
+    let block = HirBlock::new(
+        vec![
+            decl_old(),
+            alloc_stmt(HirAllocStrategy::HugeAlloc, DataInit::Unzeroed),
+            bulk_copy(),
+            free_old(ArrayElementCleanup::None),
+        ],
+        sp(),
+    );
+    assert_refused_for(block, Blocker::AllocationTierCannotRealloc);
+}
+
+#[test]
+fn test_journal_published_allocation_in_another_tier_names_the_tier() {
+    let block = HirBlock::new(
+        vec![
+            bind_alloc_stmt(HirAllocStrategy::HugeAlloc, DataInit::Unzeroed),
+            bulk_copy_into_temp(),
+            free_field(),
+            publish(),
+        ],
+        sp(),
+    );
+    assert_refused_for(block, Blocker::AllocationTierCannotRealloc);
+}
+
+#[test]
+fn test_journal_copy_that_starts_at_an_offset_names_the_prefix_premise() {
+    let block = idiom(array_copy_from(2, self_data(), local(0)));
+    assert_refused_for(block, Blocker::CopyNotALeadingPrefix);
+}
+
+#[test]
+fn test_journal_grow_without_a_copy_names_the_prefix_premise() {
+    let block = HirBlock::new(
+        vec![
+            decl_old(),
+            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            free_old(ArrayElementCleanup::None),
+        ],
+        sp(),
+    );
+    assert_refused_for(block, Blocker::CopyNotALeadingPrefix);
+}
+
+#[test]
+fn test_journal_copy_loop_with_an_unproven_counter_names_the_counter() {
+    let block = HirBlock::new(
+        vec![
+            decl_old(),
+            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            copy_while(false),
+            free_old(ArrayElementCleanup::None),
+        ],
+        sp(),
+    );
+    assert_refused_for(block, Blocker::CopyCounterNotProvenZero);
+}
+
+#[test]
+fn test_journal_call_between_allocation_and_copy_names_the_adjacency() {
+    let call = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(1),
+            name: "n".into(),
+            ty: HirType::I64,
+            init: Some(expr(
+                HirType::I64,
+                HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Function(CALLED_FUNCTION),
+                    args: Vec::new(),
+                    callee_span: sp(),
+                    effect: Default::default(),
+                }),
+            )),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    let block = HirBlock::new(
+        vec![
+            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            call,
+            bulk_copy_into_temp(),
+            free_field(),
+            publish(),
+        ],
+        sp(),
+    );
+    assert_refused_for(block, Blocker::ReplacementAllocationNotAdjacent);
+}
+
+#[test]
+fn test_journal_checked_copy_with_a_moving_count_names_the_count() {
+    assert_refused_for(
+        checked_copy_whose_count_moves(),
+        Blocker::CheckedCountMovesBeforeTheAllocation,
+    );
+}
+
+#[test]
+fn test_journal_old_buffer_named_after_the_release_names_the_buffer() {
+    let mut block = idiom(bulk_copy());
+    block
+        .stmts
+        .push(HirStmt::new(HirStmtKind::Expression(local(0)), sp()));
+    assert_refused_for(block, Blocker::OldBufferStillNamed);
+}
+
+/// A block that never allocated an array, or never released one, was no
+/// candidate: nothing is filed for it.
+#[test]
+fn test_journal_block_that_does_not_both_allocate_and_release_files_nothing() {
+    let mut without_release = HirBlock::new(
+        vec![
+            decl_old(),
+            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            bulk_copy(),
+        ],
+        sp(),
+    );
+    assert!(journalled(&mut without_release).is_empty());
+
+    let mut without_allocation =
+        HirBlock::new(vec![decl_old(), free_old(ArrayElementCleanup::None)], sp());
+    assert!(journalled(&mut without_allocation).is_empty());
+}
+
+/// The journal reads the finding the rewrite is taken from: the same fixtures
+/// fold, or stay whole, with a recorder open or not.
+#[test]
+fn test_journal_rewrite_is_unchanged_by_recording() {
+    let fixtures: [fn() -> HirBlock; 4] = [
+        || idiom(bulk_copy()),
+        || published_idiom(bulk_copy_into_temp()),
+        || idiom(array_copy_from(2, self_data(), local(0))),
+        checked_copy_whose_count_moves,
+    ];
+    for fixture in fixtures {
+        let mut quiet = fixture();
+        rewrite_block(&mut quiet);
+        let mut noisy = fixture();
+        let _log = journalled(&mut noisy);
+        assert_eq!(stamp_of(&quiet).is_some(), stamp_of(&noisy).is_some());
+        assert_eq!(quiet.stmts.len(), noisy.stmts.len());
+    }
 }

@@ -13,6 +13,9 @@
 //! the exact window, and is small and effect-free, is the fold; every other node
 //! is untouched.
 //!
+//! Every integer `%` the pass considers files one decision-journal line: the
+//! fold's rule, or the first premise the site lacks (`verdict`, `journal`).
+//!
 //! Which way "conservative" runs: the pass acts on the proof a pass wrote and on
 //! nothing else, so a dividend nothing bounded, a signed dividend that may be
 //! negative, and a dividend past the window all keep the remainder. A missed
@@ -25,21 +28,21 @@
 mod dividend;
 mod divisor;
 mod fold;
+mod journal;
 #[cfg(test)]
 mod tests;
+mod verdict;
 
 use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
-use axle_hir_core::ops::ArithOp;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::visitor::{self, HirVisitMut};
 
-use dividend::Dividend;
-use divisor::MersenneDivisor;
 use fold::MersenneFold;
+use verdict::{Admission, Verdict};
 
 /// Entry point: fold every admitted remainder in the program's rewritable
 /// bodies.
@@ -61,51 +64,40 @@ impl HirVisitMut for MersenneFolder<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         // Children first: a folded operand is no longer a remainder and so
         // cannot be mistaken for a dividend that may be read repeatedly.
-        walk_hir_expr_mut(self, expr);
+        visitor::walk_hir_expr_mut(self, expr);
         self.fold_in_place(expr);
     }
 }
 
 impl MersenneFolder<'_> {
     fn fold_in_place(&mut self, expr: &mut HirExpr) {
-        let Some(divisor) = Self::admitted_divisor(expr) else {
-            return;
+        let id = expr.id;
+        let span = expr.span;
+        let (admission, binary): (Admission, &mut HirArithBinary) = match Verdict::of(expr) {
+            Verdict::NotASite => return,
+            Verdict::Refused(refusal) => {
+                refusal.file(id);
+                return;
+            }
+            Verdict::Admitted(admission, binary) => (admission, binary),
         };
-        let HirExprKind::ArithBinary(binary) = mem::replace(&mut expr.kind, HirExprKind::Error)
-        else {
-            return;
-        };
+        // The verdict admits a site only when the node, the binary and the
+        // dividend share one type, so the binary's carries the node's.
+        let ty = binary.unified_ty.clone();
+        let spent = HirExpr::new(id, span, ty.clone(), HirExprKind::Error);
+        let dividend = mem::replace(&mut *binary.lhs, spent);
         let mut fold = MersenneFold {
             ids: self.ids,
-            span: Span::inherited_from(expr.span, SyntheticReason::StrengthReduce),
-            ty: expr.ty.clone(),
-            divisor,
+            span: Span::inherited_from(span, SyntheticReason::StrengthReduce),
+            ty,
+            divisor: admission.divisor,
         };
-        let mut folded = fold.build(*binary.lhs);
+        let mut folded = fold.build(dividend);
         // The node keeps its id: a fact recorded against the remainder's result
         // (a call argument's interval) is about the same value.
-        folded.id = expr.id;
-        folded.span = expr.span;
+        folded.id = id;
+        folded.span = span;
         *expr = folded;
-    }
-
-    /// The divisor to fold by, when `expr` is a `%` the fold is exact for.
-    fn admitted_divisor(expr: &HirExpr) -> Option<MersenneDivisor> {
-        let HirExprKind::ArithBinary(binary) = &expr.kind else {
-            return None;
-        };
-        if binary.op != ArithOp::Mod {
-            return None;
-        }
-        let kind = expr.ty.int_kind()?;
-        let one_type = binary.unified_ty == expr.ty && binary.lhs.ty == expr.ty;
-        if !one_type {
-            return None;
-        }
-        let divisor = MersenneDivisor::of_literal(binary.rhs.as_int_literal()?, kind)?;
-        let proven = binary.div_facts().lhs_range.value.interval()?;
-        let exact = divisor.admits(proven, kind);
-        let repeatable = Dividend { expr: &binary.lhs }.can_be_read_repeatedly();
-        (exact && repeatable).then_some(divisor)
+        admission.file(id);
     }
 }

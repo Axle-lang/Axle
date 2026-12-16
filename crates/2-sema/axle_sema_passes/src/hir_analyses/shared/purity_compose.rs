@@ -40,8 +40,10 @@ pub(in crate::hir_analyses) struct Stripped {
     pub(in crate::hir_analyses) args: Vec<HirExpr>,
 }
 
-/// The local a stripped call's result is read from. It names no binding: the
-/// predicates only ask what kind of node it is.
+/// The local a stripped call's result is read from. It names no binding: ids
+/// are minted densely from zero, so the top of the range is never a function's
+/// local, and the stripped copy is scratch the predicates classify by node kind
+/// and drop, never resolve.
 const PLACEHOLDER: LocalId = LocalId(u32::MAX);
 
 /// `expr` with every call to a callee `table` summarises as at most reading

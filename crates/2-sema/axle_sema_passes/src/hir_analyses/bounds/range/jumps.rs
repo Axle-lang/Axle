@@ -15,15 +15,10 @@
 //! is recorded nowhere, which is sound only because sema accepts no
 //! `break` / `continue` outside a loop.
 
+use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopFrame, Recorded};
+
 use crate::hir_analyses::range::env::{join_env, Env};
 use crate::hir_analyses::range::RangeCtx;
-
-/// The two targets a loop jump can have.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Jump {
-    Break,
-    Continue,
-}
 
 /// The joined states the jumps of one frame carried, per target. `None` is
 /// "no jump of that kind", which is not the same as ⊤.
@@ -34,15 +29,19 @@ pub(super) struct PendingJumps {
 }
 
 impl PendingJumps {
-    fn add(&mut self, jump: Jump, env: &Env) {
-        let slot = match jump {
-            Jump::Break => &mut self.broken,
-            Jump::Continue => &mut self.continued,
-        };
-        *slot = Some(match slot.take() {
-            Some(prior) => join_env(&prior, env),
-            None => env.clone(),
-        });
+    /// The frame a walk closed, each target's states joined in the order the
+    /// jumps were met.
+    fn of(frame: LoopFrame<Env>) -> Self {
+        PendingJumps {
+            continued: Self::joined(frame.continues),
+            broken: Self::joined(frame.breaks),
+        }
+    }
+
+    fn joined(states: Vec<Env>) -> Option<Env> {
+        states
+            .into_iter()
+            .reduce(|prior, next| join_env(&prior, &next))
     }
 }
 
@@ -72,19 +71,20 @@ pub(super) fn exec_loop_body(ctx: &RangeCtx, run: impl FnOnce() -> Env) -> BodyE
 /// Run `run` with a fresh jump frame and return what it recorded. A `finally`
 /// uses this to intercept the jumps that leave through it.
 pub(super) fn collect_jumps(ctx: &RangeCtx, run: impl FnOnce() -> Env) -> (Env, PendingJumps) {
-    ctx.jump_frames.borrow_mut().push(PendingJumps::default());
+    ctx.jump_frames.borrow_mut().open(());
     let out = run();
-    let jumps =
-        ctx.jump_frames.borrow_mut().pop().expect(
-            "the frame pushed above is the innermost one: every push is paired with this pop",
-        );
-    (out, jumps)
+    let frame = ctx.jump_frames.borrow_mut().close().expect(
+        "the frame opened above is the innermost one: every open is paired with this close",
+    );
+    (out, PendingJumps::of(frame))
 }
 
 /// Record `env` as the state `jump` carries to its target.
 pub(super) fn record_jump(ctx: &RangeCtx, jump: Jump, env: &Env) {
-    if let Some(frame) = ctx.jump_frames.borrow_mut().last_mut() {
-        frame.add(jump, env);
+    match ctx.jump_frames.borrow_mut().record(jump, env.clone()) {
+        // A jump outside every loop is refused by the `break` / `continue`
+        // check; the kernel leaves its frames untouched, so nothing is lost.
+        Recorded::InLoop | Recorded::OutsideEveryLoop => {}
     }
 }
 
@@ -156,6 +156,19 @@ mod tests {
     }
 
     #[test]
+    fn test_record_jump_outside_every_loop_leaves_no_frame_and_no_state() {
+        let ctx = RangeCtx::for_test(HashSet::new());
+        record_jump(&ctx, Jump::Break, &env_with(&ctx, 9));
+        assert!(ctx.jump_frames.borrow().innermost().is_none());
+        let exit = exec_loop_body(&ctx, || env_with(&ctx, 1));
+        assert!(exit.broken.is_none(), "the stray jump reached a later loop");
+        assert_eq!(
+            env_get(&exit.next_step, &ctx, LocalId::new(0)),
+            Interval::constant(1)
+        );
+    }
+
+    #[test]
     fn test_record_jump_nested_frame_does_not_reach_outer_frame() {
         let ctx = RangeCtx::for_test(HashSet::new());
         let outer = exec_loop_body(&ctx, || {
@@ -169,7 +182,7 @@ mod tests {
             env_get(&outer.next_step, &ctx, LocalId::new(0)),
             Interval::range(1, 9)
         );
-        assert_eq!(ctx.jump_frames.borrow().len(), 0);
+        assert!(ctx.jump_frames.borrow().innermost().is_none());
     }
 
     #[test]
