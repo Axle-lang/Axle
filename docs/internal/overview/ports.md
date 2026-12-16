@@ -335,14 +335,13 @@ which is before a single name is registered:
   does without a backend. R2 and R3 hold at this granularity with no new
   machinery.
 
-What is refused is as deliberate as what is offered. No `not`, no `any` /
-`all`, no nesting: every predicate stays a rectangle, so coverage stays
-decidable. No open key space: an axis the compiler does not know is
-**E0757**, not a declaration that silently applies nowhere — the failure
-Rust lived with until `check-cfg`. And `feature` is refused
-(E0757), because a feature is declared in `axle.toml` and sema cannot check
-that the name exists; a feature-gated file goes through a `[port]` whose `when`
-names it instead.
+What is refused is as deliberate as what is offered.
+
+| Refused | Why |
+|---|---|
+| `not`, `any` / `all`, nesting | Every predicate stays a rectangle, so coverage stays decidable. |
+| An axis the compiler does not know | **E0757**, not a declaration that silently applies nowhere: the failure Rust lived with until `check-cfg`. |
+| `feature = …` | **E0757**. A feature is declared in `axle.toml`, and sema cannot check that the name exists. A feature-gated file goes through a `[port]` whose `when` names it instead. |
 
 ## The same facts, as a value
 

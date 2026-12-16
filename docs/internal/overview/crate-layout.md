@@ -6,10 +6,9 @@ layering is what keeps codegen from re-deriving sema's decisions and keeps the
 runtime free of compiler code. **How to use it.** Find the crate that owns your
 question in the table, then check the layer rule before adding a dependency.
 
-39 workspace crates organised in 5 layers (L0–L4). Two further crates,
-`axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace
-(`exclude` in the root `Cargo.toml`) because they are nightly-only
-`cargo-fuzz` targets — see `crates/7-dev/axle_fuzz/README.md`.
+39 workspace crates organised in 5 layers (L0–L4).
+
+Two further crates, `axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace (`exclude` in the root `Cargo.toml`). They are nightly-only `cargo-fuzz` targets — see `crates/7-dev/axle_fuzz/README.md`.
 
 | Crate | Layer | Role | README |
 |---|---|---|---|
@@ -96,7 +95,13 @@ question in the table, then check the layer rule before adding a dependency.
 ## Architectural rules (R-01 … R-09)
 
 ### R-01 — Zero circular dependencies
-`tools/watchdogs/check_layers.sh` validates in CI. A `[dependencies]` block only mentions crates of layer ≤ its own: a same-layer edge is allowed (`axle_parser` → `axle_lexer`, `axle_stdlib` → `axle_runtime`), a higher one is not. `[dev-dependencies]` are not read by the gate and do reach upward (`axle_sema` tests use `axle_stdlib`). The script also pins `axle_project`'s edges: it must not depend on `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_cli`, or `axle_lsp` — project resolution stops at the parser.
+`tools/watchdogs/check_layers.sh` validates in CI.
+
+A `[dependencies]` block only mentions crates of layer ≤ its own. A same-layer edge is allowed (`axle_parser` → `axle_lexer`, `axle_stdlib` → `axle_runtime`), a higher one is not.
+
+`[dev-dependencies]` are not read by the gate and do reach upward (`axle_sema` tests use `axle_stdlib`).
+
+The script also pins `axle_project`'s edges: it must not depend on `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_cli`, or `axle_lsp`. Project resolution stops at the parser.
 
 ### R-02 — L2 = pure functions
 No disk/network I/O, no mutable global state, no `process::exit`. Diagnostics are returned.
@@ -153,7 +158,19 @@ test edge is not a layering edge, which is why `axle_sema_facts` can depend on
 ### R-09 — kernel crates stay Axle-agnostic
 The kernel crates (`axle_interval`, `axle_sema_kernel`, `axle_codegen_kernel`, `axle_codegen_llvm_kernel`) hold *mechanism*, not *policy*: an interval algebra, a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), and beyond `inkwell` and LLVM's archives they depend on **one half** of `axle_common`.
 
-The rule is about modules, not crates, because the crate holds both kinds. `IntKind` / `IntBits`, `strength_reduce`, `word` and `edit_distance` are mechanism — a width, an extension rule, the number theory of a magic multiply, a machine word's byte order, a string metric — and name no language, so a kernel reads them. `axle_common::limits`, `axle_common::abi` and `axle_common::word_access` are policy: `limits` states where a field of an *Axle* object lives (a dynamic array's `[cap|len]` prefix, a `Shared<T>`'s refcount header, a string's tagged length), `abi` names the symbols of Axle's runtime, and `word_access` names the word intrinsics an Axle program calls. A kernel that reads any of them is one a back end for another language cannot reuse, which is the whole of the rule. That half is what separates a mechanism worth extracting from a second copy of the back end. `axle_sema` / `axle_codegen` build their policy on top. `tools/watchdogs/check_l0_purity.sh` greps their sources and manifests; `tools/watchdogs/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.
+The rule is about modules, not crates, because the crate holds both kinds.
+
+- **Mechanism, a kernel reads it:** `IntKind` / `IntBits`, `strength_reduce`, `word` and `edit_distance`. These are a width, an extension rule, the number theory of a magic multiply, a machine word's byte order, a string metric, and they name no language.
+- **Policy, a kernel does not read it:** `axle_common::limits`, `axle_common::abi` and `axle_common::word_access`.
+  - `limits` states where a field of an *Axle* object lives (a dynamic array's `[cap|len]` prefix, a `Shared<T>`'s refcount header, a string's tagged length).
+  - `abi` names the symbols of Axle's runtime.
+  - `word_access` names the word intrinsics an Axle program calls.
+
+A kernel that reads any of them is one a back end for another language cannot reuse, which is the whole of the rule. That half is what separates a mechanism worth extracting from a second copy of the back end.
+
+`axle_sema` / `axle_codegen` build their policy on top.
+
+Guard: `tools/watchdogs/check_l0_purity.sh` greps their sources and manifests, and `tools/watchdogs/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.
 
 ## Centralised strings
 

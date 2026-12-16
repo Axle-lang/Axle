@@ -83,17 +83,23 @@ are on, the profile's report supersedes the tally, so a run prints one reading a
 not two.
 
 **`Shared<T>` blocks are charged too.** They come from the runtime's own block
-cache (`mem/recycle/shared_cache.rs`), which no module-level redirect reaches, so
-the cache reports each block it hands out and takes back through
-`shared_block_trace` (`trace_shared_block` / `untrace_shared_block`). The first
-`__axle_prof_enter` installs the recorder, `alloc_track::record_shared_block`, in
-the slot that door reads. The hooks live in `crates/4-runtime/axle_runtime/src/profile/entry.rs`, a module of their
-own above the profiler and the tracker: the tracker charges the profiler's call
-paths, so the profiler does not name the tracker to arm it. An object kept alive by a count that never returns
-to zero then reads as memory still held by the path that ran its `share new`,
-instead of as memory nobody holds. Outside a profile nothing is installed: the cache
-does one relaxed load, and the address tracker is not linked from the `Shared<T>`
-path. The `--alloc-stats` tally never counts these blocks.
+cache (`mem/recycle/shared_cache.rs`), which no module-level redirect reaches.
+The cache reports each block it hands out and takes back through
+`shared_block_trace` (`trace_shared_block` / `untrace_shared_block`).
+
+The first `__axle_prof_enter` installs the recorder,
+`alloc_track::record_shared_block`, in the slot that door reads. The hooks live
+in `crates/4-runtime/axle_runtime/src/profile/entry.rs`, a module of their own
+above the profiler and the tracker. The tracker charges the profiler's call
+paths, so the profiler does not name the tracker to arm it.
+
+An object kept alive by a count that never returns to zero then reads as memory
+still held by the path that ran its `share new`, instead of as memory nobody
+holds.
+
+Outside a profile nothing is installed. The cache does one relaxed load, and the
+address tracker is not linked from the `Shared<T>` path. The `--alloc-stats`
+tally never counts these blocks.
 
 **Read "still held at exit" off a run that reached its exit.** The deadline
 (`--timeout`, 30 s by default) stops a program mid-run, and everything alive at that

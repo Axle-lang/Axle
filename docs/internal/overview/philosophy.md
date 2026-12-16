@@ -22,13 +22,19 @@ All semantic decisions (typing, ownership, escape, effects, inlining, const-fold
 Consequence: LLVM receives IR that sema has already simplified and annotated, so the backend has no semantic decisions left to make.
 
 ### Four memory tiers
-- **Stack** — when sema proves an object doesn't leave its scope
-- **Arena** — for request-scoped structures (O(1) allocation, O(chunks) reset)
-- **Heap (owned)** — unique ownership, deterministic free. Large constant-size
-  arrays take the huge-page allocator, a sub-tier of this one.
-- **Heap (shared)** — atomic refcount for cross-thread sharing
 
-The compiler picks; the user writes `let x = new Foo()` and that's it. Detail in [`../memory/`](../memory/).
+| Tier | When it is used |
+|---|---|
+| Stack | When sema proves an object doesn't leave its scope |
+| Arena | Request-scoped structures (O(1) allocation, O(chunks) reset) |
+| Heap (owned) | Unique ownership, deterministic free |
+| Heap (shared) | Atomic refcount for cross-thread sharing |
+
+Large constant-size arrays take the huge-page allocator, a sub-tier of
+Heap (owned).
+
+The compiler picks; the user writes `let x = new Foo()` and that's it.
+Detail in [`../memory/`](../memory/).
 
 ## Limits / Uncabled
 
@@ -44,7 +50,10 @@ the table names what holds it; the rest is held by review.
 
 
 ### LLVM backend
-We compile to LLVM 21 via `inkwell`, then link via `lld`. Codegen attaches LLVM metadata (`!tbaa`, `!range`, `!invariant.load`, `nonnull`, fast-math, branch weights, …) so that LLVM sees the facts sema proved. The static ownership guarantees are the extra source of such facts.
+
+We compile to LLVM 21 via `inkwell`, then link via `lld`.
+
+Codegen attaches LLVM metadata (`!tbaa`, `!range`, `!invariant.load`, `nonnull`, fast-math, branch weights, …) so that LLVM sees the facts sema proved. The static ownership guarantees are the extra source of such facts.
 
 ## See also
 

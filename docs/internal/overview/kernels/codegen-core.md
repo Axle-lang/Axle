@@ -52,44 +52,34 @@ entry instead of a vector grown to its value.
 
 ## `unwind` — releasing an abrupt exit's debts down to a floor
 
-A back end keeps stacks of what an abrupt exit owes — a lock, a buffer, a
-`finally` body — and each exit leaves only the entries registered after its
-target scope. `Floor` is the depth snapshot; `Pending` holds the entries above
-it and releases them newest first. The walk is split from the stack because
-releasing needs the caller's whole context mutably and that context owns the
-stack: entries are lifted out first, `Pending::above` copying them and
-`Pending::detach_above` removing them, then released against the context.
+A back end keeps stacks of what an abrupt exit owes — a lock, a buffer, a `finally` body — and each exit leaves only the entries registered after its target scope. `Floor` is the depth snapshot. `Pending` holds the entries above it and releases them newest first.
 
-A detached set is the re-entrancy bound: while it runs, an exit emitted from
-inside an entry sees only what lies below the floor, so a `finally` that itself
-returns cannot release itself again. `reattach` puts the set back, on the error
-arm too. `Termination` is the policy as data: `Ignore` releases every entry,
-`StopWhen` ends the walk once the context reports the block ended, checked
-before each entry, because an entry that ended the block supersedes the rest.
-A floor at or past the length is an empty `Pending`; the first error ends the
-walk and is returned.
+The walk is split from the stack because releasing needs the caller's whole context mutably, and that context owns the stack. Entries are lifted out first: `Pending::above` copies them and `Pending::detach_above` removes them. They are then released against the context.
+
+A detached set is the re-entrancy bound. While it runs, an exit emitted from inside an entry sees only what lies below the floor, so a `finally` that itself returns cannot release itself again. `reattach` puts the set back, on the error arm too.
+
+`Termination` is the policy as data:
+
+| Variant | Behaviour |
+|---|---|
+| `Ignore` | releases every entry |
+| `StopWhen` | ends the walk once the context reports the block ended, checked before each entry, because an entry that ended the block supersedes the rest |
+
+A floor at or past the length is an empty `Pending`. The first error ends the walk and is returned.
 
 ## `scoped_cache` — scope-tagged memoisation
 
-Scope-tagged value caches, invalidated without a hand-kept list. A back-end
-memoises SSA values it has materialised, and each cache is valid only within a
-scope: an entry made in one block is a wrong answer in a block that one does not
-dominate, and an entry describing memory is a wrong answer after a call that may
-have written through an alias.
+Scope-tagged value caches, invalidated without a hand-kept list. A back-end memoises SSA values it has materialised, and each cache is valid only within a scope.
 
-Hand-written, that is one `.clear()` per cache at every invalidation point,
-enumerated from memory — and a cache left out of one enumeration is neither a
-compile error nor a failing test, it is a stale value reused across a block
-boundary.
+An entry made in one block is a wrong answer in a block that one does not dominate. An entry describing memory is a wrong answer after a call that may have written through an alias.
 
-A cache wrapped in `BlockScoped` / `FnScoped` states its scope where the field
-is declared, and `ScopedCacheSet` is asked instead of a list being recited. One
-list survives — the `add` calls that build the set — and it is the one that can
-be *counted*: `live_entries` and `registered` turn "is every cache wired in"
-into a number, so the test asserts an equality rather than walking a third
-enumeration of field names. `axle_codegen`'s `BlockCaches` is the consumer, and
-a cache that is not a map, such as an `Option`, is counted like the others, so no
-enumeration of maps can leave it out.
+Hand-written, that is one `.clear()` per cache at every invalidation point, enumerated from memory. A cache left out of one enumeration is neither a compile error nor a failing test. It is a stale value reused across a block boundary.
+
+A cache wrapped in `BlockScoped` / `FnScoped` states its scope where the field is declared, and `ScopedCacheSet` is asked instead of a list being recited.
+
+One list survives: the `add` calls that build the set. It is the one that can be *counted*. `live_entries` and `registered` turn "is every cache wired in" into a number, so the test asserts an equality rather than walking a third enumeration of field names.
+
+`axle_codegen`'s `BlockCaches` is the consumer. A cache that is not a map, such as an `Option`, is counted like the others, so no enumeration of maps can leave it out.
 
 ## `builtins` — routing a builtin id to its lowering
 
