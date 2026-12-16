@@ -5,15 +5,16 @@
 //! Read by `emit_body`'s entry-point prologue, by the literal lowerers and by the
 //! unwind edge.
 
-use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ids::{GlobalId, HirNodeId, StringId};
 use axle_hir_core::verdict::{BranchPredictability, ColdArm};
 
 use axle_hir::program::HirGlobal;
 
 use crate::ProgramCodegen;
 
-/// Whether the binary contains a `VectorBuiltin` call, so `main` must resolve
-/// the CPU's SIMD level before any user statement runs.
+/// Whether the binary holds vector code (a `VectorBuiltin` call or a CPU-level
+/// copy switch), so `main` must resolve the CPU's SIMD level before any user
+/// statement runs.
 ///
 /// Stamped by sema's `vector_builtins::make_vec_call`. A wrong `false` leaves
 /// every multi-versioned kernel pointer unset; a needless `true` costs one
@@ -76,8 +77,11 @@ pub(crate) fn branch_predictability(
 /// The interned string behind a `StringId`, or `None` for an id the program does
 /// not carry (a hand-built-HIR or fuzz fixture can ship one). The `&'hir` borrow
 /// lets a caller needing `&mut cg` afterwards skip copying the payload.
-pub(crate) fn interned_string<'hir>(cg: &ProgramCodegen<'_, 'hir>, id: u32) -> Option<&'hir str> {
-    cg.hir.strings.get(id as usize).map(String::as_str)
+pub(crate) fn interned_string<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    id: StringId,
+) -> Option<&'hir str> {
+    cg.hir.strings.get(id.0 as usize).map(String::as_str)
 }
 
 /// The definition of a top-level global, or `None` for an out-of-range id.
@@ -87,9 +91,9 @@ pub(crate) fn interned_string<'hir>(cg: &ProgramCodegen<'_, 'hir>, id: u32) -> O
 /// module storage.
 pub(crate) fn global_const<'hir>(
     cg: &ProgramCodegen<'_, 'hir>,
-    id: u32,
+    id: GlobalId,
 ) -> Option<&'hir HirGlobal> {
-    cg.hir.globals.get(id as usize)
+    cg.hir.globals.get(id.0 as usize)
 }
 
 #[cfg(test)]

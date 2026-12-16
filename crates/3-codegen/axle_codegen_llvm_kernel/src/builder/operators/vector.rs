@@ -12,7 +12,7 @@
 //! The rest is what has no scalar counterpart at all: writing a lane, reading
 //! one, and permuting two bundles into a third.
 
-use crate::builder::operand_guard::LANE_TYPE_MISMATCH;
+use crate::builder::operand_guard::{LANE_TYPE_MISMATCH, OPERAND_TYPES_DIFFER};
 use crate::builder::sealed::Wraps;
 use crate::builder::{FloatCmp, FnBuilder, Int, IntCmp, IrError, IrResult, Value, Vector};
 
@@ -25,6 +25,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         rhs: Vector<'ctx>,
         name: &str,
     ) -> IrResult<Vector<'ctx>> {
+        self.require_same_type(lhs, rhs, OPERAND_TYPES_DIFFER)?;
         self.emit(|b| b.build_int_compare(cmp.llvm(), lhs.llvm(), rhs.llvm(), name))
     }
 
@@ -36,6 +37,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         rhs: Vector<'ctx>,
         name: &str,
     ) -> IrResult<Vector<'ctx>> {
+        self.require_same_type(lhs, rhs, OPERAND_TYPES_DIFFER)?;
         self.emit(|b| b.build_float_compare(cmp.llvm(), lhs.llvm(), rhs.llvm(), name))
     }
 

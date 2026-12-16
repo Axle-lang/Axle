@@ -25,7 +25,7 @@ pub(crate) fn load_global<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: GlobalId,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let global = read::program::global_const(cg, id.0)
+    let global = read::program::global_const(cg, id)
         .ok_or_else(|| internal_err(msg::GLOBAL_ID_OUT_OF_RANGE))?;
     // The borrow runs to the program, not to `cg`, so the materialisers can take
     // `&mut cg` while the constant is in hand.

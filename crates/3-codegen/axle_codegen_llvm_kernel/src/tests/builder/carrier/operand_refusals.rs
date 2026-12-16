@@ -11,7 +11,7 @@
 use axle_common::IntBits;
 
 use crate::calls::{CallArgs, FnParams};
-use crate::compare::{IntCmp, OrderRel, Signedness};
+use crate::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
 use crate::ir::{Context, Function, Int, IrError, IrResult};
 use crate::module::Module;
 use crate::tests::i64_fn_fixture;
@@ -201,6 +201,70 @@ fn test_int_truncate_to_a_wider_type_is_refused_without_emission() {
         &before,
         fb.int_truncate(wide, i128t, "t"),
         "a truncation of an i64 to an i128",
+    );
+}
+
+#[test]
+fn test_int_widen_to_a_narrower_type_is_refused_without_emission() {
+    let ctx = Context::new();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i32t = ctx.types().int(IntBits::B32);
+    let fb = builder.ir();
+    let wide = i64_param(f);
+
+    let before = module.ir_text();
+    assert_refused(
+        &module,
+        &before,
+        fb.int_widen(wide, i32t, Signedness::Signed, "w"),
+        "a widening of an i64 to an i32",
+    );
+}
+
+#[test]
+fn test_vector_compares_of_different_lane_counts_are_refused_without_emission() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let types = ctx.types();
+    let fb = builder.ir();
+    let f32t = types.float(FloatBits::B32);
+    let i32t = types.int(IntBits::B32);
+    let four_floats = types.vector(f32t, 4).expect("float lanes").const_zero();
+    let eight_floats = types.vector(f32t, 8).expect("float lanes").const_zero();
+    let four_ints = types.vector(i32t, 4).expect("i32 lanes").const_zero();
+    let eight_ints = types.vector(i32t, 8).expect("i32 lanes").const_zero();
+
+    let before = module.ir_text();
+    assert_refused(
+        &module,
+        &before,
+        fb.vector_float_compare(FloatCmp::Lt, four_floats, eight_floats, "m"),
+        "a float compare of four lanes against eight",
+    );
+    assert_refused(
+        &module,
+        &before,
+        fb.vector_int_compare(IntCmp::Eq, four_ints, eight_ints, "m"),
+        "an int compare of four lanes against eight",
+    );
+}
+
+#[test]
+fn test_float_add_of_different_lane_counts_is_refused_without_emission() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let types = ctx.types();
+    let fb = builder.ir();
+    let f32t = types.float(FloatBits::B32);
+    let four = types.vector(f32t, 4).expect("float lanes").const_zero();
+    let eight = types.vector(f32t, 8).expect("float lanes").const_zero();
+
+    let before = module.ir_text();
+    assert_refused(
+        &module,
+        &before,
+        fb.float_add(four, eight, "sum"),
+        "a float add of four lanes to eight",
     );
 }
 

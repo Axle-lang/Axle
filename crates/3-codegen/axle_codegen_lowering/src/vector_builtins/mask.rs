@@ -1,6 +1,6 @@
-//! `Movemask` — pack each lane's MSB into the low `lanes` bits of the
-//! shape's mask word (`i32`, or `i64` above 32 lanes); the purpose the node
-//! serves is the HIR variant's to state.
+//! `Movemask` and its fused `EqMovemask`: pack each lane's MSB (or each
+//! equality result) into the low `lanes` bits of the shape's mask word (`i32`,
+//! or `i64` above 32 lanes).
 //!
 //! Portable lowering: `icmp slt v, 0` produces `<lanes x i1>`
 //! (lane bit set ⇔ original MSB set); a bitcast packs the bool
@@ -93,10 +93,9 @@ fn pack_lane_bits<'ctx>(
     shape: VectorShape,
     cmp: Vector<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // `<lanes x i1>` bitcasts directly to `i<lanes>` (low bit = lane 0).
-    // `lanes` is non-zero by `VectorShape` construction; the
-    // `NonZeroU32::new` cannot return `None` here, but we route any
-    // future zero-lane shape through the same invariant diagnostic.
+    // `<lanes x i1>` bitcasts directly to `i<lanes>` (low bit = lane 0). A
+    // lane count with no integer type of that width is refused as the same
+    // invariant breach.
     let packed_ty = cg
         .types()
         .int_of_width(shape.lanes)
@@ -213,8 +212,12 @@ mod tests {
         // load-bearing pack — `bitcast <N x i1>` to an integer then
         // `zext` to i32 — is what this checks.
         assert!(
-            ir.contains("bitcast") && ir.contains("zext"),
-            "movemask packs the sign-bit mask via bitcast + zext — IR:\n{ir}"
+            ir.contains("bitcast <16 x i1>") && ir.contains("to i16"),
+            "movemask packs the sixteen sign bits into an i16 — IR:\n{ir}"
+        );
+        assert!(
+            ir.contains("zext i16") && ir.contains("to i32"),
+            "the i16 pack widens to the i32 mask word — IR:\n{ir}"
         );
     }
 

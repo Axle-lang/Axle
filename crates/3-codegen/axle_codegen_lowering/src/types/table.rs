@@ -8,7 +8,6 @@
 //! error.
 
 use std::collections::{HashMap, HashSet};
-use std::vec::Vec;
 
 use axle_common::IntBits;
 use axle_hir_core::ids::TypeId;
@@ -292,14 +291,14 @@ impl<'ctx> HirTypeMapper<'ctx> {
     }
 
     /// A SIMD vector of `lanes` lanes of `elem`'s mapping. Only a numeric lane is
-    /// accepted: LLVM would build `<N x ptr>`, but Axle's arithmetic, compares and
+    /// accepted: LLVM would build `<N x ptr>` or `<N x i1>`, but Axle's arithmetic, compares and
     /// reductions are defined on numeric lanes alone. Signedness selects the
     /// operation (`umax`/`smax`), not the vector type.
     fn vector_type(&self, elem: &HirType, lanes: u32) -> Result<Repr<'ctx>, CodegenError> {
-        let lane = self.map(elem)?;
-        if lane.as_int().is_none() && lane.as_float().is_none() {
+        if !elem.is_numeric() {
             return Err(internal_err(msg::vec_non_scalar_elem(elem)));
         }
+        let lane = self.map(elem)?;
         self.types
             .vector(lane, lanes)
             .map(Repr::from)
@@ -326,10 +325,14 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// shape.
     pub(crate) fn param_abi_type(&self, param: AbiParam<'_>) -> Result<Repr<'ctx>, CodegenError> {
         let AbiParam { ty, passing } = param;
-        // The caller's storage, whatever the type: a struct parameter written
-        // through is its address, not an aggregate to copy in.
-        if passing == ParamPassing::ByAddress {
-            return Ok(self.pointer_type().into());
+        // An address, whatever the type: a struct written through is the caller's
+        // storage, and a struct only read is a copy made for the call — neither is
+        // an aggregate to spread over arguments.
+        match passing {
+            ParamPassing::ByAddress | ParamPassing::ByReadOnlyAddress => {
+                return Ok(self.pointer_type().into());
+            }
+            ParamPassing::ByValue => {}
         }
         if ty.is_static_array() {
             return Ok(self.pointer_type().into());
@@ -461,6 +464,19 @@ mod tests {
         let m = HirTypeMapper::new(ctx.types());
         let bad = HirType::Vec {
             elem: Box::new(HirType::String),
+            lanes: 4,
+        };
+        assert!(m.map(&bad).is_err());
+    }
+
+    /// A truth value is a lane LLVM could hold as `i1`, but sema only ever
+    /// builds numeric lanes, so a bool-lane vector is an internal error.
+    #[test]
+    fn test_map_vec_of_bool_is_refused_as_a_non_numeric_lane() {
+        let ctx = Context::new();
+        let m = HirTypeMapper::new(ctx.types());
+        let bad = HirType::Vec {
+            elem: Box::new(HirType::Bool),
             lanes: 4,
         };
         assert!(m.map(&bad).is_err());
@@ -642,6 +658,21 @@ mod tests {
             mapper.param_abi_type(param).expect("lowers").to_string(),
             "ptr"
         );
+    }
+
+    /// A read-only address is a pointer as well, and the same type by value is the
+    /// aggregate: the passing alone picks the slot.
+    #[test]
+    fn test_param_abi_read_only_address_is_a_pointer_where_by_value_is_the_scalar() {
+        let ctx = Context::new();
+        let mapper = HirTypeMapper::new(ctx.types());
+        let ty = HirType::I32;
+        let slot = |passing| {
+            let param = AbiParam { ty: &ty, passing };
+            mapper.param_abi_type(param).expect("lowers").to_string()
+        };
+        assert_eq!(slot(ParamPassing::ByReadOnlyAddress), "ptr");
+        assert_eq!(slot(ParamPassing::ByValue), "i32");
     }
 
     /// A static array crosses the ABI as a pointer to its storage, not as an aggregate

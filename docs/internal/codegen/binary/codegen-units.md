@@ -12,7 +12,7 @@
     ├─► reach probe: whole-program module, lowered serially ─► defined_symbols
     │                                                          (live bodies only)
     ▼
- units::plan  (LPT by expanded_size; Always bodies Replicated into every unit)
+ units::plan  (LPT by expanded_size; foldable bodies Replicated into every unit)
     │
     ├──────────────┬──────────────┬─────────── …
     ▼              ▼              ▼
@@ -109,13 +109,20 @@ be inlined, and an inliner runs at every level from `-O1`.
 | Stamp on the body | Role in a split build | What the unit's inliner sees |
 |---|---|---|
 | `Always` | `Replicated` | a definition: forced at `-O0`, an `inlinehint` the cost model weighs from `-O1`, forced again when the expanded size is past the hint tier |
-| `Hint` or none | `Owned` by one unit | a `declare` everywhere else: every call from another unit stays a call |
+| `Hint` | `Replicated` | a definition carrying `inlinehint` |
+| none, expanded size within `limits::CODEGEN_UNIT_REPLICATE_MAX_STMTS` | `Replicated` | a definition with no attribute: the cost model may still fold it at a hot call site |
+| none, past that ceiling | `Owned` by one unit | a `declare` everywhere else: every call from another unit stays a call |
 | `Never` | `Owned` by one unit | the body was moved out of its caller or declared cold on purpose |
 | an `extern "C"` export, the entry point | `Owned` | the binary owes the outside world exactly one of each |
 
 A replicated body is emitted by every unit with `internal` linkage, so K copies
 are not K definitions of one symbol, and `globaldce` drops the copies a unit
 never calls before the backend sees them.
+
+The ceiling for an unstamped body is where the cost of lowering it once per
+unit stops being repaid by letting every unit's cost model see it. It sits above
+the hint tier because sema stamps `Hint` only up to `INLINE_HINT_STMT_THRESHOLD`,
+and a body somewhat past that is still one LLVM folds at a hot call site.
 
 A replicated `Always` body past the hint tier carries `alwaysinline` and not
 `inlinehint`. The cost model weighs such a body near its refusal edge, and

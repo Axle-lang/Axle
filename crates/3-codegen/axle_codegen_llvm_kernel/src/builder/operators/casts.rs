@@ -9,14 +9,24 @@
 //! are generic over [`IntOperand`] name it at the operand's own kind: lanes
 //! widen to lanes, and a scalar type in that position does not compile.
 
+use std::cmp::Ordering;
+
 use inkwell::builder::Builder;
 
 use crate::builder::operand_guard::WidthDirection;
 use crate::builder::sealed::Wraps;
 use crate::builder::{
-    Float, FloatRepr, FnBuilder, Int, IntOperand, IntRepr, IrResult, Pointer, PointerRepr,
-    Signedness, TypedAs, Value,
+    Float, FloatRepr, FnBuilder, Int, IntOperand, IntRepr, IrError, IrResult, Pointer, PointerRepr,
+    Signedness, TypedAs, Value, Vector, VectorRepr,
 };
+
+/// What the lane conversions refuse. A lane conversion keeps the lane count,
+/// and each door converts between one pair of lane kinds.
+const LANE_COUNTS_DIFFER: &str =
+    "lane conversion: the operand and the target hold different lane counts";
+const LANES_NOT_INT_TO_FLOAT: &str =
+    "lanes_int_to_float: the operand lanes are not integers, or the target lanes not floats";
+const LANES_NOT_FLOAT: &str = "lanes_float_resize: the operand or the target lanes are not floats";
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// `value` at `ty` when `ty` is wider, and `value` unchanged when it is
@@ -27,6 +37,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`Self::int_z_extend`] / [`Self::int_s_extend`] instead wherever the
     /// widths are known to differ: those assert the direction, and an assertion
     /// that holds is worth more than a no-op that hides a wrong width.
+    ///
+    /// A `ty` narrower than `value` is refused as a value, as the extends
+    /// refuse it: the bit-cast fallback would otherwise truncate silently.
     pub fn int_widen(
         &self,
         value: Int<'ctx>,
@@ -34,6 +47,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         of: Signedness,
         name: &str,
     ) -> IrResult<Int<'ctx>> {
+        self.require_width_direction(value, ty.llvm(), WidthDirection::Widening)?;
         let widen = match of {
             Signedness::Signed => Builder::build_int_s_extend_or_bit_cast,
             Signedness::Unsigned => Builder::build_int_z_extend_or_bit_cast,
@@ -141,6 +155,65 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             Signedness::Unsigned => Builder::build_unsigned_int_to_float,
         };
         self.emit(|b| convert(b, value.llvm(), ty.llvm(), name))
+    }
+
+    /// Integer lanes read as the float lanes of `ty` (`sitofp` / `uitofp`),
+    /// each rounded to nearest as the scalar [`Self::int_to_float`] rounds.
+    ///
+    /// Refuses lanes of another kind and a different lane count, as values.
+    pub fn lanes_int_to_float(
+        &self,
+        value: Vector<'ctx>,
+        ty: VectorRepr<'ctx>,
+        of: Signedness,
+        name: &str,
+    ) -> IrResult<Vector<'ctx>> {
+        let from = value.repr();
+
+        if from.lanes() != ty.lanes() {
+            return Err(IrError::shape(LANE_COUNTS_DIFFER));
+        }
+
+        if from.element().as_int().is_none() || ty.element().as_float().is_none() {
+            return Err(IrError::shape(LANES_NOT_INT_TO_FLOAT));
+        }
+
+        let convert = match of {
+            Signedness::Signed => Builder::build_signed_int_to_float,
+            Signedness::Unsigned => Builder::build_unsigned_int_to_float,
+        };
+        self.emit(|b| convert(b, value.llvm(), ty.llvm(), name))
+    }
+
+    /// Float lanes at the float width of `ty`: `fpext` to a wider one,
+    /// `fptrunc` (rounded to nearest) to a narrower one, `value` itself at the
+    /// same width.
+    ///
+    /// Refuses a non-float side and a different lane count, as values.
+    pub fn lanes_float_resize(
+        &self,
+        value: Vector<'ctx>,
+        ty: VectorRepr<'ctx>,
+        name: &str,
+    ) -> IrResult<Vector<'ctx>> {
+        let from = value.repr();
+
+        if from.lanes() != ty.lanes() {
+            return Err(IrError::shape(LANE_COUNTS_DIFFER));
+        }
+
+        let (Some(from_lane), Some(to_lane)) = (from.element().as_float(), ty.element().as_float())
+        else {
+            return Err(IrError::shape(LANES_NOT_FLOAT));
+        };
+
+        let from_width = from_lane.bits()?.bits();
+        let to_width = to_lane.bits()?.bits();
+        match to_width.cmp(&from_width) {
+            Ordering::Greater => self.emit(|b| b.build_float_ext(value.llvm(), ty.llvm(), name)),
+            Ordering::Less => self.emit(|b| b.build_float_trunc(value.llvm(), ty.llvm(), name)),
+            Ordering::Equal => Ok(value),
+        }
     }
 
     /// Reinterpret `value` as the integer `ty` (`ptrtoint`).

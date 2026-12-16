@@ -90,13 +90,16 @@ pub(super) fn lower_intrinsic<'ctx, 'hir>(
     if op.lanewise_operands() != Some(args.len()) {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
+
     let mut call = CallArgs::new();
     for arg in args {
         call = call.and(lower_vector(cg, arg)?);
     }
+
     if intrinsic.has_poison_flag() {
         call = call.and(cg.ir().bool_type().const_zero());
     }
+
     let stem = intrinsic.stem(Signedness::from_signed(shape.elem.is_signed()));
     let out = call_lane_intrinsic(cg, stem, shape, call, intrinsic.label())?;
     Ok(out.into())
@@ -119,10 +122,10 @@ pub(super) fn lower_mul_high<'ctx, 'hir>(
         .ir()
         .int_mul(a_wide, b_wide, labels::LL_VEC_MUL_HIGH_WIDE)?;
     let shift_lane = int_lane(cg, bits * 2)?;
-    let by = wide.splat(
+    let by = wide.try_splat(
         cg.ir()
             .const_bits(shift_lane, u64::from(bits), SignFill::Zeroed),
-    );
+    )?;
     let high = cg
         .ir()
         .right_shift(product, by, Signedness::Unsigned, labels::LL_VEC_MUL_HIGH)?;
@@ -179,7 +182,7 @@ pub(super) fn call_lane_intrinsic<'ctx>(
     )?)
 }
 
-fn lower_vector<'ctx>(
+pub(super) fn lower_vector<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     arg: &HirExpr,
 ) -> Result<Vector<'ctx>, CodegenError> {
@@ -190,13 +193,14 @@ fn lower_vector<'ctx>(
     )?)
 }
 
-fn two_operands<'ctx>(
+pub(super) fn two_operands<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     args: &[HirExpr],
 ) -> Result<(Vector<'ctx>, Vector<'ctx>), CodegenError> {
     let [a, b] = args else {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     };
+
     Ok((lower_vector(cg, a)?, lower_vector(cg, b)?))
 }
 
@@ -250,8 +254,8 @@ fn every_other_lane<'ctx>(
     let mask = cg
         .types()
         .vector(index, count)
-        .and_then(|ty| ty.const_lanes(&lanes))
-        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
-    let unused = v.repr().undef();
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?
+        .try_const_lanes(&lanes)?;
+    let unused = v.repr().poison();
     Ok(cg.ir().shuffle_vector(v, unused, mask, label)?)
 }

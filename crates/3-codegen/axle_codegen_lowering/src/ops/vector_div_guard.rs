@@ -58,11 +58,11 @@ fn signed_lane_traps<'ctx, 'hir>(
     let vec_ty = divisor.repr();
     let elem = downcast::expect_int_type(
         vec_ty.element(),
-        "signed vector div guard lane type is an integer",
+        msg::SIGNED_VECTOR_DIV_GUARD_LANE_IS_AN_INTEGER,
     )?;
-    let neg_one = vec_ty.splat(elem.const_all_ones());
+    let neg_one = vec_ty.try_splat(elem.const_all_ones())?;
     let int_min_bits = HirType::int_min_u64(elem.bits());
-    let int_min = vec_ty.splat(cg.ir().const_bits(elem, int_min_bits, SignFill::Zeroed));
+    let int_min = vec_ty.try_splat(cg.ir().const_bits(elem, int_min_bits, SignFill::Zeroed))?;
     let r_is_neg_one =
         cg.ir()
             .vector_int_compare(IntCmp::Eq, divisor, neg_one, labels::LL_VDIV_GUARD_RNEG1)?;
@@ -105,6 +105,6 @@ fn any_lane_set<'ctx, 'hir>(
     let site = cg.ir().call(reduce, &args, labels::LL_VDIV_GUARD_ANY)?;
     let folded = downcast::call_site_basic(site)
         .ok_or_else(|| error::internal_err(msg::VECTOR_DIV_GUARD_NO_REDUCE_VALUE))?;
-    let any = downcast::expect_int(folded, "vector.reduce.or fold produces an i1 integer")?;
+    let any = downcast::expect_int(folded, msg::VECTOR_REDUCE_OR_FOLD_PRODUCES_AN_I1)?;
     Ok(Cond::assume(any))
 }

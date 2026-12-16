@@ -2201,30 +2201,6 @@ rule that refuses `assume_static` outside the listed sites.
 
 **Size** : L.
 
-### §630 — The constant doors `splat`, `const_lanes` and `const_fields` refuse neither width nor arity 🟡
-
-`VectorRepr::splat(lane)` and `VectorRepr::const_lanes(lanes)` pass their operands to `const_vector`
-without comparing the width of each lane to the element of the vector; `const_lanes`
-checks the number of lanes, not their type. `StructRepr::const_fields(fields)` passes its own to
-`const_named_struct` without checking either the number of fields or their type. The neighbouring
-doors (`const_exact`, `Types::const_array`, `Types::vector`) refuse through a returned
-value; these ones build a malformed constant, or make an LLVM assertion fail.
-
-**Repro** : `vector(i64, 4).splat(<i32 constant>)` ; `struct_of([i64]).const_fields(&[])`.
-
-**Where** : `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/types/repr_kinds.rs` (`splat`, `const_lanes`,
-`const_fields`).
-
-**Leads** : the same check as `const_array_of` (a constant of the element's exact type), written
-once and read by the three doors; the return becomes `Option` or `IrResult`, and the
-callers of `splat` and `const_fields` read the verdict.
-
-**Guard** : a test per door in the kernel's `repr_and_values` suite (file `minted_constants.rs`),
-which must go red without the check. None is written yet: without the refusal,
-the case aborts the test process.
-
-**Size** : S.
-
 ### §631 — `store_word` does not know the width of the word, and `ByteSwap` does not carry its own 🟡
 
 `load_word` receives the width of the word; `store_word` does not receive it and writes the value
