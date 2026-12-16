@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// A struct its callee only reads crosses the call as the address of a copy the
+// caller made, not as the caller's own storage. So a write to the original
+// through another path while the call runs is invisible to the callee: `poke`
+// changes the holder's own `hit` and still reads the value its argument had at
+// the call.
+//
+// worked by hand, for a holder whose `hit` starts as { a: 1, b: 2 }:
+//   first call:  argument { 1, 2 } -> 1 + 2 = 3, and the holder's `a` becomes 99
+//   second call: argument { 99, 2 } -> 99 + 2 = 101
+//   an argument built in place: { 5, 6 } -> 11
+//
+// exit codes:
+//   1 — the callee read the holder's write instead of the argument's own value
+//   2 — the callee's write to the holder did not land
+//   3 — a second call did not read the value the holder then held
+//   4 — an argument built in place was read wrongly
+
+struct Hit {
+    t : i32 = 0; a : i32 = 0; b : i32 = 0; c : i32 = 0; d : i32 = 0; e : i32 = 0; f : i32 = 0;
+}
+
+class Holder {
+    pub hit : Hit;
+    constructor(hit : Hit) { self.hit = hit; }
+}
+
+@inline(never)
+fn poke(h : Hit, mut holder : Holder) : i32 {
+    holder.hit.a = 99;
+    return h.a + h.b;
+}
+
+fn main() : i32 {
+    let holder = new Holder(Hit { a : 1, b : 2 });
+
+    let first = poke(holder.hit, mut holder);
+    if (first != 3) { return 1; }
+    if (holder.hit.a != 99) { return 2; }
+
+    let second = poke(holder.hit, mut holder);
+    if (second != 101) { return 3; }
+
+    let built = poke(Hit { a : 5, b : 6 }, mut holder);
+    if (built != 11) { return 4; }
+    return 0;
+}

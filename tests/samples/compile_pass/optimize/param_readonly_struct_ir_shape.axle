@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// A wide struct that `shade` only reads crosses the call as the address of a copy
+// the caller made, so the callee reads fields through a pointer instead of taking
+// the aggregate apart. `param_readonly_struct_ir.rs` reads the IR of this file;
+// the result is also checked here, by hand:
+//
+//   shade(trace(i), 0.5) = 0.5 * i + (i + (i + 1) + 2 * i) = 4.5 * i + 1
+//   truncated to an int for i = 0..9: 1 5 10 14 19 23 28 32 37 41 — sum 210
+//
+// exit codes:
+//   1 — a field read through the copy answered wrongly
+
+struct Hit {
+    t : f32 = 0.0; a : i32 = 0; b : i32 = 0; c : i32 = 0; d : i32 = 0;
+    nx : f32 = 0.0; ny : f32 = 0.0; nz : f32 = 0.0;
+    e : i32 = 0; f : i32 = 0; g : i32 = 0; m : i32 = 0;
+    u : f32 = 0.0; k : i32 = 0;
+}
+
+@inline(never)
+fn shade(hit : Hit, s : f32) : f32 {
+    return hit.t * s
+        + (hit.a + hit.b + hit.c + hit.d + hit.e + hit.f + hit.g + hit.m + hit.k) as f32
+        + hit.nx * hit.ny * hit.nz
+        + hit.u;
+}
+
+@inline(never)
+fn trace(i : i32) : Hit {
+    return Hit { t : i as f32, a : i, b : i + 1, k : i * 2, nx : 1.0 };
+}
+
+fn main() : i32 {
+    var total = 0;
+    for (i of 0..10) {
+        let hit = trace(i);
+        let v = shade(hit, 0.5);
+        total = total + v as i32;
+    }
+    if (total != 210) { return 1; }
+    return 0;
+}
