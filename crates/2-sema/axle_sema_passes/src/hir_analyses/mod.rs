@@ -59,7 +59,7 @@ pub(crate) mod shared;
 
 pub(crate) use abi::{
     call_convention, crate_symbols, load_abi_attrs, main_signature, param_abi_attrs,
-    param_ref_attrs, return_pointer_claim, window_claims,
+    param_ref_attrs, read_only_forwarding, return_pointer_claim, window_claims,
 };
 pub(crate) use arithmetic::{
     assume_utility, div_guard, index_signedness, loop_invariant_divisor, nonneg_params,

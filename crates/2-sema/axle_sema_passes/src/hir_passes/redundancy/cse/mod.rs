@@ -1069,11 +1069,11 @@ mod tests {
     fn proven_positive_division(op: ArithOp, a: HirExpr, b: HirExpr) -> HirExpr {
         let mut e = arith(op, a, b);
         if let HirExprKind::ArithBinary(ab) = &mut e.kind {
-            ab.div_mut().guard = Stamped::new(
+            ab.div_mut().set_guard(Stamped::new(
                 DivGuard::ProvenPositiveDivisor,
                 PassId::DivGuard,
                 Reason::ProvenPositiveDivisorRange,
-            );
+            ));
         }
         e
     }

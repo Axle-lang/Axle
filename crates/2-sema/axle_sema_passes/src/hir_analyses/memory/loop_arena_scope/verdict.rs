@@ -11,7 +11,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::walk_hir_block;
@@ -20,6 +20,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::checker::Checker;
 use super::origin::{collect_body_locals, ArenaOrigins, ArenaStorage};
+use super::route::EscapeRoute;
 
 /// What one iteration of a loop does with the arena storage its body bumps.
 #[must_use]
@@ -43,6 +44,17 @@ impl IterationArena {
         facts: &OwnershipFacts,
         storage: ArenaStorage,
     ) -> Self {
+        Self::read(body, outer, facts, storage).arena
+    }
+
+    /// The rule with the evidence it rests on, which the journal files: the
+    /// first arena allocation and the first escape.
+    pub(super) fn read(
+        body: &HirBlock,
+        outer: &HashSet<LocalId>,
+        facts: &OwnershipFacts,
+        storage: ArenaStorage,
+    ) -> IterationReading {
         // Arena values are found by ORIGIN, not by the `ArenaRef` type:
         // auto-promotion keeps a `HeapOwned<T>` annotation on a promoted alloc
         // (`escape::arena::promote`), so a type-only gate would miss every
@@ -56,14 +68,19 @@ impl IterationArena {
             body_locals,
             origins: &origins,
             facts,
-            has_arena_alloc: false,
-            escapes: false,
+            first_alloc: None,
+            escape: None,
         };
         walk_hir_block(&mut checker, body);
-        match (checker.has_arena_alloc, checker.escapes) {
-            (_, true) => IterationArena::Escapes,
-            (true, false) => IterationArena::Confined,
-            (false, false) => IterationArena::Untouched,
+        let arena = match (checker.first_alloc, checker.escape) {
+            (_, Some(_)) => IterationArena::Escapes,
+            (Some(_), None) => IterationArena::Confined,
+            (None, None) => IterationArena::Untouched,
+        };
+        IterationReading {
+            arena,
+            first_alloc: checker.first_alloc,
+            escape: checker.escape,
         }
     }
 
@@ -71,4 +88,25 @@ impl IterationArena {
     pub(crate) fn rewinds(self) -> bool {
         matches!(self, IterationArena::Confined)
     }
+}
+
+/// The first escape a walk found, and the expression it was met at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct IterationEscape {
+    /// How the value left.
+    pub(super) route: EscapeRoute,
+    /// The expression the route was met at.
+    pub(super) at: HirNodeId,
+}
+
+/// What one reading of a loop body found: the verdict and the evidence it
+/// rests on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct IterationReading {
+    /// The verdict.
+    pub(super) arena: IterationArena,
+    /// The first expression that bumps arena storage, if any does.
+    pub(super) first_alloc: Option<HirNodeId>,
+    /// The first escape, if the verdict is [`IterationArena::Escapes`].
+    pub(super) escape: Option<IterationEscape>,
 }

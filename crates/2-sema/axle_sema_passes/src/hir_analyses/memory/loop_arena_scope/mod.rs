@@ -70,21 +70,34 @@
 //!
 //! # One question, two readers
 //!
-//! [`IterationArena::of`] is the rule, and [`walk_iteration_scopes`] the
-//! descent that reaches the loops it is asked of. This pass reads the body
-//! under [`ArenaStorage::Placed`] and stamps the rewind. `hir_passes::escape`
-//! reads it earlier, under [`ArenaStorage::Placeable`], to decide whether a
-//! `new T[n]` declared in the body may be bumped in the arena: it confines one
-//! only when the early reading says the iteration keeps its arena storage, and
-//! the early reading refuses every body the late one refuses, so the loop
-//! holding such a buffer is one this pass stamps.
+//! [`IterationArena::read`] is the rule, and [`walk_iteration_scopes`] the
+//! descent that reaches the loops it is asked of. [`IterationArena::of`] is
+//! the same walk with the evidence dropped, the shortcut `hir_passes::escape`
+//! takes when it reads a body earlier, under [`ArenaStorage::Placeable`], to
+//! decide whether a `new T[n]` declared in the body may be bumped in the arena.
+//! This pass reads the body under [`ArenaStorage::Placed`] and stamps the
+//! rewind. The early reading confines a buffer only when it says the iteration
+//! keeps its arena storage, and it refuses every body the late one refuses, so
+//! the loop holding such a buffer is one this pass stamps.
+//!
+//! # The journal
+//!
+//! The stamping reading goes through [`IterationArena::read`], which keeps the
+//! first arena allocation and the first escape with the route it took
+//! ([`route::EscapeRoute`]); the stamp is written from the verdict and the
+//! journal line ([`journal`]) from the same reading. A loop that bumps nothing
+//! files nothing.
 
 mod checker;
+mod journal;
 mod origin;
+mod route;
 mod run;
 mod scopes;
 mod verdict;
 
+#[cfg(test)]
+mod journal_tests;
 #[cfg(test)]
 mod lending_tests;
 #[cfg(test)]
@@ -96,3 +109,6 @@ pub(crate) use origin::ArenaStorage;
 pub(crate) use run::compute;
 pub(crate) use scopes::{walk_iteration_scopes, IterationScopes};
 pub(crate) use verdict::IterationArena;
+
+/// The schedule label the pass and its journal lines carry.
+pub(crate) const PASS_NAME: &str = "loop_arena_scope";

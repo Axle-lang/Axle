@@ -85,11 +85,13 @@ memset / memcpy recognition.
 
 ### `param_passing`
 
-Two steps, in order (`stamp`, `lend`):
+Three steps, in order (`stamp`, `lend`, `read_only`):
 
 1. The stamp is read from the signature: a `mut` struct parameter is `ByAddress`.
 2. Each argument of such a parameter is rewritten to `&argument`, the shape a
    struct `mut self` receiver has.
+3. A wide struct parameter its body only reads becomes `ByReadOnlyAddress`. No
+   call is rewritten: codegen passes the address of a copy made for the call.
 
 It is mandatory because the checks after it read the stamp and the lent address.
 A call written by a later pass is not lent, so that pass refuses a by-address

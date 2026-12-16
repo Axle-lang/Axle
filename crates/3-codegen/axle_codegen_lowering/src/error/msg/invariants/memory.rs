@@ -17,7 +17,7 @@ use std::fmt::{Debug, Display};
 /// An index receiver that is neither pointer nor array, shared by the read and
 /// write paths through `crate::mem::compute_index_gep`.
 pub fn index_receiver_not_indexable(other: impl Debug) -> String {
-    format!("Index receiver is not a pointer or array: {:?}", other)
+    format!("Index receiver is not a pointer or array: {other:?}")
 }
 
 /// A slot index outside the buffer allocated for it (an array literal's
@@ -94,7 +94,9 @@ pub const HOISTED_PRECHECK_LENGTH_UNSTAMPED: &str =
 /// A precheck's span is formed in the width sema stamped; a context that will not
 /// build one leaves the hoisted check with nothing to compare in.
 pub const PRECHECK_SPAN_WIDTH_UNAVAILABLE: &str =
-    "internal: a hoisted bounds precheck found no integer of its stamped width to form its span in";
+    "internal: a hoisted bounds precheck found no integer of its stamped width \
+     to form its span in";
+
 /// Sema stamps a precheck on a loop nest, so it names at least the loop it is
 /// stamped on; one with no level has no iteration to be vacuous over.
 pub const PRECHECK_WITHOUT_LEVEL: &str = "internal: a hoisted bounds precheck names no loop level";
@@ -189,14 +191,19 @@ pub const DIRECT_PARAM_ADDR_OF: &str =
      writes it and no site takes its address, so a mutable-or-address-taken \
      param must not reach here";
 
-/// A by-address parameter whose LLVM slot is not a pointer.
+/// A parameter passed through a pointer whose LLVM slot is not a pointer.
 pub const BY_ADDRESS_PARAM_NOT_POINTER: &str =
-    "a parameter sema stamped ByAddress was declared with a non-pointer LLVM type — \
-     the signature and the body disagree about its passing";
-/// A by-address parameter stamped for a register slot.
+    "a parameter sema stamped ByAddress or ByReadOnlyAddress was declared with a \
+     non-pointer LLVM type — the signature and the body disagree about its passing";
+/// A call stamped to hand on a read-only parameter the enclosing function does
+/// not take behind a read-only address.
+pub const FORWARDED_ARG_NOT_READ_ONLY_PARAM: &str =
+    "a call was stamped to pass on the storage of a parameter the enclosing function \
+     does not take behind a read-only address — the stamp contradicts the signature";
+/// A parameter passed through a pointer, stamped for a register slot.
 pub const BY_ADDRESS_PARAM_DIRECT_SLOT: &str =
-    "a parameter sema stamped ByAddress was given the Direct slot class — its \
-     storage is the caller's, so slot_class must stamp it Alloca";
+    "a parameter sema stamped ByAddress or ByReadOnlyAddress was given the Direct slot \
+     class — its storage is behind the incoming pointer, so slot_class must stamp it Alloca";
 
 /// An operand that should have lowered to a pointer did not. `site` names the
 /// call site (`"refcount_dec"`, `"free"`, `"ffi_string_free"`), and every site

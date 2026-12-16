@@ -26,12 +26,17 @@
 //!   a recovery a per-call-site aliasing analysis could make for the non-aliased
 //!   majority, deliberately not attempted here.
 //!
+//!   The one pointer granted it on its passing alone is a struct handed over as
+//!   `ParamPassing::ByReadOnlyAddress`: its address is storage nothing can write
+//!   for the call, either a copy made for it or the caller's own incoming copy
+//!   passed on.
+//!
 //! The lone-pointer count is computable in this pass because it has the whole
 //! function in hand. It is taken over [`param_carries_pointer`], not
 //! [`param_lowers_to_pointer`]: an aggregate passed **by value** (a tuple, a
-//! `{ ptr code, ptr env }` function value) is not itself an LLVM pointer yet
-//! carries one into memory the callee reaches, so it is a sibling the rule must
-//! see.
+//! `{ ptr code, ptr env }` function value, a struct or enum with a pointer in
+//! one of its fields) is not itself an LLVM pointer yet carries one into memory
+//! the callee reaches, so it is a sibling the rule must see.
 //!
 //! A native binding stamps its claims only when it speaks for its symbol alone
 //! — no other native links it and the runtime catalogue (`abi::runtime_fn`,
@@ -52,9 +57,15 @@ use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::{nullable, HirType};
 use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing, PointerNullability};
 
-use axle_hir::program::HirProgram;
+use axle_hir::program::{HirParameter, HirProgram};
 
 use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
+
+mod ids;
+pub(crate) use ids::AbiTypeIds;
+
+/// The schedule label a journal line is filed under.
+const PASS: &str = "param_abi_attrs";
 
 /// Stamp `abi_attrs` on every parameter of every function in
 /// `program`. `nonnull` / `noundef` are type-derived (`nonnull` on a
@@ -64,6 +75,7 @@ use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject
 pub(crate) fn run(program: &mut HirProgram) {
     let ids = AbiTypeIds::of(program);
     let speaking = bindings_speaking_for_their_symbol(program);
+
     for f in program.functions.iter_mut() {
         if f.is_native && !speaking.contains(&f.id) {
             for p in f.params.iter_mut() {
@@ -71,6 +83,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             }
             continue;
         }
+
         let pointer_params = f
             .params
             .iter()
@@ -78,14 +91,23 @@ pub(crate) fn run(program: &mut HirProgram) {
             .count();
         let fid = f.id;
         let fname = f.name.clone();
+
         for p in f.params.iter_mut() {
             let annotated = p.abi_attrs.noalias;
+
+            let private_copy = p.passing == ParamPassing::ByReadOnlyAddress;
+
             // The structural rule needs BOTH: the parameter is the lone pointer of
             // its function (no sibling to alias) AND a provably *unique* owner —
             // a lone *aliasable* pointer stays reachable through a global.
             let structural = pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
             noalias_verdict(&fname, fid, p, annotated, structural, pointer_params, &ids);
-            let derived = derive(&p.ty, p.nullability, annotated || structural);
+
+            let derived = derive(
+                &p.ty,
+                p.nullability,
+                annotated || structural || private_copy,
+            );
             p.set_abi_attrs(derived);
         }
     }
@@ -107,27 +129,42 @@ fn bindings_speaking_for_their_symbol(program: &HirProgram) -> HashSet<FunctionI
 
 /// File one parameter's `noalias` verdict.
 ///
-/// Only **pointer** parameters are filed: a by-value scalar has no pointee for
-/// the attribute to be about, so posing the question of it would bury the
-/// answer for the parameters that did ask.
+/// The address of a read-only struct is the caller's copy for this one call: no
+/// sibling, no global and no later caller can hold it, so that grant needs none
+/// of the premises a shared pointer must show.
+///
+/// Only **pointer** parameters are filed, plus a parameter passed by read-only
+/// address: a by-value scalar has no pointee for the attribute to be about, so
+/// posing the question of it would bury the answer for the parameters that did
+/// ask.
 fn noalias_verdict(
     fname: &str,
-    fid: axle_hir_core::ids::FunctionId,
-    p: &axle_hir::program::HirParameter,
+    fid: FunctionId,
+    p: &HirParameter,
     annotated: bool,
     structural: bool,
     pointer_params: usize,
     ids: &AbiTypeIds,
 ) {
-    if !recording() || !param_carries_pointer(&p.ty, ids) {
+    let private_copy = p.passing == ParamPassing::ByReadOnlyAddress;
+
+    if !recording() || !(private_copy || param_carries_pointer(&p.ty, ids)) {
         return;
     }
+
     // The premises in the order they are *needed*, so the answer names the first
-    // thing that would have to change. Ownership before neighbourhood: a borrowed
-    // pointer would not be announced even as its function's only one, and telling
-    // its author to remove a sibling would not help.
+    // thing that would have to change. The read-only copy comes first because it
+    // is the one shape that needs none of them; then ownership before
+    // neighbourhood — a borrowed pointer would not be announced even as its
+    // function's only one, and telling its author to remove a sibling would not
+    // help.
     let unique_owner = param_is_unique_owner(&p.ty, p.ownership);
-    let (outcome, detail) = if annotated {
+    let (outcome, detail) = if private_copy {
+        (
+            Outcome::Applied(Reason::ReadOnlyAddressIsTheCallersCopy),
+            "read-only address is the caller's copy".to_string(),
+        )
+    } else if annotated {
         (
             Outcome::Applied(Reason::LonePointerUniqueOwner),
             "declared `@noalias` at the source".to_string(),
@@ -151,69 +188,16 @@ fn noalias_verdict(
             "the function's only pointer, and a unique owner of what it reaches".to_string(),
         )
     };
+
     let (fname, pname) = (fname.to_string(), p.name.clone());
     record(move || Decision {
-        pass: "param_abi_attrs",
+        pass: PASS,
         function: Some(fid),
         node: None,
         subject: Subject::ParameterAbi,
         outcome,
         detail: format!("`{fname}` parameter `{pname}`: {detail}"),
     });
-}
-
-/// The id sets the ABI classification reads, resolved once per program.
-///
-/// They travel together through every predicate below — a type's ABI
-/// shape is not decided by the type alone, and each set answers one part
-/// of that: which `User` ids are reference types, which are stdlib
-/// handles (an `i64`, not a pointer), and which a `T | null` has to carry
-/// as the tagged pair. Grouped so a fourth question does not become a
-/// fourth positional argument, and so no caller can pass them in the
-/// wrong order.
-pub(crate) struct AbiTypeIds {
-    /// `User` ids whose definition is a reference type at a parameter
-    /// boundary ([`axle_hir::program::HirTypeDef::param_abi_is_pointer`]) — a class, an
-    /// exception or a trait — minus the handle classes, whose runtime value is
-    /// an `i64`.
-    pub(crate) class_ptr: HashSet<TypeId>,
-    /// `User` ids whose runtime value is an opaque `i64` handle.
-    pub(crate) handle: HashSet<TypeId>,
-    /// `User` ids a `T | null` carries as `{ present, value }` — see
-    /// [`axle_hir_core::ty::nullable::is_tagged`].
-    pub(crate) tagged_nullable: HashSet<u32>,
-}
-
-impl AbiTypeIds {
-    /// Resolve every set from `program`.
-    pub(crate) fn of(program: &HirProgram) -> Self {
-        let handle = program.stdlib_handle_classes.clone();
-        Self {
-            class_ptr: pointer_class_ids(program, &handle),
-            handle,
-            tagged_nullable: program.tagged_nullable_user_ids(),
-        }
-    }
-}
-
-/// The `User` ids that cross the parameter boundary by address: every
-/// definition [`axle_hir::program::HirTypeDef::param_abi_is_pointer`] answers `true`
-/// for — a class, an exception or a trait — minus the stdlib handle classes,
-/// whose runtime value is an `i64` rather than an address.
-///
-/// The verdict is read, never re-derived. A local `Class | Exception` list is
-/// a second classification: it under-counts a trait's pointer, and
-/// [`param_carries_pointer`] turns an under-count into `noalias` on a pointer
-/// that has a live sibling. Reading the door keeps this one in step with
-/// codegen and with the definition it belongs to.
-fn pointer_class_ids(program: &HirProgram, handle_ids: &HashSet<TypeId>) -> HashSet<TypeId> {
-    program
-        .types
-        .iter()
-        .filter_map(|(id, def)| {
-            (def.param_abi_is_pointer() && !handle_ids.contains(id)).then_some(*id)
-        })
-        .collect()
 }
 
 /// `true` when a parameter of type `ty` lowers to an LLVM **pointer** at the
@@ -309,8 +293,12 @@ pub(crate) fn param_carries_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         | HirType::Borrow(_)
         | HirType::Nullable(_)
         | HirType::ArenaRef(..)
-        | HirType::User(_)
         | HirType::TraitObject { .. } => param_lowers_to_pointer(ty, ids),
+        // A reference type is a pointer; a value type passed by value is a
+        // sibling when one of its fields reaches memory.
+        HirType::User(id) => {
+            param_lowers_to_pointer(ty, ids) || ids.value_carrying_pointer.contains(id)
+        }
         // Scalars, SIMD lanes (scalar-only by construction) and the `i64`
         // concurrency handles hold no address LLVM can alias through.
         HirType::Vec { .. }
@@ -335,26 +323,15 @@ pub(crate) fn param_carries_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
 /// `true` when a parameter is a **provably unique** owner of the memory its
 /// pointer reaches — the only sound basis for the structural `noalias`.
 ///
-/// A `HeapOwned<T>` moved into the function is freshly / uniquely owned: the
-/// escape analysis guarantees no live sibling reference, and a heap object is
-/// never interned into a global, so nothing else the function can reach
-/// aliases it.
+/// A moved-in `HeapOwned<T>` is unique: escape analysis leaves no live sibling
+/// reference and a heap object is never interned into a global. Every other
+/// pointer shape (shared, weak, borrowed, raw, arena, a `Nullable` of any of
+/// them) and a by-value `String` / `Array` (an interned literal, a co-owned
+/// buffer) may be reached another way, so only an explicit `@noalias` grants it.
 ///
-/// Every *shared* / *weak* / *borrowed* / *raw* / *arena* pointer shape
-/// (`HeapShared`, `HeapWeak`, `Borrow`, `ArenaRef`, `Ptr`, and a `Nullable`
-/// wrapping any of them) is aliasable — the same object is reachable through
-/// another live reference, a global, or a second arena handle — so it earns no
-/// *structural* `noalias`; only an explicit `@noalias` (the author taking
-/// responsibility) can grant it.
-///
-/// `String` / `Array` by-value also lower to a pointer but may share their
-/// buffer (an interned string literal the function likewise reads through a
-/// global, a co-owned buffer), so they are excluded here too.
-///
-/// Withholding is the memory-safe direction: a missing `noalias` only forgoes
-/// an optimisation, whereas a false one lets LLVM reorder / merge / drop a
-/// load on an aliased pointer — a miscompile (`noalias` is the most
-/// miscompile-prone attribute).
+/// Withholding is the safe direction: a missing `noalias` forgoes an
+/// optimisation, a false one lets LLVM reorder or drop a load on an aliased
+/// pointer.
 fn param_is_unique_owner(ty: &HirType, ownership: OwnershipKind) -> bool {
     matches!(ownership, OwnershipKind::Owned) && matches!(ty, HirType::HeapOwned(_))
 }
@@ -396,6 +373,8 @@ pub(in crate::hir_analyses) fn derive(
 mod tests {
     use axle_hir_core::ids::{ArenaId, ParamId, TypeId};
     use axle_hir_core::ty::{FnAbi, HirType};
+
+    use axle_hir::program::HirTypeDef;
 
     use super::*;
 
@@ -465,6 +444,7 @@ mod tests {
             class_ptr: class_set(classes),
             handle: class_set(handles),
             tagged_nullable: HashSet::new(),
+            value_carrying_pointer: HashSet::new(),
         }
     }
 
@@ -683,7 +663,7 @@ mod tests {
 
     /// A trait parameter is a pointer at the ABI boundary — the classification
     /// is the one door, [`axle_hir::program::HirTypeDef::param_abi_is_pointer`], read by
-    /// [`pointer_class_ids`], not a local `Class | Exception` list. A lone `own`
+    /// the id table, not a local `Class | Exception` list. A lone `own`
     /// pointer beside a trait pointer therefore has a sibling it can alias, and
     /// the structural `noalias` is withheld. Under-counting the trait is what
     /// would grant it: `noalias` on a pointer with a live sibling is the
@@ -1087,5 +1067,131 @@ mod tests {
             &HirType::Range(Box::new(HirType::I32)),
             &ids
         ));
+    }
+
+    /// A struct with a pointer field, passed by value, hands the callee a second
+    /// address into memory: the lone `own` pointer beside it is not alone.
+    #[test]
+    fn test_stamp_value_struct_with_pointer_field_sibling_withholds_noalias() {
+        let mut program = HirProgram::default();
+        let holder = program.push_type(HirTypeDef::reserved(
+            axle_hir::program::DeclaredKind::Struct,
+            "Holder",
+            axle_diagnostics::Span::dummy(),
+        ));
+        if let HirTypeDef::Struct { fields, .. } = program.type_def_mut(holder) {
+            fields.push(axle_hir::program::HirField {
+                name: "data".to_string(),
+                ty: HirType::HeapOwned(Box::new(HirType::I32)),
+                span: axle_diagnostics::Span::dummy(),
+                visibility: Default::default(),
+            });
+        }
+        let mut by_value = value_param(1);
+        by_value.ty = HirType::User(holder);
+        program.functions.push(axle_hir::program::HirFunction {
+            params: vec![own_ptr_param(0), by_value],
+            ..Default::default()
+        });
+        run(&mut program);
+        assert!(AbiTypeIds::of(&program)
+            .value_carrying_pointer
+            .contains(&holder));
+        assert!(
+            !program.functions[0].params[0].abi_attrs.noalias,
+            "the struct's pointer field is a sibling the own pointer can alias"
+        );
+    }
+
+    /// The mirror: a struct of scalars holds no address, so the lone `own`
+    /// pointer keeps its `noalias`.
+    #[test]
+    fn test_stamp_value_struct_of_scalars_sibling_keeps_noalias() {
+        let mut program = HirProgram::default();
+        let plain = program.push_type(HirTypeDef::reserved(
+            axle_hir::program::DeclaredKind::Struct,
+            "Plain",
+            axle_diagnostics::Span::dummy(),
+        ));
+        if let HirTypeDef::Struct { fields, .. } = program.type_def_mut(plain) {
+            fields.push(axle_hir::program::HirField {
+                name: "count".to_string(),
+                ty: HirType::I32,
+                span: axle_diagnostics::Span::dummy(),
+                visibility: Default::default(),
+            });
+        }
+        let mut by_value = value_param(1);
+        by_value.ty = HirType::User(plain);
+        program.functions.push(axle_hir::program::HirFunction {
+            params: vec![own_ptr_param(0), by_value],
+            ..Default::default()
+        });
+        run(&mut program);
+        assert!(program.functions[0].params[0].abi_attrs.noalias);
+    }
+
+    /// A pointer handed over as a read-only address is the caller's copy for
+    /// this call, so the stamp and the journal both name that copy rule — not
+    /// an aliasable pointee the stamp would contradict.
+    #[test]
+    fn test_stamp_read_only_address_pointer_gets_noalias_and_files_the_copy_rule() {
+        let mut p = axle_hir::program::HirParameter {
+            id: ParamId::new(0),
+            name: "p".into(),
+            ownership: OwnershipKind::Borrowed,
+            ty: HirType::HeapShared(Box::new(HirType::I32)),
+            ..Default::default()
+        };
+        p.passing = ParamPassing::ByReadOnlyAddress;
+
+        let log = journal(vec![p.clone()]);
+        assert_eq!(log.len(), 1, "one verdict for the pointer: {log:?}");
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Applied(Reason::ReadOnlyAddressIsTheCallersCopy)
+        );
+        assert!(
+            log[0]
+                .detail
+                .contains("read-only address is the caller's copy"),
+            "got {:?}",
+            log[0].detail
+        );
+        assert!(
+            stamp_one_function(vec![p])[0].noalias,
+            "the stamp and the journal must agree on the copy rule"
+        );
+    }
+
+    /// A scalar struct passed by read-only address is a pointer at the ABI
+    /// boundary though no field carries one, so the copy rule stamps it
+    /// `noalias` and files it rather than staying silent.
+    #[test]
+    fn test_stamp_read_only_address_scalar_struct_gets_noalias_and_files_the_copy_rule() {
+        const SCALAR_STRUCT: u32 = 5;
+
+        let mut p = value_param(0);
+        p.name = "s".into();
+        p.ty = HirType::User(TypeId::new(SCALAR_STRUCT));
+        p.passing = ParamPassing::ByReadOnlyAddress;
+
+        let log = journal(vec![p.clone()]);
+        assert_eq!(log.len(), 1, "the scalar struct files one verdict: {log:?}");
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Applied(Reason::ReadOnlyAddressIsTheCallersCopy)
+        );
+        assert!(
+            log[0]
+                .detail
+                .contains("read-only address is the caller's copy"),
+            "got {:?}",
+            log[0].detail
+        );
+        assert!(
+            stamp_one_function(vec![p])[0].noalias,
+            "the stamp and the journal must agree on the copy rule"
+        );
     }
 }

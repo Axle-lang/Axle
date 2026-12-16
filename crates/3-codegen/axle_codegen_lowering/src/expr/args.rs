@@ -5,9 +5,11 @@
 //! so the sites stay a single `args::lower_args(...)?` call and the
 //! per-argument bounds sema proved are announced from one place.
 
-use axle_hir_core::verdict::ProvenRange;
+use axle_hir_core::ids::ParamId;
+use axle_hir_core::verdict::{ParamPassing, ProvenRange, ReadOnlyArgSource};
 
 use axle_hir::expr::{CallEffect, HirExpr, HirExprKind};
+use axle_hir::program::HirParameter;
 
 use axle_codegen_llvm_kernel::bounds::{IntBounds, RangeAssumeLabels};
 use axle_codegen_llvm_kernel::calls::CallArgs;
@@ -16,10 +18,9 @@ use axle_codegen_llvm_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::ctx::resolve::ctx_hint;
-use crate::error::CodegenError;
-use crate::labels;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::optimization::intrinsics::assume;
-use crate::slot;
+use crate::{labels, read, slot};
 
 /// What an interval analysis proved about the arguments of one call site.
 ///
@@ -42,6 +43,14 @@ impl ArgProofs<'_> {
         match self {
             ArgProofs::Stamped(e) => e.arg_range(index),
             ArgProofs::NoCarrier => ProvenRange::Unknown,
+        }
+    }
+
+    /// Where the pointer the read-only parameter at `index` receives points.
+    fn read_only_source(self, index: usize) -> ReadOnlyArgSource {
+        match self {
+            ArgProofs::Stamped(e) => e.read_only_arg_source(index),
+            ArgProofs::NoCarrier => ReadOnlyArgSource::FreshCopy,
         }
     }
 }
@@ -78,11 +87,112 @@ pub(crate) fn lower_arg_values<'ctx>(
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
 ) -> Result<Vec<Value<'ctx>>, CodegenError> {
+    lower_arg_values_to(cg, args, proofs, &[])
+}
+
+/// [`lower_arg_values`] against the parameters of a known callee.
+fn lower_arg_values_to<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    args: &[HirExpr],
+    proofs: ArgProofs<'_>,
+    params: &[HirParameter],
+) -> Result<Vec<Value<'ctx>>, CodegenError> {
     let mut values = Vec::with_capacity(args.len());
+
     for (index, arg) in args.iter().enumerate() {
-        values.push(lower_arg(cg, arg, proofs.at(index))?);
+        let passing = params
+            .get(index)
+            .map_or(ParamPassing::ByValue, read::parameter::passing);
+        let source = proofs.read_only_source(index);
+        values.push(lower_arg_passed(
+            cg,
+            arg,
+            proofs.at(index),
+            passing,
+            source,
+        )?);
     }
+
     Ok(values)
+}
+
+/// Lowers one argument the way its parameter takes it.
+fn lower_arg_passed<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    arg: &HirExpr,
+    range: ProvenRange,
+    passing: ParamPassing,
+    source: ReadOnlyArgSource,
+) -> Result<Value<'ctx>, CodegenError> {
+    match passing {
+        // A by-address argument is the `&place` sema lent: an ordinary pointer.
+        ParamPassing::ByValue | ParamPassing::ByAddress => lower_arg(cg, arg, range),
+        ParamPassing::ByReadOnlyAddress => lower_read_only(cg, arg, source),
+    }
+}
+
+/// The address a read-only parameter receives: the storage the caller's own
+/// parameter was handed when sema stamped the call so, else a copy made here.
+///
+/// The stamp is positional and travels with its call through rewrites that may
+/// replace an argument, so it is held against the argument in hand first: a
+/// stamp that does not describe it is a copy, which is always correct.
+fn lower_read_only<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    arg: &HirExpr,
+    stamped: ReadOnlyArgSource,
+) -> Result<Value<'ctx>, CodegenError> {
+    let source = match stamped {
+        ReadOnlyArgSource::FreshCopy => ReadOnlyArgSource::FreshCopy,
+        ReadOnlyArgSource::CallersIncomingCopy(named) => {
+            let reads_the_named_parameter = read::place::param_read(arg) == Some(named);
+            let takes_it_read_only = cg
+                .current_fn()
+                .is_some_and(|f| read::parameter::is_read_only_address(f, named));
+            match reads_the_named_parameter && takes_it_read_only {
+                true => stamped,
+                false => ReadOnlyArgSource::FreshCopy,
+            }
+        }
+    };
+
+    match source {
+        ReadOnlyArgSource::FreshCopy => lower_private_copy(cg, arg),
+        ReadOnlyArgSource::CallersIncomingCopy(param) => incoming_storage(cg, param),
+    }
+}
+
+/// The storage the enclosing function's read-only parameter `param` was handed.
+///
+/// A parameter the function does not take behind a read-only address is a stamp
+/// that contradicts the signature, and is refused rather than read as storage.
+fn incoming_storage<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    param: ParamId,
+) -> Result<Value<'ctx>, CodegenError> {
+    let read_only = cg
+        .current_fn()
+        .is_some_and(|f| read::parameter::is_read_only_address(f, param));
+    if !read_only {
+        return Err(internal_err(msg::FORWARDED_ARG_NOT_READ_ONLY_PARAM));
+    }
+    let storage = cg.resolve_param(param, ctx_hint::FORWARDED_READ_ONLY_ARG)?;
+    Ok(storage.as_alloca()?.ptr().into())
+}
+
+/// The address of a copy of the argument, made for this call alone.
+///
+/// The argument is evaluated once, as a value, into a slot of the entry block:
+/// the callee reads what the argument was at the call, and neither it nor a write
+/// through another path to the original can reach the other.
+fn lower_private_copy<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    arg: &HirExpr,
+) -> Result<Value<'ctx>, CodegenError> {
+    let value = cg.lower_expr(arg)?;
+    let ty = value.repr();
+    let copy = cg.entry_alloca_init(ty, value, labels::LL_READONLY_ARG_COPY)?;
+    Ok(copy.ptr().into())
 }
 
 /// The call list made of `receiver` (when there is one) followed by `values`.
@@ -91,6 +201,7 @@ pub(crate) fn call_list<'ctx>(
     values: Vec<Value<'ctx>>,
 ) -> CallArgs<'ctx> {
     let mut out = CallArgs::with_capacity(values.len() + 1);
+
     if let Some(receiver) = receiver {
         out.push(receiver);
     }
@@ -109,6 +220,7 @@ fn lower_arg<'ctx>(
     if arg.ty.is_static_array() {
         return array_arg_pointer(cg, arg);
     }
+
     let v = cg.lower_expr(arg)?;
     let reading = Signedness::from_signed(arg.ty.scalar_signedness().is_signed());
     announce_arg_range(
@@ -119,6 +231,7 @@ fn lower_arg<'ctx>(
             reading,
         },
     )?;
+
     // Nothing is adapted here: an enum argument carries its own layout, and a
     // `T | null` argument arrives in the target shape, sema having wrapped a
     // widening one in a `NullableWrap` cast.
@@ -159,10 +272,12 @@ fn announce_arg_range<'ctx>(
     let Some(announced) = range.to_announce() else {
         return Ok(());
     };
+
     // The door refuses a non-integer as a shape error; here it is a withhold.
     if v.as_int().is_none() {
         return Ok(());
     }
+
     let assume_fn = assume::intr_assume(cg.context, &cg.mcg.module)?;
     cg.ir().assume_int_in_range(
         assume_fn,
@@ -188,6 +303,7 @@ fn array_arg_pointer<'ctx>(
     match &arg.kind {
         HirExprKind::Local(id) => {
             let s = cg.resolve_local(*id, ctx_hint::ADDR_OF)?;
+
             match s {
                 // The alloca of a local array IS its backing storage (contrast
                 // the `Param::Alloca` arm, which must *load* a pointer).
@@ -197,6 +313,7 @@ fn array_arg_pointer<'ctx>(
         }
         HirExprKind::Param(id) => {
             let s = cg.resolve_param(*id, ctx_hint::ADDR_OF)?;
+
             match s {
                 slot::ParamSlot::Direct(v) => Ok(v),
                 // The alloca of a spilled array *parameter* holds the pointer, not

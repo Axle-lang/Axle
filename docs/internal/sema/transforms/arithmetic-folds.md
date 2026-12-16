@@ -3,13 +3,14 @@
 Five passes that rewrite arithmetic in the HIR into a simpler equivalent
 before any code is emitted. Four of them are transforms; the fifth,
 [`mersenne_modulo`](#mersenne_modulo), is a rewrite row of the **analyses**
-table, because the fact it needs does not exist until `range` has run. They come
-in two flavours:
+table, because the fact it needs does not exist until `range` has run.
 
-- **Fold** — evaluate or simplify an expression whose result is already
-  known (`2 + 3` → `5`, `x * 1` → `x`).
-- **Reduce** — replace an expensive operation with a cheaper one that gives
-  the same answer (`x * 8` → `x << 3`).
+They come in two flavours:
+
+| Flavour | What it does |
+|---|---|
+| **Fold** | evaluate or simplify an expression whose result is already known (`2 + 3` → `5`, `x * 1` → `x`) |
+| **Reduce** | replace an expensive operation with a cheaper one that gives the same answer (`x * 8` → `x << 3`) |
 
 `const_fold`, `peephole` and `abs_idiom` run in the pre-check schedule;
 `strength_reduce` runs in the post-check schedule, after
@@ -24,8 +25,13 @@ Post-check   … ─▶ auto_vectorize ─▶ strength_reduce    (cheaper shapes
 ## `const_fold`
 
 `hir_passes/numeric/const_fold.rs` — folds pure literal **integer** arithmetic
-(`2 + 3` becomes `5`) and leaves any expression with a non-literal operand
-alone. Strings are not this pass's: see [String concatenation](#string-concatenation-is-folded-at-lowering).
+(`2 + 3` becomes `5`), and a conversion of a constant into a float
+(`fold_literal_float_cast`): an integer literal cast to `f32`/`f64` becomes the
+float literal it converts to, an `f64` literal narrowed to `f32` is rounded
+once, and a conversion that cannot represent the value exactly or whose operand
+is not a constant stays a `Cast`. It leaves any expression with a non-literal
+operand alone. Strings are not this pass's: see
+[String concatenation](#string-concatenation-is-folded-at-lowering).
 
 Its pre-check row is `PassTier::Lower` and declares the drop plan: the pass
 reports a change only when a fold makes an allocation's count or fill constant,
@@ -75,7 +81,9 @@ pre-check `const_fold` nor the pre-check `peephole` ever saw.
 What separates the two runs is the **position**, not the pass. Before the
 checks, freezing an allocation's count is free: no plan exists to invalidate.
 Here the plan is drawn, and a frozen count can move the buffer to the frame
-while a `FreeArray` already stands for it. This turn therefore leaves every
+while a `FreeArray` already stands for it.
+
+This turn therefore leaves every
 tier-deciding operand alone, and that costs it nothing — the `x + 0` and
 `2 + 3` that `inline_trivial` created are untouched by the refusal.
 
@@ -116,10 +124,13 @@ tier-deciding operand alone, and that costs it nothing — the `x + 0` and
 | `(a as W) <OP> (b as W)` | `a <OP> b` (widened past every operand) |
 
 The catalogue runs bottom-up: `try_rewrite_in_place` visits children before
-the node, so `(x + 0) * 1` collapses to `x` in one pass. `vector.rs` folds the
-`eq`/`movemask` pair into one node — the pair's `sext` to the lane width and
+the node, so `(x + 0) * 1` collapses to `x` in one pass.
+
+`vector.rs` folds the `eq`/`movemask` pair into one node — the pair's `sext` to the lane width and
 the `icmp slt v, 0` back down are both the identity against a comparison result,
-so only integer lanes qualify. `narrow.rs` owns the two casting folds: the
+so only integer lanes qualify.
+
+`narrow.rs` owns the two casting folds: the
 double truncation `(x as N) as M → x as M` is exact because a truncation keeps
 the low bits and consults no sign; the widened comparison
 `(a as W) <OP> (b as W) → a <OP> b` fires only when each side is a widening of
@@ -150,10 +161,13 @@ It stops at simplifications LLVM's instcombine also performs. The pre-check
 `peephole` row is `PassTier::Lower`: every row of that table is, by position
 ahead of the checks, so it runs at every `-O`. Its post-check copy,
 `peephole_cleanup`, is `PassTier::Optimise` and may be left out without
-changing a diagnostic. The purchase is handing one canonical
+changing a diagnostic.
+
+The purchase is handing one canonical
 shape to the **sema** passes behind it — `licm` and `cse` hoist and share one
 spelling rather than several, `three_way`'s fold leaves a `CmpBinary` for
 `scalar_signedness` to stamp, and `--emit=hir` reads as what the program means.
+
 What it catches that the const-folder cannot is the identity whose operand is a
 variable (`x * 1`, `x + 0`): neither side is a literal, so there is nothing
 there to evaluate.
@@ -173,18 +187,26 @@ after    CmpBinary(Lt, Local(a), Local(b))
 ```
 
 Gated to same-typed integer operands, the domain where the builtin's result
-and the direct predicate agree exactly. Refused: **float** (`compare` is a
-NaN-last total order, `fcmp` is IEEE — `NaN == NaN` differs), **char** (the
-builtin lowers `char` unsigned while a synthesised `CmpBinary` is stamped
-`Signed`, so the two diverge above `2³¹`), **string / bool / user** (sema
-lowers no `<` on them; the call must survive), and mixed operand types.
+and the direct predicate agree exactly. Refused:
+
+| Operand | Why it is refused |
+|---|---|
+| **float** | `compare` is a NaN-last total order, `fcmp` is IEEE — `NaN == NaN` differs |
+| **char** | the builtin lowers `char` unsigned while a synthesised `CmpBinary` is stamped `Signed`, so the two diverge above `2³¹` |
+| **string / bool / user** | sema lowers no `<` on them; the call must survive |
+
+Mixed operand types are refused too.
 
 The identity is the builtin named `compare` — a `HirCallTarget::Builtin`
 alone, so a user function of that name never reaches the fold — and the
 fold assumes that builtin is the three-way order `fn_name::COMPARE`
-documents. The synthesised `CmpBinary` carries a `Default` `signedness`:
+documents.
+
+The synthesised `CmpBinary` carries a `Default` `signedness`:
 the witness is `scalar_signedness`'s to stamp, and that analysis runs after
-every post-check transform. The order is cross-table (no `requires` edge
+every post-check transform.
+
+The order is cross-table (no `requires` edge
 can express it), so `whole_order` pins `peephole_cleanup` ahead of
 `scalar_signedness` by position.
 
@@ -198,12 +220,16 @@ The purity gate is `is_droppable_arith` in `hir_passes/numeric/peephole.rs`.
 It accepts literals, locals, params and `self`, recursively through `Unary`,
 `ArithBinary`, `CmpBinary` and `BitBinary`, and it refuses every integer
 `Div` / `Mod` (those can trap on a zero divisor, which is an observable
-effect). It refuses `Field`, `Index` and `Call` outright. The identity
+effect).
+
+It refuses `Field`, `Index` and `Call` outright. The identity
 rewrites that keep their operand (`x + 0`, `x * 1`) use the weaker
 `is_pure_arith_leaf`, which the inliner shares.
 
 The refusal ignores the division's `DivGuard` stamp, where
-`HirExpr::can_be_discarded` (used by `dce`) reads it. The two agree today:
+`HirExpr::can_be_discarded` (used by `dce`) reads it.
+
+The two agree today:
 the stamp is written by the analyses, which run after both peephole rows, so
 every division these rewrites meet is still `Checked`. The blanket refusal is
 kept so that an early stamp cannot make a trapping division disappear.
@@ -283,11 +309,13 @@ to `s[i] << 1` upstream would leave the loop scalar.
 **only on a dividend proven ≥ 0**: an unsigned dividend (answered by its
 type), a non-negative literal, or a local `relational::proven_nonneg_locals`
 proves under `NonnegPremise::ValuesOnly`: a proof that holds on every run. The
-division premise is values-only, and loop counters are refused on purpose. The
-bounds elisions also accept a loop counter stepped by a small constant, on the
+division premise is values-only, and loop counters are refused on purpose.
+
+The bounds elisions also accept a loop counter stepped by a small constant, on the
 premise that no run steps it past its type's top; this pass does not, because
 `+` wraps and a counter started near the top is negative after one step
 (`tests/samples/compile_pass/integers/wrapped_counter_divides_with_signed_rounding.axle`).
+
 The guard is what makes the rewrite exact: signed division rounds toward zero
 while `ashr` rounds toward negative infinity, and the two agree only where the
 dividend cannot be negative. With no such proof the `Div` / `Mod` is left
@@ -302,7 +330,9 @@ a drift channel for the same sequence.
 
 The pass is `PassTier::Optimise`. For the shift family that makes it redundant
 with instcombine, kept so the cheaper shape is in the HIR the later sema passes
-and `--emit=hir` read. The `Div` / `Mod` family is not redundant: it rests on the
+and `--emit=hir` read.
+
+The `Div` / `Mod` family is not redundant: it rests on the
 per-body non-negativity set shared with `index_signedness`, a proof that reaches
 LLVM only as the rewrite itself, so dropping the pass costs the proof — and
 costs nothing else, since the `Div` / `Mod` left standing is the shape codegen
@@ -322,9 +352,10 @@ after    (s - (s >= M ? M : 0)) & M      where s = (x & M) + (x >>> k)
 
 A remainder by a constant lowers to a widening multiply by a reciprocal, and in
 a generator that feeds each result into the next draw that latency is the
-critical path. The fold replaces it with operations a core executes in a handful
-of cycles. C and Rust leave the remainder alone: they cannot prove the window,
-sema can.
+critical path.
+
+The fold replaces it with operations a core executes in a handful
+of cycles. Sema proves the window, which is what licenses the fold.
 
 The outer `& M` changes no value. It records that the result has no bit above
 the divisor's width, which is what a later remainder by a runtime divisor needs
@@ -382,12 +413,34 @@ floor: the remainder it replaces is the conservative answer and computes the
 same value), declaring that it destroys no fact. It is placed after
 `assume_utility`, the last reader of `range`'s intervals: the folded shape is one
 `range` cannot bound again, so running earlier would cost every later reader the
-`[0, M - 1]` the remainder carried. The new nodes are stamped with the operand
+`[0, M - 1]` the remainder carried.
+
+The new nodes are stamped with the operand
 type's signedness, carry fresh ids, and the result keeps the id of the remainder
 it replaces, so a fact recorded against that value stays about the same value.
 
+### What it files
+
+Every `%` of an integer type files one [decision-journal](../analyses/decision-journal.md)
+line under the remainder's node, subject `RemainderFold`: the rule a fold was
+admitted under, or the first premise the site lacks, in the order a reader
+repairs them. An expression that is not an integer `%` was never a candidate and
+files nothing. The gate and the journal read one value (`crates/2-sema/axle_sema_passes/src/hir_passes/numeric/mersenne_modulo/verdict.rs`),
+so the line filed is the decision taken.
+
+| outcome | when | `detail` |
+|---|---|---|
+| applied, `DividendInsideMersenneWindow` | every premise below holds | the divisor, the shift and the interval `range` proved |
+| declined, `OperandTypesDiffer` | the dividend, the unified operand type and the result are not one type | — |
+| declined, `DivisorNotLiteral` | the divisor is not an integer literal | — |
+| declined, `DivisorNotMersenne` | the literal is not `2^k - 1`, or `k < 2` | the literal |
+| declined, `DivisorShiftOutsideWidth` | `k` is not below the type's width | the width |
+| declined, `DividendRangeNotProven` | `range` recorded no interval for the dividend | — |
+| declined, `DividendOutsideExactWindow` | the interval is not inside `[0, 2^(2k) - 2]` with a sum the type holds | the interval and the window |
+| declined, `DividendNotCheapToRepeat` | a call, a memory read, a division, a variable shift count, or more than eight nodes | which one, and the node count |
+
 Guarded by `optimize/mersenne_modulo_folds.axle` (ten thousand draws ending on
-the value the C++ standard pins for `minstd_rand`) and
+the value the `minstd_rand` generator is specified to reach) and
 `optimize/mersenne_modulo_unproven_keeps_remainder.axle`, read as raw IR by
 `crates/6-tools/axle_cli/tests/integration/mersenne_modulo_ir.rs`: the first
 must carry no reduction by the divisor, the control must keep one.
@@ -395,7 +448,7 @@ must carry no reduction by the divisor, the control must keep one.
 ## Why not all in LLVM
 
 LLVM performs most of these at `-O1+`. The design goal is for `-O0` output to
-beat clang's `-O0`, so the rewrites run in sema, where the HIR passes that
+already carry them, so the rewrites run in sema, where the HIR passes that
 follow can read the cheaper shape.
 
 ## See also

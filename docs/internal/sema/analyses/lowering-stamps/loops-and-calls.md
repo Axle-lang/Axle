@@ -84,6 +84,23 @@ read-modify-write target as a read. Examples are `a[v] += 1`, `a[v]++`, and the
 loaded before it is stored, which is exactly the cache-missing load the boost covers.
 A plain store target (`a[v] = x`) does not count, because nothing is loaded through it.
 
+**A second induction is not a scatter.** `LoopInductions::class_of`
+(`axle_sema_facts::place::index`) reads the loop variable as walking the table in order and any other local as a
+scatter. A counter the body advances by a literal once per turn
+(`source = source + 3` beside `for (x of 0..width)`) walks it in order as well, so
+the detector asks the set `axle_sema_facts::place::induction::LoopInductions::of_loop`
+builds, which also holds the *followers* found in the body. A local
+is a follower when one top-level statement steps it by a literal (`x = x + c`,
+`x = c + x`, `x = x - c`, `x += c`, `x -= c`, `x++`, `x--`), no other statement
+writes it or takes its address at any depth, and the body does not declare it.
+Without that, a stride-3 colour conversion took `GatherBody`, and the unroll
+factor multiplied the width LLVM had already chosen for the vector loop.
+
+Two sets, one question. `LoopInductions::own` holds the loop variable alone: it serves
+`gather_prefetch`, which re-emits the index at a later iteration and can substitute
+`variable + k` for the variable but not for a follower. `LoopInductions::of_loop` serves
+the unroll detector, which only reads the verdict.
+
 ### Short loops bounded by an interval: `short_trip`
 
 `trip_count` proves a bound for a literal range, for a `for` range whose bound is a
@@ -121,8 +138,9 @@ loops only.
 - **The threshold.** The comparison is `ceiling <= AUTOVEC_MIN_TRIP_COUNT`, inclusive.
   A ceiling is the *most* iterations the loop can run, so one that can reach the floor
   mostly runs fewer, and at the ceiling the vector body runs once before its epilogue.
-  The strict `<` of `loop_unroll`'s `too_short_to_vectorize` is unchanged: it reads an
-  exact literal count. The number is the same constant either way.
+  The strict `<` of `loop_unroll`'s `too_short_to_vectorize` is unchanged: it reads the
+  stamped `AtMost` bound, and a bound on the floor is not called short since the loop may
+  reach the floor. The number is the same constant either way.
 - **Which way it errs.** A loop the pass misses keeps the back end's default. A
   ceiling that were too small would switch vectorisation off for a long loop — a lost
   optimisation, never a wrong result.
@@ -173,7 +191,7 @@ independent of it: a rewind that recycles storage must also run the teardowns
 registered in that storage. Codegen takes the two together
 (`with_arena_scope(per_iteration, finalizers)`) for the same reason.
 
-**The qualification rule** is `loop_arena_scope::IterationArena::of`. A body
+**The qualification rule** is `loop_arena_scope::IterationArena::read`. A body
 qualifies when both hold:
 
 1. it bumps arena storage at least once — an `ArenaAlloc`, or a `new T[n]` routed
@@ -200,6 +218,16 @@ body the stamped one refuses, so the loop holding such a buffer is a loop this
 pass stamps. See
 [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md#scratch-buffers--new-tn-in-the-arena).
 
+**The journal.** `IterationArena::read` returns the verdict with its evidence, an
+`IterationReading` (`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/loop_arena_scope/verdict.rs`):
+the first arena allocation and the first escape with its route. The stamp reads the
+verdict and the line is filed from the same reading, at the loop's function
+(`Subject::IterationRewind`): `ArenaStorageConfinedToIteration` anchored at the
+first allocation, or `ArenaValueOutlivesIteration` anchored at the expression the
+value left through, its detail naming the route. A loop that bumps nothing files
+nothing. `IterationArena::of`, which the escape pass reads, is the same walk with
+the evidence dropped.
+
 **An arena value is detected by origin, not by type.** Auto-promotion
 (`escape::arena::promote`) rewrites a `HeapAlloc` to an `ArenaAlloc` but keeps the
 original `HeapOwned<T>` annotation. A type-only test is therefore blind to every
@@ -213,8 +241,9 @@ per-iteration reset and then read on the next iteration: a use-after-free.
 
 ## `unpredictable_branch`
 
-Stamps the condition of every loop-resident `if` that
-`HirIfStmt::is_unpredictable_select` accepts, so codegen can tag its branch with
+Stamps the condition of every loop-resident `if` whose
+`HirIfStmt::select_verdict` is `SelectVerdict::DataDecides` — a select-able
+diamond whose choice follows loaded data — so codegen can tag its branch with
 LLVM's `!unpredictable`. The row is optional: unrun, no `if` is tagged. The pass
 covers every user function and every lambda body.
 
@@ -245,6 +274,14 @@ ignore. Equality tests are refused whatever they compare, since a sentinel or a
 miss skews them too often for their shape to say. A comparison against a name
 (`a[i] < pivot`) is refused for the same reason: the name is usually the reason
 one side wins.
+
+**The journal.** Every `if` that is a diamond (`HirIfStmt::select_verdict` is not
+`NotADiamond`) files one `BranchHint` line at its condition: `ChoiceFollowsLoadedData`
+when stamped, or the first premise it lacked, in the order the shape is read:
+`ConditionNotTwoLoadedValues`, `ConditionFedByItsOwnResult`, then
+`BranchOutsideAnyLoop`. The stamp and the line read that one verdict, so they
+cannot disagree. An `if` that is not a diamond files nothing. The tests are
+`crates/2-sema/axle_sema_passes/src/hir_analyses/loops/unpredictable_branch/journal_tests.rs`.
 
 **Why a branch carries it.** The `if` reaches LLVM as `br` plus a store to the
 local's slot. `SimplifyCFG` folds the diamond into a `select` once the slot is a

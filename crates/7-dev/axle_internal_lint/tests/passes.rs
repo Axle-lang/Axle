@@ -584,7 +584,7 @@ fn test_kind_match_on_a_stamped_classification_is_accepted() {
         &cg("optimization/attrs.rs"),
         r#"
 use axle_hir::program::HirFunction;
-use axle_hir::HirFunctionKind;
+use axle_hir_core::verdict::HirFunctionKind;
 
 pub fn is_free(f: &HirFunction) -> bool {
     matches!(f.kind, HirFunctionKind::Free)
@@ -646,7 +646,8 @@ fn test_hir_visit_in_a_grouped_import_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{visitor::HirVisitMut, HirType};
+use axle_hir::visitor::HirVisitMut;
+use axle_hir_core::ty::HirType;
 
 pub fn f(_t: &HirType) -> u32 {
     0
@@ -739,7 +740,7 @@ fn test_hir_walker_fact_signature_in_reading_surface_is_accepted() {
         &cg("read/function.rs"),
         r#"
 use axle_hir::program::HirFunction;
-use axle_hir::TypeId;
+use axle_hir_core::ids::TypeId;
 
 pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
     f.async_frame
@@ -760,7 +761,7 @@ fn test_hir_walker_fact_signature_outside_reading_surface_is_rejected() {
         &cg("optimization/attrs.rs"),
         r#"
 use axle_hir::program::HirFunction;
-use axle_hir::TypeId;
+use axle_hir_core::ids::TypeId;
 
 pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
     f.async_frame
@@ -909,7 +910,7 @@ impl HirLValue {
         (
             &cg("optimization/metadata/tbaa/tree.rs"),
             r#"
-use axle_hir::AccessBytes;
+use axle_hir_core::verdict::AccessBytes;
 use axle_hir::expr::HirLValue;
 
 pub fn tag(target: &HirLValue) -> AccessBytes {
@@ -961,7 +962,8 @@ impl ElementCleanup {
         (
             &cg("stmt/drop_enum.rs"),
             r#"
-use axle_hir::{ElementCleanup, HirType};
+use axle_hir::ElementCleanup;
+use axle_hir_core::ty::HirType;
 
 pub fn cleanup(ty: &HirType) -> Result<u32, String> {
     Ok(ElementCleanup::classify(ty))
@@ -992,7 +994,8 @@ pub fn width_of(ty: &HirType) -> u32 {
         (
             &cg("alloc/transitions.rs"),
             r#"
-use axle_hir::{facts::width_of, HirType};
+use axle_hir::facts::width_of;
+use axle_hir_core::ty::HirType;
 
 pub fn slot(ty: &HirType) -> Result<u32, String> {
     Ok(width_of(ty))
@@ -1182,7 +1185,7 @@ fn test_typeid_zero_in_both_spellings_is_rejected() {
     let t = tree(&[(
         "lower.rs",
         r#"
-use axle_hir::TypeId;
+use axle_hir_core::ids::TypeId;
 
 pub fn a() -> TypeId {
     TypeId::new(0)
@@ -1201,7 +1204,7 @@ fn test_typeid_of_a_resolved_index_is_accepted() {
     let t = tree(&[(
         "lower.rs",
         r#"
-use axle_hir::TypeId;
+use axle_hir_core::ids::TypeId;
 
 pub fn resolved(index: u32) -> TypeId {
     TypeId::new(index)
@@ -1394,7 +1397,8 @@ fn test_handwritten_default_is_rejected_and_a_real_value_is_not() {
     let t = tree(&[(
         "build.rs",
         r#"
-use axle_hir::{FpMode, HirType};
+use axle_hir_core::verdict::FpMode;
+use axle_hir_core::ty::HirType;
 use axle_hir::program::HirFunction;
 
 pub fn restates_a_default() -> HirFunction {
@@ -3249,6 +3253,63 @@ impl HirLValue {
     assert_eq!(f.len(), 1, "the unmatched setter must still confine: {f:?}");
 }
 
+/// A fact group the vocabulary crate declares: its setter sits beside the struct
+/// in `axle_hir_core`, not in `axle_hir`, and the node reaches it through an
+/// accessor.
+const DIV_FACTS_MODEL: &str = "crates/0-base/axle_hir_core/src/verdict/arithmetic/div.rs";
+const STAMPED_DIV_FACTS: &str = "pub struct DivFacts {\n    pub guard: Stamped<DivGuard>,\n    pub rhs_range: Stamped<ProvenRange>,\n}\n\nimpl DivFacts {\n    pub fn set_guard(&mut self, plan: Stamped<DivGuard>) {\n        self.guard = plan;\n    }\n\n    pub fn set_rhs_range(&mut self, claim: Stamped<ProvenRange>) {\n        self.rhs_range = claim;\n    }\n}\n";
+
+/// A fact of a group declared in `axle_hir_core`, assigned bare through a
+/// parameter of the group's type: the second writer CONV-040 forbids. Red when
+/// the rule reads `axle_hir` alone, because `guard` is then no subject at all.
+#[test]
+fn test_a_fact_group_field_written_off_a_parameter_is_rejected() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (DIV_FACTS_MODEL, STAMPED_DIV_FACTS),
+        (
+            A_SEMA_PASS,
+            "pub fn plan(facts: &mut DivFacts) {\n    facts.guard = Stamped::conservative(DivGuard::Checked);\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::FactWriteOutsideSetter);
+    assert_eq!(f.len(), 1, "the bare group write must be reported: {f:?}");
+}
+
+/// The shape the passes actually write through: the accessor the arithmetic
+/// node hands the group out by, assigned in place and through a binding.
+#[test]
+fn test_a_fact_group_field_written_through_the_node_accessor_is_rejected() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (DIV_FACTS_MODEL, STAMPED_DIV_FACTS),
+        (
+            A_SEMA_PASS,
+            "pub fn plan(a: &mut HirArithBinary) {\n    a.div_mut().rhs_range = claim();\n    let div = a.div_mut();\n    div.guard = Stamped::conservative(DivGuard::Checked);\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::FactWriteOutsideSetter);
+    assert_eq!(f.len(), 2, "both accessor writes must be reported: {f:?}");
+}
+
+/// The setter is the door, reading a group's field is how every consumer works,
+/// and a field no setter of the group names is no subject.
+#[test]
+fn test_a_fact_group_field_through_its_setter_or_read_is_accepted() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (
+            DIV_FACTS_MODEL,
+            "pub struct DivFacts {\n    pub guard: Stamped<DivGuard>,\n    pub note: u32,\n}\n\nimpl DivFacts {\n    pub fn set_guard(&mut self, plan: Stamped<DivGuard>) {\n        self.guard = plan;\n    }\n}\n",
+        ),
+        (
+            A_SEMA_PASS,
+            "pub fn plan(facts: &mut DivFacts, a: &mut HirArithBinary) -> bool {\n    facts.set_guard(Stamped::conservative(DivGuard::Checked));\n    a.div_mut().set_guard(Stamped::conservative(DivGuard::Checked));\n    facts.note = 1;\n    facts.guard.needs_zero_guard()\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::FactWriteOutsideSetter).is_empty());
+}
+
 // ── every decision axis is answered ────────────────────────────────────────
 
 const SUBJECT_DEF: &str = "crates/2-sema/axle_sema_decisions/src/entry/subject.rs";
@@ -4626,7 +4687,7 @@ fn test_hir_module_direction_two_modules_of_one_layer_may_name_each_other() {
 }
 
 /// The crate root's re-exports are the spelling most of the crate uses:
-/// `crate::Node` climbs to `high` exactly as `crate::high::Node` does.
+/// `axle_runtime::profile::tree::Node` climbs to `high` exactly as `crate::high::Node` does.
 #[test]
 fn test_hir_module_direction_a_climb_through_a_root_reexport_is_rejected() {
     let t = tree_at(&[

@@ -111,8 +111,8 @@ pub(super) fn fault_rows() -> Vec<Row> {
         // on the rewritten bodies; the projection below then stamps every call
         // from this set, both ways.
         optional(analysis!(
-            "tail_call_post_fault",
-            tail_call::compute,
+            tail_call::AFTER_REWRITES,
+            tail_call::compute_after_rewrites,
             requires = &["fault_lower", "accessor_coalesce", "narrowing_roundtrip"],
             flips = tail_call
         )),

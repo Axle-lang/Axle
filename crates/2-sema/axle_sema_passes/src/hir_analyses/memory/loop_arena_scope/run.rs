@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirLoopMeta};
@@ -24,14 +24,20 @@ use super::verdict::IterationArena;
 pub(crate) fn compute(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
     for f in program.iter_user_functions_mut() {
-        let mut stamper = ScopeStamper { facts: &facts };
+        let mut stamper = ScopeStamper {
+            facts: &facts,
+            function: f.id,
+        };
         walk_iteration_scopes(&mut f.body, &HashSet::new(), &mut stamper);
     }
 }
 
-/// Stamps every loop the descent reaches from the tiers as they are placed.
+/// Stamps every loop the descent reaches from the tiers as they are placed, and
+/// files what each one concluded.
 struct ScopeStamper<'a> {
     facts: &'a OwnershipFacts,
+    /// The function whose body is being descended, for the journal's lines.
+    function: FunctionId,
 }
 
 impl IterationScopes for ScopeStamper<'_> {
@@ -46,8 +52,9 @@ impl IterationScopes for ScopeStamper<'_> {
     /// answer half, is what keeps a rewind from recycling storage whose destructor
     /// has not run.
     fn enter_loop(&mut self, meta: &mut HirLoopMeta, body: &HirBlock, outer: &HashSet<LocalId>) {
-        let iteration = IterationArena::of(body, outer, self.facts, ArenaStorage::Placed);
-        meta.set_arena_per_iteration(iteration.rewinds());
+        let reading = IterationArena::read(body, outer, self.facts, ArenaStorage::Placed);
+        meta.set_arena_per_iteration(reading.arena.rewinds());
+        reading.file(self.function);
         meta.set_arena_finalizers_per_iteration(
             meta.arena_per_iteration
                 && axle_hir::query::probes::block_registers_arena_finalizer(body),

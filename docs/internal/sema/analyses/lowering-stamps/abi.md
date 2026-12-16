@@ -4,13 +4,14 @@
 a load or a call site may carry, and what the bytes of a field or index
 access are allowed to claim.
 
-**Why.** Each LLVM attribute is a *proof* the optimiser acts on. A
-`readonly` that is not true lets `-O2` delete a store; a `nonnull` that is
-not true lets it fold a null check away. Sema holds the proof, codegen only
-transcribes it (CONV-001).
+**Why.** Each LLVM attribute is a *proof* the optimiser acts on. A `readonly`
+that is not true lets `-O2` delete a store. A `nonnull` that is not true lets it
+fold a null check away.
 
-**How.** Each stamp is written by one sema pass onto a field of the HIR, and
-read back by one codegen function. The flow for every row is the same:
+Sema holds the proof, and codegen only transcribes it (CONV-001).
+
+**How.** Each stamp is written by one sema pass onto a field of the HIR, and read
+back by one codegen function. The flow for every row is the same:
 
 ```text
 sema pass  ──writes──▶  HIR field  ──read by──▶  codegen function  ──emits──▶  LLVM attribute
@@ -18,18 +19,50 @@ sema pass  ──writes──▶  HIR field  ──read by──▶  codegen fun
 
 ## The stamps at a glance
 
-| Field | Type | Writer pass | Reader (codegen) | Meaning |
-|---|---|---|---|---|
-| `HirParameter.abi_attrs` (`nonnull`, `noundef`, `noalias`) | `ParamAbiAttrs` | `hir_analyses::abi::param_abi_attrs` | `read/parameter.rs::abi_attrs`, `optimization/attrs/param_attrs/{nullness,annotated}.rs` | per-type and structural facts about a pointer parameter |
-| `HirParameter.abi_attrs` (`readonly`, `writeonly`, `nocapture`) | `ParamAbiAttrs` | `hir_analyses::abi::param_ref_attrs` | `optimization/attrs/param_attrs/ref_attrs.rs::attrs` | body-walk facts about how the callee touches the pointer |
-| `HirParameter.passing` | `ParamPassing` | `hir_passes::param_passing` | `types/table.rs::param_abi_type`, `functions/bind_params.rs` | the parameter is the caller's address (`ByAddress`, a `mut` struct) or a value; not persisted, recomputed from the signature |
-| `HirFieldExpr.load_attrs` (`nonnull`, `dereferenceable`) | `LoadAbiAttrs` | `hir_analyses::abi::load_abi_attrs` | `mem/field.rs::field` | the field load may be marked `!nonnull` and `!dereferenceable` |
-| `HirLocal.load_nonnull` | `bool` | `hir_analyses::abi::load_abi_attrs` (from `HirLocal.nullability`) | `read/local.rs` | a bare local read may be marked `!nonnull` |
-| `HirFieldExpr.bytes`, `HirIndexExpr.bytes`, `HirLValue::{Field,Index}.bytes`, `CallEffect::buffer_bytes` | `AccessBytes` | `hir_analyses::layout::access_bytes` | `AliasTag::of` / `AliasTag::of_place` | whether the bytes of an access hold the type the access names |
-| `HirCallExpr.effect.tail_position` | `TailPosition` | `hir_analyses::effects::tail_call` (and its rerun `tail_call_post_fault`) | `expr/calls.rs` (LLVM `tail`) | the call may carry the LLVM `tail` qualifier |
-| `HirCallExpr.effect.preserves_caller_locals` | `bool` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (cache clear after the call) | the call cannot disturb the caller's cached loads |
-| `CallEffect::caller_buffers()` (on `CallSiteFacts`) | `CallerBuffers` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (which caches the clear takes) | a call that disturbs the caller's loads still moves no buffer; not persisted |
-| `HirFieldExpr.receiver_storage` | `FieldReceiverStorage` | `hir_analyses::layout::field_receiver` | `mem/field.rs::field_read_base_ptr` | the receiver is a struct held inline in an array element, addressed where it sits; not persisted |
+| Field | Type | Writer pass | Reader (codegen) |
+|---|---|---|---|
+| `HirParameter.abi_attrs` (`nonnull`, `noundef`, `noalias`) | `ParamAbiAttrs` | `hir_analyses::abi::param_abi_attrs` | `read/parameter.rs::abi_attrs`, `optimization/attrs/param_attrs/{nullness,annotated}.rs` |
+| `HirParameter.abi_attrs` (`readonly`, `writeonly`, `nocapture`) | `ParamAbiAttrs` | `hir_analyses::abi::param_ref_attrs` | `optimization/attrs/param_attrs/ref_attrs.rs::attrs` |
+| `CallSiteFacts.read_only_arg_sources` | `Vec<ReadOnlyArgSource>` | `hir_analyses::abi::read_only_forwarding` | `expr/args.rs`, `hir_analyses::effects::tail_call` |
+| `HirParameter.passing` | `ParamPassing` | `hir_passes::param_passing` | `types/table.rs::param_abi_type`, `functions/bind_params.rs` |
+| `HirFieldExpr.load_attrs` (`nonnull`, `dereferenceable`) | `LoadAbiAttrs` | `hir_analyses::abi::load_abi_attrs` | `mem/field.rs::field` |
+| `HirLocal.load_nonnull` | `bool` | `hir_analyses::abi::load_abi_attrs` (from `HirLocal.nullability`) | `read/local.rs` |
+| `HirFieldExpr.bytes`, `HirIndexExpr.bytes`, `HirLValue::{Field,Index}.bytes`, `CallEffect::buffer_bytes` | `AccessBytes` | `hir_analyses::layout::access_bytes` | `AliasTag::of` / `AliasTag::of_place` |
+| `HirCallExpr.effect.tail_position` | `TailPosition` | `hir_analyses::effects::tail_call` (and its rerun `tail_call_post_fault`) | `expr/calls.rs` (LLVM `tail`) |
+| `HirCallExpr.effect.preserves_caller_locals` | `bool` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (cache clear after the call) |
+| `CallEffect::caller_buffers()` (on `CallSiteFacts`) | `CallerBuffers` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (which caches the clear takes) |
+| `HirFieldExpr.receiver_storage` | `FieldReceiverStorage` | `hir_analyses::layout::field_receiver` | `mem/field.rs::field_read_base_ptr` |
+
+What each stamp means, in the order of the table:
+
+- `HirParameter.abi_attrs` (`nonnull`, `noundef`, `noalias`): per-type and
+  structural facts about a pointer parameter.
+- `HirParameter.abi_attrs` (`readonly`, `writeonly`, `nocapture`): body-walk facts
+  about how the callee touches the pointer.
+- `CallSiteFacts.read_only_arg_sources`: per argument of a call, whether a
+  read-only parameter reads a copy made for the call or the caller's own incoming
+  copy. Sema's readers judge it through `HirExpr::checked_read_only_source`;
+  codegen reads it as stamped. Not persisted.
+- `HirParameter.passing`: how the parameter crosses the call. Not persisted,
+  recomputed from the signature and the body.
+  - `ByAddress`: the caller's own address (a `mut` struct).
+  - `ByReadOnlyAddress`: the address of a struct the body only reads, either a
+    copy made for the call or the caller's own incoming copy passed on.
+  - A value, otherwise.
+- `HirFieldExpr.load_attrs` (`nonnull`, `dereferenceable`): the field load may be
+  marked `!nonnull` and `!dereferenceable`.
+- `HirLocal.load_nonnull`: a bare local read may be marked `!nonnull`.
+- `HirFieldExpr.bytes`, `HirIndexExpr.bytes`, `HirLValue::{Field,Index}.bytes`,
+  `CallEffect::buffer_bytes`: whether the bytes of an access hold the type the
+  access names.
+- `HirCallExpr.effect.tail_position`: the call may carry the LLVM `tail`
+  qualifier.
+- `HirCallExpr.effect.preserves_caller_locals`: the call cannot disturb the
+  caller's cached loads.
+- `CallEffect::caller_buffers()`: a call that disturbs the caller's loads still
+  moves no buffer. Not persisted.
+- `HirFieldExpr.receiver_storage`: the receiver is a struct held inline in an
+  array element, addressed where it sits. Not persisted.
 
 The parameter stamps are the only ones that name a whole group of bits:
 `ParamAbiAttrs` is the single ABI-attribute surface a parameter carries, and
@@ -72,6 +105,12 @@ A **by-address** parameter (`HirParameter.passing`, a `mut` struct) is an LLVM
 pointer whatever its HIR type says, so it counts as a pointer sibling here: a
 lone `own` pointer beside it earns no structural `noalias`.
 
+A **read-only address** parameter (`ParamPassing::ByReadOnlyAddress`) is a
+pointer to a copy the caller made for the call, or to the caller's own incoming
+copy (`ReadOnlyArgSource::CallersIncomingCopy`, see
+[`calls.md`](../../../codegen/lowering/calls.md)). It does not count as a sibling
+(nothing else can name the copy) and earns `noalias` on its passing alone.
+
 **Native bindings** stamp these only when they speak for their symbol alone:
 the one native linking that symbol (`HirFunction::linked_symbol`), and the
 runtime catalogue (`abi::runtime_fn`) does not declare it. Two bindings of one
@@ -101,6 +140,11 @@ Details that matter:
   `writeonly`: `mut` says the callee *may* write the caller's value, and a
   whole-value store `p = v` or a hand-over to another by-address callee is a
   write the walk does not see as one. `nocapture` follows the capture proof.
+- A **read-only address** parameter earns `readonly` unless the write walk
+  finds a write: `param_passing` admitted it only after proving the body never
+  writes or lends the struct, and a bare use of the parameter, which the escape
+  verdict reads as a leak, is a load of the whole value from the storage behind
+  the pointer.
 - `writeonly` is **excluded for a dynamic array `T[]`**. Codegen's bounds
   guard loads the length header *through* the parameter, a read the HIR does
   not carry. A static `T[N]` has a compile-time length and stays eligible.
@@ -111,27 +155,48 @@ Details that matter:
 - **Any unmodelled use defaults to the disqualifying case.** The walk is a
   conservative over-approximation.
 
+**The journal.** Each pointer parameter files one `ParameterAbi` line per attribute
+asked of it, at its function, with the parameter and the attribute in the detail.
+The claims are one value (`RefClaims`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/abi/param_ref_attrs/verdict.rs`) the
+stamp and the lines both read. The first premise lacked is filed:
+
+| Attribute | Applied | Declined (`Blocker`), in order |
+|---|---|---|
+| `readonly` | `NoWriteThroughAndNoEscape` | `ParameterPassedMutable`, `ParameterWrittenInBody`, `ParameterRetainsReference` |
+| `writeonly` | `WriteOnlyNoRead` | `ParameterReadInBody`, `ParameterRetainsReference`, `DynamicArrayLengthHeaderIsRead` |
+| `nocapture` | `ProvenNonEscaping` | `ParameterTypeHasNoCaptureGuarantee`, `ParameterRetainsReference` |
+
+`ParameterRetainsReference` names the capture channel. `writeonly` is asked only of
+a by-value pointer the body writes; a parameter that is not a pointer, and a native
+or async function (never walked), file nothing. The tests are
+`crates/2-sema/axle_sema_passes/src/hir_analyses/abi/param_ref_attrs/journal_tests.rs`.
+
 The escape half is the shared walk `axle_sema_facts::ownership::param::capture`
-(`captured_params`), which `hir_passes::param_rc_convention` also reads, so
-the two passes cannot disagree about what escapes. The read/write half is
-`hir_analyses::abi::param_ref_walk`, driven by `param_ref_attrs`. Source:
+(`captured_params`, whose channels `capture_channels` keeps from the same walk).
+`hir_passes::param_rc_convention` also reads it, so the two passes cannot disagree
+about what escapes. The read/write half is `hir_analyses::abi::param_ref_walk`,
+driven by `param_ref_attrs`. Source:
 [`capture/mod.rs`](/crates/2-sema/axle_sema_facts/src/ownership/param/capture/mod.rs).
 
 **The `super(args)` case.** A `super(…)` call carries its arguments only. The
 `self` pointer is synthesised by codegen at the call site, so no argument list
-mentions it. A constructor that delegates and stores nothing of its own would
-then look clean, and it would be stamped `readonly` on the pointer the base
-constructor writes its fields through. The walk therefore captures the
-receiver on the statement itself: the fact is that the pointer reaches a
-callee.
+mentions it.
+
+A constructor that delegates and stores nothing of its own would then look clean,
+and it would be stamped `readonly` on the pointer the base constructor writes its
+fields through. The walk therefore captures the receiver on the statement itself:
+the fact is that the pointer reaches a callee.
 
 **An interior address.** `&p.f` and `&p[i]` capture `p` under the default
-policy: nothing at the node bounds what the receiver of the pointer does with
-it, and `nocapture`, `readonly` and the `Shared<T>` refcount convention rest on
-that answer. One consumer relaxes it. `drop_insertion`'s hand-off set
+policy. Nothing at the node bounds what the receiver of the pointer does with it,
+and `nocapture`, `readonly` and the `Shared<T>` refcount convention rest on that
+answer.
+
+One consumer relaxes it. `drop_insertion`'s hand-off set
 (`own_params::captured_by_body`) sets `CapturePolicy::interior_address` to
-`InteriorAddress::FollowedByTheLedger`, under which the address is a read of
-its place, wherever it goes.
+`InteriorAddress::FollowedByTheLedger`, under which the address is a read of its
+place, wherever it goes.
 
 The proof is the consumer's. A parameter the walk leaves clean is named through
 an entry binding, so the pointer is an alias of that binding exactly as a
@@ -180,6 +245,22 @@ qualifies. A call result or a parameter read leaves the binding unproven.
 
 The producers, the proof and the parameter slots it covers:
 [`../../transforms/local-nullability.md`](../../transforms/local-nullability.md).
+
+**The journal.** A field load that materialises a pointer wrapper, and a
+pointer-typed local, each file a `LoadAssumption` line, from the verdict the stamp
+is written from (`LoadVerdict`, `BindingVerdict`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/abi/load_abi_attrs/verdict.rs`):
+
+| Load | Applied | Declined |
+|---|---|---|
+| field load of an owning or borrowing pointer | `OwnedPointerLoadIsNonNull`; the detail says whether `!dereferenceable` is stamped (a weak handle or a class-less pointee earns `!nonnull` alone) | |
+| field load of a nullable pointer slot | | `LoadedPointerMayBeNull` |
+| the load a teardown or refcount statement makes | | `LoadReadsTheRawSlot` (nothing stamped) |
+| local binding | `BindingProvenNonNull` | `BindingNullabilityNotProven` |
+
+A field load filed against its access node, a binding at its function. A load of a
+non-pointer type files nothing. The tests are
+`crates/2-sema/axle_sema_passes/src/hir_analyses/abi/load_abi_attrs/journal_tests.rs`.
 
 ```text
 field load:   HirFieldExpr.load_attrs ──▶ mem/field.rs::field ──▶ !nonnull, !dereferenceable(N)

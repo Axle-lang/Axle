@@ -24,12 +24,19 @@
 //!
 //! Entry: every index node carries its lowering-time stamp. The declaring
 //! count is read through the one door onto it,
-//! [`axle_sema_facts::place::counts::BufferCounts`], which answers
-//! [`BufferCount::Trusted`] for a local the body never re-binds and
-//! [`BufferCount::Rebound`] for one it does. Exit: a receiver that is a `Local`
-//! with a declaring count reads `Const(n)` when the count is trusted, and
-//! [`HirLenSource::Header`] when it was re-bound; every other node keeps its
-//! lowering stamp.
+//! [`axle_sema_facts::place::counts::BufferCounts`] and its
+//! [`BufferCounts::len_source_of`], which answers [`BufferCount::Trusted`] for
+//! a local the body never re-binds, for a `Param` whose one caller grants a
+//! count at entry (`entry_buffer_counts`), and [`BufferCount::Rebound`] for
+//! either one the body re-binds. Exit: a receiver that is a `Local` with a
+//! declaring count, or a `Param` granted one, reads `Const(n)` when the count
+//! is trusted and [`HirLenSource::Header`] when it was re-bound; every other
+//! node keeps its lowering stamp.
+//!
+//! A `Param` receiver reads the same way when the one call into a split-off
+//! function passes a buffer of known size
+//! (`HirFunction::entry_buffer_counts`): the count is the argument's, true at
+//! entry, and the door refuses it for a parameter the body re-binds.
 //!
 //! A vector `load` / `store` / `storeCompressed` addresses its buffer without an
 //! index node, so its call carries the same answer in
@@ -39,15 +46,17 @@
 //! [`Complete`] visits every `HirExprKind::Index` and every `HirLValue::Index`,
 //! and completes the two lengths of a checked [`BulkBounds`] on an `ArrayCopy`
 //! — a bulk copy stands for the guards of the loop it replaced. A receiver that
-//! is not a bare `Local` — a field, an index, a call result — has no declaring
-//! local to consult and keeps whatever its type said, so a `Header` or `Unknown`
-//! stamp is passed through untouched. The pass runs over every user function,
-//! carried and async bodies included, and files a `Decision` per receiver so a
-//! surviving check can be traced to the premise that went missing.
+//! is neither a bare `Local` nor a `Param` — a field, an index, a call result —
+//! has no binding to consult and keeps whatever its type said, so a `Header` or
+//! `Unknown` stamp is passed through untouched. The pass runs over every user
+//! function, carried and async bodies included, and files a `Decision` per
+//! receiver so a surviving check can be traced to the premise that went
+//! missing.
 //!
 //! The decision's `Reason` names which answer won — `DeclaringInitConstCount`
-//! for `Const`, `HeaderedBuffer` for `Header` — and its `Blocker` names the
-//! receiver whose count could not be read.
+//! for a local's `Const`, `ParamGrantConstCount` for a parameter's,
+//! `HeaderedBuffer` for `Header` — and its `Blocker` names the receiver whose
+//! count could not be read.
 //!
 //! ## Frame-resident buffers
 //!
@@ -81,13 +90,13 @@ use axle_hir_core::verdict::{BulkBounds, HirLenSource};
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor::{
-    walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
-};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut, HirVisitMut};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::place::counts::{BufferCount, BufferCounts};
+
+use super::declarations;
 
 /// Entry point — complete the length-source stamp across every user function.
 ///
@@ -97,6 +106,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         let declared = DeclaredCounts::of(&f.body);
         let fixed = declared.fixed();
+
         // A frame-resident buffer's count is its initialiser's literal even when
         // lowering stamped none (a count that only became a literal after it),
         // and an array literal's is its element count.
@@ -114,6 +124,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 .all(|local| counts.count(*local) != Some(BufferCount::Rebound)),
             "a frame-resident buffer's count is its fixed length, yet the body re-binds it"
         );
+
         if counts.is_empty() {
             // Skipping is correct — no buffer here whose count this pass could
             // complete — but silence is the wrong report: "it never had a site" and
@@ -129,8 +140,10 @@ pub(crate) fn run(program: &mut HirProgram) {
             });
             continue;
         }
+
         let mut pass = Complete { counts };
         pass.visit_block(&mut f.body);
+
         FixedLengths {
             fixed: &fixed,
             counts: &pass.counts,
@@ -152,8 +165,23 @@ struct DeclaredCounts {
 impl DeclaredCounts {
     fn of(body: &HirBlock) -> Self {
         let mut found = Self::default();
-        found.visit_block(body);
+        declarations::for_each_declaration(body, |decl| found.note(decl));
         found
+    }
+
+    /// Records the counts `decl` fixes for the local it binds.
+    fn note(&mut self, decl: &HirVariableDecl) {
+        let Some(init) = decl.init.as_ref() else {
+            return;
+        };
+        if let HirExprKind::NewArray(buffer) = &init.kind {
+            if let Some(count) = buffer.frame_slots() {
+                self.frame.insert(decl.local, count);
+            }
+        }
+        if let Some(count) = init.array_literal_len() {
+            self.literal.insert(decl.local, count);
+        }
     }
 
     /// Every count a declaration fixes, whichever kind declared it.
@@ -163,24 +191,6 @@ impl DeclaredCounts {
             .chain(&self.literal)
             .map(|(local, count)| (*local, *count))
             .collect()
-    }
-}
-
-impl HirVisit for DeclaredCounts {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if let Some(init) = decl.init.as_ref() {
-                if let HirExprKind::NewArray(buffer) = &init.kind {
-                    if let Some(count) = buffer.frame_slots() {
-                        self.frame.insert(decl.local, count);
-                    }
-                }
-                if let Some(count) = init.array_literal_len() {
-                    self.literal.insert(decl.local, count);
-                }
-            }
-        }
-        walk_hir_stmt(self, stmt);
     }
 }
 
@@ -254,10 +264,16 @@ impl Complete {
         let found = self.buffer_len(receiver);
         let node = receiver.id;
         let (detail, outcome) = match &found {
-            Some(HirLenSource::Const(n)) => (
-                format!("the declaring initialiser fixes the count at {n}"),
-                Outcome::Applied(Reason::DeclaringInitConstCount),
-            ),
+            Some(HirLenSource::Const(n)) => match receiver.reads_param() {
+                Some(_) => (
+                    format!("the one call into this function passes {n} elements"),
+                    Outcome::Applied(Reason::ParamGrantConstCount),
+                ),
+                None => (
+                    format!("the declaring initialiser fixes the count at {n}"),
+                    Outcome::Applied(Reason::DeclaringInitConstCount),
+                ),
+            },
             Some(HirLenSource::Header) => (
                 "the count comes from the buffer header".to_string(),
                 Outcome::Applied(Reason::HeaderedBuffer),
@@ -290,12 +306,14 @@ impl HirVisitMut for Complete {
                 i.set_len_source(found);
             }
         }
+
         if let HirExprKind::Call(call) = &mut expr.kind {
             if let HirCallTarget::VectorBuiltin { op, .. } = &call.target {
                 if op.addresses_buffer() {
                     // The door keeps a constant alone: the lanes are unchecked,
                     // so a header answer would guard nothing.
                     let stamped = call.args.first().map(|buffer| self.buffer_len(buffer));
+
                     if let Some(len) = stamped {
                         call.effect
                             .set_buffer_len(len.unwrap_or(HirLenSource::Unknown));
@@ -315,9 +333,11 @@ impl HirVisitMut for Complete {
             | HirLValue::Deref(_)
             | HirLValue::Error => None,
         };
+
         if let Some(found) = found {
             lvalue.set_index_len_source(found);
         }
+
         walk_hir_lvalue_mut(self, lvalue);
     }
 
@@ -329,6 +349,7 @@ impl HirVisitMut for Complete {
                 if let Some(found) = self.complete(&copy.dst) {
                     copy.bounds.set_dst_len(found);
                 }
+
                 if let Some(found) = self.complete(&copy.src) {
                     copy.bounds.set_src_len(found);
                 }

@@ -1,13 +1,14 @@
 //! Per-`if` "this choice follows the data" verdict.
 //!
 //! Stamps [`axle_hir::program::HirProgram::unpredictable_branches`] with the condition
-//! of every loop-resident `if` that [`HirIfStmt::is_unpredictable_select`]
-//! accepts: a diamond whose arms only assign cheap scalars and whose condition
-//! compares two loaded values. Codegen reads the verdict and tags the branch
-//! with LLVM's `!unpredictable`, which is what lets the optimiser keep the
-//! choice a conditional move. Without it the x86 backend rebuilds the branch
-//! whenever the select sits on a loop-carried chain, and a branch no predictor
-//! can learn then costs a pipeline flush per iteration.
+//! of every loop-resident `if` whose [`HirIfStmt::select_verdict`] is
+//! [`axle_hir::stmt::SelectVerdict::DataDecides`]: a diamond whose arms only
+//! assign cheap scalars and whose condition compares two loaded values. Codegen
+//! reads the verdict and tags the branch with LLVM's `!unpredictable`, which is
+//! what lets the optimiser keep the choice a conditional move. Without it the
+//! x86 backend rebuilds the branch whenever the select sits on a loop-carried
+//! chain, and a branch no predictor can learn then costs a pipeline flush per
+//! iteration.
 //!
 //! Only loop-resident `if`s are stamped: outside a loop the branch runs once
 //! per call and its cost is not worth a hint. The shape test is the
@@ -19,14 +20,25 @@
 //! where a predicted branch was cheaper, and neither changes a result. The
 //! row is therefore optional, and the stamp is rebuilt from scratch on every
 //! run so a body rewritten between two runs cannot keep a stale verdict.
+//!
+//! Every `if` whose arms only assign cheap scalars files one decision-journal
+//! line: the rule that tagged it, or the first premise it lacked ([`verdict`],
+//! [`journal`]).
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ids::{FunctionId, HirNodeId};
 
-use axle_hir::program::{HirLambda, HirProgram};
+use axle_hir::program::{HirFunction, HirLambda, HirProgram};
 use axle_hir::stmt::{HirIfStmt, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_lambda, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_function, walk_hir_lambda, walk_hir_stmt, HirVisit};
+
+use verdict::{BranchSite, BranchVerdict, LoopResidency};
+
+mod journal;
+#[cfg(test)]
+mod journal_tests;
+mod verdict;
 
 /// Stamp every user function and lambda body of `program`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -40,16 +52,27 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[derive(Default)]
 struct UnpredictableIfs {
     loop_depth: u32,
+    /// The function being walked; none inside a lambda body.
+    function: Option<FunctionId>,
     stamped: HashSet<HirNodeId>,
 }
 
 impl HirVisit for UnpredictableIfs {
+    fn visit_function(&mut self, function: &HirFunction) {
+        self.function = Some(function.id);
+        walk_hir_function(self, function);
+        self.function = None;
+    }
+
     fn visit_lambda(&mut self, lambda: &HirLambda) {
         // A lambda body runs when it is called, not where it is written: the
-        // loops around its definition say nothing about its own iterations.
-        let enclosing = std::mem::take(&mut self.loop_depth);
+        // loops around its definition say nothing about its own iterations,
+        // and its verdicts belong to no named function.
+        let enclosing_depth = std::mem::take(&mut self.loop_depth);
+        let enclosing_function = self.function.take();
         walk_hir_lambda(self, lambda);
-        self.loop_depth = enclosing;
+        self.loop_depth = enclosing_depth;
+        self.function = enclosing_function;
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
@@ -64,10 +87,26 @@ impl HirVisit for UnpredictableIfs {
 }
 
 impl UnpredictableIfs {
+    fn residency(&self) -> LoopResidency {
+        match self.loop_depth {
+            0 => LoopResidency::OutsideLoops,
+            _ => LoopResidency::InLoop,
+        }
+    }
+
+    /// Stamp `branch` when it is an unpredictable choice in a loop, and file the
+    /// verdict when its arms are a select-able diamond.
     fn consider(&mut self, branch: &HirIfStmt) {
-        if self.loop_depth > 0 && branch.is_unpredictable_select() {
+        let Some(verdict) = BranchVerdict::of(branch, self.residency()) else {
+            return;
+        };
+        if verdict == BranchVerdict::Unpredictable {
             self.stamped.insert(branch.condition.id);
         }
+        verdict.file(BranchSite {
+            function: self.function,
+            condition: branch.condition.id,
+        });
     }
 }
 

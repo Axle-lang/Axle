@@ -62,6 +62,7 @@ pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
         trace::no_converge(unit.name.as_str());
         return SolveOutcome::default();
     };
+
     let reader = SolvedUnit {
         unit,
         entry,
@@ -69,6 +70,7 @@ pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
         pins: MergePins::of(&unit.scan),
         intervals: Intervals::new(),
     };
+
     let mut outcome = SolveOutcome {
         elide: reader.elided_accesses(),
         ..SolveOutcome::default()
@@ -125,6 +127,7 @@ impl SolvedUnit<'_> {
     fn elided_accesses(&self) -> HashSet<usize> {
         let name = self.unit.name.as_str();
         let mut elide = HashSet::new();
+
         for rec in self.unit.scan.accesses() {
             let Lifted::Facts(d) = self.state_entering(rec.node) else {
                 journal(
@@ -136,6 +139,7 @@ impl SolvedUnit<'_> {
                 trace::bounds_unlifted(name, rec.seq, rec.node);
                 continue;
             };
+
             let obligation = Obligation {
                 index: Index {
                     base: rec.idx_key,
@@ -144,12 +148,16 @@ impl SolvedUnit<'_> {
                 },
                 bound: Bound::Key(rec.len_key),
             };
+
             let v = self.verdict(&obligation, &d);
-            journal(rec.hir_node, Subject::BoundsCheck, outcome_of(v), || {
+            let discharged = v.proven();
+            let outcome = outcome_of(v);
+            journal(rec.hir_node, Subject::BoundsCheck, outcome, || {
                 decision_detail(rec.seq, &obligation, v)
             });
             trace::bounds_decision(name, rec.seq, rec.node, &obligation, v);
-            if v.proven() {
+
+            if discharged {
                 elide.insert(rec.seq);
             }
         }
@@ -163,14 +171,17 @@ impl SolvedUnit<'_> {
     /// once per function.
     fn harvest_call_sites(&self, outcome: &mut SolveOutcome) {
         let name = self.unit.name.as_str();
+
         for site in self.unit.scan.call_sites() {
             let Lifted::Facts(d) = self.state_entering(site.node) else {
                 continue;
             };
+
             let fault = match self.bridge_is_discharged(site, &d) {
                 true => FaultProof::Discharged,
                 false => FaultProof::Kept,
             };
+
             let width = match index_passed_a_width_gated_cast(site) {
                 true => IndexWidth::Fits,
                 false => IndexWidth::Unproven,
@@ -201,10 +212,12 @@ impl SolvedUnit<'_> {
         let (Some(receiver_size), Some(index)) = (receiver_size, index) else {
             return false;
         };
+
         let obligation = Obligation {
             index: Index::plain(index),
             bound: Bound::Key(receiver_size),
         };
+
         let v = self.verdict(&obligation, d);
         journal(
             site.hir_node,
@@ -293,31 +306,37 @@ fn interface_facts_at(fname: &str, cs: &cfg_types::CallSiteRec, d: &Dbc) -> Dbc 
     let mut pairs: Vec<(u32, u32)> = vec![(0, 0)]; // κ0 maps to itself
     for (pos, arg) in cs.args.iter().enumerate() {
         let i = pos as u32;
+
         if let (Some(k), Some(c)) = (arg.own, interface::canonical_key(terms::Term::Param(i))) {
             pairs.push((k, c));
         }
+
         let size_term = terms::Term::ContainerSize(terms::Place::Param(i));
         if let (Some(k), Some(c)) = (arg.container_size, interface::canonical_key(size_term)) {
             pairs.push((k, c));
         }
     }
+
     // One relaxation per source, over one layout of the state: a row holds every
     // `hi − lo` the per-pair query would have asked for. The source's own entry
     // is `query_diff`'s `0`, not the row's (a cycle through it can tighten the
     // row entry, which the per-pair query never reads).
     let graph = Graph::of(d);
     let mut out = Dbc::new();
+
     for &(lo_caller, lo_iface) in &pairs {
         let (row, _) = graph.relax(lo_caller, limits::REL_MAX_HOPS);
         for &(hi_caller, hi_iface) in &pairs {
             if hi_iface == lo_iface {
                 continue;
             }
+
             let c = if hi_caller == lo_caller {
                 0
             } else {
                 row_bound(&row, hi_caller)
             };
+
             if c < axle_interval::POS_INF {
                 trace::interface_edge(fname, cs.hir_node, hi_iface, lo_iface, c);
                 tighten(&mut out, DiffKey::new(hi_iface, lo_iface), c);

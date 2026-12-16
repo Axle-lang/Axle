@@ -28,6 +28,7 @@ pub(crate) mod ctx_hint {
     pub const INDEX_RECEIVER: &str = "index receiver";
     pub const LOAD: &str = "load";
     pub const SUPER_CALL_SELF: &str = "super_call_self";
+    pub const FORWARDED_READ_ONLY_ARG: &str = "forwarded_read_only_arg";
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {

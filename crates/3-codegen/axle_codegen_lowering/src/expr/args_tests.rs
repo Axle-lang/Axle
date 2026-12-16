@@ -351,3 +351,32 @@ fn test_lower_args_prepended_places_receiver_first_then_args_in_order() {
         "slot 2 must be the second arg"
     );
 }
+
+/// A stamp names the caller's own parameter, but the argument in hand is another
+/// value: the callee must receive a copy of that value, not the parameter's
+/// storage.
+#[test]
+fn test_lower_read_only_stamp_naming_a_parameter_the_argument_is_not_is_a_fresh_copy() {
+    const NAMED_PARAM: u32 = 0;
+    const ARGUMENT_VALUE: i128 = 91;
+
+    let context = Context::new();
+    let hir = HirProgram::default();
+    let mut cg = cg_with_entry(&context, &hir);
+    let argument = HirExpr::new(
+        HirNodeId::new(1),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::IntLiteral(ARGUMENT_VALUE),
+    );
+    let stamp = ReadOnlyArgSource::CallersIncomingCopy(ParamId::new(NAMED_PARAM));
+
+    lower_read_only(&mut cg, &argument, stamp)
+        .expect("a stamp the argument does not honour degrades to a copy");
+
+    let ir = cg.mcg.module.ir_text();
+    assert!(
+        ir.contains(&format!("store i32 {ARGUMENT_VALUE}")),
+        "the argument's own value must reach the copy:\n{ir}"
+    );
+}

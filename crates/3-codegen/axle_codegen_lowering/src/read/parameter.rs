@@ -2,10 +2,11 @@
 //! over [`super::function::abi_params`]'s slice so a slot and its fact come from
 //! the same answer.
 
+use axle_hir_core::ids::ParamId;
 use axle_hir_core::ty::{HirType, SlotWindow};
 use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing};
 
-use axle_hir::program::HirParameter;
+use axle_hir::program::{HirFunction, HirParameter};
 
 /// The ABI attributes sema stamped for this slot (`hir_analyses::param_abi_attrs`,
 /// `param_ref_attrs`). Each is a proof about the pointer, so an over-stated flag
@@ -29,4 +30,13 @@ pub(crate) fn ty(p: &HirParameter) -> &HirType {
 /// (`hir_passes::param_passing`): the signature and the body's slot both read it.
 pub(crate) fn passing(p: &HirParameter) -> ParamPassing {
     p.passing
+}
+
+/// Whether `function` declares the parameter `id` and takes it behind a
+/// read-only address: the storage a call may hand on without copying it.
+pub(crate) fn is_read_only_address(function: &HirFunction, id: ParamId) -> bool {
+    function
+        .params
+        .iter()
+        .any(|p| p.id == id && p.passing == ParamPassing::ByReadOnlyAddress)
 }

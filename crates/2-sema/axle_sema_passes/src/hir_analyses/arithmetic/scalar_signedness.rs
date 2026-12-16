@@ -1,9 +1,8 @@
 //! Stamp `signedness` on every `HirArithBinary`, `HirCmpBinary`,
 //! `HirBitBinary` and `HirCastExpr` from the operand type, so codegen picks
-//! the signed vs
-//! unsigned integer instruction (`sdiv`/`udiv`, `S*`/`U*` predicates,
-//! `sext`/`zext`, `sitofp`/`uitofp`) by reading a stamped field rather
-//! than hard-coding the signed form — the scalar mirror of the vector
+//! the signed or unsigned integer instruction (`sdiv`/`udiv`, `S*`/`U*`
+//! predicates, `sext`/`zext`, `sitofp`/`uitofp`) by reading a stamped field
+//! rather than hard-coding the signed form — the scalar mirror of the vector
 //! path's `HirType::Vec { signed }` ("sema decides, codegen reads",
 //! CONV-001).
 //!
@@ -69,13 +68,15 @@ struct ScalarSignednessStamper {
 impl ScalarSignednessStamper {
     /// The signedness a cast off `ty` widens by: an enum's declared backing
     /// type, else the operand type's own answer.
-    fn source_signedness(&self, ty: &axle_hir_core::ty::HirType) -> ScalarSignedness {
-        let backing = if let HirType::User(id) = ty {
-            self.enum_backing.get(id).copied()
-        } else {
-            None
-        };
-        backing.unwrap_or_else(|| ty.scalar_signedness())
+    fn source_signedness(&self, ty: &HirType) -> ScalarSignedness {
+        match ty {
+            HirType::User(id) => self
+                .enum_backing
+                .get(id)
+                .copied()
+                .unwrap_or_else(|| ty.scalar_signedness()),
+            _ => ty.scalar_signedness(),
+        }
     }
 }
 
@@ -83,28 +84,31 @@ impl HirVisitMut for ScalarSignednessStamper {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         match &mut expr.kind {
             HirExprKind::ArithBinary(b) => {
-                b.signedness = b.unified_ty.scalar_signedness();
+                let signedness = b.unified_ty.scalar_signedness();
+                b.set_signedness(signedness);
             }
             HirExprKind::CmpBinary(b) => {
-                b.signedness = b.unified_ty.scalar_signedness();
+                let signedness = b.unified_ty.scalar_signedness();
+                b.set_signedness(signedness);
             }
             HirExprKind::BitBinary(b) => {
                 // The **left** operand, not a promoted join: a shift does not
                 // promote (`u32 << i64_count` is a `u32`), and for `& | ^` a
                 // signedness disagreement is E0037, so the left side answers
                 // for both.
-                b.signedness = b.lhs.ty.scalar_signedness();
+                let signedness = b.lhs.ty.scalar_signedness();
+                b.set_signedness(signedness);
             }
             HirExprKind::Cast(c) => {
                 // The field names *which signed/unsigned instruction*: every
                 // cast reads the source's signedness (sext/zext, sitofp/uitofp),
                 // except `FloatToInt`, whose source is a float — an inert
                 // default — so it reads the target for the fptosi/fptoui choice.
-                c.signedness = if c.kind == CastKind::FloatToInt {
-                    c.to.scalar_signedness()
-                } else {
-                    self.source_signedness(&c.expr.ty)
+                let signedness = match c.kind == CastKind::FloatToInt {
+                    true => c.to.scalar_signedness(),
+                    false => self.source_signedness(&c.expr.ty),
                 };
+                c.set_signedness(signedness);
             }
 
             // Only these four kinds carry the witness; the exhaustive walk below

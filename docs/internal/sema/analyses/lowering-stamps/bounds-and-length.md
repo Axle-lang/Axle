@@ -60,8 +60,8 @@ allocation that never had a header.
 A heap buffer allocated with a constant count (`new T[16]`, `T[16](v)`)
 carries that count on its **declaring local** (`HirLocal::static_buf_count`),
 not on its type. The pass folds the count into the access when the receiver is
-a bare `Local`. A field, index or call receiver has no declaring local to
-consult and keeps the stamp its type gave it.
+a bare `Local`. A field, index or call receiver has no declaring
+local to consult and keeps the stamp its type gave it.
 
 The fold depends on one more question: **does the body re-bind that local?**
 `static_buf_count` is written once, from the declaring initialiser, and nothing
@@ -285,11 +285,41 @@ only when **every** site passes the same compile-time constant.
 
 Three premises, each with a fail-closed disqualifier.
 
-| Premise | How it is held | What breaks it |
-|---|---|---|
-| every write is seen | a walk of `program.functions` **and** `program.lambdas` (an expression names a lambda body only by its id), over the program the scan is given: the whole program for a user build, one module for a stdlib build. Under a stdlib build only a `Private` field is keyed, since a `pub` one can be written from a module the scan never sees | a stdlib class with a `pub` array field, excluded by `candidates` and not scanned |
-| every write's count is the same constant | only a plain `self.f = <allocation>` is read for a count, from `new T[N]`, `T[N](v)` or a heap array literal. A count may fold a `const` global, a value-preserving cast, and a computed node whose value the interval domain resolves to a point. For a write in the class's own constructor, a **constructor parameter** whose every construction site passes one agreed constant also counts, and only when the class declares one constructor | an `op=`, `++`, a struct literal or any future `HirLValue` variant, which all reach the scan's `visit_lvalue` and disqualify; `&self.f`, which opens a store channel the scan cannot follow; two writes that disagree; a count that is not compile-time; a construction site that passes a non-constant or disagrees |
-| the field key names one field | `HirFieldExpr::origin` is the receiver's *static* type, so a class with a base, a class that is anyone's base, a generic template or instantiation, a stdlib-synthesised class, and a class **owning a native function** are excluded outright | not applicable: excluded classes are never keyed |
+**Premise 1: every write is seen.**
+
+- **How it is held:** a walk of `program.functions` **and** `program.lambdas`
+  (an expression names a lambda body only by its id), over the program the scan
+  is given: the whole program for a user build, one module for a stdlib build.
+- Under a stdlib build only a `Private` field is keyed, since a `pub` one can be
+  written from a module the scan never sees.
+- **What breaks it:** a stdlib class with a `pub` array field, excluded by
+  `candidates` and not scanned.
+
+**Premise 2: every write's count is the same constant.**
+
+- **How it is held:** only a plain `self.f = <allocation>` is read for a count,
+  from `new T[N]`, `T[N](v)` or a heap array literal, written directly or through
+  a local the body never re-binds (`let table : T[] = [..]; self.f = table;`).
+- A count may fold a `const` global, a value-preserving cast, and a computed node
+  whose value the interval domain resolves to a point.
+- For a write in the class's own constructor, a **constructor parameter** whose
+  every construction site passes one agreed constant also counts, and only when
+  the class declares one constructor.
+- **What breaks it:**
+  - an `op=`, `++`, a struct literal or any future `HirLValue` variant, which all
+    reach the scan's `visit_lvalue` and disqualify;
+  - `&self.f`, which opens a store channel the scan cannot follow;
+  - two writes that disagree;
+  - a count that is not compile-time;
+  - a construction site that passes a non-constant or disagrees.
+
+**Premise 3: the field key names one field.**
+
+- **How it is held:** `HirFieldExpr::origin` is the receiver's *static* type, so a
+  class with a base, a class that is anyone's base, a generic template or
+  instantiation, a stdlib-synthesised class, and a class **owning a native
+  function** are excluded outright.
+- **What breaks it:** not applicable: excluded classes are never keyed.
 
 The native exclusion is keyed on the property (a function whose `kind.class()` is
 this class and whose body is not in the HIR), not on the class's `methods` list.
@@ -302,13 +332,13 @@ Real capacities are products (`new i32[BLOCK_VALUES * BATCH_LANES]`,
 leave most tables stamped `Header`.
 
 - `count.rs` folds `+`, `-`, `*`, `/`, `%` and the bit operators through
-  [`axle_sema_facts::int::transfers`](/crates/2-sema/axle_sema_facts/src/int/transfers.rs),
-  the same operator-to-interval table every other range consumer reads. It accepts
-  the result only when the interval is a single point.
+  [`axle_sema_facts::int::const_eval::const_int`](/crates/2-sema/axle_sema_facts/src/int/const_eval.rs),
+  the one compile-time evaluator of an integer expression. It answers only when
+  the expression names exactly one value.
 - Evaluating the arithmetic here would re-open the question of what `*` does at the
   type's edge. `+ - * <<` wrap, and `INT_MIN / -1` overflows, so a local evaluator
   would get it wrong in the direction that un-guards.
-- A count that the transfer answers as a *range* is refused, for the same reason a
+- A count the evaluator cannot reduce to one value is refused, for the same reason a
   narrowing cast is refused: the allocation is the runtime value, and a
   merely-bounded count names a buffer the allocation never had.
 - Lowering strength-reduces `2 * N` to `N << 1`, so the shift arm is required:
@@ -338,10 +368,15 @@ One module per premise, under `crates/2-sema/axle_sema_passes/src/hir_analyses/l
 |---|---|
 | `candidates.rs` | which fields may be keyed at all |
 | `constructors.rs` | the construction-site facts that pin a constructor parameter's value |
-| `scan.rs` | the whole-program write walk and the `Unseen` / `Const` / `Disqualified` lattice |
+| `scan.rs` | the whole-program write walk and the `Unseen` / `Const` / `Disqualified` lattice, one scan per body so a body's locals are never read against another's |
+| `local_count.rs` | the count of the buffer a field is assigned from a local, read through `BufferCounts` so a re-bound local answers nothing |
 | `count.rs` | the element count an allocation writes into its header, from the write or from the constructor parameters |
 | `stamp.rs` | the rewrite |
 | `mod.rs` | the `FieldKey` and `run` |
+
+The walk over a body's `let`s is shared with `len_source` (`length/declarations.rs`):
+each analysis passes the rule that reads a count off a declaration, so what counts
+as a declared count is stated in the analysis that needs it and the walk once.
 
 ### Guards
 
@@ -388,9 +423,12 @@ The readers:
 
 | Reader | Reads | Does with `Rebound` |
 |---|---|---|
-| `len_source` | `BufferCounts::with_declarations`, the field plus the frame-resident and array-literal counts it reads off the declarations | downgrades the access to `Header`, never `Unknown`, because the buffer still has a header |
+| `len_source` | `BufferCounts::with_declarations` (see below) | downgrades the access to `Header`, never `Unknown`, because the buffer still has a header |
 | `hir_passes::loops::auto_vectorize` | `BufferCounts::trusted`, the `Trusted` map | keeps the bounds precheck the vector lanes owe |
 | `hir_passes::idioms::array_idioms` | `BufferCounts::trusted` | settles no fill, copy or same-array move on the count |
+
+`len_source` reads the field plus the frame-resident and array-literal counts it
+reads off the declarations.
 
 The door answers the same at every point of the pipeline. A transform running
 before every analysis and an analysis running after it read one answer, and no
@@ -411,7 +449,7 @@ fact instead of a fixed guess.
 |---|---|---|
 | `HirLoopMeta` (all four loop payloads) | `trip_count: HirTripCount` | `Unknown` / `AtMost(NonZeroU32)` |
 
-Two shapes are proven, one for each kind of induction.
+Four shapes are proven, one for each kind of induction.
 
 ### Additive — a literal span
 
@@ -424,6 +462,45 @@ count is the span itself, so the weight derived from it is exact too.
   disagree about which loops are short.
 - An empty or reversed range (`5..0`) stamps `AtMost(1)`: the header is still
   visited once and leaves by the exit edge.
+
+### Bounded — a bound read from a bounded slot
+
+The same range where a bound is a read of a bounded slot: `for x of 0..d` with
+`d : i32<0..9>`. The slot's declared window gives a ceiling, never a count, so
+the stamp is an upper bound and an empty range clamps to one header visit. Only
+the window is read, never a flow fact, so the answer holds wherever a transform
+moves the loop.
+
+### Additive counter — a `while` stepped by a literal
+
+```axle
+var guard : i32 = 0;
+while (guard < 6000) {
+    guard = guard + 1;
+    if (a[i] == target) { break; }
+    i = i + 1;
+}
+```
+
+`while (c < LIMIT)` or `while (c <= LIMIT)` with a literal limit, where `c` is a local
+of the same block set to a literal before the loop. The body is entered at most
+`ceil((LIMIT - start) / step)` times for `<` and `ceil((LIMIT - start + 1) / step)` for
+`<=`, and the bound is an *upper* bound: a `break`, `return` or `throw` only shortens
+the loop. The reasoning lives in `hir_analyses/loops/trip_count/additive_while.rs`; the
+step and write recognisers are `axle_sema_facts::loops::counted`'s.
+
+Every condition can only be missed, never relaxed:
+
+- the declaration is in the loop's own block, nothing writes `c` between it and the loop,
+  and the function never takes `c`'s address;
+- exactly one top-level statement of the body steps `c`, by a positive literal, and
+  nothing else in the body or the test writes it, so a conditional step, a second step
+  or a reset all leave the loop `Unknown`;
+- the body has no `continue`, which would skip the step and let `c` stand still;
+- the value after the last step stays inside `c`'s type, so the count cannot wrap below
+  the limit, and the comparison is made in `c`'s own width.
+
+The decision journal files the verdict as `additive while`.
 
 ### Inclusive step — a literal bound below the type's last value
 
@@ -463,7 +540,7 @@ doublings a typical call performs. That is adequate because of the saturation ru
 below. The alternative is the unclassified default.
 
 Everything else stays `Unknown`: `do-while`, C-style `for`, a `for-of` over a
-runtime bound, and any `while` whose growth or positivity is unproven. A counting
+runtime bound, and any `while` whose growth, step or start is unproven. A counting
 `while` bounded only by an *interval* (a parameter seeded by its call sites) is not
 a `trip_count` fact either: `trip_count` runs before the intervals exist, so the
 interval case is `hir_analyses::loops::short_trip`'s, which refines the unroll
@@ -508,9 +585,28 @@ per-statement visit cannot see.
 
 ## Limits / Uncabled
 
-| Item | State | Where it would plug in |
-|---|---|---|
-| Constructor-parameter counts under a stdlib build | withheld by design: a stdlib class can be built from another module, so no module-scoped walk sees every site | a whole-program construction-site enumeration at user-build time, which `constructors::collect` already runs for user programs |
-| `field_len` on a `SafeField` receiver (`obj?.f[i]`) | not stamped: the null-guarded lowering is a different shape | `hir_analyses::length::field_len::stamp`, if the null-guarded branch is given its own field proof |
-| `trip_count` on `do-while`, C-style `for`, and a `for-of` over a runtime bound | `Unknown` by design: nothing in those shapes bounds the exit test | a prover per shape in `hir_analyses::loops::trip_count` |
-| `mul_induction` bound | loose by design, not exact: an upper bound, saturated at the unclassified default | a tighter bound would need an exact per-iteration model of the induction |
+**Constructor-parameter counts under a stdlib build**
+
+- **State:** withheld by design: a stdlib class can be built from another module,
+  so no module-scoped walk sees every site.
+- **Where it would plug in:** a whole-program construction-site enumeration at
+  user-build time, which `constructors::collect` already runs for user programs.
+
+**`field_len` on a `SafeField` receiver (`obj?.f[i]`)**
+
+- **State:** not stamped: the null-guarded lowering is a different shape.
+- **Where it would plug in:** `hir_analyses::length::field_len::stamp`, if the
+  null-guarded branch is given its own field proof.
+
+**`trip_count` on `do-while`, C-style `for`, and a `for-of` over a runtime bound**
+
+- **State:** `Unknown` by design: nothing in those shapes bounds the exit test.
+- **Where it would plug in:** a prover per shape in
+  `hir_analyses::loops::trip_count`.
+
+**`mul_induction` bound**
+
+- **State:** loose by design, not exact: an upper bound, saturated at the
+  unclassified default.
+- **Where it would plug in:** a tighter bound would need an exact per-iteration
+  model of the induction.

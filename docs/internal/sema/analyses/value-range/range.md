@@ -18,7 +18,7 @@ converged state.
  │ sealed tables            │   only its own name reaches
  └────────────┬─────────────┘
               ▼
- ┌──────────────────────────┐   interp.rs: run_loop, RangeMode::Measure
+ ┌──────────────────────────┐   loop_exec.rs: run_loop, RangeMode::Measure
  │ loop fixpoints (dry)     │   (no stamp, no record)
  └────────────┬─────────────┘
               ▼
@@ -286,7 +286,8 @@ Split across the `range/` submodules:
 | `callees.rs` | `CalleeSummaries`: the published summaries plus the `(class, method)` → `FunctionId` table; `summary_of` / `return_range` resolve a `Call` target through `HirCallTarget::named_function` and refuse any target that does not name one body; `restricted_to` cuts the table to a body's named callees, so a derivation under it can read nothing else |
 | `env.rs` | the abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env`; a parameter a guard narrows lives in the same map under `param_slot(id)`, read back through `param_get` as its seed met with the narrowed interval |
 | `axle_sema_facts::int::ty_range` | the declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
-| `interp.rs` | the structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) |
+| `interp.rs` | the structured statement interpreter (`exec_block` / `exec_stmt`), which hands each loop to `loop_exec.rs` |
+| `loop_exec.rs` | the `while` / `do-while` / `for` / `for-of` forms and the widened fixpoint they share (`run_loop`) |
 | `narrow.rs` | refines the env by a branch condition: `narrow_true` / `narrow_false` over `Local <cmp> expr` or `Param <cmp> expr` (a parameter the body does not write), `&&` (true edge) and `||` (false edge); a condition that writes is not read (`condition_is_write_free`) |
 | `remainder.rs` | `x - (x / d) * d` over one integer type with `x`, `d` pure leaves reads as `x % d`; `arith_binary` is the arithmetic transfer both evaluators call |
 | `try_catch.rs` | the states a `try` statement's handlers and `finally` start from (`exec_try_catch`) |
@@ -330,7 +331,7 @@ is absent or poisoned reads as ⊤, can never be proven in bounds, and its index
 | `join_env` | keeps only the **intersection** of keys: a key on one side is ⊤ on the other, so its join is ⊤ and it is dropped |
 | `env_set` | confines the stored interval to the local's **declared integer width** first (the store clamp, see [soundness](#soundness)) |
 
-### Forward interpretation (`interp.rs`)
+### Forward interpretation (`interp.rs`, `loop_exec.rs`)
 
 **`exec_block` threads `env` left to right** through the statements and the trailing block
 expression. `exec_stmt` handles the whole `HirStmtKind` surface structurally:
@@ -365,7 +366,7 @@ back:
 | `break` | the post-loop state (`run_loop`, with the entry and the body exit) | — |
 
 The three `continue` rows are one mechanism: `exec_loop_body` returns the body's fall-through
-joined with every `continue` as `next_step`, and `interp.rs` evaluates the update (`for`) or the
+joined with every `continue` as `next_step`, and `loop_exec.rs` evaluates the update (`for`) or the
 guard (`do-while`) on that state.
 
 A `try` with a `finally` opens a frame of its own. A jump that leaves it runs the `finally`
@@ -739,7 +740,7 @@ non-negative**, preserving the `lo = 0` of a non-negative induction.
 
 Both refinements stay **sound** (the result ⊒ both inputs) and **terminating**: each endpoint
 climbs a finite ladder `{concrete} ∪ thresholds ∪ {∓∞}` monotonically. `WIDEN_ROUND_LIMIT` (in
-`interp.rs`) caps the rounds; exhausting it falls back to the ⊤ stamping head, so every index
+`loop_exec.rs`) caps the rounds; exhausting it falls back to the ⊤ stamping head, so every index
 stays `Checked` — sound, just unoptimised.
 
 ---

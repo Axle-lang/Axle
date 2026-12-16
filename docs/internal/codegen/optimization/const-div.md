@@ -23,9 +23,9 @@ Three related lowerings that keep integer `/` `%` fast and UB-free:
 
 ```text
                        arith_int / arith  (ops/arith.rs)
-                                  |
-     +----------------------------+-----------------------------+
-     |                            |                             |
+                                  │
+     ┌────────────────────────────┼─────────────────────────────┐
+     │                            │                             │
   const_div                  magic_div                    div_guard
   (constant r)           (loop-invariant r,            (guard plan from the
                           -O2/-O3 only)                 node's DivGuard)
@@ -114,14 +114,25 @@ a multiply. `magic_div.rs` does exactly this.
 
 **Sema decides** (`hir_analyses::arithmetic::loop_invariant_divisor`): it stamps
 the magic-multiply half of the node's `DivGuard` on each signed `i64` `/` `%`
-inside a loop whose divisor reads a parameter (immutable) or a local that is
-neither address-taken nor assigned in any enclosing loop. A division whose
+inside a loop whose divisor reads a parameter or a local that is neither
+address-taken nor written in any enclosing loop (its body, test and `update`
+clause included; a `let` in the body counts as a write, and so does a store to a
+parameter). A C-`for` `init` and a `for-of` iterable run once, ahead of the first
+iteration, so a division there is not weighed. A division whose
 result is truncated to a narrower int (the `arr.get((v % len) as i32)` index
 idiom) is *not* stamped — that case belongs to the `range` non-negativity path,
 whose `assume(idx ≥ 0)` guard-elision the magic branch would break. This is
 purely a profitability gate: the magic is a pure function of the divisor, so an
 un-stamped node keeps the `idiv` and a mis-stamped one only loses hoisting,
 never miscompiles.
+
+The verdict (`DivisorVerdict`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/loop_invariant_divisor/verdict.rs`)
+is one value the stamp and the decision journal both read. Every division the
+pass weighs files one `DivGuard` line at the node: `DivisorLoopInvariant`
+when stamped, or the first premise it lacked, in this order: `DivisorNotLoopInvariant`
+(the divisor is assigned in the loop, has its address taken, or is neither a
+parameter nor a local) and then `QuotientTruncatedToIndex`.
 
 **Codegen transcribes** (`magic_div::try_lower`, called from `ops::arith::arith`).
 A node takes the magic path only when **all** of these hold:
@@ -234,6 +245,12 @@ guard is not `Elided`. For a signed operation the guard is `emit_signed_div_guar
 `ZeroDivisorOnly`), skipped when `is_const_signed_div_safe` holds. For an unsigned operation the guard is the zero clause alone
 (`emit_unsigned_div_guard`), skipped when `is_const_unsigned_div_safe` holds,
 because `udiv` has no `INT_MIN / −1` shape.
+
+An integer vector `/` `%` reads the same stamp. `div_guard` (sema) proves a
+`splat` or literal-list divisor whose lanes are all literals in `1..=lane_max`,
+and `arith_vector` reads the stamped guard; `Elided` skips `emit_vector_div_guard`. The vector
+form has no operand-range plan, so only the guard fact applies, and the compound
+`v /= d` passes `Full`.
 
 A float `/` `%` has no guard: it follows IEEE-754 (`x / 0.0` is `±Inf`,
 `0.0 / 0.0` and `x % 0.0` are `NaN`) and lowers to a bare `fdiv` / `frem`, in

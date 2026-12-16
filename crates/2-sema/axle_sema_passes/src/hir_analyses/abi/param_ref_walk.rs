@@ -14,7 +14,7 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::param::capture::place_root;
+use axle_sema_facts::ownership::param::capture;
 
 /// One body walk collecting, per parameter id, the two write-facing facts:
 /// `written` (a write lvalue rooted at the parameter) and `read` (the
@@ -135,11 +135,10 @@ impl ParamAccessWalk {
     /// The parameter an lvalue base writes *through* (`p.a.b[i]` roots to
     /// `p`); `None` through a computed pointer.
     ///
-    /// Shares [`place_root`](axle_sema_facts::ownership::param::capture::place_root)
-    /// with the capture walk so the two agree on which parameter a projection
-    /// addresses.
+    /// Shares [`axle_sema_facts::ownership::param::capture::place_root`] with the
+    /// capture walk so the two agree on which parameter a projection addresses.
     fn write_base_root(&self, e: &HirExpr) -> Option<u32> {
-        place_root(e, self.self_id)
+        capture::place_root(e, self.self_id)
     }
 }
 

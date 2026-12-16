@@ -154,6 +154,7 @@ pub(crate) fn build_rec(
             (base, Some(shift), off)
         }
     };
+
     let len_term = len_term_of(receiver, recv)?;
     let idx_key = keys.intern(idx_term)?;
     let len_key = keys.intern(len_term)?;
@@ -164,7 +165,9 @@ pub(crate) fn build_rec(
         Some(t) => Some(keys.intern(t)?),
         None => None,
     };
+
     let guarded = off == 0 && shift_key.is_none() && len_source != HirLenSource::Unknown;
+
     Some(PendingRec {
         seq,
         hir_node: receiver.id,

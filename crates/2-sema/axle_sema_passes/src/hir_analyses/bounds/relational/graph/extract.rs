@@ -21,6 +21,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_kernel::dataflow::propagate;
 
+use crate::hir_analyses::bounds::affine::{affine_shape, index_ceiling, AffineShape};
 use crate::hir_analyses::relational::domain::decompose::{
     int_lit, is_self, operand_term, term_binding,
 };
@@ -133,42 +134,28 @@ pub(crate) fn is_self_or_alias(e: &HirExpr, aliases: &HashSet<u32>, recv: Option
 }
 
 /// The affine form `base + off` of an index expression, over a bare binding
-/// base (`a[i]` → `(i, 0)`, `a[i + 2]` → `(i, 2)`, `a[i - 1]` → `(i, -1)`), or
-/// `None` for any other shape (a call, a nested index, `k * i`). Mirrors
-/// `bounds_redundancy::access::affine_of` — an unmodelled index is untracked.
+/// or field base (`a[i]` → `(i, 0)`, `a[i + 2]` → `(i, 2)`, `a[i - 1]` →
+/// `(i, -1)` for a signed `i`), or `None` for any other shape (a call, a
+/// nested index, `k * i`). The `base + off` shapes come from
+/// [`affine_shape`](crate::hir_analyses::bounds::affine::affine_shape),
+/// which `bounds_redundancy` reads too; an unmodelled index is untracked.
 ///
 /// A literal index `a[7]` is `κ0 + 7`: its upper half is a fact about the
 /// length alone, which a caller can supply when the buffer is a parameter.
+/// An index masked by a literal (`a[x & 255]`) is `κ0 + 255` for the same
+/// reason: whatever `x` is, the result lies in `[0, 255]`. An unsigned
+/// expression with no offset form is bounded by its type's maximum alike.
 pub(crate) fn affine_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
-    if let Some(t) = base_term(idx, recv) {
-        return Some((t, 0));
-    }
-    if let Some(k) = int_lit(idx.peel_widening_int_casts()) {
-        return Some((Term::Zero, k));
-    }
-    let HirExprKind::ArithBinary(b) = &idx.peel_widening_int_casts().kind else {
-        return None;
-    };
-    match b.op {
-        ArithOp::Add => {
-            if let (Some(t), Some(k)) = (base_term(&b.lhs, recv), int_lit(&b.rhs)) {
-                return Some((t, k));
+    match affine_shape(idx) {
+        Some(AffineShape::Base { base, offset }) => {
+            if let Some(t) = base_term(base, recv) {
+                return Some((t, offset));
             }
-            if let (Some(k), Some(t)) = (int_lit(&b.lhs), base_term(&b.rhs, recv)) {
-                return Some((t, k));
-            }
-            None
         }
-        // `base - k`; a `- i64::MIN` offset overflows on negation and is dropped.
-        ArithOp::Sub => {
-            let (Some(t), Some(k)) = (base_term(&b.lhs, recv), int_lit(&b.rhs)) else {
-                return None;
-            };
-            k.checked_neg().map(|neg| (t, neg))
-        }
-        // A product / quotient / remainder is not an affine `base + off`.
-        ArithOp::Mul | ArithOp::Div | ArithOp::Mod => None,
+        Some(AffineShape::FromZero { offset }) => return Some((Term::Zero, offset)),
+        None => {}
     }
+    index_ceiling(idx).map(|ceiling| (Term::Zero, ceiling))
 }
 
 /// The **shifted** form `base + shift (+ off)` of an index, where `shift` is a
@@ -349,6 +336,16 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
     }
 
+    fn typed(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    /// The local the unsigned-index tests offset.
+    const UNSIGNED_LOCAL: u32 = 1;
+
+    /// The literal the unsigned-index tests add to or subtract from it.
+    const UNSIGNED_OFFSET: i128 = 1;
+
     fn local(id: u32) -> HirExpr {
         node(HirExprKind::Local(LocalId::new(id)))
     }
@@ -393,6 +390,87 @@ mod tests {
             affine_index(&arith(ArithOp::Sub, local(1), lit(1)), None),
             Some((Term::Local(1), -1))
         );
+    }
+
+    /// An index of an unsigned type keeps its offset from the base: the type's
+    /// ceiling would replace the relation to the loop bound by a constant.
+    #[test]
+    fn test_affine_index_unsigned_local_plus_literal_keeps_its_offset() {
+        let sum = typed(
+            HirType::U32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(typed(
+                    HirType::U32,
+                    HirExprKind::Local(LocalId::new(UNSIGNED_LOCAL)),
+                )),
+                rhs: Box::new(typed(
+                    HirType::U32,
+                    HirExprKind::IntLiteral(UNSIGNED_OFFSET),
+                )),
+                unified_ty: HirType::U32,
+                signedness: ScalarSignedness::Unsigned,
+                exactness: Default::default(),
+            }),
+        );
+        assert_eq!(
+            affine_index(&sum, None),
+            Some((Term::Local(UNSIGNED_LOCAL), UNSIGNED_OFFSET))
+        );
+    }
+
+    /// An unsigned subtraction wraps above the buffer when it goes below
+    /// zero, so it has no negative offset: the type's ceiling is its fact.
+    #[test]
+    fn test_affine_index_unsigned_local_minus_literal_is_bounded_by_its_type() {
+        let difference = typed(
+            HirType::U32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Sub,
+                lhs: Box::new(typed(
+                    HirType::U32,
+                    HirExprKind::Local(LocalId::new(UNSIGNED_LOCAL)),
+                )),
+                rhs: Box::new(typed(
+                    HirType::U32,
+                    HirExprKind::IntLiteral(UNSIGNED_OFFSET),
+                )),
+                unified_ty: HirType::U32,
+                signedness: ScalarSignedness::Unsigned,
+                exactness: Default::default(),
+            }),
+        );
+        assert_eq!(
+            affine_index(&difference, None),
+            Some((Term::Zero, i128::from(u32::MAX)))
+        );
+    }
+
+    /// A 64-bit unsigned type offers no ceiling, yet its subtraction wraps all
+    /// the same: it has neither an offset nor a bound, so it stays untracked.
+    #[test]
+    fn test_affine_index_wide_unsigned_local_minus_literal_is_untracked() {
+        let difference = typed(
+            HirType::U64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Sub,
+                lhs: Box::new(typed(
+                    HirType::U64,
+                    HirExprKind::Local(LocalId::new(UNSIGNED_LOCAL)),
+                )),
+                rhs: Box::new(typed(
+                    HirType::U64,
+                    HirExprKind::IntLiteral(UNSIGNED_OFFSET),
+                )),
+                unified_ty: HirType::U64,
+                signedness: ScalarSignedness::Unsigned,
+                exactness: Default::default(),
+            }),
+        );
+        assert_eq!(affine_index(&difference, None), None);
     }
 
     #[test]

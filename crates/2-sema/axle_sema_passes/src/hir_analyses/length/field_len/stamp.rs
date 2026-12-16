@@ -45,9 +45,10 @@ impl<'a> Stamp<'a> {
 
     /// Fold the constant in, and file the verdict either way — a reader chasing
     /// a surviving guard needs to know whether the length was the premise that
-    /// went missing. Answers the source to stamp, or `None` when the access keeps
-    /// what it has.
-    fn complete(&self, receiver: &HirExpr, current: HirLenSource) -> Option<HirLenSource> {
+    /// went missing. Answers the count to fold in, or `None` when the access
+    /// keeps what it has; the node door repeats the `Header` test, so the rule
+    /// holds for any caller.
+    fn complete(&self, receiver: &HirExpr, current: HirLenSource) -> Option<u64> {
         if !matches!(current, HirLenSource::Header) {
             return None;
         }
@@ -71,15 +72,15 @@ impl<'a> Stamp<'a> {
             outcome,
             detail,
         });
-        found.map(HirLenSource::Const)
+        found
     }
 }
 
 impl HirVisitMut for Stamp<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Index(i) = &mut expr.kind {
-            if let Some(source) = self.complete(&i.receiver, i.len_source) {
-                i.set_len_source(source);
+            if let Some(count) = self.complete(&i.receiver, i.len_source) {
+                i.fold_whole_program_len(count);
             }
         }
         walk_hir_expr_mut(self, expr);
@@ -92,8 +93,8 @@ impl HirVisitMut for Stamp<'_> {
             ..
         } = lvalue
         {
-            if let Some(source) = self.complete(receiver, *len_source) {
-                lvalue.set_index_len_source(source);
+            if let Some(count) = self.complete(receiver, *len_source) {
+                lvalue.fold_index_whole_program_len(count);
             }
         }
         walk_hir_lvalue_mut(self, lvalue);
