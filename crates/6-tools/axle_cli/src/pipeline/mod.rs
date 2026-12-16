@@ -182,6 +182,7 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
             "stdlib_meta.bin embedded in this binary failed to deserialize or carries \
                  a stale schema. The axle binary is corrupted — please reinstall.",
         );
+
         // An empty blob means "no runtime classes"; a non-empty one that fails
         // to decode is corrupt like the stdlib blob, so fail loudly rather than
         // dropping every runtime class.
@@ -262,9 +263,11 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
     if opts.pie {
         compiler = compiler.with_reloc_mode(Reloc::Pic);
     }
+
     for lib in &opts.link_libs {
         compiler = compiler.with_link_lib(lib.clone());
     }
+
     for dir in &opts.lib_paths {
         compiler = compiler.with_lib_path(dir.clone());
     }
@@ -314,6 +317,7 @@ pub fn run_pipeline_unit(
     let Some(entry) = front::entry_frame(&frames) else {
         return Err(());
     };
+
     // Codegen: HIR in, LLVM IR text out.
     let ir = match make_compiler(&entry.path, &opts).compile_hir_to_ir_str(&hir) {
         Ok(llvm_ir) => llvm_ir,
@@ -402,10 +406,12 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
         Ok(t) => t,
         Err(es) => return AnalysisOutcome::Lexer(es),
     };
+
     let program = match axle_parser::parse(tokens) {
         Ok(p) => p,
         Err(es) => return AnalysisOutcome::Parser(es),
     };
+
     // No target flag: sema plans against the SIMD baseline a flag-less build
     // resolves to (`PipelineOptions::simd_capabilities`).
     let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
@@ -567,8 +573,8 @@ mod tests {
 
     /// Sema reads the role bindings from the embedded blob and codegen from
     /// `StdlibMetadata::with_defaults`. A binding the blob moves without the
-    /// defaults following sends codegen to a symbol the stdlib no longer
-    /// defines, which only the link would report.
+    /// defaults following sends codegen to a symbol the stdlib does not
+    /// define, which only the link would report.
     #[test]
     fn test_embedded_role_bindings_agree_with_the_codegen_defaults() {
         let embedded = stdlib_metadata();

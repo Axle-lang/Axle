@@ -119,10 +119,12 @@ impl EnvReadIsPrimed {
             if file.crate_name() != Some(RUNTIME) {
                 continue;
             }
+
             let path = slash_path(file);
             if path.contains(SEAM) || TABLE.iter().any(|r| path.contains(r.file)) {
                 continue;
             }
+
             for (line, found) in seam_calls(&file.ast) {
                 report.push(Finding {
                     rule: Rule::EnvReadIsNotPrimed,
@@ -192,6 +194,7 @@ impl EnvReadIsPrimed {
                     && slash_path(f).contains(row.file)
                     && !seam_calls(&f.ast).is_empty()
             });
+
             if reads {
                 continue;
             }
@@ -246,12 +249,14 @@ impl<'ast> syn::visit::Visit<'ast> for SeamCalls {
         if item_is_test_gated(item) {
             return;
         }
+
         // A `use` of the seam is the other spelling of reaching it: the call
         // below it is then bare, and a rule reading only qualified calls sees
         // neither.
         if let syn::Item::Use(u) = item {
             let mut names = UsedNames { out: Vec::new() };
             syn::visit::visit_item_use(&mut names, u);
+
             if names.out.iter().any(|n| n == SEAM_MODULE) {
                 self.out
                     .push((line_of(u.use_token.span), format!("use …{SEAM_MODULE}")));

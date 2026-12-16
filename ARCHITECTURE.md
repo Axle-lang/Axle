@@ -47,7 +47,11 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 Thirty-nine crates are filed in five layers. A `[dependencies]` edge never reaches a **higher** layer than its own crate: L4 → L3 → L2 → L1 → L0, and a crate may also depend on a crate of its own layer (`axle_parser` on `axle_lexer`, `axle_fmt` on `axle_project`). Climbing is a CI failure (`tools/watchdogs/check_layers.sh`).
 
-No edge climbs. A kernel sits on the layer of the crates that drive it: the two codegen kernels on L3 beside `axle_codegen_lowering`. `axle_sema_kernel` is the one kernel still on L0, because `axle_hir` (L1) stores its `Dbc` rows; that edge descends, though it reads as sideways in the directory tree because the kernel is filed under `crates/2-sema/`. `[dev-dependencies]` are outside the rule: a test edge is not a layering edge, so `axle_sema`'s tests may pull in `axle_stdlib` (L3). The rules and the exceptions are in [`crate-layout.md`](docs/internal/overview/crate-layout.md).
+No edge climbs. A kernel sits on the layer of the crates that drive it: the two codegen kernels on L3 beside `axle_codegen_lowering`.
+
+`axle_sema_kernel` is the one kernel still on L0, because `axle_hir` (L1) stores its `Dbc` rows. That edge descends, though it reads as sideways in the directory tree because the kernel is filed under `crates/2-sema/`.
+
+`[dev-dependencies]` are outside the rule: a test edge is not a layering edge, so `axle_sema`'s tests may pull in `axle_stdlib` (L3). The rules and the exceptions are in [`crate-layout.md`](docs/internal/overview/crate-layout.md).
 
 ```
 L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift · axle_toolchain
@@ -133,12 +137,30 @@ Escape analysis routes every allocation to one of four tiers, and the compiler i
 | **Owned heap** | Escapes its frame | Compiler-inserted free at the owner's scope exit |
 | **Shared** | Crosses threads / aliased | Refcount, atomic only for a class that can reach another thread; `Weak<T>` for cycles |
 
-Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice; use-after-move and double-free are compile errors. Underneath, one sema ledger (`axle_sema_ownership`) grants at most one release per storage and reports storage acquired and never released, and one structure of the same crate answers which releases each way out of a scope runs — a return, a loop jump, a raise — so no pass slices the scope stack by hand. Full model: [`docs/internal/memory/`](docs/internal/memory/README.md).
+Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice. Use-after-move and double-free are compile errors.
+
+Underneath, one sema ledger (`axle_sema_ownership`) does two things:
+
+- grants at most one release per storage;
+- reports storage acquired and never released.
+
+One structure of the same crate answers which releases each way out of a scope runs: a return, a loop jump, a raise. No pass slices the scope stack by hand.
+
+Full model: [`docs/internal/memory/`](docs/internal/memory/README.md).
 
 ---
 
 ## How the invariants are enforced
 
-The architecture is not upheld by convention alone — it is mechanically gated, by two mechanisms split on what the invariant is a property *of*. An invariant that is a property of the **code** — no HIR walker in codegen, no `panic!`/`unwrap` in production, no `Span::dummy()`, an ABI symbol spelled inline — is a rule of `axle_internal_lint`, which parses each source once and asks the syntax tree. An invariant that is a property of the **text or of the tree around the code** — layering and dependency direction, a comment's wording, a build line, a file's length, a manifest — is a `tools/watchdogs/check_*.sh`, one per invariant. The line is not tidiness: a text scanner is written against one spelling of a shape, and a formatter produces another. Both are themselves tested against a fixture they must reject and one they must accept — a gate nobody has watched fail proves nothing.
+The architecture is not upheld by convention alone. It is mechanically gated, by two mechanisms split on what the invariant is a property *of*.
+
+| The invariant is a property of… | Example | Mechanism |
+|---|---|---|
+| the **code** | no HIR walker in codegen, no `panic!`/`unwrap` in production, no `Span::dummy()`, an ABI symbol spelled inline | a rule of `axle_internal_lint`, which parses each source once and asks the syntax tree |
+| the **text or the tree around the code** | layering and dependency direction, a comment's wording, a build line, a file's length, a manifest | a `tools/watchdogs/check_*.sh`, one per invariant |
+
+The line is not tidiness: a text scanner is written against one spelling of a shape, and a formatter produces another.
+
+Both mechanisms are themselves tested against a fixture they must reject and one they must accept. A gate nobody has watched fail proves nothing.
 
 What each gate holds is [`docs/internal/overview/watchdogs.md`](docs/internal/overview/watchdogs.md); which mechanism enforces which `CONV-XXX` is §11 of [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md).
