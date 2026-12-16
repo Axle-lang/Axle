@@ -48,9 +48,41 @@ pub enum HirLenSource {
     Header,
 }
 
+impl HirLenSource {
+    /// The source once a whole-program element count is learned for the field
+    /// the receiver reads: a header read becomes that constant, and every other
+    /// source is kept.
+    ///
+    /// The constant describes the same buffer more precisely than its header,
+    /// so it may take the header's place; it never replaces a constant another
+    /// proof established, and never gives an `Unknown` receiver a length it
+    /// does not have. No access ever loses a length it had.
+    #[must_use]
+    pub fn with_whole_program_count(self, count: u64) -> Self {
+        match self {
+            HirLenSource::Header => HirLenSource::Const(count),
+            HirLenSource::Unknown | HirLenSource::Const(_) => self,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Reddens when the fold overwrites a constant already proven, or gives a
+    /// bare pointer a length: only the header read is replaced.
+    #[test]
+    fn test_with_whole_program_count_replaces_only_a_header_read() {
+        const FOLDED: u64 = 8;
+        for (held, expected) in [
+            (HirLenSource::Header, HirLenSource::Const(FOLDED)),
+            (HirLenSource::Const(4), HirLenSource::Const(4)),
+            (HirLenSource::Unknown, HirLenSource::Unknown),
+        ] {
+            assert_eq!(held.with_whole_program_count(FOLDED), expected);
+        }
+    }
 
     // `HirLenSource` defaults to the side conservative for the analyses and
     // *permissive* for codegen's guard: `Unknown` emits no bounds trap. That holds

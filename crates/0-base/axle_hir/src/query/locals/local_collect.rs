@@ -152,9 +152,10 @@ impl HirVisit for Escape {
         }
     }
 }
-/// Does `local` escape `block` **as a whole value** — i.e. is its pointer read
+
+/// Does `local` escape `block` **as a whole value**: is its pointer read
 /// anywhere the reference could outlive `block`, rather than only to reach one
-/// of its own fields/elements?
+/// of its own fields or elements?
 ///
 /// Conservative and sound: a read of `local` counts as an escape **unless** it
 /// is the immediate receiver of a field (`local.f`), safe-field (`local?.f`),
@@ -167,10 +168,9 @@ impl HirVisit for Escape {
 /// `true`: a false positive keeps a resource live (a benign leak), never frees
 /// one still reachable.
 ///
-/// The sole consumer is the catch-binding ownership stamp
-/// (`hir_builder`'s try/catch lowering → `HirCatchClause::binding_owned`): the
-/// caught exception object may be freed at the handler's scope exit only when
-/// its binding does not escape the handler.
+/// Its one consumer is the catch-binding ownership stamp
+/// (`HirCatchClause::binding_owned`): the caught exception may be freed at the
+/// handler's exit only when its binding does not escape the handler.
 pub fn value_escapes_block(block: &HirBlock, local: LocalId) -> bool {
     let mut e = Escape {
         binding: local,
@@ -362,6 +362,14 @@ impl BindingWrites {
             RootBinding::Local(id) => self.locals.contains(&id),
             RootBinding::Param(id) => self.params.contains(&id),
         }
+    }
+
+    /// `true` when `value` is a plain read of a local or a parameter written
+    /// here, so reading it again may see another value.
+    pub fn rewrites(&self, value: &HirExpr) -> bool {
+        let local = value.reads_local().map(RootBinding::Local);
+        let param = value.reads_param().map(RootBinding::Param);
+        local.or(param).is_some_and(|root| self.contains(root))
     }
 
     /// `true` when nothing is written.

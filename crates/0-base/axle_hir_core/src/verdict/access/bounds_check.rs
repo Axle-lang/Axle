@@ -71,10 +71,14 @@ impl Stamped<BoundsCheckPolicy> {
     /// callers.
     #[must_use]
     pub fn concluded(self, verdict: Self) -> Self {
-        match self.value.after(verdict.value) == self.value {
-            true => self,
-            false => verdict,
-        }
+        self.merged_with(verdict, Self::first_prover_supersedes)
+    }
+
+    /// The merge rule of a bounds verdict: the candidate replaces the held stamp
+    /// only when it moves the policy, so the first system that elides a guard
+    /// keeps the credit.
+    fn first_prover_supersedes(held: &Self, candidate: &Self) -> bool {
+        held.value.after(candidate.value) != held.value
     }
 
     /// The stamp once the premise of the lowering-time length proof is gone:

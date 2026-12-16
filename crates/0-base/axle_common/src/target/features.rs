@@ -21,19 +21,27 @@ use crate::target::Arch;
 /// x86-64 CPU names the mapping treats as holding AVX2 and FMA but not AVX-512.
 ///
 /// One of the two tables `from_target` reads: a CPU name is answered from here,
-/// not from LLVM, and a name neither table holds degrades to the baseline.
+/// not from LLVM, and a name neither table holds degrades to the baseline. A
+/// processor LLVM accepts under two spellings has a row for each: a missing
+/// spelling would plan the narrow baseline for a machine that is wider.
 const X86_AVX2_FMA_CPUS: &[&str] = &[
     "x86-64-v3",
     "haswell",
     "core-avx2",
+    "core_4th_gen_avx",
+    "core_4th_gen_avx_tsx",
     "broadwell",
+    "core_5th_gen_avx",
+    "core_5th_gen_avx_tsx",
     "skylake",
     "alderlake",
     "raptorlake",
     "meteorlake",
     "arrowlake",
     "arrowlake-s",
+    "arrowlake_s",
     "lunarlake",
+    "pantherlake",
     "gracemont",
     "sierraforest",
     "grandridge",
@@ -49,22 +57,27 @@ const X86_AVX2_FMA_CPUS: &[&str] = &[
 const X86_AVX512_CPUS: &[&str] = &[
     "x86-64-v4",
     "skylake-avx512",
+    "skylake_avx512",
     "skx",
     "cascadelake",
     "cooperlake",
     "cannonlake",
     "icelake-client",
+    "icelake_client",
     "icelake-server",
+    "icelake_server",
     "tigerlake",
     "rocketlake",
     "sapphirerapids",
     "emeraldrapids",
     "graniterapids",
     "graniterapids-d",
+    "graniterapids_d",
     "diamondrapids",
     "znver4",
     "znver5",
     "knl",
+    "mic_avx512",
     "knm",
 ];
 
@@ -184,6 +197,7 @@ impl SimdCapabilities {
             } else {
                 (true, token)
             };
+
             match name {
                 // Everything wider is built on the baseline: switching it off
                 // switches off what requires it.
@@ -223,7 +237,7 @@ impl SimdCapabilities {
         }
     }
 
-    /// Maximum f32 lane count this machine can execute. Used by
+    /// Maximum f32 lane count the build's target can execute. Used by
     /// sema to upper-bound `@vectorize(width: N)` and the
     /// `f32xN` typed-vector parser.
     pub fn max_f32_lanes(&self) -> u32 {
@@ -238,22 +252,7 @@ impl SimdCapabilities {
         }
     }
 
-    /// Maximum i32 lane count this machine can execute. Same shape
-    /// as `max_f32_lanes` — AVX-512F gates 16-lane integer ops the
-    /// same way it gates floats.
-    pub fn max_i32_lanes(&self) -> u32 {
-        self.max_f32_lanes()
-    }
-
-    /// `true` iff `width` fits the host's largest supported f32 /
-    /// i32 lane count. Sema's vectorize-width check uses this
-    /// directly: any `@vectorize(width: N)` with `N > max` becomes
-    /// E0292.
-    pub fn supports_lane_width(&self, width: u32) -> bool {
-        width <= self.max_f32_lanes()
-    }
-
-    /// Widest vector register, in bits, this machine executes natively.
+    /// Widest vector register, in bits, the build's target executes natively.
     /// `auto_vectorize` divides it by the element width to pick a lane
     /// count, so a machine without AVX still gets the 128-bit baseline —
     /// the shape every triple Axle targets can execute.
@@ -392,16 +391,6 @@ mod tests {
     }
 
     #[test]
-    fn supports_lane_width_caps_at_max() {
-        let avx512 = SimdCapabilities::from_feature_string("+avx2,+avx512f");
-        assert!(avx512.supports_lane_width(16));
-        assert!(!avx512.supports_lane_width(32));
-        let sse = SimdCapabilities::from_feature_string("");
-        assert!(sse.supports_lane_width(4));
-        assert!(!sse.supports_lane_width(8));
-    }
-
-    #[test]
     fn test_from_target_default_x86_baseline_is_128_bit_without_fma() {
         let c = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), None);
         assert!(c.has_sse2_or_neon);
@@ -448,6 +437,27 @@ mod tests {
     fn test_from_target_dropping_avx2_drops_avx512() {
         let c = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v4"), Some("-avx2"));
         assert!(!c.has_avx512f);
+    }
+
+    /// An unknown name plans the baseline's registers.
+    #[test]
+    fn test_from_target_answers_both_spellings_of_a_processor_alike() {
+        let spellings = [
+            ("arrowlake-s", "arrowlake_s"),
+            ("haswell", "core_4th_gen_avx"),
+            ("broadwell", "core_5th_gen_avx_tsx"),
+            ("skylake-avx512", "skylake_avx512"),
+            ("icelake-client", "icelake_client"),
+            ("icelake-server", "icelake_server"),
+            ("graniterapids-d", "graniterapids_d"),
+            ("knl", "mic_avx512"),
+        ];
+        for (name, alias) in spellings {
+            let named = SimdCapabilities::from_target(Arch::X86_64, Some(name), None);
+            let aliased = SimdCapabilities::from_target(Arch::X86_64, Some(alias), None);
+            assert!(named.has_avx2, "{name}");
+            assert_eq!(named, aliased, "{name} / {alias}");
+        }
     }
 
     #[test]

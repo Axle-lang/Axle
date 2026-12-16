@@ -46,9 +46,8 @@ impl HirExpr {
     /// (`NaN != NaN`), so treating two float literals as the same value
     /// is unsound. `NullLiteral` is excluded too — equality of two
     /// `null`s carries no value identity worth the conservative
-    /// recognition here. Structurally-identical arith subtrees are
-    /// intentionally **not** equal — detecting `(a+b) - (a+b) → 0`
-    /// needs a structural-eq walker and is GVN territory.
+    /// recognition here. [`Self::same_pure_value`] compares the wider
+    /// grammar, arithmetic subtrees included, and compares floats by bits.
     pub fn same_pure_leaf(&self, other: &HirExpr) -> bool {
         match (&self.kind, &other.kind) {
             (HirExprKind::Local(a), HirExprKind::Local(b)) => a == b,
@@ -60,5 +59,105 @@ impl HirExpr {
             (HirExprKind::StringLiteral(a), HirExprKind::StringLiteral(b)) => a == b,
             _ => false,
         }
+    }
+
+    /// `true` when `self` and `other` compute the same value from the same
+    /// reads, in the grammar whose re-evaluation changes nothing: the pure
+    /// leaves of [`Self::same_pure_leaf`], a float literal of equal bits, an
+    /// indexed read, a unary, arithmetic or bitwise operator and a cast over
+    /// such operands.
+    ///
+    /// Anything outside it — a call, an assignment, an allocation — answers
+    /// `false`, so a caller that drops one of two spellings never drops an
+    /// effect. Types must agree: the same tree at another width is another
+    /// computation. The stamps of an index and the signedness witnesses are
+    /// per-site policy and are not compared.
+    pub fn same_pure_value(&self, other: &HirExpr) -> bool {
+        if self.ty != other.ty {
+            return false;
+        }
+
+        match (&self.kind, &other.kind) {
+            (HirExprKind::FloatLiteral(a), HirExprKind::FloatLiteral(b)) => {
+                a.to_bits() == b.to_bits()
+            }
+            (HirExprKind::Global(a), HirExprKind::Global(b)) => a == b,
+            (HirExprKind::Index(a), HirExprKind::Index(b)) => {
+                a.receiver.same_pure_value(&b.receiver) && a.idx.same_pure_value(&b.idx)
+            }
+            (HirExprKind::ArithBinary(a), HirExprKind::ArithBinary(b)) => {
+                a.op == b.op && a.lhs.same_pure_value(&b.lhs) && a.rhs.same_pure_value(&b.rhs)
+            }
+            (HirExprKind::BitBinary(a), HirExprKind::BitBinary(b)) => {
+                a.op == b.op && a.lhs.same_pure_value(&b.lhs) && a.rhs.same_pure_value(&b.rhs)
+            }
+            (HirExprKind::Unary(a), HirExprKind::Unary(b)) => {
+                a.op == b.op && a.operand.same_pure_value(&b.operand)
+            }
+            (HirExprKind::Cast(a), HirExprKind::Cast(b)) => {
+                a.kind == b.kind && a.to == b.to && a.expr.same_pure_value(&b.expr)
+            }
+            _ => self.same_pure_leaf(other),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::HirType;
+
+    use super::*;
+    use crate::expr::HirArithBinary;
+
+    fn node(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
+    }
+
+    fn local(id: u32) -> HirExpr {
+        node(HirExprKind::Local(LocalId::new(id)))
+    }
+
+    fn sum(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        node(HirExprKind::ArithBinary(HirArithBinary {
+            op: ArithOp::Add,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+            unified_ty: HirType::I32,
+            signedness: Default::default(),
+            div: None,
+            exactness: Default::default(),
+        }))
+    }
+
+    #[test]
+    fn test_same_pure_value_equal_arithmetic_trees_agree() {
+        let a = sum(local(0), local(1));
+        let b = sum(local(0), local(1));
+        assert!(a.same_pure_value(&b));
+    }
+
+    #[test]
+    fn test_same_pure_value_different_operand_disagrees() {
+        let a = sum(local(0), local(1));
+        let b = sum(local(0), local(2));
+        assert!(!a.same_pure_value(&b));
+    }
+
+    #[test]
+    fn test_same_pure_value_a_float_literal_compares_by_bits() {
+        let float = |v: f64| {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::F64,
+                HirExprKind::FloatLiteral(v),
+            )
+        };
+        assert!(float(0.0).same_pure_value(&float(0.0)));
+        assert!(!float(0.0).same_pure_value(&float(-0.0)));
+        assert!(float(f64::NAN).same_pure_value(&float(f64::NAN)));
     }
 }

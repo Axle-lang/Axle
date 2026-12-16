@@ -513,9 +513,6 @@ pub const CORO_WAIT_FOR: &str = "axle_coro_wait_for";
 /// `axle_coro_cancel(handle) -> void` — drop an unfinished task
 /// (frame shell freed; field contents are not destructed).
 pub const CORO_CANCEL: &str = "axle_coro_cancel";
-/// `axle_timer_create(ms) -> i64` — register a `Future<void>` timer
-/// with the event loop.
-pub const TIMER_CREATE: &str = "axle_timer_create";
 /// `axle_raise_timeout() -> void` — stash a `TimeoutException` in the
 /// thread exception slot (registry-resolved class id). Emitted on the
 /// expiry path of `t.timeout(ms)`; the post-call poll then routes
@@ -549,8 +546,8 @@ pub const JOIN_COUNT: &str = "axle_join_count";
 /// to the stamped type `T`.
 ///
 /// The collector keeps owning the buffer, so nothing frees it on the caller's
-/// side; calling this hands the values on, so the collector's release no longer
-/// touches them.
+/// side; calling this hands the values on, and the collector's release skips
+/// them from then on.
 pub const JOIN_RESULTS: &str = "axle_join_results";
 /// `axle_join_finish(collector) -> void` — reclaim the collector; a
 /// first-by-order exception it still holds is re-stashed into this thread's slot
@@ -647,8 +644,8 @@ pub fn array_drop_thunk_name(idx: u32) -> String {
 // tail-call the best variant for the host CPU.
 //
 // ABI is uniform: pointer-based, `(in*, out*)` for reductions and the
-// vector math kernels, or `(a*, b*, c*, out*)` for FMA. Buffer size is implied by the
-// `<elem, lanes>` suffix encoded in the symbol name.
+// vector math kernels, or `(a*, b*, c*, out*)` for FMA. Buffer size is
+// implied by the `<elem, lanes>` suffix encoded in the symbol name.
 
 /// Entry point called as the first statement of generated `main`.
 pub const SIMD_INIT: &str = "__axle_simd_init";

@@ -1519,3 +1519,65 @@ overflow. The appended `PassId` / `Reason` variants move no index.
 
 **What the mis-decode would have cost:** every arithmetic node of a carried body read one
 position out: a wrong operator, a wrong type, and a hash that panics where it should wrap.
+
+## 90 — `Reason` gains the verdicts of three folds
+
+**What changed:** `Reason` gains `DividendInsideMersenneWindow`, `GrowCopyFoldedIntoRealloc` and
+`CountBoundedAbove`, appended after the last variant 89 carried. They are the rules the journal
+hooks of `mersenne_modulo`, `realloc_idiom` and `array_count_check_downgrade` file when a site is
+accepted.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob an 89 reader produced decodes
+identically. `Reason` rides `Stamped<T>` on nodes a carried stdlib body holds.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 91 — `Reason` gains the verdicts of the effect and coldness analyses
+
+**What changed:** `Reason` gains `BodyTouchesNoMemory`, `BodyReadsOnlyThroughParameters`,
+`BodyReadsOtherMemory`, `NativeLibmHasNoMemoryEffect`, `NoPathFrees`, `EveryPathThrows`,
+`ArmAlwaysLeavesByThrow` and `LeadingFaultGuardArm`, appended after the last variant 90
+carried. They are the rules the journal hooks of `purity`, `nofree` and `cold_fn` file when a
+function or an `if` arm is accepted.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 90 reader produced decodes
+identically. `Reason` rides `Stamped<T>` on nodes a carried stdlib body holds.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 92 — `Reason` gains the verdicts of the call-shape, attribute and arena-scope analyses
+
+**What changed:** `Reason` gains `ReturnedCallTakesOnlyScalars`, `ChoiceFollowsLoadedData`,
+`OwnedPointerLoadIsNonNull`, `BindingProvenNonNull`, `EveryCallerIsADirectCall` and
+`ArenaStorageConfinedToIteration`, appended after the last variant 91 carried. They are the
+rules the journal hooks of `tail_call`, `unpredictable_branch`, `load_abi_attrs`,
+`call_convention` and `loop_arena_scope` file when a site is accepted.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 91 reader produced decodes
+identically. `Reason` rides `Stamped<T>` on nodes a carried stdlib body holds.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 93 — `Reason` gains the verdicts of the later analyses
+
+**What changed:** `Reason` gains the rules the journals of the call-shape, forwarding, tail-call,
+`len_source`, relational and `noalias` analyses file, each appended after the last variant 92
+carried: `ArgumentForwardedWithoutCopy`, `ReturnedCallTakesNothingFromThisFrame`,
+`ParamGrantConstCount`, `RelationalUpperBound` and `ReadOnlyAddressIsTheCallersCopy`.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append leaves
+every index already written where it was, so a blob a 92 reader produced decodes
+identically. `Reason` rides `Stamped<T>`, which a carried stdlib body holds.
+
+**What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. `PINNED_SCHEMA_VERSION` moves with it.

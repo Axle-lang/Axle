@@ -65,6 +65,13 @@ impl HirArithBinary {
         self.div.get_or_insert_with(Box::default)
     }
 
+    /// Stamp [`Self::signedness`]. The last writer wins: the value is a pure
+    /// function of [`Self::unified_ty`], and `hir_analyses::scalar_signedness`
+    /// restates it after every transform has run.
+    pub fn set_signedness(&mut self, signedness: ScalarSignedness) {
+        self.signedness = signedness;
+    }
+
     /// `true` when this integer operation can abort on overflow: an exact
     /// scalar `+ - *` that no analysis proved to stay inside its window, under
     /// a policy that traps on overflow (the language's own policy for the plain
@@ -142,6 +149,14 @@ pub struct HirCmpBinary {
 }
 
 impl HirCmpBinary {
+    /// Stamp [`Self::signedness`], under the rule of
+    /// [`HirArithBinary::set_signedness`]. A transform that rebuilds a
+    /// comparison states the answer for its own operand type, so the node stays
+    /// true until the analysis restates it.
+    pub fn set_signedness(&mut self, signedness: ScalarSignedness) {
+        self.signedness = signedness;
+    }
+
     /// The common type an identity comparison (`===`, `!==`) is stamped with:
     /// a raw address, so codegen compares the two operands as pointers, as it
     /// does for any two handles.
@@ -189,6 +204,14 @@ pub struct HirBitBinary {
     pub signedness: ScalarSignedness,
 }
 
+impl HirBitBinary {
+    /// Stamp [`Self::signedness`], under the rule of
+    /// [`HirArithBinary::set_signedness`].
+    pub fn set_signedness(&mut self, signedness: ScalarSignedness) {
+        self.signedness = signedness;
+    }
+}
+
 /// Range expression payload — `lo..hi` or `lo..=hi`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirRangeBinary {
@@ -204,6 +227,14 @@ pub struct HirRangeBinary {
     /// witnesses on [`HirArithBinary`] / [`HirCmpBinary`] / [`HirCastExpr`].
     #[serde(default)]
     pub signedness: RangeSignedness,
+}
+
+impl HirRangeBinary {
+    /// Stamp [`Self::signedness`]; `hir_analyses::index_signedness` alone
+    /// concludes it, and restates it on every run.
+    pub fn set_signedness(&mut self, signedness: RangeSignedness) {
+        self.signedness = signedness;
+    }
 }
 
 /// Unary operator payload — `-x`, `!x`, `~x`.
@@ -275,6 +306,26 @@ mod tests {
         }
     }
 
+    /// The last writer wins, so a transform's provisional answer is replaced by
+    /// the analysis that restates it.
+    #[test]
+    fn test_set_signedness_last_writer_wins_on_every_operator_payload() {
+        let mut arith = division(HirType::I32, HirExprKind::IntLiteral(2));
+        arith.set_signedness(ScalarSignedness::Unsigned);
+        arith.set_signedness(ScalarSignedness::Signed);
+        assert_eq!(arith.signedness, ScalarSignedness::Signed);
+
+        let mut range = HirRangeBinary {
+            inclusive: false,
+            lo: operand(HirType::I32, HirExprKind::IntLiteral(0)),
+            hi: operand(HirType::I32, HirExprKind::IntLiteral(8)),
+            signedness: RangeSignedness::default(),
+        };
+        range.set_signedness(RangeSignedness::BothNonNeg);
+        range.set_signedness(RangeSignedness::MixedSigned);
+        assert_eq!(range.signedness, RangeSignedness::MixedSigned);
+    }
+
     #[test]
     fn test_division_cannot_trap_float_runtime_divisor_is_total() {
         let divisor = HirExprKind::Local(axle_hir_core::ids::LocalId::new(0));
@@ -311,8 +362,11 @@ mod tests {
             HirType::I32,
             HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
         );
-        op.div_mut().guard =
-            Stamped::new(guard, PassId::DivGuard, Reason::ProvenPositiveDivisorRange);
+        op.div_mut().set_guard(Stamped::new(
+            guard,
+            PassId::DivGuard,
+            Reason::ProvenPositiveDivisorRange,
+        ));
         op
     }
 

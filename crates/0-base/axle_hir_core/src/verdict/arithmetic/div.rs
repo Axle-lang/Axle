@@ -57,6 +57,39 @@ pub struct DivFacts {
     pub rhs_range: Stamped<ProvenRange>,
 }
 
+impl DivFacts {
+    /// Records the plan a pass concluded, with that pass's provenance. The only
+    /// door that writes [`Self::guard`].
+    ///
+    /// A plan equal to the one held is dropped: a pass that re-derives a value
+    /// another pass established adds no proof, and rewriting would hand the
+    /// credit (and the `Reason`) to the pass that merely agreed. The provenance
+    /// stays with whoever first established the value; a fusion of two halves
+    /// that changes the value is attributed to the half that completed it.
+    pub fn set_guard(&mut self, plan: Stamped<DivGuard>) {
+        if *plan != *self.guard {
+            self.guard = plan;
+        }
+    }
+
+    /// Records what the interval analysis proved about the dividend. The only
+    /// door that writes [`Self::lhs_range`].
+    ///
+    /// Written whole, including the "nothing proven" default: the analysis
+    /// restates the claim every round, and a bound an earlier HIR shape
+    /// justified must not outlive it.
+    pub fn set_lhs_range(&mut self, claim: Stamped<ProvenRange>) {
+        self.lhs_range = claim;
+    }
+
+    /// Records what the interval analysis proved about the divisor. The only
+    /// door that writes [`Self::rhs_range`]; written whole, as
+    /// [`Self::set_lhs_range`] is.
+    pub fn set_rhs_range(&mut self, claim: Stamped<ProvenRange>) {
+        self.rhs_range = claim;
+    }
+}
+
 /// The guard-and-instruction plan for one integer division or remainder.
 ///
 /// A signed `sdiv` / `srem` has two ways to fault — a zero divisor, and
@@ -160,6 +193,42 @@ mod tests {
         assert_eq!(*f.guard, DivGuard::Checked);
         assert_eq!(*f.lhs_range, ProvenRange::Unknown);
         assert_eq!(*f.rhs_range, ProvenRange::Unknown);
+    }
+
+    /// The provenance belongs to whoever established the value: a pass that
+    /// reaches the same plan again must not take the credit.
+    #[test]
+    fn test_set_guard_equal_plan_keeps_the_first_provenance() {
+        let mut f = DivFacts::default();
+        f.set_guard(Stamped::new(
+            DivGuard::ProvenPositiveDivisor,
+            PassId::DivGuard,
+            Reason::ProvenPositiveDivisorRange,
+        ));
+        f.set_guard(Stamped::new(
+            DivGuard::ProvenPositiveDivisor,
+            PassId::LoopInvariantDivisor,
+            Reason::DivisorLoopInvariant,
+        ));
+        assert_eq!(f.guard.by, PassId::DivGuard);
+        assert_eq!(f.guard.why, Reason::ProvenPositiveDivisorRange);
+    }
+
+    #[test]
+    fn test_set_guard_different_plan_takes_the_new_provenance() {
+        let mut f = DivFacts::default();
+        f.set_guard(Stamped::new(
+            DivGuard::ProvenPositiveDivisor,
+            PassId::DivGuard,
+            Reason::ProvenPositiveDivisorRange,
+        ));
+        f.set_guard(Stamped::new(
+            DivGuard::MagicMultiplyProvenPositive,
+            PassId::LoopInvariantDivisor,
+            Reason::DivisorLoopInvariant,
+        ));
+        assert_eq!(*f.guard, DivGuard::MagicMultiplyProvenPositive);
+        assert_eq!(f.guard.by, PassId::LoopInvariantDivisor);
     }
 
     #[test]

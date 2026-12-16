@@ -202,6 +202,12 @@ impl HirProgram {
         self.address_taken = address_taken;
     }
 
+    /// Publish [`Self::cold_functions`]; `hir_analyses::cold_fn` alone concludes
+    /// it, rewriting the whole set on each run.
+    pub fn set_cold_functions(&mut self, cold_functions: HashSet<FunctionId>) {
+        self.cold_functions = cold_functions;
+    }
+
     /// Publish [`Self::cold_if_arms`]; `hir_analyses::cold_fn` alone concludes it.
     pub fn set_cold_if_arms(&mut self, cold_if_arms: HashMap<HirNodeId, ColdArm>) {
         self.cold_if_arms = cold_if_arms;
