@@ -1,4 +1,4 @@
-# bounds checks — 6 kept (6 in loops), 1 other guards, 14 proven, 10 waived
+# bounds checks — 6 kept (6 in loops), 1 other guards, 13 proven, 10 waived
 ## kept
 [loop 1] main dijkstra_heap.axle:128 store adj[slot] = v as i32
     length constant 3000000; index sign unknown
@@ -74,8 +74,6 @@
 [loop 1] main dijkstra_heap.axle:129 store wgt[slot] = w as i32
     Elided by BoundsDom (DominatingGuard)
 [loop 1] main dijkstra_heap.axle:130 store cursor[u] = cursor[u] + 1
-    Elided by Range (StaticRangeBelowLength)
-[loop 1] main dijkstra_heap.axle:137 store dist[d] = INF
     Elided by Range (StaticRangeBelowLength)
 [loop 0] main dijkstra_heap.axle:143 store dist[0] = 0
     Elided by Range (StaticRangeBelowLength)

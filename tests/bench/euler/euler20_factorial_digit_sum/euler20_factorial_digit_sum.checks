@@ -1,4 +1,4 @@
-# bounds checks — 3 kept (3 in loops), 0 other guards, 2 proven, 0 waived
+# bounds checks — 2 kept (2 in loops), 1 other guards, 3 proven, 0 waived
 ## kept
 [loop 2] main euler20_factorial_digit_sum.axle:34 read digits[i]
     length constant 40000; index sign unknown
@@ -23,3 +23,5 @@
     Elided by Range (StaticRangeBelowLength)
 [loop 2] main euler20_factorial_digit_sum.axle:35 store digits[i] = v % 10
     Elided by BoundsDom (DominatingGuard)
+[loop 1] main euler20_factorial_digit_sum.axle:50 read digits[j]
+    Elided by AutoVectorize (HoistedPrecheck)

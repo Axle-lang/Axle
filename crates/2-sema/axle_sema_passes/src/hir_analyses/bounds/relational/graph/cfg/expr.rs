@@ -35,6 +35,7 @@ impl Cfg<'_> {
             HirExprKind::Index(i) => {
                 self.spine(&mut i.receiver);
                 self.spine(&mut i.idx);
+
                 if let Some(verdict) =
                     self.note_access(&i.receiver, &i.idx, i.len_source, i.check.value)
                 {
@@ -169,6 +170,7 @@ impl Cfg<'_> {
             } => {
                 self.spine(receiver);
                 self.spine(idx);
+
                 if let Some(verdict) = self.note_access(receiver, idx, *len_source, check.value) {
                     lv.set_index_check(verdict);
                 }
@@ -198,6 +200,7 @@ impl Cfg<'_> {
             Mode::Build => {
                 if matches!(check, BoundsCheckPolicy::Checked) {
                     let seq = self.access_ix;
+
                     if let Some(rec) = build_rec(
                         &mut self.keys,
                         receiver,
@@ -235,9 +238,11 @@ impl Cfg<'_> {
         if let Mode::Stamp = self.mode {
             return;
         }
+
         let mut w: Vec<Overwrite> = Vec::new();
         collect_writes(expr, &mut w, self.receiver);
         self.cur.writes.extend(w);
+
         // A call / closure / async can mutate `self` (directly, through a
         // `Shared` alias, or later via a captured field) — conservatively kill
         // every field relation at such a node.
@@ -245,6 +250,7 @@ impl Cfg<'_> {
             self.cur.is_field_barrier = true;
         }
         scan_grow_calls(expr, &mut self.cur.grows, self.receiver);
+
         // Record each call's `ContainerSize` size-effect and mark the node a
         // container-size barrier (any call forgets every `ContainerSize` term,
         // then the recorded effects re-assert the refined ones).
@@ -265,9 +271,11 @@ impl Cfg<'_> {
                 scan.visit_expr(expr);
                 scan.any
             };
+
             if any {
                 self.cur.cs_barrier = true;
                 self.cur.size_effects.extend(effs);
+
                 // A ceiling is a property of the *term*, not of this node: the
                 // flow re-injects it everywhere, like the `cs ≥ 0` floor.
                 for (size, cap) in caps {

@@ -2,7 +2,7 @@
 ## kept
 ## proven
 [loop 1] StrMap::__ctor strmap_intensive.axle:47 store self.states[i] = 0
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by AutoVectorize (HoistedPrecheck)
 [loop 1] StrMap.insertCached strmap_intensive.axle:55 read self.states[i]
     Elided by Relational (RelationalUpperAndLower)
 [loop 1] StrMap.insertCached strmap_intensive.axle:56 store self.keys[i] = key
@@ -14,7 +14,7 @@
 [loop 1] StrMap.insertCached strmap_intensive.axle:59 store self.states[i] = 1
     Elided by BoundsDom (DominatingGuard)
 [loop 1] StrMap.rehashInto strmap_intensive.axle:81 store self.states[j] = 0
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by AutoVectorize (HoistedPrecheck)
 [loop 1] StrMap.rehashInto strmap_intensive.axle:86 read old_states[r]
     Elided by Relational (RelationalUpperAndLower)
 [loop 1] StrMap.rehashInto strmap_intensive.axle:87 read old_keys[r]

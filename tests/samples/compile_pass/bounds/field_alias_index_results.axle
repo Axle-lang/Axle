@@ -1,0 +1,59 @@
+// The loop whose guard the alias proof removes must still read the right
+// elements.
+//
+// A table of 48 slots holds 0..47. `viaField` and `viaAlias` each add twice every
+// element: the sum of 0..47 is 1128, so one pass adds 2256 and two passes 4512.
+// A second table of 16 slots read once through the alias holds 0..15, whose sum
+// is 120, so it totals 240.
+//
+// exit 0 — both totals are what the elements add up to.
+// exit 1 — the 48-slot table read back a wrong sum: the alias addressed the wrong buffer.
+// exit 2 — the 16-slot table read back a wrong sum.
+
+class Table {
+    keys : i64[];
+    cap  : i64;
+    acc  : i64;
+
+    constructor(n : i64) {
+        self.cap = n;
+        self.keys = new i64[n];
+        self.acc = 0;
+    }
+
+    fn absorb(mut self, k : i64) : void {
+        self.acc = self.acc + k * 2;
+    }
+
+    pub fn fill(mut self) : void {
+        var i : i64 = 0;
+        while (i < self.cap) { self.keys[i] = i; i = i + 1; }
+    }
+
+    pub fn viaField(mut self) : void {
+        var r : i64 = 0;
+        while (r < self.cap) { self.absorb(self.keys[r]); r = r + 1; }
+    }
+
+    pub fn viaAlias(mut self) : void {
+        let ks : i64[] = self.keys;
+        var r : i64 = 0;
+        while (r < self.cap) { self.absorb(ks[r]); r = r + 1; }
+    }
+
+    pub fn total(self) : i64 { return self.acc; }
+}
+
+fn main() : i32 {
+    let a : Table = new Table(48);
+    a.fill();
+    a.viaField();
+    a.viaAlias();
+    if (a.total() != 4512) { return 1; }
+
+    let b : Table = new Table(16);
+    b.fill();
+    b.viaAlias();
+    if (b.total() != 240) { return 2; }
+    return 0;
+}
