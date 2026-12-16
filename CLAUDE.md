@@ -458,6 +458,22 @@ migration, fixes by theme), not a commit log.
 - **Leave no shadow.** No dead code kept "in case", no half-applied rename, no
   comment describing behaviour the code lacks, no `_ =>` swallowing a variant.
   Genuinely unfinished → a ledger entry with a repro, not a quiet gap.
+- **Readable at a glance.** The reader understands a function from one look,
+  without guessing. A rewrite that is longer, more abstract or more generic than
+  the code it replaces is not a clean-up: keep the plain version.
+- **Lower as far down as it goes.** Work belongs in the lowerer (or the kernel
+  engine under it) that owns the construct, not in a caller that prepares the
+  lowerer's answer.
+- **An exclusive choice is a `match`**, never an `if` chain, a nested `if let`
+  or a flag test that hides the cases.
+- **No flat folder.** Files sit in sub-folders named for a subject of the
+  language (CONV-018); a folder that grows a dozen loose siblings is split.
+- **Nothing too inline.** A body that carries a closure, a nested `match` and a
+  loop at once gets a named function or method for each step; a call site stays
+  a line or two (CONV-029, CONV-041).
+- **A type, not a number.** A count, a range, a tier, a width or a mode is a
+  struct or an enum with named fields and variants, never a bare integer, a
+  `(lo, hi)` pair or a magic interval (CONV-014…016, CONV-044).
 
 ---
 
