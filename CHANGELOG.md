@@ -17,6 +17,10 @@ under **Breaking**.
 
 - **`--target-cpu` takes a processor, not a feature.** A CPU feature (`avx512`, `+avx2`), an empty value, or a value holding spaces or commas is refused with a diagnostic. Migration: pass features to `--target-features`.
 
+### Changed
+
+- A wide struct that a function only reads is handed over behind a pointer to a copy made for the call, instead of field by field, which removes the per-field work of every such call. Nothing changes in what a program computes; a narrow struct, a `mut` or `own` parameter and a function used as a value keep their convention.
+
 ### Fixed
 
 - A value computed in a loop from a variable the loop's own test changes (`while (i++ < n) { let k = i * 2; … }`) is computed on every pass again. It was moved ahead of the loop and kept its first value.

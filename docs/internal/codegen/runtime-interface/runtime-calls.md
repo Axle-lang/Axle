@@ -80,7 +80,9 @@ a typed refusal rather than a swallowed `None`.
 `build` brackets the call with the arena and the load cache. Unless the row
 writes nothing (`runtime_attrs::writes_nothing`), it flushes the bump cursor
 before the call and reloads the chunk slots after it, because a callee may mark
-the arena or swap its chunk. It then drops the local load cache, because the
+the arena or swap its chunk.
+
+It then drops the local load cache, because the
 callee may write through a pointer it was handed. The exception poll is the row
 that writes nothing, so it takes neither step.
 
@@ -130,7 +132,9 @@ The checked narrowing's trap is **not** in this table: `axle_panic_narrow`
 is declared and called from `expr/narrow_guard.rs`, not from this module. It names
 the value it refused and the window it missed, and takes a fourth word saying
 how to read the other three (bit 0 the value, bit 1 the window) — a `u64`
-bound does not fit an `i64`, and printing one signed reports `0..=-1`. The
+bound does not fit an `i64`, and printing one signed reports `0..=-1`.
+
+The
 readings are built from `axle_common::abi::narrow_trap`, which the runtime
 takes apart with the same constants.
 
@@ -140,7 +144,9 @@ the branch, and the fold of a compare that cannot be true. `emit_guard_with`
 is `guard_split` plus a caller-filled abort body; `FnBuilder::guard_condition`
 is `guard_split` plus a call-and-`unreachable`, which is what the checked
 narrowing rides (`expr/narrow_guard.rs`, through `guard_int_window` — one guard per
-bound the source can miss). Each site attaches its own `RuntimeErrorGuard`
+bound the source can miss).
+
+Each site attaches its own `RuntimeErrorGuard`
 branch-weight profile, so LLVM keeps the panic block off the hot path; the
 kernel hands the branch back rather than deciding it, because how cold an
 abort path is is a judgement about the program.
@@ -174,7 +180,9 @@ symbol with no row, and `declare_shaped_fn` rejects one that has a row
 (`msg::runtime_symbol_is_catalogued`). Which door a symbol belongs at is
 therefore the table's answer, not the caller's, and a catalogued symbol cannot
 be declared by hand beside the row that describes it — a shape stated twice and
-checked never is how the two drift apart. It also means the catalogue's coverage
+checked never is how the two drift apart.
+
+It also means the catalogue's coverage
 is held by the compiler rather than by a reviewer: a symbol added to a row is
 immediately refused at every hand-declaring site, and one left out is refused at
 `declare_runtime`.

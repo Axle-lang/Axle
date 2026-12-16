@@ -503,7 +503,9 @@ The resume function is the rewritten `async fn` itself:
 The two peeks are one question asked twice and are **not** each other's
 negation: on a handle this thread's table does not hold they disagree, and
 the guard's answer there is the one that keeps a pending dependency pending
-(see [`../../concurrency/handle-space.md`](../../concurrency/handle-space.md#two-peeks-one-per-question)). Both are emitted by `concurrency/await_op.rs`
+(see [`../../concurrency/handle-space.md`](../../concurrency/handle-space.md#two-peeks-one-per-question)).
+
+Both are emitted by `concurrency/await_op.rs`
 through one `peek` helper — a label names which question the call asks
 (`handle.is_done`, `handle.is_alive`; the consume is `handle.await`), so an IR
 dump says which one it shows, and none names a backing, since nothing at the
@@ -528,7 +530,9 @@ call site knows one.
 `axle_await` chooses its wait by the caller, not by the handle: a frame on a
 task's stack parks the task on the handle, and a frame with no task to park
 (`main`, an OS thread's body) runs the carrier's step — the coroutine round
-and one stackful task — until the handle resolves. The handle's backing is a
+and one stackful task — until the handle resolves.
+
+The handle's backing is a
 run-time row of the task table. Nothing in the HIR discriminates, so codegen
 has no fact to re-derive (CONV-001);
 `axle_coro_await` stays reachable behind the door and is called directly
@@ -565,7 +569,9 @@ null. So both `await_expr` and `await_timeout` (`await_op.rs`) emit the
 post-call unwind check (`exceptions::emit_post_call_unwind_check`)
 **before** `narrow_i64_to_hir_type` — the `axle_has_exception` poll
 diverts the throwing path to the unwind landing pad before any box is
-dereferenced. On `t.timeout(ms)` the expiry edge's raised
+dereferenced.
+
+On `t.timeout(ms)` the expiry edge's raised
 `TimeoutException` is routed through the same post-call check on the
 merge path; the consume edge was already polled before its narrow, so it
 reaches the merge exception-free.
@@ -587,7 +593,9 @@ rides a slot, so its type need not have an encoding.
 **Which encoding a type gets is decided once**, in `abi64_map.rs`: the single
 projection from `HirType` onto the kernel's `Abi64Encoding`, and
 `FnBuilder::widen_to_abi64` / `narrow_from_abi64` are two readings of that one
-value. The pair must be exact inverses, and written as two independent matches
+value.
+
+The pair must be exact inverses, and written as two independent matches
 over `HirType` nothing holds them together — the failure is a value silently
 corrupted across a thread boundary, surfacing far from the site that encoded
 it. A variant added to `Abi64Encoding` breaks both directions inside the
@@ -601,7 +609,9 @@ a caller is drift and both callers surface it as a typed internal error.
 the spawn thunk and a closure's code pointer, and it splits three ways:
 `join_create.rs` lowers the entry and builds the `{ state, collector }`
 frame, `join_resume.rs` emits the state machine the frame is registered with,
-and `join_narrow.rs` converts its result. The machine reads
+and `join_narrow.rs` converts its result.
+
+The machine reads
 `axle_join_step`'s status through `CondGuard` regions rather than blocks it
 appends itself, and the narrowing is a `CountedLoop` over the collector's own
 `i64[count]` results (`axle_join_results`, read in place and freed with the

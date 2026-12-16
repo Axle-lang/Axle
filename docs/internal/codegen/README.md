@@ -4,13 +4,17 @@ Codegen consumes `HirProgram` (produced by sema) and emits LLVM IR, which become
 
 ## Public surface
 
-`Compiler` is the only entry point, split across `compiler/`:
-`builder.rs` (the builder struct + `with_*` configuration surface),
-`pipeline.rs` (module preparation + the LLVM pass pipeline),
-`fold.rs` (folding the foreign bitcode and the native leaves into the
-user module), `unit_planning.rs` (how many codegen units, and which
-bodies each owns), and `emit.rs` (the terminal `compile_hir_to_*` emitters).
-Build with `Compiler::new(module_name)` then chain the builders, finally
+`Compiler` is the only entry point. It is split across `compiler/`:
+
+| File | Holds |
+|---|---|
+| `builder.rs` | the builder struct and the `with_*` configuration surface |
+| `pipeline.rs` | module preparation and the LLVM pass pipeline |
+| `fold.rs` | folding the foreign bitcode and the native leaves into the user module |
+| `unit_planning.rs` | how many codegen units there are, and which bodies each owns |
+| `emit.rs` | the terminal `compile_hir_to_*` emitters |
+
+Build with `Compiler::new(module_name)`, chain the builders, and finish with
 one of the terminal methods.
 
 ```rust
@@ -62,13 +66,19 @@ command-line flag crosses into the enum once, through `AllocStats::requested` or
 
 ## Errors
 
-`CodegenError` has five variants: `LlvmError`, `EmitError`,
-`Unsupported { feature }`, `Internal` and `Link`, which carries `axle_link`'s
-`LinkError` whole (a refused link, a missing Axle archive, the missing Windows
-system libraries).
-The LLVM kernel's `IrError` converts into them through one `From` impl — LLVM's
-own refusal keeps the `LlvmError` mapping, a shape the LLVM kernel refused to
-assemble becomes an `Internal` — so call sites use `?` without naming either.
+`CodegenError` has five variants:
+
+| Variant | Carries |
+|---|---|
+| `LlvmError` | LLVM's own refusal |
+| `EmitError { message }` | an emission failure, with its message |
+| `Unsupported { feature }` | a feature without lowering |
+| `Internal` | a fault in the compiler, including a shape the LLVM kernel refused to assemble |
+| `Link` | `axle_link`'s `LinkError` whole: a refused link, a missing Axle archive, the missing Windows system libraries |
+
+The LLVM kernel's `IrError` converts into them through one `From` impl. LLVM's
+own refusal keeps the `LlvmError` mapping, and a shape the kernel refused to
+assemble becomes an `Internal`. Call sites use `?` without naming either.
 
 ## Foreign code folded into the user module
 
@@ -83,19 +93,17 @@ Production bitcode merging goes through `with_extra_bitcode`:
 `bitcode_link.rs` holds `link_with_stdlib` (a test-only single-blob path) and
 `merge_bitcodes` (the stdlib build's merge of its per-module blobs).
 
-Native hot leaves take a second route. `with_native_ir_leaves` (fed
-`axle_runtime::RUNTIME_NATIVE_IR`) registers Rust leaves that are also defined
-in the linked staticlib, and folds them as `available_externally`;
-`with_linkonce_ir_leaves` folds its batch as `linkonce_odr`;
-`with_vector_kernel_leaves` (fed `axle_runtime::RUNTIME_VECTOR_KERNEL_IR`) registers the vector
-math kernels, which `compiler/vector_kernels.rs` folds under the same gate once a call names one. The fold is
-`compiler/fold.rs::import_native_ir`, reached from `fold_foreign_code`. It runs
-only when all three hold:
+Native hot leaves take a second route, through three setters:
+
+- `with_native_ir_leaves` (fed `axle_runtime::RUNTIME_NATIVE_IR`) registers Rust leaves that are also defined in the linked staticlib, and folds them as `available_externally`.
+- `with_linkonce_ir_leaves` folds its batch as `linkonce_odr`.
+- `with_vector_kernel_leaves` (fed `axle_runtime::RUNTIME_VECTOR_KERNEL_IR`) registers the vector math kernels. `compiler/vector_kernels.rs` folds them under the same gate once a call names one.
+
+The fold is `compiler/fold.rs::import_native_ir`, reached from `fold_foreign_code`. It runs only when all three hold:
 
 1. the optimiser runs (`OptLevel::runs_optimiser()`, `-O ≥ 2`);
 2. the target is the host;
-3. allocation counting is off, because an allocation inside an inlined leaf is
-   invisible to the allocator redirect.
+3. allocation counting is off, because an allocation inside an inlined leaf is invisible to the allocator redirect.
 
 The optimizer then inlines the leaves instead of calling across the
 `libaxle_runtime.a` boundary. See
@@ -155,10 +163,12 @@ fact the HIR does not carry has **no** function here — a reader that would hav
 to *compute* one is a decision, and belongs in sema.
 
 `axle_codegen_lowering/src/ctx/resolve.rs` and `axle_codegen_lowering/src/ctx/local_index.rs` are the
-addressing layer this folder is built on: `current_fn` / `type_def` and
-`current_local` / `current_param` answer *which node*, the `read/` functions
-answer *what it says*. They are the exemptions to the confinement gate, because
-a bounds-checked table lookup decides nothing.
+addressing layer this folder is built on.
+
+- `current_fn`, `type_def`, `current_local` and `current_param` answer *which node*.
+- The `read/` functions answer *what it says*.
+
+They are the exemptions to the confinement gate, because a bounds-checked table lookup decides nothing.
 
 ## Invariants
 

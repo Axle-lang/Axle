@@ -36,6 +36,7 @@ pub(crate) fn assign<'ctx, 'hir>(
     target_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let (target, value) = (&assignment.target, &assignment.value);
+
     // A field whose child lives inside its parent has no pointer slot to store
     // into: the write *is* the construction. Decided before the lvalue is
     // resolved, because the two paths want the same GEP for opposite reasons —
@@ -52,16 +53,20 @@ pub(crate) fn assign<'ctx, 'hir>(
                 index: *index,
                 origin: *origin,
             };
+
             return super::inlined_field::assign_into_inlined_field(cg, receiver, field, value);
         }
     }
+
     let addr = lvalue_ptr(cg, target)?;
     let v = cg.lower_expr(value)?;
+
     // A value that never came back (a call that ends the process) leaves nothing
     // to store, and the block admits no further instruction.
     if cg.current_block_is_terminated() {
         return Ok(v);
     }
+
     // A `Unit` in a differently-typed slot is a **diverging** arm: every path
     // left, but both `catch` arms need one shape. It cannot run, so give it the
     // slot's own zero, not the placeholder `i8` — compared against the
@@ -71,12 +76,14 @@ pub(crate) fn assign<'ctx, 'hir>(
     } else {
         v
     };
+
     // Byte-wide `bool[]` stores let LLVM vectorise / memset / memcpy them.
     let stored = if array_storage::is_array_element_target(target) {
         array_storage::widen_to_storage(cg, v, target_ty)?
     } else {
         v
     };
+
     let reconciled = reconcile_store_shape(cg, addr, stored)?;
     let store_inst = cg.store_with(addr, reconciled, target_ty, AliasTag::of_place(target))?;
     after_store(
@@ -100,9 +107,11 @@ pub(crate) fn compound<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let (op, target, value) = (compound.op, &compound.target, &compound.value);
+
     // One `lvalue_ptr` call evaluates the side effects of `arr[f()] |= 1` once.
     let addr = lvalue_ptr(cg, target)?;
     let is_array_elem = array_storage::is_array_element_target(target);
+
     // The read width is the address's — for an element the *storage* shape
     // (`Bool` → i8) the `ElemGep` was computed through, keeping read↔write in
     // lock-step. `narrow_to_hir` below takes the value back to the HIR shape
@@ -115,12 +124,14 @@ pub(crate) fn compound<'ctx, 'hir>(
     )?;
     attach_field_tbaa_load(cg, target, loaded)?;
     let current = array_storage::narrow_to_hir(cg, loaded, result_ty)?;
+
     // The load consumed the slot's last store: without dropping its pending
     // entry the compound store would erase the init store this read depends on.
     // `load_local` honours the same invariant; a raw `typed_load` does not.
     if let Some(id) = target.as_local() {
         cg.drop_pending_local_store(id.0);
     }
+
     let rhs = cg.lower_expr(value)?;
     let operands = CompoundOperands {
         lhs: current,
@@ -129,10 +140,12 @@ pub(crate) fn compound<'ctx, 'hir>(
         result_ty,
         exactness: compound.exactness,
     };
+
     let combined = match op {
         CompoundOp::Arith(a) => apply_arith_op(cg, a, operands)?,
         CompoundOp::Bit(b) => apply_bit_op(cg, b, operands)?,
     };
+
     // i1 → i8 for `bool[]`: the byte-wide slot is fully written, and the
     // forwarding cache gets the storage-shaped value its readers narrow.
     let stored = if is_array_elem {
@@ -140,6 +153,7 @@ pub(crate) fn compound<'ctx, 'hir>(
     } else {
         combined
     };
+
     let store_inst = cg.store_with(addr, stored, result_ty, AliasTag::of_place(target))?;
     after_store(
         cg,
@@ -183,6 +197,7 @@ fn apply_bit_op<'ctx, 'hir>(
         result_ty,
         exactness: _,
     } = operands;
+
     // `coerce_numeric` is a no-op on `Vec` and the integer extractions below
     // refuse a lane bundle, so a vector compound takes the stand-alone
     // operator's vector door first, with the lane's signedness.
@@ -190,12 +205,15 @@ fn apply_bit_op<'ctx, 'hir>(
         let reading = Signedness::from_signed(result_ty.scalar_signedness().is_signed());
         return ops::bit_vector(cg, ops::VectorBitOperands { op, lhs, rhs }, reading);
     }
+
     let lhs = coerce_numeric(cg, lhs, result_ty, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, rhs_ty, result_ty)?;
+
     // Sema's compound bitwise gate (E0001) makes both sides integers; the typed
     // guard turns a gate regression into an error rather than a crash.
     let l = downcast::expect_int(lhs, msg::COMPOUND_BIT_NON_INTEGER)?;
     let r = downcast::expect_int(rhs, msg::COMPOUND_BIT_NON_INTEGER)?;
+
     // `x >>= n` must select the same instruction `x = x >> n` does — the shifted
     // value's signedness. `result_ty` is the target's type, which for a compound
     // assignment *is* the left operand (the witness `HirBitBinary::signedness`
@@ -219,6 +237,7 @@ fn apply_bit_op<'ctx, 'hir>(
             .ir()
             .right_shift(l, r, Signedness::Unsigned, labels::LL_LSHR)?,
     };
+
     Ok(out.into())
 }
 
@@ -240,6 +259,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         result_ty,
         exactness,
     } = operands;
+
     // A vector compound takes the stand-alone vector path so the lane-wise
     // division guard and lane signedness apply; `coerce_numeric` is a no-op on
     // `Vec` and the scalar extractions refuse a lane bundle, so this comes first.
@@ -247,6 +267,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         let operands = ops::ArithOperands { op, lhs, rhs };
         return ops::arith_vector(cg, operands, elem.scalar_signedness());
     }
+
     let lhs = coerce_numeric(cg, lhs, result_ty, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, rhs_ty, result_ty)?;
     if result_ty.is_float() {
@@ -260,6 +281,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // target's type is the left operand, so it names `udiv` vs `sdiv`.
         let l = downcast::expect_int(lhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
         let r = downcast::expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
+
         // `+= -= *=` and `++ --` read the node's meaning and verdict through the
         // same table as the stand-alone operators: checked, flagged or wrapping.
         if let Some(op) = ops::CheckedOp::of(op) {
@@ -268,15 +290,18 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
                 safety: exactness,
                 signedness: result_ty.scalar_signedness(),
             };
+
             let out = ops::lower_int(cg, plan, ops::IntOperands { lhs: l, rhs: r })?;
             return Ok(out.into());
         }
+
         // No per-node `div_guard` stamp exists on a compound target, so every
         // guard clause stays.
         let plan = DivPlan {
             clauses: DivGuardClauses::Full,
             signedness: result_ty.scalar_signedness(),
         };
+
         let out = ops::arith_int(cg, ops::ArithOperands { op, lhs: l, rhs: r }, plan)?;
         Ok(out.into())
     }

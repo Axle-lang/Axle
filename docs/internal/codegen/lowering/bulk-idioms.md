@@ -48,7 +48,9 @@ would pay twice for the same expression.
 `lower_range_bounds` widens each bound by its own type's signedness, computes
 `hi - lo` (plus one for an inclusive range), and clamps the result to
 `max(count, 0)`. A reversed dynamic range (`hi < lo`) ran the original loop zero
-times. As a length, a negative `i64` is a span of about `2^63` elements, so the
+times.
+
+As a length, a negative `i64` is a span of about `2^63` elements, so the
 clamp is what keeps the zero-iteration reading. Sema's `array_idioms` proves that
 a span fits the buffer but does not gate the runtime case.
 
@@ -71,7 +73,9 @@ past_s  = count > src_len - lo
 bad     = copies && (below || past_d || past_s)     ; trap when true
 ```
 
-`lo + count` is never formed, so the test cannot wrap. The reported index is the
+`lo + count` is never formed, so the test cannot wrap.
+
+The reported index is the
 one the loop would have stopped at, measured against the shorter length. When
 only one side has a known length, the unknown side takes the known one, so one
 expression tests both. When neither side has one, nothing is emitted.

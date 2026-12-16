@@ -16,7 +16,9 @@ Axle performs the reductions itself **during lowering**, not in a
 pass that runs later. That is what makes them present at `-O0`,
 where LLVM runs no optimisation passes at all — a debug build stays
 fast on div-heavy code instead of dropping to a hardware `idiv` per
-iteration. At `-O1` and above the same lowering runs, and Axle's job
+iteration.
+
+At `-O1` and above the same lowering runs, and Axle's job
 is also to hand LLVM the facts it needs to go *further* than it could
 on its own.
 
@@ -63,11 +65,13 @@ fn low4(x : i64)   : i64 { return x % 16; }   // → x & 15  (unsigned-safe case
 ```
 
 For an **unsigned-safe** value the shift and mask are used directly.
+
 For a signed value that could be negative, the compiler inserts the
 small bias that makes the shift round toward zero — still branchless,
-still exact for every input including the minimum. When a separate
-analysis has **proven the value non-negative**, that bias drops out
-and you get the bare shift or mask.
+still exact for every input including the minimum.
+
+When a separate analysis has **proven the value non-negative**, that bias drops
+out and you get the bare shift or mask.
 
 Here is a complete, runnable program exercising all three shapes:
 
@@ -94,10 +98,11 @@ hardware `idiv` even at `-O3`.
 Axle closes part of that gap. When a compiler analysis proves the
 divisor is **loop-invariant** (it doesn't change across the loop's
 iterations), the compiler emits the magic-multiply *prep* as a pure,
-side-effect-free computation that LLVM's loop-invariant-code-motion
-pass then lifts **out of the loop**. The `idiv` that ran once per
-iteration becomes a one-time setup plus a few-cycle multiply each
-turn.
+side-effect-free computation.
+
+LLVM's loop-invariant-code-motion pass then lifts that prep **out of the loop**.
+The `idiv` that ran once per iteration becomes a one-time setup plus a few-cycle
+multiply each turn.
 
 ```axle
 fn digit_sum(n : i64, base : i64) : i64 {
@@ -123,12 +128,14 @@ of these hold:
 | The target is the host and not Windows x64 | The prep is a call that returns two registers, which that ABI does not return in registers. |
 | The dividend is not already proven non-negative | That case uses the unsigned lowering with its own guard elision. |
 
-**Honest limits.** This one is deliberately narrow. A division whose
-result is immediately truncated to a narrower integer, the
-`arr.get((x % len) as i32)` index idiom, is *not* reduced this way,
-because that value is handled by the non-negativity path that elides a
-different guard. An un-reduced divisor simply keeps its hardware `idiv`:
-a missed speed-up, never a wrong answer.
+**Honest limits.** This one is deliberately narrow.
+
+A division whose result is immediately truncated to a narrower integer, the
+`arr.get((x % len) as i32)` index idiom, is *not* reduced this way. That value is
+handled by the non-negativity path that elides a different guard.
+
+An un-reduced divisor simply keeps its hardware `idiv`: a missed speed-up, never
+a wrong answer.
 
 ## Dropping the divide-by-zero guard
 

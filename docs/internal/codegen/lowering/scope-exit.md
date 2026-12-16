@@ -96,7 +96,9 @@ same sequence as a `return` from the same body.
 
 A body has as many exits as it has `return`s, `throw`s and a fall-through. A
 site flush that consumed what it emitted would let the first exit lowered claim
-the frame, and the others would release nothing. That is the release skipped on
+the frame, and the others would release nothing.
+
+That is the release skipped on
 whichever path the source writes second, usually the main return after a guard
 clause. `synchronized` unlocks (`emit_cleanups_above_depth`) and owned FFI-string
 frees both hold a non-draining contract. The frames are popped by the owner that
@@ -117,7 +119,9 @@ appending past the terminator.
 A deferred body must run interleaved with the scope's own releases: `defer
 b.close()` written under `let b` runs while `b` is still whole, and the
 destructor of `b` follows it. Every position available at a terminator is after
-the whole body. So `hir_passes::drop_insertion` takes the `Defer` statement over
+the whole body.
+
+So `hir_passes::drop_insertion` takes the `Defer` statement over
 and writes its body into the HIR at each exit of the block that registered it,
 LIFO among that block's releases. Codegen never sees the statement; its
 dispatcher refuses one as a sema-to-codegen drift. See

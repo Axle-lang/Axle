@@ -35,9 +35,12 @@ hints:
 The reasoning behind the split is the cost model. From `-O1` LLVM's
 inliner runs and sees what the statement count cannot: how many sites
 call the body, how hot they are, and how large the caller has grown.
+
 Forcing an inline there would remove that judgement, and every small
-helper would be copied into every caller. At `-O0` no LLVM pass runs, so
-these hints have no effect; only the optimised levels read them.
+helper would be copied into every caller.
+
+At `-O0` no LLVM pass runs, so these hints have no effect; only the optimised
+levels read them.
 
 A function on a direct call cycle is never marked `Always`, because
 `alwaysinline` on a recursive function is an error. The same holds for a
@@ -124,11 +127,12 @@ that call.
 
 In Axle they don't. The standard library — the function bodies
 themselves, shipped as LLVM bitcode — is **merged into your module's IR
-before** the optimiser runs. There is then one IR unit (your code,
-the stdlib bodies, the folded runtime leaves) and one optimiser pass
-over all of it. `mem2reg`, the inliner, LICM, dead-store elimination,
-GVN, and the vectoriser all see straight through the stdlib
-boundary.
+before** the optimiser runs.
+
+There is then one IR unit (your code, the stdlib bodies, the folded runtime
+leaves) and one optimiser pass over all of it. `mem2reg`, the inliner, LICM,
+dead-store elimination, GVN, and the vectoriser all see straight through the
+stdlib boundary.
 
 This is **not** ThinLTO: there's no separate link-time step and no
 cross-module summary index — just a plain IR merge followed by the
@@ -137,10 +141,13 @@ ordinary pass pipeline, at the same `-O` level you asked for.
 On top of the merge, the runtime functions you hit on nearly every
 line of string-heavy or `Shared<T>`-heavy code are also compiled as
 self-contained, inlinable IR and folded in as `available_externally`
-definitions. At `-O2` and above on the host target, LLVM can inline
-them to a few instructions right where you call them. Below that
-level, or when cross-compiling to a non-host target, those leaves stay
-ordinary calls. The fold is a release-build win, and debug builds keep
+definitions.
+
+At `-O2` and above on the host target, LLVM can inline them to a few instructions
+right where you call them. Below that level, or when cross-compiling to a
+non-host target, those leaves stay ordinary calls.
+
+The fold is a release-build win, and debug builds keep
 clean stack traces and fast compiles. The folded copy is only inlining
 metadata: the real symbol still lives in the runtime archive, so nothing
 changes when the fold does not apply. The full mechanism is in [Runtime

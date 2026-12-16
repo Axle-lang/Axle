@@ -64,6 +64,23 @@ pub(crate) fn lower_args<'ctx>(
     Ok(call_list(None, lower_arg_values(cg, args, proofs)?))
 }
 
+/// [`lower_args`] for a call whose callee's parameters are known, so each argument
+/// crosses the way its own parameter was stamped to take it.
+///
+/// `params` is positional over the arguments, receiver included; an argument
+/// with no parameter at its position (a variadic tail) is passed as a value.
+pub(crate) fn lower_args_to<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    args: &[HirExpr],
+    proofs: ArgProofs<'_>,
+    params: &[HirParameter],
+) -> Result<CallArgs<'ctx>, CodegenError> {
+    Ok(call_list(
+        None,
+        lower_arg_values_to(cg, args, proofs, params)?,
+    ))
+}
+
 /// [`lower_args`] with one already-lowered value first, typically a method
 /// receiver supplied separately. It is not part of `args`, so the proof indices
 /// still line up with the HIR list.

@@ -31,7 +31,7 @@ proof withdraws every store check it shows to hold, and `E0820` refuses the rest
 
 ## The guard
 
-```
+```text
 %x  = <source value>
 %lo = icmp <pred> %x, <target.min in source width>   ; only when the source can go below
 br i1 %lo, label %narrow.panic, label %narrow.hi

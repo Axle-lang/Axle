@@ -136,6 +136,13 @@ pub mod fp {
     pub use crate::builder::FastMath;
 }
 
+/// The horizontal reduction of a float lane bundle: the fixed halving tree
+/// the language defines a float `sum` / `max` / `min` by, and the pairwise
+/// step it folds with.
+pub mod horizontal {
+    pub use crate::builder::LaneFold;
+}
+
 /// Word accesses into a byte buffer: the span guard, the unaligned load and
 /// store, and the byte swap an order other than the target's needs.
 pub mod word {
