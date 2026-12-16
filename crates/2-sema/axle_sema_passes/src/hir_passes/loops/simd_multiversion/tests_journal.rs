@@ -1,16 +1,54 @@
 //! The decision journal of the CPU-level copies: the rule each copy was filed
 //! under at each level, and the premise each refusal names.
 
+use axle_common::target::Arch;
+use axle_common::SimdCapabilities;
 use axle_hir_core::stamp::Reason;
+use axle_hir_core::verdict::FpMode;
 
-use axle_hir::program::HirProgram;
+use axle_hir::program::{HirFunction, HirProgram};
 
 use axle_sema_decisions::{Blocker, Decision, Outcome, Subject};
 
 use super::tests::{
-    function, journalled, verdict_of, AVX512_LOOP_CALLER, AVX512_SIGNATURE_CHAIN, FACES, RISKY,
-    ROW_BODY, WIDE,
+    copy_name, function, journalled, journalled_on, verdict_of, AVX512_LOOP_CALLER,
+    AVX512_SIGNATURE_CHAIN, FACES, RISKY, ROW_BODY, WIDE,
 };
+
+/// Two wide functions, so the first entry the strict-float step names is a
+/// choice between them.
+const TWO_WIDE: &str = "
+fn scale(src : f32[], mut dst : f32[], k : f32) : void {
+    let factor : f32x8 = f32x8.splat(k);
+    for (i of 0..2) {
+        let at : i32 = i * 8;
+        (f32x8.load(src, at) * factor).store(dst, at);
+    }
+}
+
+fn bias(src : f32[], mut dst : f32[], k : f32) : void {
+    let offset : f32x8 = f32x8.splat(k);
+    for (i of 0..2) {
+        let at : i32 = i * 8;
+        (f32x8.load(src, at) + offset).store(dst, at);
+    }
+}
+
+fn main() : i32 {
+    let src : f32[] = new f32[16];
+    var dst : f32[] = new f32[16];
+    scale(src, mut dst, 3.0);
+    bias(src, mut dst, 1.0);
+    if (dst[0] == 0.0) { return 0; }
+    return 1;
+}
+";
+
+/// A build with its own fused multiply-add unit and no AVX2, so the copy still
+/// has a level to switch to.
+fn fma_build() -> SimdCapabilities {
+    SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), Some("+fma"))
+}
 
 /// What a `x86-64-v4` line starts with.
 const V4_LINE_PREFIX: &str = "x86-64-v4 copy:";
@@ -206,7 +244,7 @@ fn test_simd_multiversion_journal_v4_loop_caller_files_the_loop_rule() {
 
 /// The step that holds every body to one rounding per operation changes
 /// functions that have no copy, so it is filed once against the program, and
-/// names the copy that required it.
+/// names the first function the `x86-64-v3` level enters.
 #[test]
 fn test_simd_multiversion_journal_files_the_strict_float_step_against_the_program() {
     let (_, log) = journalled(WIDE);
@@ -224,7 +262,7 @@ fn test_simd_multiversion_journal_files_the_strict_float_step_against_the_progra
     );
     assert!(
         lines[0].detail.contains("`scale`"),
-        "the line names the copy that required the step: {}",
+        "the line names the first function the v3 level enters: {}",
         lines[0].detail
     );
 }
@@ -237,5 +275,72 @@ fn test_simd_multiversion_journal_files_no_strict_float_step_without_a_copy() {
     assert!(
         log.iter().all(|d| d.subject != Subject::FloatContraction),
         "no copy, no float step: {log:?}"
+    );
+}
+
+/// A build that fuses in the original too answers the same bits at every level,
+/// so it files no float step and leaves the contract alone.
+#[test]
+fn test_simd_multiversion_journal_files_no_strict_float_step_on_a_build_with_fma() {
+    let (program, log) = journalled_on(WIDE, fma_build());
+
+    assert!(
+        function(&program, &copy_name("scale")).is_some(),
+        "the build still switches to a copy"
+    );
+    assert!(
+        log.iter().all(|d| d.subject != Subject::FloatContraction),
+        "a build with fused multiply-add needs no float step: {log:?}"
+    );
+    assert_eq!(
+        function(&program, "scale")
+            .expect("scale is lowered")
+            .fp_mode,
+        FpMode::Contract
+    );
+}
+
+/// The functions of `program` that have an `x86-64-v3` copy.
+fn copied_functions(program: &HirProgram) -> Vec<&HirFunction> {
+    program
+        .functions
+        .iter()
+        .filter(|f| function(program, &copy_name(&f.name)).is_some())
+        .collect()
+}
+
+/// The float step names the lowest-id function the `x86-64-v3` level enters, so
+/// the line does not depend on which entry a later one outranks.
+#[test]
+fn test_simd_multiversion_journal_names_the_lowest_id_entry_in_the_strict_float_step() {
+    let (program, log) = journalled(TWO_WIDE);
+
+    let copied = copied_functions(&program);
+    let lowest_copied = copied
+        .iter()
+        .min_by_key(|f| f.id)
+        .expect("a wide function is copied");
+    let other_copied = copied
+        .iter()
+        .max_by_key(|f| f.id)
+        .expect("a wide function is copied");
+    assert_ne!(
+        lowest_copied.id, other_copied.id,
+        "two functions are copied"
+    );
+
+    let line = log
+        .iter()
+        .find(|d| d.subject == Subject::FloatContraction)
+        .expect("the strict-float step is filed");
+    assert!(
+        line.detail.contains(&format!("`{}`", lowest_copied.name)),
+        "{}",
+        line.detail
+    );
+    assert!(
+        !line.detail.contains(&format!("`{}`", other_copied.name)),
+        "{}",
+        line.detail
     );
 }

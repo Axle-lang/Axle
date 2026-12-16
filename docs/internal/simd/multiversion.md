@@ -90,13 +90,13 @@ A function can be copied at all when every row below holds.
 
 | Condition | Why |
 |---|---|
-| A free function, a static method, or a method whose receiver is its first parameter; not native, not a C export (the program entry is copyable) | A native or exported symbol is someone else's ABI. A method's copy is a free function under the method's `self_abi`, its `self` read as that first parameter: no method table names it, the switch passes the receiver on like any argument. A constructor and a destructor are tied to the object's lifecycle and stay single. The entry's prologue runs before the switch and its exit is the original's, which returns what the copy answered. |
+| A free function, a static method, or a method whose receiver is its first parameter; not native, not a C export (the program entry is copyable) | A native or exported symbol is someone else's ABI |
 | Not async, a closure, a template body or a carried body | Each carries a frame or calling protocol that a second body would have to share. |
 | Does not throw and uses no arena | The unwind path and the arena frame are tied to one body. |
 | No `own` parameter | The switch passes every parameter on. A parameter it owned would be handed over twice. |
 | No `mut` struct parameter (`ParamPassing::ByAddress`) | Such a slot holds the caller's address, which `param_passing` lends by rewriting the argument. The switch is written after that pass and forwards the parameter bare. |
 | Returns nothing, a `bool`, a number, a vector, or a value with no teardown (a struct of numbers, a nullable over one: `HirProgram::is_inert_value_ty`) | The switch returns the copy's answer as is. A result that needs a release decision would get that decision twice. |
-| Every function it calls with a wide vector can be copied too | A callee that is not copied runs at the build's level. A call into a method, a function value or an import with such a vector refuses the copy: none of them is a direct call a copy could point at another copy. A builtin has no convention to disagree on: it is lowered in line, or through pointers. |
+| Every function it calls with a wide vector can be copied too | A callee that is not copied runs at the build's level |
 | At most `limits::SIMD_MULTIVERSION_MAX_STMTS` statements | This caps how much the binary grows for one function. |
 
 The last-but-one row makes the choice a fixed point: a function holds only if
@@ -104,6 +104,15 @@ the wide callees it needs hold. That is the kernel's conjunctive greatest
 fixpoint (`dataflow::conjunctive::Requirements`), and it does not depend on the
 level: a function that can be copied at all and whose wide callees hold, holds
 at v3 and at v4.
+
+Two rows of the table carry more than a cell holds:
+
+- **A free function, a static method, or a method whose receiver is its first parameter.**
+  - A method's copy is a free function under the method's `self_abi`, its `self` read as that first parameter: no method table names it, the switch passes the receiver on like any argument.
+  - A constructor and a destructor are tied to the object's lifecycle and stay single.
+  - The entry's prologue runs before the switch and its exit is the original's, which returns what the copy answered.
+- **Every function it calls with a wide vector can be copied too.** A call into a method, a function value or an import with such a vector refuses the copy: none of them is a direct call a copy could point at another copy.
+  - **For a builtin.** A builtin has no convention to disagree on: it is lowered in line, or through pointers.
 
 What differs per level is which callees are needed
 (`body_scan::CalleeWidth`: more than 128 bits at v3, 512 bits and more at v4)
@@ -236,8 +245,15 @@ each a field the outlining writes once and the bounds proofs read:
 
 | Fact | Written by | Read by |
 |---|---|---|
-| the element count of a `T[]` argument (`HirFunction::entry_buffer_counts`, parameter → count) | `outline::plan` reads the caller's `BufferCounts` for each array capture, and `outline::apply` stamps the new function through `set_entry_buffer_counts` | `BufferCounts::of_function`, whose readers are `len_source` (a `Param` receiver reads `Const(n)` like a local with a declaring count) and `auto_vectorize`'s guard question (a literal span inside the count owes no precheck) |
-| the first value of a carried counter | `outline::apply` reads the literal the caller declared it with, when that `let` is the statement just before the loop | the new function's own `let`, which starts at the literal instead of at the parameter: the vectoriser asks for a literal start before it restates a guard, and a counter read from a parameter has none |
+| the element count of a `T[]` argument (`HirFunction::entry_buffer_counts`, parameter → count) | `outline::plan` reads the caller's `BufferCounts` for each array capture, and `outline::apply` stamps the new function through `set_entry_buffer_counts` | `BufferCounts::of_function`, whose readers are listed below the table |
+| the first value of a carried counter | `outline::apply` reads the literal the caller declared it with, when that `let` is the statement just before the loop | the new function's own `let`, which starts at the literal instead of at the parameter |
+
+The readers of `BufferCounts::of_function`:
+
+- `len_source`: a `Param` receiver reads `Const(n)` like a local with a declaring count;
+- `auto_vectorize`'s guard question: a literal span inside the count owes no precheck.
+
+The literal start matters because the vectoriser asks for a literal start before it restates a guard, and a counter read from a parameter has none.
 
 The count is a fact about the call, so it is sound under two premises, both held
 by the one door (`BufferCounts`):
@@ -335,8 +351,9 @@ A build with no fused multiply-add of its own holds every function of the progra
 to one rounding per operation (`contraction.rs`), so a copy that has the unit
 answers the bits the build does. The step changes functions that have no copy, so
 it is filed once against the program under the subject `float contraction`, as
-`FusionForbiddenForTheCopies`, and names the copy that required it. A program
-that earns no copy files nothing.
+`FusionForbiddenForTheCopies`, and names the first function, by id, the
+`x86-64-v3` level enters. A program that earns no copy files nothing, and so does
+a build with its own fused multiply-add unit.
 
 A hot loop is journalled under its own subject, `hot loop move`, filed against
 the loop's anchor node:
@@ -359,10 +376,16 @@ The pass is built so a program pays for what it gets:
 
 | Question | Asked |
 |---|---|
-| does a body hold wide work, or a loop the vectoriser rewrites on float lanes? | once per function; a body without a loop skips the probe (`HirBlock::holds_loop`) |
+| does a body hold wide work, or a loop the vectoriser rewrites on float lanes? | once per function, with the skips listed below the table |
 | the probe itself (`auto_vectorize::accepted_loops`, the rewrite on scratch copies) | once per body, kept in `gaining::GainingLoops` for the outlining and the selection, and forgotten for a caller that lost a loop |
 | could this function move a loop, or be little more than its loops? | from the shape first (`outermost_loop_sizes`); the probe only when the shape leaves it open |
-| the whole-program stamps the copy rules read (`may_throw`, `arena_usage`, `template_body`) | not at all for a program with no candidate, and not again when `branch_outline` derived them and no row since changed a body (`body_stamps::ensure`: the bit those rows clear unless they declare they keep it); a `$loop` function needs no stamps derived for it, its scan having refused every throwing call and every arena allocation |
+| the whole-program stamps the copy rules read (`may_throw`, `arena_usage`, `template_body`) | not at all for a program with no candidate, and not again when `branch_outline` derived them and no row since changed a body |
+
+What the cells above leave out:
+
+- A body without a loop skips the probe (`HirBlock::holds_loop`), and so does one with no `f32` or `f64` expression at any depth (`HirBlock::holds_float_value`), which a loop that only copies or converts floats still holds.
+- `body_stamps::ensure` is the check behind the stamps row: the bit those rows clear unless they declare they keep it.
+- A `$loop` function needs no stamps derived for it, its scan having refused every throwing call and every arena allocation.
 
 ## The copy answers what the original answers
 
@@ -441,7 +464,7 @@ branch stays one load and one predicted jump per entry and level.
 
 | Guard | Holds |
 |---|---|
-| `simd_multiversion::tests` | the copy and its tier, the switch, the entry copied and still the one entry, an inner copy for a wide signature with no switch, a wide call into an uncopyable body refusing its caller, the `Strict` step taken by every function (and left alone by a build with FMA), copies calling copies, no copy without an upgrade, a method's free copy over its receiver, the hot loops of a large `main` and the `while` loop of a throwing body moved out and copied, a loop reading an outer 256-bit `splat` moved with the declaration copied, and left in place when the operand is mutable or the vector is loaded, a struct of numbers returned by a copy, wide state threaded through a struct counted as gain, a loop-free wide body under the statement floor left whole and the same body at the floor copied, a loop-free `fma` body copied whatever its size; a `u32x16` function with a v3 copy and a v4 copy each in its tier and the v4 test ahead of the v3 one, an `f32x8` function with no v4 copy, a 512-bit signature called only from bodies of its own level, a v4 body calling the v3 copy of a 256-bit callee; a function that is little more than a loop calling an entry entered itself, the same loop of a large function moved out, a method call pointed at the callee's copy, a loop calling an uncopied function leaving its function whole, the callee copy demanded inline and a recursive one left alone, the journal rule, the evidence each verdict cites, a v4 refusal filed, an inner copy naming its caller, the filed verdicts equal to the stamped copies, a hot loop that moves and one that stays with its premise named by binding |
+| `simd_multiversion::tests` | the cases listed below the table |
 | `simd_multiversion::tests` (`moved_loop_knows_the_count…`, `moved_counted_while_starts_at_the_callers_literal`) | a throwing function's float loop over a `new f32[64]` local moves with the count `64` on its parameter, and with none when the caller re-binds the local; a moved counted `while` is still a loop the vectoriser accepts |
 | `axle_hir_facts` `counts` tests, `len_source` tests, `auto_vectorize::bounds` and `auto_vectorize::tests` (`granted_param…`) | the door answers a granted parameter and refuses a re-bound one; `len_source` reads `Const(n)` through a granted `Param`; a literal span inside the grant owes no precheck and a span one element past it still does |
 | `axle_hir` `query::recomputable` tests | which expressions are recomputable: constructors over literals, reads and scalar conversions; never a load, a call, a field or a trapping cast |
@@ -453,8 +476,29 @@ branch stays one load and one predicted jump per entry and level.
 | `axle_common::target::features` tests `test_from_target_runtime_upgrade_exists_only_below_x86_64_v3`, `test_upgraded_v4_is_the_avx512_copy_or_the_build_itself` | which builds carry an upgrade, and what the v4 copy executes |
 | `axle_runtime::simd_dispatch` tests `test_cpu_level_ordinal_matches_the_v3_constant_and_the_ladder`, `test_at_most_lowers_a_v4_host_one_rung_per_ordinal_and_never_raises` | the byte's scale agrees with the constants the switches compare against; `AXLE_SIMD_LEVEL` `2`, `1`, `0` lower an AVX-512 host to v3, v2, baseline |
 | `axle_codegen` `declare` test `test_tiered_copies_are_stamped_with_their_own_cpu_not_the_builds` | a copy carries its tier's CPU, a body of no tier the build's |
-| `axle_cli` tests `simd_isel_asm` and `simd_capabilities_from_target_ir` | the build's own CPU and lane width are read in every function but the `$v3` and `$v4` copies, which are compiled for their level on purpose; the baseline asm guard also holds that `ymm` appears in a copy, so the scoping is not vacuous |
-| `axle_cli` test `simd_multiversion_ir` | definitions with their `target-cpu` (v3 and v4, each read off its own attribute group), inline `llvm.fma` in the copy, the entry and an inner copy, the v4 test ahead of the v3 one, no `f32x8` v4 copy, no copy on a v3 build, and every sample passing under the host's level, `AXLE_SIMD_LEVEL=2` and `=1` |
+| `axle_cli` tests `simd_isel_asm` and `simd_capabilities_from_target_ir` | the build's own CPU and lane width are read in every function but the `$v3` and `$v4` copies, which are compiled for their level on purpose |
+| `axle_cli` test `simd_multiversion_ir` | the IR cases listed below the table |
+
+What `simd_multiversion::tests` holds:
+
+- the copy and its tier, the switch, the entry copied and still the one entry,
+- an inner copy for a wide signature with no switch, a wide call into an uncopyable body refusing its caller,
+- the `Strict` step taken by every function (and left alone by a build with FMA), copies calling copies, no copy without an upgrade,
+- a method's free copy over its receiver, the hot loops of a large `main` and the `while` loop of a throwing body moved out and copied,
+- a loop reading an outer 256-bit `splat` moved with the declaration copied, and left in place when the operand is mutable or the vector is loaded,
+- a struct of numbers returned by a copy, wide state threaded through a struct counted as gain,
+- a loop-free wide body under the statement floor left whole and the same body at the floor copied, a loop-free `fma` body copied whatever its size;
+- a `u32x16` function with a v3 copy and a v4 copy each in its tier and the v4 test ahead of the v3 one, an `f32x8` function with no v4 copy,
+- a 512-bit signature called only from bodies of its own level, a v4 body calling the v3 copy of a 256-bit callee;
+- a function that is little more than a loop calling an entry entered itself, the same loop of a large function moved out, a method call pointed at the callee's copy,
+- a loop calling an uncopied function leaving its function whole, the callee copy demanded inline and a recursive one left alone,
+- the journal rule, the evidence each verdict cites, a v4 refusal filed, an inner copy naming its caller,
+- the filed verdicts equal to the stamped copies, a hot loop that moves and one that stays with its premise named by binding.
+
+What the `axle_cli` guards hold:
+
+- `simd_isel_asm` and `simd_capabilities_from_target_ir`: the baseline asm guard also holds that `ymm` appears in a copy, so the scoping is not vacuous.
+- `simd_multiversion_ir`: definitions with their `target-cpu` (v3 and v4, each read off its own attribute group), inline `llvm.fma` in the copy, the entry and an inner copy, the v4 test ahead of the v3 one, no `f32x8` v4 copy, no copy on a v3 build, and every sample passing under the host's level, `AXLE_SIMD_LEVEL=2` and `=1`.
 
 ## Limits
 
@@ -464,9 +508,15 @@ branch stays one load and one predicted jump per entry and level.
 | A v4 copy of a function whose only 512-bit work is a loop the vectoriser rewrites | Not made: the selection reads the vectors the body holds before the rewrite. The rewrite still plans a v4 copy's loops at 512 bits. |
 | Some cores execute 512-bit operations at 256 bits | The copy is still correct there; the gain is whatever the core gives. |
 | An AArch64 SVE copy | Not made; the AArch64 baseline is NEON, which every host has. |
-| `auto_vectorize` and the copy | Done by order. `simd_multiversion` runs before `auto_vectorize`, and a loop the vectoriser rewrites on float lanes at the v3 level (`auto_vectorize::accepted_loops`, the rewrite itself on scratch copies) counts as gain; an integer loop does not. The rewrite then plans each body for the level it runs at: 256 bits in a v3 copy (`SimdCapabilities::upgraded`), 512 in a v4 copy (`upgraded_v4`), the build's 128 in the original and in any function not copied. |
-| A hot loop reading an outer 256-bit vector | Moved when the vector is a pure `splat` or lane list over bindings that never change: its `let` is defined again in the new function. Not moved when it is a parameter, a load, a call result or built from a mutable operand: the vector would cross the two levels by value. |
+| `auto_vectorize` and the copy | Done by order. `simd_multiversion` runs before `auto_vectorize` |
+| A hot loop reading an outer 256-bit vector | Moved when the vector is a pure `splat` or lane list over bindings that never change; otherwise not moved |
 | A method reached through a vtable or a trait | Its body is copied like any method, and the switch at its head enters the copy; a wide vector passed to or from it refuses its callers, since only a direct call can be pointed at a copy. |
+
+Details of the rows above:
+
+- **`auto_vectorize` and the copy.** A loop the vectoriser rewrites on float lanes at the v3 level (`auto_vectorize::accepted_loops`, the rewrite itself on scratch copies) counts as gain; an integer loop does not.
+  - The rewrite then plans each body for the level it runs at: 256 bits in a v3 copy (`SimdCapabilities::upgraded`), 512 in a v4 copy (`upgraded_v4`), the build's 128 in the original and in any function not copied.
+- **A hot loop reading an outer 256-bit vector.** Its `let` is defined again in the new function. Not moved when it is a parameter, a load, a call result or built from a mutable operand: the vector would cross the two levels by value.
 
 ## See also
 

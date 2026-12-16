@@ -20,6 +20,7 @@ use super::body_scan::{BodyScan, CalleeWidth};
 use super::candidate::{Selection, TierSelection};
 use super::copyable::Uncopyable;
 use super::gaining::GainingLoops;
+use super::PASS_LABEL;
 
 /// The CPU level a copy is compiled for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +32,8 @@ pub(super) enum CopyLevel {
 }
 
 impl CopyLevel {
-    fn label(self) -> &'static str {
+    /// The name of the level as a journal line spells it.
+    pub(super) fn label(self) -> &'static str {
         match self {
             CopyLevel::V3 => "x86-64-v3",
             CopyLevel::V4 => "x86-64-v4",
@@ -156,7 +158,7 @@ impl CopyVerdict {
             }
         };
         record(move || Decision {
-            pass: "simd_multiversion",
+            pass: PASS_LABEL,
             function: Some(function),
             node: None,
             subject: Subject::CpuLevelCopy,

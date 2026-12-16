@@ -17,6 +17,7 @@ use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use super::select::HotBecause;
 use super::stays::LoopStays;
 use crate::hir_passes::loops::simd_multiversion::copyable::Candidate;
+use crate::hir_passes::loops::simd_multiversion::PASS_LABEL;
 
 impl HotBecause {
     /// Why the loop is hot, in the program's names.
@@ -74,7 +75,7 @@ fn file_moved(
 ) {
     record(|| {
         Decision {
-        pass: "simd_multiversion",
+        pass: PASS_LABEL,
         function: Some(f),
         node: Some(anchor),
         subject: Subject::HotLoopMove,
@@ -96,7 +97,7 @@ pub(super) fn file_stays(
     stays: &LoopStays,
 ) {
     record(|| Decision {
-        pass: "simd_multiversion",
+        pass: PASS_LABEL,
         function: Some(f.id),
         node: Some(anchor),
         subject: Subject::HotLoopMove,

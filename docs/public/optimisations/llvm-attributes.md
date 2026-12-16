@@ -191,6 +191,13 @@ build targets. One binary always gives the same bits, but a build for a CPU with
 FMA and one for the portable baseline may differ in the last bit of the same
 computation.
 
+One exception: a program built for a baseline x86-64 processor that earns a
+CPU-level copy of a vector function (see
+[the v3 and v4 copies](../vectorisation/simd-cpu-dispatch.md#whole-functions-the-v3-and-v4-copies)) is held to one
+rounding per operation in every function, an explicit `@float(contract)`
+included, so that each copy answers the same bits. `@float(fast)` is left as
+written, and `.fma()` asks for the fused result at every level.
+
 A program that needs the same bits on every target writes `@float(strict)`.
 
 The full bundle is never applied by default, because it can change the

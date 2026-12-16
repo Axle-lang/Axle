@@ -63,6 +63,8 @@ mod tests;
 #[cfg(test)]
 mod tests_entered_loops;
 #[cfg(test)]
+mod tests_float_gate;
+#[cfg(test)]
 mod tests_journal;
 #[cfg(test)]
 mod tests_refusal;
@@ -87,6 +89,9 @@ use candidate::{Selection, TierSelection};
 use contraction::Contraction;
 use copy::{CopySwitch, MethodBodies};
 use gaining::GainingLoops;
+
+/// The pass name every journal line of this module is filed under.
+pub(crate) const PASS_LABEL: &str = "simd_multiversion";
 
 /// Give every vector function a v3 copy, and every function holding a 512-bit
 /// vector a v4 copy, when the build can switch to them. [`Changed::Yes`] once
@@ -118,12 +123,12 @@ pub(crate) fn run(program: &mut HirProgram, simd: SimdCapabilities) -> Changed {
 
     // A build with its own FMA unit fuses in the original too, so the copy
     // fusing is the same answer.
-    let fusion_required_by = match simd.has_fma {
+    let first_v3_entry = match simd.has_fma {
         true => None,
-        false => selection.v3.first_copied(),
+        false => selection.v3.first_entry(),
     };
-    if let Some(required_by) = fusion_required_by {
-        Contraction::forbid_in(program, required_by);
+    if let Some(first_entry) = first_v3_entry {
+        Contraction::forbid_in(program, first_entry);
     }
     Changed::Yes
 }

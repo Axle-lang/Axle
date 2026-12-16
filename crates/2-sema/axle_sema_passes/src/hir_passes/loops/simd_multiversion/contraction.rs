@@ -3,7 +3,8 @@
 //!
 //! Entry: a program that has CPU-level copies on a build with no FMA unit of its
 //! own. Exit: no function licenses a fusion to one rounding, and one
-//! program-level journal line says that it was taken and for which copy.
+//! program-level journal line says that it was taken and names the first function
+//! the `x86-64-v3` level enters.
 
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::stamp::Reason;
@@ -12,6 +13,9 @@ use axle_hir_core::verdict::FpMode;
 use axle_hir::program::HirProgram;
 
 use axle_sema_decisions::{record, Decision, Outcome, Subject};
+
+use super::journal::CopyLevel;
+use super::PASS_LABEL;
 
 /// Whether an `a * b + c` may be fused into one rounding.
 ///
@@ -26,24 +30,25 @@ pub(super) struct Contraction;
 
 impl Contraction {
     /// Hold every function of `program` that licenses a fusion to one rounding
-    /// per operation, and file the step under the copy that required it.
+    /// per operation, and file the step under the first function the `x86-64-v3`
+    /// level entered.
     ///
     /// The step changes functions that have no copy, so the line is filed
     /// against the program and not against a function.
-    pub(super) fn forbid_in(program: &mut HirProgram, required_by: FunctionId) {
-        let copy = program
-            .functions
-            .iter()
-            .find(|f| f.id == required_by)
-            .map_or_else(String::new, |f| f.name.clone());
-        record(move || Decision {
-            pass: "simd_multiversion",
+    pub(super) fn forbid_in(program: &mut HirProgram, first_entry: FunctionId) {
+        let entry_name = program
+            .try_function(first_entry)
+            .map_or("", |function| function.name.as_str());
+        record(|| {
+            Decision {
+            pass: PASS_LABEL,
             function: None,
             node: None,
             subject: Subject::FloatContraction,
             outcome: Outcome::Applied(Reason::FusionForbiddenForTheCopies),
             detail: format!(
-                "every function rounds each multiply and add once, so the x86-64-v3 copy of `{copy}` answers the bits of the build, which has no fused multiply-add of its own"
+                "every function rounds each multiply and add once, so the {} copy of `{entry_name}` answers the bits of the build, which has no fused multiply-add of its own",
+                CopyLevel::V3.label(),
             ),
         });
         for function in &mut program.functions {

@@ -33,8 +33,9 @@ impl LoopMove {
     /// `<parent>$loop0` beside the one an earlier round made.
     ///
     /// `taken` is every function name of the program, read once by
-    /// [`Self::function_names`] and kept up to date by the caller, so the answer
-    /// does not read the whole table once per function asked.
+    /// [`Self::function_names`] so the answer does not read the whole table once
+    /// per function asked. The names a round mints carry their parent's name, so
+    /// a snapshot taken before the round is complete for every parent in it.
     pub(super) fn first_free_ordinal(taken: &HashSet<String>, parent: &str) -> usize {
         // Ends: the table holds finitely many names, so some ordinal is free.
         let mut ordinal = 0;
@@ -288,4 +289,40 @@ fn declare_carried(
         }),
         span,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PARENT: &str = "post";
+    const FIRST_NAME: &str = "post$loop0";
+    const SECOND_NAME: &str = "post$loop1";
+    const OTHER_PARENT_NAME: &str = "pre$loop0";
+
+    fn taken(names: &[&str]) -> HashSet<String> {
+        names.iter().map(|name| name.to_string()).collect()
+    }
+
+    /// A parent with no outlined loop starts at the first ordinal.
+    #[test]
+    fn test_first_free_ordinal_without_an_earlier_move_starts_at_zero() {
+        assert_eq!(LoopMove::first_free_ordinal(&taken(&[]), PARENT), 0);
+    }
+
+    /// An earlier round's `post$loop0` is not minted twice.
+    #[test]
+    fn test_first_free_ordinal_skips_the_names_an_earlier_round_made() {
+        let names = taken(&[FIRST_NAME, SECOND_NAME]);
+
+        assert_eq!(LoopMove::first_free_ordinal(&names, PARENT), 2);
+    }
+
+    /// Another parent's outlined loop does not take this parent's ordinal.
+    #[test]
+    fn test_first_free_ordinal_ignores_the_loops_of_another_parent() {
+        let names = taken(&[OTHER_PARENT_NAME]);
+
+        assert_eq!(LoopMove::first_free_ordinal(&names, PARENT), 0);
+    }
 }

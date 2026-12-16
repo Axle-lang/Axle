@@ -58,9 +58,11 @@ pub(super) struct TierSelection {
 }
 
 impl TierSelection {
-    /// A function this level copied, `None` when it copied none.
-    pub(super) fn first_copied(&self) -> Option<FunctionId> {
-        self.entries.iter().chain(&self.inner).next().copied()
+    /// The lowest-id function this level enters, `None` when it enters none.
+    /// An inner copy is reached only from an entry, so a level with no entry
+    /// has no copy at all.
+    pub(super) fn first_entry(&self) -> Option<FunctionId> {
+        self.entries.iter().copied().min()
     }
 }
 

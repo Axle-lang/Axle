@@ -660,7 +660,7 @@ src/
       mod.rs                                 324
       ops.rs                                  45
       stmt.rs                                414
-  program/                                  7677  (63 files)
+  program/                                  7715  (63 files)
     analyses_run.rs                          150
     doors.rs                                 206
     fact_doors.rs                            281
@@ -677,9 +677,9 @@ src/
     mint/                                    121  (2 files)
       mod.rs                                   7
       node_id_alloc.rs                       114
-    model/                                  3631  (26 files)
+    model/                                  3659  (26 files)
       mod.rs                                  17
-      target_tier.rs                          38
+      target_tier.rs                          53
       bindings/                              484  (4 files)
         binding.rs                           258
         binding_doors.rs                     139

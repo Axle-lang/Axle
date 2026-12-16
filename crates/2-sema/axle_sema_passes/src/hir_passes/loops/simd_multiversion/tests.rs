@@ -1361,10 +1361,15 @@ fn reads_self(f: &HirFunction) -> bool {
 /// Runs the pass on `src` under a recorder and returns the program with every
 /// line the pass filed.
 pub(super) fn journalled(src: &str) -> (HirProgram, Vec<Decision>) {
+    journalled_on(src, portable_x86())
+}
+
+/// [`journalled`] on a build with the capabilities `simd`.
+pub(super) fn journalled_on(src: &str, simd: SimdCapabilities) -> (HirProgram, Vec<Decision>) {
     let mut program = analysed(src);
     let recording = recorder().expect("a fresh thread is not recording");
     let functions_before = program.functions.len();
-    let changed = run(&mut program, portable_x86());
+    let changed = run(&mut program, simd);
     assert_eq!(
         changed == Changed::Yes,
         program.functions.len() > functions_before,

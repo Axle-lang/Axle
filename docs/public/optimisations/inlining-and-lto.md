@@ -27,10 +27,12 @@ hints:
 
 | Hint | Set when | What the backend receives |
 |---|---|---|
-| **Always** | The body has at most 16 statements (counted at every nesting depth), or the author wrote `@inline(always)`. A body of at most 8 statements is folded at every site. A larger one is folded only while a global growth budget holds. | `alwaysinline` for an authored `@inline(always)`; `inlinehint` otherwise, so the cost model still weighs each call site. |
+| **Always** | The body has at most 16 statements (counted at every nesting depth), or the author wrote `@inline(always)`. | `alwaysinline` for an authored `@inline(always)`; `inlinehint` otherwise, so the cost model still weighs each call site. |
 | **Hint** | The body, after its own `Always` callees are expanded into it, has at most 32 statements. | `inlinehint`. The optimiser should prefer inlining. |
 | **None** | Anything larger. | No inline attribute; the cost model decides on its own. |
 | **Never** | The body was split out of a caller by the compiler, or the source declares `@heat(cold)` or `@inline(never)`. | `noinline`. A veto that outranks the size tiers. |
+
+An `Always` body of at most 8 statements is folded at every site. A larger one is folded only while a global growth budget holds.
 
 The reasoning behind the split is the cost model. From `-O1` LLVM's
 inliner runs and sees what the statement count cannot: how many sites
@@ -107,9 +109,11 @@ the LLVM `tail` qualifier. It lets the optimiser reuse the caller's
 dead frame for the jump.
 
 The qualifier is applied only when every argument is a by-value scalar
-(numbers, `bool`, `char`, unit). A pointer into the caller's frame could
+(numbers, `bool`, `char`, unit) or one of the function's own read-only
+parameters handed on whole. A pointer into the caller's frame could
 be clobbered once that frame is reused, and a string, array, `Shared<T>`
-or class argument carries an address. Only the canonical shape
+or class argument carries an address; a read-only parameter is the
+exception because its storage belongs to the caller's caller. Only the canonical shape
 `return f(args)` is considered; a call wrapped in further arithmetic is
 not moved into tail position. The qualifier is a permission, not a
 guarantee: LLVM may or may not reuse the frame. Details and the safety

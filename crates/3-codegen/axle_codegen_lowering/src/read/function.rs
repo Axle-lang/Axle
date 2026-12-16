@@ -201,6 +201,14 @@ pub(crate) fn target_tier(cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Targe
     cg.hir.target_tier(f.id)
 }
 
+/// The level the function being lowered is compiled for; the build's when no
+/// function is current (a thunk emitted outside any body).
+pub(crate) fn current_target_tier(cg: &ProgramCodegen<'_, '_>) -> TargetTier {
+    cg.current_fn()
+        .map(|f| target_tier(cg, f))
+        .unwrap_or_default()
+}
+
 /// The inlining directive the function earned (stamped by
 /// `hir_analyses::inline_decision`).
 pub(crate) fn inline_hint(f: &HirFunction) -> InlineHint {

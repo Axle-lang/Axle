@@ -22,8 +22,9 @@ pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
     ids: &mut NodeIdAllocator,
 ) {
     let existing = program.functions.len();
-    // Read at the first caller that moves a loop, and extended with each
-    // function made, so a round reads the table's names once.
+    // Read at the first function that moves a loop. A name a move mints is
+    // prefixed by its own parent's, so no other parent of the round asks for
+    // it and the snapshot stays complete for the whole round.
     let mut taken_names: Option<HashSet<String>> = None;
 
     for index in 0..existing {
@@ -54,10 +55,6 @@ pub(in crate::hir_passes::loops::simd_multiversion) fn outline_hot_loops(
             })
             .collect();
         let moved = made.len();
-        let made_names = made
-            .iter()
-            .map(|&made_id| program.function(made_id).name.clone());
-        taken.extend(made_names);
         already_outlined.extend(made);
         // The caller's loops moved out: what it gained was answered for a body
         // it does not have.

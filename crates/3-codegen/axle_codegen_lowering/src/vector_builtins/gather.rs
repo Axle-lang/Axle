@@ -20,6 +20,7 @@ use axle_hir_core::vector::VectorShape;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 use axle_hir::expr::HirExpr;
+use axle_hir::program::TierFeature;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;
@@ -52,12 +53,12 @@ impl GatherForm {
     /// The form the current function's tier allows: a body sema stamped
     /// [`TargetTier::X86V3`] or [`TargetTier::X86V4`] has AVX2 whatever the
     /// build's own level, since only a host of that level ever enters it.
+    ///
+    /// [`TargetTier::X86V3`]: axle_hir::program::TargetTier::X86V3
+    /// [`TargetTier::X86V4`]: axle_hir::program::TargetTier::X86V4
     pub(super) fn of_current_function(cg: &ProgramCodegen<'_, '_>) -> Self {
-        let tier = cg
-            .current_fn()
-            .map(|f| read::function::target_tier(cg, f))
-            .unwrap_or_default();
-        let target_has_gather = tier.may_use(cg.opts.simd.has_avx2);
+        let target_has_gather =
+            read::function::current_target_tier(cg).may_use(TierFeature::Avx2, &cg.opts.simd);
 
         match target_has_gather {
             true => GatherForm::Intrinsic,

@@ -1272,7 +1272,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              77000  (440 files)
+  hir_passes/                              77050  (441 files)
     config.rs                                289
     mod.rs                                    63
     temp_local.rs                            140
@@ -1357,7 +1357,7 @@ src/
         shape.rs                             172
         slot_preserving.rs                   327
         tests.rs                            1195  [test]
-    loops/                                 12672  (73 files)
+    loops/                                 12685  (74 files)
       for_of_range_end.rs                    288
       for_of_range_end_tests.rs              588
       mod.rs                                  11
@@ -1418,24 +1418,25 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-      simd_multiversion/                    3280  (20 files)
+      simd_multiversion/                    3293  (21 files)
         body_scan.rs                         295
-        candidate.rs                         249
-        contraction.rs                        56
+        candidate.rs                         251
+        contraction.rs                        62
         copy.rs                              180
         copyable.rs                          178
         gaining.rs                            79
-        journal.rs                           369
-        mod.rs                               316
-        tests.rs                            1497  [test]
+        journal.rs                           371
+        mod.rs                               321
+        tests.rs                            1502  [test]
         tests_entered_loops.rs               414  [test]
-        tests_journal.rs                     241  [test]
+        tests_float_gate.rs                   73  [test]
+        tests_journal.rs                     346  [test]
         tests_refusal.rs                     144  [test]
         outline/                            1556  (8 files)
-          apply.rs                           291
-          journal.rs                         124
+          apply.rs                           293
+          journal.rs                         125
           mod.rs                              70
-          pass.rs                             93
+          pass.rs                             90
           plan.rs                            409
           remat.rs                           103
           select.rs                          344

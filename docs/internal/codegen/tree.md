@@ -632,8 +632,8 @@ src/
         mod.rs                                39
         plan.rs                              124
         tree.rs                              389
-  read/                                     2463  (18 files)
-    function.rs                              339
+  read/                                     2493  (18 files)
+    function.rs                              347
     layout.rs                                 43
     local.rs                                  43
     memory.rs                                 30
@@ -684,14 +684,14 @@ src/
     rtti_tag_tests.rs                        504
     table.rs                                 358
     union_storage.rs                          68
-  vector_builtins/                          2224  (21 files)
+  vector_builtins/                          2227  (21 files)
     blend.rs                                 139
     cmp.rs                                   107
     convert.rs                               193
     extract.rs                                32
     float_lanes.rs                           103
     fma.rs                                   208
-    gather.rs                                182
+    gather.rs                                183
     gather_raw.rs                             84
     gather_raw_tests.rs                      145  [test]
     gather_tests.rs                          197  [test]
@@ -703,7 +703,7 @@ src/
     memory_tests.rs                          307  [test]
     mod.rs                                   192
     reduce.rs                                166
-    runtime_kernel.rs                         58
+    runtime_kernel.rs                         60
     splat.rs                                  78
     interleaved/                               0  (1 files)
       tests.rs                               191  [test]
