@@ -1,6 +1,10 @@
 # LSP — JetBrains plugin
 
-**What it is.** The JetBrains client in `editors/jetbrains/`. **Why it matters.** It adds the file type, the fallback colouring, the settings and the run configurations that the protocol does not carry. **How to use it.** Read the architecture, then the section for the feature you change.
+**What it is.** The JetBrains client in `editors/jetbrains/`.
+
+**Why it matters.** It adds the file type, the fallback colouring, the settings and the run configurations that the protocol does not carry.
+
+**How to use it.** Read the architecture, then the section for the feature you change.
 
 The plugin is a thin client over LSP4IJ, the Red Hat language-client library that runs in every IDE of the IntelliJ platform, Community editions included. It starts `axle-lsp` over stdio and adds what the protocol cannot express.
 
@@ -37,7 +41,22 @@ Two tables are written by hand and held against the compiler by `editors/jetbrai
 
 ## One palette for both editors
 
-The VS Code themes (`editors/vscode/themes/`) are the palette, modelled on the Rust plugin of the JetBrains IDEs: one colour for everything the language defines (keywords, control flow, `self`, `true`, `false`, `null`, escapes), a soft salmon in the dark scheme, yellow for functions and methods, plain text for variables and parameters, purple for fields and for constants and enum members (italic, so a constant is told from a field), teal for types, primitive types included (italic for interfaces and type parameters), a second green for structs, pink for the words that say who owns a value or may write it (`own`, `mut`, `var`, `drop`), gold for decorators, red for `unsafe`, and the usual green, blue and grey for strings, numbers and comments. The dark values follow the Darcula editor scheme, the light values the default scheme. The IDE schemes `colorSchemes/AxleDark.xml` and `colorSchemes/AxleLight.xml` carry the same values for the plugin's colour keys, attached to the Darcula and Default schemes, so a theme that derives from them shows the same colours. A `mutable` binding is underlined an `abstract` class or method and a `static` function italic, as in VS Code.
+The VS Code themes (`editors/vscode/themes/`) are the palette, modelled on the Rust plugin of the JetBrains IDEs.
+
+The palette assigns one colour per role:
+
+- one colour for everything the language defines (keywords, control flow, `self`, `true`, `false`, `null`, escapes), a soft salmon in the dark scheme;
+- yellow for functions and methods, plain text for variables and parameters;
+- purple for fields, and for constants and enum members (italic, so a constant is told from a field);
+- teal for types, primitive types included (italic for interfaces and type parameters);
+- a second green for structs;
+- pink for the words that say who owns a value or may write it (`own`, `mut`, `var`, `drop`);
+- gold for decorators, red for `unsafe`;
+- the usual green, blue and grey for strings, numbers and comments.
+
+The dark values follow the Darcula editor scheme, the light values the default scheme. The IDE schemes `colorSchemes/AxleDark.xml` and `colorSchemes/AxleLight.xml` carry the same values for the plugin's colour keys, attached to the Darcula and Default schemes, so a theme that derives from them shows the same colours.
+
+A `mutable` binding is underlined, an `abstract` class or method is underlined, and a `static` function is italic, as in VS Code.
 
 `AxleColorParityTest.kt` binds every IDE key to the VS Code role it must equal and compares colour, italic and underline, so a colour changed on one side reddens the build until the other follows.
 

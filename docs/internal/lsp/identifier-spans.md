@@ -1,6 +1,10 @@
 # LSP — identifier spans on the HIR
 
-**What it is.** The contract by which sema stamps the span of just the identifier in a call, a struct literal or a type declaration. **Why it matters.** Highlighting and go-to-definition need the name, not the whole expression. A span over `f(a, b)` would paint the parentheses and the arguments too, and a "go to the callee" handler would land on the wrong range. **How to use it.** Read the [contract](#contract) to see which field carries which identifier, then the [helper](#helpers-on-hirprogram) that reads it.
+**What it is.** The contract by which sema stamps the span of just the identifier in a call, a struct literal or a type declaration.
+
+**Why it matters.** Highlighting and go-to-definition need the name, not the whole expression. A span over `f(a, b)` would paint the parentheses and the arguments too, and a "go to the callee" handler would land on the wrong range.
+
+**How to use it.** Read the [contract](#contract) to see which field carries which identifier, then the [helper](#helpers-on-hirprogram) that reads it.
 
 ## Why three identifier-only spans
 
@@ -26,7 +30,11 @@ Sema therefore guarantees three identifier-only spans on the HIR: one for calls,
 | `HirStructInit.name_span` | `Span` | AST `ExpressionKind::StructInit { name_span }` | Span of the type identifier in `Foo { … }`. |
 | `HirTypeDef::{Struct,Class,Exception,Trait,Enum,Alias}.span` | `Span` | The declaration span passed down by the `lower_decls` pre-pass | Span of the declaration head, read through `HirProgram::type_def_span`. |
 
-Sema-synthesised call nodes (reference-count increments and decrements, constructor and destructor inserts, the trivial inliner, string concatenation, the abs idiom) have no source identifier. Their `callee_span` falls back to the enclosing expression span, and their span carries `SourceId::ANONYMOUS`. The LSP's cross-source guard drops every span with that source, so these nodes never reach the editor. An author-written vector builtin (`f32x4.splat(0.0)`) is a user call and keeps its source span.
+Sema-synthesised call nodes have no source identifier. They are the reference-count increments and decrements, the constructor and destructor inserts, the trivial inliner, string concatenation and the abs idiom.
+
+Their `callee_span` falls back to the enclosing expression span, and their span carries `SourceId::ANONYMOUS`. The LSP's cross-source guard drops every span with that source, so these nodes never reach the editor.
+
+An author-written vector builtin (`f32x4.splat(0.0)`) is a user call and keeps its source span.
 
 ## AST extensions
 
