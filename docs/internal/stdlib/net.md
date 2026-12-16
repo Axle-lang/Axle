@@ -573,23 +573,32 @@ interim responses.
 **What the client refuses to send.** A CR or an LF in a header value is not a
 malformed request, it is a *well-formed* one the caller never wrote,
 carrying whatever further fields — and whatever second request — the bytes
-spell. `HttpClient.header` refuses CR, LF and NUL in either half, at the point the
+spell.
+
+`HttpClient.header` refuses CR, LF and NUL in either half, at the point the
 caller supplies them: one line later the injected bytes are lines in a
-block that is lines, so the two are indistinguishable. The URL's own
+block that is lines, so the two are indistinguishable.
+
+The URL's own
 request-target and authority are the same class of input for the request
 *line*, and `exchange` refuses them before it opens a socket — a request
 that cannot be written costs no connection, and no peer sees the head it
 would have spelled.
+
 `tests/samples/compile_pass/net/http_request_splitting_refused.axle` is the
 guard.
 
 **Where a read leaves the stream.** A chunked body's terminating chunk may be
 followed by a trailer section — field lines, then an empty line — and
 `readChunkedBody` consumes it, bounded by the same `maxHeaderCount()` that
-bounds a head. It tolerates a close there and only there: a server that writes
+bounds a head.
+
+It tolerates a close there and only there: a server that writes
 the terminating chunk and hangs up has delivered a complete body, and real
 servers do exactly that. Inside a message a close is still an `IOException`,
-named for where it happened. What makes both readings possible from one line
+named for where it happened.
+
+What makes both readings possible from one line
 reader is that `LineRead` **reports** the end of the stream (`atEof`) rather
 than deciding what it means — the caller knows where it is, the reader does
 not.

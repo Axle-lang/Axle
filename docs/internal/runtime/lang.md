@@ -44,11 +44,15 @@ Exception                             Object
 
 ## Inheritance status
 
-- **Field inheritance**: **wired** — a subclass inherits its base's fields and prepends them to its own (re-declared names dedupe, own shadows inherited). So every exception inherits `message` from `Exception`, and a subclass that also declares a `line` field ends up with `[message, line]`. `self.message` / `e.message` resolve on any subclass.
-- **Circuit separation**: **enforced** — a `base` edge never crosses between `HirTypeDef::Class` and `HirTypeDef::Exception`, in either direction (`hir_checks::exceptions::type_circuit`, E0001). The two lay their `__type_id` tag in different slots, so a crossed edge would have the same object's fields addressed one slot apart by its own methods and its base's. The check reads the stamped variant, so it sees a base synthesised from `stdlib_meta.bin` exactly as it sees a local one.
-- **Message slot**: **enforced** — an exception's physical field 0 is a `string` (`type_circuit`, E0001; factory `exception_message_slot`). The throw path reads it as the message and `free_exception` releases it as a string buffer, so `exception E { code : i32; message : string; }`, which puts the integer in that slot, is refused; declare `message` first or inherit it.
-- **Constructor inheritance**: **not wired** — a subclass needing a ctor declares one; it forwards the message to the base with `super(message)` as the first statement, then sets its own fields. A ctor never assigns `self.message` directly.
-- **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every exception whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure` (exception-only); codegen reads it through the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (called from `axle_codegen_lowering/src/read/class/hierarchy.rs`), and the chain of `i32` compares is built in `axle_codegen_lowering/src/exceptions/dispatch.rs`, so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
+| Aspect | State | What it means |
+|---|---|---|
+| Field inheritance | **wired** | A subclass inherits its base's fields and prepends them to its own. Re-declared names dedupe, and the own field shadows the inherited one. Every exception inherits `message` from `Exception`, and a subclass that also declares a `line` field ends up with `[message, line]`. `self.message` and `e.message` resolve on any subclass. |
+| Circuit separation | **enforced** | A `base` edge never crosses between `HirTypeDef::Class` and `HirTypeDef::Exception`, in either direction (`hir_checks::exceptions::type_circuit`, E0001). The two lay their `__type_id` tag in different slots, so a crossed edge would have the same object's fields addressed one slot apart by its own methods and its base's. The check reads the stamped variant, so it sees a base synthesised from `stdlib_meta.bin` exactly as it sees a local one. |
+| Message slot | **enforced** | An exception's physical field 0 is a `string` (`type_circuit`, E0001; factory `exception_message_slot`). The throw path reads it as the message and `free_exception` releases it as a string buffer. So `exception E { code : i32; message : string; }`, which puts the integer in that slot, is refused; declare `message` first or inherit it. |
+| Constructor inheritance | **not wired** | A subclass needing a ctor declares one. It forwards the message to the base with `super(message)` as the first statement, then sets its own fields. A ctor never assigns `self.message` directly. |
+| Subclass `catch` dispatch | **wired** | `catch e : Expected` matches `Expected` plus every exception whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure` (exception-only). Codegen reads it through the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query, called from `axle_codegen_lowering/src/read/class/hierarchy.rs`. The chain of `i32` compares is built in `axle_codegen_lowering/src/exceptions/dispatch.rs`, so `catch e : Exception` covers every subclass. |
+
+Subclass catch dispatch is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
 
 ## Definitions
 
@@ -64,13 +68,26 @@ Field: `message : string`. Methods: `constructor(m : string)`, `getMessage() : s
 
 Every throwable descends from here, so `catch e : Exception` is the catch-all and the LUB of any multi-catch union. An exception that needs an integer code declares its own `code` field — a code is not a base concept.
 
-`message` is physical field 0 and must stay there: `EXCEPTION_MESSAGE_FIELD_INDEX` is `0`, codegen's throw path loads it with a bare load (no GEP), and the Rust `ExceptionPayload` (`src/exception/payload.rs`) mirrors the layout with `offset_of!` asserts. The `exception` keyword is what keeps the `__type_id` tag in the *trailing* slot; a class carries a leading tag that would shift `message` by one.
+`message` is physical field 0 and must stay there: `EXCEPTION_MESSAGE_FIELD_INDEX` is `0`, codegen's throw path loads it with a bare load (no GEP), and the Rust `ExceptionPayload` (`src/exception/payload.rs`) mirrors the layout with `offset_of!` asserts.
+
+The `exception` keyword is what keeps the `__type_id` tag in the *trailing* slot; a class carries a leading tag that would shift `message` by one.
 
 ### `trait Closeable`
 
 Marker for resources that own a releasable handle (file descriptor, socket, mutex guard, …). Implementations promise that `close()` releases the resource and is idempotent.
 
-The promise is only keepable because a handle class has a **second**, separate release. Its instance *is* the address of a Rust `Box`, so handing the registry slot back reconstructs that box — the one operation in the surface that must happen exactly once, and the exact opposite of what this contract promises about `close()`. The two therefore have different names and different owners: `close()` gives the resource back and a program calls it as often as it likes; `__release` ([`naming::HANDLE_RELEASE_METHOD`](/crates/0-base/axle_hir_core/src/naming/handles.rs)) gives the registration back, is named by no source, and is stamped once on the sole owner by `drop_insertion`. Collapsing them is what made a double `close()` heap corruption — the call the contract invited was the call that freed the box. `tools/watchdogs/check_handle_release_is_compiler_owned.sh` holds them apart in both directions.
+The promise is only keepable because a handle class has a **second**, separate release. Its instance *is* the address of a Rust `Box`, so handing the registry slot back reconstructs that box. That is the one operation in the surface that must happen exactly once, and the exact opposite of what this contract promises about `close()`.
+
+The two therefore have different names and different owners:
+
+| Release | Gives back | Called by |
+|---|---|---|
+| `close()` | the resource | a program, as often as it likes |
+| `__release` ([`naming::HANDLE_RELEASE_METHOD`](/crates/0-base/axle_hir_core/src/naming/handles.rs)) | the registration | no source; stamped once on the sole owner by `drop_insertion` |
+
+Collapsing them is what made a double `close()` heap corruption: the call the contract invited was the call that freed the box.
+
+Guard: `tools/watchdogs/check_handle_release_is_compiler_owned.sh` holds them apart in both directions.
 
 Used by `try (r : T = init; …) { … }`: the lowering desugars the statement to `{ let r = init; defer r.close(); … body }`, so every implementer is a valid try-resource binding that auto-closes on scope exit.
 
@@ -84,7 +101,11 @@ Direct implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, 
 | `OutputStream : Closeable` | `FileOutputStream`, `ByteArrayOutputStream` |
 | `Channel : Closeable` | `UnboundedChannel`, `BoundedChannel` |
 
-Both names are **reserved by the language**: `closeable_check` (E0511) holds them as `axle_hir_core::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` and resolves the trait by name rather than being told which trait plays the part. A rename here that kept every `.axle` source consistent would leave that check finding nothing, in silence, so the test `the_reserved_closeable_contract_is_declared_as_written` (`crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs`) pins this declaration against the two constants. See [`../sema/checks/closeable.md`](../sema/checks/closeable.md).
+Both names are **reserved by the language**: `closeable_check` (E0511) holds them as `axle_hir_core::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` and resolves the trait by name rather than being told which trait plays the part.
+
+A rename here that kept every `.axle` source consistent would leave that check finding nothing, in silence.
+
+Guard: `the_reserved_closeable_contract_is_declared_as_written` (`crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs`) pins this declaration against the two constants. See [`../sema/checks/closeable.md`](../sema/checks/closeable.md).
 
 ### The failure-branch roots
 
@@ -111,12 +132,12 @@ so `@derive` and an explicit `: Eq` clause need no `use`.
 | `Clone` | `clone(self) : Clone` | shallow copy `new Class(self.f1, …)` through the positional constructor |
 
 The derivable set is the registry in
-`crates/1-frontend/axle_parser/src/declarations/derive/mod.rs` (`DERIVABLES`);
-extending it is one row plus its synthesiser file. A hand-written method
-of the same name is a derive/manual collision (parse error). `@derive` on
-a generic class is rejected. The formatter re-emits an `@derive` class
-verbatim from source (see the verbatim re-emission section of
-[`../fmt/README.md`](../fmt/README.md)) so it never prints the synthesised methods.
+`crates/1-frontend/axle_parser/src/declarations/derive/mod.rs` (`DERIVABLES`).
+Extending it is one row plus its synthesiser file.
+
+- A hand-written method of the same name is a derive/manual collision (parse error).
+- `@derive` on a generic class is rejected.
+- The formatter re-emits an `@derive` class verbatim from source, so it never prints the synthesised methods. See the verbatim re-emission section of [`../fmt/README.md`](../fmt/README.md).
 
 ## See also
 

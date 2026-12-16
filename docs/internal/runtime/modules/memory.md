@@ -68,17 +68,11 @@ See [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md).
 
 ### OOM aborts
 
-When no chunk or big block can be obtained, the runtime raises
-`IllegalStateException` through `marshal::raise` and returns null. The two
-messages are `arena: out of memory allocating chunk` (`bump.rs`) and
-`arena: out of memory (big alloc)`.
+When no chunk or big block can be obtained, the runtime raises `IllegalStateException` through `marshal::raise` and returns null. The two messages are `arena: out of memory allocating chunk` (`bump.rs`) and `arena: out of memory (big alloc)`.
 
-A null from the slow path never reaches the constructor. Codegen's checked
-allocation door (`emit_refusable_alloc` in
-`axle_codegen_lowering/src/mem/array_alloc_guards.rs`) tests the result and calls
-`axle_panic_msg`, which prints the refusal and exits. For the arena the message
-is `arena allocation: out of memory`, so the process ends before the
-`IllegalStateException` the runtime raised could be caught.
+A null from the slow path never reaches the constructor. Codegen's checked allocation door (`emit_refusable_alloc` in `axle_codegen_lowering/src/mem/array_alloc_guards.rs`) tests the result and calls `axle_panic_msg`, which prints the refusal and exits.
+
+For the arena the message is `arena allocation: out of memory`. The process ends before the `IllegalStateException` the runtime raised could be caught.
 
 ## `mem/shared/refcount.rs` + `mem/shared/shared_obj.rs` — the `Shared<T>` header
 
@@ -116,12 +110,14 @@ that class's strong-count traffic — see
 (zero-fill honoured), paired with `__axle_runtime_huge_free`.
 
 **The release side asks a registry, not the size it was handed.**
-`axle_runtime::mmap_registry` records each live `mmap` block with its mapped
-length. `__axle_runtime_huge_free` unmaps a recorded base and calls `libc::free`
-on anything else. The reason is that a huge-sized pointer can come from libc in
-two ordinary cases: a dynamic-count buffer whose tier no stamp carries, and an
-`mmap` that failed under pressure and fell back to libc. Sema cannot know which
-allocator served a given block, because that is decided at run time.
+`axle_runtime::mmap_registry` records each live `mmap` block with its mapped length. `__axle_runtime_huge_free` unmaps a recorded base and calls `libc::free` on anything else.
+
+The reason is that a huge-sized pointer can come from libc in two ordinary cases:
+
+- a dynamic-count buffer whose tier no stamp carries;
+- an `mmap` that failed under pressure and fell back to libc.
+
+Sema cannot know which allocator served a given block, because that is decided at run time.
 
 ## `mem/recycle/block_cache.rs` — the recycler mechanism
 

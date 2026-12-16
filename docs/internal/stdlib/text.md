@@ -17,7 +17,9 @@ fn greeting(name : string) : string ! ParseException {
 
 ## `std/text` — string operations (internal lowering targets)
 
-The per-`string` operations are the **builtin methods and properties** on the `string` type (`s.length`, `s.substring(a, b)`, `s.toUpperCase()`, …), plus the `+` concatenation operator. Sema lowers each one to a `__`-prefixed free function. The canonical symbol names are pinned in `axle_common::abi::stdlib_text`, for example `STRING_LENGTH = "__stringLength"`, `STRING_CONCAT = "__stringConcat"` and `STRING_CHAR_AT = "__stringCharAt"`. These targets are internal: user code reaches them through the method, property and operator surface, never by name.
+The per-`string` operations are the **builtin methods and properties** on the `string` type (`s.length`, `s.substring(a, b)`, `s.toUpperCase()`, …), plus the `+` concatenation operator. Sema lowers each one to a `__`-prefixed free function.
+
+The canonical symbol names are pinned in `axle_common::abi::stdlib_text`, for example `STRING_LENGTH = "__stringLength"`, `STRING_CONCAT = "__stringConcat"` and `STRING_CHAR_AT = "__stringCharAt"`. These targets are internal: user code reaches them through the method, property and operator surface, never by name.
 
 | lowering target | operation | sig | throws |
 |---|---|---|---|
@@ -45,7 +47,11 @@ The per-`string` operations are the **builtin methods and properties** on the `s
 > **Unverified:** the substring throws and the `-1` answer of `__stringCharAt`
 > were not traced to their bodies.
 
-`__stringHashCode`, `__stringEquals`, `__stringEqualsIgnoreCase` and `__stringCompare` read their operands' byte length through the `byteLength` property. That property lowers to a pure-LLVM header read: `gep -8`, a `load i64`, and a mask that clears `STRING_STATIC_LEN_TAG`. It does not call the `strByteLen` FFI shim (`std/ffi/libc/cstr`). Both operands are non-nullable `string`s at these call sites, which is the invariant `cmp_strings` enforces before `__stringEquals`. `__stringEquals` is the compare side of every `HashMap<string, V>` probe, and it reads the same key length as the hash does earlier in the same probe, so the two reads can be folded into one.
+`__stringHashCode`, `__stringEquals`, `__stringEqualsIgnoreCase` and `__stringCompare` read their operands' byte length through the `byteLength` property. That property lowers to a pure-LLVM header read: `gep -8`, a `load i64`, and a mask that clears `STRING_STATIC_LEN_TAG`. It does not call the `strByteLen` FFI shim (`std/ffi/libc/cstr`).
+
+Both operands are non-nullable `string`s at these call sites, which is the invariant `cmp_strings` enforces before `__stringEquals`.
+
+`__stringEquals` is the compare side of every `HashMap<string, V>` probe. It reads the same key length as the hash does earlier in the same probe, so the two reads can be folded into one.
 
 ### Public free functions
 
@@ -96,9 +102,15 @@ A growable UTF-8 byte buffer, written in pure Axle with no native shim. Its buff
 | `clear` / `reverse` | `() : StringBuilder` |
 | `dispose` (logical clear; the buffer is not released) | `() : void` |
 
-**Growth.** Every writer reserves what it needs first. The reservation doubles the capacity from a floor of 16 until it fits, so `n` appends cost `O(n)` amortised rather than one reallocation per append. The doubling is written in the `alloc; copy; free; publish` form. In a user program, `hir_passes::idioms::realloc_idiom` folds that form into one stamped `realloc`; the stdlib's copy is not folded, because the fold is a property of one `HirProgram` and cannot reach inside the stdlib's bitcode (see [`../sema/analyses/lowering-stamps/allocation.md`](../sema/analyses/lowering-stamps/allocation.md)).
+**Growth.** Every writer reserves what it needs first. The reservation doubles the capacity from a floor of 16 until it fits, so `n` appends cost `O(n)` amortised rather than one reallocation per append.
 
-**Ownership.** `toString` makes exactly one allocation and one copy. The builder keeps its buffer, so a loop that calls `toString` allocates on every iteration. `clear` and `dispose` both keep the capacity for reuse. The backing `i8[]` is reclaimed by the synthesised destructor when the builder leaves scope, so nothing is freed by hand.
+The doubling is written in the `alloc; copy; free; publish` form. In a user program, `hir_passes::idioms::realloc_idiom` folds that form into one stamped `realloc`.
+
+The stdlib's copy is not folded, because the fold is a property of one `HirProgram` and cannot reach inside the stdlib's bitcode (see [`../sema/analyses/lowering-stamps/allocation.md`](../sema/analyses/lowering-stamps/allocation.md)).
+
+**Ownership.** `toString` makes exactly one allocation and one copy. The builder keeps its buffer, so a loop that calls `toString` allocates on every iteration.
+
+`clear` and `dispose` both keep the capacity for reuse. The backing `i8[]` is reclaimed by the synthesised destructor when the builder leaves scope, so nothing is freed by hand.
 
 ```axle
 use std::text::StringBuilder;
@@ -128,13 +140,19 @@ The parse-with-explicit-base form has no method row, because the base is a secon
 |---|---|---|
 | `parseI32Base(s, base)` / `parseI64Base(s, base)` (radix 2 to 36) | `(string, i32) : i32` / `(string, i32) : i64` | `ParseException` |
 
-Text too large for the type throws rather than wrapping. Axle's `+` and `*` wrap, so the shared accumulator runs **negative**. `i64::MIN` has no positive counterpart, so the negative side is the only one that holds every input either sign can produce. The accumulator is tested against its limit before each multiply and before each subtraction. The range check in `parseI32Base` cannot stand in for that test, because by the time it looks, a wrapped value is already inside the range it checks.
+Text too large for the type throws rather than wrapping. Axle's `+` and `*` wrap, so the shared accumulator runs **negative**. `i64::MIN` has no positive counterpart, so the negative side is the only one that holds every input either sign can produce.
+
+The accumulator is tested against its limit before each multiply and before each subtraction. The range check in `parseI32Base` cannot stand in for that test, because by the time it looks, a wrapped value is already inside the range it checks.
 
 ### `class Float`
 
 The `f32` facade holds only what has no receiver: the `parse` producer and the special constants. The value operations are methods on the value, for example `x.toString()`, `x.isNaN()` and `x.sqrt()`. They resolve through `primitive_methods` onto the `__f32*` free functions in `std/numeric/math` and `std/numeric/ieee`.
 
-Parsing round-trips through the `f64` primitive, since widening `f32 → f64` is a lossless cast. The constants and the three predicates are the IEEE encoding read at the narrow width. The facade only delegates: `__f32FromBits`, `__f32IsNaN`, `__f32IsFinite` and `__f32IsInfinite` live in `std/numeric/ieee`, imported here with `use std::numeric::ieee::{…}`. Why the encoding is read rather than `v != v` is argued in [`numeric.md`](numeric.md#ieee-classification-reads-the-encoding).
+Parsing round-trips through the `f64` primitive, since widening `f32 → f64` is a lossless cast. The constants and the three predicates are the IEEE encoding read at the narrow width.
+
+The facade only delegates: `__f32FromBits`, `__f32IsNaN`, `__f32IsFinite` and `__f32IsInfinite` live in `std/numeric/ieee`, imported here with `use std::numeric::ieee::{…}`.
+
+Why the encoding is read rather than `v != v` is argued in [`numeric.md`](numeric.md#ieee-classification-reads-the-encoding).
 
 | Remaining static (no receiver) | Signature | Throws |
 |---|---|---|
@@ -145,7 +163,11 @@ Parsing round-trips through the `f64` primitive, since widening `f32 → f64` is
 
 ### `class Char`
 
-A facade for the same reason: `char` is not a receiver the dispatcher admits. It bridges `char`, a 32-bit Unicode scalar value, and the plain `i32` codepoint form that `string`'s per-character surface (`charAt`, `appendChar`) already uses. `toI32` and `fromI32` are a same-width reinterpretation, since `char` and `i32` are both 4-byte stack slots and a `char`'s storage is its codepoint. Every other method composes on the existing Unicode-aware `string` primitives (case fold, blank test) rather than re-implementing classification.
+A facade for the same reason: `char` is not a receiver the dispatcher admits. It bridges `char`, a 32-bit Unicode scalar value, and the plain `i32` codepoint form that `string`'s per-character surface (`charAt`, `appendChar`) already uses.
+
+`toI32` and `fromI32` are a same-width reinterpretation, since `char` and `i32` are both 4-byte stack slots and a `char`'s storage is its codepoint.
+
+Every other method composes on the existing Unicode-aware `string` primitives (case fold, blank test) rather than re-implementing classification.
 
 | Remaining static (no receiver) | Signature | Throws |
 |---|---|---|
@@ -255,10 +277,13 @@ Context escapers. `sqlEscapeLiteral` is not a substitute for a prepared statemen
 
 `htmlUnescape` leaves a numeric reference to NUL (`&#0;`) as written: a string never carries a NUL.
 
-`shellQuoteWindows` refuses what `cmd.exe` cannot be given as text — `%`, CR, LF, and a backslash directly before a quote — as the subprocess encoder does, and doubles a trailing run of backslashes so it cannot escape the closing quote.
-| `shellQuotePosix(s)` | `(string) : string` | |
+`shellQuoteWindows` refuses what `cmd.exe` cannot be given as text — `%`, CR, LF, and a backslash directly before a quote — as the subprocess encoder does. It doubles a trailing run of backslashes so it cannot escape the closing quote.
+
+| fn | sig | throws |
+|---|---|---|
+| `shellQuotePosix(s)` | `(string) : string` | — |
 | `shellQuoteWindows(s)` | `(string) : string` | `IllegalArgumentException` |
-| `sqlEscapeLiteral(s)` | `(string) : string` |
+| `sqlEscapeLiteral(s)` | `(string) : string` | — |
 
 ## `std/text/uuid`
 
@@ -305,7 +330,13 @@ Strict SemVer 2.0.0. Comparison follows the precedence rules, so `1.10.0` sorts 
 
 `hashStringSeeded` is the internal `HashMap<string, V>` and `HashSet<string>` hash. It reads a message's tail without a loop: one overlapping `__string_word_at` from eight bytes up, two overlapping `__string_word32_at` from four to seven bytes, and the first, middle and last `__string_byte_at` below four bytes.
 
-The `hash_key` compiler builtin routes string keys here, see `axle_codegen_lowering::builtins::hash`. The pair `(k0, k1)` is the process-random 128-bit key held in `@axle_hash_seed_lo` and `_hi`. The key is drawn at `main`'s prologue under the `uses_hash_key` stamp (see [`../sema/analyses/shape.md`](../sema/analyses/shape.md)). So `hash_key(s)` and the key-zero `hashString(s)` agree only when the seed is dead. The sample `tests/samples/compile_pass/collections/hashmap_seed_is_process_random.axle` asserts that. Every hash function in this module reads `s`'s byte length through the `byteLength` property, never through the `strByteLen` FFI shim. That is why `__stringEquals` and the hash can fold their length reads into one (see the note above on `__stringEquals`).
+The `hash_key` compiler builtin routes string keys here, see `axle_codegen_lowering::builtins::hash`. The pair `(k0, k1)` is the process-random 128-bit key held in `@axle_hash_seed_lo` and `_hi`.
+
+The key is drawn at `main`'s prologue under the `uses_hash_key` stamp (see [`../sema/analyses/shape.md`](../sema/analyses/shape.md)). So `hash_key(s)` and the key-zero `hashString(s)` agree only when the seed is dead.
+
+Guard: `tests/samples/compile_pass/collections/hashmap_seed_is_process_random.axle` asserts that.
+
+Every hash function in this module reads `s`'s byte length through the `byteLength` property, never through the `strByteLen` FFI shim. That is why `__stringEquals` and the hash can fold their length reads into one (see the note above on `__stringEquals`).
 
 ## `std/text/checksum`
 

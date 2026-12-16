@@ -27,7 +27,9 @@ the `__axle_stdlib_<stem>_*` symbol of its native pair.
 
 **Crossing the OS boundary is not the answer.** The line does not fall at "the
 OS-boundary modules", because `@target(os = …)` puts the platform split inside
-the language. A `.axle` declaration gated on a target is *removed before any
+the language.
+
+A `.axle` declaration gated on a target is *removed before any
 name is registered*, so it is never typechecked against the other target's
 world and may bind that platform's own syscall directly
 ([`../overview/ports.md`](../overview/ports.md)). Two gated `extern "C"`
@@ -57,6 +59,7 @@ its **bitcode**. A staticlib fuses its codegen units into one object, so a singl
 `std` symbol undefined in that object makes the linker pull `std`'s whole
 codegen unit — the panic hook, the DWARF backtrace reader, the symbol demangler
 — into *every* compiled Axle program, whether or not the code is ever reached.
+
 Moving a module to `.axle` does not route that edge somewhere better: the object
 that carried it stops existing.
 
@@ -82,7 +85,9 @@ the unresolved name it is (E0014) rather than resolving to a guess:
 
 A candidate *below* the written path is not a match either: `a/b` and a module
 `a/b/b` share the stem `b`, and answering the child would turn a namespace into
-one of its own members. The stdlib build collapses that shape before it gets
+one of its own members.
+
+The stdlib build collapses that shape before it gets
 here (`axle/lang/lang.axle` is the module `std/lang`), so the case is a guard
 rather than a bug.
 
@@ -222,7 +227,13 @@ Four sections, plus one vocabulary that is not in the file at all:
 
 `axle_stdlib/build.rs` compiles every `axle/**.axle` module with the in-tree compiler (build-time dogfood), embeds the resulting bitcode into the crate as `STDLIB_BITCODE`, and bincode-serialises the per-class metadata into `STDLIB_METADATA`. Both blobs are surfaced as `pub const` byte slices.
 
-**The blobs are compiled for the crate's target, not for the machine running the build script.** A build script runs on the host, and the release's Windows compiler is cross-built on Linux, so the host is the wrong answer. `TargetFacts::of_cargo_build_env()` in `axle_common::target` reads cargo's `CARGO_CFG_TARGET_OS` / `CARGO_CFG_TARGET_ARCH` through `Platform::from_rust_target_os` / `Arch::from_rust_target_arch` — the mapping behind `Platform::host()`, so the blob's target is the one the compiler embedding it calls its host — and the build script hands it to both sema (`AnalyzeOptions::target`, which decides every `@target(…)` arm) and `Compiler::with_target` (triple and data layout). An unset variable, or an OS or architecture the compiler has no port of, is a typed `CargoTargetError` that fails the build, never a fallback to the host. `axle_runtime/build.rs` calls the same function for `runtime.bc`, so the two blobs cannot disagree on how a target is read. A blob compiled for the build host carries that host's triple into every fold (LLVM's "Linking two modules of different target triples" warning) and that host's `@target` selection into every program. `check_platform_cross.sh` reads the triple back out of each blob it cross-builds.
+**The blobs are compiled for the crate's target, not for the machine running the build script.** A build script runs on the host, and the release's Windows compiler is cross-built on Linux, so the host is the wrong answer.
+
+`TargetFacts::of_cargo_build_env()` in `axle_common::target` reads cargo's `CARGO_CFG_TARGET_OS` / `CARGO_CFG_TARGET_ARCH` through `Platform::from_rust_target_os` / `Arch::from_rust_target_arch` — the mapping behind `Platform::host()`, so the blob's target is the one the compiler embedding it calls its host — and the build script hands it to both sema (`AnalyzeOptions::target`, which decides every `@target(…)` arm) and `Compiler::with_target` (triple and data layout). An unset variable, or an OS or architecture the compiler has no port of, is a typed `CargoTargetError` that fails the build, never a fallback to the host.
+
+`axle_runtime/build.rs` calls the same function for `runtime.bc`, so the two blobs cannot disagree on how a target is read.
+
+A blob compiled for the build host carries that host's triple into every fold (LLVM's "Linking two modules of different target triples" warning) and that host's `@target` selection into every program. `check_platform_cross.sh` reads the triple back out of each blob it cross-builds.
 
 `axle_cli::pipeline` deserialises `STDLIB_METADATA` (+ `RUNTIME_METADATA`) **once per process** behind a `OnceLock` — through `StdlibMetadata::decode_checked`, which verifies each blob's `schema_version` against `CURRENT_SCHEMA_VERSION` (a stale or corrupt embedded blob is a typed `MetaDecodeError`, surfaced as the "binary is corrupt, reinstall" case rather than a raw bincode panic) — and feeds the merged class table to `AnalyzeOptions::with_stdlib`. `axle_codegen::Compiler::link_with_stdlib` links the user bitcode against `STDLIB_BITCODE` before `lld` runs.
 
@@ -239,9 +250,15 @@ Both blobs enter a driver at **link** time, so `cargo build -p axle_stdlib` refr
 - `build.rs` hashes every input under `fingerprint::SOURCE_ROOTS` (`axle/`, `native/`, `build.rs`, `build_modules/`) and stamps the digest into the crate as `STDLIB_SOURCE_FINGERPRINT`, alongside the tree it read from (`STDLIB_SOURCE_DIR`). The stamp resolves when `src/lib.rs` compiles — the same moment the blobs are `include_bytes!`'d — so digest and blobs are always one snapshot.
 - `axle_stdlib_drift::source_drift()` re-hashes that tree at run time. `axle_cli::stdlib_guard::ensure_fresh_stdlib` calls it once at startup, for the commands that read stdlib contracts (`build` / `run` / `check` / `bench` / `profile` / `ports`; `new` and `fmt` never load metadata), and refuses to compile against a binary whose embedded stdlib has diverged from the source tree. `axle-mcp` reports the same answer from its health tools, and `axle-lsp` shows it to the editor once at `initialized` (`stdlib::stale_stdlib_warning`) — a server has no command to refuse, but hover and diagnostics would otherwise answer from contracts the stdlib source does not have.
 
-**The consumer is its own crate, and that is the point.** `axle_stdlib` is built `crate-type = ["staticlib", "rlib"]`, and the staticlib is linked into every program the compiler produces. Re-hashing a tree walks a directory — `read_dir`, `metadata`, `Path::join` — and those name `std` entry points; an archive's object is taken all or nothing, so one of them in `axle_stdlib`'s own object drags `std`'s unit, the panic hook and the DWARF backtrace reader into a `fn main() { return 0; }`. A cargo feature would not have closed it either: features unify across a build graph, so any command that also built `axle_cli` would switch the walk back on for the archive, with nothing going red. `axle_stdlib` keeps the two `env!` strings, which carry no code.
+**The consumer is its own crate, and that is the point.** `axle_stdlib` is built `crate-type = ["staticlib", "rlib"]`, and the staticlib is linked into every program the compiler produces. Re-hashing a tree walks a directory — `read_dir`, `metadata`, `Path::join` — and those name `std` entry points; an archive's object is taken all or nothing, so one of them in `axle_stdlib`'s own object drags `std`'s unit, the panic hook and the DWARF backtrace reader into a `fn main() { return 0; }`.
 
-The digest is **content**-addressed, never mtime-addressed: a `git checkout` or a `touch` rewrites mtimes without changing a byte, and an mtime comparison would reject a binary that is in fact correct. Every failure to read the tree degrades to `SourceDrift::Unavailable` (the installed-compiler case, where the sources were never there), so the guard can report staleness but never invent it. Since it runs before every build of a checkout, the files are read on a few threads at once and folded afterwards in sorted order, eight bytes per FNV step: the digest depends on the bytes alone, never on which thread read them.
+A cargo feature would not have closed it either: features unify across a build graph, so any command that also built `axle_cli` would switch the walk back on for the archive, with nothing going red.
+
+`axle_stdlib` keeps the two `env!` strings, which carry no code.
+
+The digest is **content**-addressed, never mtime-addressed: a `git checkout` or a `touch` rewrites mtimes without changing a byte, and an mtime comparison would reject a binary that is in fact correct. Every failure to read the tree degrades to `SourceDrift::Unavailable` (the installed-compiler case, where the sources were never there), so the guard can report staleness but never invent it.
+
+Since it runs before every build of a checkout, the files are read on a few threads at once and folded afterwards in sorted order, eight bytes per FNV step: the digest depends on the bytes alone, never on which thread read them.
 
 `SOURCE_ROOTS` is also what `build.rs` feeds to `cargo:rerun-if-changed=`, so cargo's rebuild trigger and the guard's watch set are one declaration and cannot drift apart.
 

@@ -42,39 +42,46 @@ helpers need `use std::sys::…;`.
 compiled program already leaves through that symbol, and a shim in front of
 it would be a second answer to what flushes and in what order. `gc` is a
 pure-Axle no-op — Axle has no collector, so there is nothing for a shim to
-call. The property table is the one member of this group that stays native:
+call.
+
+The property table is the one member of this group that stays native:
 it is process-wide mutable state, and Axle has no module-level `mut`.
 
 `now` and `nanoTime` are the runtime's `ffi/os_time.rs` seen from Axle — the
 natives call `wall_clock_millis` / `monotonic_nanos` and hold no clock of
 their own. One implementation for the question, and the platform lives in the
 `sys` blocks `check_platform_cross.sh` compiles for every target it names.
+
 `nanoTime` is therefore anchored where the platform anchors it (boot), not at
 process start: only differences between two readings are meaningful, which is
 what its contract says.
 
 `sleep` is the runtime's `__axle_sleep`, and it is declared `@wait(parks)`: a
 task parks on a timer its carrier settles (`wait::sleep_in_task`), so the other
-tasks sharing the thread keep running through the pause; a plain frame has
-nothing else to run and sleeps its thread (`ffi/os_sleep.rs`). A non-positive
-duration is a no-op. Being a parking native, it is refused in an `async fn`
-(E0767) — `await Async::sleep(ms)` is the coroutine world's pause.
+tasks sharing the thread keep running through the pause. A plain frame has
+nothing else to run and sleeps its thread (`ffi/os_sleep.rs`).
+
+A non-positive duration is a no-op. Being a parking native, it is refused in an
+`async fn` (E0767) — `await Async::sleep(ms)` is the coroutine world's pause.
 
 `osName`, `osArch` and the three separators are **pure Axle over
 `target::os` / `target::arch`** — a `match` over the build's own target,
 which the compiler substitutes while lowering, so the scrutinee is a literal
-by the time any pass sees it and the backend keeps one arm. There is no
-native shim behind them, and so no second place the answer to "which OS" is
+by the time any pass sees it and the backend keeps one arm.
+
+There is no native shim behind them, and so no second place the answer to "which OS" is
 decided. A `match` and not `@target(…)` because every arm typechecks on
 every target; `@target` is for a declaration that could not.
 
 `osVersion` is Axle over the `osVersionRaw()` seam, which asks the OS and
 answers `""` when it will not say — `uname(2)`'s `release` field on unix,
-`ntdll!RtlGetVersion` reached through `GetProcAddress` on Windows. Neither
-runs a shell: reading a version string by spawning `uname -r` / `cmd /c ver`
+`ntdll!RtlGetVersion` reached through `GetProcAddress` on Windows.
+
+Neither runs a shell: reading a version string by spawning `uname -r` / `cmd /c ver`
 costs a process, and reaching that through `std::process` costs every
-compiled program a link edge into `std`. `RtlGetVersion` and not
-`GetVersionExW` because the documented entry point answers the version the
+compiled program a link edge into `std`.
+
+`RtlGetVersion` and not `GetVersionExW` because the documented entry point answers the version the
 binary's *manifest* claims, which for an unmanifested one is Windows 8
 forever; `GetProcAddress` and not an import so no library joins the link line
 of every Axle program to read a string. The fallback to `osName()` lives in
@@ -104,7 +111,9 @@ Argv, the environment and the working directory come from the runtime's
 one-symbol-per-question seams (`axle_rt_arg_count` / `axle_rt_arg_at`,
 `axle_rt_env_get` / `_is_set` / `_set` / `_unset`, `axle_rt_getcwd` and
 `axle_rt_chdir`), bound
-in `std/ffi/env`, `std/ffi/args` and `std/ffi/path`. They are the runtime's and not libc's because Windows
+in `std/ffi/env`, `std/ffi/args` and `std/ffi/path`.
+
+They are the runtime's and not libc's because Windows
 keeps both argv and the environment as UTF-16 and only the wide entry points
 read them without loss: libc's narrow view is the same table rendered through
 the process code page, so a value holding anything outside it comes back
@@ -115,7 +124,9 @@ the one query whose *name* diverges — `getpid` on unix, `_getpid` on the
 Windows CRT — so each is declared under `@target(os = …)` beside the one
 function that calls it, which is also why it is not re-exported through
 `std/ffi/libc`: a gated declaration cannot be reached through a
-target-agnostic `use`. `abort` has one spelling everywhere and lives in
+target-agnostic `use`.
+
+`abort` has one spelling everywhere and lives in
 `std/ffi/libc/proc` as `libcAbort`. Neither goes through `std::process`,
 which is a link edge into `std` and pulls the panic hook and the backtrace
 printer into every compiled program.
@@ -172,7 +183,9 @@ whichever name owns it.
 | `close` (kills child if still running) | `() : void` | `IOException` |
 
 `getStdout` and `getStderr` decode the captured bytes for Axle source and
-never raise. Two substitutions are lossy by design: a byte sequence that is
+never raise.
+
+Two substitutions are lossy by design: a byte sequence that is
 not UTF-8 becomes `U+FFFD`, and so does an interior NUL, which an Axle
 `string` cannot carry across the C boundary. The bytes around either
 substitution stay readable. Binary output belongs to a stream the caller
@@ -181,7 +194,9 @@ redirects, not to these accessors.
 `destroy()` ends the child through a kill handle the process state keeps
 apart from the child, so it reaches a child a `waitFor` is parked on (the wait
 returns the killed status); a second `waitFor` waits for the first to record
-the status and answers it. On unix the handle names the pid only while it is
+the status and answers it.
+
+On unix the handle names the pid only while it is
 unreaped — the wait blocks in `waitid(WNOWAIT)` and reaps under the lock a
 kill reads — and on Windows it is a share of the process handle.
 
@@ -207,11 +222,15 @@ what an exit status is when the platform has no number for one (`-1`), and
 the vocabulary a refusal is reported in.
 
 **A death with no exit number reads `-1` on both platforms.** On unix that is
-a signal death (`WIFEXITED` false). On Windows a fault death carries an
+a signal death (`WIFEXITED` false).
+
+On Windows a fault death carries an
 NTSTATUS exception code with its top bit set (`0xC000_0005` for an access
 violation), which as an `i32` would be a large negative number no program
-produced; `exit_status` maps any code with that bit to `-1`, the same
-"no exit number" answer. A code with the bit clear keeps its value. A C
+produced. `exit_status` maps any code with that bit to `-1`, the same
+"no exit number" answer.
+
+A code with the bit clear keeps its value. A C
 `exit(-1)` arrives as `0xFFFF_FFFF` and still reads `-1`; any other negative
 exit status (`exit(-2)`) also has the bit set and collapses to `-1` too.
 
