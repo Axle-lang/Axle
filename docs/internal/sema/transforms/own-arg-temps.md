@@ -1,20 +1,22 @@
 # `own_arg_temps` — naming an owned rvalue so a release can be filed
 
-Pass: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps.rs` and its
-walk, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs`.
-Row: a blocking-checks schedule row, after `ownership` and before
-`drop_insertion`, whose vocabulary it widens.
+| Item | Where |
+|---|---|
+| Pass | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps.rs` |
+| Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` |
+| Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
 
 ## Why it exists
 
 Every provenance of sole ownership `drop_insertion` recognises is recognised in
-initialiser position, against a `VariableDecl`'s local. A value that never
-becomes a local is never released: without this pass, `sum(make(), 3)` would free
-nothing it allocates, where `let b = make(); sum(b, 3)` frees all of it.
+initialiser position, against a `VariableDecl`'s local.
 
-The pass therefore decides nothing about ownership. It names the argument and
-lets the analysis that works on names decide, including withholding a release
-for an argument the callee takes with `own` (a move out of the temp).
+A value that never becomes a local is never released. Without this pass, `sum(make(), 3)`
+would free nothing it allocates, where `let b = make(); sum(b, 3)` frees all of it.
+
+The pass therefore decides nothing about ownership. It names the argument, and lets the
+analysis that works on names decide. That includes withholding a release for an argument
+the callee takes with `own` (a move out of the temp).
 
 ## A `new T(…)` argument
 
@@ -46,18 +48,20 @@ evaluated them.
 
 ## The order rule
 
-A lifted argument lands ahead of every operand left behind, so it is lifted only
-while each operand before it is **inert** (`is_inert`: a storage read, a
-constant, or an integer width change of one), or is a plain scalar that is
-itself moved into a temp to keep its place.
+A lifted argument lands ahead of every operand left behind. So it is lifted only while
+each operand before it is either:
+
+- **inert** (`is_inert`: a storage read, a constant, or an integer width change of one), or
+- a plain scalar that is itself moved into a temp to keep its place.
 
 `peek(new A()) + peek(new B())` becomes `let a = new A(); let first = peek(a);
 let b = new B();` and the expression `first + peek(b)`.
 
-An acting operand that is not a plain scalar (an object, a handle) cannot be
-copied into a temp without a second owner, so it closes the walk: what follows
-it leaks. A read of a binding whose address is taken somewhere in the function
-is an acting operand too, since a lifted call can write it through the pointer.
+An acting operand that is not a plain scalar (an object, a handle) cannot be copied into a
+temp without a second owner. So it closes the walk: what follows it leaks.
+
+A read of a binding whose address is taken somewhere in the function is an acting operand
+too, since a lifted call can write it through the pointer.
 
 The receiver's handle and an indirect call's callee expression are evaluated
 with the call and obey the same rule: a handle read out of an index or a call

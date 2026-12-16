@@ -183,7 +183,9 @@ a second release.
 Whether the holder is the payload's only holder is the field plan's question, asked
 once, after the transforms (the plan of
 [`reclaim.md`](../../sema/transforms/drop-insertion/reclaim.md#field-reclaim) restricted to
-enum fields). The destructor does not wait for it: it is built with the teardown of every
+enum fields).
+
+The destructor does not wait for it. It is built with the teardown of every
 enum field whose payload owns a resource, as a candidate, and a class holding such a field
 receives a destructor by the field's type alone (`teardown_set.rs`, reason 2), so the arena
 and constructor-inlining gates see the class as owning before any proof exists.
@@ -208,7 +210,9 @@ A whole-enum copy bound to a local (`let t = h.s`) is a view of the payload, jud
 view an accessor returns (`AccessorViews`, `fields/accessor_views.rs`). It keeps the field
 eligible while the holder is a name (`h`, a parameter or `self`, never a temporary) and every
 read of the copy leaves it in place: a `match` over it whose binders are read only as numbers,
-or a lent argument whose result names no storage. It disqualifies the field when the copy
+or a lent argument whose result names no storage.
+
+It disqualifies the field when the copy
 escapes, when a store the function can reach rebinds the field, or when the function can
 release an object (`FieldWriters::may_release_a_holder`: it overwrites a pointer-carrying place,
 runs a release statement or passes a pointer to a callee that takes it over), which would run
@@ -229,10 +233,14 @@ stored twice, or moved under a loop it is declared outside of keeps the payload 
 | a teardown left where the plan refutes it | the pruning missed a candidate: a free under a copy | internal error |
 | a field the plan proves sole-held that no destructor tears down | the payload leaks at teardown | internal error |
 
-A field an author's `drop()` keeps counts as torn down: its fate is the author's. A field
+A field an author's `drop()` keeps counts as torn down: its fate is the author's.
+
+A field
 the plan merely never saw stored is not accused: the destructor frees what a constructor
 stored, and no copy exists to read it. The non-enum releases are decided by the type, so the
-plan cannot refute them; a sole-held one whose holder has no destructor is filed as a
+plan cannot refute them.
+
+A sole-held one whose holder has no destructor is filed as a
 declared leak, `Leaked { HolderWithoutDestructor }` in the kernel's `FieldDecisions`
 table under `FieldScope::Teardown`, and listed under `AXLE_OWNERSHIP_AUDIT`.
 

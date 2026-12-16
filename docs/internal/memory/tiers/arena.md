@@ -17,7 +17,9 @@ An execution context is a thread's own frame or a stackful task running on it.
 A switch is between two contexts of **one** thread, so an arena is only ever
 entered on the thread whose live globals it belongs to: the block of a task
 another carrier is to run crosses before the task has allocated anything, and from
-its first instruction the task stays on that carrier. What a task adds is that
+its first instruction the task stays on that carrier.
+
+What a task adds is that
 a thread hosts *several* live contexts at once, and each takes its own.
 
 **Who decides, who emits.** Sema alone decides that an object lives in the arena
@@ -99,13 +101,17 @@ compiled program calls (`axle_arena_allocate`, `axle_arena_reset`), and
 them.
 
 **The mark and the common reset are inlined — no FFI call on the hot
-path** (the win lands at `-O0`). Codegen packs the mark from three
+path** (the win lands at `-O0`).
+
+Codegen packs the mark from three
 thread-local globals — `(chunks_len << 48) | (bigs_len << 32) | (cursor &
 0xFFFFFFFF)` — the exact layout the runtime `axle_arena_mark` produces. The
 inlined reset unpacks the marked counts and, when they still equal the live
 `@axle_arena_chunks_len` / `@axle_arena_bigs_len` globals (no chunk swap /
 big alloc since the mark), rewinds with a bare `store` to
-`@axle_arena_cursor`. `axle_arena_reset_to_mark` is entered only on the cold
+`@axle_arena_cursor`.
+
+`axle_arena_reset_to_mark` is entered only on the cold
 edge where chunks/bigs must be popped and freed — it then writes every
 global back, including the two counts. The runtime cannot name these
 globals, so each slow-path call is handed their addresses.
@@ -143,7 +149,9 @@ runtime could not reach. `save` moves the live globals into one context's blob,
 `load` moves another's back, and the pair is an involution.
 
 The blob's block comes from the runtime (`axle_arena_blob_alloc` / `_free`), not
-from the module's `malloc` / `free`. The blob lives as long as its context, and
+from the module's `malloc` / `free`.
+
+The blob lives as long as its context, and
 the main thread's frame releases its own only at process end, so a counted
 allocation would show as a leak in the `--alloc-stats` tally; the runtime-owned
 pair is uncounted at both ends, which keeps the tally from skewing.
@@ -170,6 +178,7 @@ memory goes later.
 Does any function of the final HIR allocate in the arena (`uses_arena` /
 `uses_arena_finalizers`)? It is asked of the program rather than of `main`,
 because the function that allocates is rarely the one that hosts the switch.
+
 A false negative leaves the runtime holding no operations table: the switch
 then moves the chunk bookkeeping while the five globals stay where they were —
 an arena a parked context cannot get back, silently.
@@ -303,7 +312,9 @@ rewind closes every run of its declaration:
 | anywhere else under a loop: a `for` init, a block-valued expression | nothing before the function returns | never: the heap frees it each turn |
 
 The rewind is stamped by `loop_arena_scope` in the analyses phase, after
-`drop_insertion` has decided the buffer owes no release. So the escape pass asks
+`drop_insertion` has decided the buffer owes no release.
+
+So the escape pass asks
 the loop's question first, through the same engine and the same descent:
 
 ```
@@ -319,7 +330,9 @@ the loop's question first, through the same engine and the same descent:
 
 `Placeable` counts every allocation that may still reach the arena: a
 `new T()` object `escape_promote` has not judged yet, and a buffer of the
-arena's shape whatever its verdict. `Placed` counts what the tiers say once they
+arena's shape whatever its verdict.
+
+`Placed` counts what the tiers say once they
 are stamped. The first set holds the second and every gate of the check is
 monotone in it, so a loop whose buffer was bumped is a loop the late pass
 stamps. A loop the early reading refuses keeps its buffer on the heap, freed
@@ -349,7 +362,9 @@ otherwise.
 The children are allocated inside the constructor, where the write target
 is `self` — a receiver parameter — so the per-function escape walker would
 treat them as escaping and keep them on the heap. The
-`axle_sema_passes::hir_passes::dispatch::ctor_inline` pre-check pass lifts that. At a
+`axle_sema_passes::hir_passes::dispatch::ctor_inline` pre-check pass lifts that.
+
+At a
 `let p = new C(pure args)` site whose class `C` is a base-less
 **synth-only-dtor** container with a straight-line constructor (one
 `self.field = new LeafChild(...)` or pure-leaf per field), it splices the
@@ -366,7 +381,9 @@ through a **local** receiver. The `owned_stack` step (between the stack
 pass and the arena sub-pass) then promotes each single-write owned-heap
 **leaf** child of a `StackAlloc` container to `StackAlloc` too — no
 fixpoint needed, since the container being stack is itself the proof it
-doesn't escape. When **every** owned field is promoted the container is
+doesn't escape.
+
+When **every** owned field is promoted the container is
 stamped `HirLocal::frame_reclaims_owned_graph` and `drop_insertion`
 **elides** its `StackDtor`: promotion of every child ⟺ elision of the
 destructor is one atomic fact — a stack child freed by `libc::free` would
@@ -384,7 +401,11 @@ is `tests/bench/memory/arena_micro/arena_micro.axle`.
 
 ## When codegen emits the mark and the rewind
 
-For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits the **inlined mark** in the **entry block** — where it dominates every exit — and the **inlined reset** at every exit point. Neither is an FFI call on the hot path: the mark packs the count/cursor globals, and the reset restores the cursor with a bare `store` whenever the counts are unchanged, dropping to `axle_arena_reset_to_mark` only when chunks/bigs must be freed. The decision is made in sema: the `hir_analyses::effects::arena_usage` pass walks each body once and stamps `HirFunction.uses_arena`. Codegen reads that flag off the enclosing `HirFunction` (`current_fn().uses_arena`) and never re-walks the HIR — arena-free functions pay nothing. The pass runs once, ahead of the rewrites that declare they destroy no fact, so the claim is checked rather than trusted: `axle_sema/tests/arena_stamp_agreement.rs` recomputes the answer from every corpus function's final body and refuses a body holding an arena allocation under a `false` stamp.
+For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits the **inlined mark** in the **entry block** — where it dominates every exit — and the **inlined reset** at every exit point. Neither is an FFI call on the hot path: the mark packs the count/cursor globals, and the reset restores the cursor with a bare `store` whenever the counts are unchanged, dropping to `axle_arena_reset_to_mark` only when chunks/bigs must be freed.
+
+The decision is made in sema: the `hir_analyses::effects::arena_usage` pass walks each body once and stamps `HirFunction.uses_arena`. Codegen reads that flag off the enclosing `HirFunction` (`current_fn().uses_arena`) and never re-walks the HIR — arena-free functions pay nothing.
+
+The pass runs once, ahead of the rewrites that declare they destroy no fact, so the claim is checked rather than trusted: `axle_sema/tests/arena_stamp_agreement.rs` recomputes the answer from every corpus function's final body and refuses a body holding an arena allocation under a `false` stamp.
 
 Emit order at return:
 1. Flush pending `defer`s (LIFO)
@@ -484,7 +505,9 @@ What runs instead is a **list the allocation sites build**. When
 `Trivial`, the site emits `axle_arena_push_finalizer(ptr, dtor)`; the rewind
 drains the list LIFO down to the frame's mark before reclaiming the chunks. One
 push per object that *carries* a destructor, nothing for the POD case — so the
-bulk-reclaim model holds, because the list holds only what needs it. The frame's
+bulk-reclaim model holds, because the list holds only what needs it.
+
+The frame's
 finalizer count is a separate fact, read by a real call (`axle_arena_finalizers_len`)
 rather than another field of the mark word — a count that must be
 re-read after any nested registration has no inlined fast path to justify
@@ -514,7 +537,9 @@ cur`, and a loop that stores each turn's object into an outer local, put every
 value the slot ever held in the arena: the store releases nothing, and the
 rewind drains them all, newest first. A `drop()` the program observes therefore
 runs late there — the contract the user pages state for the arena — never at
-the store. Keeping such a class on the heap at an overwrite would hold one
+the store.
+
+Keeping such a class on the heap at an overwrite would hold one
 slot's values in two tiers and release them in two shapes, which is how the
 heap path came to free one object of `prev = cur` and skip the other.
 
@@ -600,7 +625,11 @@ the dominant per-iteration allocation pattern.
 
 A chunk is the full `CHUNK_SIZE` (64 KiB) backing allocation with **no in-band header** — metadata lives out of band in the Rust-side `ArenaChunk { ptr, layout, legacy_cursor }`, so the entire 64 KiB is usable. The inlined fast path tracks its own bump cursor in the codegen-emitted thread-local globals `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end`, plus `@axle_arena_chunks_len` / `@axle_arena_bigs_len` (the live table counts the inlined mark packs and the inlined reset compares); the legacy `axle_arena_allocate` entry point uses the per-chunk `legacy_cursor`.
 
-The fast path does not *read* those three globals per allocation. All three live in entry-block slots whose address never escapes, so `mem2reg` promotes them to φs and a call-free allocation loop is register arithmetic with no thread-local traffic at all. LLVM cannot do this on its own at any level: the globals' addresses are handed to `axle_arena_alloc_slow`, and the loop stores through arena pointers, so alias analysis must assume a store may have written them. The cursor flows one way (the fast path bumps the slot; `sync_arena_cursor` flushes it to the global before every call, so a callee's mark sees the current position) and the chunk base / cap flow the other (the runtime is their only writer; `refill_chunk_slots` reloads them after the inlined slow path, after the cold reset branch, and after any call). The one exception is a runtime call whose catalogue row writes nothing — the exception poll, a string header read: it can neither mark nor swap a chunk, so the runtime-call door neither flushes before it nor refills after it. Base and cap are created and refilled as a pair — a base cached against a cap that is not its own would allocate past the end of a chunk.
+The fast path does not *read* those three globals per allocation. All three live in entry-block slots whose address never escapes, so `mem2reg` promotes them to φs and a call-free allocation loop is register arithmetic with no thread-local traffic at all. LLVM cannot do this on its own at any level: the globals' addresses are handed to `axle_arena_alloc_slow`, and the loop stores through arena pointers, so alias analysis must assume a store may have written them.
+
+The cursor flows one way (the fast path bumps the slot; `sync_arena_cursor` flushes it to the global before every call, so a callee's mark sees the current position) and the chunk base / cap flow the other (the runtime is their only writer; `refill_chunk_slots` reloads them after the inlined slow path, after the cold reset branch, and after any call). The one exception is a runtime call whose catalogue row writes nothing — the exception poll, a string header read: it can neither mark nor swap a chunk, so the runtime-call door neither flushes before it nor refills after it.
+
+Base and cap are created and refilled as a pair — a base cached against a cap that is not its own would allocate past the end of a chunk.
 
 Chunks are kept in a per-context freelist; a rewind returns them to it — capped at `MAX_FREELIST_CHUNKS` (8, ≈ 512 KiB resident per context) rather than to libc, beyond which the chunk's backing alloc is dropped.
 
@@ -615,7 +644,9 @@ alignment and compares the new cursor against the chunk end.
 leaves it a multiple of *some* site's alignment, but `align` is per site:
 `abi_alignment(st)` clamped to `ARENA_ALIGN`. After a `class P { var a : i32 }`
 the cursor is a multiple of 4, and a following `class Q` holding an `i64` needs
-the mask or it receives a misaligned slot. Eliding it would need a whole-module
+the mask or it receives a misaligned slot.
+
+Eliding it would need a whole-module
 floor over every arena site's clamped alignment. That is neither a local fact
 (the cursor's reaching definitions include the entry mark and the slow-path
 load), nor one codegen may derive (CONV-001), nor one sema can compute, being an
@@ -628,7 +659,9 @@ claim rests on the arena's bounds: every writer of `@axle_arena_cursor` leaves i
 in `[0, CHUNK_SIZE]` (the fast path stores a `new_cur` the branch has just proven
 `<= end`, the slow path stores the runtime's `aligned + size` under the same
 ceiling), `align - 1` is at most `ARENA_ALIGN - 1`, and `size_const` is one
-object's `store_size`. Both sums stay under `CHUNK_SIZE + ARENA_ALIGN +
+object's `store_size`.
+
+Both sums stay under `CHUNK_SIZE + ARENA_ALIGN +
 sizeof(T)`, far below `i64::MAX` signed or unsigned. The flags are what let
 SCEV fold the round-up across a chunk's successive allocations.
 

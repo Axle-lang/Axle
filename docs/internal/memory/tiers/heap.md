@@ -11,7 +11,10 @@ that, and the binding's scope exit frees it exactly once.
 - Sema emits `HirExprKind::HeapAlloc` by default for any `new T(...)`.
 - If escape analysis doesn't re-route it to `StackAlloc`, and context is neither arena nor shared, it stays `HeapAlloc`.
 
-A single-object `new T(...)` lowers to `libc::malloc`, except for a stdlib handle class. That class is an `i64` registry handle returned by its native `_new`, and no struct is allocated. The huge-page allocator ([`huge-alloc.md`](huge-alloc.md)) is reached only for large **array** allocations (`T[N]` repeats and `new T[N]`) whose constant total size is ≥ 2 MiB, via the `HirAllocStrategy` stamped by `hir_analyses::alloc_routing`.
+A single-object `new T(...)` lowers to `libc::malloc`, except for a stdlib handle class.
+
+- A stdlib handle class is an `i64` registry handle returned by its native `_new`. No struct is allocated.
+- The huge-page allocator ([`huge-alloc.md`](huge-alloc.md)) is reached only for large **array** allocations (`T[N]` repeats and `new T[N]`) whose constant total size is ≥ 2 MiB. The `HirAllocStrategy` stamped by `hir_analyses::alloc_routing` selects it.
 
 **Routes at a glance.** The heap tier covers single objects and several kinds of
 buffer. Each row names the decider and the release that pairs with the allocator.
@@ -43,19 +46,35 @@ HirExprKind::HeapAlloc(...) → AllocKind::Heap → emit_struct_malloc (libc::ma
                                               + construct_into (constructor call and RTTI tag)
 ```
 
-`lower_alloc` ([`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)) funnels the 4 variants; for Heap it calls `emit_struct_malloc(st)` — the shared choke point onto `libc::malloc` — unconditionally: single-object class allocations are not routed to the huge-page allocator. The signature comes from `malloc`'s `abi::runtime_fn` row rather than from the site, and the choke point is what makes the struct allocation carry the same alignment and byte-count claims the array path attaches; a pointer with neither is a pointer LLVM will not hoist a load through.
+`lower_alloc` ([`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)) funnels the 4 variants. For Heap it calls `emit_struct_malloc(st)`, the shared choke point onto `libc::malloc`, unconditionally. Single-object class allocations are not routed to the huge-page allocator.
+
+The signature comes from `malloc`'s `abi::runtime_fn` row rather than from the site. The choke point is also what makes the struct allocation carry the same alignment and byte-count claims the array path attaches. A pointer with neither is a pointer LLVM will not hoist a load through.
 
 ## `unzeroed_alloc` — skip the zero-fill
 
 When sema's [`hir_passes::memory::unzeroed_alloc`](../../sema/transforms/structural.md) proves that a `let arr = T[N];` is immediately overwritten in full by a fill loop — a `for-of` over `0..N` or a counted `while (i < N) { …; i++ }` whose counter starts at `0` — it flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero-init memset and emits plain `malloc` — removing a write of the whole buffer's bytes (element count × element size), which on a large array dwarfs the allocation bookkeeping.
 
-The matching is intentionally narrow: top-level `local[idx] = expr` inside the canonical `for (idx of 0..N)` head, no aliasing of `local`, no nested conditional store, and a stored value whose calls are all direct calls to functions that cannot raise or suspend. One false positive would expose uninitialised memory.
+The matching is intentionally narrow. The store must be all of the following:
 
-The same pass reaches `let arr = new T[n];` over a plain scalar, with a count that is a literal or a local or parameter nothing writes before the loop: it stamps `DataInit::Unzeroed` on the `NewArray`, and the clearing pass disappears (see [`dynamic-arrays.md`](dynamic-arrays.md#skipping-the-clearing-pass)).
+- a top-level `local[idx] = expr` inside the canonical `for (idx of 0..N)` head;
+- on a `local` that nothing else aliases;
+- not a nested conditional store;
+- a store whose value's calls are all direct calls to functions that cannot raise or suspend.
+
+One false positive would expose uninitialised memory.
+
+The same pass reaches `let arr = new T[n];` over a plain scalar. The count must be a literal, or a local or parameter nothing writes before the loop. The pass then stamps `DataInit::Unzeroed` on the `NewArray`, and the clearing pass disappears (see [`dynamic-arrays.md`](dynamic-arrays.md#skipping-the-clearing-pass)).
 
 ## `NewArray` — dynamic-size arrays
 
-`HirExprKind::NewArray(HirNewArray)` for `new T[count]`. Heap, except a constant-count buffer of plain scalars that only its own frame reaches, which sema places in the frame (`HirAllocStrategy::StackAlloca`, no allocator call and no release — see [`dynamic-arrays.md`](dynamic-arrays.md) §"The frame-resident buffer"); everything below describes the heap buffer. A `count` of zero is a valid empty allocation: the buffer always carries the `[capacity|length]` header, so the real request is `header + 0` bytes, never a platform-dependent `malloc(0)`.
+`HirExprKind::NewArray(HirNewArray)` for `new T[count]`.
+
+- Heap, by default.
+- A constant-count buffer of plain scalars that only its own frame reaches is placed in the frame by sema (`HirAllocStrategy::StackAlloca`, with no allocator call and no release; see [`dynamic-arrays.md`](dynamic-arrays.md) §"The frame-resident buffer").
+
+Everything below describes the heap buffer.
+
+A `count` of zero is a valid empty allocation. The buffer always carries the `[capacity|length]` header, so the real request is `header + 0` bytes, never a platform-dependent `malloc(0)`.
 
 ### Size and overflow guards
 
@@ -67,9 +86,19 @@ A heap array carries three guards, and they answer three different questions. Th
 | Bounds | `count x sizeof(elem) + header <= u64::MAX` | the interval `range` records for the count node, read as a `CountBound` | codegen | A wrapped product under-allocates a buffer whose header still records the full count |
 | Allocation refused | the returned pointer is not null | nothing — unconditional | codegen (`axle_codegen_lowering::mem::array_alloc_guards::emit_checked_alloc`) | Without it, the header write goes to `ptr - 8`. Through a null pointer that is a store near the top of the address space, so a refusal would fault with no message. The guard aborts with a message instead |
 
-The third is unconditional because there is no fact to stamp: a machine can refuse any request. It is emitted once per **emitter**, in front of the three allocator tiers rather than inside them — `new T[n]` guards in `mem::new_array`, `T[N](v)` in `aggregates::array::alloc` (`try_calloc_buffer`). Both message with `ARRAY_ALLOC_OUT_OF_MEMORY_MSG` and exit 1, which is what separates it at an abort site from the two above: those name a request the program should never have made, this one a request the machine could not honour.
+The third is unconditional because there is no fact to stamp: a machine can refuse any request. It is emitted once per **emitter**, in front of the three allocator tiers rather than inside them:
 
-Sema's `alloc_routing` runs before interval analysis, so only literal counts are known then. A dynamic `count` gets `ArrayCountCheck::RequireNonNegative` conservatively; `array_count_check_downgrade` re-asks after `range` proves the ceiling and can downgrade to `None` (eliminating the guard); it does the same for the headered `T[n](v)`, both allocations holding the one `count_proof`, so codegen decides neither guard. It is write-monotone — it only ever writes `None` — so an un-run pass leaves every guard standing. A non-negative literal (including `0`) carries `None` from the start.
+- `new T[n]` guards in `mem::new_array`;
+- `T[N](v)` guards in `aggregates::array::alloc` (`try_calloc_buffer`).
+
+Both message with `ARRAY_ALLOC_OUT_OF_MEMORY_MSG` and exit 1. That is what separates it, at an abort site, from the two above: those name a request the program should never have made, and this one names a request the machine could not honour.
+
+Sema's `alloc_routing` runs before interval analysis, so only literal counts are known then.
+
+- A dynamic `count` gets `ArrayCountCheck::RequireNonNegative` conservatively.
+- `array_count_check_downgrade` re-asks after `range` proves the ceiling, and can downgrade to `None` (eliminating the guard). It does the same for the headered `T[n](v)`. Both allocations hold the one `count_proof`, so codegen decides neither guard.
+- The pass is write-monotone: it only ever writes `None`. An un-run pass therefore leaves every guard standing.
+- A non-negative literal (including `0`) carries `None` from the start.
 
 The overflow guard is never elided on the strength of non-negativity: non-negativity is what makes the product's *unsigned* reading meaningful, not what bounds it. What discharges it is stated by `CountBound` (`axle_codegen_lowering::mem::array_size`), one variant per reason a caller has for knowing the total fits:
 

@@ -127,11 +127,11 @@ Each point below is an invariant the memory subsystem keeps end to end.
 - **A branching handle hands over a count from whichever arm runs.** A
   `Shared<T>`-typed `?:`, `match`, `match type` or `??` that a `let`, an assignment, a
   `return` or a body's tail takes gets a `RefcountInc` at each leaf that aliases a live
-  handle (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/refcount_balance/branch_arms.rs`),
-  so the binding's scope-exit decrement meets a count it owns. The leaves are the ones
-  `HirExpr::value_leaves` names, through any nesting and any block tail. Without it
-  `let c = flag ? a : b;` released one of `a` and `b` twice, and `let c = maybe ?? fallback;`
-  did the same.
+  handle (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/refcount_balance/branch_arms.rs`).
+  The binding's scope-exit decrement then meets a count it owns.
+  - The leaves are the ones `HirExpr::value_leaves` names, through any nesting and any block tail.
+  - Without it, `let c = flag ? a : b;` released one of `a` and `b` twice.
+  - `let c = maybe ?? fallback;` did the same.
 - **A `void` body yields nothing.** Lowering parks a block's last statement as
   its result; a `void` function moves it back among the statements
   (`HirBlock::settle_result_as_statement`), so a tail store is not read as the
@@ -172,9 +172,11 @@ Each point below is an invariant the memory subsystem keeps end to end.
 - **Why each projection needs an increment.** Each projection form creates a
   fresh strong reference that `drop_insertion` will release at scope exit. Without
   a matching increment, that release frees the object while the field or element
-  still holds it. A projection chain that carries a side effect (a `Call`) is
-  not incremented: it cannot be re-evaluated for the increment without
-  re-running the effect. A fresh-allocation init already starts the count at 1.
+  still holds it.
+
+  A projection chain that carries a side effect (a `Call`) is not incremented. It
+  cannot be re-evaluated for the increment without re-running the effect. A
+  fresh-allocation init already starts the count at 1.
 - **Balance is held by construction, not by a check.** `refcount_balance` inserts
   the increments and `drop_insertion` the decrements after the ownership walk has
   run, so no pass counts them against each other; the `ALLOC_BALANCED` samples in
