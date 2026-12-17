@@ -18,7 +18,7 @@ use axle_hir_core::verdict::{
 };
 
 use axle_hir::expr::{HirExprKind, HirIndexExpr, HirRangeBinary};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, LoopRole};
 
 use super::*;
 
@@ -135,6 +135,13 @@ fn vector_main_body() -> HirBlock {
         vec![HirStmt::new(HirStmtKind::Expression(store), Span::dummy())],
         Span::dummy(),
     )
+}
+
+/// The meta of a loop `auto_vectorize` emitted over whole vectors.
+fn vector_main(source: Option<VectorizeHint>) -> HirLoopMeta {
+    let mut stamped = meta(source, HirTripCount::Unknown);
+    stamped.set_role(LoopRole::VectorMain);
+    stamped
 }
 
 fn meta(source: Option<VectorizeHint>, trip_count: HirTripCount) -> HirLoopMeta {
@@ -327,7 +334,7 @@ fn test_decide_no_induction_short_trip_count_is_not_vectorised() {
 /// iteration; it gets the interleave boost.
 #[test]
 fn test_decide_no_induction_boosts_the_vector_main_loop() {
-    let v = decide_no_induction(&meta(None, HirTripCount::Unknown), &vector_main_body());
+    let v = decide_no_induction(&vector_main(None), &empty_body());
     assert_eq!(
         v.directive,
         LoopUnrollDirective::Boost(AUTOVEC_INTERLEAVE_FACTOR_NONZERO)
@@ -335,13 +342,19 @@ fn test_decide_no_induction_boosts_the_vector_main_loop() {
     assert_eq!(v.cause, Cause::VectorMainLoop);
 }
 
+/// The boost is read off the stamp: a body that only looks like the rewrite's
+/// output, in a loop no pass stamped, is an ordinary loop.
+#[test]
+fn test_decide_no_induction_unstamped_vector_body_is_not_boosted() {
+    let v = decide_no_induction(&meta(None, HirTripCount::Unknown), &vector_main_body());
+    assert_eq!(v.directive, LoopUnrollDirective::Inherit);
+    assert_eq!(v.cause, Cause::NoRuleApplies);
+}
+
 /// A source `@vectorize` still outranks the interleave boost.
 #[test]
 fn test_decide_no_induction_source_hint_wins_over_vector_main_boost() {
-    let v = decide_no_induction(
-        &meta(Some(VectorizeHint::Disable), HirTripCount::Unknown),
-        &vector_main_body(),
-    );
+    let v = decide_no_induction(&vector_main(Some(VectorizeHint::Disable)), &empty_body());
     assert_eq!(
         v.directive,
         LoopUnrollDirective::Source(VectorizeHint::Disable)

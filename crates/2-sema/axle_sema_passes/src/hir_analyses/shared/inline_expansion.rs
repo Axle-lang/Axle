@@ -24,7 +24,6 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::limits::{INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD, INLINE_GROWTH_BUDGET};
 use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::InlineRequest;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -89,7 +88,7 @@ pub(in crate::hir_analyses) fn over_budget(
                 .get(&f.id)
                 .copied()
                 .unwrap_or_else(|| f.body.stmt_count());
-            f.inline_request != InlineRequest::Always
+            !f.inline_request.folds_into_every_caller()
                 && f.body.stmt_count() > INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD
                 && inline_decision::folds_into_caller(f, recursive)
                 && expanded.saturating_mul(n.saturating_sub(1)) > INLINE_GROWTH_BUDGET
