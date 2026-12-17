@@ -276,7 +276,7 @@ Other cases:
 
 The Axle half of the kernel's pass driver, read by all four schedule tables and owned by none. None of the three files derives anything from a program, which is what keeps them out of `axle_sema_facts`.
 
-- `facts.rs` — `FactSet` / `SemaFact`: *which* facts exist, so a row declares what its rewrite destroys and the driver clears it. Applying an invalidation **clears** rather than recomputes, so the direction of conservativity inverts here and a row declares a fact only when it genuinely breaks it. The body stamps (`AnalysesRun::body_stamps`) are the one fact the other way round: every changed row clears them unless it declares `keeping_body_stamps`.
+- `facts.rs` — `FactSet` / `SemaFact`: *which* facts exist, so a row declares what its rewrite destroys and the driver clears it. Applying an invalidation **clears** rather than recomputes, so the direction of conservativity inverts here and a row declares a fact only when it genuinely breaks it. The body stamps (`AnalysesRun::body_stamps`) are the one fact the other way round: every changed row clears them unless it declares `keeping_body_stamps` — either because nothing they read moved, or because the row re-derived and republished them after its own rewrite (`HirProgram::record_body_stamps_fresh`, called by `branch_outline`).
 - `report.rs` — the one sink turning a kernel `OrderError`, or a refused request to drop a mandatory transform, into `SemanticError::pass_schedule_invalid`.
 - `watch.rs` — the observer at the single loop driving every pass: did it run, did the program come out different.
 

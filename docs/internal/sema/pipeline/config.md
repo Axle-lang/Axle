@@ -11,7 +11,7 @@ presets that build them.
   ─────────────────────────    ─────────────────────────────   ────────────────────────
   build at -O1 and above    →  PipelineConfig::full()               every transform
   build at -O0             →  PipelineConfig::floor()              Lower-tier only
-  LSP (inline_trivial off)  →  PipelineConfig::for_lsp()            full set minus 14,
+  LSP (inline_trivial off)  →  PipelineConfig::for_lsp()            full set minus 17,
                                                                     ConstOnly lets
 ```
 
@@ -164,7 +164,13 @@ That is what lets `drop_insertion` trust that every allocation carries a verdict
 
 ## Why LSP disables some passes
 
-The LSP needs to see expressions **as the user wrote them** for hover, signature-help and goto-def. Transforms that rewrite or remove user expressions break the `HirNodeId` → source-span mapping. So `for_lsp()` turns off the fourteen transforms of its `SPAN_REWRITING` list (`hir_passes/config.rs`). The table names the fourteen rewrites this page covers, with the reason each one is off.
+The LSP needs to see expressions **as the user wrote them** for hover,
+signature-help and goto-def. Transforms that rewrite or remove user expressions
+break the `HirNodeId` → source-span mapping.
+
+So `for_lsp()` turns off the seventeen transforms of its `SPAN_REWRITING` list
+(`hir_passes/config.rs`). The table names the seventeen rewrites this page
+covers, with the reason each one is off.
 
 | Transform | Why the LSP turns it off |
 |---|---|
@@ -182,6 +188,8 @@ The LSP needs to see expressions **as the user wrote them** for hover, signature
 | `gather_prefetch` | prepends a statement built out of copies of the table, the index array and the affine index, each carrying the original's span at a position the user never wrote; an editor never codegens, so the hint buys it nothing to offset that |
 | `branch_outline` | moves user statements into a synthesised `<name>$tail`; hover on them would resolve inside a body the user never wrote |
 | `ptr_offset` | replaces the `(p as i64 + k) as ptr<T>` cast nodes the user wrote with an `AddrOf(Index …)` the span index never saw |
+| `gather_literal` | replaces the literal vector list the user wrote with a `Gather` call at the same position |
+| `gather_addresses` | does the same with a `GatherAddresses` call, over the addresses its raw-read lanes named |
 
 Beside these, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`. A `let` bound to a literal then keeps its identifier in the HIR rather than being replaced by the value. This is the same reason as the rows above, applied to a fold that has no toggle row of its own.
 

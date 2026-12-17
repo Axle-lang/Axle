@@ -48,10 +48,15 @@ reason:
   The value at `j + D` is a shift of an expression the pass can re-materialise.
   A scattered inner index would have to be run forward to be known.
 
-Both classifications come from `LoopInductions::class_of` (`axle_sema_facts::place::index`). It
+Both classifications come from `LoopInductions::class_of`
+(`axle_sema_facts::place::index`), asked of the loop's own variable. It
 answers about the whole index expression, not about whether the index is
 spelled as a bare local. `table[seq[i] * 4 + seq[i + 1]]` and
 `table[k]` (with `let k = seq[i] * 4 + seq[i + 1]`) classify as the same scatter.
+
+`classify` admits the loop's own variable alone, never a counter the body steps
+in lockstep: the lookahead substitutes `variable + D`, which names the later
+iteration for the variable and for nothing else.
 
 `table[v]` for a plain non-induction local is also scattered, and it is refused
 for a different reason: there is no `v` at `j + D` to read.
