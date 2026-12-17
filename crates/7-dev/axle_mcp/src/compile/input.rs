@@ -24,9 +24,10 @@ use axle_project::manifest::Manifest;
 use axle_project::unit::workspace_units;
 use axle_project::version_req;
 use axle_project::workspace::load_workspace;
+
 use axle_sema::{AnalyzeOptions, CrateInput};
 
-use super::{fail, first_seen, CompileFail, Phase, Unit};
+use super::{fail, first_seen, CompileFail, Phase, Target, Unit};
 
 /// Build a `TOOL`-class input failure (bad path / missing argument).
 fn input_fail(message: String) -> CompileFail {
@@ -72,16 +73,17 @@ fn compile_input_with(
     without: &[axle_sema::Transform],
     profiler: Option<&axle_common::Profiler>,
 ) -> Result<Unit, CompileFail> {
+    let target = Target::of_args(args).map_err(input_fail)?;
     if let Some(src) = args.get("inline").and_then(Value::as_str) {
-        return super::compile_once_profiled(src, "<inline>.axle", without, profiler);
+        return super::compile_once_for(src, "<inline>.axle", without, profiler, &target);
     }
     if let Some(file) = args.get("file").and_then(Value::as_str) {
         let content = fs::read_to_string(file)
             .map_err(|e| input_fail(format!("cannot read file `{file}`: {e}")))?;
-        return super::compile_once_profiled(&content, file, without, profiler);
+        return super::compile_once_for(&content, file, without, profiler, &target);
     }
     if let Some(dir) = args.get("project").and_then(Value::as_str) {
-        return compile_project(dir, without, profiler);
+        return compile_project(dir, without, profiler, target);
     }
     Err(input_fail(
         "input must specify one of `inline`, `file`, or `project`".to_string(),
@@ -94,6 +96,7 @@ fn compile_project(
     dir: &str,
     without: &[axle_sema::Transform],
     profiler: Option<&axle_common::Profiler>,
+    target: Target,
 ) -> Result<Unit, CompileFail> {
     let meta = super::stdlib_metadata().ok_or_else(|| CompileFail {
         phase: Phase::Toolchain(
@@ -184,6 +187,7 @@ fn compile_project(
     let mut opts = AnalyzeOptions::with_stdlib(meta);
     opts.disabled_transforms = without;
     opts.profiler = profiler;
+    opts.simd_capabilities = target.simd_capabilities();
     match axle_sema::analyze_workspace(&crate_inputs, opts) {
         Ok(hir) => {
             // The manifest's `[link]` first, then the libraries the selected
@@ -199,6 +203,7 @@ fn compile_project(
                 source: root_src,
                 link_libs,
                 lib_paths,
+                target,
             })
         }
         Err(errors) => Err(fail(Phase::Sema(errors), &root_src)),

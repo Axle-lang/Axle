@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 
 use axle_codegen::{FinalArtifact, OptLevel};
 
-use crate::compile::{codegen_fail, make_compiler, Unit};
+use crate::compile::{codegen_fail, Unit};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::sandbox;
@@ -106,6 +106,10 @@ impl Capture {
 /// optimisation level; `args` supplies `timeout_ms`, program `args`, and
 /// `stdin`.
 pub fn run(unit: &Unit, opt: OptLevel, args: &Value) -> Envelope {
+    let request = match RunRequest::of_args(args) {
+        Ok(request) => request,
+        Err(message) => return sandbox::bad_arg(message),
+    };
     let dir = sandbox::base_dir().join("run");
     if let Err(e) = fs::create_dir_all(&dir) {
         return Envelope::new(Verdict::Broken, format!("sandbox unavailable: {e}"))
@@ -120,35 +124,65 @@ pub fn run(unit: &Unit, opt: OptLevel, args: &Value) -> Envelope {
     ));
 
     if let Err(errors) = unit
-        .link_into(make_compiler("mcp_run", opt))
+        .link_into(unit.compiler("mcp_run", opt))
         .with_final_exe(FinalArtifact::Executable)
         .compile_hir_to_binary(&unit.hir, &exe, None)
     {
         return codegen_fail(&errors, &unit.source);
     }
 
-    let outcome = spawn_and_capture(&exe, args);
+    let outcome = spawn_and_capture(&exe, request, args);
     // Best-effort cleanup: the sandbox is disposable anyway.
     let _ = fs::remove_file(&exe);
     outcome
 }
 
+/// The bounds and program arguments a run request carries.
+#[derive(Debug)]
+struct RunRequest {
+    timeout_ms: u64,
+    prog_args: Vec<String>,
+}
+
+impl RunRequest {
+    /// Read `timeout_ms` and `args`. A value of the wrong shape is refused rather
+    /// than defaulted or dropped: a mistyped timeout would run under a bound the
+    /// caller did not choose, and a dropped argument would run another program.
+    fn of_args(args: &Value) -> Result<Self, String> {
+        let timeout_ms = match args.get("timeout_ms") {
+            None | Some(Value::Null) => DEFAULT_TIMEOUT_MS,
+            Some(value) => value.as_u64().ok_or_else(|| {
+                format!("`timeout_ms` must be a non-negative integer, got {value}")
+            })?,
+        };
+        let prog_args = match args.get("args") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(entries)) => entries
+                .iter()
+                .enumerate()
+                .map(|(index, entry)| {
+                    entry
+                        .as_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| format!("`args[{index}]` must be a string, got {entry}"))
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(other) => return Err(format!("`args` must be an array of strings, got {other}")),
+        };
+        Ok(Self {
+            timeout_ms,
+            prog_args,
+        })
+    }
+}
+
 /// Spawn the built binary, drain its output on threads, and enforce the
 /// timeout by killing a child that outlives the deadline.
-fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
-    let timeout_ms = args
-        .get("timeout_ms")
-        .and_then(Value::as_u64)
-        .unwrap_or(DEFAULT_TIMEOUT_MS);
-    let prog_args: Vec<String> = args
-        .get("args")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
+fn spawn_and_capture(exe: &path::Path, request: RunRequest, args: &Value) -> Envelope {
+    let RunRequest {
+        timeout_ms,
+        prog_args,
+    } = request;
     let stdin_data = args.get("stdin").and_then(Value::as_str);
 
     let mut command = Command::new(exe);
@@ -263,7 +297,33 @@ mod tests {
     use std::io;
     use std::sync::mpsc;
 
+    use serde_json::json;
+
     use super::*;
+
+    #[test]
+    fn test_run_request_absent_fields_take_the_defaults() {
+        let request = RunRequest::of_args(&json!({})).expect("no field is valid");
+        assert_eq!(request.timeout_ms, DEFAULT_TIMEOUT_MS);
+        assert!(request.prog_args.is_empty());
+    }
+
+    #[test]
+    fn test_run_request_refuses_a_non_integer_timeout() {
+        for timeout in [json!("500"), json!(-1), json!(1.5), json!(true)] {
+            let err = RunRequest::of_args(&json!({ "timeout_ms": timeout }))
+                .expect_err("a mistyped timeout is refused");
+            assert!(err.contains("`timeout_ms`"), "{err}");
+        }
+    }
+
+    #[test]
+    fn test_run_request_refuses_a_non_string_argument_naming_its_index() {
+        let err = RunRequest::of_args(&json!({ "args": ["a", 7] }))
+            .expect_err("a dropped argument would run another program");
+        assert!(err.contains("`args[1]`"), "{err}");
+        assert!(RunRequest::of_args(&json!({ "args": "a" })).is_err());
+    }
 
     /// A stream that delivers one chunk and then stays open, as a pipe does
     /// while a process the child started still holds it.

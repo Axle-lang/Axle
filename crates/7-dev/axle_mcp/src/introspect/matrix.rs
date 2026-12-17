@@ -32,11 +32,8 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 
-use axle_codegen::OptLevel;
-use axle_sema::Transform;
-
-use super::matrix_args::{configs, sources};
-use crate::compile::{self, make_compiler};
+use super::matrix_args::{configs, sources, Config, SourceText};
+use crate::compile::{self, compile_input_without};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 
@@ -317,7 +314,7 @@ pub fn render(args: &Value) -> Envelope {
     let mut cells: Vec<(String, String, Option<Counts>, Option<String>)> = Vec::new();
     for (slabel, text) in &sources {
         for cfg in &configs {
-            match compile_cell(text, slabel, cfg.opt, &cfg.without, stage) {
+            match compile_cell(text, slabel, cfg, stage) {
                 Ok(counts) => cells.push((slabel.clone(), cfg.label.clone(), Some(counts), None)),
                 Err(msg) => cells.push((slabel.clone(), cfg.label.clone(), None, Some(msg))),
             }
@@ -384,27 +381,44 @@ pub fn render(args: &Value) -> Envelope {
 
 /// One cell: analyse with the named transforms off, then measure it at `stage`.
 fn compile_cell(
-    source: &str,
+    source: &SourceText,
     label: &str,
-    opt: OptLevel,
-    without: &[Transform],
+    cfg: &Config,
     stage: Stage,
 ) -> Result<Counts, String> {
-    let unit =
-        compile::compile_once_without(source, label, without).map_err(|f| f.summary_line())?;
+    let unit = match source {
+        SourceText::Single(text) => {
+            compile::compile_once_for(text, label, &cfg.without, None, &cfg.target)
+        }
+        SourceText::Project(dir) => compile_input_without(
+            &json!({
+                "project": dir,
+                "target_cpu": cfg.target.cpu,
+                "target_features": cfg.target.features,
+            }),
+            &cfg.without,
+        ),
+    }
+    .map_err(|f| f.summary_line())?;
     if stage == Stage::Hir {
         return Ok(Counts::of_hir(&unit.hir));
     }
-    let ir = make_compiler("matrix", opt)
+    let ir = unit
+        .compiler("matrix", cfg.opt)
         .compile_hir_to_ir_str(&unit.hir)
-        .map_err(|e| format!("codegen failed: {} error(s)", e.len()))?;
+        .map_err(|errors| match errors.first() {
+            Some(first) => format!("codegen failed: {first} ({} error(s))", errors.len()),
+            None => "codegen failed without a diagnostic".to_string(),
+        })?;
     Ok(Counts::of_ir(&ir))
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_codegen::OptLevel;
+
     use super::*;
-    use crate::compile::compile_once;
+    use crate::compile::{compile_once, Target};
 
     /// An index the front end cannot fold: `now()` is opaque to sema, so the
     /// guard survives and the access is stamped `Checked`. A literal index into
@@ -427,6 +441,47 @@ fn main() : i32 ! IndexOutOfBoundsException {
             .find(|(k, _)| *k == name)
             .map(|(_, v)| *v)
             .unwrap_or_else(|| panic!("no count `{name}`"))
+    }
+
+    /// A feature the target does not define is refused by codegen, and the cell
+    /// reports that refusal itself: a count of errors with the text dropped
+    /// leaves a typo in a matrix cell indistinguishable from any other failure.
+    #[test]
+    fn test_compile_cell_reports_the_codegen_refusal_text() {
+        let source = SourceText::Single("fn main() : i32 { return 0; }\n".to_string());
+        let cell = Config {
+            label: "typo".to_string(),
+            opt: OptLevel::O0,
+            target: Target {
+                cpu: None,
+                features: Some("+avx512".to_string()),
+            },
+            without: Vec::new(),
+        };
+
+        let failure = compile_cell(&source, "cell.axle", &cell, Stage::Llvm)
+            .expect_err("the target has no `avx512` feature");
+        assert!(failure.contains("invalid --target-features"), "{failure}");
+    }
+
+    /// A second fault kind, so the cell is shown to carry the text of whichever
+    /// refusal codegen made and not one fixed sentence.
+    #[test]
+    fn test_compile_cell_reports_an_unsigned_feature_with_its_remedy() {
+        let source = SourceText::Single("fn main() : i32 { return 0; }\n".to_string());
+        let cell = Config {
+            label: "unsigned".to_string(),
+            opt: OptLevel::O0,
+            target: Target {
+                cpu: None,
+                features: Some("avx2".to_string()),
+            },
+            without: Vec::new(),
+        };
+
+        let failure = compile_cell(&source, "cell.axle", &cell, Stage::Llvm)
+            .expect_err("a feature needs a sign");
+        assert!(failure.contains("turned on with `+`"), "{failure}");
     }
 
     /// The half that was missing: an indexed **store** is an index access, and
