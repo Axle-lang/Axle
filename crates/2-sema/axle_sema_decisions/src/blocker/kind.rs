@@ -300,6 +300,18 @@ pub enum Blocker {
     /// `d[i] = …`, or a right-hand side that is not a rebuild from same-index
     /// loads, splats and `+ - * /` over them.
     LoopShapeNotVectorisable,
+    /// A comparison, or a `bool` bound to one, is read as a number — stored,
+    /// computed with, returned or reassigned. A mask has no lane value: only a
+    /// condition reads it.
+    MaskReadAsValue,
+    /// A conditional arm, or the right clause of `&&` / `||`, loads from a place
+    /// the iteration would not otherwise read, so computing it on every lane
+    /// could touch memory the scalar loop never does.
+    ClauseReadsPlaceNothingElseReads,
+    /// A `bool` the body reads is not the mask of a test: it is reassigned,
+    /// bound to something no comparison computes, or a parameter or a local the
+    /// loop never writes, so no mask names it.
+    FlagNotATest,
     /// A vector body's lane loads carry no per-access guard, so the main loop
     /// stands on one precheck — and a precheck bounds the span from **above**
     /// only, which is admissible only when the loop starts at a non-negative
@@ -464,7 +476,7 @@ pub enum Blocker {
     /// is not one whose effect is known.
     NativeNotWhitelisted,
 
-    // ── the opaque-callee family ──────────────────────────────────────────
+    // ── the free family ───────────────────────────────────────────────────
     /// The function resets an arena at every exit, which releases the arena's
     /// blocks.
     BodyResetsArena,
