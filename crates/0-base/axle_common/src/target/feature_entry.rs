@@ -6,11 +6,13 @@
 //!
 //! The driver refuses a value holding a faulty entry before any code is
 //! emitted, and the readers that derive capabilities from the same value
-//! ([`SimdCapabilities`](super::SimdCapabilities)) skip
+//! ([`SimdCapabilities`](super::SimdCapabilities), [`enabled_features`]) skip
 //! one: both ask [`FeatureEntry::parse`], so the entry the user is refused for
 //! is exactly the entry the planner ignores. LLVM itself does not trim an
 //! entry, so whitespace is a fault here rather than something one reader
 //! forgives and another passes through to the backend.
+//!
+//! [`enabled_features`]: super::features::enabled_features
 
 /// The character that turns a feature on.
 pub const ENABLE_SIGN: char = '+';

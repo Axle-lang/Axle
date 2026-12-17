@@ -70,12 +70,14 @@ mod lane;
 mod leave;
 mod node;
 mod pass;
+mod probe;
 mod refusal;
 mod site;
 mod vectorizer;
 mod walk;
 
 pub(in crate::hir_passes) use pass::run;
+pub(in crate::hir_passes) use probe::{accepted_loops, LaneKind};
 
 use vectorizer::Vectorizer;
 

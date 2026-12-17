@@ -142,6 +142,15 @@ impl<'p> Scan<'p> {
         self.refusal.get_or_insert(why);
     }
 
+    /// Every parameter the run reads, or writes through its elements.
+    pub(in crate::hir_passes) fn touched_params(&self) -> BTreeSet<ParamId> {
+        self.read_params
+            .iter()
+            .chain(self.written_params.iter())
+            .copied()
+            .collect()
+    }
+
     /// A store into `root`: a local is written (and rebound, for a whole
     /// assignment). A parameter refuses, since an outer value reaches the new
     /// function by value and the write would land in the copy — unless it is a

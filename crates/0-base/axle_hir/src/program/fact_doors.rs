@@ -206,10 +206,23 @@ impl HirProgram {
     }
 
     /// Record that the program holds vector code, so `main` opens with the
-    /// SIMD dispatch init: the lowering of a vector builtin. The flag only
-    /// rises.
+    /// SIMD dispatch init: the lowering of a vector builtin, and
+    /// `hir_passes::simd_multiversion` when it opens a function with the switch
+    /// that reads the CPU level the init writes. The flag only rises.
     pub fn set_uses_simd(&mut self) {
         self.uses_simd = true;
+    }
+
+    /// Publish [`Self::x86_v3_copies`]; `hir_passes::simd_multiversion` alone
+    /// concludes it, once, from the copies it appended.
+    pub fn set_x86_v3_copies(&mut self, copies: HashSet<FunctionId>) {
+        self.x86_v3_copies = copies;
+    }
+
+    /// Publish [`Self::x86_v4_copies`]; `hir_passes::simd_multiversion` alone
+    /// concludes it, once, with [`Self::set_x86_v3_copies`].
+    pub fn set_x86_v4_copies(&mut self, copies: HashSet<FunctionId>) {
+        self.x86_v4_copies = copies;
     }
 
     /// Publish [`Self::thread_local_shared_classes`]; `hir_analyses::thread_locality`

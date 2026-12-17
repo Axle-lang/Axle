@@ -15,9 +15,9 @@ use super::region::Region;
 /// `uses_arena` and `may_throw`, whose official stamps come from `run_analyses`
 /// after this pass. They are derived here, from the same analyses, so the
 /// verdicts do not depend on which earlier transform happened to compute them,
-/// and recorded as current: a row after this one that reads them again finds
-/// them standing when nothing in between touched a body, and the final stamps
-/// supersede them for every later reader.
+/// and recorded as current: the rows after this one that read them again
+/// (`simd_multiversion`) find them standing when nothing in between touched a
+/// body, and the final stamps supersede them for every later reader.
 pub(crate) fn run(program: &mut HirProgram) {
     body_stamps::recompute(program);
     let plans: Vec<_> = program

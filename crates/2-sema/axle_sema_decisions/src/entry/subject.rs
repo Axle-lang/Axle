@@ -66,6 +66,12 @@ pub enum Subject {
     /// or not anyone instrumented it. Consumers separate the two tiers on this
     /// variant, so it is the one that most needs not to be a literal.
     PassEffect,
+    /// Whether a function gets a copy compiled for a wider CPU level, entered
+    /// by a switch on the host's level.
+    CpuLevelCopy,
+    /// Whether a hot loop leaves its function for a function of its own, so
+    /// that it alone is entered by a switch on the host's level.
+    HotLoopMove,
     /// Whether a remainder by `2^k - 1` is computed by a fold and one subtract
     /// instead of a division.
     RemainderFold,
@@ -100,6 +106,8 @@ pub enum Subject {
     /// Whether a function takes the private calling convention or keeps the C
     /// one.
     CallingConvention,
+    /// Whether an `a * b + c` may be fused into one rounding.
+    FloatContraction,
 }
 
 impl Subject {
@@ -127,6 +135,8 @@ impl Subject {
             Subject::AliasRefcountPair => "alias refcount pair",
             Subject::CalleeWrites => "callee writes",
             Subject::PassEffect => "pass effect",
+            Subject::CpuLevelCopy => "cpu level copy",
+            Subject::HotLoopMove => "hot loop move",
             Subject::RemainderFold => "remainder fold",
             Subject::ReallocFusion => "realloc fusion",
             Subject::ArrayCountGuard => "array count guard",
@@ -139,11 +149,12 @@ impl Subject {
             Subject::IterationRewind => "iteration rewind",
             Subject::LoadAssumption => "load assumption",
             Subject::CallingConvention => "calling convention",
+            Subject::FloatContraction => "float contraction",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 33] = [
+    pub const ALL: [Subject; 36] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -165,6 +176,8 @@ impl Subject {
         Subject::AliasRefcountPair,
         Subject::CalleeWrites,
         Subject::PassEffect,
+        Subject::CpuLevelCopy,
+        Subject::HotLoopMove,
         Subject::RemainderFold,
         Subject::ReallocFusion,
         Subject::ArrayCountGuard,
@@ -177,6 +190,7 @@ impl Subject {
         Subject::IterationRewind,
         Subject::LoadAssumption,
         Subject::CallingConvention,
+        Subject::FloatContraction,
     ];
 }
 
@@ -222,7 +236,9 @@ mod tests {
             Subject::ParameterRefcountConvention => Some(Subject::AliasRefcountPair),
             Subject::AliasRefcountPair => Some(Subject::CalleeWrites),
             Subject::CalleeWrites => Some(Subject::PassEffect),
-            Subject::PassEffect => Some(Subject::RemainderFold),
+            Subject::PassEffect => Some(Subject::CpuLevelCopy),
+            Subject::CpuLevelCopy => Some(Subject::HotLoopMove),
+            Subject::HotLoopMove => Some(Subject::RemainderFold),
             Subject::RemainderFold => Some(Subject::ReallocFusion),
             Subject::ReallocFusion => Some(Subject::ArrayCountGuard),
             Subject::ArrayCountGuard => Some(Subject::MemoryEffect),
@@ -234,7 +250,8 @@ mod tests {
             Subject::BranchHint => Some(Subject::IterationRewind),
             Subject::IterationRewind => Some(Subject::LoadAssumption),
             Subject::LoadAssumption => Some(Subject::CallingConvention),
-            Subject::CallingConvention => None,
+            Subject::CallingConvention => Some(Subject::FloatContraction),
+            Subject::FloatContraction => None,
         }
     }
 
@@ -257,6 +274,7 @@ mod tests {
     /// Named subjects a query depends on stay askable.
     #[test]
     fn test_all_holds_the_subjects_queries_depend_on() {
+        assert!(Subject::ALL.contains(&Subject::HotLoopMove));
         assert!(Subject::ALL.contains(&Subject::RemainderFold));
         assert!(Subject::ALL.contains(&Subject::ReallocFusion));
         assert!(Subject::ALL.contains(&Subject::ArrayCountGuard));

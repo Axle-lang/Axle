@@ -183,9 +183,11 @@ fn body_stamps_of(program: &HirProgram) -> Vec<BodyStamps> {
 /// and its caller lost only code.
 #[test]
 fn test_branch_outline_stamps_after_a_split_match_a_fresh_derivation() {
-    let mut program =
-        crate::tests::analyze_code_without_transforms(GROWABLE, &[Transform::BranchOutline])
-            .expect("the fixture compiles");
+    let mut program = crate::tests::analyze_code_without_transforms(
+        GROWABLE,
+        &[Transform::BranchOutline, Transform::SimdMultiversion],
+    )
+    .expect("the fixture compiles");
     super::run(&mut program);
     assert!(
         function(&program, "Sink.reserve$tail").is_some(),

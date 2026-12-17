@@ -2,7 +2,8 @@
 //!
 //! Entry: the plan the engine returned, or the refusal it gave. Exit: a
 //! [`Detail`] that is plain data until the journal asks for its words, so a run
-//! that records nothing formats nothing.
+//! that records nothing formats nothing — the same attempt is made by the
+//! multiversion probe for every loop of every function.
 
 use std::fmt;
 

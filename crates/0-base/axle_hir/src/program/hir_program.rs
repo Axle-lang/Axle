@@ -323,12 +323,25 @@ pub struct HirProgram {
     /// `alloc/heap.rs` at every `new T(args)`. Sole writer
     /// `hir_analyses::zero_init::run`, after `ctor_init`.
     pub requires_zero_init: HashMap<TypeId, bool>,
+    /// The functions that are the `x86-64-v3` copy of a vector function, entered
+    /// when the host runs that level; every other body is at the build's level
+    /// ([`Self::target_tier`]). Sole writer `hir_passes::simd_multiversion`,
+    /// through [`Self::set_x86_v3_copies`]; codegen reads the tier to choose the
+    /// body's `target-cpu` and whether its `fma` is inline.
+    pub x86_v3_copies: HashSet<FunctionId>,
+    /// The functions that are the `x86-64-v4` copy of a function holding a
+    /// 512-bit vector, entered when the host runs that level. Disjoint from
+    /// [`Self::x86_v3_copies`]; every function here has a v3 sibling. Sole
+    /// writer `hir_passes::simd_multiversion`, through
+    /// [`Self::set_x86_v4_copies`]; read through [`Self::target_tier`].
+    pub x86_v4_copies: HashSet<FunctionId>,
     /// `true` when the program holds vector code: a
-    /// `HirCallTarget::VectorBuiltin` exists. Codegen's `emit_simd_init`
+    /// `HirCallTarget::VectorBuiltin` exists, or `hir_passes::simd_multiversion`
+    /// opened a function with a CPU-level switch. Codegen's `emit_simd_init`
     /// skips the `__axle_simd_init` call (the start-up `cpuid` and atomic
-    /// stores) for programs without one. Raised through
-    /// [`Self::set_uses_simd`] by `vector_builtins::make_vec_call`; never
-    /// reset.
+    /// stores) for programs with neither. Raised through
+    /// [`Self::set_uses_simd`] by `vector_builtins::make_vec_call` and by that
+    /// pass; never reset.
     pub uses_simd: bool,
     /// `true` iff a `hash_key` builtin call survives in the final HIR — the
     /// condition under which codegen loads `@axle_hash_seed_lo` / `_hi`.

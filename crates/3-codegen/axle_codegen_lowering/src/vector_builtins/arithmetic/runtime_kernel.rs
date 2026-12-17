@@ -10,7 +10,9 @@
 
 use axle_hir_core::vector::{VectorElem, VectorShape};
 
-use crate::ProgramCodegen;
+use axle_hir::program::TierFeature;
+
+use crate::{read, ProgramCodegen};
 
 /// A shape the runtime holds a kernel for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,14 +33,22 @@ impl RuntimeKernel {
 
     /// The kernel a fused multiply-add on `shape` calls.
     ///
-    /// Only when the target lacks FMA: with it, `llvm.fma` is one instruction
-    /// per vector and the kernel would add a spill of three operands, an
-    /// indirect call and a reload for the same single-rounded answer.
+    /// Only when the body is compiled without FMA: with it, `llvm.fma` is one
+    /// instruction per vector and the kernel would add a spill of three
+    /// operands, an indirect call and a reload for the same single-rounded
+    /// answer. A body sema stamped [`TargetTier::X86V3`] or
+    /// [`TargetTier::X86V4`] has FMA whatever the build's own level, since only
+    /// a host of that level ever enters it.
+    ///
+    /// [`TargetTier::X86V3`]: axle_hir::program::TargetTier::X86V3
+    /// [`TargetTier::X86V4`]: axle_hir::program::TargetTier::X86V4
     pub(in crate::vector_builtins) fn for_fma(
         cg: &ProgramCodegen<'_, '_>,
         shape: VectorShape,
     ) -> Option<Self> {
-        Self::of(shape).filter(|_| !cg.opts.simd.has_fma)
+        let body_has_fma =
+            read::function::current_target_tier(cg).may_use(TierFeature::Fma, &cg.opts.simd);
+        Self::of(shape).filter(|_| !body_has_fma)
     }
 
     fn shape(self) -> VectorShape {

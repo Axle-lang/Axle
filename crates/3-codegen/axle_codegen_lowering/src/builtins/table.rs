@@ -15,7 +15,7 @@ use axle_codegen_llvm_kernel::ir::Value;
 use super::bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
 use super::bits::{self, lower_bit_intrinsic};
 use super::print::entries::{lower_eprint, lower_eprintln, lower_print, lower_println};
-use super::{cmp3, hash, sortkey, string_clone, strings};
+use super::{cmp3, cpu_level, hash, sortkey, string_clone, strings};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::ProgramCodegen;
 
@@ -37,7 +37,7 @@ pub(crate) type BuiltinRouter<'ctx, 'hir> =
 /// misrouting a raw index. The word accesses are not rows: [`lower_builtin_call`]
 /// routes them first, one lowering over the access the table names. The `; N`
 /// length is compiler-checked, so a row added without bumping it fails to build.
-fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 24] {
+fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 26] {
     [
         (fn_name::PRINT, lower_print),
         (fn_name::PRINTLN, lower_println),
@@ -66,6 +66,14 @@ fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 24] {
         (fn_name::ROTL_I64, lower_bit_intrinsic::<{ FSHL }, 64>),
         (fn_name::ROTR_I64, lower_bit_intrinsic::<{ FSHR }, 64>),
         (fn_name::BSWAP_I32, lower_bit_intrinsic::<{ BSWAP }, 32>),
+        (
+            fn_name::SIMD_HOST_RUNS_V3,
+            cpu_level::lower_host_runs::<{ cpu_level::level::V3 }>,
+        ),
+        (
+            fn_name::SIMD_HOST_RUNS_V4,
+            cpu_level::lower_host_runs::<{ cpu_level::level::V4 }>,
+        ),
     ]
 }
 

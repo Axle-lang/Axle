@@ -653,6 +653,11 @@ pub fn array_drop_thunk_name(idx: u32) -> String {
 /// Entry point called as the first statement of generated `main`.
 pub const SIMD_INIT: &str = "__axle_simd_init";
 
+/// The one byte `__axle_simd_init` writes the host's CPU level into
+/// (`limits::SIMD_CPU_LEVEL_V3` encodes the scale), read by the switch at the
+/// head of a function that carries an `x86-64-v3` copy.
+pub const SIMD_CPU_LEVEL: &str = "__axle_simd_cpu_level";
+
 /// `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)` — fused
 /// multiply-add trampoline. Currently wired for f32x4 / f32x8 /
 /// f64x2 / f64x4; build the name with [`simd_fma_symbol`].

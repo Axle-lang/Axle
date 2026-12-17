@@ -116,8 +116,9 @@ fn parse_vec_recv(name: &str) -> Option<VectorShape> {
 /// lane-wise comparison stamps the integer-mask shape, matching the
 /// `sext` destination codegen uses).
 ///
-/// Also raises `HirProgram::uses_simd`; codegen's
-/// `main_prologue::emit_simd_init` consults that flag to skip `__axle_simd_init` on binaries with no vector
+/// Also raises `HirProgram::uses_simd`, one of its two writers (the other is
+/// `hir_passes::simd_multiversion`); codegen's `main_prologue::emit_simd_init`
+/// consults that flag to skip `__axle_simd_init` on binaries with no vector
 /// code.
 pub(super) fn make_vec_call(
     ctx: &mut LowerCtx,

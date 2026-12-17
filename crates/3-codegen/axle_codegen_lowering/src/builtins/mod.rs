@@ -25,6 +25,7 @@
 mod bits;
 mod call;
 mod cmp3;
+mod cpu_level;
 mod hash;
 mod print;
 mod sortkey;

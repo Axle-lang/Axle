@@ -389,8 +389,8 @@ pub struct HirFunction {
     #[serde(skip)]
     pub split_from: Option<FunctionId>,
     /// The element count of the buffer the one caller of a split-off function
-    /// passes for each array parameter it knows a count for, written by the
-    /// pass that moves a loop out into a function of its own through
+    /// passes for each array parameter it knows a count for, written by
+    /// `hir_passes::loops::simd_multiversion::outline` through
     /// [`Self::set_entry_buffer_counts`].
     ///
     /// A fact about the call, not the parameter: it holds at entry, and a body

@@ -148,8 +148,8 @@ impl HirFunction {
     }
 
     /// Stamp [`Self::entry_buffer_counts`] — the fact's one write door.
-    /// The pass that moves a loop out into a function of its own is the single
-    /// writer, on the function it splits off.
+    /// `hir_passes::loops::simd_multiversion::outline` is the single pass that
+    /// concludes it, on the function it splits off.
     pub fn set_entry_buffer_counts(&mut self, counts: BTreeMap<ParamId, u64>) {
         self.entry_buffer_counts = counts;
     }

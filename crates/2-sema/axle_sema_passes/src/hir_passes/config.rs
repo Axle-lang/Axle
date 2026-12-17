@@ -51,6 +51,7 @@ pub struct TransformsToggle {
     pub ptr_offset: bool,
     pub param_passing: bool,
     pub div_guard: bool,
+    pub simd_multiversion: bool,
     pub gather_literal: bool,
     pub gather_addresses: bool,
 }
@@ -113,6 +114,7 @@ impl TransformsToggle {
             Transform::PtrOffset => &mut self.ptr_offset,
             Transform::ParamPassing => &mut self.param_passing,
             Transform::DivGuard => &mut self.div_guard,
+            Transform::SimdMultiversion => &mut self.simd_multiversion,
             Transform::GatherLiteral => &mut self.gather_literal,
             Transform::GatherAddresses => &mut self.gather_addresses,
         }
@@ -159,7 +161,7 @@ impl TransformsToggle {
 /// `inline_trivial`, `ctor_inline` and `factory_inline` substitute a callee's
 /// body or allocation for the call; `self_tail_call` turns a body into a
 /// `while(true)` over shadow locals; `licm` lifts a `let` out of its loop;
-/// `gather_prefetch` and `branch_outline` mint nodes
+/// `gather_prefetch`, `branch_outline` and `simd_multiversion` mint nodes
 /// carrying a copied span; `ptr_offset`, `safe_field_narrow`, `gather_literal`
 /// and `gather_addresses` replace the node the user wrote.
 const SPAN_REWRITING: &[Transform] = &[
@@ -177,6 +179,7 @@ const SPAN_REWRITING: &[Transform] = &[
     Transform::GatherPrefetch,
     Transform::BranchOutline,
     Transform::PtrOffset,
+    Transform::SimdMultiversion,
     Transform::GatherLiteral,
     Transform::GatherAddresses,
 ];

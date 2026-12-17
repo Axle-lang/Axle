@@ -377,6 +377,25 @@ pub enum Blocker {
     /// its reference on — a call argument, a transition, a `return`, a `spawn`.
     AliasSourceReadByConsumer,
 
+    // ── the CPU-level copy family ────────────────────────────────────
+    /// The body holds wide work but has no loop and fewer statements than a
+    /// call into a copy needs to be repaid: the copy is entered by a call that
+    /// cannot be inlined, whose cost the wider registers do not recover.
+    WideWorkBelowTheCallCost,
+    /// The function breaks a clause a second body needs: its `detail` names it
+    /// (an owned parameter, a throw, an arena frame, a result to release, …).
+    BodyCannotBeCopied,
+    /// A wide vector is handed to a body that has no copy, or that is itself
+    /// refused, so a copy of this function would call across two levels.
+    WideCalleeCannotBeCopied,
+    /// The signature carries a wide vector, which a switch from the build's
+    /// level cannot pass, and no copied function calls this one.
+    NoCopiedCallerEntersIt,
+    /// A hot loop stays in its function: its `detail` names the construct, the
+    /// capture or the signature that keeps it, and why the whole function
+    /// cannot be copied instead.
+    HotLoopCannotLeave,
+
     // ── the remainder-fold family ─────────────────────────────────────────
     /// The dividend, the operands' unified type and the result are not one
     /// integer type, so the fold's masks and shifts, written in the result's

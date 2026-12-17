@@ -28,6 +28,11 @@ pub const LL_VEC_FMA_B: &str = "vec.fma.b";
 pub const LL_VEC_FMA_C: &str = "vec.fma.c";
 pub const LL_VEC_FMA_OUT: &str = "vec.fma.out";
 pub const LL_VEC_SPLAT: &str = "vec.splat";
+/// The CPU-level byte `__axle_simd_init` wrote, as the switch into a
+/// function's `x86-64-v3` or `x86-64-v4` copy loads it.
+pub const LL_SIMD_CPU_LEVEL: &str = "simd.cpu.level";
+/// Whether that level is at least the one a copy's switch tests for.
+pub const LL_SIMD_HOST_RUNS: &str = "simd.host.runs";
 /// The lanes of a literal constructor (`f32x4(1.0, …)`), named apart from a
 /// splat so a dump shows which of the two built the vector.
 pub const LL_VEC_LITERAL: &str = "vec.literal";

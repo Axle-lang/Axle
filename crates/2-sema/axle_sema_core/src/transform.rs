@@ -121,6 +121,14 @@ pub enum Transform {
     /// every one optional, and `check_order`'s second tier rule refuses a
     /// mandatory row that requires it.
     DivGuard,
+    /// Gives a vector function an `x86-64-v3` copy, entered when the host runs
+    /// that level.
+    ///
+    /// Optional: the copy computes what the original computes (an exact `fma`
+    /// rounds once at either level, a reduction keeps its tree, and the copy is
+    /// denied the `a * b + c` contraction its FMA unit would otherwise take), so
+    /// without it the original runs alone and answers the same.
+    SimdMultiversion,
     /// Reads a literal vector list over one fixed-size buffer as one gather.
     ///
     /// Optional: the gather left as written evaluates the same reads, each
@@ -136,7 +144,7 @@ pub enum Transform {
 
 impl Transform {
     /// Every transform, for a caller listing what can be turned off.
-    pub const ALL: [Transform; 24] = [
+    pub const ALL: [Transform; 25] = [
         Transform::ConstFold,
         Transform::Peephole,
         Transform::EscapeAnalyse,
@@ -159,6 +167,7 @@ impl Transform {
         Transform::PtrOffset,
         Transform::ParamPassing,
         Transform::DivGuard,
+        Transform::SimdMultiversion,
         Transform::GatherLiteral,
         Transform::GatherAddresses,
     ];
@@ -204,6 +213,7 @@ impl Transform {
             | Transform::BranchOutline
             | Transform::PtrOffset
             | Transform::DivGuard
+            | Transform::SimdMultiversion
             | Transform::GatherLiteral
             | Transform::GatherAddresses => PassTier::Optimise,
         }
@@ -243,6 +253,7 @@ impl Transform {
             Transform::PtrOffset => "ptr_offset",
             Transform::ParamPassing => "param_passing",
             Transform::DivGuard => "div_guard",
+            Transform::SimdMultiversion => "simd_multiversion",
             Transform::GatherLiteral => "gather_literal",
             Transform::GatherAddresses => "gather_addresses",
         }
@@ -319,7 +330,8 @@ mod tests {
             Transform::BranchOutline => Some(Transform::PtrOffset),
             Transform::PtrOffset => Some(Transform::ParamPassing),
             Transform::ParamPassing => Some(Transform::DivGuard),
-            Transform::DivGuard => Some(Transform::GatherLiteral),
+            Transform::DivGuard => Some(Transform::SimdMultiversion),
+            Transform::SimdMultiversion => Some(Transform::GatherLiteral),
             Transform::GatherLiteral => Some(Transform::GatherAddresses),
             Transform::GatherAddresses => None,
         }

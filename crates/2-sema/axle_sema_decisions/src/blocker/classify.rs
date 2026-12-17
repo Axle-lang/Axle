@@ -125,6 +125,11 @@ impl Blocker {
             | Blocker::AliasRepointed
             | Blocker::AliasSourceRepointed
             | Blocker::AliasSourceReadByConsumer
+            | Blocker::WideWorkBelowTheCallCost
+            | Blocker::BodyCannotBeCopied
+            | Blocker::WideCalleeCannotBeCopied
+            | Blocker::NoCopiedCallerEntersIt
+            | Blocker::HotLoopCannotLeave
             | Blocker::OperandTypesDiffer
             | Blocker::DivisorNotMersenne
             | Blocker::DivisorShiftOutsideWidth

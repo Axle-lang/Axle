@@ -595,6 +595,38 @@ pub const SMALL_TRIP_MAX: i64 = 8;
 /// in runtime but not in codegen, so the kernel is never called).
 pub const SIMD_DISPATCH_SHAPES: &[(&str, u32)] = &[("f32", 4), ("f32", 8), ("f64", 2), ("f64", 4)];
 
+/// The value `__axle_simd_init` stores in the host's CPU-level byte
+/// (`abi::symbol::SIMD_CPU_LEVEL`) for an `x86-64-v3` host or better: the
+/// runtime's `CpuLevel` ordinal, `Baseline = 0`, `V2 = 1`, `V3 = 2`, `V4 = 3`.
+/// The switch into a function's v3 copy tests the byte against it; the byte
+/// starts at `0`, so a read before the probe takes the compiled-level copy.
+pub const SIMD_CPU_LEVEL_V3: u8 = 2;
+
+/// The same byte's value for an `x86-64-v4` (AVX-512) host: the switch into a
+/// function's v4 copy tests the byte against it, before the v3 test, so a host
+/// below it falls through to the v3 copy.
+pub const SIMD_CPU_LEVEL_V4: u8 = 3;
+
+/// The most statements a function body may hold and still be given an
+/// `x86-64-v3` copy: the copy doubles the function's code, so a body past it
+/// keeps its one compiled-level version.
+pub const SIMD_MULTIVERSION_MAX_STMTS: usize = 400;
+
+/// The fewest statements a loop-free body holding only wide vector work must
+/// have to be given a copy. A copy is entered through a call no caller of the
+/// build's level can inline, plus the switch: a body that runs its few wide
+/// operations once per call pays that fixed cost without a loop to spread it
+/// over, and costs more than the narrower registers of the build's level.
+/// Exact `fma` is exempt: at the build's level it is a call into a
+/// CPU-selected kernel, not instructions.
+pub const SIMD_MULTIVERSION_MIN_LOOP_FREE_STMTS: usize = 16;
+
+/// The fewest statements a function must hold outside a hot loop for that
+/// loop to move into a function of its own and take the `x86-64-v3` copy
+/// alone. Below it the function is little more than the loop, and copying
+/// it whole costs about as much code and spares the call.
+pub const SIMD_LOOP_OUTLINE_MIN_SURROUNDING_STMTS: usize = 6;
+
 // ── Arena mark bit-packing ────────────────────────────────────────────────
 //
 // A `mark` snapshots the allocator state into one `u64` that `reset_to_mark`

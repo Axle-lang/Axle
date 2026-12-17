@@ -339,6 +339,20 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
+    BuiltinSpec {
+        name: fn_name::SIMD_HOST_RUNS_V3,
+        arity: Arity::Exact(0),
+        ret: Some(HirType::Bool),
+        effect: BuiltinEffect::PURE,
+        bare_prelude: false,
+    },
+    BuiltinSpec {
+        name: fn_name::SIMD_HOST_RUNS_V4,
+        arity: Arity::Exact(0),
+        ret: Some(HirType::Bool),
+        effect: BuiltinEffect::PURE,
+        bare_prelude: false,
+    },
 ];
 
 /// The argument position of a word intrinsic's buffer: the rows below take the

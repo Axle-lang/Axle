@@ -73,6 +73,26 @@ pub fn outlined_tail(parent: &str) -> String {
     format!("{parent}$tail")
 }
 
+/// The function the `index`-th hot loop of `parent` is moved into, so that
+/// loop alone takes an `x86-64-v3` copy
+/// (`axle_sema_passes::hir_passes::loops::simd_multiversion`).
+pub fn outlined_loop(parent: &str, index: usize) -> String {
+    format!("{parent}$loop{index}")
+}
+
+/// The `x86-64-v3` copy of the vector function `original`
+/// (`axle_sema_passes::hir_passes::loops::simd_multiversion`), named apart for the
+/// same reason as [`outlined_tail`].
+pub fn x86_v3_copy(original: &str) -> String {
+    format!("{original}$v3")
+}
+
+/// The `x86-64-v4` copy of a function that holds a 512-bit vector, beside its
+/// [`x86_v3_copy`] and named apart for the same reason.
+pub fn x86_v4_copy(original: &str) -> String {
+    format!("{original}$v4")
+}
+
 /// Synthetic class name for the coroutine frame of an `async fn` —
 /// the heap struct holding `__state` (word 0), the moved-in params,
 /// the frame-resident locals and the pending-handle slots. The `$`

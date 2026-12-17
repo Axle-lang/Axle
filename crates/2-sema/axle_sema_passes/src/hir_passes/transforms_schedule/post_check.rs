@@ -113,7 +113,8 @@ pub(super) fn post_check_schedule(
         }
         .into_entry(),
         // A literal vector list of raw reads becomes a gather over their
-        // addresses. Same position as `gather_literal`.
+        // addresses. Same position as `gather_literal`, for the same reason: the
+        // wide copy `simd_multiversion` makes must inherit the rewritten list.
         // Optional: the list left as written evaluates the same reads.
         Row {
             label: "gather_addresses",
@@ -189,6 +190,20 @@ pub(super) fn post_check_schedule(
             requires: &["inline_trivial", "dce"],
             gate: |t, _| t.monotonic_break,
             body: RowBody::Rewrite(monotonic_break::run),
+        }
+        .into_entry(),
+        // After the rows that restructure a body (`branch_outline`, `dce`,
+        // `monotonic_break`) and before `auto_vectorize`: the copy exists
+        // first, so the rewrite plans each body for the level it runs at, the
+        // copy's 256-bit registers and the build's own. Before the analyses,
+        // which then stamp the copy as any other function.
+        Row {
+            label: simd_multiversion::PASS_LABEL,
+            tier: PassTier::Optimise,
+            destroys: FactSet::NONE,
+            requires: &["dce", "monotonic_break"],
+            gate: |t, _| t.simd_multiversion,
+            body: RowBody::WithInputs(|p, x| simd_multiversion::run(p, x.simd)),
         }
         .into_entry(),
         // After the restructuring passes, so it sees the final loop shapes.

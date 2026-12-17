@@ -2,7 +2,9 @@
 //! address becomes one [`VectorOp::GatherAddresses`], and codegen lowers it to
 //! the target's gather instruction where the function's tier has one.
 //!
-//! Entry: the post-check order, after `gather_literal`. Exit: each list [`HirExpr::raw_gather_addresses`] accepts is a
+//! Entry: the post-check order, after `gather_literal`, before the passes that
+//! plan a body for each level (`simd_multiversion`), so a wide copy inherits the
+//! rewritten list. Exit: each list [`HirExpr::raw_gather_addresses`] accepts is a
 //! `GatherAddresses` over the lane addresses, its type unchanged.
 //!
 //! ## What stays the same

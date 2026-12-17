@@ -582,4 +582,38 @@ mod tests {
             "no trampoline is wanted where the target already fuses:\n{ir}"
         );
     }
+
+    /// A body marked an `x86-64-v3` copy fuses inline on a build without FMA:
+    /// only a host with the unit enters it, and the copy exists for the
+    /// instruction the build's own body lacks.
+    #[test]
+    fn test_lower_fma_v3_copy_inlines_the_intrinsic_on_a_build_without_fma() {
+        let shape = VectorShape::new(VectorElem::F32, 8);
+        let mut hir = HirProgram::new();
+        let copy = hir.push_function(fn_returning(shape, fma_call(shape)));
+        hir.set_x86_v3_copies([copy].into_iter().collect());
+        let ctx = Context::new();
+        let opts = CodegenOptions {
+            simd: SimdCapabilities::baseline(),
+            ..Default::default()
+        };
+        let module = compile_hir_to_module_with_meta_and_opts(
+            &hir,
+            &ctx,
+            "fma_v3_copy",
+            &StdlibMetadata::with_defaults(),
+            opts,
+        )
+        .expect("a v3 copy must compile");
+        module.verify().expect("the copy's IR must verify");
+        let ir = module.ir_text();
+        assert!(
+            ir.contains("@llvm.fma.v8f32(<8 x float>"),
+            "a v3 copy must fuse inline whatever the build level:\n{ir}"
+        );
+        assert!(
+            !names_a_trampoline(&ir),
+            "the copy must not fall back to the build's runtime kernel:\n{ir}"
+        );
+    }
 }

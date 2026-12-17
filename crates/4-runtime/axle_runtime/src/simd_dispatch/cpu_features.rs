@@ -31,7 +31,9 @@ pub enum CpuLevel {
 }
 
 impl CpuLevel {
-    /// The level as its position in the ladder.
+    /// The level as the CPU-level byte holds it: its position in the ladder,
+    /// the scale `axle_common::limits::SIMD_CPU_LEVEL_V3` and `SIMD_CPU_LEVEL_V4`
+    /// are written in.
     pub fn ordinal(self) -> u8 {
         match self {
             CpuLevel::Baseline => 0,

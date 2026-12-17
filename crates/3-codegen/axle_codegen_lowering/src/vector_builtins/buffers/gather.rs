@@ -20,6 +20,7 @@ use axle_hir_core::vector::VectorShape;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 use axle_hir::expr::HirExpr;
+use axle_hir::program::TierFeature;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;
@@ -28,9 +29,9 @@ use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::memory::settle_lane_access;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
 use crate::mem::{compute_index_gep, GepPlan, IndexAccess};
 use crate::vector_builtins::{call_intrinsic, vec_llvm_ty, LaneBuffer, ProgramCodegen};
+use crate::{labels, read};
 
 /// The alignment operand of `llvm.masked.gather`: the least a lane address
 /// guarantees. The operand is a floor on what the access may assume, and no
@@ -49,9 +50,15 @@ pub(in crate::vector_builtins) enum GatherForm {
 }
 
 impl GatherForm {
-    /// The form the build's target allows: one instruction where it has AVX2.
+    /// The form the current function's tier allows: a body sema stamped
+    /// [`TargetTier::X86V3`] or [`TargetTier::X86V4`] has AVX2 whatever the
+    /// build's own level, since only a host of that level ever enters it.
+    ///
+    /// [`TargetTier::X86V3`]: axle_hir::program::TargetTier::X86V3
+    /// [`TargetTier::X86V4`]: axle_hir::program::TargetTier::X86V4
     pub(in crate::vector_builtins) fn of_current_function(cg: &ProgramCodegen<'_, '_>) -> Self {
-        let target_has_gather = cg.opts.simd.has_avx2;
+        let target_has_gather =
+            read::function::current_target_tier(cg).may_use(TierFeature::Avx2, &cg.opts.simd);
 
         match target_has_gather {
             true => GatherForm::Intrinsic,

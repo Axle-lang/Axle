@@ -70,6 +70,21 @@ pub(crate) mod level_cap;
 mod operands_tests;
 mod vmath;
 
+use core::sync::atomic::{AtomicU8, Ordering};
+
+/// The host's CPU level as an ordinal (`CpuLevel::ordinal`), written by
+/// [`__axle_simd_init`] and read by the switch at the head of every function
+/// that carries an `x86-64-v3` copy. `0` until the probe runs, so a read before
+/// it takes the compiled-level copy, which runs on every host.
+///
+/// The generated code loads it without an atomic instruction. The entry thread
+/// stores it as the first statement of `main`, before any user code or thread
+/// exists, and a later call to [`__axle_simd_init`] stores the same value
+/// again, so a plain load never sees a level in transition.
+#[no_mangle]
+#[allow(non_upper_case_globals)]
+pub static __axle_simd_cpu_level: AtomicU8 = AtomicU8::new(0);
+
 /// Initialise the SIMD dispatch tables for the current host. Called
 /// from generated `main` as its first statement — see
 /// `axle_codegen_lowering::functions::main_prologue::emit_simd_init`.
@@ -84,23 +99,31 @@ mod vmath;
 /// host is given never changes a result.
 ///
 /// The probe is held to the cap a test or a user set ([`level_cap`]) before
-/// the kernels read it, so a capped run takes the kernels of the lower level. The cap only lowers: raising the level past the host's
+/// either half reads it, so a capped run takes the copies *and* the kernels of
+/// the lower level. The cap only lowers: raising the level past the host's
 /// would run an instruction the host does not have.
 #[no_mangle]
 pub extern "C" fn __axle_simd_init() {
     let host = cpu_features::detect_host().capped(level_cap::cap());
     fma::install(host.fma);
+    __axle_simd_cpu_level.store(host.level.ordinal(), Ordering::Release);
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_common::limits;
+
     use super::cpu_features::CpuLevel;
 
-    /// The ladder must order the way a `>=` comparison on the level assumes.
+    /// The switches compare the byte with the shared constants: the ordinal the
+    /// runtime writes for a v3 or v4 host must be that constant, and the ladder
+    /// must order the way the comparison `>=` assumes.
     #[test]
-    fn test_cpu_level_ordinal_follows_the_ladder() {
+    fn test_cpu_level_ordinal_matches_the_v3_constant_and_the_ladder() {
+        assert_eq!(CpuLevel::V3.ordinal(), limits::SIMD_CPU_LEVEL_V3);
+        assert_eq!(CpuLevel::V4.ordinal(), limits::SIMD_CPU_LEVEL_V4);
         assert!(CpuLevel::V4.ordinal() > CpuLevel::V3.ordinal());
-        assert!(CpuLevel::V3.ordinal() > CpuLevel::V2.ordinal());
+        assert!(CpuLevel::V2.ordinal() < limits::SIMD_CPU_LEVEL_V3);
         assert!(CpuLevel::Baseline.ordinal() < CpuLevel::V2.ordinal());
     }
 }

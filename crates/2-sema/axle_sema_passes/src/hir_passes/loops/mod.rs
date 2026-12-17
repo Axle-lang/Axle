@@ -8,3 +8,4 @@ pub mod gather_prefetch;
 pub mod licm;
 pub mod monotonic_break;
 pub mod self_tail_call;
+pub(crate) mod simd_multiversion;

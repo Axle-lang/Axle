@@ -16,16 +16,18 @@
 use std::fmt;
 
 use crate::limits;
-use crate::target::feature_entry::{self, FeatureSwitch};
+use crate::target::feature_entry::{self, FeatureSwitch, ENABLE_SIGN};
 use crate::target::Arch;
 
 /// Width of one `f32` lane, which turns a register width into a lane count.
 const F32_LANE_BITS: u32 = 32;
 
-/// The CPU name of the `x86-64-v3` level: AVX2 and FMA.
+/// The CPU name the `x86-64-v3` copy of a vector function is compiled for —
+/// the level the [`RuntimeUpgrade::X86V3`] switch tests the host against.
 pub const X86_V3_CPU: &str = "x86-64-v3";
 
-/// The CPU name of the `x86-64-v4` level: AVX-512.
+/// The CPU name the `x86-64-v4` copy of a function holding a 512-bit vector is
+/// compiled for — the level the second switch tests the host against.
 pub const X86_V4_CPU: &str = "x86-64-v4";
 
 /// x86-64 CPU names the mapping treats as holding AVX2 and FMA but not AVX-512.
@@ -115,6 +117,41 @@ pub struct SimdCapabilities {
     /// fused form when the machine lacks it; no diagnostic turns on
     /// this flag.
     pub has_fma: bool,
+    /// Whether a function of this build may be emitted a second time for a
+    /// wider level the host is checked for at run time.
+    pub runtime_upgrade: RuntimeUpgrade,
+}
+
+/// A wider instruction level the code of a build may switch to at run time,
+/// once `__axle_simd_init` has read the host.
+///
+/// Answered by the target alone: an x86-64 build compiled without AVX2 and FMA
+/// can carry an `x86-64-v3` copy of its vector code, and a second `x86-64-v4`
+/// copy of the functions that hold a 512-bit vector; a build that already has
+/// AVX2 and FMA, an AArch64 build (NEON and FMA are its baseline) and a
+/// consumer that emits nothing (the editor, the tests) have nothing to switch to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RuntimeUpgrade {
+    /// The code runs at the level it was compiled for.
+    #[default]
+    None,
+    /// A vector function may carry an `x86-64-v3` (AVX2 + FMA) copy, run when
+    /// the host is at least that level, and a function holding a 512-bit
+    /// vector an `x86-64-v4` (AVX-512) copy above it.
+    X86V3,
+}
+
+/// The features of `list` the build switches on, in LLVM's spelling.
+///
+/// What a build enables is a demand on every host its code runs on, so a copy
+/// made for a wider CPU may assume it too. What it disables describes the
+/// level the build was held to, which is the level such a copy leaves.
+pub fn enabled_features(list: &str) -> String {
+    feature_entry::well_formed_entries(list)
+        .filter(|entry| entry.switch == FeatureSwitch::Enable)
+        .map(|entry| format!("{ENABLE_SIGN}{}", entry.name))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 impl SimdCapabilities {
@@ -127,6 +164,7 @@ impl SimdCapabilities {
             has_avx2: false,
             has_avx512f: false,
             has_fma: false,
+            runtime_upgrade: RuntimeUpgrade::None,
         }
     }
 
@@ -170,6 +208,10 @@ impl SimdCapabilities {
         if let Some(features) = features {
             caps.apply_feature_tokens(features);
         }
+        caps.runtime_upgrade = match (arch, caps.has_avx2 && caps.has_fma) {
+            (Arch::X86_64, false) => RuntimeUpgrade::X86V3,
+            (Arch::X86_64, true) | (Arch::Aarch64, _) => RuntimeUpgrade::None,
+        };
         caps
     }
 
@@ -273,6 +315,36 @@ impl SimdCapabilities {
             limits::SIMD_AVX2_LANE_BITS
         } else {
             limits::SIMD_BASELINE_LANE_BITS
+        }
+    }
+
+    /// What the body of a function's runtime upgrade executes: the
+    /// `x86-64-v3` copy's capabilities when the build carries one
+    /// ([`RuntimeUpgrade::X86V3`]), the build's own otherwise.
+    ///
+    /// The copy is compiled for `x86-64-v3` alone, without the build's feature
+    /// list, so its capabilities are that CPU's. Sema plans the copy's loops
+    /// with these and the original's with the build's: each body gets the
+    /// lanes it runs in one register.
+    #[must_use]
+    pub fn upgraded(&self) -> Self {
+        match self.runtime_upgrade {
+            RuntimeUpgrade::X86V3 => Self::from_target(Arch::X86_64, Some(X86_V3_CPU), None),
+            RuntimeUpgrade::None => *self,
+        }
+    }
+
+    /// What the `x86-64-v4` copy of a function executes: AVX-512 registers when
+    /// the build carries an upgrade at all, the build's own otherwise.
+    ///
+    /// The copy is compiled for `x86-64-v4` alone, as the v3 copy is for v3;
+    /// sema plans its loops with these capabilities, so a loop it rewrites
+    /// there takes 512-bit lanes.
+    #[must_use]
+    pub fn upgraded_v4(&self) -> Self {
+        match self.runtime_upgrade {
+            RuntimeUpgrade::X86V3 => Self::from_target(Arch::X86_64, Some(X86_V4_CPU), None),
+            RuntimeUpgrade::None => *self,
         }
     }
 
@@ -425,6 +497,73 @@ mod tests {
         assert_eq!(c.max_lane_bits(), 256);
     }
 
+    /// The default x86-64 build can carry a v3 copy; a build already at v3,
+    /// one whose features name AVX2 and FMA, and an AArch64 one have nothing to
+    /// switch to.
+    #[test]
+    fn test_from_target_runtime_upgrade_exists_only_below_x86_64_v3() {
+        let portable = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), None);
+        assert_eq!(portable.runtime_upgrade, RuntimeUpgrade::X86V3);
+        let v3 = SimdCapabilities::from_target(Arch::X86_64, Some(X86_V3_CPU), None);
+        assert_eq!(v3.runtime_upgrade, RuntimeUpgrade::None);
+        let featured =
+            SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), Some("+avx2,+fma"));
+        assert_eq!(featured.runtime_upgrade, RuntimeUpgrade::None);
+        let arm = SimdCapabilities::from_target(Arch::Aarch64, None, None);
+        assert_eq!(arm.runtime_upgrade, RuntimeUpgrade::None);
+        assert_eq!(
+            SimdCapabilities::baseline().runtime_upgrade,
+            RuntimeUpgrade::None
+        );
+    }
+
+    /// The upgrade of a default x86-64 build is the v3 copy's: AVX2 and FMA,
+    /// with nothing further to switch to. A build with no upgrade is its own.
+    #[test]
+    fn test_upgraded_is_the_x86_64_v3_copy_or_the_build_itself() {
+        let portable = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), None);
+        let copy = portable.upgraded();
+        assert_eq!(portable.max_lane_bits(), 128);
+        assert_eq!(copy.max_lane_bits(), 256);
+        assert!(copy.has_fma && copy.has_avx2);
+        assert_eq!(copy.runtime_upgrade, RuntimeUpgrade::None);
+
+        let v3 = SimdCapabilities::from_target(Arch::X86_64, Some(X86_V3_CPU), None);
+        assert_eq!(v3.upgraded(), v3);
+        let arm = SimdCapabilities::from_target(Arch::Aarch64, None, None);
+        assert_eq!(arm.upgraded(), arm);
+    }
+
+    /// The v4 copy's capabilities are AVX-512 with nothing further to switch to;
+    /// a build with no upgrade has no v4 copy and keeps its own.
+    #[test]
+    fn test_upgraded_v4_is_the_avx512_copy_or_the_build_itself() {
+        let portable = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), None);
+        let copy = portable.upgraded_v4();
+        assert_eq!(copy.max_lane_bits(), 512);
+        assert!(copy.has_avx512f && copy.has_fma);
+        assert_eq!(copy.runtime_upgrade, RuntimeUpgrade::None);
+
+        let v3 = SimdCapabilities::from_target(Arch::X86_64, Some(X86_V3_CPU), None);
+        assert_eq!(v3.upgraded_v4(), v3);
+        let arm = SimdCapabilities::from_target(Arch::Aarch64, None, None);
+        assert_eq!(arm.upgraded_v4(), arm);
+    }
+
+    /// A copy gets the build's enabled features and none of its negatives: a
+    /// `-avx2` carried onto an `x86-64-v3` copy would take back the level the
+    /// copy exists to reach.
+    #[test]
+    fn test_enabled_features_keeps_the_positives_and_drops_the_negatives() {
+        assert_eq!(enabled_features("+aes,-avx2"), "+aes");
+        assert_eq!(enabled_features("-fast-shld-rotate"), "");
+        assert_eq!(enabled_features(""), "");
+        assert_eq!(enabled_features("+avx2,+fma"), "+avx2,+fma");
+        // An entry outside the grammar is skipped, not read as its nearest
+        // well-formed spelling.
+        assert_eq!(enabled_features("avx2, +fma,,+aes"), "+aes");
+    }
+
     #[test]
     fn test_from_target_x86_64_v4_has_avx512() {
         let c = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v4"), None);
@@ -483,7 +622,13 @@ mod tests {
     #[test]
     fn test_from_target_unknown_x86_cpu_is_the_baseline() {
         let c = SimdCapabilities::from_target(Arch::X86_64, Some("no-such-cpu"), None);
-        assert_eq!(c, SimdCapabilities::baseline());
+        assert_eq!(
+            c,
+            SimdCapabilities {
+                runtime_upgrade: RuntimeUpgrade::X86V3,
+                ..SimdCapabilities::baseline()
+            }
+        );
     }
 
     #[test]

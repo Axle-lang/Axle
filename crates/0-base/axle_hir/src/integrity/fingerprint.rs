@@ -501,6 +501,18 @@ mod tests {
         moves("uses_exceptions", |p| p.uses_exceptions = true);
     }
 
+    /// The CPU-tier copies `multiversion` files: a function that gained one has
+    /// a sibling body codegen emits.
+    #[test]
+    fn test_fingerprint_moves_when_a_cpu_tier_copy_is_filed() {
+        moves("the x86-64-v3 copies", |p| {
+            p.x86_v3_copies.insert(FunctionId::new(0));
+        });
+        moves("the x86-64-v4 copies", |p| {
+            p.x86_v4_copies.insert(FunctionId::new(0));
+        });
+    }
+
     /// Whether any `Shared` has a weak handle decides the release path of all
     /// of them.
     #[test]
