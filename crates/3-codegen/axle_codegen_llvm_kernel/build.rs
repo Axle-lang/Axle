@@ -1,12 +1,13 @@
-//! Compiles the C++ shims — over LLD's library entry point and over LLVM's
-//! linker by need — and puts LLD's own archives on this crate's link line.
+//! Compiles the C++ shims — over LLD's library entry point, over LLVM's
+//! linker by need and over LLVM's feature table — and puts LLD's own archives on this crate's link line.
 //!
 //! The compiler links LLD rather than spawning it, so `lld-link.exe` need not
 //! be on a user's `PATH`. That costs one C++ translation unit — the
 //! smallest thing that can hold `lld::lldMain`, whose signature is C++ and
 //! cannot cross an `extern "C"` boundary as it stands. `link_shim.cpp` is the
 //! second, for the same reason: `Linker::LinkOnlyNeeded` and lazy bitcode
-//! loading have no C API.
+//! loading have no C API. `feature_shim.cpp` is the third: the features a
+//! backend defines sit in a table that LLVM's C API never exposes.
 //!
 //! Two settings are matched to LLVM's own build rather than chosen:
 //!
@@ -57,6 +58,7 @@ const LLVM_EXTRA_LIBS: &[&str] = &["LLVMWindowsDriver", "LLVMDebugInfoPDB", "LLV
 fn main() {
     println!("cargo:rerun-if-changed=lld_shim.cpp");
     println!("cargo:rerun-if-changed=link_shim.cpp");
+    println!("cargo:rerun-if-changed=feature_shim.cpp");
     println!("cargo:rerun-if-env-changed={PREFIX_ENV}");
 
     let prefix = PathBuf::from(env::var(PREFIX_ENV).unwrap_or_else(|_| {
@@ -74,6 +76,7 @@ fn main() {
         .std("c++17")
         .file("lld_shim.cpp")
         .file("link_shim.cpp")
+        .file("feature_shim.cpp")
         .include(prefix.join("include"))
         // `cc` is told the target's own crt-static feature, so this follows
         // `.cargo/config.toml` rather than restating it and being able to

@@ -130,6 +130,9 @@ mod ir_text;
 #[path = "integration/scratch.rs"]
 mod scratch;
 
+#[path = "integration/cli_build.rs"]
+mod cli_build;
+
 #[path = "integration/parallel.rs"]
 mod parallel;
 
@@ -510,7 +513,6 @@ mod incremental_workspace;
 mod profiles;
 #[path = "integration/target_cpu_refusal.rs"]
 mod target_cpu_refusal;
-
 #[path = "integration/root_extern_lib.rs"]
 mod root_extern_lib;
 
@@ -570,6 +572,7 @@ mod prologue_init_ir;
 
 #[path = "integration/autovec_bounds_precheck_ir.rs"]
 mod autovec_bounds_precheck_ir;
+
 #[path = "integration/vector_reduce_label_ir.rs"]
 mod vector_reduce_label_ir;
 

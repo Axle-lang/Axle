@@ -94,6 +94,11 @@ impl Compiler {
     ) -> Result<(), Vec<CodegenError>> {
         let target = self.effective_target();
 
+        // The verdict on the target says nothing about archives, so it comes
+        // first: a CPU or feature the target lacks is refused the same on a
+        // machine that has not built that target's archives.
+        self.admit_target()?;
+
         // A typed `RuntimeLibNotFound` before a full codegen pass that would
         // only fail at lld.
         RuntimeArchives::locate(&target).map_err(|e| vec![e.into()])?;

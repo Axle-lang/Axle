@@ -8,46 +8,20 @@
 //! optimisation tiers are held, because below `-O2` no machine is built from the
 //! name and LLVM meets it only as a function attribute.
 
-use std::fs;
-use std::process::{Command, Output};
+use std::process::Output;
 
-use crate::support::workspace_root;
+use crate::cli_build::{assert_refused, build_with};
 
-/// A program that compiles; only the flag under test can make the build fail.
-const PROGRAM: &str = "fn main() : i32 { return 0; }\n";
-
-/// What LLVM prints when it aborts on the name.
-const LLVM_ABORT_MARK: &str = "LLVM ERROR";
-
-/// Build [`PROGRAM`] with `--target-cpu=<cpu>` at `-O<level>`.
+/// Build the shared program with `--target-cpu=<cpu>` at `-O<level>`.
 fn build_with_cpu(cpu: &str, level: u8, tag: &str) -> Output {
-    let dir = std::env::temp_dir().join(format!("axle_target_cpu_{}", std::process::id()));
-    fs::create_dir_all(&dir).expect("scratch directory");
-    let source = dir.join(format!("{tag}.axle"));
-    let binary = dir.join(format!("{tag}.out"));
-    fs::write(&source, PROGRAM).expect("write the program");
-
-    let output = Command::new(env!("CARGO_BIN_EXE_axle"))
-        .current_dir(workspace_root())
-        .arg("build")
-        .arg(&source)
-        .arg("-o")
-        .arg(&binary)
-        .arg(format!("-O{level}"))
-        .arg(format!("--target-cpu={cpu}"))
-        .output()
-        .expect("run axle build");
-    let _ = fs::remove_file(&source);
-    let _ = fs::remove_file(&binary);
-    output
+    let optimisation = format!("-O{level}");
+    let target_cpu = format!("--target-cpu={cpu}");
+    build_with(&[optimisation.as_str(), target_cpu.as_str()], tag)
 }
 
 /// The refusal text carries the way out, and nothing came from LLVM's abort.
 fn assert_refused_as_a_feature(out: &Output) {
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-
-    assert!(!stderr.contains(LLVM_ABORT_MARK), "{stderr}");
+    let stderr = assert_refused(out);
     assert!(stderr.contains("CPU feature"), "{stderr}");
     assert!(stderr.contains("--target-features"), "{stderr}");
 }
@@ -70,9 +44,7 @@ fn test_target_cpu_signed_feature_name_is_refused() {
 #[test]
 fn test_target_cpu_empty_value_is_refused_with_a_message() {
     let out = build_with_cpu("", 1, "empty");
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stderr = assert_refused(&out);
 
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    assert!(!stderr.contains(LLVM_ABORT_MARK), "{stderr}");
     assert!(stderr.contains("the value is empty"), "{stderr}");
 }
