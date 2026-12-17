@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A `mut` buffer parameter written only by a vector store, a compressed store
+// or a word store is a mutated parameter: no "never mutated" refusal, and the
+// writes land in the caller's buffer.
+
+fn fill(mut out : f32[], v : f32) : void {
+    f32x8.splat(v).store(out, 0);
+}
+
+fn pack(mut out : i32[], v : i32x4) : void {
+    v.storeCompressed(out, 0, v.gt(i32x4.splat(1)));
+}
+
+fn put(mut bytes : i8[], value : u32) : void {
+    setU32BE(bytes, 0, value);
+}
+
+fn main() : i32 {
+    let value : f32 = 2.5;
+    var out : f32[] = new f32[8];
+    fill(mut out, value);
+    for (i of 0..8) {
+        if (out[i] != value) { return 1; }
+    }
+
+    var packed : i32[] = new i32[4];
+    pack(mut packed, i32x4(1, 5, 0, 9));
+    if (packed[0] != 5 || packed[1] != 9) { return 2; }
+
+    var bytes : i8[] = new i8[4];
+    put(mut bytes, 258 as u32);
+    if (bytes[2] != 1 || bytes[3] != 2) { return 3; }
+    return 0;
+}
