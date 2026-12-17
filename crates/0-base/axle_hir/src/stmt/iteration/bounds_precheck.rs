@@ -50,7 +50,8 @@ pub struct HirBoundsPrecheck {
     pub base: HirExpr,
     /// The offsets past `base` the group reaches on one iteration.
     pub window: HirPrecheckWindow,
-    /// Elements one access spans from its index: 1 for an element access.
+    /// Elements one access spans from its index: 1 for an element access, the
+    /// record's remaining width for a member read by one wide load.
     #[serde(default = "unit_extent")]
     pub extent: u32,
     /// `2^(bits − 1)` when the index is computed in a width narrower than 64
