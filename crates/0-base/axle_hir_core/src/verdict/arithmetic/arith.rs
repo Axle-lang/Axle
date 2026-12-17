@@ -70,6 +70,8 @@ impl ArithOverflow {
 ///
 /// Not persisted: a proof is made against one body's flow, and a serialised
 /// template is monomorphised into a numbering the proof was never made against.
+/// The type derives the serde traits only because [`Stamped`] asks for them;
+/// [`OverflowSafety::fit`] is `#[serde(skip)]`, so no blob ever holds a value.
 ///
 /// # Which way "conservative" runs
 ///
@@ -115,6 +117,15 @@ impl ArithFit {
     }
 }
 
+impl Stamped<ArithFit> {
+    /// The merge rule of an arithmetic fit: the candidate replaces the held stamp
+    /// only when its claim is strictly stronger, so an equal claim leaves the
+    /// attribution with the pass that made it first.
+    fn stronger_claim_supersedes(held: &Self, candidate: &Self) -> bool {
+        candidate.value.outranks(held.value)
+    }
+}
+
 /// The overflow semantics of one integer operation and the proof discharging
 /// its check, grouped because codegen reads the pair at one emission site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -144,9 +155,9 @@ impl OverflowSafety {
     /// it. A refusal (`Unproven`) is never written over anything: silence from
     /// one analysis says nothing about another's proof.
     pub fn set_fit(&mut self, fit: Stamped<ArithFit>) {
-        if fit.value.outranks(self.fit.value) {
-            self.fit = fit;
-        }
+        self.fit = self
+            .fit
+            .merged_with(fit, Stamped::<ArithFit>::stronger_claim_supersedes);
     }
 
     /// Whether the operation is proven never to leave its window, so a

@@ -157,16 +157,13 @@ impl HirVisit for Escape {
 /// anywhere the reference could outlive `block`, rather than only to reach one
 /// of its own fields or elements?
 ///
-/// Conservative and sound: a read of `local` counts as an escape **unless** it
-/// is the immediate receiver of a field (`local.f`), safe-field (`local?.f`),
-/// or index (`local[i]`) access — those extract a separate value, leaving the
-/// object pointer contained. Every other occurrence — a bare read fed to a
-/// call / return / throw / store / aggregate / `&local`, or a capture into a
-/// closure / `spawn` — is treated as an escape. The walker only ever *widens*
-/// the escaping set (an unrecognised position is reached through
-/// [`walk_hir_expr`] and its bare read flagged), so the answer errs toward
-/// `true`: a false positive keeps a resource live (a benign leak), never frees
-/// one still reachable.
+/// A read counts as an escape unless it is the immediate receiver of a field
+/// (`local.f`), safe-field (`local?.f`) or index (`local[i]`) access, which
+/// extract a separate value. Any other occurrence — a bare read fed to a call,
+/// return, throw, store or aggregate, `&local`, or a capture into a closure or
+/// `spawn` — is one. An unrecognised position is reached through
+/// [`walk_hir_expr`] and flagged, so the answer errs toward `true`: a false
+/// positive keeps a resource live (a leak), never frees one still reachable.
 ///
 /// Its one consumer is the catch-binding ownership stamp
 /// (`HirCatchClause::binding_owned`): the caught exception may be freed at the

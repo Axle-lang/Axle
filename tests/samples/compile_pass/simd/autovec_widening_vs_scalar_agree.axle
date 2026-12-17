@@ -1,0 +1,79 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorisation × integer lane conversions (zero-extend,
+// sign-extend, truncate) × a reduction over a widened byte — CROSS-CHECKED
+// against `while` twins that stay scalar.
+//
+// A `u8` source feeding `i32` arithmetic is the image-row shape: the lanes are
+// sized by the widest element in the loop, so sixteen bytes are widened four at a
+// time at the 128-bit width. A byte widens by ITS signedness — a `u8` zero-extends,
+// an `i8` sign-extends — so the data hold 255 and -128 to make a wrong extension
+// visible. A truncation keeps the low byte, as the scalar cast does.
+//
+// exit codes:
+//  1 — the zero-extending map differs from the twin
+//  2 — the sign-extending map differs from the twin
+//  3 — the truncating map differs from the twin
+//  4 — the widened byte sum differs from the twin
+
+fn widen(mut d : i32[], s : u8[], n : i32) : i32 {
+    for (i of 0..n) {
+        d[i] = (s[i] as i32) * 3 - 7;
+    }
+    return 0;
+}
+
+fn widen_signed(mut d : i32[], s : i8[], n : i32) : i32 {
+    for (i of 0..n) {
+        d[i] = s[i] as i32;
+    }
+    return 0;
+}
+
+fn narrow(mut d : u8[], s : i32[], n : i32) : i32 {
+    for (i of 0..n) {
+        d[i] = (s[i] + 1) as u8;
+    }
+    return 0;
+}
+
+fn byte_sum(s : u8[], n : i32) : i32 {
+    var total : i32 = 0;
+    for (i of 0..n) {
+        total = total + (s[i] as i32);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    var bytes : u8[] = new u8[45];
+    var signed : i8[] = new i8[45];
+    var wide : i32[] = new i32[45];
+    var small : u8[] = new u8[45];
+    for (i of 0..45) {
+        bytes[i] = ((i * 37 + 200) % 256) as u8;
+        signed[i] = ((i * 13) % 256 - 128) as i8;
+        wide[i] = i * 1000003 - 22;
+    }
+    bytes[0] = 255 as u8;
+    signed[0] = (0 - 128) as i8;
+    wide[0] = 2147483647;
+
+    var zero_extended : i32[] = new i32[45];
+    var sign_extended : i32[] = new i32[45];
+    widen(mut zero_extended, bytes, 45);
+    widen_signed(mut sign_extended, signed, 45);
+    narrow(mut small, wide, 45);
+
+    var total : i32 = 0;
+    var i : i32 = 0;
+    while (i < 45) {
+        let b : i32 = bytes[i] as i32;
+        if (zero_extended[i] != b * 3 - 7) { return 1; }
+        if (sign_extended[i] != (signed[i] as i32)) { return 2; }
+        if (small[i] != ((wide[i] + 1) as u8)) { return 3; }
+        total = total + b;
+        i = i + 1;
+    }
+    if (byte_sum(bytes, 45) != total) { return 4; }
+    return 0;
+}

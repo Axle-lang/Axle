@@ -55,9 +55,10 @@ fn addInto(out : i32[], a : i32[], b : i32[], n : i32) {
 ```
 
 Enables the loop vectoriser on this loop. LLVM picks the vector width from the
-host's SIMD level and from the cost of the body. The compiler's own sema pass
-may already have rewritten a loop of this shape before LLVM sees it. See
-[SIMD and auto-vectorisation](./simd.md).
+target's SIMD level and from the cost of the body.
+
+The compiler's own sema pass may already have rewritten a loop of this shape
+before LLVM sees it. See [SIMD and auto-vectorisation](./simd.md).
 
 ### `@vectorize(disable)`
 
@@ -181,9 +182,13 @@ change.
 
 | Word | Meaning |
 |---|---|
-| `fast` | every IEEE-754 relaxation: reassociation, no NaN, no infinity, and the rest. This is what lets a float sum vectorise, and what lets a loop of `x.sin()` or `x.cos()` on `f32` values compute four at a time: the vector routine rounds within a few units in the last place of the scalar one. |
+| `fast` | every IEEE-754 relaxation: reassociation, no NaN, no infinity, and the rest. |
 | `strict` | none of them, not even fusing a multiply and an add |
-| `contract` | **the default**: a fused multiply-add is allowed, and nothing else |
+| `contract` | **the default**: a fused multiply-add is allowed, and nothing else. |
+
+More on the rows above:
+
+- `fast`: This is what lets a float sum vectorise, and what lets a loop of `x.sin()` or `x.cos()` on `f32` values compute four at a time: the vector routine rounds within a few units in the last place of the scalar one.
 
 See [LLVM attributes: floating-point fast-math](../optimisations/llvm-attributes.md#floating-point-fast-math).
 

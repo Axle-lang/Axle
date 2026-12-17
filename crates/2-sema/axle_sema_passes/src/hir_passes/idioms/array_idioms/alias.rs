@@ -123,7 +123,7 @@ impl AliasMap {
     /// `true` when `a` and `b` are provably backed by distinct
     /// allocations — both root to a `Fresh` origin and those roots
     /// differ. Any unproven side returns `false` (assume aliasing).
-    pub(super) fn provably_distinct(&self, a: LocalId, b: LocalId) -> bool {
+    pub(in crate::hir_passes) fn provably_distinct(&self, a: LocalId, b: LocalId) -> bool {
         match (self.root_fresh(a), self.root_fresh(b)) {
             (Some(ra), Some(rb)) => ra != rb,
             _ => false,

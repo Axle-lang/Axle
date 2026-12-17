@@ -29,7 +29,7 @@ the last section).
 
 | Form | Semantics | Compile-time enforcement |
 |---|---|---|
-| `x : T` (no keyword) | Borrow, read-only by contract. The caller keeps ownership. | **E0283**, whatever the type: a write of a field or an element through the parameter, a call to a `mut self` / `own self` method on it, or a lend to a `mut` parameter of a callee. The receiver follows the same rule (below). A raw `ptr<T>` is outside it. |
+| `x : T` (no keyword) | Borrow, read-only by contract. The caller keeps ownership. | **E0283**, whatever the type: a write of a field or an element through the parameter (a vector or word store into its buffer included), a call to a `mut self` / `own self` method on it, or a lend to a `mut` parameter of a callee. The receiver follows the same rule (below). A raw `ptr<T>` is outside it. |
 | `mut x : T` | Borrow with mutation. The caller keeps ownership. | **E0281**: a `mut` parameter never mutated in the body, a hand-over to another by-address parameter, or a lend to a callee that takes it `mut`, counting as a mutation (`hir_checks/ownership/mutate.rs`). |
 | `own x : T` | Move or consume. The callee takes ownership. | **E0501** to **E0506**: branch-aware use-after-move and double move, from the ownership-flow walker (`hir_checks/ownership/flow/`). |
 

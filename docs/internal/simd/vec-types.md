@@ -29,10 +29,10 @@ A lane is one scalar in a fixed run of bits. `f32x8` is eight 32-bit lanes,
 ```text
 f32x8 : 8 lanes x 32 bits = 256 bits
 
- +--------+--------+--------+--------+--------+--------+--------+--------+
- | lane 0 | lane 1 | lane 2 | lane 3 | lane 4 | lane 5 | lane 6 | lane 7 |
- |  f32   |  f32   |  f32   |  f32   |  f32   |  f32   |  f32   |  f32   |
- +--------+--------+--------+--------+--------+--------+--------+--------+
+ ┌────────┬────────┬────────┬────────┬────────┬────────┬────────┬────────┐
+ │ lane 0 │ lane 1 │ lane 2 │ lane 3 │ lane 4 │ lane 5 │ lane 6 │ lane 7 │
+ │  f32   │  f32   │  f32   │  f32   │  f32   │  f32   │  f32   │  f32   │
+ └────────┴────────┴────────┴────────┴────────┴────────┴────────┴────────┘
  ^ base                                                                ^ base + 32 bytes
 ```
 
@@ -59,10 +59,11 @@ fn main() : i32 {
 }
 ```
 
-Samples: `tests/samples/compile_pass/simd/unsigned_lanes.axle` (the unsigned
-lane ops), `tests/samples/compile_fail/simd/vector_literal_lane_mismatch.axle`
-(E0717 on a short literal list) and
-`tests/samples/compile_fail/simd/f32x8_is_a_reserved_name.axle` (E0003).
+Samples:
+
+- `tests/samples/compile_pass/simd/unsigned_lanes.axle` — the unsigned lane ops.
+- `tests/samples/compile_fail/simd/vector_literal_lane_mismatch.axle` — E0717 on a short literal list.
+- `tests/samples/compile_fail/simd/f32x8_is_a_reserved_name.axle` — E0003.
 
 The numeric-elem restriction is enforced by
 [`parse_simd_vec_name`](#parser-rule) at the type-resolution boundary
@@ -153,25 +154,31 @@ codegen materialises whichever shape sema accepted; LLVM legalises
 unsupported targets (e.g. emitting a split `<8xfloat>` pair when
 the host lacks AVX).
 
-A second recogniser sees the same spelling first. The parser's `parse_simd_sugar`
-(`crates/1-frontend/axle_parser/src/types.rs`) turns the name into `AxleType::Simd`
-and accepts only the lane counts 2, 4, 8, 16, 32 and 64; a name it does not take falls
-through to ordinary name resolution. Sema resolves `AxleType::Simd` in
-`crates/2-sema/axle_sema_lowering/src/hir_builder/types/resolve_ctx.rs` through the same
-`VectorElem` / `VectorShape` pair, so `u8x16` reaches one `HirType::Vec` by either road.
-`test_parse_simd_vec_name_agrees_with_the_shape_constructor` in `names.rs` holds that
-agreement. The 64 / 128 / 256 / 512-bit gate is the one in `parse_simd_vec_name`.
+A second recogniser sees the same spelling first. The parser's
+`parse_simd_sugar` (`crates/1-frontend/axle_parser/src/types.rs`) turns the name
+into `AxleType::Simd` and accepts only the lane counts 2, 4, 8, 16, 32 and 64; a
+name it does not take falls through to ordinary name resolution.
+
+Sema resolves `AxleType::Simd` in
+`crates/2-sema/axle_sema_lowering/src/hir_builder/types/resolve_ctx.rs` through
+the same `VectorElem` / `VectorShape` pair, so `u8x16` reaches one
+`HirType::Vec` by either road.
+`test_parse_simd_vec_name_agrees_with_the_shape_constructor` in `names.rs` holds
+that agreement.
+
+The 64 / 128 / 256 / 512-bit gate is the one in `parse_simd_vec_name`.
 
 ## Codegen — `<lanes x elem>` materialisation
 
-Codegen never builds vector LLVM types ad-hoc. Every site goes
-through `HirTypeMapper::map(&HirType::Vec)`. Its `vector_type` maps the
-lane element first and refuses anything that is not an integer or a float
-with the internal error `vec_non_scalar_elem`. The kernel's
-`Types::vector(element, lanes)` then answers `None` for an aggregate, which
-LLVM has no vector of. The `vector_builtins::vec_llvm_ty` helper routes
-through the mapper for the lowerers that use it, and turns a non-vector
-result into the internal error `VECTOR_BUILTIN_BAD_LANE_TYPE`.
+Codegen never builds vector LLVM types ad-hoc. Every site goes through
+`HirTypeMapper::map(&HirType::Vec)`. Its `vector_type` refuses a lane element
+that is not a numeric scalar (a `bool` included, though LLVM holds it as `i1`)
+with the internal error `vec_non_scalar_elem`, before mapping it.
+
+The kernel's `Types::vector(element, lanes)` then answers `None` for an
+aggregate, which LLVM has no vector of. The `vector_builtins::vec_llvm_ty`
+helper routes through the mapper for the lowerers that use it, and turns a
+non-vector result into the internal error `VECTOR_BUILTIN_BAD_LANE_TYPE`.
 
 ## Pretty-printing
 
@@ -183,12 +190,14 @@ result into the internal error `VECTOR_BUILTIN_BAD_LANE_TYPE`.
 ## Errors
 
 A lane type that is not a numeric primitive is refused at type resolution
-with **E0001** (`SemanticError::simd_lane_not_numeric`), so no later pass sees
-one. A user `fn` named like a lane constructor is refused with **E0003**. Type
-mismatches on operands surface through **E0001** (the generic shape
-mismatch family — e.g. `arithmetic_non_numeric` for cross-shape
-arith, `vector_bitwise_shape_mismatch` for cross-shape `&` or a shift). Method-dispatch failures route through the **E0714-E0718**
-family — see the error codes section of [`builtins.md`](builtins.md).
+The refusals:
+
+| Case | Refusal |
+|---|---|
+| a lane type that is not a numeric primitive, refused at type resolution so no later pass sees one | **E0001** (`SemanticError::simd_lane_not_numeric`) |
+| a user `fn` named like a lane constructor | **E0003** |
+| a type mismatch on operands | **E0001**, the generic shape mismatch family: `arithmetic_non_numeric` for cross-shape arithmetic, `vector_bitwise_shape_mismatch` for cross-shape `&` or a shift |
+| a method-dispatch failure | the **E0714-E0718** family, see the error codes section of [`builtins.md`](builtins.md) |
 
 ## See also
 

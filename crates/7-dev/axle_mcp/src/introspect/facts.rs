@@ -119,6 +119,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         span: _,
         carried_body: _,
         split_from: _,
+        entry_buffer_counts: _,
         reach,
     } = f;
 

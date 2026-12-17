@@ -60,6 +60,7 @@ impl HirFunction {
         if !self.is_native {
             return false;
         }
+
         match self.link_symbol.as_deref() {
             Some(symbol) => runtime_fn::never_returns(symbol),
             None => runtime_fn::never_returns_axle(&self.name),
@@ -106,6 +107,7 @@ impl HirFunction {
         if let Some(id) = self.kind.self_param() {
             return Some(id);
         }
+
         if self.self_abi == SelfAbiKind::None {
             return None;
         }

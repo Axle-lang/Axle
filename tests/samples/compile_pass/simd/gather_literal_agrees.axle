@@ -1,0 +1,70 @@
+// EXPECTED_EXIT: 0
+// A literal vector list whose lanes are reads of one table, taken out of order,
+// answers what the same reads do one at a time.
+//
+// The eight lanes below read `table` at indexes of their own (`first +
+// stride * k`, `k` permuted), so the list is a gather: sema rewrites it, and
+// the function's copy for a host with AVX2 reads it through one gather
+// instruction while the build's own body reads each lane. Weighting each lane
+// by its position makes the answer depend on which lane holds which element,
+// so a gather that filled the lanes in another order, or read another index,
+// cannot agree with the loop.
+//
+// exit codes:
+//  1 — the gather and the scalar loop disagree
+//  2 — both agree on the wrong value
+//  3 — a second stride disagrees
+
+fn opaque(x : i32) : i32 {
+    return x;
+}
+
+fn gathered_weighted(first : i32, stride : i32) : i32 {
+    var table : i32[64] = i32[64];
+    for (i of 0..64) {
+        table[i] = i * 3 + 1;
+    }
+    let picked : i32x8 = i32x8(
+        table[first + stride * 7],
+        table[first],
+        table[first + stride * 5],
+        table[first + stride],
+        table[first + stride * 6],
+        table[first + stride * 2],
+        table[first + stride * 4],
+        table[first + stride * 3]
+    );
+    let weights : i32x8 = i32x8(1, 2, 3, 4, 5, 6, 7, 8);
+    return (picked * weights).sum();
+}
+
+fn scalar_weighted(first : i32, stride : i32) : i32 {
+    var table : i32[64] = i32[64];
+    for (i of 0..64) {
+        table[i] = i * 3 + 1;
+    }
+    let order : i32[8] = [7, 0, 5, 1, 6, 2, 4, 3];
+    var total : i32 = 0;
+    for (k of 0..8) {
+        total = total + table[first + stride * order[k]] * (k + 1);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let first : i32 = opaque(2);
+    let stride : i32 = opaque(5);
+    let gathered : i32 = gathered_weighted(first, stride);
+    if (gathered != scalar_weighted(first, stride)) { return 1; }
+
+    // Lanes 37, 2, 27, 7, 32, 12, 22, 17 hold 3·index + 1, weighted 1…8.
+    if (gathered != 2052) { return 2; }
+
+    // The widest stride the table admits: the first lane reads its final slot.
+    let wide_first : i32 = opaque(0);
+    let wide_stride : i32 = opaque(9);
+    if (gathered_weighted(wide_first, wide_stride) != scalar_weighted(wide_first, wide_stride)) {
+        return 3;
+    }
+    return 0;
+}

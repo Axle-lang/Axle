@@ -6,13 +6,14 @@
 //! (or worse, the reverse) in every guard codegen emits.
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, IndexSignedness};
 
 use axle_hir::expr::{CallEffect, HirAssignExpr, HirCallExpr, HirIndexExpr};
+use axle_hir::program::HirFunction;
 
 use super::*;
 
@@ -133,6 +134,90 @@ fn test_len_source_untouched_when_the_local_has_no_const_count() {
         completed(3, HirLenSource::Unknown, &[(9, 16)]),
         HirLenSource::Unknown
     );
+}
+
+/// The parameter the call-site fixtures index through.
+const GRANTED_PARAM: u32 = 0;
+
+/// The elements the one caller of the fixture function passes.
+const GRANTED_COUNT: u64 = 64;
+
+/// The stamp of an `arr[0]` read through parameter [`GRANTED_PARAM`], after the
+/// pass over a function whose caller grants it `grant` elements and whose body is
+/// `body`.
+fn completed_param(len: HirLenSource, grant: Option<u64>, body: Vec<HirStmt>) -> HirLenSource {
+    let function = HirFunction {
+        body: HirBlock::new(body, Span::dummy()),
+        entry_buffer_counts: grant
+            .map(|count| (ParamId::new(GRANTED_PARAM), count))
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    let mut pass = Complete {
+        counts: BufferCounts::of_function(&function),
+    };
+    let mut expr = index_expr(0, len);
+    let HirExprKind::Index(index) = &mut expr.kind else {
+        panic!("the fixture builds an index read");
+    };
+    index.receiver.kind = HirExprKind::Param(ParamId::new(GRANTED_PARAM));
+    pass.visit_expr(&mut expr);
+    let HirExprKind::Index(index) = &expr.kind else {
+        panic!("the completed read is still an index");
+    };
+    index.len_source
+}
+
+/// `param = param;` — the body hands the parameter another buffer.
+fn rebinding_param() -> HirStmt {
+    let read = HirExpr::new(
+        HirNodeId::new(6),
+        Span::dummy(),
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::Param(ParamId::new(GRANTED_PARAM)),
+    );
+    let assign = HirExpr::new(
+        HirNodeId::new(7),
+        Span::dummy(),
+        HirType::Unit,
+        HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Param(ParamId::new(GRANTED_PARAM)),
+            value: Box::new(read),
+        }),
+    );
+    HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())
+}
+
+#[test]
+fn test_len_source_param_the_caller_grants_a_count_reads_that_constant() {
+    // A split-off function's one caller passes a buffer of known size, so the
+    // header the parameter's type stamped loses to the constant.
+    assert_eq!(
+        completed_param(HirLenSource::Header, Some(GRANTED_COUNT), vec![]),
+        HirLenSource::Const(GRANTED_COUNT)
+    );
+}
+
+#[test]
+fn test_len_source_param_the_body_rebinds_keeps_its_header() {
+    // The grant is the argument at entry: a body that re-binds the parameter
+    // indexes another buffer, which only its header describes.
+    assert_eq!(
+        completed_param(
+            HirLenSource::Header,
+            Some(GRANTED_COUNT),
+            vec![rebinding_param()]
+        ),
+        HirLenSource::Header
+    );
+}
+
+#[test]
+fn test_len_source_param_nobody_grants_is_untouched() {
+    for len in [HirLenSource::Header, HirLenSource::Unknown] {
+        assert_eq!(completed_param(len, None, vec![]), len);
+    }
 }
 
 #[test]

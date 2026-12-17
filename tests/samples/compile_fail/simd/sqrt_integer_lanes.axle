@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0718
+// `sqrt`, `floor`, `ceil`, `trunc` and `round` are defined on float lanes only:
+// an integer lane is already integral, and has no square root of its own type.
+
+fn main() : i32 {
+    let a : i32x4 = i32x4.splat(4);
+    let b : i32x4 = a.sqrt();
+    return 0;
+}

@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// A bare float literal in an `f32` lane is an `f32`, as it is in
+// `let x : f32 = 1.5`: `splat`, the literal constructor and `withLane` take
+// it without a cast.
+
+fn main() : i32 {
+    let half : f32x8 = f32x8.splat(0.5);
+    let ramp : f32x4 = f32x4(1.0, 2.0, 3.0, 4.0);
+    let patched : f32x4 = ramp.withLane(2, 30.0);
+    let expected_half : f32 = 0.5;
+    let expected_sum : f32 = 10.0;
+    let expected_patch : f32 = 30.0;
+    let expected_last : f32 = 4.0;
+    if (half[7] != expected_half) { return 1; }
+    if (ramp.sum() != expected_sum) { return 2; }
+    if (patched[2] != expected_patch || patched[3] != expected_last) { return 3; }
+    let wide : f64x2 = f64x2.splat(0.25);
+    if (wide[1] != 0.25) { return 4; }
+    return 0;
+}

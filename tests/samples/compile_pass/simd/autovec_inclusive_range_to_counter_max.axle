@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// An inclusive range whose last value is the largest its counter holds: the
+// value above it does not exist, so a loop bound computed as `hi + 1` wraps
+// below the first value. Every element is written exactly once all the same.
+
+fn fill(mut d : f32[], s : f32[], hi : i8) : void {
+    for (i of 0..=hi) {
+        d[i] = d[i] + s[i];
+    }
+}
+
+fn main() : i32 {
+    var d : f32[] = new f32[128];
+    var s : f32[] = new f32[128];
+    for (k of 0..128) { s[k] = 1.0 as f32; }
+    fill(mut d, s, 127 as i8);
+    var written : i32 = 0;
+    for (k of 0..128) {
+        if (d[k] == 1.0 as f32) {
+            written = written + 1;
+        }
+    }
+    return written - 128;
+}

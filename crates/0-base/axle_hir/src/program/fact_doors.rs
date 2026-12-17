@@ -157,6 +157,27 @@ impl HirProgram {
         self.loop_guard_ranges.extend(ranges);
     }
 
+    /// Record that every function's template, arena and raise-set stamps
+    /// describe its body as it stands. `hir_analyses::effects::body_stamps` calls
+    /// it after deriving them, and `branch_outline` after splitting bodies it
+    /// proved leave them true.
+    pub fn record_body_stamps_fresh(&mut self) {
+        self.analyses_run.body_stamps = true;
+    }
+
+    /// Record that the stamps of [`Self::record_body_stamps_fresh`] may not
+    /// describe the bodies. Called by the table doors that add or replace a
+    /// function and by the pass driver after a rewrite that does not keep them.
+    pub fn forget_body_stamps(&mut self) {
+        self.analyses_run.body_stamps = false;
+    }
+
+    /// Whether the stamps of [`Self::record_body_stamps_fresh`] still describe
+    /// the bodies. `false` is the safe answer: the reader derives them again.
+    pub fn body_stamps_are_fresh(&self) -> bool {
+        self.analyses_run.body_stamps
+    }
+
     /// Record that `escape_analysis` ran, the proof `drop_insertion` asserts
     /// before it decides who owes a release.
     pub fn record_escape_analysis_ran(&mut self) {
@@ -182,6 +203,13 @@ impl HirProgram {
     /// concludes it, one verdict per class.
     pub fn set_requires_zero_init(&mut self, requires_zero_init: HashMap<TypeId, bool>) {
         self.requires_zero_init = requires_zero_init;
+    }
+
+    /// Record that the program holds vector code, so `main` opens with the
+    /// SIMD dispatch init: the lowering of a vector builtin. The flag only
+    /// rises.
+    pub fn set_uses_simd(&mut self) {
+        self.uses_simd = true;
     }
 
     /// Publish [`Self::thread_local_shared_classes`]; `hir_analyses::thread_locality`

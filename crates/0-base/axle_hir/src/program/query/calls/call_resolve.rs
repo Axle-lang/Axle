@@ -67,12 +67,14 @@ impl HirProgram {
             let HirTypeDef::Trait { methods, .. } = self.type_def(*trait_id) else {
                 return None;
             };
+
             let contract = methods.get(*method_index as usize)?;
             return contract.receiver.map(|ownership| CalleeReceiver {
                 method: &contract.name,
                 ownership,
             });
         }
+
         let callee = self.function(self.resolve_call_fid(target)?);
         let receiver = callee
             .receiver_param()
@@ -84,8 +86,9 @@ impl HirProgram {
     }
 
     /// The arguments of `call` that its callee may write: the ones it takes as
-    /// `mut`, receiver included. Empty for a callee that names no body or
-    /// contract (an indirect call, a constructor).
+    /// `mut`, receiver included, and the buffer a body-less store writes
+    /// through ([`HirCallTarget::written_argument`]). Empty for any other
+    /// callee that names no body or contract (an indirect call, a constructor).
     ///
     /// The one door for "which of these arguments does the call let the callee
     /// write", beside [`Self::callee_receiver`], which asks it of the receiver
@@ -99,7 +102,12 @@ impl HirProgram {
             .bound_value_arguments(call)
             .filter(|(param, _)| param.ownership == OwnershipKind::Mutable)
             .map(|(_, argument)| argument);
-        lent_receiver.into_iter().chain(lent_values).collect()
+        let written_buffer = call.written_argument();
+        lent_receiver
+            .into_iter()
+            .chain(lent_values)
+            .chain(written_buffer)
+            .collect()
     }
 
     /// Each value argument of `call` beside the parameter it is bound to, the
@@ -201,6 +209,7 @@ impl HirProgram {
             | HirTypeDef::Trait { .. }
             | HirTypeDef::Alias { .. } => return Vec::new(),
         };
+
         let mut out: Vec<TypeId> = Vec::new();
         for &i in implements {
             program::collect_trait_closure(self, i, &mut out);
@@ -235,11 +244,15 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, MethodId, ParamId};
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
     use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::program::{HirFunction, HirParameter, HirTraitMethod};
     use crate::stmt::HirBlock;
+
+    /// The lane count of the vector the store and load fixtures operate on.
+    const STORE_LANES: u32 = 8;
 
     fn param(index: u32, name: &str, ownership: OwnershipKind) -> HirParameter {
         HirParameter {
@@ -607,6 +620,34 @@ mod tests {
             ids(&f.program.lent_arguments(&invocation)),
             vec![HirNodeId::new(40)]
         );
+    }
+
+    /// A vector `store` names no body, yet it writes the buffer it is handed: the
+    /// buffer argument is lent, the index and the value are not. A `load` of the
+    /// same buffer lends nothing.
+    #[test]
+    fn test_lent_arguments_of_a_vector_store_lend_the_buffer_and_a_load_lends_none() {
+        let f = fixture();
+        let shape = VectorShape::new(VectorElem::F32, STORE_LANES);
+        let store = call_expr(
+            HirCallTarget::VectorBuiltin {
+                shape,
+                op: VectorOp::Store,
+            },
+            vec![arg(50), arg(51), arg(52)],
+        );
+        let load = call_expr(
+            HirCallTarget::VectorBuiltin {
+                shape,
+                op: VectorOp::Load,
+            },
+            vec![arg(60), arg(61)],
+        );
+        assert_eq!(
+            ids(&f.program.lent_arguments(&store)),
+            vec![HirNodeId::new(50)]
+        );
+        assert!(f.program.lent_arguments(&load).is_empty());
     }
 
     /// A body lists its receiver as its first parameter and the call leads with the

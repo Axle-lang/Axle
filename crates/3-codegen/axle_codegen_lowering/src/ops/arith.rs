@@ -1,6 +1,8 @@
 //! Arithmetic op lowering: the [`arith()`] dispatcher (scalar int / float and
 //! SIMD vector), the shared [`build_int_op`] / [`build_float_op`] opcode
-//! tables, the per-block integer CSE cache, and `FpMode` fast-math stamping.
+//! tables, the per-block integer CSE cache, `FpMode` fast-math stamping, and
+//! the one door to the `nsw` / `nuw` flags that a binary node, a compound
+//! assignment, an increment and a shift all read sema's claim through.
 //!
 //! The integer div/mod UB guards and the reading of sema's per-node division
 //! facts live in [`super::div_guard`]; float division has no guard.
@@ -21,10 +23,11 @@ use super::div_guard::{self, DivPlan};
 use super::magic_div::{self, IntArithNode};
 use super::overflow::{self, CheckedOp, IntOperands, OverflowPlan};
 use super::vector_div_guard::emit_vector_div_guard;
+use crate::ctx::ArithCacheKey;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::numeric::coerce_numeric;
 use crate::optimization::fast_math;
-use crate::{labels, nullable, ArithCacheKey, ProgramCodegen};
+use crate::{labels, nullable, ProgramCodegen};
 
 /// An arithmetic operator applied to two already-lowered operands of one shape.
 #[derive(Debug, Clone, Copy)]
@@ -50,18 +53,27 @@ pub(crate) fn arith<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let op = b.op;
+
     // The node's own type is `T | null` here; the operands live at `unified_ty`.
     if matches!(b.exactness.meaning, ArithOverflow::Reported) {
         return arith_reported(cg, b, result_ty);
     }
+
     let l = cg.lower_expr(&b.lhs)?;
     let r = cg.lower_expr(&b.rhs)?;
+
     // Both operands are already the same `<lanes x elem>` shape per sema's
     // `promote_numeric`, and the lane type carries the signedness.
     if let HirType::Vec { elem, .. } = result_ty {
         let operands = ArithOperands { op, lhs: l, rhs: r };
-        return arith_vector(cg, operands, elem.scalar_signedness());
+        let plan = DivPlan {
+            clauses: div_guard::stamped_clauses(b),
+            signedness: elem.scalar_signedness(),
+        };
+
+        return arith_vector(cg, operands, plan);
     }
+
     let l = coerce_numeric(cg, l, &b.lhs.ty, result_ty)?;
     let r = coerce_numeric(cg, r, &b.rhs.ty, result_ty)?;
     if result_ty.is_float() {
@@ -72,6 +84,7 @@ pub(crate) fn arith<'ctx, 'hir>(
             lhs: lf,
             rhs: rf,
         };
+
         Ok(arith_float(cg, operands)?.into())
     } else {
         let li = downcast::expect_int(l, "non-float arithmetic coerces the LHS to an int")?;
@@ -111,6 +124,7 @@ fn arith_reported<'ctx, 'hir>(
         safety: b.exactness,
         signedness: b.signedness,
     };
+
     let (value, fits) = overflow::lower_reported(cg, plan, IntOperands { lhs, rhs })?;
     nullable::present_when(cg, result_ty, fits, value.into())
 }
@@ -122,30 +136,36 @@ fn arith_int_node<'ctx, 'hir>(
     node: IntArithNode<'_, 'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let cacheable = is_determined_by_operands(node.node);
+
     if cacheable {
         if let Some(hit) = lookup_int_arith_cache(cg, node.operands) {
             return Ok(hit);
         }
     }
+
     let out = lower_int_node(cg, node)?;
     if cacheable {
         record_int_arith_cache(cg, node.operands, out);
     }
+
     Ok(out)
 }
 
 /// Whether two nodes with the same operator and SSA operands emit the same
 /// instruction.
 ///
-/// The cache key holds no signedness, overflow meaning or guard plan, so it can
-/// only stand for an instruction that has none: a wrapping `+` `-` `*` is
-/// two's-complement whatever the signedness. A `/` `%` picks `sdiv` or `udiv`
-/// per node; a checked, saturating or reporting operation emits an instruction
-/// (or a guard) its wrapping twin lacks, and a reuse across them answers the
-/// wrong value or a missing trap.
+/// The cache key is `(op, lhs, rhs)`: no signedness, overflow meaning or guard
+/// plan, so only an instruction with no guard and no per-node opcode choice may
+/// share it. A wrapping `+` `-` `*` is two's-complement whatever the
+/// signedness. A `/` `%` picks `sdiv` or `udiv` per node; a checked, saturating
+/// or reporting operation emits an instruction (or a guard) its wrapping twin
+/// lacks, and a reuse across them answers the wrong value or a missing trap.
 ///
-/// An exact operation the engine proved in range is as repeatable as a wrapping
-/// one: it cannot trap, and the same SSA operands cannot leave the window at a
+/// An exact operation the engine proved in range may carry `nsw` / `nuw` while
+/// a wrapping twin carries none, and the two still share an entry: the flags
+/// are a claim about the operand values, and one SSA value pair is one pair of
+/// runtime values in a block, so what held at the first node holds at the
+/// second. It cannot trap, and the same operands cannot leave the window at a
 /// second node when they did not at the first. A checked one stays per site, so
 /// each keeps its own guard.
 fn is_determined_by_operands(b: &HirArithBinary) -> bool {
@@ -170,23 +190,28 @@ fn lower_int_node<'ctx, 'hir>(
     let IntArithNode {
         node: b, operands, ..
     } = node;
+
     if let Some(op) = CheckedOp::of(b.op) {
         let plan = OverflowPlan {
             op,
             safety: b.exactness,
             signedness: b.signedness,
         };
+
         let checked = IntOperands {
             lhs: operands.lhs,
             rhs: operands.rhs,
         };
+
         return Ok(overflow::lower_int(cg, plan, checked)?.into());
     }
+
     // A loop-invariant runtime divisor becomes a hoistable magic-multiply
     // (`magic_div::try_lower` owns the eligibility; `None` keeps the `idiv`).
     if let Some(out) = magic_div::try_lower(cg, node)? {
         return Ok(out.into());
     }
+
     Ok(arith_int(cg, operands, div_guard::plan(b))?.into())
 }
 
@@ -236,10 +261,14 @@ fn build_int_op<'ctx, T: IntOperand<'ctx>>(
 /// flags on the same `fadd`.
 ///
 /// The per-block integer CSE cache is skipped: its key is an `Int<'ctx>`.
+///
+/// `plan.signedness` is the lane type's; `plan.clauses` is the elision witness
+/// [`div_guard::stamped_clauses`] reads off the node, and the compound path,
+/// which has no node to carry one, passes `Full`.
 pub(crate) fn arith_vector<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operands: ArithOperands<Value<'ctx>>,
-    signedness: ScalarSignedness,
+    plan: DivPlan,
 ) -> Result<Value<'ctx>, CodegenError> {
     let lv = downcast::expect_vector(
         operands.lhs,
@@ -254,11 +283,13 @@ pub(crate) fn arith_vector<'ctx, 'hir>(
         lhs: lv,
         rhs: rv,
     };
+
     let is_float = lv.repr().element().as_float().is_some();
     if is_float {
         return arith_float_lanes(cg, lanes);
     }
-    arith_int_lanes(cg, lanes, signedness)
+
+    arith_int_lanes(cg, lanes, plan)
 }
 
 /// Float lanes follow IEEE-754: a zero divisor is `±Inf` / `NaN`, not a trap, so
@@ -268,24 +299,29 @@ fn arith_float_lanes<'ctx, 'hir>(
     lanes: ArithOperands<Vector<'ctx>>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let out = build_float_op(cg.ir(), lanes)?;
+
     if let Some(inst) = out.instruction() {
         fast_math::apply_to_instruction(inst, cg.current_fp_mode());
     }
+
     Ok(out.into())
 }
 
 /// Integer lanes get the scalar guards' UB shapes lane-wise: a zero divisor
-/// (poison for `sdiv`/`udiv`) and, for signed lanes, `INT_MIN / -1`.
+/// (poison for `sdiv`/`udiv`) and, for signed lanes, `INT_MIN / -1`, unless
+/// sema proved every lane's divisor `>= 1` (`DivGuardClauses::Elided`).
 fn arith_int_lanes<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lanes: ArithOperands<Vector<'ctx>>,
-    signedness: ScalarSignedness,
+    plan: DivPlan,
 ) -> Result<Value<'ctx>, CodegenError> {
     let divides = matches!(lanes.op, ArithOp::Div | ArithOp::Mod);
-    if divides {
-        emit_vector_div_guard(cg, lanes, signedness)?;
+
+    if divides && plan.clauses.is_emitted() {
+        emit_vector_div_guard(cg, lanes, plan.signedness)?;
     }
-    Ok(build_int_op(cg.ir(), lanes, signedness)?.into())
+
+    Ok(build_int_op(cg.ir(), lanes, plan.signedness)?.into())
 }
 
 /// The value emitted earlier in this block for the same `(op, lhs, rhs)` triple,
@@ -307,7 +343,7 @@ fn record_int_arith_cache<'ctx, 'hir>(
 }
 
 /// The cache key of `(op, lhs, rhs)`: the op tag is [`std::mem::discriminant`]
-/// (see [`crate::ArithCacheKey`]), so a new [`ArithOp`] variant
+/// (see [`crate::ctx::ArithCacheKey`]), so a new [`ArithOp`] variant
 /// gets a distinct tag automatically, and the operands are keyed by SSA
 /// identity.
 fn arith_cache_key(operands: ArithOperands<Int<'_>>) -> ArithCacheKey {
@@ -333,6 +369,7 @@ pub(crate) fn arith_int<'ctx, 'hir>(
     if !matches!(operands.op, ArithOp::Div | ArithOp::Mod) {
         return build_int_op(cg.ir(), operands, plan.signedness);
     }
+
     // A constant divisor becomes shifts (power of two) or a magic-multiply
     // instead of the `idiv` the `-O0` backend keeps; one other than 0 and ±1
     // needs no guard.
@@ -360,7 +397,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
-    use axle_hir_core::verdict::{ArithFit, ArithOverflow, FpMode, OverflowSafety, PlainOverflow};
+    use axle_hir_core::verdict::{
+        ArithFit, ArithOverflow, DivGuard, FpMode, OverflowSafety, PlainOverflow,
+    };
 
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirParameter, HirProgram};
@@ -391,7 +430,7 @@ mod tests {
     /// wraps, saturates, keeps its check, or sema proved it stays inside its
     /// window (lowered to the flag the node's signedness reads).
     #[derive(Clone, Copy)]
-    enum ArithExactness {
+    enum OverflowClaim {
         Wrapping,
         Saturating,
         /// An exact operation no analysis reached: it keeps its check.
@@ -399,13 +438,13 @@ mod tests {
         Proven,
     }
 
-    impl ArithExactness {
+    impl OverflowClaim {
         fn safety(self) -> OverflowSafety {
             match self {
-                ArithExactness::Wrapping => OverflowSafety::of(ArithOverflow::Wrapping),
-                ArithExactness::Saturating => OverflowSafety::of(ArithOverflow::Saturating),
-                ArithExactness::Unproven => OverflowSafety::of(ArithOverflow::Exact),
-                ArithExactness::Proven => OverflowSafety {
+                OverflowClaim::Wrapping => OverflowSafety::of(ArithOverflow::Wrapping),
+                OverflowClaim::Saturating => OverflowSafety::of(ArithOverflow::Saturating),
+                OverflowClaim::Unproven => OverflowSafety::of(ArithOverflow::Exact),
+                OverflowClaim::Proven => OverflowSafety {
                     meaning: ArithOverflow::Exact,
                     fit: Stamped::new(
                         ArithFit::Proven,
@@ -420,7 +459,7 @@ mod tests {
     fn binop(
         ty: &HirType,
         op: ArithOp,
-        exactness: ArithExactness,
+        exactness: OverflowClaim,
         lhs: HirExpr,
         rhs: HirExpr,
     ) -> HirExpr {
@@ -487,7 +526,7 @@ mod tests {
             let expr = binop(
                 &f64_ty,
                 op,
-                ArithExactness::Wrapping,
+                OverflowClaim::Wrapping,
                 param(&f64_ty, 0),
                 param(&f64_ty, 1),
             );
@@ -512,7 +551,7 @@ mod tests {
         let expr = binop(
             &f64_ty,
             ArithOp::Div,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&f64_ty, 0),
             param(&f64_ty, 1),
         );
@@ -537,7 +576,7 @@ mod tests {
         let expr = binop(
             &f64_ty,
             ArithOp::Mul,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&f64_ty, 0),
             param(&f64_ty, 1),
         );
@@ -562,7 +601,7 @@ mod tests {
         let expr = binop(
             &f64_ty,
             ArithOp::Mul,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&f64_ty, 0),
             param(&f64_ty, 1),
         );
@@ -588,7 +627,7 @@ mod tests {
             binop(
                 &i32_ty,
                 ArithOp::Add,
-                ArithExactness::Proven,
+                OverflowClaim::Proven,
                 param(&i32_ty, 0),
                 param(&i32_ty, 1),
             )
@@ -596,7 +635,7 @@ mod tests {
         let sum = binop(
             &i32_ty,
             ArithOp::Add,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             flagged(),
             flagged(),
         );
@@ -622,7 +661,7 @@ mod tests {
             binop(
                 &i32_ty,
                 ArithOp::Div,
-                ArithExactness::Wrapping,
+                OverflowClaim::Wrapping,
                 param(&i32_ty, 0),
                 param(&i32_ty, 1),
             )
@@ -630,7 +669,7 @@ mod tests {
         let sum = binop(
             &i32_ty,
             ArithOp::Add,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             quotient(),
             quotient(),
         );
@@ -655,21 +694,21 @@ mod tests {
         let sum = binop(
             &i32_ty,
             ArithOp::Add,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&i32_ty, 0),
             param(&i32_ty, 1),
         );
         let difference = binop(
             &i32_ty,
             ArithOp::Sub,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&i32_ty, 0),
             param(&i32_ty, 1),
         );
         let expr = binop(
             &i32_ty,
             ArithOp::Sub,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             sum,
             difference,
         );
@@ -695,18 +734,18 @@ mod tests {
         let left = binop(
             &i32_ty,
             ArithOp::Mul,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&i32_ty, 0),
             param(&i32_ty, 1),
         );
         let right = binop(
             &i32_ty,
             ArithOp::Mul,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&i32_ty, 0),
             param(&i32_ty, 2),
         );
-        let expr = binop(&i32_ty, ArithOp::Add, ArithExactness::Wrapping, left, right);
+        let expr = binop(&i32_ty, ArithOp::Add, OverflowClaim::Wrapping, left, right);
         let ir = probe_ir(
             &i32_ty,
             &[i32_ty.clone(), i32_ty.clone(), i32_ty.clone()],
@@ -725,7 +764,7 @@ mod tests {
         let expr = binop(
             &vec_ty,
             ArithOp::Add,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&vec_ty, 0),
             param(&vec_ty, 1),
         );
@@ -751,7 +790,7 @@ mod tests {
         let expr = binop(
             &vec_ty,
             ArithOp::Div,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&vec_ty, 0),
             param(&vec_ty, 1),
         );
@@ -776,7 +815,7 @@ mod tests {
         let expr = binop(
             &vec_ty,
             ArithOp::Div,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&vec_ty, 0),
             param(&vec_ty, 1),
         );
@@ -794,6 +833,53 @@ mod tests {
         );
     }
 
+    /// A vector `/` whose node sema stamped `guard`, over `i32` lanes.
+    fn vector_division_stamped(guard: DivGuard) -> String {
+        let vec_ty = HirType::Vec {
+            elem: Box::new(HirType::I32),
+            lanes: LANES,
+        };
+        let mut expr = binop(
+            &vec_ty,
+            ArithOp::Div,
+            OverflowClaim::Wrapping,
+            param(&vec_ty, 0),
+            param(&vec_ty, 1),
+        );
+        if let HirExprKind::ArithBinary(b) = &mut expr.kind {
+            b.div_mut().set_guard(Stamped::conservative(guard));
+        }
+        probe_ir(
+            &vec_ty,
+            &[vec_ty.clone(), vec_ty.clone()],
+            expr,
+            FpMode::Strict,
+        )
+    }
+
+    /// Sema proved every lane's divisor `>= 1`, so neither the zero lane nor the
+    /// `INT_MIN / -1` pair can occur and no guard block is emitted.
+    #[test]
+    fn test_arith_vector_division_with_a_proven_positive_divisor_emits_no_guard() {
+        let ir = vector_division_stamped(DivGuard::ProvenPositiveDivisor);
+        let lanes_ty = format!("<{LANES} x i32>");
+        assert_eq!(count_op_on(&ir, "sdiv", &lanes_ty), 1, "IR was:\n{ir}");
+        assert!(
+            !ir.contains("guard"),
+            "a proven-positive vector divisor needs no guard:\n{ir}"
+        );
+    }
+
+    /// Loop-invariance proves nothing about a lane's sign, so the guard stays.
+    #[test]
+    fn test_arith_vector_division_with_an_invariant_divisor_keeps_the_guard() {
+        let ir = vector_division_stamped(DivGuard::MagicMultiplyInvariant);
+        assert!(
+            ir.contains("vdiv.guard.rzero"),
+            "an unproven vector divisor keeps its zero-lane guard:\n{ir}"
+        );
+    }
+
     #[test]
     fn test_arith_vector_float_mod_is_frem_over_each_lane() {
         let vec_ty = HirType::Vec {
@@ -803,7 +889,7 @@ mod tests {
         let expr = binop(
             &vec_ty,
             ArithOp::Mod,
-            ArithExactness::Wrapping,
+            OverflowClaim::Wrapping,
             param(&vec_ty, 0),
             param(&vec_ty, 1),
         );
@@ -818,7 +904,7 @@ mod tests {
     }
 
     /// `a + b` over two `i32` parameters under `meaning`, as IR text.
-    fn i32_sum_ir(meaning: ArithExactness) -> String {
+    fn i32_sum_ir(meaning: OverflowClaim) -> String {
         let i32_ty = HirType::I32;
         let sum = binop(
             &i32_ty,
@@ -839,7 +925,7 @@ mod tests {
     /// check at all.
     #[test]
     fn test_arith_proven_exact_add_is_flagged_and_unchecked() {
-        let ir = i32_sum_ir(ArithExactness::Proven);
+        let ir = i32_sum_ir(OverflowClaim::Proven);
         assert_eq!(count_op_on(&ir, "add nsw", "i32"), 1, "IR was:\n{ir}");
         assert!(
             !ir.contains("with.overflow"),
@@ -856,7 +942,7 @@ mod tests {
     /// plain `add` when it wraps.
     #[test]
     fn test_arith_unproven_plain_add_follows_the_plain_operator_policy() {
-        let ir = i32_sum_ir(ArithExactness::Unproven);
+        let ir = i32_sum_ir(OverflowClaim::Unproven);
         assert_unproven_plain(&ir, "llvm.sadd.with.overflow.i32", "add i32");
         let guard = ir.contains("arith.ovf.panic");
         let traps = ArithOverflow::PLAIN_OPERATOR == PlainOverflow::Traps;
@@ -869,7 +955,7 @@ mod tests {
     /// A wrapping sum is the plain instruction, with neither flag nor check.
     #[test]
     fn test_arith_wrapping_add_is_the_plain_instruction() {
-        let ir = i32_sum_ir(ArithExactness::Wrapping);
+        let ir = i32_sum_ir(OverflowClaim::Wrapping);
         assert_eq!(count_op_on(&ir, "add", "i32"), 1, "IR was:\n{ir}");
         assert!(
             !ir.contains("nsw") && !ir.contains("with.overflow"),
@@ -880,7 +966,7 @@ mod tests {
     /// A saturating sum clamps through LLVM's own intrinsic.
     #[test]
     fn test_arith_saturating_add_uses_the_saturating_intrinsic() {
-        let ir = i32_sum_ir(ArithExactness::Saturating);
+        let ir = i32_sum_ir(OverflowClaim::Saturating);
         assert!(ir.contains("llvm.sadd.sat.i32"), "IR was:\n{ir}");
         assert!(!ir.contains("arith.ovf"), "a clamp has no guard:\n{ir}");
     }

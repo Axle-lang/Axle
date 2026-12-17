@@ -23,9 +23,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// `records`, in record order.
     ///
     /// Refuses a stride below two, a member the record does not hold, a bundle
-    /// of no lanes and a bundle that is not a whole number of records, as
-    /// values: each is a caller that read the wrong width, and a shuffle built
-    /// for it would pick lanes of the neighbouring record.
+    /// of no lanes and a bundle that is not a whole number of records, as values: each is a caller
+    /// that read the wrong width, and a shuffle built for it would pick lanes of
+    /// the neighbouring record.
     pub fn deinterleave(
         &self,
         records: Vector<'ctx>,

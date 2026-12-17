@@ -24,9 +24,8 @@ use axle_codegen_llvm_kernel::widths::SignFill;
 use super::arith::ArithOperands;
 use super::{const_div, guard_msg};
 use crate::error::CodegenError;
-use crate::labels;
 use crate::runtime_call::{emit_runtime_guard, GuardLabels};
-use crate::ProgramCodegen;
+use crate::{labels, ProgramCodegen};
 
 /// Which clauses of a division's runtime guard codegen still emits.
 ///
@@ -110,6 +109,13 @@ pub(crate) fn plan(b: &HirArithBinary) -> DivPlan {
         clauses,
         signedness,
     }
+}
+
+/// The clauses the node's stamped guard leaves to emit, for the lane-wise
+/// division, which has no operand ranges to choose an instruction from: only
+/// the guard fact applies, and it holds for every lane.
+pub(crate) fn stamped_clauses(b: &HirArithBinary) -> DivGuardClauses {
+    clauses_of(*b.div_facts().guard)
 }
 
 /// The clauses a stamped guard leaves to emit.

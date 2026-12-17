@@ -90,12 +90,38 @@ pub(super) fn post_check_schedule(
         // is already a literal; before every motion, because a flow fact stays
         // true only at the position it was computed at and `licm` moves positions.
         Row {
-            label: "div_guard",
+            label: div_guard::PASS_NAME,
             tier: PassTier::Optimise,
             destroys: FactSet::NONE,
             requires: &["peephole_cleanup"],
             gate: |t, _| t.div_guard,
             body: RowBody::Rewrite(div_guard::compute),
+        }
+        .into_entry(),
+        // A literal vector list over one fixed-size buffer becomes a gather. After
+        // `inline_trivial`, so a lane reading through an accessor the inliner
+        // opened is seen as the read it is; before the analyses that stamp the
+        // buffer's alias class and the reads' guards, which then see the new
+        // call. Optional: the list left as written evaluates the same reads.
+        Row {
+            label: "gather_literal",
+            tier: PassTier::Optimise,
+            destroys: FactSet::NONE,
+            requires: &["peephole_cleanup"],
+            gate: |t, _| t.gather_literal,
+            body: RowBody::Rewrite(gather_literal::run),
+        }
+        .into_entry(),
+        // A literal vector list of raw reads becomes a gather over their
+        // addresses. Same position as `gather_literal`.
+        // Optional: the list left as written evaluates the same reads.
+        Row {
+            label: "gather_addresses",
+            tier: PassTier::Optimise,
+            destroys: FactSet::NONE,
+            requires: &["peephole_cleanup"],
+            gate: |t, _| t.gather_addresses,
+            body: RowBody::Rewrite(gather_addresses::run),
         }
         .into_entry(),
         // Hoists the canonical shape the cleanup leaves.

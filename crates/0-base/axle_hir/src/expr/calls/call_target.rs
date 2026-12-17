@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use axle_common::word_access::WordGuard;
 use axle_hir_core::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
 use axle_hir_core::stamp::Stamped;
-use axle_hir_core::tables::builtins::word_intrinsic;
+use axle_hir_core::tables::builtins::{builtin_written_argument, word_intrinsic};
 use axle_hir_core::vector::{VectorOp, VectorShape};
 use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
@@ -126,6 +126,27 @@ impl HirCallTarget {
             | HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
             | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Import(_) => None,
+        }
+    }
+
+    /// The position of the argument a call with no body writes through: the
+    /// buffer of a vector `store` / `storeCompressed`, or of a word store.
+    ///
+    /// `None` for a target that names a body or a contract, whose parameters'
+    /// `mut` already says what it writes, and for a body-less call that writes
+    /// nothing it is handed. Read by [`crate::program::HirProgram::lent_arguments`], so the
+    /// two ownership checks that ask "does this call write that parameter" see
+    /// a buffer store the way they see an element assignment.
+    pub fn written_argument(&self) -> Option<usize> {
+        match self {
+            HirCallTarget::Builtin(id) => builtin_written_argument(*id),
+            HirCallTarget::VectorBuiltin { op, .. } => op.written_buffer_argument(),
+            HirCallTarget::Function(_)
+            | HirCallTarget::Method { .. }
+            | HirCallTarget::TraitMethod { .. }
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::Indirect(_)
             | HirCallTarget::Import(_) => None,
         }
     }
@@ -297,11 +318,13 @@ impl HirLValue {
         let HirLValue::Index { receiver, .. } = self else {
             return None;
         };
+
         // The gate belongs to the indexed receiver alone: the walk below
         // crosses struct and nested-array parents, which are not arrays.
         if !receiver.ty.is_static_array() {
             return None;
         }
+
         let mut place: &HirExpr = receiver.as_ref();
         loop {
             match &place.kind {

@@ -11,8 +11,8 @@ use axle_hir_core::vector::{VectorOp, VectorShape};
 use axle_ast::expression::Expression as AstExpression;
 use axle_hir::expr::HirExpr;
 
-use super::helpers::{expect_arity, internal_dispatch_invariant};
-use super::shape::{check_array_buf_arg, check_integer_index_arg};
+use super::arguments::helpers::{expect_arity, internal_dispatch_invariant};
+use super::arguments::shape::{check_array_buf_arg, check_integer_index_arg};
 use super::{make_vec_call, LowerCtx, SemanticError};
 use crate::hir_builder::expr;
 

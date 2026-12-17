@@ -93,6 +93,14 @@ const TABLE: &[Primed] = &[
         prime_in: "cpu_count",
         prime: "prime",
     },
+    // The cap on the CPU level the SIMD probe records. The probe runs first in
+    // `main`, before any thread, but the cache is primed here all the same:
+    // the order of `main`'s prologue is not this file's to promise.
+    Primed {
+        file: "simd_dispatch/level_cap.rs",
+        prime_in: "level_cap",
+        prime: "prime",
+    },
 ];
 
 impl Pass for EnvReadIsPrimed {

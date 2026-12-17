@@ -245,8 +245,8 @@ impl CastKind {
             | CastKind::IntTruncation
             | CastKind::FallibleIntNarrowing
             | CastKind::SaturatingIntNarrowing
-            | CastKind::FallibleFloatToInt => false,
-            CastKind::FallibleCodepoint
+            | CastKind::FallibleFloatToInt
+            | CastKind::FallibleCodepoint
             | CastKind::IntToFloat
             | CastKind::FloatToInt
             | CastKind::FloatWidening
@@ -277,8 +277,9 @@ impl CastKind {
             | CastKind::CheckedIntNarrowing
             | CastKind::FallibleIntNarrowing
             | CastKind::SaturatingIntNarrowing => true,
-            CastKind::IntWidening | CastKind::FallibleFloatToInt => false,
-            CastKind::FallibleCodepoint
+            CastKind::IntWidening
+            | CastKind::FallibleFloatToInt
+            | CastKind::FallibleCodepoint
             | CastKind::IntToFloat
             | CastKind::FloatToInt
             | CastKind::FloatWidening
@@ -313,8 +314,8 @@ impl CastKind {
             | CastKind::CheckedIntNarrowing
             | CastKind::FallibleIntNarrowing
             | CastKind::SaturatingIntNarrowing
-            | CastKind::FallibleFloatToInt => false,
-            CastKind::FallibleCodepoint
+            | CastKind::FallibleFloatToInt
+            | CastKind::FallibleCodepoint
             | CastKind::IntToFloat
             | CastKind::FloatToInt
             | CastKind::FloatWidening
@@ -322,6 +323,33 @@ impl CastKind {
             | CastKind::Reinterpret
             | CastKind::EnumToInt
             | CastKind::PtrToFn
+            | CastKind::SharedArrayPayload
+            | CastKind::SharedPayload => false,
+        }
+    }
+
+    /// Whether the cast converts a number to another number, with no check,
+    /// no pointer and no object behind it.
+    pub fn is_scalar_conversion(self) -> bool {
+        match self {
+            CastKind::IntWidening
+            | CastKind::IntTruncation
+            | CastKind::IntToFloat
+            | CastKind::FloatToInt
+            | CastKind::FloatWidening
+            | CastKind::FloatTruncation => true,
+            CastKind::FallibleIntNarrowing
+            | CastKind::SaturatingIntNarrowing
+            | CastKind::FallibleFloatToInt
+            | CastKind::FallibleCodepoint
+            | CastKind::CheckedIntNarrowing
+            | CastKind::Reinterpret
+            | CastKind::Upcast
+            | CastKind::Downcast
+            | CastKind::EnumToInt
+            | CastKind::NullableWrap
+            | CastKind::PtrToFn
+            | CastKind::NullableUnwrap
             | CastKind::SharedArrayPayload
             | CastKind::SharedPayload => false,
         }

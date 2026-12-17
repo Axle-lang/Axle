@@ -513,6 +513,9 @@ pub const CORO_WAIT_FOR: &str = "axle_coro_wait_for";
 /// `axle_coro_cancel(handle) -> void` — drop an unfinished task
 /// (frame shell freed; field contents are not destructed).
 pub const CORO_CANCEL: &str = "axle_coro_cancel";
+/// `axle_timer_create(ms) -> i64` — register a `Future<void>` timer
+/// with the event loop.
+pub const TIMER_CREATE: &str = "axle_timer_create";
 /// `axle_raise_timeout() -> void` — stash a `TimeoutException` in the
 /// thread exception slot (registry-resolved class id). Emitted on the
 /// expiry path of `t.timeout(ms)`; the post-call poll then routes
@@ -637,15 +640,15 @@ pub fn array_drop_thunk_name(idx: u32) -> String {
 
 // ── SIMD multi-version dispatch (see `axle_runtime::simd_dispatch`).
 //
-// Codegen emits a `call` to the matching trampoline for each
-// `HirCallTarget::VectorBuiltin` that benefits from CPU-specific
-// kernels (FMA + horizontal reductions). The trampolines load a
-// function pointer initialised at startup by [`SIMD_INIT`] and
-// tail-call the best variant for the host CPU.
+// Codegen emits a `call` to the matching trampoline for a
+// `HirCallTarget::VectorBuiltin` whose exact answer needs a CPU-specific
+// kernel: the fused multiply-add on a target compiled without FMA. The
+// trampolines load a function pointer initialised at startup by
+// [`SIMD_INIT`] and tail-call the best variant for the host CPU.
 //
-// ABI is uniform: pointer-based, `(in*, out*)` for reductions and the
-// vector math kernels, or `(a*, b*, c*, out*)` for FMA. Buffer size is
-// implied by the `<elem, lanes>` suffix encoded in the symbol name.
+// ABI: pointer-based, `(a*, b*, c*, out*)` for FMA, `(in*, out*)` for the
+// vector math kernels. Buffer size is implied by the `<elem, lanes>` suffix
+// encoded in the symbol name.
 
 /// Entry point called as the first statement of generated `main`.
 pub const SIMD_INIT: &str = "__axle_simd_init";
@@ -655,13 +658,6 @@ pub const SIMD_INIT: &str = "__axle_simd_init";
 /// f64x2 / f64x4; build the name with [`simd_fma_symbol`].
 pub fn simd_fma_symbol(elem_tag: &str, lanes: u32) -> String {
     format!("__axle_simd_fma_{}x{}", elem_tag, lanes)
-}
-
-/// `__axle_simd_reduce_<op>_<elem>x<lanes>(in*, out*)` — horizontal
-/// reduction trampoline. `op_tag` is one of `"fadd"`, `"fmax"`,
-/// `"fmin"`.
-pub fn simd_reduce_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
-    format!("__axle_simd_reduce_{}_{}x{}", op_tag, elem_tag, lanes)
 }
 
 /// `__axle_simd_<op>_<elem>x<lanes>(in*, out*)` — a vector math kernel:
@@ -691,10 +687,6 @@ mod tests {
         assert_eq!(array_drop_thunk_name(2), "__axle_array_drop_2");
         assert!(array_drop_thunk_name(0).starts_with(ARRAY_DROP_THUNK_PREFIX));
         assert_eq!(simd_fma_symbol("f32", 4), "__axle_simd_fma_f32x4");
-        assert_eq!(
-            simd_reduce_symbol("fadd", "f64", 2),
-            "__axle_simd_reduce_fadd_f64x2"
-        );
         assert_eq!(simd_math_symbol("sin", "f32", 4), "__axle_simd_sin_f32x4");
     }
 }

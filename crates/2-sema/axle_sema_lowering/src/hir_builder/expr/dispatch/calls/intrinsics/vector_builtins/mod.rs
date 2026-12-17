@@ -41,15 +41,14 @@
 //! `axle_sema_core::error::code`) and returns a recovery `Error`
 //! expression so downstream passes keep walking.
 
+mod arguments;
 mod blend;
 mod convert;
-mod helpers;
 mod instance;
 mod lane;
 mod lanewise;
 mod mask;
 mod memory;
-mod shape;
 mod shuffle;
 mod splat;
 mod type_receiver;
@@ -117,9 +116,9 @@ fn parse_vec_recv(name: &str) -> Option<VectorShape> {
 /// lane-wise comparison stamps the integer-mask shape, matching the
 /// `sext` destination codegen uses).
 ///
-/// Also flips `HirProgram::uses_simd` — codegen's
-/// `main_prologue::emit_simd_init` consults that flag to skip
-/// `__axle_simd_init` on binaries that never touch SIMD.
+/// Also raises `HirProgram::uses_simd`; codegen's
+/// `main_prologue::emit_simd_init` consults that flag to skip `__axle_simd_init` on binaries with no vector
+/// code.
 pub(super) fn make_vec_call(
     ctx: &mut LowerCtx,
     shape: VectorShape,
@@ -127,7 +126,7 @@ pub(super) fn make_vec_call(
     args: Vec<HirExpr>,
     span: Span,
 ) -> HirExpr {
-    ctx.program.uses_simd = true;
+    ctx.program.set_uses_simd();
     let ty = op.result_type(shape);
     ctx.make_call(
         span,

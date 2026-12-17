@@ -12,7 +12,7 @@ use axle_common::word_access;
 use crate::ids::BuiltinId;
 use crate::ty::HirType;
 
-use super::table::{Arity, BuiltinEffect, BUILTINS};
+use super::table::{Arity, BuiltinEffect, CallerWrite, BUILTINS};
 
 /// Best-effort lookup of the return type for a builtin call.
 ///
@@ -63,7 +63,19 @@ pub fn is_print_family(id: BuiltinId) -> bool {
 /// `call_effects::caches::preserves_caller_locals` and
 /// `loop_bounds_hoist::scan::runs_user_code`.
 pub fn builtin_writes_caller_memory(id: BuiltinId) -> bool {
-    effect_for(id).is_none_or(|e| e.writes_caller_memory)
+    effect_for(id).is_none_or(|e| e.writes != CallerWrite::Nothing)
+}
+
+/// The argument position whose buffer the builtin `id` writes, or `None` when
+/// it writes nothing it was handed. An id past the table also answers `None`:
+/// the position is what a write-through-parameter check needs, and a stale id
+/// names no argument to point at; [`builtin_writes_caller_memory`] keeps the
+/// pessimistic answer for the analyses that only ask whether memory changes.
+pub fn builtin_written_argument(id: BuiltinId) -> Option<usize> {
+    match effect_for(id)?.writes {
+        CallerWrite::Nothing => None,
+        CallerWrite::ThroughArgument(position) => Some(position),
+    }
 }
 
 /// `true` when the builtin `id` retains / takes ownership of one of its

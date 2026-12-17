@@ -201,14 +201,13 @@ impl IndexClass {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirBitBinary, HirIndexExpr, HirLValue};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
-
-    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirBitBinary, HirIndexExpr, HirLValue};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
 

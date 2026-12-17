@@ -3205,3 +3205,4 @@ prelude.
 `fn stdlib_metadata` under `crates/2-sema/`.
 **Where**: `crates/2-sema/axle_sema_facts/src/test_support.rs`
 **Size**: S
+

@@ -281,11 +281,6 @@ pub enum Reason {
     /// — a call cycle, an arena body — so only the hint is left to give.
     DemandedInlineFoldRefused,
 
-    /// A build with no fused multiply-add of its own gave every function one
-    /// rounding per operation, so a CPU-level copy that has the unit answers the
-    /// bits the build does.
-    FusionForbiddenForTheCopies,
-
     /// The argument is the caller's own read-only parameter, whose storage is
     /// already a copy made for the caller's call that nothing writes, so the
     /// callee reads that storage and no second copy is made.

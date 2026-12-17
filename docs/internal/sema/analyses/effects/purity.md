@@ -13,6 +13,10 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [may-throw](may-throw.md
 Computes a per-function **memory effect** summary plus side-effect
 flags. Stored on `HirProgram::purity: HashMap<FunctionId, PurityInfo>`.
 
+`purity/patterns.rs` is a subordinate module of the same classifier: it holds
+the arms and patterns of a `match`. The `if`, ternary and early-return walk is
+in `purity.rs` itself.
+
 ```rust
 pub enum MemoryEffect {
     None,            // memory(none)         — pure, no reads / writes
@@ -74,20 +78,21 @@ The table is iterated to its fixed point from "nothing is known", so `top`
 calling only a `memory(none)` `mid` reaches `memory(none)` itself, and a call
 cycle is never classified.
 
-A **value-position `if`** is the second. It lowers to `HirExprKind::Ternary` (a condition plus two equal-typed branches), which
-is on neither `is_pure_arith_leaf`'s nor `is_read_only_expr`'s whitelist;
-rather than let that default every ternary body to `Unknown`, the walker
-intercepts the node itself and visits `cond` / `then_expr` / `else_expr`
-each through itself, folding the coarsest effect across the three exactly
-as it folds one across a sequence of statements. `return x < 0 ? -x : x;`
-— arithmetic in every branch — reaches `None`; a branch reading a field
-through a pointer parameter reaches `ArgMemRead`
-instead of the two of them defaulting to `Unknown` together for the sole
-reason that the value was chosen by a condition rather than bound by a
-statement. The interception does not reach a ternary or a `match` nested
-as an operand of `ArithBinary` / `Unary` / other combinators — that shape
-still falls to `Unknown`, since those predicates' own recursion does not
-know it either.
+A **value-position `if`** is the third. It lowers to `HirExprKind::Ternary` (a
+condition plus two equal-typed branches), which is on neither
+`is_pure_arith_leaf`'s nor `is_read_only_expr`'s whitelist; rather than let that
+default every ternary body to `Unknown`, the walker intercepts the node itself
+and visits `cond` / `then_expr` / `else_expr` each through itself, folding the
+coarsest effect across the three exactly as it folds one across a sequence of
+statements.
+
+`return x < 0 ? -x : x;` — arithmetic in every branch — reaches `None`; a branch
+reading a field through a pointer parameter reaches `ArgMemRead` instead of the
+two of them defaulting to `Unknown` together for the sole reason that the value
+was chosen by a condition rather than bound by a statement. The interception
+does not reach a ternary or a `match` nested as an operand of `ArithBinary` /
+`Unary` / other combinators — that shape still falls to `Unknown`, since those
+predicates' own recursion does not know it either.
 
 **Native libm declarations.**
 

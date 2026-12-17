@@ -1,0 +1,90 @@
+// EXPECTED_EXIT: 0
+// A literal vector list whose lanes are raw reads at addresses of their own,
+// taken out of order, answers what the same reads do one at a time.
+//
+// `readWord` is one read through its address, so the list of eight calls is a
+// gather over eight addresses: sema rewrites it, and the function's copy for a
+// host with AVX2 reads it through one gather instruction while the build's own
+// body reads each lane. Weighting each lane by its position makes the answer
+// depend on which lane holds which word, so a gather that filled the lanes in
+// another order, or read another address, cannot agree with the loop. The last
+// check puts the final lane on the buffer's final word: a raw read has no guard,
+// so the gather must not read past it either.
+//
+// exit codes:
+//  1 — the gather and the scalar loop disagree
+//  2 — both agree on the wrong value
+//  3 — the boundary placement disagrees
+
+fn opaque(x : i64) : i64 {
+    return x;
+}
+
+fn readWord(addr : i64) : u32 {
+    // SAFETY: callers pass an address with four readable bytes behind it,
+    // inside the table they filled.
+    unsafe {
+        var word : ptr<u32> = addr as ptr<u32>;
+        return *word;
+    }
+}
+
+fn gathered_weighted_raw(first : i64, stride : i64) : u32 {
+    var table : u32[64] = u32[64];
+    for (i of 0..64) {
+        table[i] = (i * 3 + 1) as u32;
+    }
+    var base : i64 = 0;
+    // SAFETY: `table` is a live local for the rest of this body.
+    unsafe {
+        base = ((&table[0]) as ptr<u32>) as i64;
+    }
+    let picked : u32x8 = u32x8(
+        readWord(base + (first + stride * 7) * 4),
+        readWord(base + first * 4),
+        readWord(base + (first + stride * 5) * 4),
+        readWord(base + (first + stride) * 4),
+        readWord(base + (first + stride * 6) * 4),
+        readWord(base + (first + stride * 2) * 4),
+        readWord(base + (first + stride * 4) * 4),
+        readWord(base + (first + stride * 3) * 4)
+    );
+    let weights : u32x8 = u32x8(1, 2, 3, 4, 5, 6, 7, 8);
+    return (picked * weights).sum();
+}
+
+fn scalar_weighted_raw(first : i64, stride : i64) : u32 {
+    var table : u32[64] = u32[64];
+    for (i of 0..64) {
+        table[i] = (i * 3 + 1) as u32;
+    }
+    var base : i64 = 0;
+    // SAFETY: `table` is a live local for the rest of this body.
+    unsafe {
+        base = ((&table[0]) as ptr<u32>) as i64;
+    }
+    let order : i64[8] = [7, 0, 5, 1, 6, 2, 4, 3];
+    var total : u32 = 0;
+    for (k of 0..8) {
+        total = total + readWord(base + (first + stride * order[k]) * 4) * ((k + 1) as u32);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let first : i64 = opaque(2);
+    let stride : i64 = opaque(5);
+    let gathered : u32 = gathered_weighted_raw(first, stride);
+    if (gathered != scalar_weighted_raw(first, stride)) { return 1; }
+
+    // Words 37, 2, 27, 7, 32, 12, 22, 17 hold 3·index + 1, weighted 1…8.
+    if (gathered != 2052) { return 2; }
+
+    // The widest stride the table admits: the first lane reads its final word.
+    let wide_first : i64 = opaque(0);
+    let wide_stride : i64 = opaque(9);
+    if (gathered_weighted_raw(wide_first, wide_stride) != scalar_weighted_raw(wide_first, wide_stride)) {
+        return 3;
+    }
+    return 0;
+}

@@ -102,6 +102,11 @@ impl FactSet {
             SemaFact::DropPlan => self.drop_plan,
         }
     }
+
+    /// Whether the row declares the body stamps still true after it ran.
+    pub(crate) fn keeps_body_stamps(self) -> bool {
+        self.keeps_body_stamps
+    }
 }
 
 /// Clear every fact in `facts` on `program` — the driver's hook.
@@ -114,6 +119,10 @@ impl FactSet {
 pub(crate) fn apply(program: &mut HirProgram, facts: FactSet) {
     if facts.holds(SemaFact::DropPlan) {
         program.analyses_run.drop_plan = false;
+    }
+
+    if !facts.keeps_body_stamps() {
+        program.forget_body_stamps();
     }
 }
 
@@ -154,6 +163,28 @@ mod tests {
         let mut program = HirProgram::new();
         program.analyses_run.drop_plan = true;
         apply(&mut program, FactSet::of(&[SemaFact::DropPlan]));
+        assert!(!program.analyses_run.drop_plan);
+    }
+
+    /// A row that reports a change clears the body stamps without declaring
+    /// anything, and a row that keeps them leaves them standing.
+    #[test]
+    fn test_apply_clears_the_body_stamps_unless_the_row_keeps_them() {
+        let mut program = HirProgram::new();
+        program.record_body_stamps_fresh();
+        apply(&mut program, FactSet::NONE.keeping_body_stamps());
+        assert!(program.body_stamps_are_fresh());
+        apply(&mut program, FactSet::NONE);
+        assert!(!program.body_stamps_are_fresh());
+    }
+
+    /// Keeping the body stamps is no statement about the drop plan.
+    #[test]
+    fn test_keeping_body_stamps_still_destroys_what_it_declares() {
+        let mut program = HirProgram::new();
+        program.analyses_run.drop_plan = true;
+        let row = FactSet::of(&[SemaFact::DropPlan]).keeping_body_stamps();
+        apply(&mut program, row);
         assert!(!program.analyses_run.drop_plan);
     }
 

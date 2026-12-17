@@ -3,26 +3,30 @@
 //!
 //! # Goal
 //!
-//! Let `axle_codegen` emit a single `call __axle_simd_<op>_<shape>`
-//! per SIMD operation. Each symbol is a thin trampoline that loads a
-//! function pointer (filled in at startup by [`init`]) and tail-calls
-//! the best implementation for the host CPU.
+//! Let `axle_codegen` emit a single `call __axle_simd_<op>_<shape>` for
+//! an operation whose exact answer needs an instruction the compiled
+//! target may lack — the fused multiply-add of a build without FMA. Each
+//! symbol is a thin trampoline that loads a function pointer (filled in at
+//! startup by [`__axle_simd_init`]) and tail-calls the best implementation
+//! for the host CPU.
+//!
+//! Horizontal reductions are not here: codegen emits them inline as the
+//! fixed halving tree the language defines them by, which is both faster
+//! than a call and the same bits on every CPU.
 //!
 //! # Why a folder, not one file
 //!
-//! Each kernel family (FMA, horizontal reductions, …) lives in its
-//! own submodule. Inside each submodule, the implementations are
-//! grouped by target-feature tier (`baseline`, `v3` / AVX2+FMA,
-//! `v4` / AVX-512). Reading the FMA dispatch shouldn't drag in the
-//! reduce code; reading the reduce code shouldn't drag in CPU
-//! probing.
+//! Each kernel family lives in its own submodule, which holds every
+//! target-feature variant of that family (baseline and AVX2+FMA side by
+//! side). Reading the FMA dispatch shouldn't drag in CPU probing.
 //!
 //! ```text
 //! simd_dispatch/
 //! ├── mod.rs            — public init + dispatch-table re-export
 //! ├── cpu_features.rs   — cpuid probe + CpuLevel enum
+//! ├── level_cap.rs      — the ceiling a test or a user puts on the probed level
 //! ├── fma.rs            — fused multiply-add per (elem, lanes)
-//! ├── reduce.rs         — horizontal reductions per (elem, lanes, op)
+//! ├── fused_f32.rs      — the `f32` kernel of a host with no FMA unit
 //! └── vmath.rs          — `sin` / `cos` over four `f32` lanes, named by the vectoriser
 //! ```
 //!
@@ -60,7 +64,10 @@
 
 pub mod cpu_features;
 pub mod fma;
-pub mod reduce;
+mod fused_f32;
+pub(crate) mod level_cap;
+#[cfg(test)]
+mod operands_tests;
 mod vmath;
 
 /// Initialise the SIMD dispatch tables for the current host. Called
@@ -73,13 +80,27 @@ mod vmath;
 /// `Ordering::Acquire` loads in the trampolines, which is enough
 /// because a slot only ever holds a whole, stateless `fn`.
 ///
-/// The variants are not bit-identical everywhere: every FMA kernel fuses
-/// each lane with one rounding, but the `sum` reduction's horizontal-add
-/// variant associates differently from the baseline loop, so its result can
-/// differ in the last bits across CPU levels.
+/// Every FMA variant fuses each lane with one rounding, so the kernel a
+/// host is given never changes a result.
+///
+/// The probe is held to the cap a test or a user set ([`level_cap`]) before
+/// the kernels read it, so a capped run takes the kernels of the lower level. The cap only lowers: raising the level past the host's
+/// would run an instruction the host does not have.
 #[no_mangle]
 pub extern "C" fn __axle_simd_init() {
-    let level = cpu_features::detect();
-    fma::install(level);
-    reduce::install(level);
+    let host = cpu_features::detect_host().capped(level_cap::cap());
+    fma::install(host.fma);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cpu_features::CpuLevel;
+
+    /// The ladder must order the way a `>=` comparison on the level assumes.
+    #[test]
+    fn test_cpu_level_ordinal_follows_the_ladder() {
+        assert!(CpuLevel::V4.ordinal() > CpuLevel::V3.ordinal());
+        assert!(CpuLevel::V3.ordinal() > CpuLevel::V2.ordinal());
+        assert!(CpuLevel::Baseline.ordinal() < CpuLevel::V2.ordinal());
+    }
 }

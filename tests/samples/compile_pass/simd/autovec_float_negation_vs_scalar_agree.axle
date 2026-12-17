@@ -1,0 +1,86 @@
+// EXPECTED_EXIT: 0
+// A loop that negates every element is rewritten into vectors, and a vector
+// negation flips the sign bit: `-(+0.0)` is `-0.0`, a NaN stays a NaN, and an
+// infinity changes sign. The scalar twin carries `@vectorize(disable)`.
+//
+// "The same" is bit for bit: a zero matches only the zero of the same sign
+// (`1 / x` tells them apart), and a NaN matches a NaN.
+
+fn negateVector(mut d : f32[], s : f32[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn negateScalar(mut d : f32[], s : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn negateVectorWide(mut d : f64[], s : f64[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn negateScalarWide(mut d : f64[], s : f64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn negateIntegerVector(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn negateIntegerScalar(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn same(a : f64, b : f64) : bool {
+    if (a != a) { return b != b; }
+    if (a != b) { return false; }
+    if (a != 0.0) { return true; }
+    return 1.0 / a == 1.0 / b;
+}
+
+fn main() : i32 {
+    let zero : f64 = 0.0;
+    let nan : f64 = zero / zero;
+    let inf : f64 = 1.0 / zero;
+    let count : i32 = 19;
+
+    var wide : f64[] = new f64[19];
+    var wideVector : f64[] = new f64[19];
+    var wideScalar : f64[] = new f64[19];
+    var narrow : f32[] = new f32[19];
+    var narrowVector : f32[] = new f32[19];
+    var narrowScalar : f32[] = new f32[19];
+    let picks : f64[] = [
+        zero, -zero, 0.5, -0.5, nan, inf, -inf, 4.0, 2.0, 0.25,
+        1000000000.0, -7.75, 3.0, -3.0, 1.0, -1.0, zero, -zero, 9.0,
+    ];
+    for (k of 0..19) {
+        wide[k] = picks[k];
+        narrow[k] = picks[k] as f32;
+    }
+
+    negateVectorWide(mut wideVector, wide, count);
+    negateScalarWide(mut wideScalar, wide, count);
+    for (k of 0..19) {
+        if (!same(wideVector[k], wideScalar[k])) { return 1; }
+    }
+
+    negateVector(mut narrowVector, narrow, count);
+    negateScalar(mut narrowScalar, narrow, count);
+    for (k of 0..19) {
+        if (!same(narrowVector[k] as f64, narrowScalar[k] as f64)) { return 2; }
+    }
+
+    var ints : i32[] = new i32[19];
+    var intsVector : i32[] = new i32[19];
+    var intsScalar : i32[] = new i32[19];
+    for (k of 0..19) { ints[k] = k * 7 - 60; }
+    negateIntegerVector(mut intsVector, ints, count);
+    negateIntegerScalar(mut intsScalar, ints, count);
+    for (k of 0..19) {
+        if (intsVector[k] != intsScalar[k]) { return 3; }
+    }
+    return 0;
+}

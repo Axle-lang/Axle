@@ -1,3 +1,4 @@
+// EXPECTED_EXIT: 0
 // A probe masked by a field the constructor alone stores must address the
 // right slot for every key.
 //

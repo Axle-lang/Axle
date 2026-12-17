@@ -126,11 +126,12 @@ impl SemanticError {
 
     def_error!(
         vectorize_width_unsupported(width: u32, max: u32) = E0292,
-        "`@vectorize(width: {width})` exceeds the lane count this \
-         machine can execute (max {max})",
+        "`@vectorize(width: {width})` asks for more lanes than the target of \
+         this build can execute (at most {max})",
         hint = "Drop the explicit width to let LLVM pick a supported \
-                lane count, or lower the width to one this machine \
-                executes."
+                lane count, lower it to {max} or fewer, or build for a \
+                target (`--target-cpu`, `--target-features`) with wider \
+                vector registers."
     );
 
     /// E0718 — FMA / float-only op invoked on an integer-lane vector.

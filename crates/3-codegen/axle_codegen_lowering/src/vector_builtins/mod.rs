@@ -11,10 +11,10 @@
 //!
 //! | HIR `VectorOp` | LLVM emitted |
 //! |---|---|
-//! | `Splat` | `insertelement undef, v, 0` + `shufflevector` zero-mask |
-//! | `Fma` | runtime trampoline (4 shapes) or `llvm.fma.vNfM` |
-//! | `Sum` | runtime trampoline (float, 4 shapes) or `llvm.vector.reduce.{fadd,add}` |
-//! | `Max` / `Min` | runtime trampoline (float, 4 shapes) or `llvm.vector.reduce.{fmax,fmin,smax,smin}` |
+//! | `Splat` | `insertelement poison, v, 0` + `shufflevector` zero-mask |
+//! | `Fma` | runtime trampoline (4 shapes, target without FMA) or `llvm.fma.vNfM` |
+//! | `Sum` | float: the halving tree of `fadd` (`fold_lanes`); integer: `llvm.vector.reduce.add` |
+//! | `Max` / `Min` | float: the halving tree of `a > b ? a : b` / `<`; integer: `llvm.vector.reduce.{s,u}{max,min}` |
 //! | `Load` / `Store` | typed `<NxT>` load/store via `compute_index_gep`, element-aligned |
 //! | `Select` | `icmp ne 0` on mask → `select <NxT>` |
 //! | `Shuffle` | `shufflevector` (mask must be a const vector — sema enforces) |
@@ -22,11 +22,14 @@
 //! | `Eq` / `Lt` / `Gt` | `icmp eq` / `{s,u}lt` / `{s,u}gt` or `fcmp oeq` / `olt` / `ogt`, then `sext` to the integer mask |
 //! | `Movemask` / `EqMovemask` | `icmp slt v, 0` (or the fused `icmp eq`) → bitcast `<N x i1>` to `iN` → `zext` to the mask word |
 //! | `Extract` / `Insert` | `extractelement` / `insertelement` at a const lane |
-//! | `Convert` / `Saturate` / `Reinterpret` | `sext` / `zext` / `trunc`; `{s,u}max`+`{s,u}min` then `trunc`; `bitcast` |
+//! | `Convert` / `Saturate` / `Reinterpret` | integer: `sext` / `zext` / `trunc`, or the same bits at an equal width; int → float `sitofp` / `uitofp`; float → float `fpext` / `fptrunc`; float → int `llvm.fptosi.sat` / `fptoui.sat`; `{s,u}max`+`{s,u}min` then `trunc`; `bitcast` |
 //! | `Permute` | two-source `shufflevector` whose mask length is the result's lane count |
 //! | `LaneMin` … `PopCount` | `llvm.{s,u}{min,max}`, `llvm.abs`, `llvm.{s,u}{add,sub}.sat`, `llvm.ctlz`, `llvm.ctpop` |
 //! | `MulHigh` / `DotPairs` | widened `mul` + high half; widened `mul` + even/odd `shufflevector` + `add` |
 //! | `StoreCompressed` | `llvm.masked.compressstore` |
+//! | `Gather` | per-lane guard, then `llvm.masked.gather` where the function's tier has AVX2, else a load and `insertelement` per lane |
+//! | `GatherAddresses` | `inttoptr` per lane, then `llvm.masked.gather` where the function's tier has AVX2, else an unaligned load and `insertelement` per lane; no guard |
+//! | `LoadInterleaved` | one `<stride * lanes x T>` load at the index, then a `shufflevector` that keeps member `member` of each record |
 //!
 //! # Conventions
 //!
@@ -38,18 +41,10 @@
 //! - The lane scalar name (`"f32"`, `"i64"`, …) comes from
 //!   [`axle_hir_core::vector::VectorElem::name`] / `VectorShape::name`, never re-derived.
 
-mod blend;
-mod cmp;
-mod convert;
-mod extract;
-mod fma;
-mod insert;
-mod lanewise;
-mod mask;
-mod memory;
-mod reduce;
-mod runtime_kernel;
-mod splat;
+mod arithmetic;
+mod buffers;
+mod comparison;
+mod lanes;
 
 use axle_hir_core::vector::{VectorOp, VectorShape};
 use axle_hir_core::verdict::{AccessBytes, HirLenSource};
@@ -61,7 +56,13 @@ use axle_codegen_llvm_kernel::ir::{CallSite, Value};
 use axle_codegen_llvm_kernel::types::{Repr, VectorRepr};
 use axle_codegen_llvm_kernel::{downcast, module};
 
-use self::lanewise::LaneIntrinsic;
+use self::arithmetic::float_lanes::{self, FloatLane};
+use self::arithmetic::lanewise::{self, LaneIntrinsic};
+use self::arithmetic::{fma, reduce};
+use self::buffers::interleaved::{self, RecordMember};
+use self::buffers::{gather, gather_raw, memory};
+use self::comparison::{cmp, mask};
+use self::lanes::{blend, convert, extract, insert, splat};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 
@@ -106,9 +107,23 @@ pub(crate) fn lower<'ctx, 'hir>(
         VectorOp::Saturate { to } => convert::lower_saturate(cg, shape, to, args),
         VectorOp::Reinterpret { to } => convert::lower_reinterpret(cg, to, args),
         VectorOp::Permute { lanes } => blend::lower_permute(cg, shape, lanes, args),
-        VectorOp::LaneMin => lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::Min),
-        VectorOp::LaneMax => lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::Max),
-        VectorOp::Abs => lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::Abs),
+        VectorOp::LaneMin => match shape.elem.is_float() {
+            true => float_lanes::lower_extremum(cg, args, reduce::Extremum::Min),
+            false => lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::Min),
+        },
+        VectorOp::LaneMax => match shape.elem.is_float() {
+            true => float_lanes::lower_extremum(cg, args, reduce::Extremum::Max),
+            false => lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::Max),
+        },
+        VectorOp::Abs => match shape.elem.is_float() {
+            true => float_lanes::lower_unary(cg, shape, args, FloatLane::Abs),
+            false => lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::Abs),
+        },
+        VectorOp::Sqrt => float_lanes::lower_unary(cg, shape, args, FloatLane::Sqrt),
+        VectorOp::Floor => float_lanes::lower_unary(cg, shape, args, FloatLane::Floor),
+        VectorOp::Ceil => float_lanes::lower_unary(cg, shape, args, FloatLane::Ceil),
+        VectorOp::Trunc => float_lanes::lower_unary(cg, shape, args, FloatLane::Trunc),
+        VectorOp::Round => float_lanes::lower_unary(cg, shape, args, FloatLane::Round),
         VectorOp::AddSaturating => {
             lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::AddSaturating)
         }
@@ -124,6 +139,15 @@ pub(crate) fn lower<'ctx, 'hir>(
         VectorOp::MulHigh => lanewise::lower_mul_high(cg, shape, args),
         VectorOp::DotPairs => lanewise::lower_dot_pairs(cg, shape, args),
         VectorOp::StoreCompressed => memory::lower_store_compressed(cg, shape, args, buffer),
+        VectorOp::Gather => gather::lower_gather(cg, shape, args, buffer),
+        VectorOp::GatherAddresses => gather_raw::lower_gather_addresses(cg, shape, args),
+        VectorOp::LoadInterleaved { stride, member } => {
+            let record = RecordMember {
+                stride: u32::from(stride),
+                member: u32::from(member),
+            };
+            interleaved::lower_load_interleaved(cg, shape, record, args, buffer)
+        }
     }
 }
 
@@ -151,6 +175,3 @@ pub(super) fn vec_llvm_ty<'ctx, 'hir>(
     downcast::expect_vector_type(mapped, msg::VEC_BUILTIN_SHAPE_MAPS_TO_AN_LLVM_VECTOR_TYPE)
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))
 }
-
-#[cfg(test)]
-mod memory_tests;

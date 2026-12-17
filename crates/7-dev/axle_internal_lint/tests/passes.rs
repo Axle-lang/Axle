@@ -3472,6 +3472,10 @@ const PRIMED_READERS: &[(&str, &str)] = &[
         CPU_COUNT,
         include_str!("../../../4-runtime/axle_runtime/src/host/cpu_count.rs"),
     ),
+    (
+        "crates/4-runtime/axle_runtime/src/simd_dispatch/level_cap.rs",
+        include_str!("../../../4-runtime/axle_runtime/src/simd_dispatch/level_cap.rs"),
+    ),
 ];
 
 const ENV_SEAM: &str = "crates/4-runtime/axle_runtime/src/ffi/os_env.rs";
@@ -4687,7 +4691,8 @@ fn test_hir_module_direction_two_modules_of_one_layer_may_name_each_other() {
 }
 
 /// The crate root's re-exports are the spelling most of the crate uses:
-/// `axle_runtime::profile::tree::Node` climbs to `high` exactly as `crate::high::Node` does.
+/// `crate::Tree`, the root's re-export of `high::Node`, climbs to `high` exactly
+/// as `crate::high::Node` does.
 #[test]
 fn test_hir_module_direction_a_climb_through_a_root_reexport_is_rejected() {
     let t = tree_at(&[

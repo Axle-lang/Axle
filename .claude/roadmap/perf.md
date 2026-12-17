@@ -28,6 +28,20 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 322 | TBAA: an array element and a field of the same type share a leaf | 🟡 | codegen metadata |
 | 323 | The default level `-O1` leaves 1.1× to 2.7× on numeric code | 🟡 | LLVM pipeline |
 | 324 | `f64x8.fma` becomes eight `fma` calls from libm at the baseline target | 🟡 | simd + runtime |
+| 1108 | A bounds precheck on a `While`/`DoWhile`/`ForOf` is never discharged relationally | 🟢 | sema bounds |
+| 1109 | The lane indices of `gather(buf, i0, …)` carry no bounds or signedness verdict, so every lane is checked | 🟢 | sema bounds |
+| 1110 | A lane of a vector masked as a whole indexes a table whose length is prechecked, and the guard stays | 🟡 | sema bounds |
+| 1111 | A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it | 🟢 | sema bounds |
+| 1112 | An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it | 🟢 | sema bounds |
+| 1114 | A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element | 🟡 | sema bounds |
+| 1115 | A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass | 🔴 | sema multiversion |
+| 1120 | A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack | 🔴 | sema heat + codegen |
+| 1121 | A loop re-reads what does not change: an array length, a guard on a second array, a result returned through fields | 🟡 | sema bounds + codegen |
+| 1122 | A large result is copied field by field | 🟡 | codegen ABI |
+| 1123 | `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` | 🟡 | sema numeric + codegen |
+| 1124 | Scalar shading code is compiled for the baseline x86-64-v2 only, and the per-CPU copies cover vector loops alone | 🟡 | sema multiversion + runtime dispatch |
+| 1125 | With eight codegen units the dev build emits about 1.8 times the machine code of the installed compiler for the same program | 🟡 | codegen units |
+| 1126 | The cost of `simd_multiversion` on a large project is not measured | 🟡 | sema multiversion |
 | 325 | `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured | 🟢 | stdlib + sema |
 | 328 | A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | 🟢 | sema + codegen |
 | 330 | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | 🟡 | runtime + codegen |
@@ -133,7 +147,6 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 959 | A new `HashMap` allocates three arrays at construction, even when it stays empty | 🟢 | Open items consolidated from the audits |
 | 960 | The SIMD probe loop is copied in seven methods of the map; a shared helper is blocked by a memory-ownership rule | 🟢 | Open items consolidated from the audits |
 | 973 | Design targets without a measurement: per-task memory ceiling, carrier local queues | 🟢 | Open items consolidated from the audits |
-| 985 | A read-only struct parameter is passed by value, with no inferred address-passing | 🟡 | Open items consolidated from the audits |
 
 ---
 
@@ -3329,13 +3342,165 @@ Repro: none; the cost is the copies themselves.
 - **Size**: M.
 - **Source**: `.claude/audit/proposals/concurrency/axle-concurrence-spec.md` §15.2, §18 c.
 
-### §985 — A read-only struct parameter is passed by value, with no inferred address-passing 🟡
+### §1108 — A bounds precheck on a `While`/`DoWhile`/`ForOf` is never discharged relationally 🟢
 
-A struct parameter that the function only reads, never writes or stores, is passed as an aggregate. The address-passing that the ABI could use is not inferred, so a big struct is copied at every call. The only written ways out today are `mut` (which allows writes) or a `class`.
+`note_prechecks` and `drop_discharged_prechecks` run only in the `ForLoop` arm of the relational graph builder (`bounds/relational/graph/cfg/stmt.rs`). A precheck stamped on a `while`, a `do-while` or a `for-of` is neither recorded nor removed, so a dominating relation (`n <= a.length`) cannot prove it away and the guard is paid at every entry. No miscompile: the check is simply kept.
 
-MISSING FACT: a stamp "read-only and not stored" on the parameter, read by the parameter ABI.
+**Repro**: a `while (i < n)` reading `a[i]` with `n <= a.length` keeps the precheck where the `for` twin drops it.
+**Guard**: a pipeline test that stamps the precheck on the `while` form and asserts the relational tier removes it.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/graph/cfg/stmt.rs`
+**Size**: S
 
-**Guard**: an IR floor sample whose parameter is a pointer, and the same output with the sample run.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/` (`param_abi_attrs.rs`, `param_ref_attrs.rs`).
+### §1109 — The lane indices of `gather(buf, i0, …)` carry no bounds or signedness verdict, so every lane is checked 🟢
+
+A lane index is an argument of the vector builtin, not an `Index` node, so no analysis stamps it. The lowering therefore applies the verdict of an index nothing proved to every lane: sign-extended, and compared against the buffer's count. An index the range or relational tiers can prove inside the buffer still pays its check, once per lane. No miscompile: the checks are simply kept.
+
+The fix is a stamp, not a codegen shortcut: a per-lane verdict on the call (a serialised field, so a schema version), written by the bounds analyses that already conclude it for `a[i]`, and read by `lower_gather`.
+
+**Repro**: `gather(table, 0, 1, 2, 3)` over a buffer of constant count 16 emits four bounds comparisons under `axle build --emit=llvm`, where `table[0]` … `table[3]` emit none.
+**Guard**: an IR test next to the gather tests of `axle_cli` asserting no comparison survives for literal in-range lanes, and one asserting an unproven lane keeps its check.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/vector_builtins/gather.rs` (`lower_gather`); `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/`.
 **Size**: M
-**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§5, §7 item 4)
+
+### §1110 — A lane of a vector masked as a whole indexes a table whose length is prechecked, and the guard stays 🟡
+
+The scalar `x & 255` and an unsigned value (`src[i] as i64` over a `u8` buffer) are proved against a table whose length is established before the loop (`table.length >= 256`). A **lane of a masked vector** is not: `r = p & i32x8.splat(255)` then `table[r[0]]`, the mask applied to the whole vector before the lane is read, so the index is a lane read of a local, not a bare `x & c`. The refusals name `range NoRecognisedLengthAccessor` (the table is a parameter, its length is not constant) and, for the lane form, `bounds_dom` ("access is not a bare `base[index]` this walk can key on").
+
+Consumer: `calx` `SrgbRows32.decodeRgba`, written as a vector mask followed by lane reads. The scalar-lane form `table[p[0] & 255]` is proved.
+
+**Repro** (`axle build -O 3 --emit checks`, one entry per line in `## kept`):
+
+```axle
+fn laneMask(src : i32[], table : f32[], mut out : f32[], n : i64) : void {
+    // `table.length < 256` returns above, then in a `while (i + 8 <= n)` loop:
+    let r = i32x8.load(src, i) & i32x8.splat(255);
+    out[i] = table[r[0]];                                    // kept: lane extraction of a masked vector
+}
+```
+
+**Missing fact.** The ceiling of a lane read of a local whose only definition is `v & splat(c)` with a non-negative literal `c`: `κ0 + c`, discharged against `table.length >= c + 1` as the scalar mask is. The extraction in `affine_index` sees one expression and not the local's definition, so the fact is a stamp on the local (a single-definition vector local masked by a literal), read by the extraction.
+**Guard.** An IR test asserting no `axle_panic_oob` in the raw IR for the form above, and one asserting `table.length >= 255` keeps the guard (an off-by-one must not be proved), and one with the local reassigned keeping it.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/graph/extract.rs` (`affine_index`).
+**Size**: M
+**Depends on**: `§1109` (verdict on a lane).
+
+### §1111 — A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it 🟢
+
+An access `b.p[i]` (or `o[i]` over a parameter array) in `for (i of 0..n)`, with `if (n < 0 || n > b.p.length || n > b.z.length) { return; }` above, stays in `## kept`: the upper bound is established, the **lower is not** (`relational IndexNotProvenNonNegative … upper=true lower=false`, `range OperandIntervalTooWide`: the index is read as the full `i128` interval). A counter that starts at `0` and only increases is `>= 0` by construction. Measured scope: at `-O3` LLVM recovers it (the repro below has no `axle_panic_oob` and is vectorised); at `-O1`, the default of `axle build`, the raw guards remain (9 `panic` references in the repro). So it is a cost of the default level and of the inventory's honesty, not a vectoriser blocker at `-O3`. `calx` `SparseCg.solveFromCurrent` lists 4 such access guards in `## kept` (the `for` loops over `self.p`, `self.z`); binding the fields to locals and guarding with `n <= zl.length` first does **not** remove them from the inventory (tried).
+
+**Repro**:
+
+```axle
+class Box { pub p : f64[]; pub z : f64[]; constructor(n : i64) { self.p = new f64[n]; self.z = new f64[n]; } }
+fn field(mut b : Box, n : i64) : void {
+    if (n < 0 || n > b.p.length || n > b.z.length) { return; }
+    for (i of 0..n) { b.p[i] = b.z[i] + 1.0; }   // `--emit checks`: store b.p[i] kept, "index sign unknown"
+}
+```
+
+**Guard.** An IR test at `-O1`: `field` above has no `axle_panic_oob`; a variant with `for (i of -1..n)` keeps it.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/` (the sign source of a `ForOf` counter), `bounds/range/`.
+**Size**: S
+> **To reconfirm:** which of `range` or `relational` should own the sign of a `ForOf` counter, and whether the `-O3` result of `SparseCg` is as clean as the repro (the repro was read in IR; `SparseCg` only in the inventory).
+
+### §1112 — An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it 🟢
+
+With `n * n <= m.length` established before a double loop, `m[i * n + j]` loses its per-access guard but pays a **precheck for the inner loop at each `i`** (`## kept`: `[loop 1] … precheck for (j of 0..n)`). A relation `i < n && j < n` ⇒ `i * n + j < n * n` (a bound on a product of two bounded counters) would discharge it once, before the outer loop, or not at all. The linearised dense kernels of `calx` hold the family: `Svd.decompose` (17 access guards in loops), `Gauss32.invert` (5: `a[col * n + col]`, `a[r * n + col]`), `BlockSparseSpd.factor` (47), `MinDegree.orderGraph` (27), counted in `## kept` of the committed tree without the precheck lines. The same gap as `§805` (the product `(y * 129 + z) * 129 + x` is outside the affine form) from the other side: here the length is known, the index is the product.
+
+**Repro**: `product(m, n, s)` summing `m[i * n + j] * s` under `n * n > m.length → return`; `--emit checks` shows the inner-loop precheck, once per `i`. At `-O3` LLVM removes every trap (0 `panic` in the IR); at `-O1` 6 remain. The cost is therefore the default level's, and the `-O3` IR of the real kernels (`Svd`, `Gauss32`, `BlockSparseSpd`) has not been read.
+**Guard.** An IR test: the precheck is hoisted out of the outer loop (one comparison before it); `m[i * n + j]` with `n * n > m.length` allowed keeps its guard.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` (`loop_bounds_hoist`, the affine form of `relational`).
+**Size**: M
+**Depends on**: `§805`, `§807`.
+> **To reconfirm:** whether any of these kernels keeps a trap in its `-O3` IR (this is what would make the entry 🔴), and the share of the 86 dense-algebra guards `calx` reports (`doc/handbook/performance.md`) that is this form rather than the `§805` interprocedural one, by reading the `.checks` of `SymmetricEigen::decompose` and the QR/LU pivot-column reads.
+
+### §1114 — A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element 🟡
+
+`field_len` reads "every write to this field allocates N elements" for a class field, and that fact makes `cells[k & 255]` provable without a guard. It does not apply when the class is generic over the element: `new T[256]` in `GenTab<T>` leaves `self.cells` with no recognised length (`range NoRecognisedLengthAccessor`), and the guard survives to `-O3`. The same class written for a concrete element type (`new f32[256]`) is proved, in a direct access (`t.cells[x & 255]`) and through a method (`t.at(x)`), with or without a fill loop in the constructor. A library therefore cannot ship one `Lut<T>` and has to repeat the class per element type, which is the repetition a generic exists to avoid.
+
+Consumer: `calx`, a constant-size table for the sRGB kernels (`§1110`). It applies to tables whose size is a literal; the registry tables of `ludax`, sized at run time, are another problem. The workaround in the library is one non-generic class per element type.
+
+**Repro**: `GenTab<T>` with `constructor() { self.cells = new T[256]; }` and `at(self, k : i32) : T { return self.cells[k & 255]; }`, instantiated at `f32`: `--emit checks` keeps `read self.cells[k & 255]` and the `-O3` IR of a caller holds 4 `axle_panic_oob`; the same class with `f32` in place of `T` has none.
+**Guard.** An IR test: `GenTab<f32>.at` and a direct `t.cells[k & 255]` have no `axle_panic_oob` at `-O3`; a class that allocates `new T[n]` with a variable `n` keeps its guard.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` (`field_len`, the constant-count collection per field after monomorphisation).
+**Size**: S
+> **To reconfirm:** whether the constant count is lost before monomorphisation (the field is analysed once, at its generic type) or after (one count per instantiation that the whole-program rule refuses to merge).
+
+### §1115 — A function that returns an owned value cannot be entered by a switch, so a hot caller pays the switch and an opaque call at every pass 🔴
+
+`Uncopyable::ResultNeedsRelease` refuses the copy of any function whose result owns storage. A caller such as `Cholesky.factor` (returns `Cholesky | null`) therefore stays whole and calls `Blas64.dotAt$v3` once per inner iteration: a byte load, a compare and a call the inliner cannot see through, where the build without multiversioning folded `dotAt` in. Its hot loop cannot be moved out either (`return null` leaves the function, and the wide accumulators are mutable locals read outside the loop). `hot loop move` lines in the journal now name both refusals.
+
+**Repro**: the calx mini bench, `Cholesky.factor` at 24×24 (about ×1.7 slower than the installed 0.24.0, which has no multiversion pass), 48×48 (×1.4); equal at 100×100, faster from 200×200. A micro `dotAt` loop at n=4 is about ×1.3 slower, equal at n=15, faster from n≥200. `axle why --function dotAt` and `axle why --function factor` give the verdicts.
+
+**Fix to study**: lift `ResultNeedsRelease` for an entry whose copy is called as `return copy(args)`, after reading `runtime/destructors.md` and the drop insertion for a returned owned value; the alternative placements (a switch at the first certain wide branch, counting wide work only when every path reaches it) are weaker.
+**Guard.** `--alloc-stats` balance on a sample returning an owned value through a copy, the `alloc_balanced` sweep, and a bench row where dev is not slower than 0.24.0 at 24×24 and 48×48. The commit that brings it runs `cargo test --workspace` and `cargo test -p axle_cli --test integration` with their `--ignored` sweeps, which the journal commit did not.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/copyable.rs` (`Uncopyable::ResultNeedsRelease`), `copy.rs` (`open_with_switches`).
+**Size**: M
+
+### §1120 — A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack 🔴
+
+`McTracer.traceBlocks` (the DDA walker of `blockland`) is declined for inlining (`BodyTooLarge`, 763 statements), yet LLVM inlines the cold hit tails (resolve result handling, fluid, model, texel) into it. The frame is 0x2c8 bytes, the air step runs about 80 instructions of which about 15 are stack loads and stores, and the `tm += td` chain goes through store-to-load forwarding. No stamp tells codegen which regions are cold, so nothing outlines them `noinline cold`. A branchless axis choice was tried and is 1.4 to 1.6 times slower: the branches are predictable and stay.
+
+**Repro**: the asm of `traceBlocks` in `blockland` at `-O3` (`--emit=asm`, a debug-info build): `tmx/tmy/tmz` at `0xcc/0xd0/0x100(%rsp)`.
+**Guard.** An IR test on a loop with a large cold tail: the tail is a `noinline cold` call, and the loop's phis stay in registers; the bench row of the walker.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/` (a cold-region stamp beside `cold_fn`/`unpredictable_branch`), `crates/3-codegen/axle_codegen_lowering/src/optimization/` (the attribute the stamp drives).
+**Size**: M
+> **To reconfirm:** the 10 to 20 % of walker time attributed to the spills is an estimate.
+
+### §1121 — A loop re-reads what does not change: an array length, a guard on a second array, a result returned through fields 🟡
+
+In `traceBlocks`: the length of a local array not reassigned in the loop is reloaded every iteration (length loads carry only `!range`, by design in `mem/index/length.rs`); `gaps[at]` and `cache[at]` are both checked (`DominatingGuardOnAnotherArray`); `kinds[s]` keeps `NoUpperRelation`; the same gap byte is loaded twice across the back edge; `McTraceHits.resolve` (not inlined) returns through five tracer-field stores and five reloads instead of values. In the DFG lookup the `at` and `at + 1` check pairs are not merged (four nodes, eight checks). In `McEnv.probe`, `lightAt` is called eight times, not inlined, with `curve` reloaded after each call (`lightAt` has `inlinehint nofree nounwind` and no `memory`/`nosync`; cause unknown).
+
+**Repro**: `--emit checks` and the `-O3` IR of `traceBlocks` in `blockland` (43 `axle_panic_oob` sites).
+**Guard.** IR tests: an invariant-length stamp hoists the length load; a pair of adjacent indexes is one check.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/`, `crates/3-codegen/axle_codegen_lowering/src/mem/index/length.rs`.
+**Size**: M
+> **To reconfirm:** the cause of the missing memory attributes on `lightAt` (a guess that `axle_panic_oob` strips them was refuted by a repro).
+
+### §1122 — A large result is copied field by field 🟡
+
+A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes at a time into a global and `radianceOf` holds 15 such copies.
+
+**Repro**: an `@inline(never)` callee that returns a 12-field `struct Hit`: the IR shows the result copied field by field into its destination.
+**Guard.** An IR test: the result is written through the `sret` pointer, with no intermediate copy.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/` (the `sret` result path).
+**Size**: M
+
+### §1123 — `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` 🟡
+
+`let i : i32 = v as i32; if ((i as f32) > v) { return i - 1; }` lowers to `fptosi.sat`, `sitofp` and three compares (asm: `cvttss2si, ucomiss, cmovbe, ucomiss, cmovnp, cvtsi2ss, ucomiss, seta, sub`), where `roundss` (SSE4.1, present at the default baseline) plus `cvttss2si` does it; `traceBlocks` has ten such sites. `w < 0.0001` on an `f32` becomes `fpext` and an `fcmp olt double`. About 34 `fdiv` by constants (`/3`, `/15`, `/31`, `/255`) stay divisions because `FpMode::Contract` has no reciprocal licence (the reciprocal is inexact for 31, 15 and 255; replacing one in `blockland` changed nothing measurable, so low value).
+
+**Repro**: `cellOf(v : f32)` and `tiny(w : f32)` as above, two `@inline(never)` functions, `-O3`.
+**Guard.** An IR test per shape: the floor idiom becomes `llvm.floor` or `roundss`, the `f32` compare stays in `float`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/numeric/` (the floor idiom, a range stamp that drops the saturation), `crates/3-codegen/axle_codegen_lowering/src/ops/` (the literal compare).
+**Size**: S
+
+### §1124 — Scalar shading code is compiled for the baseline x86-64-v2 only, and the per-CPU copies cover vector loops alone 🟡
+
+`blockland` built with `--target-cpu znver5` shades a pixel in 219 to 223 ns where the default build takes 240 to 276 ns, and the shaded sample goes from 445–532 to 388–458 ns a pixel; the DDA walker does not move. The shading functions (`mcShade`, `fogUnder`, `sky.view`) are scalar `f32` and `f64` code with `fma` and `libm` calls (`exp2` goes through the `f64` `Pure64::exp2`, 74 double operations), and no copy is selected at run time because the multiversion pass only copies functions holding a vectorisable loop.
+
+**Repro**: the interleaved `--bench` of `blockland` built at the default and at `--target-cpu znver5`.
+**Guard.** A bench row; an IR test that a scalar function with a fusable multiply-add earns a copy under the rule of the pass and keeps its result bit for bit.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/` (what earns a copy), `docs/internal/simd/multiversion.md`.
+**Size**: L
+> **To reconfirm:** the 10 to 15 % of shading the dispatch could give; the machine was loaded by another job, ±15 %.
+
+### §1125 — With eight codegen units the dev build emits about 1.8 times the machine code of the installed compiler for the same program 🟡
+
+`blockland` at `-O3`: the eight Axle units hold 2.96 MB of code in dev against 1.89 MB in 0.24.0 (4.5 MB against 3.0 MB on disk), and with `--codegen-units 1` the binaries are 2.82 and 2.70 MB. The growth is the split alone: dev exports fewer functions (1 047 against 1 282), which fits more bodies being defined as internal copies in every unit.
+
+**Repro**: `axle build -O3` and `axle build -O3 --codegen-units 1` of `blockland` with each compiler, then the section sizes.
+**Guard.** A test counting the `BodyRole::Replicated` bodies of a plan against a ceiling, and the size of the bench binaries.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/units.rs` (`plan`, the foldable-body rule).
+**Size**: M
+> **To reconfirm:** that `BodyRole::Replicated` is what grew; not counted per unit yet.
+
+### §1126 — The cost of `simd_multiversion` on a large project is not measured 🟡
+
+The pass probes each function of the program with a scratch rewrite to learn whether a copy would gain, then runs the body scan over all of them again after the second outlining round. A prefilter now skips a function whose body holds no float, but nothing shows what the pass costs on a project of thousands of bodies once it is in place, nor that the cost was ever the probe of bodies the program never calls: that attribution was read from the code, not profiled.
+
+**Repro**: `axle build -O3 -v` on `ludax/games/blockland`, the `sema/post-check/simd_multiversion` timing line, against the same build with the pass disabled.
+**Guard.** A build-time row in the bench that fails above a ratio of the pass-free build, and a test that a function the program never calls gets no probe.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/` (`mod.rs::run`, `GainingLoops::of`, `Selection::of`).
+**Size**: S
+> **To reconfirm:** the attribution of the cost to the bodies the program never calls.

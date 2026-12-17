@@ -53,7 +53,7 @@ const DOORS: [&str; 7] = [
     "axle_codegen_lowering/src/ops/atomic.rs",
     "axle_codegen_lowering/src/concurrency/discard.rs",
     "axle_codegen_lowering/src/concurrency/await_op.rs",
-    "axle_codegen_lowering/src/vector_builtins/gather_raw.rs",
+    "axle_codegen_lowering/src/vector_builtins/buffers/gather_raw.rs",
     "axle_codegen_llvm_kernel/src/builder/operators/abi64.rs",
     "axle_codegen_llvm_kernel/src/builder/operators/casts.rs",
 ];

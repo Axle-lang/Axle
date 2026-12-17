@@ -2,31 +2,30 @@
 //! each one's first admitted region out.
 
 use axle_common::limits;
-use axle_hir_core::verdict::InlineRequest;
 
 use axle_hir::program::{HirFunction, HirProgram};
 
-use crate::hir_analyses::{arena_usage, may_throw, template_body};
+use crate::hir_analyses::effects::body_stamps;
 
-use super::{extract, region};
+use super::region::Region;
 
 /// Split every candidate's first admitted region out of it.
 ///
 /// The candidate filter and the region scan read `is_template_body`,
 /// `uses_arena` and `may_throw`, whose official stamps come from `run_analyses`
-/// after this pass. They are taken here, from the same analyses, so the verdicts
-/// do not depend on which earlier transform happened to compute them; the final
-/// stamps supersede these for every later reader.
+/// after this pass. They are derived here, from the same analyses, so the
+/// verdicts do not depend on which earlier transform happened to compute them,
+/// and recorded as current: a row after this one that reads them again finds
+/// them standing when nothing in between touched a body, and the final stamps
+/// supersede them for every later reader.
 pub(crate) fn run(program: &mut HirProgram) {
-    template_body::run(program);
-    arena_usage::compute(program);
-    may_throw::compute(program);
+    body_stamps::recompute(program);
     let plans: Vec<_> = program
         .functions
         .iter()
         .enumerate()
         .filter(|(_, f)| is_candidate(f))
-        .filter_map(|(index, f)| region::find(program, f).map(|r| (index, r)))
+        .filter_map(|(index, f)| Region::first_of(program, f).map(|r| (index, r)))
         .collect();
     if plans.is_empty() {
         return;
@@ -34,9 +33,14 @@ pub(crate) fn run(program: &mut HirProgram) {
 
     let mut ids = program.take_node_id_allocator();
     for (index, region) in &plans {
-        extract::split(program, *index, region, &mut ids);
+        region.split_out(program, *index, &mut ids);
     }
     program.restore_node_id_allocator(ids);
+    // Sound only because the stamps were recomputed on entry and `push_function`
+    // is the sole rewrite since: the candidate gate admits no arena, raising or
+    // templated body, so what moves out carries the default stamps and the
+    // caller only lost code.
+    program.record_body_stamps_fresh();
 }
 
 /// Whether `f` is a body worth splitting: one some inline tier may fold into
@@ -47,7 +51,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// so nothing is kept small by splitting it, and the question here is the body
 /// as written — the region leaves it before any callee is folded in.
 fn is_candidate(f: &HirFunction) -> bool {
-    let folds = f.inline_request == InlineRequest::Always
+    let folds = f.inline_request.folds_into_every_caller()
         || f.body.stmt_count() <= limits::INLINE_HINT_STMT_THRESHOLD;
     folds
         && !f.is_kept_out_of_line()

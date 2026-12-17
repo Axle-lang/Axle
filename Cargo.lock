@@ -502,6 +502,7 @@ dependencies = [
  "axle_parser",
  "axle_runtime",
  "axle_sema_core",
+ "axle_sema_decisions",
  "axle_sema_facts",
  "axle_sema_kernel",
  "axle_sema_lowering",

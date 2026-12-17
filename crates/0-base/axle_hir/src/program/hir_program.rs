@@ -323,10 +323,12 @@ pub struct HirProgram {
     /// `alloc/heap.rs` at every `new T(args)`. Sole writer
     /// `hir_analyses::zero_init::run`, after `ctor_init`.
     pub requires_zero_init: HashMap<TypeId, bool>,
-    /// `true` when a `HirCallTarget::VectorBuiltin` exists anywhere in the
-    /// program. Codegen's `emit_simd_init` skips the `__axle_simd_init` call
-    /// (the start-up `cpuid` and atomic stores) for programs that never touch
-    /// SIMD. Set by `vector_builtins::make_vec_call`; never reset.
+    /// `true` when the program holds vector code: a
+    /// `HirCallTarget::VectorBuiltin` exists. Codegen's `emit_simd_init`
+    /// skips the `__axle_simd_init` call (the start-up `cpuid` and atomic
+    /// stores) for programs without one. Raised through
+    /// [`Self::set_uses_simd`] by `vector_builtins::make_vec_call`; never
+    /// reset.
     pub uses_simd: bool,
     /// `true` iff a `hash_key` builtin call survives in the final HIR — the
     /// condition under which codegen loads `@axle_hash_seed_lo` / `_hi`.

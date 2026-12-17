@@ -1,0 +1,72 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorisation × a `match` over an integer key (literal arms and
+// a catch-all) — CROSS-CHECKED against an `@vectorize(disable)` twin.
+//
+// The arms are chosen lane by lane: each arm's value is computed for every
+// lane and a mask picks the one the key names, the arm written first winning
+// where two could match. The keys cover every arm, the catch-all, and the two
+// extreme values of the type; the bases are the extremes too, so an arm that
+// overflows (`base + 1`, `base * 2`) wraps the same way in both loops. Every
+// length from one element to forty-one runs, so the vector loop, the scalar
+// remainder and a range shorter than one vector are each the whole answer for
+// some length.
+//
+// exit codes:
+//  1 — an element of the vector loop's result differs from the twin's
+
+fn route(mut d : i32[], k : i32[], a : i32[], n : i32) : i32 {
+    for (i of 0..n) {
+        let key : i32 = k[i];
+        let base : i32 = a[i];
+        let routed : i32 = match key {
+            0 => base + 1,
+            1 => base * 2,
+            2 => 0 - base,
+            7 => base - 7,
+            _ => base,
+        };
+        d[i] = routed;
+    }
+    return 0;
+}
+
+fn route_twin(mut d : i32[], k : i32[], a : i32[], n : i32) : i32 {
+    @vectorize(disable)
+    for (i of 0..n) {
+        let key : i32 = k[i];
+        let base : i32 = a[i];
+        let routed : i32 = match key {
+            0 => base + 1,
+            1 => base * 2,
+            2 => 0 - base,
+            7 => base - 7,
+            _ => base,
+        };
+        d[i] = routed;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    var k : i32[] = new i32[41];
+    var a : i32[] = new i32[41];
+    var v : i32[] = new i32[41];
+    var t : i32[] = new i32[41];
+    for (i of 0..41) {
+        k[i] = (i * 5) % 9 - 1;
+        a[i] = i * 1000003 - 22;
+    }
+    k[3] = 2147483647;
+    k[4] = -2147483647 - 1;
+    a[0] = 2147483647;
+    a[1] = -2147483647 - 1;
+
+    for (n of 1..42) {
+        route(mut v, k, a, n);
+        route_twin(mut t, k, a, n);
+        for (i of 0..n) {
+            if (v[i] != t[i]) { return 1; }
+        }
+    }
+    return 0;
+}

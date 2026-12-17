@@ -1,3 +1,4 @@
+// EXPECTED_EXIT: 0
 // The loop whose guard the alias proof removes must still read the right
 // elements.
 //

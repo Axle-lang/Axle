@@ -15,10 +15,8 @@ use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use axle_hir::expr::HirExpr;
 
-use super::{
-    make_vec_call,
-    shape::{adopt_lane_literal, type_matches_scalar},
-};
+use super::arguments::shape::{adopt_lane_literal, check_integer_index_arg, type_matches_scalar};
+use super::make_vec_call;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::int_eval;
@@ -39,14 +37,7 @@ fn validate_lane_index(
     idx: &HirExpr,
     span: Span,
 ) -> bool {
-    if !idx.ty.is_integer() {
-        ctx.err(SemanticError::vector_method_arg_type(
-            &shape.name(),
-            op.method_name(),
-            LANE_INDEX_EXPECTED_TY,
-            &ctx.pretty_type(&idx.ty),
-            span,
-        ));
+    if !check_integer_index_arg(ctx, idx, shape, op, span) {
         return false;
     }
     match int_eval::try_eval(idx) {
@@ -69,11 +60,6 @@ fn validate_lane_index(
         Some(_) => true,
     }
 }
-
-/// Display name of the expected integer type for a lane index argument.
-/// Any integer width is accepted by `idx.ty.is_integer()`; this name
-/// is shown only in the "got non-integer" diagnostic branch.
-const LANE_INDEX_EXPECTED_TY: &str = "integer";
 
 /// `v[k]` / `v.lane(k)` — extract lane `k` as the lane scalar. `recv`
 /// and `idx` are already lowered. Result type comes from

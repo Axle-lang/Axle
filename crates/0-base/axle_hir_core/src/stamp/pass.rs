@@ -80,4 +80,8 @@ pub enum PassId {
     ///
     /// Appended: `PassId` reaches the stdlib metadata blob by variant index.
     ArithFit,
+    /// `hir_passes::auto_vectorize` — a scalar remainder access the vector
+    /// loop's restated guard already covers. Appended for the same reason as
+    /// `FaultLower`.
+    AutoVectorize,
 }

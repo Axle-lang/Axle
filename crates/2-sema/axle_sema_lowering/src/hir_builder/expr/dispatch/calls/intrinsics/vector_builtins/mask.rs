@@ -10,14 +10,14 @@
 //! the breach a typed diagnostic instead of a codegen invariant trip.
 //!
 //! Codegen lowers via `icmp slt v, 0` + bitcast to `i<lanes>` + zext
-//! to the mask word — see `axle_codegen_lowering::vector_builtins::mask`.
+//! to the mask word — see `axle_codegen_lowering::vector_builtins::comparison::mask`.
 
 use axle_diagnostics::Span;
 use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use axle_hir::expr::HirExpr;
 
-use super::helpers::{expect_arity, rec_err};
+use super::arguments::helpers::{expect_arity, rec_err};
 use super::{make_vec_call, LowerCtx, SemanticError};
 
 /// `v.movemask()` — the receiver alone, on integer lanes. A refusal recovers

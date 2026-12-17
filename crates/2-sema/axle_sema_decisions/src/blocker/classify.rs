@@ -108,6 +108,9 @@ impl Blocker {
             | Blocker::InnerLoopNotProvenSmall
             | Blocker::StridedScatterAccess
             | Blocker::LoopShapeNotVectorisable
+            | Blocker::MaskReadAsValue
+            | Blocker::ClauseReadsPlaceNothingElseReads
+            | Blocker::FlagNotATest
             | Blocker::LoopStartNotANonNegativeLiteral
             | Blocker::ClassHasNoConstructor
             | Blocker::ConstructorLeavesAFieldUnwritten
