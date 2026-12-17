@@ -198,6 +198,10 @@ jobs:
       # name in docs/internal/ and docs/ resolves. Run explicitly as well as
       # through the workspace tests, so a failure names the docs rather than
       # arriving as one red test among hundreds.
+      # The lockfile is committed and the builds follow it, so a manifest that
+      # drifted from it must fail here and not resolve differently per job.
+      - name: Cargo.lock matches the manifests
+        run: cargo metadata --locked --format-version 1 > /dev/null
       - name: axle_doccheck (the docs still say true things)
         run: cargo run -p axle_doccheck
       - name: axle_internal_lint (the CONVENTIONS invariants, on the syntax tree)

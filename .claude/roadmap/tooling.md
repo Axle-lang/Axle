@@ -97,7 +97,6 @@
 | `§544` | `axle toolchain install` has never been run end to end | 🟠 | CLI, project and build chain |
 | `§545` | No artifact shows the IR of the path pruned by `reach` | 🟡 | Tests, fuzzing and CI |
 | `§634` | The files of `axle_codegen` and its kernel that the wave of tests did not cover | 🟢 | Tests, fuzzing and CI |
-| `§1089` | No Cargo.lock is committed and no workflow builds with --locked | 🟡 | Security and supply chain |
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | 🟡 | Security and supply chain |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
@@ -3151,15 +3150,6 @@ TO CONFIRM. REPRO: `use std::text::StringBuilder;` then a `main` with `let mut s
 **Source**: scout hunt of ledger sync.
 
 ## Security and supply chain (review of 2026-12-07)
-
-### §1089 — No Cargo.lock is committed and no workflow builds with --locked 🟡
-
-`.gitignore:7` lists `Cargo.lock`, and `.gitignore` also carries `*.lock` (session locks). `git ls-files` holds no `Cargo.lock`. Every CI and release build therefore resolves the whole dependency graph (about 310 crates in a local lock) from the registry at build time. No `cargo build`, `cargo test`, `cargo nextest`, `cargo deb` or `tools/scripts/build-libs.sh` line passes `--locked`; only `cargo install --locked <tool>` lines do. The web side is the contrary case: `pnpm install --frozen-lockfile` is used and `web/pnpm-lock.yaml` is committed.
-
-**Guard**: A workflow step that runs `cargo metadata --locked` and fails when `Cargo.lock` is absent or stale; a pull request that edits a manifest without the lock goes red.
-**Where**: `tools/scripts/build-libs.sh`, `web/pnpm-lock.yaml`, `.github/workflows/{ci,build,release,nightly,bench,fuzz}.yml`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
 
 ### §1091 — A pushed release tag still starts a signed release with no protected environment 🟡
 
