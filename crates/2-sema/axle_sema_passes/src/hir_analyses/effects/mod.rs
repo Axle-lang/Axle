@@ -8,6 +8,7 @@
 //! lands on the function or on the call node.
 
 pub(crate) mod arena_usage;
+pub(crate) mod body_stamps;
 pub(crate) mod call_effects;
 mod call_effects_tables;
 pub(crate) mod callee_writes;

@@ -90,7 +90,7 @@ pub(super) fn post_check_schedule(
         // is already a literal; before every motion, because a flow fact stays
         // true only at the position it was computed at and `licm` moves positions.
         Row {
-            label: "div_guard",
+            label: div_guard::PASS_NAME,
             tier: PassTier::Optimise,
             destroys: FactSet::NONE,
             requires: &["peephole_cleanup"],

@@ -29,6 +29,7 @@ pub mod redundancy;
 
 pub(crate) mod branch_outline;
 pub mod config;
+pub(crate) mod outlining;
 pub(crate) mod reach;
 pub(crate) mod temp_local;
 pub(crate) use axle_sema_core::transform;

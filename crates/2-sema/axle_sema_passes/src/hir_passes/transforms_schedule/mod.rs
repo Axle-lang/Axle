@@ -388,6 +388,82 @@ mod tests {
         assert!(post_check_schedule().is_ok());
     }
 
+    /// Where the body stamps stand when the post-check half starts.
+    #[derive(Clone, Copy)]
+    enum StampsAtStart {
+        Fresh,
+        Stale,
+    }
+
+    /// Whether the body stamps are fresh after the post-check half ran an empty
+    /// program with exactly `enabled` turned on.
+    fn stamps_fresh_after(start: StampsAtStart, enabled: &[Transform]) -> bool {
+        let mut program = HirProgram::new();
+        if matches!(start, StampsAtStart::Fresh) {
+            program.record_body_stamps_fresh();
+        }
+        let mut transforms = TransformsToggle::default();
+        for transform in enabled {
+            transforms.enable(*transform);
+        }
+        let config = PipelineConfig {
+            transforms,
+            ..PipelineConfig::default()
+        };
+        let mut errors = Vec::new();
+        run_post_check(&mut program, &config, None, &mut errors);
+        assert!(errors.is_empty(), "the authored table is well-ordered");
+        program.body_stamps_are_fresh()
+    }
+
+    /// The two rows between the row that derives the stamps and the row that
+    /// reads them restructure control flow and an allocation's initialisation,
+    /// nothing the stamps read, and declare it.
+    #[test]
+    fn test_rows_between_the_stamps_and_their_reader_keep_them() {
+        for transform in [Transform::UnzeroedAlloc, Transform::MonotonicBreak] {
+            assert!(
+                stamps_fresh_after(StampsAtStart::Fresh, &[transform]),
+                "{transform:?} sits in the window and must keep the stamps"
+            );
+        }
+    }
+
+    /// A row that rewrites bodies and declares nothing spoils the stamps: the
+    /// driver clears them, and the reader derives them again.
+    #[test]
+    fn test_a_rewrite_row_that_declares_nothing_clears_the_stamps() {
+        for transform in [
+            Transform::InlineTrivial,
+            Transform::Dce,
+            Transform::Licm,
+            Transform::Cse,
+        ] {
+            assert!(
+                !stamps_fresh_after(StampsAtStart::Fresh, &[transform]),
+                "{transform:?} rewrites bodies and declares nothing, so it must clear the stamps"
+            );
+        }
+    }
+
+    /// The row that derives the stamps leaves them fresh whatever it found.
+    #[test]
+    fn test_branch_outline_leaves_the_stamps_it_derived_fresh() {
+        assert!(stamps_fresh_after(
+            StampsAtStart::Stale,
+            &[Transform::BranchOutline]
+        ));
+    }
+
+    /// Nothing derived them, so nothing may report them current.
+    #[test]
+    fn test_stamps_stay_stale_when_no_row_derives_them() {
+        assert!(!stamps_fresh_after(
+            StampsAtStart::Stale,
+            &[Transform::UnzeroedAlloc, Transform::MonotonicBreak]
+        ));
+    }
+
     #[test]
     fn test_post_check_schedule_order_is_pinned() {
         let table = post_check_schedule().expect("the authored post-check table is well-ordered");

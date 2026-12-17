@@ -157,6 +157,27 @@ impl HirProgram {
         self.loop_guard_ranges.extend(ranges);
     }
 
+    /// Record that every function's template, arena and raise-set stamps
+    /// describe its body as it stands. `hir_analyses::effects::body_stamps` calls
+    /// it after deriving them, and `branch_outline` after splitting bodies it
+    /// proved leave them true.
+    pub fn record_body_stamps_fresh(&mut self) {
+        self.analyses_run.body_stamps = true;
+    }
+
+    /// Record that the stamps of [`Self::record_body_stamps_fresh`] may not
+    /// describe the bodies. Called by the table doors that add or replace a
+    /// function and by the pass driver after a rewrite that does not keep them.
+    pub fn forget_body_stamps(&mut self) {
+        self.analyses_run.body_stamps = false;
+    }
+
+    /// Whether the stamps of [`Self::record_body_stamps_fresh`] still describe
+    /// the bodies. `false` is the safe answer: the reader derives them again.
+    pub fn body_stamps_are_fresh(&self) -> bool {
+        self.analyses_run.body_stamps
+    }
+
     /// Record that `escape_analysis` ran, the proof `drop_insertion` asserts
     /// before it decides who owes a release.
     pub fn record_escape_analysis_ran(&mut self) {
