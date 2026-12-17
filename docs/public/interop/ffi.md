@@ -257,13 +257,16 @@ assemble them cost four guards and never become one load; the word intrinsics
 are one access:
 
 ```axle
-fn header(buf : u8[]) : i32 {
+fn header(mut buf : u8[]) : i32 {
     let magic : u32 = getU32BE(buf, 0);   // bytes 0..4, most significant first
     let size : u16 = getU16LE(buf, 4);    // bytes 4..6, least significant first
     setU32BE(buf, 8, magic);
     return size as i32;
 }
 ```
+
+A store writes the buffer, so a parameter it writes is declared `mut`, as for
+`buf[i] = x`: without it the call is refused with **E0283**.
 
 - `getU16LE` / `getU16BE` / `getU32LE` / `getU32BE` / `getU64LE` / `getU64BE`
   read an unsigned word at a byte index; `setU16LE` … `setU64BE` write one. A

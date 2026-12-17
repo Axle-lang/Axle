@@ -248,7 +248,8 @@ because `udiv` has no `INT_MIN / −1` shape.
 
 An integer vector `/` `%` reads the same stamp. `div_guard` (sema) proves a
 `splat` or literal-list divisor whose lanes are all literals in `1..=lane_max`,
-and `arith_vector` reads the stamped guard; `Elided` skips `emit_vector_div_guard`. The vector
+and `arith_vector` takes a `DivPlan` whose `clauses` come from
+`div_guard::stamped_clauses`; `Elided` skips `emit_vector_div_guard`. The vector
 form has no operand-range plan, so only the guard fact applies, and the compound
 `v /= d` passes `Full`.
 

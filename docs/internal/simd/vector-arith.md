@@ -25,8 +25,8 @@ integer-lane vector, lower as lane-wise `<lanes x elem>` instructions. Neither
 family has an HIR opcode of its own: a vector `a + b` is an `ArithBinary`, a
 vector `a >> b` a `BitBinary`, a vector `~a` a `Unary`, each typed `Vec`, and
 each lowers through the scalar operator's lowerer, which routes a
-`HirType::Vec` result to its vector branch. Unary `-` on a vector is not wired;
-see [`## Limits / Uncabled`](#limits--uncabled) below.
+`HirType::Vec` result to its vector branch. Unary `-` is wired too; see
+[Negation](#negation---v) below.
 
 ## Arithmetic — `+ - * / %`
 
@@ -87,6 +87,29 @@ rewrites an integer `/` only by a literal divisor no lane can trap on (`0` and
 whatever its divisor, since no lane can trap. The guard covers every other
 integer vector division. Fixture:
 `tests/samples/compile_pass/simd/vector_div_nonzero_lanes.axle`.
+
+The guard is dropped when sema proves it dead.
+`hir_analyses::arithmetic::div_guard` stamps `DivGuard::ProvenPositiveDivisor`
+on a vector `/` `%` whose divisor is `T.splat(c)` or `T(c0, …)` with every lane
+an integer literal in `1..=lane_max`: no lane is zero, and none is `-1`. One
+lane at `0`, below `1`, past the lane range, or not a literal keeps the whole
+guard, since it is one branch over all lanes.
+
+`ops/arith.rs` reads the stamp through `div_guard::stamped_clauses`
+(`DivGuardClauses::Elided`) and does not call `emit_vector_div_guard`. A
+compound `v /= splat(4)` carries no node and keeps its guard; a divisor written
+`splat(7 as i8)` is a cast, not a literal, and keeps it too.
+
+## Negation — `-v`
+
+`-v` negates every lane, as the scalar `-x` does: on float lanes the sign bit
+flips (`-(+0.0)` is `-0.0`, a NaN stays a NaN), on signed integer lanes it
+wraps (`-INT_MIN` is `INT_MIN`). An unsigned lane is refused with **E0038**
+(`negate_unsigned`), as an unsigned scalar is.
+
+Sema admits it in `coerce::unary` (a `Vec` operand of signed or float lanes);
+codegen's `ops::lower_neg` routes a `Vec` result to `lower_vector_neg`: `fneg`
+carrying the function's fast-math flags, or the wrapping `0 - x`.
 
 ## Bitwise and shifts — `& | ^ ~ << >> >>>`
 
@@ -194,4 +217,3 @@ v >>= 1;                           // compound, same rule and same lshr
 
 | item | state | where it would plug in |
 |---|---|---|
-| Unary `-v` on a `Vec` | not wired: sema's negation check takes only a numeric operand (`is_numeric`, which a `Vec` fails), and `ops::unary::lower_neg` has no vector branch | a `Vec` arm in the unary check under `hir_builder/expr/coerce/unary.rs`, and a vector branch in `lower_neg` (`axle_codegen_lowering/src/ops/unary.rs`), carrying the float fast-math stamp `arith_vector` uses |

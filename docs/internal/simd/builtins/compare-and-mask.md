@@ -170,8 +170,8 @@ Permutes the lanes of `v` by a compile-time `i32[lanes]` index array.
   3. each value lies in `[0, bound)` — otherwise **E0716**
      (`vector_shuffle_index_out_of_range`). A `Shuffle` takes one source, so
      the bound is its own lane count: `lower_shuffle` emits
-     `shufflevector(v, undef, mask)`, and an index in `[lanes, 2·lanes)` would
-     select the `undef` operand and poison that lane. Reaching a second
+     `shufflevector(v, poison, mask)`, and an index in `[lanes, 2·lanes)` would
+     select the `poison` operand and poison that lane. Reaching a second
      vector's lanes is `Permute`.
 - **Sema**: `vector_builtins/shuffle.rs::build_shuffle`. The folded values come
   back from `check_shuffle_indices_arg`, and `build_shuffle` re-wraps them into
@@ -179,7 +179,7 @@ Permutes the lanes of `v` by a compile-time `i32[lanes]` index array.
   the source array before the call is built. The mask that reaches codegen is
   always a `VectorBuiltin` call, never the literal array HIR.
 - **Codegen**: `vector_builtins/blend.rs::lower_shuffle` —
-  `shufflevector v, undef, <indices>`. LLVM requires a **constant**
+  `shufflevector v, poison, <indices>`. LLVM requires a **constant**
   `<lanes x i32>` mask. The `LiteralConstruct` mask lowers through
   `splat::lower_literal_construct`, whose `insertelement` chain over literal
   operands folds to a constant vector as it is built. A mask that reaches
@@ -209,7 +209,7 @@ function of `(shape, op)` and codegen never reads an argument type to learn it.
 - **HIR args**: `[a, mask]` or `[a, b, mask]`, the mask the same materialised
   `LiteralConstruct` of `i32` lanes `Shuffle` uses, of the result's length.
 - **Codegen**: `vector_builtins/blend.rs::lower_permute` —
-  `shufflevector a, b, <mask>` (one source: `a`'s own `undef` as `b`, which the
+  `shufflevector a, b, <mask>` (one source: `a`'s own `poison` as `b`, which the
   index bound never reaches). x86 selects `vpunpck*`, `vpermt2w` / `vpermi2w`,
   `vperm2i128` and friends, as `simd_isel_asm` holds.
 
