@@ -10,12 +10,16 @@ Axle gives you SIMD in two ways. You can drive **vector types** lane by lane
 (`f32x8`, `i32x4`), or let **auto-vectorisation** rewrite an ordinary array
 loop into vector operations for you.
 
-**What this page covers:** what SIMD is, in one minute · the two surfaces and
-which to pick · the manual surface: lane shapes, construction, operations,
-bitwise and shift operators, a complete example · reading scalars back out · the
-errors a vector mistake produces · what the automatic rewrite covers and what
-stays scalar · steering the rest with `@vectorize` and `@unroll` · what you can
-rely on, and what you cannot.
+**What this page covers:**
+
+- what SIMD is, in one minute
+- the two surfaces and which to pick
+- the manual surface: lane shapes, construction, operations, bitwise and shift operators, a complete example
+- reading scalars back out
+- the errors a vector mistake produces
+- what the automatic rewrite covers and what stays scalar
+- steering the rest with `@vectorize` and `@unroll`
+- what you can rely on, and what you cannot
 
 ## What SIMD is
 
@@ -149,14 +153,14 @@ let v : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
 The literal-list constructor takes exactly `lanes` arguments, each of the lane's
 scalar type. A different count is **E0717**.
 
-**Feeding an `f32` shape.** A bare `0.0` literal is an `f64`, and there is no
-`f32` literal suffix. In *argument* position nothing narrows it, so
-`f32x8.splat(0.0)` is rejected with **E0716** (`expects f32, got f64`). An
-annotated `let` does narrow, so bind the value first:
+**Feeding an `f32` shape.** A bare float literal in a lane takes the lane's
+type, as it does in `let x : f32 = 0.5`: `f32x8.splat(0.5)`, `f32x4(1.0, 2.0,
+3.0, 4.0)` and `v.withLane(2, 30.0)` are eight, four and one `f32`. A value
+computed as an `f64` is still refused with **E0716** (`expects f32, got f64`):
+convert it with `as f32`.
 
 ```axle
-let z : f32 = 0.0;
-let zero : f32x8 = f32x8.splat(z);
+let zero : f32x8 = f32x8.splat(0.0);
 ```
 
 ### Operations
@@ -186,7 +190,7 @@ More on the rows above:
 
 | Method | Signature | Description |
 |---|---|---|
-| `v.store(buf, i)` | `(elem[] \| elem[N], int) → void` | typed store at `&buf[i]`, alignment 1; the index is any integer width |
+| `v.store(buf, i)` | `(elem[] \| elem[N], int) → void` | typed store at `&buf[i]`, alignment 1; the index is any integer width. A parameter written this way is declared `mut` (**E0283** otherwise), as for `buf[i] = x` |
 | `a.fma(b, c)` | `(Tx<L>, Tx<L>) → Tx<L>` | fused multiply-add, `a * b + c`; float lanes only |
 | `v.sum()` | `() → elem` | horizontal sum. |
 | `v.max()` / `v.min()` | `() → elem` | horizontal maximum or minimum. |
@@ -196,8 +200,12 @@ More on the rows above:
 | `a.lt(b)` / `a.gt(b)` | `(Tx<L>) → iWxL` | lane-wise `<` and `>`: `-1` where the relation holds, `0` elsewhere, same mask shape as `eq`. Unsigned lanes order unsigned (`0xFFFFFFFF` is the largest `u32`). A NaN lane answers `0`. |
 | `v.movemask()` | `() → i32` or `i64` | packs each lane's most significant bit into the low bits of an `i32`, or of an `i64` for a 64-lane vector; integer lanes only (**E0718** on float lanes) |
 | `v.storeCompressed(buf, i, mask)` | `(elem[] \| elem[N], int, iWxL) → void` | writes the lanes whose `mask` lane is non-zero, one after another, from `&buf[i]`, and nothing else. `mask` is `v`'s integer-mask shape. |
-| `a.laneMin(b)` / `a.laneMax(b)` | `(Tx<L>) → Tx<L>` | the smaller or larger of each lane pair, by the lane's signedness; integer lanes |
-| `v.abs()` | `() → Tx<L>` | absolute value per lane; the minimum stays the minimum; signed integer lanes |
+| `a.laneMin(b)` / `a.laneMax(b)` | `(Tx<L>) → Tx<L>` | the smaller or larger of each lane pair: by the lane's signedness on integer lanes, by the scalar `min` / `max` rule on float lanes (`a < b ? a : b`, so `b` when either is NaN) |
+| `v.abs()` | `() → Tx<L>` | absolute value per lane: on signed integer lanes the minimum stays the minimum; on float lanes the sign bit is cleared (`-0.0` gives `+0.0`) |
+| `v.sqrt()` | `() → Tx<L>` | correctly rounded square root per lane, NaN for a negative lane; float lanes |
+| `v.floor()` / `v.ceil()` / `v.trunc()` | `() → Tx<L>` | each lane rounded down, up, or toward zero, kept as a float; float lanes |
+| `v.round()` | `() → Tx<L>` | each lane rounded to the nearest integral value, half away from zero, kept as a float (the scalar `round` returns an `i64`; a vector keeps its shape); float lanes |
+| `-v` | `Tx<L>` | each lane negated, as the scalar `-x`: the sign bit flipped on float lanes, a wrapping negation on signed integer lanes; unsigned lanes are **E0038** |
 | `a.addSaturating(b)` / `a.subSaturating(b)` | `(Tx<L>) → Tx<L>` | lane sum or difference clamped to the lane's range; integer lanes |
 | `a.mulHigh(b)` | `(Tx<L>) → Tx<L>` | the high half of each lane's double-width product, the building block of fixed-point and reciprocal multiplies; integer lanes |
 | `a.dotPairs(b)` | `(Tx<L>) → WxL/2` | lanes `2i` and `2i+1` multiplied at double width and summed (the sum wraps). `i16x16` gives `i32x8`. Signed lanes of 8, 16 or 32 bits. |
@@ -368,10 +376,12 @@ fn dot(a : f64[8], b : f64[8]) : f64 {
 ```
 
 The `fma` calls on the dispatched shapes (`f32x4`, `f32x8`, `f64x2`, `f64x4`)
-go through a runtime-selected kernel, so the same binary uses the AVX2-and-FMA
-variant on a capable host and the baseline on an older one. Other shapes compile
-to LLVM's inline vector intrinsic. You do not recompile or ship a different
-binary per CPU level. See [CPU dispatch](./simd-cpu-dispatch.md) for the model.
+go through a runtime-selected kernel. The same binary uses the AVX2-and-FMA
+variant on a capable host and the baseline on an older one.
+
+Other shapes compile to LLVM's inline vector intrinsic. You do not recompile or
+ship a different binary per CPU level. See [CPU dispatch](./simd-cpu-dispatch.md)
+for the model.
 
 ### Reading scalars back out
 
@@ -421,9 +431,9 @@ More on the rows above:
 - **No implicit lane-shape conversion.** `f64x4 + f64x2` is rejected. Change a
   lane type with `convert`, `saturate` or `reinterpret`, and a lane count with
   `shuffle`.
-- **`f32` literals are awkward.** Axle rejects an implicit `f64` to `f32`
-  narrowing, and there is no `0.0f32` literal. Float SIMD work is easiest in the
-  `f64xN` shapes.
+- **No implicit `f64` to `f32` narrowing.** A bare float literal takes the lane's
+  type, but a value computed as an `f64` needs `as f32` before it enters an
+  `f32` lane.
 
 ## Auto-vectorisation
 
@@ -440,7 +450,10 @@ fn axpy(out : f64[], a : f64[], b : f64[], x : f64, n : i32) {
 
 The compiler turns such a loop into a **vector main loop**, which processes one
 full register of elements per step. A **scalar tail** handles the `n % lanes`
-leftover elements that the vector loop could not fill:
+leftover elements that the vector loop could not fill. (When the loop only stores,
+and the compiler can prove the destination is a different array from every
+source, one more vector over the *last* `lanes` elements replaces the tail; it
+recomputes a few elements, which changes nothing, and runs no scalar iteration.)
 
 ```text
 n = 10, lanes = 4
@@ -474,6 +487,10 @@ treated the same.
 is `s[i]`, or `s[i + k]` / `s[i - k]` for a literal `k`. The index is used only to
 address arrays, never as a value.
 
+**Element-wise stores.** `d[i] = <expression>`. Every array read in the expression
+is `s[i]`, or `s[i + k]` / `s[i - k]` for a literal `k`. The index is used only to
+address arrays, never as a value.
+
 Same-index access means each lane touches only its own element, so the lanes
 are independent. That makes the rewrite sound even when `d` aliases a source,
 as in `d[i] = d[i] + s[i]`.
@@ -491,12 +508,18 @@ Inside that statement, these expressions vectorise:
 | **zip-map** of two arrays | `d[i] = a[i] + b[i]` | |
 | **AXPY** (scale and add) | `d[i] = k * a[i] + b[i]` | on float lanes, with an FMA-capable host, contracts into one `fma` |
 | `+`, `-`, `*` | `d[i] = a[i] - b[i]` | the core arithmetic |
+| `&`, `\|`, `^`, `~` | `d[i] = a[i] & mask` | integer lanes |
 | **integer** negation | `d[i] = -a[i]` | lowered to `0 - a[i]`, which is exact for integers |
 | **float** negation | `d[i] = -f[i]` | flips the sign bit, so `-0.0` and `+0.0` stay distinct |
 | **shifts** | `d[i] = a[i] << 3`, `a[i] >> k` | `k` is the same in every lane; `>>` keeps the sign, `>>>` does not |
 | **in-place update** | `d[i] += a[i]`, `d[i] <<= 2` | the element is read and written at one index |
 | **joined tests** | `d[i] = a[i] > b[i] && b[i] > 0 ? 1 : 2` | `&&`, `\|\|` and `!` join comparisons into one condition |
 | `/` by a **non-trapping literal** | `d[i] = a[i] / 4` | integer: the divisor is neither `0` nor `-1`; float: any literal divisor |
+| **conversion** between integer types | `d[i] = a[i] as i32` | widening or truncating; a `u8` image row into `i32` lanes |
+| **conditional value** | `d[i] = a[i] > b[i] ? a[i] : b[i]` | both arms are evaluated for every lane, so they must be free of side effects and cannot trap |
+
+**Temporaries.** `let t = a[i] * 2;` followed by uses of `t` vectorises the same
+as the expression written out.
 
 **Named conditions.** A `bool` bound to a test, `let m = a[i] > b[i] && b[i] > 0;`,
 is computed once and read by every condition that names it: `m ? x : y`,
@@ -509,11 +532,21 @@ them: a condition that reads one keeps the loop scalar too.
 `else if` chain that ends in `else`) is one store of `c ? x : y`. An `if` with no
 `else` is not vectorised: it stores on some iterations only.
 
-- An **integer** accumulator is rewritten unconditionally, because integer
-  addition is associative, so the lane split changes nothing.
-- A **float** accumulator is rewritten only under `@float(fast)`. Splitting a
+**Reductions.** The body folds into a scalar local: `acc = acc + <expression>`,
+`acc += <expression>`, or the same with `*`, `&`, `|` and `^`; and a running
+extremum, `if (x[i] > m) { m = x[i]; }` or `m = x[i] > m ? x[i] : m` (and the
+`<` forms). The expression is vectorised into per-lane partial results, which
+are combined after the loop.
+
+- An **integer** reduction is rewritten unconditionally, because integer `+`, `*`,
+  `&`, `|`, `^`, `min` and `max` give the same answer in any order.
+- A **float** reduction is rewritten only under `@float(fast)`. Splitting a
   floating-point sum into lane partials changes the rounding, so the compiler
-  will not do it unless the function allows reassociation.
+  will not do it unless the function allows reassociation. Under the default
+  contract and under strict mode a float loop computes exactly the bits the
+  scalar loop computes.
+- A reduction runs on several independent partial results at once (up to four),
+  so the loop is not limited by the latency of one dependent add.
 
 ```axle
 fn sumInts(a : i32[], n : i32) : i32 {
@@ -568,15 +601,15 @@ element.
 **Bounds.** The rewrite never removes a bounds check that the scalar loop would
 have run. Vector loads and stores are unchecked, so the compiler adds a precheck
 before the vector loop that traps exactly when the scalar loop would have trapped.
-That precheck bounds the end of the range only, so when a check is owed (the
-buffer's length is not known statically, as with a parameter) the loop must start
-at a non-negative literal. Otherwise the loop stays scalar.
+
+That precheck bounds the end of the range only. When a check is owed (the
+buffer's length is not known statically, as with a parameter), the loop must
+start at a non-negative literal. Otherwise the loop stays scalar.
 
 ### What the rewrite does NOT do
 
 | Not covered | Why |
 |---|---|
-| **Reductions with another operator**: `max`, `min`, `*`, `-` | the pass recognises one accumulator shape, `acc = acc + …`. Every other operator needs its own identity value and its own horizontal reduction. |
 | **Float reductions without `@float(fast)`** | splitting a float sum into lane partials changes its rounding |
 | **A read of the previous result**: `d[i] = d[i-1] + a[i]` | each lane needs the lane before it, so the lanes are not independent |
 | **A shifted read behind the index of an array that may alias the destination**: `d[i] = a[i-1]` where `a` is a parameter | the compiler cannot prove `a` and `d` are different arrays, so it keeps the original order |
@@ -638,7 +671,7 @@ fn addInto(out : i32[], a : i32[], b : i32[], n : i32) {
 }
 ```
 
-Asks LLVM to vectorise this loop. The width is chosen by LLVM, from the host's
+Asks LLVM to vectorise this loop. The width is chosen by LLVM, from the target's
 SIMD level and the cost of the body.
 
 ### `@vectorize(width: N)`
@@ -653,11 +686,14 @@ fn mulInto(out : i32[], a : i32[], b : i32[], n : i32) {
 ```
 
 Pins the vector width to `N` lanes. The compiler refuses a width that the
-machine running the compiler cannot honour. A width above that machine's maximum
-is rejected up front with **E0292**, and is never quietly downgraded. `--target`
-names the output and does not raise the cap.
+build's target cannot honour.
 
-| Host SIMD level | Maximum lanes (32-bit elements) |
+A width above the target's maximum is rejected up front with **E0292**, and is
+never quietly downgraded. `--target`, `--target-cpu` and `--target-features`
+decide the cap; the machine running the compiler decides it only when none is
+given.
+
+| Target SIMD level | Maximum lanes (32-bit elements) |
 |---|---|
 | Baseline (SSE2 on x86-64, NEON on AArch64) | 4 |
 | AVX2 | 8 |

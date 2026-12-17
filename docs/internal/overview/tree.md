@@ -216,7 +216,7 @@ src/
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
-    fn_name.rs                               273
+    fn_name.rs                               284
     host_symbol.rs                            25
     io_symbol.rs                              21
     libm_symbol.rs                            71
@@ -231,7 +231,7 @@ src/
     program_symbol.rs                         45
     reactor_symbol.rs                         54
     rtti.rs                                   91
-    runtime_env.rs                            37
+    runtime_env.rs                            44
     runtime_ffi_symbol.rs                    125
     runtime_symbol.rs                         32
     stdlib_math.rs                           228

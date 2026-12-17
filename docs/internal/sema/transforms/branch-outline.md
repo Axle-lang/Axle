@@ -82,10 +82,12 @@ every later reader.
 The pass also records them as current (`AnalysesRun::body_stamps`), and its row keeps
 them. So the next reader (`simd_multiversion`) does not derive them again.
 
-That holds after a split because of the candidate gate. What leaves is a piece of a body
-that uses no arena, raises nothing and is no template. So the new function carries
-exactly the default stamps, and the caller lost only code. A `branch_outline` test holds
-the stamps it leaves to a fresh derivation over a program that splits.
+That holds after a split because of the candidate gate. What leaves is a piece
+of a body that uses no arena, raises nothing and is no template.
+
+So the new function carries exactly the default stamps, and the caller lost only
+code. A `branch_outline` test holds the stamps it leaves to a fresh derivation
+over a program that splits.
 
 ## The region
 
@@ -101,11 +103,13 @@ Either form ends with its block's parked `result`. The region moves that result 
 the statement it was written as, because nothing reads its value.
 
 A region leaves only when it **allocates**: `NewArray`, `HeapAlloc`,
-`SharedAlloc`, `StackAlloc`, array literals and repeats, or a concatenation. The
-pass makes no guess about which branch is cold. An allocation is the path taken
-when the fast one did not fit, and next to a `malloc` a call costs nothing either
-way. A loop alone does not qualify. It is often the function's whole work (a
-heap's sift, a probe), and a loop moved into another function loses every fact the
+`SharedAlloc`, `StackAlloc`, array literals and repeats, or an array
+concatenation (a string concatenation does not count). The pass makes no guess
+about which branch is cold. An allocation is the path taken when the fast one
+did not fit, and next to a `malloc` a call costs nothing either way.
+
+A loop alone does not qualify. It is often the function's whole work (a heap's
+sift, a probe), and a loop moved into another function loses every fact the
 caller had established about its values. The bounds checks that were elided on
 those facts would stay behind in the caller.
 

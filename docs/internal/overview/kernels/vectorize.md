@@ -104,12 +104,13 @@ A joined mask evaluates both operands for every lane, where the scalar test
 skips the right one after a decisive left one. The right operand is therefore
 walked like a select arm: a load under it is *speculative* and is accepted only
 when the iteration reads the same `(buffer, offset)` anyway
-(`SpeculatedLoadUnreached`). A mask has a width and no class: the lane of a
-mask node says how wide its vector is, masks join, negate and select by width
-alone (`MaskWidthMismatch`), and the caller builds a mask node as the integer
-mask of that width, `-1` where it holds and `0` elsewhere. A select condition or
-an operand of a mask operation that holds no mask is `MaskExpected`, one refusal
-for one fault.
+(`SpeculatedLoadUnreached`).
+
+A mask has a width and no class: the lane of a mask node says how wide its
+vector is, masks join, negate and select by width alone (`MaskWidthMismatch`),
+and the caller builds a mask node as the integer mask of that width, `-1` where
+it holds and `0` elsewhere. A select condition or an operand of a mask operation
+that holds no mask is `MaskExpected`, one refusal for one fault.
 
 `Plan::masks_computed` counts the masks the vector loop builds: a comparison, a
 join and a negation each count one, and a read of a named mask counts none, so a

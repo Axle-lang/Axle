@@ -10,25 +10,33 @@ One binary runs on a 2010 Westmere CPU and on a 2023 Zen 4. Axle programs that
 use SIMD pick the best implementation of each dispatched kernel when the
 process starts, and the calls themselves carry no per-call decision.
 
+Today one kernel family is dispatched: the exact fused multiply-add, on a build
+whose target does not have the instruction.
+
 This page explains how. The user-facing API is in
 [SIMD and auto-vectorisation](./simd.md). Here we look at the dispatch model
 underneath it.
 
-**What this page covers:** why one binary must adapt to the CPU under it · the
-microarchitecture levels it chooses between · the slot, trampoline and variant
-model · the pointer-based kernel ABI · when the probe runs · what a dispatched
-call looks like in the emitted IR · which shapes are dispatched and which are
-not.
+**What this page covers:**
+
+- why one binary must adapt to the CPU under it
+- the microarchitecture levels it chooses between
+- the slot, trampoline and variant model
+- the pointer-based kernel ABI
+- when the probe runs
+- what a dispatched call looks like in the emitted IR
+- which shapes are dispatched and which are not
 
 ## The problem
 
 Newer CPUs add wider SIMD instructions over time: SSE to AVX2 to AVX-512 on
 x86-64, and NEON on ARM. A binary that uses an AVX2 instruction runs faster on a
 chip that has it. On a chip without it, the same binary stops with an
-illegal-instruction fault. **Runtime feature detection** removes the
-dilemma. The program asks the CPU what it supports, and at startup it connects
-each dispatched kernel to the best variant the host can run. One binary, the
-best kernel everywhere.
+illegal-instruction fault.
+
+**Runtime feature detection** removes the dilemma. The program asks the CPU what
+it supports, and at startup it connects each dispatched kernel to the best
+variant the host can run. One binary, the best kernel everywhere.
 
 The usual alternative is to ship one binary per level. That multiplies the
 deployment artefacts, and tools such as the Steam Runtime and multi-architecture
@@ -43,7 +51,7 @@ use:
 |---|---|
 | Baseline (v1) | SSE2, which x86-64 itself requires |
 | v2 | SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT |
-| v3 | AVX, AVX2, FMA, BMI1, BMI2 |
+| v3 | AVX, AVX2, FMA, BMI1, BMI2, F16C, LZCNT, MOVBE |
 | v4 | AVX-512 F, BW, CD, DQ, VL |
 
 Axle's probe chooses among four answers that map onto these levels. Each answer
@@ -54,7 +62,8 @@ needs more feature bits **and** operating-system state than the one before:
   ─────────  ──────────────────────────────────────  ─────────────────────────
   Baseline   (not all of the v2 bits)                —
   V2         SSSE3, SSE4.1, SSE4.2, POPCNT           —
-  V3         V2 + AVX, FMA, AVX2, BMI1, BMI2         SSE and YMM state
+  V3         V2 + AVX, FMA, AVX2, BMI1, BMI2,        SSE and YMM state
+             F16C, LZCNT, MOVBE
   V4         V3 + AVX-512 F, DQ, CD, BW, VL          … and opmask and ZMM state
 ```
 
@@ -69,10 +78,12 @@ hypervisor that exposes the bits, or on a Windows host with `xsavedisable`.
 
 So the probe reads the leaf that reports `OSXSAVE`. When that bit is set, it
 reads `XCR0` and requires the register-state bits alongside the feature bits.
+
 A CPU that answers no `cpuid` leaf 7 is a V2 machine, and a host whose OS saves
-no YMM state stays at V2, however many AVX2 bits `cpuid` advertises. The
-decision is a pure function of the register values, so it is unit-tested against
-injected registers rather than against the machine the test runs on.
+no YMM state stays at V2, however many AVX2 bits `cpuid` advertises.
+
+The decision is a pure function of the register values, so it is unit-tested
+against injected registers rather than against the machine the test runs on.
 
 ### Four places a CPU-feature answer can come from
 
@@ -111,14 +122,18 @@ Each dispatched kernel has three parts:
                  │
      ┌───────────┴───────────┐
      ▼                       ▼
-  baseline kernel        v3 kernel (AVX2 + FMA)
+  baseline kernel        fused kernel (FMA3 + AVX)
   (any x86-64, scalar    (selected at startup when the
-   or SSE2 code)          probe reports V3 or V4)
+   or SSE2 code)          host has an FMA unit)
 ```
 
-- **Variants.** Each kernel has a portable baseline and, where it helps, a v3
-  variant compiled with AVX2 and FMA enabled. A v4 host runs the v3 variant,
-  because the table holds no AVX-512 kernel.
+- **Variants.** Each kernel has a portable baseline and a fused variant
+  compiled with AVX and FMA enabled. The fused variant needs no AVX2, so a CPU
+  that has FMA without it (AMD Piledriver, Steamroller) runs it too, at level
+  V2. A v4 host runs it as well: the table holds no AVX-512 kernel.
+- **The baseline.** For `f32` lanes it computes the exact product in `f64` and
+  rounds the sum once, with no library call: a dozen `f64` operations per lane.
+  For `f64` lanes it calls the C library's `fma` per lane.
 - **Trampoline.** One stable symbol, `__axle_simd_<op>_<shape>`, is what
   generated code calls.
 - **Slot.** One atomic pointer per (operation, shape) pair holds the function the
@@ -126,15 +141,14 @@ Each dispatched kernel has three parts:
   the baseline kernel, so a call before the install is still correct.
 
 At process start, the probe picks the level and an install routine stores the
-matching variant into every slot, with a `Release` store. The trampolines read
-the slot with an `Acquire` load and then make one indirect call. The branch
-predictor learns the target after the first call.
+matching variant into every slot, with a `Release` store.
+
+The trampolines read the slot with an `Acquire` load and then make one indirect
+call. The branch predictor learns the target after the first call.
 
 Installation is idempotent. Running it again probes the same host, picks the
 same level and rewrites the same pointers. Every variant gives the same
-result except a floating-point `sum`: its v3 variant adds adjacent lanes first,
-so the last bits of the total can differ from the baseline's in-order sum on a
-host of another CPU level.
+result, bit for bit: each lane is fused with one rounding.
 
 ## The kernel ABI: pointers, not vectors
 
@@ -142,7 +156,6 @@ Trampolines take **pointer arguments**, not vector-typed register arguments:
 
 ```text
 __axle_simd_fma_f64x4(a*, b*, c*, out*)        4 pointers
-__axle_simd_reduce_fadd_f64x4(in*, out*)       2 pointers
 ```
 
 The reason is the calling convention. On x86-64 System V, a `__m256` argument
@@ -158,8 +171,12 @@ the rest of the loop's values stay in registers across it.
 
 `__axle_simd_init` is the install entry point. The compiler emits a call to it
 as the **first statement of the generated `main`**, and only when the program
-uses a vector builtin. Binaries that never touch SIMD never reference the
-symbol. They do not pay for the CPU probe or the slot stores.
+holds vector code: a vector builtin, or a function that got a v3 or v4 copy. The
+copies read the level the probe writes, so without the call they would never be
+taken.
+
+Binaries with neither never reference the symbol. They do not pay for the CPU
+probe or the slot stores.
 
 ## What a dispatched call looks like in the IR
 
@@ -187,12 +204,14 @@ one instruction (next section).
 
 A default x86-64 build gives each vector function that would gain from AVX2 and
 FMA a second body, compiled for `x86-64-v3`. A function gains when it holds a
-vector of 256 bits or more, which is one register at v3 and two halves below
-it, or an exact `fma`. A function that holds a vector of 512 bits or more
-(`u32x16`, `i16x32`, `f32x16`) gains a third body, compiled for `x86-64-v4`:
-one AVX-512 register where v3 uses two and the build's own level four. Its first
-instructions ask the CPU-level byte the startup probe wrote, and the host takes
-the highest copy it can run:
+vector of 256 bits or more, which is one register at v3 and two halves below it,
+or an exact `fma`.
+
+A function that holds a vector of 512 bits or more (`u32x16`, `i16x32`,
+`f32x16`) gains a third body, compiled for `x86-64-v4`: one AVX-512 register
+where v3 uses two and the build's own level four. Its first instructions ask the
+CPU-level byte the startup probe wrote, and the host takes the highest copy it
+can run:
 
 ```text
 fn post(src, dst, n)
@@ -254,16 +273,19 @@ where the wider register exists.
 
 ## Which shapes are dispatched
 
-Only two families are dispatched. Everything else is a plain LLVM vector
-operation, legalised at compile time for the target features in force.
+Only the fused multiply-add is dispatched. Everything else is a plain LLVM
+vector operation, legalised at compile time for the target features in force.
 
 | Operation | Dispatched shapes | Variants |
 |---|---|---|
-| FMA (`fma`) | `f32x4`, `f32x8`, `f64x2`, `f64x4` | baseline and v3 |
-| Floating reductions (`sum`, `max`, `min`) | `f32x4`, `f32x8`, `f64x2`, `f64x4` | `sum` has baseline and v3; `max` and `min` have baseline only |
+| FMA (`fma`) | `f32x4`, `f32x8`, `f64x2`, `f64x4` | baseline and fused |
 
-That is one slot per (operation, shape) pair: four FMA slots and twelve
-reduction slots, sixteen in all. Each slot is filled once at startup.
+That is four slots, each filled once at startup.
+
+The floating reductions `sum`, `max` and `min` are never dispatched. They
+compile in line to a fixed halving tree (the low half of the vector combined
+with the high half, again and again), which is both faster than a call and the
+same answer on every CPU. See [SIMD → Reductions](./simd.md#operations).
 
 A build whose target already has FMA (`--target-cpu native`, `x86-64-v3` or
 newer, any AArch64 target) does not use the FMA slots at all: `fma` compiles to
@@ -276,19 +298,19 @@ Not dispatched:
 - `splat`, the literal-list constructor, `load`, `store`, `select`, `shuffle`,
   `eq` and `movemask` are plain vector IR. They have no CPU-specific
   intrinsic that a runtime choice would improve.
-- FMA and reductions on shapes outside the table, such as `f32x16` or `f64x8`
-  and integer reductions, become LLVM's inline vector intrinsic. They follow the
-  compile-time `target-features` baseline.
+- FMA on shapes outside the table, such as `f32x16` or `f64x8`, becomes LLVM's
+  inline vector intrinsic. It follows the compile-time `target-features`
+  baseline.
 
 ## Limits / Uncabled
 
 | Feature | State | Detail |
 |---|---|---|
-| Two variants per shape, not one per level | Design | the table holds a portable baseline and an AVX2-plus-FMA variant. A v4 host runs the v3 variant. |
-| AVX-512 kernels | Not provided | a v4 host runs the v3 kernels; wider shapes take the inline intrinsic |
-| `max` and `min` reductions with an AVX2 variant | Not provided | the maximum and minimum run the baseline loop on every host |
-| Dispatch for NEON or other non-x86 hosts | Not provided | outside x86-64 the probe answers `Baseline`, and the portable kernel is installed |
-| A program that only annotates loops starts no dispatch | By design | the install call is emitted only when a vector builtin appears. A `@vectorize` loop is compiled for the build's `target-features`. |
+| Two variants per shape, not one per level | Design | the table holds a portable baseline and an FMA-plus-AVX variant. A v4 host runs the fused variant. |
+| AVX-512 kernels | Not provided | a v4 host runs the fused kernels; wider shapes take the inline intrinsic |
+| An AVX-512 copy of a function | Made for a function holding a 512-bit vector | a function with no such vector keeps the v3 copy on a v4 host |
+| Dispatch for NEON or other non-x86 hosts | Not needed | AArch64 always has FMA, so `fma` compiles in line there and no kernel is called |
+| A program with no vector code starts no dispatch | By design | the install call is emitted only when the program holds a vector builtin or a function with a v3 or v4 copy. A loop that only carries `@vectorize` is compiled for the build's `target-features`. |
 | Dispatched shapes are `f32x4`, `f32x8`, `f64x2`, `f64x4` | Design | a wider or narrower shape takes the inline LLVM intrinsic on the compile-time baseline |
 
 ## See also

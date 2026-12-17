@@ -108,16 +108,16 @@ call to a *different* function or mutual recursion, the compiler stamps
 the LLVM `tail` qualifier. It lets the optimiser reuse the caller's
 dead frame for the jump.
 
-The qualifier is applied only when every argument is a by-value scalar
-(numbers, `bool`, `char`, unit) or one of the function's own read-only
-parameters handed on whole. A pointer into the caller's frame could
-be clobbered once that frame is reused, and a string, array, `Shared<T>`
-or class argument carries an address; a read-only parameter is the
-exception because its storage belongs to the caller's caller. Only the canonical shape
-`return f(args)` is considered; a call wrapped in further arithmetic is
-not moved into tail position. The qualifier is a permission, not a
-guarantee: LLVM may or may not reuse the frame. Details and the safety
-argument are in [Inlining and tail
+The qualifier is applied only when every argument is a by-value scalar (numbers,
+`bool`, `char`, unit) or one of the function's own read-only parameters handed
+on whole. A pointer into the caller's frame could be clobbered once that frame
+is reused, and a string, array, `Shared<T>` or class argument carries an
+address; a read-only parameter is the exception because its storage belongs to
+the caller's caller. Only the canonical shape `return f(args)` is considered; a
+call wrapped in further arithmetic is not moved into tail position.
+
+The qualifier is a permission, not a guarantee: LLVM may or may not reuse the
+frame. Details and the safety argument are in [Inlining and tail
 calls](../internals/inlining-and-tail-calls.md#tail-call-detection).
 
 ## The whole program is one module

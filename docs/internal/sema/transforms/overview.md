@@ -320,9 +320,10 @@ loop the program runs, with its end read once.
    const_fold, peephole,          own_arg_temps, param_rc_convention,    a callee body, may expose
    abs_idiom, array_idioms,       refcount_balance, drop_insertion,      consume/borrow the Call hid),
    factory_inline, ctor_inline,   exception_check, ...                   self_tail_call, licm, cse, dce,
-   escape_analyse, escape_promote                                        branch_outline,
+   escape_analyse, escape_promote                                        gather_literal, gather_addresses,
+                                                                         branch_outline,
                                                                          unzeroed_alloc, monotonic_break,
-                                                                         auto_vectorize,
+                                                                         simd_multiversion, auto_vectorize,
                                                                          gather_prefetch, strength_reduce,
                                                                          ptr_offset, slot_class
 ```

@@ -88,14 +88,16 @@ whatever its divisor, since no lane can trap. The guard covers every other
 integer vector division. Fixture:
 `tests/samples/compile_pass/simd/vector_div_nonzero_lanes.axle`.
 
-The guard is dropped when sema proves it dead. `hir_analyses::arithmetic::div_guard`
-stamps `DivGuard::ProvenPositiveDivisor` on a vector `/` `%` whose divisor is
-`T.splat(c)` or `T(c0, …)` with every lane an integer literal in `1..=lane_max`:
-no lane is zero, and none is `-1`. One lane at `0`, below `1`, past the lane
-range, or not a literal keeps the whole guard, since it is one branch over all
-lanes. `ops/arith.rs` reads the stamp through `div_guard::stamped_clauses`
-(`DivGuardClauses::Elided`) and does not call `emit_vector_div_guard`. A compound
-`v /= splat(4)` carries no node and keeps its guard; a divisor written
+The guard is dropped when sema proves it dead.
+`hir_analyses::arithmetic::div_guard` stamps `DivGuard::ProvenPositiveDivisor`
+on a vector `/` `%` whose divisor is `T.splat(c)` or `T(c0, …)` with every lane
+an integer literal in `1..=lane_max`: no lane is zero, and none is `-1`. One
+lane at `0`, below `1`, past the lane range, or not a literal keeps the whole
+guard, since it is one branch over all lanes.
+
+`ops/arith.rs` reads the stamp through `div_guard::stamped_clauses`
+(`DivGuardClauses::Elided`) and does not call `emit_vector_div_guard`. A
+compound `v /= splat(4)` carries no node and keeps its guard; a divisor written
 `splat(7 as i8)` is a cast, not a literal, and keeps it too.
 
 ## Negation — `-v`

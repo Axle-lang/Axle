@@ -196,14 +196,17 @@ by one reader and passed through to LLVM by another.
 | `MissingSign` | a known feature with no `+` or `-` (`avx2`) | `+avx2` |
 | `Unknown` | no feature of that name on this architecture (`+avx512`, `+avx22`, `+neon` on x86), a doubled sign (`++avx2`) or a capitalised name (`+AVX2`) | the features the entry is the start of (`avx512f`, `avx512bw`, …), else the nearest spelling (looked up lower-cased), with the sign the user wrote |
 
-The names are not held here. `crates/3-codegen/axle_codegen_llvm_kernel/feature_shim.cpp` reads the table the target's own
-backend was built from (`MCSubtargetInfo`), the one thing LLVM's C API does not
-list, so a feature the linked LLVM gains is accepted with no table to update and
-a name it does not define cannot sit in one. `Compiler::admit_target` runs
-`check_target_cpu` and `check_target_features` at the head of `compile_module`
-and `prepare_user_module`; a split build asks it once before its codegen units
-fan out, so one refusal is one diagnostic and no worker builds a machine to
-repeat it. `axle_codegen::target_features` is the one door to the table, so the refusal and
+The names are not held here.
+`crates/3-codegen/axle_codegen_llvm_kernel/feature_shim.cpp` reads the table the
+target's own backend was built from (`MCSubtargetInfo`), the one thing LLVM's C
+API does not list, so a feature the linked LLVM gains is accepted with no table
+to update and a name it does not define cannot sit in one.
+`Compiler::admit_target` runs `check_target_cpu` and `check_target_features` at
+the head of `compile_module` and `prepare_user_module`; a split build asks it
+once before its codegen units fan out, so one refusal is one diagnostic and no
+worker builds a machine to repeat it.
+
+`axle_codegen::target_features` is the one door to the table, so the refusal and
 the `help` listing read the same set. The refusal is worded by
 `msg::invalid_target_features`.
 

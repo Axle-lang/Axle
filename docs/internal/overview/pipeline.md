@@ -330,6 +330,9 @@ The HIR-level passes that run by default:
 | `unzeroed_alloc` | Skips zero-fill when the next statement fully overwrites the buffer |
 | `monotonic_break` | Rewrites `for { if (!flag) … }` into an early-exit loop |
 | `safe_field_narrow` | Rewrites a `SafeField` access node into a plain `Field`, where the guard has been proven redundant |
+| `gather_literal` | A literal vector list whose lanes all read one fixed-size buffer becomes one `Gather` call |
+| `gather_addresses` | A literal vector list whose lanes each call a function that is one raw read becomes one `GatherAddresses` call over the lane addresses |
+| `simd_multiversion` | Gives a vector function an `x86-64-v3` (and `x86-64-v4`) copy and a switch into it on the CPU level the startup probe wrote |
 | `auto_vectorize` | Affine element-wise loops → SIMD main loop + scalar tail |
 | `gather_prefetch` | Prepends a statement built out of copies of the table, the index array and the affine index, ending in a `Prefetch` leaf |
 | `branch_outline` | Moves a small function's heavy branch into a synthesised `<name>$tail`, kept out of line |

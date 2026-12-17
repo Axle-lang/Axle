@@ -70,6 +70,13 @@ with `mut p`) counts too, through `HirProgram::lent_arguments`.
 A call to a method that does not take `mut self` does not. If the write counter
 is 0, warn.
 
+A call with no body counts when it stores into the parameter's buffer: a vector
+`v.store(x, i)` / `v.storeCompressed(x, i, m)` and a word store
+`setU32BE(x, …)`. No parameter list says so, so the target declares the
+position it writes through (`HirCallTarget::written_argument`, read from
+`VectorOp::written_buffer_argument` and the builtin row's `CallerWrite`), and
+`lent_arguments` adds that argument to the ones a `mut` parameter takes.
+
 A lent argument is resolved through `StorageNames::reaches`, the relation E0283
 reads. It looks through casts, and a `Shared<T>` receiver reaches its callee as
 `c as T`: resolved any other way, the same signature is refused with `mut`

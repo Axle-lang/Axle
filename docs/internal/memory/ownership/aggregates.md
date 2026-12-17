@@ -344,6 +344,7 @@ argument passed to a `ByAddress` parameter is an address taken and a write:
 | function types (`FunctionSig`) | carry no passing, so a function with a by-address parameter is refused as a function value (E0792, `hir_checks/unsupported_features.rs`) |
 | tail-call and caller-local caches | the pointer-typed argument is not a by-value scalar, so the call is neither `tail` nor assumed to preserve caller locals |
 | self-recursive tail rewrite | a by-address parameter is not shadowable: the shadow would hold a copy |
+| a call a pass writes after `param_passing` (`simd_multiversion`: the switch into a copy, the call to a moved loop) | nothing lends it, so the pass refuses: a function with a by-address parameter is not copied, and a loop touching one is not moved out |
 | `E0281` | a `mut` parameter lent on to another by-address parameter counts as mutated |
 
 ## Decided, not built

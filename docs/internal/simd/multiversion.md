@@ -427,11 +427,13 @@ at v3 and v4.
 `simd_host_runs_v3()` and `simd_host_runs_v4()` are builtins
 (`fn_name::SIMD_HOST_RUNS_V3`, `SIMD_HOST_RUNS_V4`). No source can spell them:
 sema inserts them, and codegen lowers both through one function in
-`builtins::cpu_level`, parameterised by the level the row names. Their answer
-is the byte `__axle_simd_cpu_level` (`abi::symbol::SIMD_CPU_LEVEL`), compared
-with `limits::SIMD_CPU_LEVEL_V3` or `SIMD_CPU_LEVEL_V4`. Two rows over one
-lowering, not a builtin taking the level as an argument: the level is a fact of
-the row, and an argument would make codegen read a literal off the HIR.
+`builtins::cpu_level`, parameterised by the level the row names.
+
+Their answer is the byte `__axle_simd_cpu_level`
+(`abi::symbol::SIMD_CPU_LEVEL`), compared with `limits::SIMD_CPU_LEVEL_V3` or
+`SIMD_CPU_LEVEL_V4`. Two rows over one lowering, not a builtin taking the level
+as an argument: the level is a fact of the row, and an argument would make
+codegen read a literal off the HIR.
 
 An original that has both copies opens with the v4 test and then the v3 one,
 so a host at both takes the wider copy; an AVX2 host without AVX-512 fails the
@@ -445,9 +447,11 @@ first test and takes the second.
 
 A copy calls the copies of copied callees directly
 (`simd_multiversion::copy::call_copies`). A call tree of one level therefore
-never re-reads the byte. LLVM does not inline a copy into a caller of another
-level, because the callee's features are not a subset of the caller's. The
-branch stays one load and one predicted jump per entry and level.
+never re-reads the byte.
+
+LLVM does not inline a copy into a caller of another level, because the callee's
+features are not a subset of the caller's. The branch stays one load and one
+predicted jump per entry and level.
 
 ## Invariants
 

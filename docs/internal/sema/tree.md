@@ -239,7 +239,7 @@ one sequence — `pipeline::whole_order` concatenates the four tables'
 `OrderSpec`s once per process, which is the scope at which the two tier rules
 mean anything.
 
-The tier is claimed only by the twenty-two transforms (`Transform::tier`), where two
+The tier is claimed only by the twenty-five transforms (`Transform::tier`), where two
 differential guards hold it to its word. Of the 73 analyses rows, the 46 mandatory
 ones declare `Lower`; the 27 wrapped in `optional(…)` declare `Optimise` and are
 held to that claim by the same two guards.
@@ -863,11 +863,11 @@ src/
           width_stamp.rs                     130
           nonneg/                            186  (1 files)
             def_scan.rs                      186
-        domain/                             1051  (8 files)
+        domain/                             1066  (8 files)
           decompose.rs                        27
           field_classes.rs                    91
           mod.rs                              13
-          terms.rs                           355
+          terms.rs                           370
           ty_facts.rs                         54
           decompose/                         511  (3 files)
             conditions.rs                    133
@@ -1231,7 +1231,7 @@ src/
       loop_size.rs                            53
       mod.rs                                  50
       mut_struct.rs                          168
-      mutate.rs                              198
+      mutate.rs                              209
       place_aliases.rs                       412
       projection.rs                           41
       receiver_move.rs                       245
@@ -1569,7 +1569,7 @@ src/
         handles/                             571  (3 files)
           abandoned.rs                       346
           mod.rs                               9
-          stores.rs                          216
+          stores.rs                          212
         ledger/                             1836  (12 files)
           acquisition.rs                     225
           mod.rs                              15
