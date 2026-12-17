@@ -90,3 +90,5 @@ pub mod pass;
 pub mod provenance;
 pub mod relational;
 pub mod scope;
+
+pub mod vectorize;
