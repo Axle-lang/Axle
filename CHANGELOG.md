@@ -15,25 +15,37 @@ under **Breaking**.
 
 ### Added
 
+- **Automatic vectorisation covers more loops**: a `while` that steps a counter by one, temporaries inside the body, a store under an `if`/`else`, and reductions into a scalar local. A vector built from a literal list of reads of one buffer is loaded as one gather.
+- `convert`, `laneMin` and `laneMax` accept float lanes.
+- **The automatic vectorisation covers shifts and float negation.** A loop that shifts every element by a literal, or by a count the loop never changes (`d[i] = s[i] >> 2`, a rotation by a parameter), and a loop that negates floats (`d[i] = -s[i]`, which keeps `-0.0` and `+0.0` apart) now run on whole vectors, including at `-O1`. A shift by a count read from a buffer stays scalar.
+- **The automatic vectorisation also covers `%` by a literal, conversions that have a packed instruction, and comparisons against a literal.** `d[i] = s[i] % 8`, `d[i] = s[i] as f32` over signed integers of up to 32 bits and unsigned ones of up to 16, and `f32` with `f64` run on whole vectors, including at `-O1`. A conditional value that compares against a literal (`s[i] < 100 ? s[i] : k` over `i8`, `u16`, `i64` or `f32` lanes) does too, and an integer `<=` or `>=` costs one vector comparison instead of two. A constant written `2.0 as f32` or `3 as f32` is the float constant, so scaling by one vectorises like scaling by `2.0`. A float into an integer, a 64-bit integer into a float and a 32-bit unsigned integer into a float stay scalar: they have no packed instruction.
+- **The automatic vectorisation covers tests joined by `&&`, `||` and `!`, and an element shifted in place.** `d[i] = a[i] > b[i] && b[i] > 0 ? x : y`, an `if (a[i] > b[i] || …) { … } else { … }` store and `d[i] <<= k` (also `>>=`, `>>>=`) select or shift whole vectors, with the same result as the scalar loop on every element. A clause that only the right of `&&` / `||` reads from an array stays scalar, because the scalar loop may never read that element.
+- **The automatic vectorisation covers a `bool` bound to a test.** `let m = a[i] > b[i] && b[i] > 0;` followed by `d[i] = m ? x : y`, `if (m) { … }`, `!m` or `m && n` computes the mask once and selects whole vectors, with the same result as the scalar loop on every element, NaN lanes included. A chain of `&&` / `||` is one mask instead of one select per clause, so its length is bounded by the longest expression chain the parser accepts, not by the vectoriser. A `bool` that is reassigned, stored or returned keeps the loop scalar.
+- **`--emit=decisions` says what a vectorised loop was built as and why a loop was refused.** An applied loop names its lane count, its remainder, the accumulators of a reduction, fused multiply-adds and the masks its conditions computed; a `bool` that is reassigned or bound to something no comparison computes, a comparison read as a number and a right-hand clause that alone loads a buffer each name their own blocker and remedy.
 - **`--target`, `--target-cpu` and `--target-features` list their values on `help`.** `axle build --target-cpu help` prints the processors of the target, `--target-features help` every feature with its description, and `--target help` the supported triples.
 
 ### Breaking
 
+- **A store into a buffer parameter needs `mut`.** A vector `store` / `storeCompressed` and a word store such as `setU32BE` write the buffer they are handed, as `buf[i] = x` does: a parameter they write is declared `mut`, or the function is refused with **E0283**. Migration: add `mut` to the parameter and to the argument at each call.
 - **`--target-features` refuses an entry that LLVM used to skip with a warning.** An entry with no sign (`avx2`), with a name the target does not define (`avx512`, `AVX2`), with whitespace around it (`+avx2, +fma`), a doubled sign, an empty entry or an empty value stops the build. Migration: write each entry as `+name` or `-name` in the target's lowercase spelling, separated by a single comma, and drop the entries the target has no feature for. The diagnostic offers the features an entry may have meant (`+avx512` offers `+avx512f`, `+avx512bw`, …) and tells an entry without its sign (`avx2`) to write `+avx2`.
 - **`--target-cpu` takes a processor, not a feature.** A CPU feature (`avx512`, `+avx2`), an empty value, or a value holding spaces or commas is refused with a diagnostic. Migration: pass features to `--target-features`.
 
 ### Changed
 
+- A table indexed by an unsigned byte or halfword read from a buffer (`table[src[i] as i64]` over a `u8[]`) is not bounds-checked when the table was checked to hold 256 (or 65536) elements before the loop: the type bounds the index.
+- A field filled from a local array literal (`let table : f64[] = [1.0, 2.0]; self.grad = table;`) has the literal's length, so an index into it is checked against a constant instead of a length read from the buffer, as it already was for `new T[N]`.
 - A wide struct that a function only reads is handed over behind a pointer to a copy made for the call, instead of field by field, which removes the per-field work of every such call. Nothing changes in what a program computes; a narrow struct, a `mut` or `own` parameter and a function used as a value keep their convention.
+- **A vector reduction answers the same bits on every target.** `sum`, `min` and `max` over a vector are computed in lane order: a sum of `-0.0` stays `-0.0`, and a `NaN` result follows lane order rather than the target's.
 
 ### Fixed
 
-- `--target-features -avx2` takes a value that starts with `-` instead of reading it as an option.
-- A value computed in a loop from a variable the loop's own test changes (`while (i++ < n) { let k = i * 2; … }`) is computed on every pass again. It was moved ahead of the loop and kept its first value.
 - **`MIN % -1` stops the program at every optimisation level.** The minimum of an integer type taken modulo `-1` has no quotient, so the program stops with "integer division: divisor is zero, or MIN / -1 overflows"; an optimised build used to fold a constant one to `0` and carry on, so the outcome changed with `-O`.
+- `--target-features -avx2` takes a value that starts with `-` instead of reading it as an option.
+- A loop that reduces a buffer and then writes the same elements (`total = total + a[i]; a[i] = 0;`) now reads the value the source read, not the one the same iteration stored.
+- A record read at a stride (`s[3 * i + m]`) now guards the whole record range its vector load covers, not only the member the source names: a buffer one element short is refused or calls the source loop.
+- A value computed in a loop from a variable the loop's own test changes (`while (i++ < n) { let k = i * 2; … }`) is computed on every pass again. It was moved ahead of the loop and kept its first value.
 - A struct parameter passed by address (`mut` or read-only) is no longer attributed `memory(none)`, so the optimiser cannot drop the store that fills the caller's storage or the private copy.
 - A misspelled `--target-cpu` (`haswel`) or a processor with no 64-bit mode (`pentium4`) is now refused with a diagnostic that names the closest processor. It ended the compiler with an LLVM error.
-
 
 ## [0.25.0] - 2026-12-14 — A new license, a JetBrains plugin and a round of security fixes
 

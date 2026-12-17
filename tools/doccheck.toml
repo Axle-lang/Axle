@@ -136,6 +136,12 @@ why = "LLVM's C++ API (`llvm::SplitModule`), named to say the kernel opens no do
 
 [[allow]]
 rule = "unknown-module-path"
+value = "account::open"
+file = "docs/public/language/tour.md"
+why = "An Axle path the tour shows as the wrong spelling of `Account::open`; `account` is also a module of the workspace."
+
+[[allow]]
+rule = "unknown-module-path"
 value = "lld::lldMain"
 why = "LLD's C++ entry point, reached through `link_shim.cpp`; `lld` is also a module of the LLVM kernel."
 
