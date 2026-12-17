@@ -12,9 +12,11 @@ use std::collections::HashSet;
 use std::iter;
 
 use axle_common::limits;
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirExpr, RootBinding};
+use axle_hir::query::BindingWrites;
 use axle_hir::stmt::HirBlock;
 
 use axle_sema_kernel::relational::KeyIntern;
@@ -114,6 +116,19 @@ impl Term {
         let locals = writes.locals.iter().map(|id| Term::Local(id.0));
         let params = writes.params.iter().map(|id| Term::Param(id.0));
         locals.chain(params).collect()
+    }
+
+    /// Whether the term keeps the value it held at loop entry across a body
+    /// that writes `writes`: the constant zero always, a bare binding no write
+    /// touches. A field or a length is refused even with no visible write,
+    /// because the range evaluates it once and a call may change it in between.
+    pub(crate) fn frozen_across(&self, writes: &BindingWrites) -> bool {
+        match self {
+            Term::Zero => true,
+            Term::Local(id) => !writes.locals.contains(&LocalId::new(*id)),
+            Term::Param(id) => !writes.params.contains(&ParamId::new(*id)),
+            _ => false,
+        }
     }
 }
 

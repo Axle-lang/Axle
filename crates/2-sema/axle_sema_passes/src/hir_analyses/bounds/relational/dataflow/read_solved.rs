@@ -32,6 +32,7 @@ use super::merge::{in_state, MergePins};
 use crate::hir_analyses::relational;
 use crate::hir_analyses::relational::domain::terms;
 use crate::hir_analyses::relational::graph::cfg_types;
+use crate::hir_analyses::relational::graph::record::Halves;
 use crate::hir_analyses::relational::interproc::interface;
 use crate::hir_analyses::relational::interproc::whole_program::{self, UnitSolution};
 use crate::hir_analyses::relational::trace;
@@ -150,8 +151,16 @@ impl SolvedUnit<'_> {
             };
 
             let v = self.verdict(&obligation, &d);
-            let discharged = v.proven();
-            let outcome = outcome_of(v);
+            let discharged = match rec.halves {
+                Halves::Both => v.proven(),
+                Halves::UpperOnly => v.upper,
+            };
+
+            let outcome = match (rec.halves, discharged) {
+                (Halves::UpperOnly, true) => Outcome::Applied(Reason::RelationalUpperBound),
+                (Halves::UpperOnly, false) => Outcome::Declined(Blocker::NoUpperRelation),
+                (Halves::Both, _) => outcome_of(v),
+            };
             journal(rec.hir_node, Subject::BoundsCheck, outcome, || {
                 decision_detail(rec.seq, &obligation, v)
             });
