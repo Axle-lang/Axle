@@ -1,8 +1,7 @@
 // EXPECT_ERROR: E0292
 // The widest vector any machine Axle targets executes is 16 lanes
-// (AVX-512F), so a width of 999 is refused on every host — the sample
-// does not depend on which CPU compiled it. The cap is read from the
-// compiling machine, so a cross-compiling `--target` does not lift it.
+// (AVX-512F), so a width of 999 is refused for every target and host: the
+// sample does not depend on which CPU compiled it or which target it names.
 
 fn main() : i32 {
     var sum : i32 = 0;
