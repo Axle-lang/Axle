@@ -42,7 +42,9 @@ Hover { contents: Markup(markdown), range: None }
 ## Resolution — expression first, declaration second
 
 1. **Operator under the cursor.** `hover_keyword::resolve` checks whether the cursor sits on an operator token. If so, the operator's construct documentation is the whole answer: punctuation has no useful value hover, and the operands already show their types. The token is found by lexing the document's cached source with the recovering lexer, not the cursor's line alone: a token may span lines, and a word inside a multi-line block comment is no keyword.
-2. **Expression under the cursor.** The offset maps to a `HirNodeId` through `SpanIndex::smallest_enclosing`. `goto::find_expr_with_fn` then returns the matching `HirExpr` and its enclosing `HirFunction`. Only expressions carry node ids; statements do not (see [`identifier-spans.md`](identifier-spans.md)). For a well-formed file the enclosing expression always reaches the cursor.
+2. **Expression under the cursor.** The offset maps to a `HirNodeId` through `SpanIndex::smallest_enclosing`. `goto::find_expr_with_fn` then returns the matching `HirExpr` and its enclosing `HirFunction`.
+
+Only expressions carry node ids; statements do not (see [`identifier-spans.md`](identifier-spans.md)). For a well-formed file the enclosing expression always reaches the cursor.
 3. **Declaration.** A binding, a type name or a member name has no expression node, so when step 2 finds nothing, `hover_declaration` matches the offset against the declaration spans sema stamps:
    - a parameter or a local, scoped to its function (this is what makes `let x|` hover work);
    - a type declaration head, which covers the name token even though the stamped span starts at the keyword (so `class Foo` works on `Foo`);
@@ -52,7 +54,11 @@ Hover reads only the **current** report, through `Document::current_analysis`. A
 
 ## Type rendering — one SSOT
 
-The hover and signature-help spellings of a type go through `hover/render.rs`, as do the function signatures shared with the outline and completion details. Completion's pre-sema stdlib surface is spelled by its own `completion/type_ref.rs`, a renderer for the syntactic `HirTypeRef`. It never goes through sema, so it has no resolved type to hand to `axle_hir::pretty`. The resolved types of hover and signature help go through `hover/render.rs`, which calls `axle_hir::pretty::pretty_type_named`, the renderer sema uses for its error messages. The LSP and the compiler's diagnostics therefore spell `Point*`, `i32[3]` and `null` identically.
+The hover and signature-help spellings of a type go through `hover/render.rs`, as do the function signatures shared with the outline and completion details.
+
+Completion's pre-sema stdlib surface is spelled by its own `completion/type_ref.rs`, a renderer for the syntactic `HirTypeRef`. It never goes through sema, so it has no resolved type to hand to `axle_hir::pretty`.
+
+The resolved types of hover and signature help go through `hover/render.rs`, which calls `axle_hir::pretty::pretty_type_named`, the renderer sema uses for its error messages. The LSP and the compiler's diagnostics therefore spell `Point*`, `i32[3]` and `null` identically.
 
 `render::param_labels` skips the synthetic `self` receiver that sema stamps at `params[0]` of methods and constructors. The signature labels then match the arguments the user types.
 

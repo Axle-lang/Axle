@@ -72,7 +72,9 @@ fn tally(log: &[Decision], pass: &str) -> (Effect, usize, usize) {
     let (mut applied, mut declined) = (0, 0);
     for d in log.iter().filter(|d| d.pass == pass) {
         match (d.subject == Subject::PassEffect, d.outcome) {
-            (true, Outcome::Applied(_)) => effect = Effect::Changed,
+            (true, Outcome::Applied(_) | Outcome::PassChangedProgram) => {
+                effect = Effect::Changed;
+            }
             (true, Outcome::Declined(Blocker::PassGatedOut)) => effect = Effect::GatedOut,
             (true, Outcome::Declined(_)) => effect = Effect::Unchanged,
             (false, o) if o.applied() => applied += 1,

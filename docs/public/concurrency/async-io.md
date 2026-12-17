@@ -126,16 +126,21 @@ signature is `void ! IOException`.
 
 Inside an `async fn`, an `await` may not sit in a loop (**E0721**). A
 multi-message session therefore recurses: it handles one message, then fires
-the next round as a fresh coroutine that the loop drives. `close()` can raise
-`IOException`, so the coroutine declares it in its `!` set. The
+the next round as a fresh coroutine that the loop drives.
+
+`close()` can raise `IOException`, so the coroutine declares it in its `!` set. The
 fire-and-forget caller never consumes the handle, so nothing has to catch
 the error.
 
 The same restriction has a second half. An `async fn` body cannot **call** a
-function whose frame parks (**E0767**). A parking frame is one that reaches
-an `await`, a wait on a channel, a lock, a latch, a semaphore, a `Thread`
-join, a blocking socket call, a blocking name lookup, the prelude `sleep(ms)`
-or `Process.waitFor`. Such a callee would park the stack it runs on, and
+function whose frame parks (**E0767**). A parking frame is one that reaches one of these:
+
+- an `await`;
+- a wait on a channel, a lock, a latch, a semaphore or a `Thread` join;
+- a blocking socket call or a blocking name lookup;
+- the prelude `sleep(ms)` or `Process.waitFor`.
+
+Such a callee would park the stack it runs on, and
 inside a state machine that stack belongs to the machine, with no suspension
 point between them.
 
@@ -145,15 +150,18 @@ are the forms a machine awaits instead.
 
 Distance makes no difference. The reach is followed through the frame edges,
 so however many plain calls sit between the machine and the wait, the
-refusal holds. A constructor is reached the same way: `new T(args)` runs the
+refusal holds.
+
+A constructor is reached the same way: `new T(args)` runs the
 constructor body on the `async` frame, so building an object whose
 constructor reaches an `await` is refused with the same **E0767**.
 
 A call target the compiler cannot name is also refused. That covers a call
 through a function value, and a body that lives in another compilation unit.
 Nothing establishes that such a callee does not park, and a machine may not
-share its stack with a body it cannot vouch for. To reach such a function
-(or such a construction), go through `spawn`, whose task owns its own frame,
+share its stack with a body it cannot vouch for.
+
+To reach such a function (or such a construction), go through `spawn`, whose task owns its own frame,
 or keep it out of the `async` body. A plain caller, such as the `echoServer`
 loop below, is unaffected. That is why a server's accept loop lives in a
 plain `fn`.
@@ -359,15 +367,17 @@ across a thread would need an ownership answer this shortcut does not give.
 **Three requests.** The exchange itself never awaits. Each of its blocking
 steps (the connect, the reads, the writes) leaves the carrier and parks the
 task while the kernel works. The three round-trips therefore overlap: while
-one task waits on the kernel, its carrier runs whatever else it holds. What
-the `Future<T>` adds is the handle. All three are filed before the first is
+one task waits on the kernel, its carrier runs whatever else it holds.
+
+What the `Future<T>` adds is the handle. All three are filed before the first is
 awaited, so the code reads as "start three, settle three" rather than three
 nested calls. Each response is released where it is consumed.
 
 The overlap is not a guarantee of one core per request. The three are handed
 to the carrier pool and taken by whichever carriers are free. On a machine
-with spare cores each may parse on a thread of its own. A fourth and fifth
-exchange, however, share those threads with these. The waits also run one
+with spare cores each may parse on a thread of its own.
+
+A fourth and fifth exchange, however, share those threads with these. The waits also run one
 level lower, on the offload pool, which grows past its core workers on
 demand up to a ceiling. A call past that ceiling queues.
 
@@ -471,15 +481,18 @@ kqueue on macOS and the BSDs, IOCP on Windows.
 
 The fd is registered with the OS event queue **once, as a oneshot**, keyed by
 the handle. A round of the event loop then attempts only the handles the
-kernel reported ready. It does not rescan every pending operation. An attempt
-that returns `WouldBlock` re-arms its oneshot. An attempt that completes
+kernel reported ready. It does not rescan every pending operation.
+
+An attempt that returns `WouldBlock` re-arms its oneshot. An attempt that completes
 releases the key it was waiting on. A handle's registration goes with its
 last key. Several futures may wait on one handle, and a ready handle names
 all of them.
 
 The event queue holds the interest set inside the kernel. It sleeps the OS
 thread until **any** registered fd becomes ready, then returns just the ready
-ones. One wait watches a thousand sockets. The thread uses no CPU while
+ones. One wait watches a thousand sockets.
+
+The thread uses no CPU while
 nothing is happening, then wakes and resumes exactly the coroutines whose fds
 fired.
 
@@ -504,7 +517,9 @@ promptly, even though no fd will ever fire for it.
 Compare the task world. A thousand blocked reads there would be a thousand
 stacks, with pages committed for each. A blocking call has no fd to wait on,
 so a thousand of them would also fill the offload pool's workers and queue
-behind one another. Here it is one thread, one kernel wait, and a thousand
+behind one another.
+
+Here it is one thread, one kernel wait, and a thousand
 cheap coroutine frames. That is why reactor I/O scales to connection counts a
 stack-per-wait design cannot reach.
 
@@ -524,7 +539,9 @@ class and message) into the job's slot. The event loop polls that slot.
 | Idle retirement | 10 s | a worker beyond the core count that stays idle this long leaves |
 
 A worker is reused across jobs; it is not one thread per operation. A call
-past the ceiling waits its turn. The calling coroutine suspends the instant
+past the ceiling waits its turn.
+
+The calling coroutine suspends the instant
 the job is submitted and resumes once the slot is filled. Errors from the
 worker are raised on the consuming thread at the `await`, so
 `try { await op } catch` works as usual.
@@ -532,7 +549,9 @@ worker are raised on the consuming thread at the `await`, so
 The task world shares this pool. A blocking socket call made from a stackful
 task (a synchronous `connect`, `accept`, read or write) is queued to the same
 pool. It parks the task while it runs, which keeps the carrier free to run
-the tasks that share its thread. The two worlds therefore compete for the same
+the tasks that share its thread.
+
+The two worlds therefore compete for the same
 slots, and the ceiling applies to both.
 
 The runtime's own blocking submits are what reach this pool. They come from

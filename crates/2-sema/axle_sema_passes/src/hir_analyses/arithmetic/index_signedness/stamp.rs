@@ -13,6 +13,8 @@ use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use super::window_seed::WindowNonneg;
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 
+/// Stamp every index site of `block`, reading the non-negativity facts the
+/// collectors deposited.
 pub(super) fn stamp_block(block: &mut HirBlock, nonneg: &HashSet<LocalId>, windows: &WindowNonneg) {
     let mut stamper = IndexStamper { nonneg, windows };
     stamper.visit_block(block);
@@ -36,11 +38,11 @@ impl HirVisitMut for IndexStamper<'_> {
             }
             HirExprKind::RangeBinary(r) => {
                 let both_nonneg = self.is_nonneg(&r.lo) && self.is_nonneg(&r.hi);
-                r.signedness = if both_nonneg {
-                    RangeSignedness::BothNonNeg
-                } else {
-                    RangeSignedness::MixedSigned
+                let signedness = match both_nonneg {
+                    true => RangeSignedness::BothNonNeg,
+                    false => RangeSignedness::MixedSigned,
                 };
+                r.set_signedness(signedness);
             }
             _ => {}
         }

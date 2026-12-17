@@ -1,4 +1,4 @@
-# bounds checks — 2 kept (2 in loops), 0 other guards, 22 proven, 0 waived
+# bounds checks — 2 kept (2 in loops), 0 other guards, 21 proven, 0 waived
 ## kept
 [loop 1] main hashmap_string.axle:88 read keys[seed % keyspace]
     length read from the header; index sign unknown
@@ -39,8 +39,8 @@
     Elided by Relational (RelationalUpperAndLower)
 [loop 1] HashMap<string, i64>.__insertRaw - store self.field#2[local#12] = param#2
     Elided by Relational (RelationalUpperAndLower)
-[loop 1] HashMap<string, i64>.__rehashInto - store self.field#0[local#7] = local#1
-    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<string, i64>.__rehashInto - store self.field#0[local#13] = local#1
+    Elided by AutoVectorize (HoistedPrecheck)
 [loop 1] HashMap<string, i64>.__rehashInto - read local#3[local#8]
     Elided by Relational (RelationalUpperAndLower)
 [loop 1] HashMap<string, i64>.__rehashInto - read local#4[local#8]
@@ -50,6 +50,4 @@
 [loop 2] HashMap<string, i64>.get - read self.field#1[local#14]
     Elided by Relational (RelationalUpperAndLower)
 [loop 2] HashMap<string, i64>.get - read self.field#2[local#14]
-    Elided by Relational (RelationalUpperAndLower)
-[loop 1] HashMap<string, i64>::__ctor - store self.field#0[local#4] = local#2
     Elided by Relational (RelationalUpperAndLower)

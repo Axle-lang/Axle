@@ -3,9 +3,12 @@
 //!
 //! Each field stays `pub` so `..Default::default()` literals keep compiling;
 //! the door is what names its writer: `git grep set_<fact>` lists every pass
-//! that concludes it. A door states no rule beyond the assignment, the
-//! protocol between writers (when there is more than one) lives on the door
-//! that owns it.
+//! that concludes it. A door that is the plain assignment says so: the last
+//! write wins, and the pass restates the fact on every run. A fact more than
+//! one pass writes states, on its door, which writer may overwrite which — and
+//! a fact whose writers disagree on credit merges through
+//! [`Stamped::merged_with`] with the rule its value type owns.
+//! `docs/internal/sema/analyses/lowering-stamps.md` lists the rule of each.
 
 use std::collections::HashSet;
 
@@ -14,7 +17,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::verdict::{
-    ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, CallConvention, CountCeiling,
+    AccessBytes, ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, CallConvention, CountCeiling,
     FailureRecord, HirAllocStrategy, HirLenSource, HirTripCount, IndexSignedness, InlineHint,
     LoopUnrollDirective, ResultAlias, Retention, UnwindOwner,
 };
@@ -133,6 +136,19 @@ impl HirLocal {
     pub fn set_owns_ffi_string(&mut self, owns_ffi_string: bool) {
         self.owns_ffi_string = owns_ffi_string;
     }
+
+    /// Stamp [`Self::static_buf_count`] with the constant count the declaring
+    /// initialiser fixes; `hir_builder::stmt::var_decl` alone concludes it, once,
+    /// when the local is declared.
+    ///
+    /// Never rewritten afterwards, and that is the invariant: the count names
+    /// the first buffer the local held, so a write after a re-binding would
+    /// describe a buffer the local no longer holds and un-guard every access
+    /// through it. A re-bound local is the reader's refusal
+    /// (`axle_sema_facts::place::counts::BufferCounts`), never a second write.
+    pub fn set_static_buf_count(&mut self, static_buf_count: Option<u64>) {
+        self.static_buf_count = static_buf_count;
+    }
 }
 
 impl HirLoopMeta {
@@ -195,15 +211,38 @@ impl HirIndexExpr {
         self.check = self.check.without_symbolic_length_proof();
     }
 
-    /// Stamp [`Self::len_source`]; `hir_analyses::len_source` completes it.
+    /// Stamp [`Self::len_source`] with what the declaring local proves;
+    /// `hir_analyses::len_source` alone concludes it.
+    ///
+    /// Written whole, over what lowering derived from the receiver's type: a
+    /// trusted count answers `Const`, a re-bound local `Header`, so the stamp
+    /// also withdraws a type-derived constant the body no longer honours. The
+    /// narrower writer, [`Self::fold_whole_program_len`], runs after it and
+    /// refines a header only.
     pub fn set_len_source(&mut self, len_source: HirLenSource) {
         self.len_source = len_source;
     }
 
+    /// Fold the element count every write to the receiver's field allocates
+    /// into [`Self::len_source`]: a header read becomes the constant, and any
+    /// other source is kept ([`HirLenSource::with_whole_program_count`]).
+    /// `hir_analyses::field_len` alone calls it, after `hir_analyses::len_source`
+    /// has completed the stamp it refines.
+    pub fn fold_whole_program_len(&mut self, count: u64) {
+        self.len_source = self.len_source.with_whole_program_count(count);
+    }
+
     /// Stamp [`Self::idx_signedness`]; `hir_analyses::index_signedness` alone
-    /// concludes it.
+    /// concludes it. The last write wins, and the pass restates the answer on
+    /// every run.
     pub fn set_idx_signedness(&mut self, idx_signedness: IndexSignedness) {
         self.idx_signedness = idx_signedness;
+    }
+
+    /// Stamp [`Self::bytes`]; `hir_analyses::layout::access_bytes` alone
+    /// concludes it, from the addressing chain, and restates it on every run.
+    pub fn set_bytes(&mut self, bytes: AccessBytes) {
+        self.bytes = bytes;
     }
 }
 
@@ -338,10 +377,35 @@ impl HirLValue {
     }
 
     /// Stamp the `len_source` of an index target; a no-op for any other target,
-    /// which carries none. `hir_analyses::len_source` completes it.
+    /// which carries none. The lvalue twin of [`HirIndexExpr::set_len_source`],
+    /// under the same rule; `hir_analyses::len_source` alone concludes it.
     pub fn set_index_len_source(&mut self, found: HirLenSource) {
         if let Self::Index { len_source, .. } = self {
             *len_source = found;
+        }
+    }
+
+    /// The lvalue twin of [`HirIndexExpr::fold_whole_program_len`]; a no-op for
+    /// any target other than an index.
+    pub fn fold_index_whole_program_len(&mut self, count: u64) {
+        if let Self::Index { len_source, .. } = self {
+            *len_source = len_source.with_whole_program_count(count);
+        }
+    }
+
+    /// Stamp the `bytes` of a field target; a no-op for any other target. The
+    /// lvalue twin of `HirFieldExpr::set_bytes`.
+    pub fn set_field_bytes(&mut self, found: AccessBytes) {
+        if let Self::Field { bytes, .. } = self {
+            *bytes = found;
+        }
+    }
+
+    /// Stamp the `bytes` of an index target; a no-op for any other target. The
+    /// lvalue twin of [`HirIndexExpr::set_bytes`].
+    pub fn set_index_bytes(&mut self, found: AccessBytes) {
+        if let Self::Index { bytes, .. } = self {
+            *bytes = found;
         }
     }
 
@@ -357,7 +421,118 @@ impl HirLValue {
 }
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
     use super::*;
+    use crate::expr::HirExpr;
+
+    const FOLDED_COUNT: u64 = 8;
+
+    fn operand() -> Box<HirExpr> {
+        Box::new(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        ))
+    }
+
+    fn access(len_source: HirLenSource) -> HirIndexExpr {
+        HirIndexExpr {
+            receiver: operand(),
+            idx: operand(),
+            idx_signedness: IndexSignedness::default(),
+            check: Stamped::default(),
+            len_source,
+            bytes: AccessBytes::default(),
+        }
+    }
+
+    fn index_target(len_source: HirLenSource) -> HirLValue {
+        HirLValue::Index {
+            receiver: operand(),
+            idx: operand(),
+            idx_signedness: IndexSignedness::default(),
+            check: Stamped::default(),
+            len_source,
+            bytes: AccessBytes::default(),
+        }
+    }
+
+    fn len_source_of(target: &HirLValue) -> Option<HirLenSource> {
+        match target {
+            HirLValue::Index { len_source, .. } => Some(*len_source),
+            HirLValue::Local(_)
+            | HirLValue::Param(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => None,
+        }
+    }
+
+    /// Reddens when the field fold overwrites a constant another proof
+    /// established, or hands a bare pointer a length.
+    #[test]
+    fn test_fold_whole_program_len_refines_a_header_and_keeps_every_other_source() {
+        let mut header = access(HirLenSource::Header);
+        header.fold_whole_program_len(FOLDED_COUNT);
+        assert_eq!(header.len_source, HirLenSource::Const(FOLDED_COUNT));
+
+        let mut declared = access(HirLenSource::Const(2));
+        declared.fold_whole_program_len(FOLDED_COUNT);
+        assert_eq!(declared.len_source, HirLenSource::Const(2));
+
+        let mut bare = access(HirLenSource::Unknown);
+        bare.fold_whole_program_len(FOLDED_COUNT);
+        assert_eq!(bare.len_source, HirLenSource::Unknown);
+    }
+
+    /// The completion restates what the declaring local proves, so it may
+    /// withdraw a constant lowering took from the type: a re-bound local is a
+    /// header read again.
+    #[test]
+    fn test_set_len_source_completion_overwrites_a_type_derived_constant() {
+        let mut rebound = access(HirLenSource::Const(4));
+        rebound.set_len_source(HirLenSource::Header);
+        assert_eq!(rebound.len_source, HirLenSource::Header);
+    }
+
+    #[test]
+    fn test_index_target_len_source_doors_follow_the_node_rule() {
+        let mut target = index_target(HirLenSource::Header);
+        let folded = Some(HirLenSource::Const(FOLDED_COUNT));
+        target.fold_index_whole_program_len(FOLDED_COUNT);
+        assert_eq!(len_source_of(&target), folded);
+        target.fold_index_whole_program_len(FOLDED_COUNT + 1);
+        assert_eq!(len_source_of(&target), folded);
+        target.set_index_len_source(HirLenSource::Header);
+        assert_eq!(len_source_of(&target), Some(HirLenSource::Header));
+    }
+
+    /// A door of another form is a no-op, not a panic.
+    #[test]
+    fn test_index_target_doors_ignore_a_target_without_the_stamp() {
+        let mut target = HirLValue::Local(LocalId::new(0));
+        target.fold_index_whole_program_len(FOLDED_COUNT);
+        target.set_index_bytes(AccessBytes::Reinterpreted);
+        assert_eq!(len_source_of(&target), None);
+    }
+
+    #[test]
+    fn test_set_bytes_records_the_verdict_on_both_access_shapes() {
+        let mut node = access(HirLenSource::Header);
+        node.set_bytes(AccessBytes::Reinterpreted);
+        assert_eq!(node.bytes, AccessBytes::Reinterpreted);
+
+        let mut target = index_target(HirLenSource::Header);
+        target.set_index_bytes(AccessBytes::Reinterpreted);
+        let HirLValue::Index { bytes, .. } = target else {
+            panic!("the fixture is an index target");
+        };
+        assert_eq!(bytes, AccessBytes::Reinterpreted);
+    }
 
     #[test]
     fn test_array_form_doors_refuse_a_form_they_do_not_write() {

@@ -1,11 +1,16 @@
 # The kernels — language-agnostic mechanism
 
 Four crates sit **below** every Axle domain type: `axle_interval`,
-`axle_sema_kernel`, `axle_codegen_kernel` and `axle_codegen_llvm_kernel`. They hold the reusable *mechanism* a compiler
-phase repeats — mechanism that is language-agnostic, testable apart from Axle's
-semantics, and reused across analyses. The kernel owns *termination* and the
-*algebra*; the **consumer** owns *soundness* (monotonicity of transfer functions,
-choosing widening thresholds, mapping HIR onto the domain). This is rule **R-09**.
+`axle_sema_kernel`, `axle_codegen_kernel` and `axle_codegen_llvm_kernel`.
+They hold the reusable *mechanism* a compiler phase repeats. That mechanism is
+language-agnostic, testable apart from Axle's semantics, and reused across analyses.
+
+The split is fixed by rule **R-09**:
+
+| Owner | Owns | Examples |
+|---|---|---|
+| The kernel | *Termination* and the *algebra* | fixpoint loops, dominance, interval and zone algebra |
+| The consumer | *Soundness* | monotonicity of transfer functions, choosing widening thresholds, mapping HIR onto the domain |
 
 | Page | Covers |
 |---|---|
@@ -46,19 +51,27 @@ result. The kernel states this contract explicitly in every interface.
 ## Purity boundary (R-09)
 
 The kernels reference no Axle domain type (`HirProgram`, `HirExpr`,
-`AxleType`, …), and read only the **mechanism** half of `axle_common`:
-`IntKind` / `IntBits`, `strength_reduce`, `word` (a machine word's width and
-byte order), `span_width` (the width a span is formed in) and `edit_distance`
-(with the typo ceiling it ranks names under), plus `timed` and `Profiler`
-(how long a scheduled pass took), which name no language. Its
-policy half stays above them — `limits` states where a field of an Axle object
-lives, `abi` names Axle's runtime symbols, `word_access` names the word
-intrinsics a program calls. A kernel that reads any of them is one that a back
-end for another language could not reuse. The mechanism modules import none of
-the policy ones either, since a kernel inherits whatever they read.
-`tools/watchdogs/check_l0_purity.sh` greps the kernels' sources and manifests
-and the mechanism modules' imports; `tools/watchdogs/check_layers.sh` pins the
-forbidden edges.
+`AxleType`, …). They read only the **mechanism** half of `axle_common`, and
+the policy half stays above them:
+
+| Half | Items | What each names |
+|---|---|---|
+| Mechanism (allowed) | `IntKind` / `IntBits`, `strength_reduce` | integer kinds and width reduction, no language |
+| Mechanism (allowed) | `word` | a machine word's width and byte order |
+| Mechanism (allowed) | `span_width` | the width a span is formed in |
+| Mechanism (allowed) | `edit_distance` | the typo ceiling it ranks names under |
+| Mechanism (allowed) | `timed`, `Profiler` | how long a scheduled pass took |
+| Policy (forbidden) | `limits` | where a field of an Axle object lives |
+| Policy (forbidden) | `abi` | Axle's runtime symbols |
+| Policy (forbidden) | `word_access` | the word intrinsics a program calls |
+
+A kernel that reads any policy item is one that a back end for another
+language could not reuse. The mechanism modules import none of the policy
+ones either, since a kernel inherits whatever they read.
+
+Guard: `tools/watchdogs/check_l0_purity.sh` greps the kernels' sources and
+manifests and the mechanism modules' imports. `tools/watchdogs/check_layers.sh`
+pins the forbidden edges.
 
 ## See also
 

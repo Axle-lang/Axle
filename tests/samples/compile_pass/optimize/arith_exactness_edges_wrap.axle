@@ -1,0 +1,87 @@
+// EXPECTED_EXIT: 0
+// Every operation here is bounded on one side of an edge and wraps on the
+// other, so a flag claimed from the wrong reading of the bits would turn the
+// wrapped result into poison and the compare against it into undefined
+// behaviour.
+//
+// - `successor` adds one to a value in `[0, i32::MAX]`: exact unsigned, and at
+//   the top it wraps to `i32::MIN` as a signed number.
+// - `predecessor` subtracts one from a byte: exact signed, and at zero it is
+//   `-1`, which an unsigned reading cannot hold.
+// - `square` multiplies a 16-bit value by itself: past `i32::MAX` at the top.
+// - `distance` subtracts from a masked `u32`: the signed reading is exact, the
+//   unsigned one wraps to the top of the type.
+// - `accumulate` is an accumulator that leaves its window: no interval bounds
+//   it, so it earns no flag and wraps as the language defines.
+//
+// The arguments reach each function scaled by `argc()`, which no analysis can
+// read, and every function is kept out of line.
+use std::sys::process::argc;
+
+@inline(never)
+fn successor(x : i32) : i32 {
+    let low : i32 = x & 2147483647;
+    return low + 1;
+}
+
+@inline(never)
+fn predecessor(x : i32) : i32 {
+    let low : i32 = x & 255;
+    return low - 1;
+}
+
+@inline(never)
+fn square(x : i32) : i32 {
+    let low : i32 = x & 65535;
+    return low * low;
+}
+
+@inline(never)
+fn distance(x : u32) : u32 {
+    let low : u32 = x & 15;
+    return low - 8;
+}
+
+@inline(never)
+fn accumulate(start : i32, n : i32) : i32 {
+    var acc : i32 = start;
+    for (i of 0..n) {
+        acc = acc + i;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let one : i32 = argc();
+    if (successor(2147483647 * one) != -2147483647 - 1) {
+        return 1;
+    }
+    if (successor(5 * one) != 6) {
+        return 2;
+    }
+    if (predecessor(256 * one) != -1) {
+        return 3;
+    }
+    if (predecessor(300 * one) != 43) {
+        return 4;
+    }
+    if (square(65535 * one) != -131071) {
+        return 5;
+    }
+    if (square(300 * one) != 90000) {
+        return 6;
+    }
+    // 2147483600 + (0 + 1 + ... + 99) is 2147488550, which wraps in an `i32`.
+    if (accumulate(2147483600 * one, 100 * one) != -2147478746) {
+        return 7;
+    }
+    let three : u32 = (3 * one) as u32;
+    if (distance(three) != 4294967291) {
+        return 8;
+    }
+    let twelve : u32 = (12 * one) as u32;
+    if (distance(twelve) != 4) {
+        return 9;
+    }
+    return 0;
+}

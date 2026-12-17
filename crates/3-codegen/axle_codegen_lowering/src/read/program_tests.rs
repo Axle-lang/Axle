@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::GlobalId;
+use axle_hir_core::ids::{GlobalId, StringId};
 use axle_hir_core::ty::HirType;
 
 use axle_hir::program::{HirConstValue, HirProgram};
@@ -166,8 +166,8 @@ fn test_interned_string_returns_the_string_behind_the_id() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(interned_string(&cg, first.0), Some("alpha"));
-    assert_eq!(interned_string(&cg, second.0), Some("beta"));
+    assert_eq!(interned_string(&cg, first), Some("alpha"));
+    assert_eq!(interned_string(&cg, second), Some("beta"));
 }
 
 /// An id the program does not carry is `None`, including the first id past
@@ -179,8 +179,8 @@ fn test_interned_string_of_an_out_of_range_id_is_none() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(interned_string(&cg, only.0 + 1), None);
-    assert_eq!(interned_string(&cg, u32::MAX), None);
+    assert_eq!(interned_string(&cg, StringId::new(only.0 + 1)), None);
+    assert_eq!(interned_string(&cg, StringId::new(u32::MAX)), None);
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn test_global_const_returns_the_definition_with_its_stamped_value() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let global = global_const(&cg, id.0).expect("the pushed global is addressable");
+    let global = global_const(&cg, id).expect("the pushed global is addressable");
 
     assert_eq!(global.name, "LIMIT");
     assert!(matches!(global.init, HirConstValue::Int(value) if value == GLOBAL_VALUE));
@@ -215,6 +215,6 @@ fn test_global_const_of_an_out_of_range_id_is_none() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert!(global_const(&cg, id.0 + 1).is_none());
-    assert!(global_const(&cg, u32::MAX).is_none());
+    assert!(global_const(&cg, GlobalId::new(id.0 + 1)).is_none());
+    assert!(global_const(&cg, GlobalId::new(u32::MAX)).is_none());
 }

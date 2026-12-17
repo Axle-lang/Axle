@@ -1,9 +1,10 @@
 # `field_inline` + `field_layout` — where a field sits, and whether the child sits inside
 
 Two analyses, one decision in two halves: **which owned children live inside
-their parent**, then **what order the remaining fields are laid out in**. They
-run in that order and the second reads the first, because a child that moved
-inside is a struct with its own alignment, not the pointer its type spells.
+their parent**, then **what order the remaining fields are laid out in**.
+
+They run in that order, and the second reads the first. A child that moved inside
+is a struct with its own alignment, not the pointer its type spells.
 
 Both store a **side table whose absent entry is the identity**. A type neither
 pass touched is laid out exactly as declared, which is what makes an excluded
@@ -47,9 +48,11 @@ the most expensive shape of bug this compiler can produce.
 
 An Axle class is a reference type, so `class Pair { a : Wrap; b : Wrap; }` is
 three allocations and two indirections: the pair, and a separate `Wrap` behind
-each field. When the children live and die with the parent — which is what an
-`own` field *means* — that is two trips to the allocator that buy nothing, and
-a dependent load on every `p.a.value` where a fixed offset would do.
+each field.
+
+When the children live and die with the parent, which is what an `own` field
+*means*, those two trips to the allocator buy nothing. Every `p.a.value` also
+carries a dependent load, where a fixed offset would do.
 
 ```text
   as declared                          as inlined
@@ -99,13 +102,18 @@ a dangling pointer.
 | never read except **through**, or *lent* | `return p.a`, `q.x = p.a`, `&p.a`, `p?.a`, `let w = p.a`, and the snapshot a field store takes of the displaced child to release it |
 | no type cycle | a class containing itself by value — unbounded size |
 
-The cycle filter (`gate::drop_cycles`) removes **one edge at a time**, rebuilding
+The cycle filter (`gate::drop_cycles`) removes **one edge at a time**. It rebuilds
 the graph after each removal, rather than dropping every field whose class lies on
-a cycle. Breaking a cycle leaves its remaining edges legitimate: of a mutually
-referring `A ↔ B`, one field still inlines. And "the class is on a cycle" is
-coarser than "this field's edge is on a cycle" — with `A ↔ B`, `C ↔ D` and a field
-of `B` typed `C`, all four classes are on a cycle while that field's edge is on
-none. Both divergences are pinned by the gate's unit tests.
+a cycle.
+
+Breaking a cycle leaves its remaining edges legitimate. Of a mutually referring
+`A ↔ B`, one field still inlines.
+
+"The class is on a cycle" is also coarser than "this field's edge is on a cycle".
+With `A ↔ B`, `C ↔ D` and a field of `B` typed `C`, all four classes are on a cycle,
+while that field's edge is on none.
+
+Both divergences are pinned by the gate's unit tests.
 
 ```text
  A ↔ B  (mutual)        drop_cycles keeps one edge:  A ─► B   (B ─► A dropped)
@@ -188,11 +196,13 @@ struct M { a : i8; b : i64; c : i8; }
   as packed     { i64, i8, i8 }   16 bytes, 6 of them padding
 ```
 
-Sorting by descending alignment is the classic answer and the whole algorithm:
-every field then sits at an offset its own alignment already satisfies, so
-padding appears only once, at the end, instead of between fields. A smaller
-record is more records per cache line, which makes this a memory-footprint lever
-rather than an instruction-count one.
+Sorting by descending alignment is the classic answer, and it is the whole algorithm.
+
+Every field then sits at an offset its own alignment already satisfies. Padding
+appears only once, at the end, instead of between fields.
+
+A smaller record is more records per cache line. This makes it a memory-footprint
+lever rather than an instruction-count one.
 
 Declaration order breaks every tie, which is what makes the result
 reproducible: two fields of the same rank must land in a fixed order, or the
@@ -201,14 +211,18 @@ disagree with a baked one.
 
 ### The rank is a heuristic, and its failure mode is benign
 
-`align_rank` is a coarse, target-independent proxy, not the ABI's answer — that
-belongs to `AbiLayout`, on the other side of the pipeline. It does not need to
-be exact: codegen emits whatever order the slots say and *every* access maps
-through the same table, so a mis-ranked field produces a layout that is merely
-less dense. **No ranking makes a program wrong, only fatter.** That asymmetry
-is what lets sema decide this without owning the target's ABI. The match still
-names every `HirType` variant, so a new type is ranked on purpose rather than
-falling into the pointer-sized default.
+`align_rank` is a coarse, target-independent proxy, not the ABI's answer. That
+belongs to `AbiLayout`, on the other side of the pipeline.
+
+It does not need to be exact. Codegen emits whatever order the slots say, and
+*every* access maps through the same table, so a mis-ranked field produces a layout
+that is merely less dense.
+
+**No ranking makes a program wrong, only fatter.** That asymmetry is what lets sema
+decide this without owning the target's ABI.
+
+The match still names every `HirType` variant, so a new type is ranked on purpose
+rather than falling into the pointer-sized default.
 
 ### Exclusions
 

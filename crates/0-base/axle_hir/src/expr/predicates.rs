@@ -10,9 +10,9 @@
 //! keeping a second copy of the shape match. The two modules are split by the
 //! question asked, not by the syntax looked at.
 
-use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::ops::CastKind;
-use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
+use axle_hir_core::verdict::{ArithOverflow, PlainOverflow, ReadOnlyArgSource};
 
 use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
@@ -83,12 +83,61 @@ impl HirExpr {
         expr
     }
 
+    /// `true` when the value `self` computes, once the value-preserving casts
+    /// are removed ([`Self::peel_widening_int_casts`]), is an unsigned integer
+    /// of any width: below zero it wraps to the top of its type.
+    pub fn is_unsigned_integer(&self) -> bool {
+        self.peel_widening_int_casts()
+            .ty
+            .int_kind()
+            .is_some_and(|kind| !kind.is_signed())
+    }
+
     /// `true` when `self` is a bare read of `id`. A cast around the read is
     /// not looked through: a question about the value the program named
     /// wants the spelling it wrote, and [`Self::peel_casts`] is the door for
     /// the other question.
     pub fn is_local(&self, id: LocalId) -> bool {
         matches!(self.kind, HirExprKind::Local(read) if read == id)
+    }
+
+    /// `true` when `self` is `&local`, the address of a variable's own storage.
+    pub fn is_address_of_local(&self) -> bool {
+        matches!(
+            &self.kind,
+            HirExprKind::AddrOf(inner) if matches!(inner.kind, HirExprKind::Local(_))
+        )
+    }
+
+    /// What `stamped` says about the storage a read-only parameter receives for
+    /// `self` as the argument, kept only while it still describes `self`: the
+    /// argument is, read whole, the parameter the stamp names, and
+    /// `is_read_only_param` says the enclosing function takes it behind a
+    /// read-only address. Anything else is a fresh copy, which is always a
+    /// correct answer and costs a store.
+    ///
+    /// The one definition of "forwarded". A stamp is positional and travels with
+    /// its call through rewrites that may replace an argument, so every reader
+    /// (the tail-call walk, the freshness sweep, the argument-reach walk)
+    /// asks it of the argument in hand instead of trusting the stamp.
+    pub fn checked_read_only_source(
+        &self,
+        stamped: ReadOnlyArgSource,
+        is_read_only_param: impl Fn(ParamId) -> bool,
+    ) -> ReadOnlyArgSource {
+        match stamped {
+            ReadOnlyArgSource::FreshCopy => ReadOnlyArgSource::FreshCopy,
+            ReadOnlyArgSource::CallersIncomingCopy(named) => {
+                let reads_the_named_parameter = matches!(
+                    self.kind,
+                    HirExprKind::Param(read) if read == named
+                );
+                match reads_the_named_parameter && is_read_only_param(named) {
+                    true => stamped,
+                    false => ReadOnlyArgSource::FreshCopy,
+                }
+            }
+        }
     }
 
     /// `self` with every enclosing `NullableWrap` cast removed — the implicit
@@ -461,6 +510,22 @@ mod tests {
                 effect: CallEffect::default(),
             }),
         )
+    }
+
+    #[test]
+    fn test_is_address_of_local_only_for_a_local_operand() {
+        let address_of = |operand: HirExpr| {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::AddrOf(Box::new(operand)),
+            )
+        };
+
+        assert!(address_of(local_read()).is_address_of_local());
+        assert!(!address_of(int_literal(LITERAL)).is_address_of_local());
+        assert!(!local_read().is_address_of_local());
     }
 
     #[test]
@@ -955,5 +1020,54 @@ mod tests {
         let mut global = global_of(HirType::String);
         assert!(global.trivial_leaf_children().is_none());
         assert!(global.trivial_leaf_children_mut().is_none());
+    }
+
+    const NAMED_PARAM: ParamId = ParamId::new(0);
+    const OTHER_PARAM: ParamId = ParamId::new(1);
+
+    fn param_read(param: ParamId) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(TypeId::new(OWNER_TYPE)),
+            HirExprKind::Param(param),
+        )
+    }
+
+    #[test]
+    fn test_checked_read_only_source_read_of_the_named_read_only_parameter_is_kept() {
+        let stamped = ReadOnlyArgSource::CallersIncomingCopy(NAMED_PARAM);
+        let kept = param_read(NAMED_PARAM).checked_read_only_source(stamped, |_| true);
+        assert_eq!(kept, stamped);
+    }
+
+    /// The stamp names a parameter other than the one the argument reads: a
+    /// rewrite replaced the argument and left the positional stamp behind.
+    #[test]
+    fn test_checked_read_only_source_stamp_for_another_parameter_is_a_fresh_copy() {
+        let stamped = ReadOnlyArgSource::CallersIncomingCopy(OTHER_PARAM);
+        let checked = param_read(NAMED_PARAM).checked_read_only_source(stamped, |_| true);
+        assert_eq!(checked, ReadOnlyArgSource::FreshCopy);
+    }
+
+    #[test]
+    fn test_checked_read_only_source_argument_that_is_not_a_parameter_is_a_fresh_copy() {
+        let stamped = ReadOnlyArgSource::CallersIncomingCopy(NAMED_PARAM);
+        let checked = local_read().checked_read_only_source(stamped, |_| true);
+        assert_eq!(checked, ReadOnlyArgSource::FreshCopy);
+    }
+
+    #[test]
+    fn test_checked_read_only_source_parameter_not_taken_by_read_only_address_is_a_fresh_copy() {
+        let stamped = ReadOnlyArgSource::CallersIncomingCopy(NAMED_PARAM);
+        let checked = param_read(NAMED_PARAM).checked_read_only_source(stamped, |_| false);
+        assert_eq!(checked, ReadOnlyArgSource::FreshCopy);
+    }
+
+    #[test]
+    fn test_checked_read_only_source_unstamped_argument_stays_a_fresh_copy() {
+        let checked = param_read(NAMED_PARAM)
+            .checked_read_only_source(ReadOnlyArgSource::FreshCopy, |_| true);
+        assert_eq!(checked, ReadOnlyArgSource::FreshCopy);
     }
 }

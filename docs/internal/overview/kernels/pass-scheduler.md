@@ -1,10 +1,10 @@
 # The pass driver — `axle_sema_kernel::pass`
 
-The L0 driver every sema pass table rides. It knows nothing about Axle: a table
-is a sequence of entries over an opaque unit `U`, a sink `S`, a context `C` and an
-invalidation domain `Inv`, and the driver validates the table's shape and runs it
-in declared order. Which facts exist, and what a pass does, are the consumer's
-questions (R-09, `check_l0_purity.sh`).
+The L0 driver every sema pass table rides. It knows nothing about Axle.
+
+A table is a sequence of entries over an opaque unit `U`, a sink `S`, a context `C` and an invalidation domain `Inv`. The driver validates the table's shape and runs it in declared order.
+
+Which facts exist, and what a pass does, are the consumer's questions (R-09, `check_l0_purity.sh`).
 
 **What it is.** A table of passes, validated once and then run in order. **Why it matters.** A rewrite makes facts derived from the old shape stale; the driver is the one place that invalidates them, so no pass can forget. **How to read it.** The diagram shows the run loop; the tier and adapter tables say what each row may do; the refusal table says what a malformed table never becomes.
 

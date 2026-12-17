@@ -82,14 +82,18 @@ impl HirProgram {
             .unwrap_or_default()
     }
 
+    /// Look up a type definition by id, `None` for an id the table does not
+    /// hold — for a walk over types that may not come from this program's own
+    /// mint, where [`Self::type_def`]'s panic would be wrong.
+    pub fn try_type_def(&self, id: TypeId) -> Option<&HirTypeDef> {
+        self.types.get(id.0 as usize).map(|(_, def)| def)
+    }
+
     /// Look up a type definition by id. Panics on out-of-range ids
     /// because ids are always minted from the program itself.
     pub fn type_def(&self, id: TypeId) -> &HirTypeDef {
-        &self
-            .types
-            .get(id.0 as usize)
+        self.try_type_def(id)
             .expect("TypeId is always minted from this program's push_type")
-            .1
     }
 
     /// The mutable half of [`Self::type_def`], for a pass that rewrites a

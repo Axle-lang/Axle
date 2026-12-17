@@ -71,9 +71,8 @@ pub enum ErrorCode {
     /// self` method, through a receiver declared `self` (not `mut self`).
     /// Raised by `hir_checks::ownership::receiver_mut`.
     E0283,
-    /// `@vectorize(width: N)` requests a lane width the machine running the compiler cannot execute
-    /// (`N` exceeds the host CPU's maximum lane count, which is the cap sema validates against
-    /// whatever `--target` says).
+    /// `@vectorize(width: N)` requests a lane width the emitted target cannot execute: `N` exceeds
+    /// the widest `f32` lane count of the CPU and features the build compiles for.
     /// Raised by `vectorize_width_unsupported` in `error::msg::simd`.
     E0292,
     // ── Bounds checking.

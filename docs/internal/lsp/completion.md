@@ -76,7 +76,18 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 | `InComment` | a `//` line comment before the cursor | `[]` (no completion). |
 | `DeclaringName` | whitespace after a keyword that introduces a name | `[]`: the declared name is the author's to choose. |
 
-`detect_context` checks in this order: string, then `@`, then line comment, then `use`, then `::`, then `.`, then `new`, then `:`; a partial name after `Namespace::` is `AfterScope` too. The order matters: a string suppresses an `@` inside it, and an `@` tag still completes inside a `///` doc comment.
+`detect_context` checks in this order:
+
+1. string
+2. `@`
+3. line comment
+4. `use`
+5. `::`
+6. `.`
+7. `new`
+8. `:`
+
+A partial name after `Namespace::` is `AfterScope` too. The order matters: a string suppresses an `@` inside it, and an `@` tag still completes inside a `///` doc comment.
 
 ## Receiver type resolution (AfterDot)
 
@@ -91,11 +102,17 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 
 Built-in properties such as `arr.length` and `string.length` come from `axle_hir_core::tables::builtin_properties`, the table sema resolves member access against.
 
-When the current analysis does not resolve the receiver (typically while the file is mid-edit and does not parse), `member_items` falls back to `member_items_by_name`: it reads the identifier before the `.` from the rope and looks its declared type up by name in the last good analysis, scoped to the function enclosing the cursor first and refused when same-named declarations elsewhere disagree on the type. Comment suppression asks the lexer (`completion/lexical_state.rs`), so a line inside a multi-line `/* */` block is silent too. A receiver that is not a plain identifier (a call, an index) yields `[]` rather than a guess.
+When the current analysis does not resolve the receiver (typically while the file is mid-edit and does not parse), `member_items` falls back to `member_items_by_name`. It reads the identifier before the `.` from the rope and looks its declared type up by name in the last good analysis, scoped to the function enclosing the cursor first and refused when same-named declarations elsewhere disagree on the type.
+
+Comment suppression asks the lexer (`completion/lexical_state.rs`), so a line inside a multi-line `/* */` block is silent too.
+
+A receiver that is not a plain identifier (a call, an index) yields `[]` rather than a guess.
 
 ### Which function a cursor belongs to
 
-The extent of a function and the function around an offset are `axle_hir`'s (`HirFunction::extent`, `HirProgram::user_function_at`): a free function's extent is its declaration through the end of its body, and a method's is its body block, because every method carries the span of its whole class and two methods of one class would otherwise tie. `completion/enclosing.rs` adds only how far those extents can be believed (`ExtentTrust::function_at`), read by bare-identifier scope, receiver-by-name and signature help's lexical path; the typo fix of an undefined name reads `user_function_at` directly.
+The extent of a function and the function around an offset are `axle_hir`'s (`HirFunction::extent`, `HirProgram::user_function_at`). A free function's extent is its declaration through the end of its body. A method's is its body block, because every method carries the span of its whole class and two methods of one class would otherwise tie.
+
+`completion/enclosing.rs` adds only how far those extents can be believed (`ExtentTrust::function_at`). It is read by bare-identifier scope, receiver-by-name and signature help's lexical path. The typo fix of an undefined name reads `user_function_at` directly.
 
 | Analysis | `ExtentTrust` | Cursor outside every extent |
 |---|---|---|
@@ -106,7 +123,16 @@ The fallback is the exception of an analysis that cannot be believed; on an exac
 
 `Exact` also requires that the report analysed the text the rope holds now: the lengths match **and** the content is equal (`rope_spells`, chunk by chunk, no copy), because an edit can keep the byte length and still move every extent.
 
-Within the enclosing function, a name resolves to the innermost declaration still in scope at the cursor (`axle_sema_facts::scope::ScopePoint::visible_locals`, held by `code_actions/local_scope.rs` as a set to test a local against): a `let` / `var` of a closed block is not admitted, and a for-of binding, a C-style `for` initialiser, a catch variable or a match-arm pattern is admitted only while the cursor sits inside the body, loop or arm that binds it. The receiver lookup by name (`ReceiverSite::declared_type_of`) and the typo fix of an undefined name read the same scope.
+Within the enclosing function, a name resolves to the innermost declaration still in scope at the cursor (`axle_sema_facts::scope::ScopePoint::visible_locals`, held by `code_actions/local_scope.rs` as a set to test a local against).
+
+| Binding | Admitted when |
+|---|---|
+| a `let` / `var` of a closed block | never, once the block is closed |
+| a for-of binding, a C-style `for` initialiser | only while the cursor sits inside the loop body |
+| a catch variable | only while the cursor sits inside the catch body |
+| a match-arm pattern | only while the cursor sits inside the arm |
+
+The receiver lookup by name (`ReceiverSite::declared_type_of`) and the typo fix of an undefined name read the same scope.
 
 ## Import completion (InImport)
 

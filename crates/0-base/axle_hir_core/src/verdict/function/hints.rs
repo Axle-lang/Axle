@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 
 use crate::ids::FunctionId;
+use crate::stamp::Reason;
 
 /// Floating-point precision contract for a function; maps to LLVM's fast-math
 /// flag bundle. `Contract` permits fused multiply-add and none of the
@@ -57,8 +58,9 @@ pub enum Heat {
     Cold,
 }
 
-/// What a function's source asks of inlining, written `@inline(…)` — the words
-/// are [`super::AnnotationValue`]'s.
+/// What a function is asked of inlining: by its source, written `@inline(…)`
+/// with the words of [`super::AnnotationValue`], or by the compiler for a copy
+/// it made itself ([`InlineRequest::Demanded`]).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InlineRequest {
     /// Nothing asked: `inline_decision` judges by size.
@@ -68,13 +70,49 @@ pub enum InlineRequest {
     Always,
     /// `@inline(never)`: kept out of line.
     Never,
+    /// The compiler asked for what `@inline(always)` asks, for a copy it made
+    /// itself: folded into every caller wherever folding is legal, journalled
+    /// as the compiler's request and not the source's.
+    Demanded,
+}
+
+impl InlineRequest {
+    /// Whether the body is to be folded into every caller wherever folding is
+    /// legal, asked by the source or by the compiler.
+    pub fn folds_into_every_caller(self) -> bool {
+        match self {
+            InlineRequest::Always | InlineRequest::Demanded => true,
+            InlineRequest::Unmarked | InlineRequest::Never => false,
+        }
+    }
+
+    /// The rule that records a demanded fold granted, naming who asked for it;
+    /// `None` when nothing demanded one.
+    pub fn folded_reason(self) -> Option<Reason> {
+        match self {
+            InlineRequest::Always => Some(Reason::AuthoredInlineAlways),
+            InlineRequest::Demanded => Some(Reason::DemandedInlineAlways),
+            InlineRequest::Unmarked | InlineRequest::Never => None,
+        }
+    }
+
+    /// The rule that records a demanded fold a gate refused, naming who asked
+    /// for it; `None` when nothing demanded one.
+    pub fn refused_reason(self) -> Option<Reason> {
+        match self {
+            InlineRequest::Always => Some(Reason::AuthoredInlineAlwaysFoldRefused),
+            InlineRequest::Demanded => Some(Reason::DemandedInlineFoldRefused),
+            InlineRequest::Unmarked | InlineRequest::Never => None,
+        }
+    }
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
 ///
 /// Sema's offer, not the verdict: codegen forces `alwaysinline` only at `-O0`,
-/// where no pass runs, and for an authored `@inline(always)`; from `-O1` a
-/// size-derived `Always` is an `inlinehint` the cost model weighs.
+/// where no pass runs, and for a requested fold (`@inline(always)` or
+/// `InlineRequest::Demanded`); from `-O1` a size-derived `Always` is an
+/// `inlinehint` the cost model weighs.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InlineHint {
     /// No hint — let LLVM's cost model decide. Also the tier of a native or
@@ -89,7 +127,8 @@ pub enum InlineHint {
     /// they refuse.
     Hint,
     /// `alwaysinline` — the body is folded into every caller wherever folding is
-    /// legal: `@inline(always)`, or a body of at most
+    /// legal: `@inline(always)`, a demanded fold (`InlineRequest::Demanded`), or
+    /// a body of at most
     /// `axle_common::limits::INLINE_ALWAYS_STMT_THRESHOLD` statements (counted
     /// at every nesting depth) within the growth budget
     /// (`inline_decision::folds_into_caller`). Never granted to a call-cycle

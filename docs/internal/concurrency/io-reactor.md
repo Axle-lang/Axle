@@ -261,7 +261,9 @@ the key is noted. A count of the marks lets the retirement skip the lock when
 there are none.
 
 **A notice names a descriptor, not a number.** The mailbox carries the socket's
-number, and the operating system hands a closed number to the next open. A
+number, and the operating system hands a closed number to the next open.
+
+A
 notice still sitting in a busy thread's mailbox when that happens would drop the
 registration of the healthy socket that took the number and answer its keys as
 closed — an `IOException` on a socket nobody closed. So `axle_io_release_socket`,
@@ -397,7 +399,9 @@ its inbox fires the queue's notifier.
 Not in the connect. `connect.rs` (`native/net/`) starts a non-blocking connect
 and registers **one** IO operation on every platform, watched for writability;
 the verdict is then the socket's own `SO_ERROR`, because a refused connection
-reports through the same readiness a successful one does. Starting the connect
+reports through the same readiness a successful one does.
+
+Starting the connect
 and reading the verdict are both the stdlib's socket seam
 (`native/net/sys/sys_unix/`, `native/net/sys/sys_windows/`), which is where
 the per-OS spelling lives and the only place it does.

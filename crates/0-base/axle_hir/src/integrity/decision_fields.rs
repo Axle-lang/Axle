@@ -170,6 +170,12 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
                 for (index, range) in site.arg_ranges.iter().enumerate() {
                     f(Field::bare("arg_range", format!("#{index} {range:?}")));
                 }
+                for (index, source) in site.read_only_arg_sources.iter().enumerate() {
+                    f(Field::bare(
+                        "read_only_arg_source",
+                        format!("#{index} {source:?}"),
+                    ));
+                }
                 if !site.unwind_cleanups.stmts.is_empty() {
                     f(Field::bare(
                         "unwind",

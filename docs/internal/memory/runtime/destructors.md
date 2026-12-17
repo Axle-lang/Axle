@@ -12,8 +12,10 @@ inserts every release on each exit edge of the scope that owns it.
 
 **How.** Sema decides which binding owes a release and what kind of release it owes,
 and stamps the decision on the HIR. `hir_passes::memory::drop_insertion` places the
-release statements. Codegen transcribes them, and runs the few steps that have no
-HIR form on the exit path. Nothing in codegen re-derives which release a value owes.
+release statements.
+
+Codegen transcribes them, and runs the few steps that have no HIR form on the exit
+path. Nothing in codegen re-derives which release a value owes.
 
 ## Pages
 

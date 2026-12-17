@@ -20,11 +20,12 @@ use std::collections::BTreeSet;
 use syn::visit::Visit;
 
 use super::function_table::PatIdents;
-use crate::passes::hir_fields::{PayloadPatterns, NODE_STRUCTS};
+use crate::passes::hir_fields::{PayloadPatterns, FACT_GROUP_STRUCTS, NODE_STRUCTS};
 
-/// The accessors that hand out a HIR node: a field read is the rule's subject
-/// when the value it reads came from one of these.
-const NODE_ACCESSORS: [&str; 3] = ["current_local", "current_param", "current_fn"];
+/// The accessors that hand out a HIR node, or the fact group a node carries
+/// (`HirArithBinary::div_mut` hands out `DivFacts`): a field read or written is
+/// the rule's subject when the value it belongs to came from one of these.
+const NODE_ACCESSORS: [&str; 4] = ["current_local", "current_param", "current_fn", "div_mut"];
 
 /// The identifiers bound to a node, and to a payload stamp's place.
 #[derive(Default)]
@@ -157,16 +158,19 @@ impl NodeHandles {
 /// bounded by *how the node arrived* — a lowerer taking `f: &HirFunction` would
 /// read every stamp off it with nothing red, which is the leak a rule naming
 /// the node rather than its provenance has to close.
+///
+/// A [`FACT_GROUP_STRUCTS`] type counts too, for the write shape that confines
+/// its fields. The read shape's subject is derived from [`NODE_STRUCTS`] alone,
+/// so a group's field never becomes a read finding through this.
 fn is_hir_node_type(ty: &syn::Type) -> bool {
     match ty {
         syn::Type::Reference(r) => is_hir_node_type(&r.elem),
         syn::Type::Paren(p) => is_hir_node_type(&p.elem),
         syn::Type::Group(g) => is_hir_node_type(&g.elem),
-        syn::Type::Path(p) => p
-            .path
-            .segments
-            .last()
-            .is_some_and(|s| NODE_STRUCTS.contains(&s.ident.to_string().as_str())),
+        syn::Type::Path(p) => p.path.segments.last().is_some_and(|s| {
+            let name = s.ident.to_string();
+            NODE_STRUCTS.contains(&name.as_str()) || FACT_GROUP_STRUCTS.contains(&name.as_str())
+        }),
         _ => false,
     }
 }

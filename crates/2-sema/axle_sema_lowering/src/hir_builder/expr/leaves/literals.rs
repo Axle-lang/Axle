@@ -19,6 +19,7 @@ pub(crate) fn untyped_int_type(value: i128) -> HirType {
     if value > i64::MAX as i128 && value <= u64::MAX as i128 {
         return HirType::U64;
     }
+
     if value > i32::MAX as i128 || value < i32::MIN as i128 {
         return HirType::I64;
     }
@@ -53,6 +54,7 @@ pub(crate) fn int_literal_with_target(
         Some(t) if t.is_integer() => t.clone(),
         _ => untyped_int_type(value),
     };
+
     // When the target is a sized int, reject values that don't fit
     // so users get a sema diagnostic with a span. Without this, a
     // `let x : i8 = 1000;` would silently truncate at codegen time.
@@ -91,6 +93,7 @@ pub(crate) fn adopt_literal_type(e: &mut HirExpr, target: &HirType) -> bool {
     let HirExprKind::IntLiteral(value) = e.kind else {
         return false;
     };
+
     // A `T | null` slot is compared against, and assigned from, its `T`: the
     // literal is never the `null`. Without the peel, `xs.get(0) != 4000000000`
     // on an `ArrayList<u32>` leaves the literal at its own default width and
@@ -99,6 +102,7 @@ pub(crate) fn adopt_literal_type(e: &mut HirExpr, target: &HirType) -> bool {
     let Some(kind) = target.int_kind() else {
         return false;
     };
+
     if e.ty == *target || !kind.contains(value) {
         return false;
     }

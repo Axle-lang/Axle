@@ -13,6 +13,10 @@
 //! never changes width here, so `a * x` over an `f32` and an `f64` stays the
 //! mismatch it is.
 //!
+//! A constant the program converts itself (`2.0 as f32`) keeps its conversion
+//! while widths are adopted: [`HirExpr::literal_converted_to_float`] answers
+//! what it converts to, for the pass that folds it once the widths are settled.
+//!
 //! Entry: a lowered expression and the width offered to it. Exit: the tree
 //! retyped in place — every node's type and every operator's unified type — or
 //! untouched.
@@ -22,7 +26,45 @@ use axle_hir_core::ty::HirType;
 
 use crate::expr::{HirExpr, HirExprKind};
 
+/// The widest magnitude an `f32` holds as an integer without rounding: 2^24.
+const F32_EXACT_INTEGER_LIMIT: i128 = 1 << 24;
+
+/// The widest magnitude an `f64` holds as an integer without rounding: 2^53.
+const F64_EXACT_INTEGER_LIMIT: i128 = 1 << 53;
+
 impl HirExpr {
+    /// The value this literal has once converted to the float type `to`, when
+    /// it is a float literal or an integer literal the float holds exactly.
+    ///
+    /// `2.0 as f32` is the constant `2.0` at the width `f32`, so it can be
+    /// written as that constant: every pass that reads a constant then sees
+    /// one, where a conversion node over a literal reads as an operation.
+    pub fn literal_converted_to_float(&self, to: &HirType) -> Option<f64> {
+        if !matches!(to, HirType::F32 | HirType::F64) {
+            return None;
+        }
+        let single = *to == HirType::F32;
+        if let HirExprKind::FloatLiteral(value) = &self.kind {
+            // An `f32` literal keeps its unrounded decimal in the `f64` payload.
+            let source = match self.ty == HirType::F32 {
+                true => f64::from(*value as f32),
+                false => *value,
+            };
+            return match single {
+                true => Some(f64::from(source as f32)),
+                false => Some(source),
+            };
+        }
+        if let HirExprKind::IntLiteral(value) = &self.kind {
+            let limit = match single {
+                true => F32_EXACT_INTEGER_LIMIT,
+                false => F64_EXACT_INTEGER_LIMIT,
+            };
+            return (value.abs() <= limit).then_some(*value as f64);
+        }
+        None
+    }
+
     /// Retype this float constant to `target`'s float width, when it is one
     /// and `target` is a float type. Answers whether it did.
     pub fn adopt_float_width(&mut self, target: &HirType) -> bool {
@@ -155,6 +197,64 @@ mod tests {
         let mut e = arith(lit(1.0), value);
         assert!(!e.adopt_float_width(&HirType::F32));
         assert_eq!(e.ty, HirType::F64);
+    }
+
+    fn int(value: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    #[test]
+    fn test_literal_converted_to_float_holds_the_exact_integer_range_and_no_more() {
+        for (value, to, folds) in [
+            (F32_EXACT_INTEGER_LIMIT, HirType::F32, true),
+            (F32_EXACT_INTEGER_LIMIT + 1, HirType::F32, false),
+            (-F32_EXACT_INTEGER_LIMIT, HirType::F32, true),
+            (F64_EXACT_INTEGER_LIMIT, HirType::F64, true),
+            (F64_EXACT_INTEGER_LIMIT + 1, HirType::F64, false),
+        ] {
+            assert_eq!(
+                int(value).literal_converted_to_float(&to).is_some(),
+                folds,
+                "{value} as {to:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_literal_converted_to_float_answers_nothing_for_a_non_float_or_nullable_target() {
+        let nullable = HirType::Nullable(Box::new(HirType::F32));
+
+        assert!(int(3).literal_converted_to_float(&HirType::I64).is_none());
+        assert!(int(3).literal_converted_to_float(&nullable).is_none());
+        assert!(lit(0.5).literal_converted_to_float(&nullable).is_none());
+    }
+
+    #[test]
+    fn test_literal_converted_to_float_rounds_to_single_precision() {
+        assert_eq!(
+            lit(0.1).literal_converted_to_float(&HirType::F32),
+            Some(f64::from(0.1_f32))
+        );
+        assert_eq!(
+            lit(0.1).literal_converted_to_float(&HirType::F64),
+            Some(0.1)
+        );
+    }
+
+    #[test]
+    fn test_literal_converted_to_float_reads_an_f32_literal_at_its_rounded_value() {
+        let mut single = lit(0.1);
+        assert!(single.adopt_float_width(&HirType::F32));
+        assert_eq!(
+            single.literal_converted_to_float(&HirType::F64),
+            Some(f64::from(0.1_f32))
+        );
+        assert_ne!(single.literal_converted_to_float(&HirType::F64), Some(0.1));
     }
 
     #[test]

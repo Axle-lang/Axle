@@ -49,22 +49,35 @@ detector is conservative:
   that still owns such a value: a pointer into a caller alloca passed through a
   `tail` call lets LLVM release that alloca before the jump.
 
-The pass is the sole writer of `HirCallExpr.effect.tail_position`: it first
-resets every call to `TailPosition::No`, then stamps `TailPosition::Tail` on each
-recognised site, so its rerun after the analyses-phase rewrites
-(`tail_call_post_fault`) clears a stamp a rewrite made stale. The fact sits on
-the call it describes rather than in a table keyed by node id, which would lose
-every call a rewrite re-minted. Codegen reads the per-node field and emits the
-`tail` qualifier on the matching call instruction — "sema decides, codegen
-reads" (CONV-001). Guarded by `stamp_freshness.rs`'s
-`test_every_tail_call_is_returned_with_scalar_arguments`, which holds every
-`Tail` on the final bodies of the corpus to a `return f(scalars)`.
+The pass is the sole writer of `HirCallExpr.effect.tail_position`. It first resets
+every call to `TailPosition::No`, then stamps `TailPosition::Tail` on each
+recognised site. Its rerun after the analyses-phase rewrites (`tail_call_post_fault`)
+therefore clears a stamp a rewrite made stale.
+
+The fact sits on the call it describes, rather than in a table keyed by node id,
+which would lose every call a rewrite re-minted. Codegen reads the per-node field and
+emits the `tail` qualifier on the matching call instruction, which is "sema decides,
+codegen reads" (CONV-001).
+
+Guard: `stamp_freshness.rs`'s `test_every_tail_call_is_returned_with_scalar_arguments`,
+which holds every `Tail` on the final bodies of the corpus to a `return f(scalars)`.
+
+**The journal.** Each returned call the walk reaches files one line at the call
+(`Subject::TailQualifier`): `ReturnedCallTakesOnlyScalars` when it is marked, or
+the refusal `ArgumentNotByValueScalar` naming the first argument that is not a
+by-value scalar. The verdict (`TailVerdict`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/verdict.rs`) is one
+value the stamp and the line both read. Each run files under its own row label,
+`tail_call` or `tail_call_post_fault`. A `return` whose value is not a call, a call
+under a `for` or a bare block (the walk does not descend there), and an implicit
+tail result are not candidates and file nothing. The tests are
+`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/journal_tests.rs`.
 
 **Fresh after the rewrites.** `fault_lower`, `accessor_coalesce` and
 `narrowing_roundtrip` rebuild nodes under fresh ids, so a call they moved or
 copied is not in the set `tail_call` built before them. The optional row
-`tail_call_post_fault` runs `tail_call::compute` again on the rewritten bodies,
-and `call_effects_post_fault` projects it. The projection stamps **both** ways,
+`tail_call_post_fault` runs the same walk again on the rewritten bodies
+(`tail_call::compute_after_rewrites`), and `call_effects_post_fault` projects it. The projection stamps **both** ways,
 so a `Tail` the fresh set no longer holds is cleared rather than kept:
 
 | Row | Set it reads | What a call ends with |
@@ -101,8 +114,8 @@ ahead of everything: there is no Axle-side body to fold.
 | Hint | Reads | Stamped as | Meaning |
 |---|---|---|---|
 | `Always` | the body's **own** statement count, at most `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`), or an authored `@inline(always)` | `InlineHint::Always` | fold it; codegen emits `alwaysinline` at `-O0` and for an authored `@inline(always)` |
-| `Hint` | the **expanded** size, at most `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates withdrew | `InlineHint::Hint` | `inlinehint`; LLVM's cost model decides |
-| `None` | anything larger | `InlineHint::None` | LLVM's cost model decides, with no hint |
+| `Hint` | the **expanded** size, at most `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates withdrew | `InlineHint::Hint` | `inlinehint`; LLVM's cost model decides. A split build defines it in every codegen unit so the model can see it |
+| `None` | anything larger | `InlineHint::None` | LLVM's cost model decides, with no hint. A split build still defines it in every codegen unit up to `CODEGEN_UNIT_REPLICATE_MAX_STMTS` |
 | `Never` | a structural fact, not a size (see below) | `InlineHint::Never` | `noinline` |
 
 The thresholds are in `axle_common::limits`. The two budgets rank one scale, and
@@ -120,17 +133,18 @@ The thresholds are in `axle_common::limits`. The two budgets rank one scale, and
   `alwaysinline` on one is an LLVM hard error; a `uses_arena` body is excluded,
   since folding it merges two arena scopes. These gates bind `@inline(always)` too,
   which then takes `Hint`.
-- **The global budget.** The body threshold is local — the callee's size — and says
-  nothing of how often the body lands. A body above
-  `INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD` also answers to
-  `inline_expansion::over_budget`: its expanded size times the call sites past the
-  first must stay under `INLINE_GROWTH_BUDGET`, else it takes `Hint`. A small helper
-  folded at many sites, and a chain of such helpers folded into one another, is what
-  grows a whole program into `main`. The withdrawn set joins the cycle set as
-  *unfoldable*, which both the tier and the expansion table read, so they still agree
-  on what a body costs. The budget reads an expansion computed with every small body
-  folded — an over-estimate — so it errs towards a call at `-O1`, never towards the
-  explosion. An authored `@inline(always)` body is never charged.
+- **The global budget.** The body threshold is local: it is the callee's size, and
+  says nothing of how often the body lands.
+  - A body above `INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD` also answers to
+    `inline_expansion::over_budget`. Its expanded size times the call sites past the
+    first must stay under `INLINE_GROWTH_BUDGET`, else it takes `Hint`.
+  - A small helper folded at many sites, and a chain of such helpers folded into one
+    another, is what grows a whole program into `main`.
+  - The withdrawn set joins the cycle set as *unfoldable*. The tier and the expansion
+    table both read it, so they still agree on what a body costs.
+  - The budget reads an expansion computed with every small body folded. That is an
+    over-estimate, so it errs towards a call at `-O1`, never towards the explosion.
+  - An authored `@inline(always)` body is never charged.
 - **`Hint` on the expanded size.** Expanded is what the body becomes once its
   `Always` callees have landed in it, which is the size LLVM's cost model will see.
 
@@ -240,7 +254,7 @@ difference.
 - [`effects.md`](effects.md) — may_throw + purity (consumed by inline_decision)
 - [`../transforms/structural.md`](../transforms/structural.md) — `inline_trivial` transform (different: body substitution, not attribute)
 - [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md) — attr emission
-- [`../../codegen/binary/codegen-units.md`](../../codegen/binary/codegen-units.md) — the one consumer of `expanded_size`, and why `Always` bodies are replicated into every unit rather than partitioned
+- [`../../codegen/binary/codegen-units.md`](../../codegen/binary/codegen-units.md) — the one consumer of `expanded_size`, and why `Always`, `Hint` and small unstamped bodies are replicated into every unit rather than partitioned
 
 ## Limits / Uncabled
 

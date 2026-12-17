@@ -71,7 +71,8 @@ pub(crate) fn declare<'ctx, 'hir>(
     // An `extern "C"` export and `main` must stay visible to the linker. A
     // replicated body is defined in every codegen unit, so `internal` keeps the
     // copies from being duplicate definitions of one symbol.
-    let replicated = cg.opts.unit.bodies.role(index) == BodyRole::Replicated;
+    let role = cg.opts.unit.bodies.role(index);
+    let replicated = role == BodyRole::Replicated;
     let linkage = if replicated
         || (cg.opts.internal_linkage_default
             && !read::function::is_native(f)
@@ -116,7 +117,7 @@ pub(crate) fn declare<'ctx, 'hir>(
     // so a test compares the positions as values.
     let plan = FnAttrPlan::default()
         .with_target(cg)
-        .with_inline_hint(cg, f)
+        .with_inline_hint(cg, f, role)
         .with_unwind()
         .with_purity(cg, f)
         .with_cold(cg, f)
@@ -193,7 +194,8 @@ trait DeclaredAttrs {
     fn with_target(self, cg: &ProgramCodegen<'_, '_>) -> Self;
 
     /// The inlining attribute sema's stamp earns at the level being built, if any.
-    fn with_inline_hint(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self;
+    fn with_inline_hint(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction, role: BodyRole)
+        -> Self;
 
     /// Files LLVM's `nounwind`; without it every call site must assume the callee
     /// may unwind, blocking inlining, fold-across-call CSE and unwind-table
@@ -269,8 +271,13 @@ impl DeclaredAttrs for FnAttrPlan {
         self
     }
 
-    fn with_inline_hint(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self {
-        self.fn_attrs.extend(inline_hint::attr(cg, f));
+    fn with_inline_hint(
+        mut self,
+        cg: &ProgramCodegen<'_, '_>,
+        f: &HirFunction,
+        role: BodyRole,
+    ) -> Self {
+        self.fn_attrs.extend(inline_hint::attr(cg, f, role));
         self
     }
 

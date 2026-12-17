@@ -133,7 +133,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `temporal-marker` | No temporal / process markers in a production comment anywhere in the workspace but the two crates that carry the vocabulary to forbid it (audit IDs, `in this commit`, `TODO`/`FIXME`/`XXX`/`WIP`, `for now`) |
 | `axle_internal_lint` `process-document-pointer` | No production comment points at the process documents (a `.claude/…` path, a `§N`, a ledger or audit reference) — the reason is stated in the comment's own words |
 | `axle_internal_lint` `hir-fact-call-in-codegen` | No codegen **call** to an `axle_hir` helper that derives a fact from a `&HirExpr`; the helper names are read off `axle_hir`'s own signatures |
-| `axle_internal_lint` `fact-write-outside-setter` | A fact a `set_<fact>` declares is never assigned bare outside the declaring folder, on a node or on the payload a pattern binds (CONV-040) |
+| `axle_internal_lint` `fact-write-outside-setter` | A fact a `set_<fact>` declares is never assigned bare outside the declaring folder, on a node, on the payload a pattern binds, or on a fact group a node hands out (`DivFacts` through `div_mut`) (CONV-040) |
 | `check_program_tables_pushed_through_one_door.sh` | `HirProgram::{functions,types,globals}` grow only through `push_*` (the append-only half of CONV-027) |
 | `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
 | `axle_internal_lint` `handwritten-hir-function` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
@@ -173,16 +173,18 @@ without being checked.
 
 ## Memory-model guarantees emitted by the pipeline
 
-- **Refcount overflow.** A strong-count increment that would overflow aborts; the runtime never silently wraps.
-- **Refcount last-drop.** An `Acquire` fence is emitted before the destructor / free, so readers on other threads cannot observe a freed object.
-- **Handle sequence.** `NEXT_SEQUENCE` (`concurrency/task/handle_bind.rs`) is a monotonic atomic counter, and a handle whose sequence is at or past it is refused.
-- **Shared allocator size math.** `axle_shared_alloc` computes `HEADER_SIZE.checked_add(user_size)`, so the header offset can never wrap; an overflow is reported as `None`.
-- **Shared free is size-free at the call site.** `axle_shared_free(ptr)` recovers the original allocation size from the header — the codegen call site cannot pass a stale size and trigger a `Layout` mismatch in the `dealloc`.
-- **Invalid string input.** An interior NUL byte given to `AxleString::from_rust` raises `IllegalArgumentException` and yields the null string; it does not panic.
-- **Allocator OOM.** An object allocation **aborts** on every tier: `axle_shared_alloc` inside the runtime (`handle_alloc_error`, the `Box::new` / `Rc::new` policy — the reason it can fold in as an inlinable native-IR leaf with no post-alloc poll), and `malloc` and the arena's `axle_arena_alloc_slow` behind codegen's checked-allocation door, which aborts on the null they answer with.
-- **Unhandled throw.** `axle_unhandled_exception` calls `axle_arena_free_all` before `exit(1)`; no thread-local arena chunks are leaked at abnormal exit.
-- **Zero-byte arena alloc.** `axle_arena_allocate(0)` returns `null`; no header is consumed.
-- **`huge_calloc` fallback.** When the THP-backed path falls back to plain `malloc`, the implementation honours `zeroed: true` itself.
+| Guarantee | Mechanism |
+|---|---|
+| **Refcount overflow.** A strong-count increment that would overflow aborts. | The runtime never silently wraps. |
+| **Refcount last-drop.** Readers on other threads cannot observe a freed object. | An `Acquire` fence is emitted before the destructor / free. |
+| **Handle sequence.** A handle whose sequence is at or past the counter is refused. | `NEXT_SEQUENCE` (`concurrency/task/handle_bind.rs`) is a monotonic atomic counter. |
+| **Shared allocator size math.** The header offset can never wrap. | `axle_shared_alloc` computes `HEADER_SIZE.checked_add(user_size)`; an overflow is reported as `None`. |
+| **Shared free is size-free at the call site.** No stale size reaches `dealloc`. | `axle_shared_free(ptr)` recovers the original allocation size from the header. |
+| **Invalid string input.** An interior NUL byte does not panic. | `AxleString::from_rust` raises `IllegalArgumentException` and yields the null string. |
+| **Allocator OOM.** An object allocation aborts on every tier. | `axle_shared_alloc` uses `handle_alloc_error` (the `Box::new` / `Rc::new` policy, which lets it fold in as an inlinable native-IR leaf with no post-alloc poll). `malloc` and the arena's `axle_arena_alloc_slow` sit behind codegen's checked-allocation door, which aborts on the null they answer with. |
+| **Unhandled throw.** No thread-local arena chunks are leaked at abnormal exit. | `axle_unhandled_exception` calls `axle_arena_free_all` before `exit(1)`. |
+| **Zero-byte arena alloc.** No header is consumed. | `axle_arena_allocate(0)` returns `null`. |
+| **`huge_calloc` fallback.** The `zeroed` flag is honoured on the fallback path. | When the THP-backed path falls back to plain `malloc`, the implementation honours `zeroed: true` itself. |
 
 > **Unverified:** the zero-fill on the fallback path was not traced to its line in `mem/heap/memory.rs`; the huge-page tests cover the zero-filled result only.
 
@@ -193,7 +195,15 @@ The contract is **sema decides, codegen transcribes**.
 - The blocking checks (ownership, exception, flow-reachability, type) run before any HIR rewrite that depends on them.
   The trivial inliner runs *after* the safety walkers, so inlined consume/borrow patterns cannot bypass them.
 - Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `escape`, `thread_locality`) stamp facts on the HIR.
-  Codegen reads those facts to choose function attributes: the typed `memory(...)` summary, `nounwind`, `mustprogress`, `nofree`, `nosync` (the single-bit `readnone` / `readonly` / `writeonly` *function* enums are rejected by the LLVM verifier and never emitted), branch-weight hints, allocator routing, and — for `thread_locality` — whether a `Shared<T>` class's strong-count traffic emits an atomic `atomicrmw` or a plain load/add/sub/store.
+- Codegen reads those facts to choose:
+
+| Choice | Fact it reads |
+|---|---|
+| Function attributes: the typed `memory(...)` summary, `nounwind`, `mustprogress`, `nofree`, `nosync` | the analyses above |
+| Branch-weight hints and allocator routing | the analyses above |
+| Atomic or plain strong-count traffic for a `Shared<T>` class | `thread_locality`: an atomic `atomicrmw`, or a plain load/add/sub/store |
+
+  The single-bit `readnone` / `readonly` / `writeonly` *function* enums are rejected by the LLVM verifier and never emitted.
   Codegen never re-derives these facts.
 - Throwability is the stamped `HirTypeDef::Exception` variant (`class_is_throwable`), never a name: the `exception` keyword decides it, and `HirClassExport::is_exception` carries it across the stdlib / runtime crate boundary.
   A `base` edge may not cross between the class and exception circuits in either direction (`hir_checks::type_circuit`, E0001).
@@ -214,7 +224,7 @@ The HIR-level passes that run by default:
 
 | Pass | Role |
 |---|---|
-| `param_passing` | Stamps how each parameter crosses the call boundary (a `mut` struct is passed by address) and lends the caller's place to such a parameter as `&argument` |
+| `param_passing` | Stamps how each parameter crosses the call boundary (a `mut` struct is passed by address, a wide struct a body only reads behind a pointer to a copy made for the call) and lends the caller's place to a by-address parameter as `&argument` |
 | `for_of_range_end` | Binds the end of a range `for-of` to a local read once, ahead of the loop, where a body write, a store through a pointer or a call could change it — the language's rule that a range is evaluated when its loop starts |
 | `const_fold` | Compile-time arithmetic + bool folding |
 | `peephole` | Local algebraic rewrites in `hir_passes/numeric/peephole.rs` (for example `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`) |

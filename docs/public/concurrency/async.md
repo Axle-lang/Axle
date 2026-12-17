@@ -41,9 +41,13 @@ fn main() : i32 {
 }
 ```
 
-At `Async::sleep` the machine saves `msg` into its heap frame and yields. The
+At `Async::sleep` the machine saves `msg` into its heap frame and yields.
+
+The
 event loop then parks until that deadline. It parks in capped rounds, so it
-keeps driving other machines in the meantime. When the deadline passes, the
+keeps driving other machines in the meantime.
+
+When the deadline passes, the
 machine resumes exactly where it stopped, and `msg` is still there.
 
 The compiler splits `greet` at its one `await` into a state machine. The
@@ -170,23 +174,31 @@ fn main() : i32 {
 
 What this shape buys is the handle and the frame. Each check settles on its
 own `Future<bool>`, with a frame of its own. You do not thread four nested
-calls and their failures back by hand. `HttpClient::getAsync` is
+calls and their failures back by hand.
+
+`HttpClient::getAsync` is
 `spawn blockingGet(url)`: the blocking exchange, run as a spawned task and
 answered as a `Future<string>`. Each of that exchange's blocking steps parks
 its task while the kernel does the work, so the four round-trips are in
 flight together.
 
 The four exchanges are spawned tasks, so the carrier pool spreads them like
-any other `spawn`. The kernel waits run on the offload pool. That pool keeps
+any other `spawn`. The kernel waits run on the offload pool.
+
+That pool keeps
 four workers and grows past them on demand: when a job arrives while every
 worker is busy, it starts another, up to a ceiling beyond which calls queue.
-The four round-trips therefore overlap. For a platform thread per exchange,
+The four round-trips therefore overlap.
+
+For a platform thread per exchange,
 see [The third backing](./tasks-and-async.md#the-third-backing--thread).
 
 **A wait that only a sibling could end is the shape to check.** A task that
 parks (in `accept()`, on a channel, on an `await`) gives its carrier back, so
 the other tasks on that carrier can run. A task that holds its carrier does
-not. Holding waits are spin loops, polls of a flag that only a sibling can
+not.
+
+Holding waits are spin loops, polls of a flag that only a sibling can
 set, blocking calls into C that you wrote, and file reads or writes. A
 sibling queued behind one of them waits with it.
 

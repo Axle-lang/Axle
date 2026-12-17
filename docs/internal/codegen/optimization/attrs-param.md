@@ -19,7 +19,9 @@ The folder splits into sub-modules by the evidence each reads:
 
 Each answers for **one slot** and answers with data: no LLVM context, no
 attachment, nothing to sequence — so a derivation is testable by value
-equality. `contribute` is the one place that asks LLVM what shape a slot is
+equality.
+
+`contribute` is the one place that asks LLVM what shape a slot is
 (`SlotShape::Pointer` gates every pointer-only attribute) and files each
 answer into the plan, so a parameter's whole attribute set is a single entry
 rather than the residue of four independent passes. `functions::declare`
@@ -217,7 +219,9 @@ properties of the build and of the emitted slot. `WindowClaim::of` withholds the
 claim unless the definition has internal linkage (a relocatable blob, or an owned
 body of a split build, is called through a declaration this unit does not
 control) and is neither the entry, an export nor a native; `entry_range` states
-it only on an LLVM integer slot of the window's width. The LLVM kernel door
+it only on an LLVM integer slot of the window's width.
+
+The LLVM kernel door
 (`ValueRange::of`) refuses what LLVM rejects: a reversed window, one reaching
 outside its integer, and the whole type (the full set). A window ending at the
 top of its type wraps, so `i64<..=MAX>` prints `range(i64 0, -9223372036854775808)`

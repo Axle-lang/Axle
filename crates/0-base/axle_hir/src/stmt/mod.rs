@@ -39,6 +39,7 @@ pub use payloads::{
     HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirVariableDecl,
     HirWhileStmt, NestedItemRef,
 };
+pub use select_diamond::SelectVerdict;
 pub use side_effect::StmtSideEffect;
 
 use axle_common::DataInit;

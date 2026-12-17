@@ -110,6 +110,10 @@ ALLOWLIST=(
     # the two matches name which statement forms the pass admits and what a
     # leaf does to the slot lattice, and descend nothing.
     'crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/reclaim/local_cfg.rs'
+    # LICM hoist: names the four loop kinds to decide which header slots and
+    # which entry rule each one carries, and descends nothing — the walker it
+    # rides does the descent.
+    'crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm/rewrite.rs'
 )
 
 # One list, one regions pass, one scan. The scan is a brace-depth walk over

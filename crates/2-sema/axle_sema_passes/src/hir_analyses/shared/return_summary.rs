@@ -140,10 +140,12 @@ impl ReturnSummaries {
         known: &CalleeSummaries,
     ) {
         let mut published: HashMap<FunctionId, HirReturnBound> = HashMap::new();
+
         for entry in &mut self.entries {
             let Some(function) = program.try_function(entry.function) else {
                 continue;
             };
+
             let restricted = callees
                 .callees_of(entry.function)
                 .map(|named| known.restricted_to(named));
@@ -152,12 +154,14 @@ impl ReturnSummaries {
                     continue;
                 }
             }
+
             // The shared enumeration, never a local walk: both return carriers are
             // listed there, and a summary derived from a subset of them is a claim
             // the omitted path breaks.
             let ret_nodes = return_sites::return_value_nodes(function);
             if !ret_nodes.is_empty() {
                 let under = restricted.as_ref().unwrap_or(known);
+
                 if let Some(bound) = derive_return_bound(function, &ret_nodes, under) {
                     published.insert(function.id, bound);
                 }
@@ -167,6 +171,7 @@ impl ReturnSummaries {
                 None => Derivation::Pending,
             };
         }
+
         program.fn_return_bounds.extend(published);
     }
 }
@@ -248,6 +253,7 @@ fn conditional_bound(
         .map(|hi| Interval::range(0, hi))
         .collect();
     candidates.push(Interval::range(0, axle_interval::POS_INF));
+
     for premise in candidates {
         let result = interpret_under(f, premise, ret_nodes, known)?;
         if result.le(premise) {
@@ -284,6 +290,7 @@ fn interpret_under(
         .collect();
     let mut probe = f.clone();
     let marks = range::interpret_with_param_seeds(&mut probe, seeds, known).returns;
+
     let mut joined: Option<Interval> = None;
     for node in ret_nodes {
         // An unrecorded return is one the interpretation never reached, and a
@@ -314,8 +321,11 @@ fn is_summarisable(f: &HirFunction) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::expr::HirArithBinary;
     use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::ty::ScalarSignedness;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -335,6 +345,32 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::IntLiteral(n),
+        )
+    }
+
+    /// The node id of the summed expression fixtures return.
+    const SUM_NODE: u32 = 90;
+
+    /// The addend the callee-result fixture sums onto `CALLEE_RESULT`.
+    const ADDEND: i128 = 3;
+
+    /// `lhs + rhs` at [`SUM_NODE`]: an arithmetic expression, not a literal, so
+    /// the interpretation bounds it and no return form names it — a caller reads
+    /// the bound only once the callee's summary is published.
+    fn sum_of(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(SUM_NODE),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I64,
+                exactness: Default::default(),
+                signedness: ScalarSignedness::Signed,
+            }),
         )
     }
 
@@ -441,7 +477,8 @@ mod tests {
         let mut p = HirProgram::new();
         let callee = FunctionId::new(1);
         let caller = p.push_function(returning("caller", call_of(callee, 1)));
-        p.push_function(returning("callee", lit(2, CALLEE_RESULT)));
+        let callee_result = sum_of(lit(2, CALLEE_RESULT - ADDEND), lit(3, ADDEND));
+        p.push_function(returning("callee", callee_result));
         let callees = CalleeLists::of(&p);
         let mut summaries = ReturnSummaries::of(&p);
 

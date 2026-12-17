@@ -85,9 +85,17 @@ memset / memcpy recognition.
 
 ### `param_passing`
 
-- The stamp is read from the signature: a `mut` struct parameter is `ByAddress`.
-- The rewritten argument has the shape a struct `mut self` receiver has.
-- It is mandatory because the checks after it read the stamp and the lent address.
+Three steps, in order (`stamp`, `lend`, `read_only`):
+
+1. The stamp is read from the signature: a `mut` struct parameter is `ByAddress`.
+2. Each argument of such a parameter is rewritten to `&argument`, the shape a
+   struct `mut self` receiver has.
+3. A wide struct parameter its body only reads becomes `ByReadOnlyAddress`. No
+   call is rewritten: codegen passes the address of a copy made for the call.
+
+It is mandatory because the checks after it read the stamp and the lent address.
+A call written by a later pass is not lent, so that pass refuses a by-address
+parameter.
 
 See [`../../memory/ownership/aggregates.md`](../../memory/ownership/aggregates.md).
 
@@ -247,7 +255,8 @@ Per-row constraints beyond the table:
   `auto_vectorize`; `slot_class` requires `self_tail_call` and `auto_vectorize`.
 - Some positions are authored order with no `requires` edge, because a
   mandatory row may not require an optional one: `self_tail_call` runs after
-  `inline_trivial`, `gather_prefetch` runs before `strength_reduce`, and
+  `inline_trivial`, `gather_prefetch` runs before
+  `strength_reduce`, and
   `ptr_offset` runs before `slot_class`, the last row. A test pins the authored
   order.
 - This half may carry only facts that hold at every position: a literal, or the
@@ -307,8 +316,9 @@ loop the program runs, with its end read once.
    const_fold, peephole,          own_arg_temps, param_rc_convention,    a callee body, may expose
    abs_idiom, array_idioms,       refcount_balance, drop_insertion,      consume/borrow the Call hid),
    factory_inline, ctor_inline,   exception_check, ...                   self_tail_call, licm, cse, dce,
-   escape_analyse, escape_promote                                        branch_outline, unzeroed_alloc,
-                                                                         monotonic_break, auto_vectorize,
+   escape_analyse, escape_promote                                        branch_outline,
+                                                                         unzeroed_alloc, monotonic_break,
+                                                                         auto_vectorize,
                                                                          gather_prefetch, strength_reduce,
                                                                          ptr_offset, slot_class
 ```

@@ -33,6 +33,7 @@ mod eval_pure;
 mod held_range;
 mod interp;
 mod jumps;
+mod loop_exec;
 mod loop_guard;
 mod narrow;
 mod place;
@@ -211,18 +212,20 @@ mod tests {
     }
 
     fn collect_checks(body: &HirBlock) -> Vec<BoundsCheckPolicy> {
-        struct CheckCollector(Vec<BoundsCheckPolicy>);
+        struct CheckCollector {
+            checks: Vec<BoundsCheckPolicy>,
+        }
         impl HirVisit for CheckCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::Index(i) = &e.kind {
-                    self.0.push(i.check.value);
+                    self.checks.push(i.check.value);
                 }
                 walk_hir_expr(self, e);
             }
         }
-        let mut collector = CheckCollector(Vec::new());
+        let mut collector = CheckCollector { checks: Vec::new() };
         collector.visit_block(body);
-        collector.0
+        collector.checks
     }
 
     #[test]
@@ -449,22 +452,24 @@ mod tests {
         HirNodeId,
         HirNodeId,
     ) {
-        struct DivFactCollector(Option<(axle_hir_core::verdict::DivFacts, HirNodeId, HirNodeId)>);
+        struct DivFactCollector {
+            first: Option<(axle_hir_core::verdict::DivFacts, HirNodeId, HirNodeId)>,
+        }
         impl HirVisit for DivFactCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
-                if self.0.is_none() {
+                if self.first.is_none() {
                     if let HirExprKind::ArithBinary(a) = &e.kind {
                         if matches!(a.op, ArithOp::Div | ArithOp::Mod) {
-                            self.0 = Some((a.div_facts(), a.lhs.id, a.rhs.id));
+                            self.first = Some((a.div_facts(), a.lhs.id, a.rhs.id));
                         }
                     }
                 }
                 walk_hir_expr(self, e);
             }
         }
-        let mut collector = DivFactCollector(None);
+        let mut collector = DivFactCollector { first: None };
         collector.visit_block(&p.functions[0].body);
-        let (facts, l, r) = collector.0.expect("the fixture body holds a division");
+        let (facts, l, r) = collector.first.expect("the fixture body holds a division");
         (facts.lhs_range, facts.rhs_range, l, r)
     }
 

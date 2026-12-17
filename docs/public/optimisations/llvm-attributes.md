@@ -14,16 +14,18 @@ usually can't know, so it assumes the worst and emits defensive code.
 Axle has a structural advantage: its ownership system knows things
 C's type system never records. An `own T` argument aliases nothing.
 A `Shared<T>` field is a live object of a known size. A dynamic
-array's length header is written once and never changes. The compiler
-turns each of these facts into an **LLVM attribute or a piece of
+array's length header is written once and never changes.
+
+The compiler turns each of these facts into an **LLVM attribute or a piece of
 metadata** stamped onto the IR, so the backend can optimise as
 aggressively as if you'd hand-annotated everything.
 
 None of this changes what your program *does* — it changes what the
 optimiser is *allowed to assume*, which is often the difference
-between a vectorised loop and a scalar one. This is a big part of why
-two look-alike programs can compile very differently. This page is
-the honest inventory: what gets stamped, and what does not.
+between a vectorised loop and a scalar one.
+
+This is a big part of why two look-alike programs can compile very differently.
+This page is the honest inventory: what gets stamped, and what does not.
 
 ## Who decides the facts
 
@@ -72,11 +74,13 @@ stamped:
 | `noundef` | every parameter is initialised at the call site | fold selects and phis without a poison escape hatch |
 
 Each of these is a proof, not a hope: a wrong `readonly` would let
-`-O2` delete a store you needed, so the analysis defaults to the
-conservative answer (assume written, assume captured) for anything it
-can't model. A pointer that is not statically known to be non-null gets
-no `dereferenceable` or `align`: the bytes it might address are not known
-to exist.
+`-O2` delete a store you needed.
+
+So the analysis defaults to the conservative answer (assume written, assume
+captured) for anything it can't model.
+
+A pointer that is not statically known to be non-null gets no `dereferenceable`
+or `align`: the bytes it might address are not known to exist.
 
 A dynamic array parameter never gets `writeonly`. The bounds guard
 reads the array's length header through the pointer, a read the HIR does
@@ -141,18 +145,20 @@ Two attributes are stamped on call results rather than on parameters:
 ## Cold-path placement
 
 The compiler also tells LLVM which branches are unlikely, via branch
-weights (`!prof`). The throw path after an exception poll, the
-divide-by-zero, bounds-check and out-of-memory guards, and the null
-branch of a `??` fallback are all tagged **cold**, so LLVM lays them off
-the hot instruction-cache line and prioritises the common path for
-register allocation. A function is cold when every path through it
-throws, or when it is declared
-[`@heat(cold)`](../vectorisation/annotations.md#heatcold); a declared-cold
+weights (`!prof`).
+
+The throw path after an exception poll, the divide-by-zero, bounds-check and
+out-of-memory guards, and the null branch of a `??` fallback are all tagged
+**cold**, so LLVM lays them off the hot instruction-cache line and prioritises
+the common path for register allocation.
+
+A function is cold when every path through it throws, or when it is declared
+[`@heat(cold)`](../vectorisation/annotations.md#heatcold). A declared-cold
 function is also never inlined.
 
-Not everything LLVM infers about coldness is right, so the compiler
-re-asserts two invariants **on the finished module**, after the
-optimisation pipeline has run:
+Not everything LLVM infers about coldness is right, so the compiler re-asserts
+two invariants **on the finished module**, after the optimisation pipeline has
+run:
 
 - **`main` is not cold.** LLVM's profile-guided heuristics can mark an
   entry point cold when the module gives it no callers to weigh it
@@ -181,18 +187,20 @@ function's floating-point mode. The three modes are:
 | `Fast` | `@float(fast)` | `nnan ninf nsz arcp contract afn reassoc` | Every relaxation: reordering, reciprocal division, and assumptions that no operand is NaN or infinite. |
 
 `Contract` is the default, so which operations fuse depends on the CPU the
-build targets: one binary always gives the same bits, but a build for a CPU with
+build targets. One binary always gives the same bits, but a build for a CPU with
 FMA and one for the portable baseline may differ in the last bit of the same
-computation. A program that needs the same bits on every target writes
-`@float(strict)`.
+computation.
+
+A program that needs the same bits on every target writes `@float(strict)`.
 
 The full bundle is never applied by default, because it can change the
-last bit of a result, and a floating-point division is never turned into a
-reciprocal multiply unless the function asks for `fast`. Under `fast`, LLVM
-may fold a comparison such as `x != x` to a constant, so a NaN test written
-with arithmetic is unreliable there. The standard library's `isNaN`,
-`isFinite` and `isInfinite` read the bit encoding instead, so no flag can
-relax them. See the [annotations reference](../vectorisation/annotations.md#floatfast--strict--contract).
+last bit of a result. A floating-point division is never turned into a
+reciprocal multiply unless the function asks for `fast`.
+
+Under `fast`, LLVM may fold a comparison such as `x != x` to a constant, so a NaN
+test written with arithmetic is unreliable there. The standard library's
+`isNaN`, `isFinite` and `isInfinite` read the bit encoding instead, so no flag
+can relax them. See the [annotations reference](../vectorisation/annotations.md#floatfast--strict--contract).
 
 ## Limitations
 

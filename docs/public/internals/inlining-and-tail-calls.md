@@ -213,8 +213,9 @@ recursion, which the rewrite never touches.
 ## Tail call detection
 
 A dedicated analysis collects every `return f(args)` whose
-arguments are all by-value scalars (no pointer-shaped arguments
-that could alias into the caller's frame). At every such call
+arguments are all by-value scalars or the function's own read-only
+parameters handed on whole (no pointer-shaped argument that could
+alias into the caller's frame). At every such call
 site the compiler stamps the LLVM `tail` qualifier on the emitted
 `call` instruction. The analysis recognises only the `return f(args)`
 statement form: a call that is a block's final expression, without a
@@ -225,6 +226,13 @@ By-value-scalar means the numeric scalars (`i8` / `i16` / `i32` /
 `char` and the unit type. A `String`, a pointer, an array, a
 `Shared<T>` and a class all carry an address, so each is rejected —
 any of them could carry a stale address into the freed caller frame.
+
+The one pointer-shaped argument allowed is a read-only parameter of the
+function itself, passed on as it was received (`return walk(grid, i + 1)`
+where `grid` is a read-only struct parameter). Its storage belongs to the
+caller's caller, so the jump does not release it. A copy of the parameter,
+a field of it and a local holding it are not that case and refuse the
+qualifier.
 
 LLVM treats `tail` as a permission, not a requirement. The
 optimiser is free to reuse the caller's frame for the tail jump,
@@ -240,9 +248,9 @@ verification failure that aborts compilation.
 A pointer to a caller stack slot passed through a `tail` call
 would let LLVM deallocate the slot before the jump. The callee's
 first stack push then clobbers the freed bytes. Refusing the
-qualifier whenever any argument is pointer-shaped keeps the
-contract sound ; the by-value-scalar predicate is the single
-gate.
+qualifier whenever an argument is pointer-shaped, other than a
+read-only parameter of the function handed on whole, keeps the
+contract sound; the analysis is the single gate.
 
 ## What you'd notice
 

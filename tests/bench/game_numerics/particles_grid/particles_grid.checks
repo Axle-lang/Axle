@@ -1,4 +1,4 @@
-# bounds checks — 10 kept (10 in loops), 0 other guards, 54 proven, 0 waived
+# bounds checks — 10 kept (10 in loops), 0 other guards, 53 proven, 0 waived
 ## kept
 [loop 2] main particles_grid.axle:106 store start[c + 1] = start[c + 1] + 1
     length constant 32769; index sign unknown
@@ -86,8 +86,6 @@
 [loop 3] main particles_grid.axle:91 store vel[a] = -vel[a] * WALL_E
     Elided by Range (StaticRangeBelowLength)
 [loop 3] main particles_grid.axle:91 read vel[a]
-    Elided by Range (StaticRangeBelowLength)
-[loop 2] main particles_grid.axle:98 store start[c] = 0
     Elided by Range (StaticRangeBelowLength)
 [loop 2] main particles_grid.axle:101 read pos[i * 3 + 0]
     Elided by Range (StaticRangeBelowLength)

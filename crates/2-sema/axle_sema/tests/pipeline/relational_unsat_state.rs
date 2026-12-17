@@ -10,7 +10,19 @@
 //! Driven through the real front-end, so the chain (access fact, length floor,
 //! header pinning, widening) agrees with actual sema output.
 
-use super::{analyze_code, relational_consume::elided_in};
+use axle_hir::program::HirProgram;
+
+use axle_sema::Transform;
+
+use super::analyze_code_without_transforms;
+use super::relational_consume::elided_in;
+
+/// The program with its loops left scalar: the vectoriser's remainder is
+/// covered by the guard it restates, which would count on both sides of the
+/// comparison and hide what the relational state proves.
+fn scalar(source: &str) -> HirProgram {
+    analyze_code_without_transforms(source, &[Transform::AutoVectorize]).expect("compiles")
+}
 
 /// Stores through `nseen` under a constant trip count, then reads up to it.
 const CHECKED_STORE: &str = r#"
@@ -70,11 +82,8 @@ fn main() : i32 {
 
 #[test]
 fn test_loop_exit_under_a_constant_trip_keeps_the_counter_bound_for_the_read_loop() {
-    let covered = elided_in(&analyze_code(CHECKED_STORE).expect("compiles"), "covered");
-    let control = elided_in(
-        &analyze_code(UNRELATED_COUNTER).expect("compiles"),
-        "uncovered",
-    );
+    let covered = elided_in(&scalar(CHECKED_STORE), "covered");
+    let control = elided_in(&scalar(UNRELATED_COUNTER), "uncovered");
     assert!(
         covered > control,
         "the checked store shows `nseen < seen.length`, so the read loop's \
@@ -85,7 +94,7 @@ fn test_loop_exit_under_a_constant_trip_keeps_the_counter_bound_for_the_read_loo
 
 #[test]
 fn test_counter_without_a_checked_store_never_elides_the_read() {
-    let program = analyze_code(UNRELATED_COUNTER).expect("compiles");
+    let program = scalar(UNRELATED_COUNTER);
     assert_eq!(
         elided_in(&program, "uncovered"),
         0,

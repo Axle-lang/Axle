@@ -17,7 +17,7 @@
 use axle_hir_core::tables::vector_math::VectorMath;
 use axle_hir_core::verdict::{
     AccessBytes, BufferElementCount, CallReturn, CallerBuffers, HirLenSource, IntExtremum,
-    ProvenRange, TailPosition,
+    ProvenRange, ReadOnlyArgSource, TailPosition,
 };
 
 use crate::expr::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
@@ -97,18 +97,18 @@ pub struct CallEffect {
 
     /// What this call site accumulated beyond its always-present fields.
     ///
-    /// Boxed and absent by default: an unwind cleanup list and a per-argument
-    /// range are stamped on a minority of calls, while `CallEffect` sits inline
-    /// in every call node — carried inline, the two would widen every `HirExpr`
-    /// in the program for facts most of them never hold. `None` and "nothing
-    /// proved anywhere" are the same statement, so the absent case needs no
-    /// allocation.
+    /// Boxed and absent by default: an unwind cleanup list, a per-argument range
+    /// or source are stamped on a minority of calls, while `CallEffect` sits
+    /// inline in every call node. Carried inline, they would widen every
+    /// `HirExpr` in the program for facts most of them never hold. `None` and
+    /// "nothing proved anywhere" are the same statement, so the absent case
+    /// needs no allocation.
     ///
-    /// Not persisted: each of the two is proved against the callers and frame
-    /// of one build, and a serialised body is re-lowered into a compilation that
-    /// never examined them. A fresh build starts at the conservative default of
-    /// each — no cleanups replayed on the unwind edge, nothing proved about any
-    /// argument.
+    /// Not persisted: each is proved against the callers and frame of one build,
+    /// and a serialised body is re-lowered into a compilation that never
+    /// examined them. A fresh build starts at the conservative default of each —
+    /// no cleanups replayed on the unwind edge, nothing proved about any
+    /// argument, every read-only argument a fresh copy.
     #[serde(skip)]
     pub site: Option<Box<CallSiteFacts>>,
 }
@@ -122,7 +122,7 @@ pub struct CallEffect {
 /// cleanup leaks every owned local in the frame. A field is copied with the
 /// node it describes.
 // Not serialised: the whole group is `#[serde(skip)]` on `CallEffect`,
-// because neither fact means anything in another compilation.
+// because none of these facts means anything in another compilation.
 #[derive(Debug, Clone, Default)]
 pub struct CallSiteFacts {
     /// The owned-local scope-exit cleanups live at this call, and the set they
@@ -141,6 +141,14 @@ pub struct CallSiteFacts {
     /// already carries the withheld-announcement verdict, so nothing asks which
     /// pass concluded the bound.
     pub arg_ranges: Vec<ProvenRange>,
+    /// Where the pointer handed to each read-only parameter points,
+    /// positionally — entry `i` describes `args[i]`. The list ends at the last
+    /// forwarded argument; trailing `FreshCopy` positions are trimmed. Read
+    /// through [`CallEffect::read_only_arg_source`].
+    ///
+    /// Only a call that forwards one of its function's own read-only parameters
+    /// allocates it: an absent position answers a fresh copy.
+    pub read_only_arg_sources: Vec<ReadOnlyArgSource>,
     /// The math routine this call computes, when the runtime also carries it
     /// over whole vectors; read through [`CallEffect::vector_math`].
     ///
@@ -180,6 +188,35 @@ impl CallEffect {
             .and_then(|f| f.arg_ranges.get(index))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Where the pointer a read-only parameter receives at argument `index`
+    /// points, [`ReadOnlyArgSource::FreshCopy`] when nothing was stamped —
+    /// including every position of an empty list.
+    pub fn read_only_arg_source(&self, index: usize) -> ReadOnlyArgSource {
+        self.site
+            .as_ref()
+            .and_then(|f| f.read_only_arg_sources.get(index))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Stamp [`CallSiteFacts::read_only_arg_sources`] with `sources`, one per
+    /// argument position, replacing whatever was stamped before.
+    /// `hir_analyses::read_only_forwarding` alone concludes it. A list with no
+    /// forwarded position allocates nothing and clears one an earlier run left.
+    pub fn set_read_only_arg_sources(&mut self, mut sources: Vec<ReadOnlyArgSource>) {
+        while sources.last() == Some(&ReadOnlyArgSource::FreshCopy) {
+            sources.pop();
+        }
+        match sources.is_empty() {
+            true => {
+                if let Some(site) = self.site.as_mut() {
+                    site.read_only_arg_sources.clear();
+                }
+            }
+            false => self.site_mut().read_only_arg_sources = sources,
+        }
     }
 
     /// Stamp [`Self::tail_position`]; `hir_analyses::call_effects` alone
@@ -316,6 +353,7 @@ impl CallEffect {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::ParamId;
     use axle_hir_core::verdict::ProvenRange;
     use axle_interval::Interval;
 
@@ -355,6 +393,39 @@ mod tests {
         e.site_mut().arg_ranges = vec![ProvenRange::Proven(Interval::range(0, 4))];
         assert_eq!(e.arg_range(0), ProvenRange::Proven(Interval::range(0, 4)));
         assert_eq!(e.arg_range(1), ProvenRange::Unknown);
+    }
+
+    const FIRST_PARAM: ParamId = ParamId::new(0);
+
+    #[test]
+    fn test_set_read_only_arg_sources_trims_trailing_fresh_copies() {
+        let forwarded = ReadOnlyArgSource::CallersIncomingCopy(FIRST_PARAM);
+        let mut e = CallEffect::default();
+        e.set_read_only_arg_sources(vec![
+            ReadOnlyArgSource::FreshCopy,
+            forwarded,
+            ReadOnlyArgSource::FreshCopy,
+        ]);
+        let kept = e
+            .site
+            .as_ref()
+            .map(|facts| facts.read_only_arg_sources.len());
+        assert_eq!(kept, Some(2));
+        assert_eq!(e.read_only_arg_source(1), forwarded);
+        assert_eq!(e.read_only_arg_source(2), ReadOnlyArgSource::FreshCopy);
+    }
+
+    /// A restamp replaces the list, so a forwarding stamp does not survive a run
+    /// that finds no argument forwarded; an all-fresh list on a call with no site
+    /// facts allocates none.
+    #[test]
+    fn test_set_read_only_arg_sources_all_fresh_clears_an_earlier_stamp() {
+        let mut e = CallEffect::default();
+        e.set_read_only_arg_sources(vec![ReadOnlyArgSource::FreshCopy]);
+        assert!(e.site.is_none(), "nothing forwarded stamps nothing");
+        e.set_read_only_arg_sources(vec![ReadOnlyArgSource::CallersIncomingCopy(FIRST_PARAM)]);
+        e.set_read_only_arg_sources(vec![ReadOnlyArgSource::FreshCopy]);
+        assert_eq!(e.read_only_arg_source(0), ReadOnlyArgSource::FreshCopy);
     }
 
     /// A restamp replaces the list: an empty one clears what an earlier reading

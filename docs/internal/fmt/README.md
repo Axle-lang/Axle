@@ -54,23 +54,33 @@ directly, so line-breaking is decided by a single width-aware pass:
 | `IfBreak(b, f)` | `f` | `b` (e.g. a trailing comma) |
 | `Concat(v)` | left to right | left to right |
 
-`Doc::render` (`doc/layout.rs`) renders the tree iteratively: each `Group` is laid out flat
+`Doc::render` (`doc/layout.rs`) renders the tree iteratively. Each `Group` is laid out flat
 when its flattened content **plus the text that follows on the line**
-fits the remaining columns (the `fits` lookahead), broken otherwise. The
-lookahead probes only the group under test flat; a breakable group in the
+fits the remaining columns (the `fits` lookahead), broken otherwise.
+
+The lookahead probes only the group under test flat. A breakable group in the
 continuation is scanned as the break it will take, not at its whole flat
-width — probing it flat makes the outer decision read through a list that
+width. Probing it flat makes the outer decision read through a list that
 breaks anyway, and the same statement then lays out differently depending
 on whether that list was broken by width or by the author, which is not a
-fixed point. A final pass trims trailing whitespace and guarantees a
-single terminating newline.
+fixed point.
 
-`Doc::flattened` (`d.flattened()`) resolves every break in `d` at build time — `Line` and
-`HardLine` become a space, `SoftLine` nothing, `IfBreak` its flat side — so
-what comes back carries no decision for the renderer to take. It is for a
-document that is part of a *token* rather than part of the layout: inside the
-`${…}` hole of a string literal, a break the renderer chose does not lay the
-expression out, it edits the literal, and the lexer — which ends a string at
+A final pass trims trailing whitespace and guarantees a single terminating newline.
+
+`Doc::flattened` (`d.flattened()`) resolves every break in `d` at build time:
+
+| Break | Flattened to |
+|---|---|
+| `Line` | a space |
+| `HardLine` | a space |
+| `SoftLine` | nothing |
+| `IfBreak` | its flat side |
+
+What comes back carries no decision for the renderer to take. It is for a
+document that is part of a *token* rather than part of the layout.
+
+Inside the `${…}` hole of a string literal, a break the renderer chose does not lay the
+expression out. It edits the literal, and the lexer — which ends a string at
 the closing quote and not at a line end — accepts the result in silence.
 
 A `Group` is the only decision the renderer takes. The same document lays out
@@ -348,18 +358,23 @@ sequencer drains it in source order, re-emitting each comment ahead of the
 nearest following item or statement.
 
 **Trailing rule.** A comment trails a node when it starts on the node's last
-line and no later sibling starts before it: `a(); b(); // note` trails `b`, and
+line and no later sibling starts before it. `a(); b(); // note` trails `b`, and
 `var a = 1; while (c) { // loop` leaves `// loop` to the loop's body.
+
 `Trivia::take_trailing` takes the next sibling's start for that test, because a
-member's own span can be zero-width. A comment on a later line also trails when
-what precedes it on its own line ends in `;` or `}`, because a compound node's
-recorded span ends at its first token. The text between that recorded end and
-the comment must also close every delimiter it opens, read off the lexer's
-tokens (a bracket inside a string, a character literal, a template or a comment
-is never counted, and a gap that does not lex counts as open): a comment inside a
-header (`if (x == // note`) or on the line that opens a body (`while (c) { //
-loop`) belongs to the node's own lowering, which drains it ahead of its first
-inner statement, and is never claimed as trailing.
+member's own span can be zero-width.
+
+A comment on a later line also trails when what precedes it on its own line ends
+in `;` or `}`, because a compound node's recorded span ends at its first token.
+
+The text between that recorded end and the comment must also close every
+delimiter it opens. This is read off the lexer's tokens: a bracket inside a
+string, a character literal, a template or a comment is never counted, and a gap
+that does not lex counts as open.
+
+A comment inside a header (`if (x == // note`) or on the line that opens a body
+(`while (c) { // loop`) belongs to the node's own lowering. That lowering drains
+it ahead of its first inner statement, and it is never claimed as trailing.
 
 **Granularity:** leading and standalone comments are
 preserved at item / statement granularity, and same-line **trailing**

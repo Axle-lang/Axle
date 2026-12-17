@@ -462,6 +462,8 @@ mod exception_poll_coverage_ir;
 mod inline_attr_ir;
 #[path = "integration/o1_inline_pipeline_ir.rs"]
 mod o1_inline_pipeline_ir;
+#[path = "integration/purity_branching_body_ir.rs"]
+mod purity_branching_body_ir;
 #[path = "integration/rect_fill_revectorised_ir.rs"]
 mod rect_fill_revectorised_ir;
 #[path = "integration/trap_survives_readonly_ir.rs"]
@@ -506,6 +508,8 @@ mod codegen_unit_equivalence;
 mod incremental_workspace;
 #[path = "integration/profiles.rs"]
 mod profiles;
+#[path = "integration/target_cpu_refusal.rs"]
+mod target_cpu_refusal;
 
 #[path = "integration/root_extern_lib.rs"]
 mod root_extern_lib;
@@ -805,3 +809,6 @@ mod loop_arena_array_ir;
 
 #[path = "integration/enum_payload_matrix.rs"]
 mod enum_payload_matrix;
+
+#[path = "integration/param_readonly_struct_ir.rs"]
+mod param_readonly_struct_ir;

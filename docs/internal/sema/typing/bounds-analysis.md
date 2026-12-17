@@ -62,6 +62,7 @@ elision. The rule:
 | `range` | `Range` | `StaticRangeBelowLength` |
 | `bounds_dom` / `bounds_redundancy` | `BoundsDom` / `BoundsRedundancy` | `DominatingGuard` |
 | `relational` / `fault_lower` | `Relational` / `FaultLower` | `RelationalUpperAndLower` |
+| `relational`, a restated loop precheck (upper half only) | `Relational` | `RelationalUpperBound` |
 | `loop_bounds_hoist` | `LoopBoundsHoist` | `HoistedPrecheck` |
 
 A helper that decides an elision returns the verdict (`#[must_use]`) and its

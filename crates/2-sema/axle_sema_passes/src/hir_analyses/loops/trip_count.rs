@@ -9,9 +9,9 @@
 //!
 //! # What is proven, and what is not
 //!
-//! Three shapes are proven, one per kind of induction:
+//! Four shapes are proven, one per kind of induction:
 //!
-//! - **Additive** — `for x of lo..hi` with two integer-literal bounds,
+//! - **Additive range** — `for x of lo..hi` with two integer-literal bounds,
 //!   whose iteration count is the span itself. That count is exact, so the
 //!   weight derived from it is exact too.
 //! - **Bounded** — the same range where a bound is a read of a bounded slot
@@ -24,6 +24,13 @@
 //!   integer type. That bound is loose, not exact, and
 //!   [`crate::hir_analyses::mul_induction`] carries the reasoning and the positivity
 //!   proof it rests on.
+//! - **Additive counter** — `while (c < LIMIT) { …; c = c + STEP }` with `c`
+//!   set to a literal before the loop, bounded by the span over the step.
+//!   A `break` can shorten the loop, so that bound is an upper bound, and
+//!   [`additive_while`] carries the conditions it rests on.
+//!
+//! A `while` is tried against the multiplicative prover first, then the
+//! additive one; the refusal names both in that order.
 //!
 //! Every other loop stays [`HirTripCount::Unknown`] and codegen keeps the
 //! untightened default — the same weight it carried before this pass
@@ -52,27 +59,41 @@ use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::int::bounded_slots::BoundedSlots;
+use axle_sema_facts::place::addr_taken;
+use axle_sema_facts::place::addr_taken::AddressTaken;
 
+use self::additive_while::CounterFacts;
 use crate::hir_analyses::mul_induction;
+
+mod additive_while;
 
 /// Walk every function body and stamp `meta.trip_count` on each loop
 /// whose iteration count this pass can bound.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
-        // The multiplicative bound needs the induction variable's integer
-        // type for its overflow ceiling, and the local table is the only
-        // place that carries it.
+        // Both counter provers need the induction variable's integer type for
+        // their overflow ceiling, and the local table is the only place that
+        // carries it. The additive one also needs to know which locals the
+        // function hands the address of, since a store through that address
+        // is a write no statement of the loop shows.
         let local_tys: HashMap<LocalId, HirType> =
             f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
         let slots = BoundedSlots::of(f);
-        let mut annotator = TripCountAnnotator { local_tys, slots };
+        let address_taken = addr_taken::collect(&f.body);
+        let mut annotator = TripCountAnnotator {
+            local_tys,
+            slots,
+            address_taken,
+        };
         annotator.visit_block(&mut f.body);
     }
 }
 
+#[derive(Default)]
 struct TripCountAnnotator {
     local_tys: HashMap<LocalId, HirType>,
     slots: BoundedSlots,
+    address_taken: AddressTaken,
 }
 
 impl HirVisitMut for TripCountAnnotator {
@@ -85,17 +106,36 @@ impl HirVisitMut for TripCountAnnotator {
             if !matches!(block.stmts[i].kind, HirStmtKind::While(_)) {
                 continue;
             }
+
             // Split so the loop and its predecessor are borrowed apart.
             let (before, from_loop) = block.stmts.split_at_mut(i);
             let Some(stmt) = from_loop.first_mut() else {
                 continue;
             };
+
             let HirStmtKind::While(w) = &mut stmt.kind else {
                 continue;
             };
-            let trip_count = mul_induction::while_trip_count(w, before.last(), &self.local_tys);
+
+            let multiplicative = mul_induction::while_trip_count(w, before.last(), &self.local_tys);
+            let (trip_count, shape) = match multiplicative {
+                HirTripCount::AtMost(_) => (multiplicative, "multiplicative while"),
+                HirTripCount::Unknown => {
+                    let counters = CounterFacts {
+                        local_tys: &self.local_tys,
+                        address_taken: &self.address_taken,
+                    };
+
+                    match counters.while_trip_count(w, before) {
+                        additive @ HirTripCount::AtMost(_) => (additive, "additive while"),
+                        HirTripCount::Unknown => {
+                            (HirTripCount::Unknown, "multiplicative or additive while")
+                        }
+                    }
+                }
+            };
             w.meta.set_trip_count(trip_count);
-            record_trip(w.condition.id, w.meta.trip_count, "multiplicative while");
+            record_trip(w.condition.id, w.meta.trip_count, shape);
         }
         // Canonical descent, so a loop nested in a body, a branch arm, or
         // a block-expression tail is reached exactly as before.
@@ -107,8 +147,9 @@ impl HirVisitMut for TripCountAnnotator {
         // arm, or a block-expression tail is reached exactly as the
         // sibling per-loop stamps reach it.
         walk_hir_stmt_mut(self, stmt);
+
         // `DoWhile` / `ForLoop` keep the `Unknown` default: nothing here bounds a loop
-        // whose exit test is neither a literal range nor a multiplicative growth test.
+        // whose exit test is neither a literal range nor a counter test.
         // Writing the default back would obscure that they are unclassified.
         if let HirStmtKind::ForOf(fo) = &mut stmt.kind {
             fo.meta
@@ -169,16 +210,20 @@ fn bounded_range_trip_count(iterable: &HirExpr, slots: &BoundedSlots) -> HirTrip
     let HirExprKind::RangeBinary(range) = &iterable.kind else {
         return HirTripCount::Unknown;
     };
+
     let (Some(lo), Some(hi)) = (slots.value_of(&range.lo), slots.value_of(&range.hi)) else {
         return HirTripCount::Unknown;
     };
+
     let inclusion = match range.inclusive {
         true => RangeInclusion::Inclusive,
         false => RangeInclusion::Exclusive,
     };
+
     let Some(ceiling) = trip_ceiling(lo, hi, inclusion) else {
         return HirTripCount::Unknown;
     };
+
     let Ok(ceiling) = u32::try_from(ceiling) else {
         return HirTripCount::Unknown;
     };
@@ -192,10 +237,12 @@ fn literal_range_trip_count(iterable: &HirExpr) -> HirTripCount {
     let HirExprKind::RangeBinary(r) = &iterable.kind else {
         return HirTripCount::Unknown;
     };
+
     let Some(count) = axle_hir::query::trip_count::const_trip_count(&r.lo, &r.hi, r.inclusive)
     else {
         return HirTripCount::Unknown;
     };
+
     // Past `u32::MAX` the loop is far beyond any count that could tighten
     // the default weight, so there is nothing to gain by carrying it.
     let Ok(count) = u32::try_from(count) else {
@@ -266,6 +313,7 @@ mod tests {
         TripCountAnnotator {
             local_tys: HashMap::new(),
             slots,
+            address_taken: AddressTaken::default(),
         }
     }
 

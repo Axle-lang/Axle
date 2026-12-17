@@ -40,10 +40,9 @@ Every method is a `static fn` dispatched directly (`Console::println(x)`), not a
 | `i32`, `i64`, `f64`, `bool` | codegen typed-variadic builtin | `axle_printf_d`, `axle_printf_ld`, `axle_printf_f`, `axle_printf_d` |
 | Mixed arguments | typed-variadic | one `axle_printf_*` call per argument |
 
-The comment block at the top of `console.axle` names the same mapping. The
-variadic form is codegen's, not the class's: `builtins/print/` emits one typed call per
-argument, with the newline folded into the last argument's format; only a
-zero-argument `println()` emits `axle_printf_0("\n")`.
+The comment block at the top of `console.axle` names the same mapping.
+
+The variadic form is codegen's, not the class's. `builtins/print/` emits one typed call per argument, with the newline folded into the last argument's format. Only a zero-argument `println()` emits `axle_printf_0("\n")`.
 
 ## Bare prelude builtins
 
@@ -78,8 +77,10 @@ visible in the output.
 | `Console::flush()` | stdout | — | `fflush(stdout)` |
 
 `Console` covers stdout and stderr. Stdin input is provided by `std::io::Scanner`.
-The `FILE*` handles come from the `axle_libc_stdout` and `axle_libc_stderr`
-accessors in `ffi/stdio_streams.rs`. `stderr` is unbuffered, so `Console` has no flush for it.
+
+The `FILE*` handles come from the `axle_libc_stdout` and `axle_libc_stderr` accessors in `ffi/stdio_streams.rs`.
+
+`stderr` is unbuffered, so `Console` has no flush for it.
 
 Full signatures live next to the implementation in `crates/4-runtime/axle_runtime/axle/console.axle` (the static class + libc bindings).
 

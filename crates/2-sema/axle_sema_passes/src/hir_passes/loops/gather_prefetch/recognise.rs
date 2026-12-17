@@ -14,7 +14,8 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
 use axle_sema_decisions::Blocker;
-use axle_sema_facts::place::index::{classify, IndexClass};
+use axle_sema_facts::place::index::IndexClass;
+use axle_sema_facts::place::induction::LoopInductions;
 
 /// One recognised gather, with everything the rewrite needs.
 ///
@@ -78,6 +79,7 @@ pub(super) fn find(body: &HirBlock, induction: LocalId) -> Result<Gather, Blocke
         refused: None,
     };
     walk_hir_block(&mut scan, body);
+
     match (scan.found, scan.refused) {
         (Some(g), _) => Ok(g),
         (None, Some(b)) => Err(b),
@@ -126,6 +128,7 @@ impl HirVisit for Scan {
                 None => {}
             }
         }
+
         // The same rule one level down: an operator that evaluates a child only
         // sometimes puts that child on a path the head of the body is not on.
         if evaluates_a_child_conditionally(&expr.kind) {
@@ -180,11 +183,13 @@ fn gather_at(
     let HirExprKind::Index(outer) = &expr.kind else {
         return None;
     };
+
     // Both arrays are named by a bare local, because each is emitted a second
     // time: an expression would be re-evaluated, and may not answer twice.
     if !matches!(outer.receiver.kind, HirExprKind::Local(_)) {
         return None;
     }
+
     Some(qualify(outer, induction, body_locals))
 }
 
@@ -197,19 +202,24 @@ fn qualify(
 ) -> Result<Gather, Blocker> {
     // Scattered — an affine walk is already prefetched by the hardware, so the
     // instruction would cost without buying anything back.
-    if classify(&outer.idx, induction) != IndexClass::Scattered {
+    let own = LoopInductions::own(induction);
+
+    if own.class_of(&outer.idx) != IndexClass::Scattered {
         return Err(Blocker::AccessAlreadyWalksInStep);
     }
 
     let HirExprKind::Index(inner) = &outer.idx.kind else {
         return Err(Blocker::IndexIsNotAnArrayRead);
     };
+
     if !matches!(inner.receiver.kind, HirExprKind::Local(_)) {
         return Err(Blocker::IndexIsNotAnArrayRead);
     }
-    if classify(&inner.idx, induction) != IndexClass::Affine {
+
+    if own.class_of(&inner.idx) != IndexClass::Affine {
         return Err(Blocker::IndexArrayNotReadInStep);
     }
+
     // Affine says the index *moves in step*. It does not say the expression can
     // be run again — and this pass emits it twice more.
     if !rematerialisable(&inner.idx) {
@@ -228,6 +238,7 @@ fn qualify(
     if !elem.is_value_primitive() {
         return Err(Blocker::ElementTypeNotScalar);
     }
+
     let index_elem = inner
         .receiver
         .ty

@@ -17,10 +17,14 @@ wire spelling stable. The code-by-code detail is in
 
 The CLI renders through `ariadne` (spans and coloured labels). Each phase carries
 its own error type — `LexError`, `ParseError`, `SemanticError`, `CodegenError` —
-and every one of them is an error. There is no separate severity value:
-`axle_cli` renders each report as `ReportKind::Error`. Editor lints
-(`axle.unused`, `axle.unused-var`) are computed by the LSP itself
-(`axle_lsp::lints`) directly from the HIR, outside the sema diagnostic stream.
+and every one of them is an error.
+
+There is no separate severity value: `axle_cli` renders each report as
+`ReportKind::Error`.
+
+Editor lints (`axle.unused`, `axle.unused-var`) are computed by the LSP itself
+(`axle_lsp::lints`) directly from the HIR. They sit outside the sema diagnostic
+stream.
 
 | Phase | Error type | Span | Hint | LSP `code` |
 |---|---|---|---|---|
@@ -72,11 +76,13 @@ a form tools (the LSP) can act on without parsing prose:
   is defined once by the `error_code_wire!` macro, whose `stable_id` match is
   exhaustive. A new `ErrorCode` variant that is not listed fails to compile.
 - **`SemanticError.data: SemanticErrorData`** — an optional structured payload
-  (serde). It defaults to `None`. Factories with an actionable fix set it through
-  `with_data`: `UndefinedName` (E0002, `undefined_variable`) and
-  `StdlibTypeNeedsUse` (E0002, `stdlib_type_needs_use`). The LSP serialises it
-  into `Diagnostic.data`, and its `code_actions` provider reads the typed fields
-  first and falls back to the message only when `data` is absent.
+  (serde). It defaults to `None`.
+  - Factories with an actionable fix set it through `with_data`: `UndefinedName`
+    (E0002, `undefined_variable`) and `StdlibTypeNeedsUse` (E0002,
+    `stdlib_type_needs_use`).
+  - The LSP serialises it into `Diagnostic.data`. Its `code_actions` provider
+    reads the typed fields first, and falls back to the message only when `data`
+    is absent.
 
 ## Style guide
 

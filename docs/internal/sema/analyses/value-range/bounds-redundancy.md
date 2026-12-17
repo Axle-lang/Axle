@@ -58,7 +58,7 @@ value (`a[v + 2]; v = 100000; a[v];` stays checked).
 |---|---|
 | `run.rs` | the pass body: scans each rewritable body into accesses, then elides every access a dominating, wider guard covers (`cover_gap` is the rule; `compute_elide` applies it) |
 | `scan.rs` + `spine.rs` | one structured walk of a body, run twice over the same HIR: **Build** wires the block-granularity CFG through the kernel `StructuredBuilder` and records each straight-line index access in evaluation order, **Stamp** flips the guard of every access whose sequence number was elided |
-| `access.rs` | `Access` records and `affine_of`, which reduces an index to `var + off` (a literal, a bare local, or `local ± literal`) and rejects a variable the body reassigns or takes the address of |
+| `access.rs` | `Access` records and `affine_of`, which reads the shared affine-shape recogniser in `affine.rs` (a literal, a bare local, or `local ± literal`, with an unsigned subtraction refused) and rejects a variable the body reassigns or takes the address of |
 | `miss.rs` | the decision-journal verdicts |
 
 The sequence number is identity enough across the two walks, so no node id is

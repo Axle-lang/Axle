@@ -2,6 +2,7 @@
 //! by address.
 
 use std::collections::HashMap;
+use std::mem;
 
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
@@ -73,6 +74,8 @@ impl Callees {
                 trait_id,
                 method_index,
             } => {
+                // A trait object is a class handle, never a struct's storage:
+                // its receiver slot holds the pointer the handle already is.
                 let after_receiver = self.contracts.get(&(*trait_id, *method_index))?;
                 let mut passing = vec![ParamPassing::ByValue];
                 passing.extend(after_receiver);
@@ -93,13 +96,16 @@ pub(super) fn run(program: &mut HirProgram) {
     if callees.is_empty() {
         return;
     }
+
     let mut lender = Lender {
         callees: &callees,
         ids: program.take_node_id_allocator(),
     };
+
     for f in &mut program.functions {
         lender.visit_block(&mut f.body);
     }
+
     for l in &mut program.lambdas {
         lender.visit_lambda(l);
     }
@@ -109,12 +115,6 @@ pub(super) fn run(program: &mut HirProgram) {
 struct Lender<'a> {
     callees: &'a Callees,
     ids: NodeIdAllocator,
-}
-
-impl Lender<'_> {
-    fn lend(&mut self, place: HirExpr) -> HirExpr {
-        AddressLender { ids: &mut self.ids }.lend(place)
-    }
 }
 
 /// Takes the address of a place, minting the node that holds it.
@@ -145,12 +145,16 @@ impl HirVisitMut for Lender<'_> {
         let HirExprKind::Call(call) = &mut expr.kind else {
             return;
         };
+
         let Some(passing) = self.callees.argument_passing(&call.target) else {
             return;
         };
+
         for (arg, passing) in call.args.iter_mut().zip(passing) {
             if passing == ParamPassing::ByAddress {
-                *arg = self.lend(arg.clone());
+                let spent = HirExpr::new(arg.id, arg.span, arg.ty.clone(), HirExprKind::Error);
+                let place = mem::replace(arg, spent);
+                *arg = AddressLender { ids: &mut self.ids }.lend(place);
             }
         }
     }

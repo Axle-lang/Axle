@@ -695,6 +695,18 @@ pub const CODEGEN_UNIT_MIN_WEIGHT: u64 = 10_000;
 /// unbounded number of threads.
 pub const CODEGEN_UNITS_MAX: usize = 8;
 
+/// Largest expanded size, in statements, of a body that carries no inline stamp
+/// and that a split build still defines in every unit.
+///
+/// A body owned by one unit is a `declare` in the others, so the inliner there
+/// can never fold it and every call into it stays a call. Sema stamps `Hint`
+/// only up to [`INLINE_HINT_STMT_THRESHOLD`], yet a body well past that is
+/// still small enough for LLVM's cost model to fold at a hot call site. This
+/// ceiling is the point where the fixed cost of lowering the body once per unit
+/// stops being repaid by letting every unit's model see it: past it a body is
+/// owned by one unit, as a large function always was.
+pub const CODEGEN_UNIT_REPLICATE_MAX_STMTS: u32 = 64;
+
 const _: () = assert!(SIMD_AVX2_LANE_BITS.count_ones() == 1);
 const _: () = assert!(SIMD_AVX512_LANE_BITS.count_ones() == 1);
 const _: () = assert!(SIMD_BASELINE_LANE_BITS < SIMD_AVX2_LANE_BITS);
@@ -720,6 +732,9 @@ const _: () = assert!(SMALL_TRIP_MAX > 0);
 // a zero floor would split every hello-world.
 const _: () = assert!(CODEGEN_UNITS_MAX > 0);
 const _: () = assert!(CODEGEN_UNIT_MIN_WEIGHT > 0);
+// A ceiling under the hint tier would replicate fewer bodies than the tier
+// already does and leave the rule it extends with nothing to add.
+const _: () = assert!(CODEGEN_UNIT_REPLICATE_MAX_STMTS as usize >= INLINE_HINT_STMT_THRESHOLD);
 
 /// Largest byte count a single `readAsync` may ask the reactor for, whatever
 /// the caller passed.

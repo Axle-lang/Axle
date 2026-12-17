@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
 use axle_interval::{Interval, POS_INF};
@@ -13,7 +14,9 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
-use super::run;
+use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
+
+use super::{run, PASS_NAME};
 
 /// The node id of the count expression the fixtures allocate with.
 const COUNT_NODE: u32 = 7;
@@ -64,6 +67,17 @@ fn array_repeat() -> HirExpr {
     )
 }
 
+/// A body of the one statement `allocation`.
+fn body_of(allocation: HirExpr) -> HirBlock {
+    HirBlock::new(
+        vec![HirStmt::new(
+            HirStmtKind::Expression(allocation),
+            Span::dummy(),
+        )],
+        Span::dummy(),
+    )
+}
+
 /// The proof `run` leaves on `allocation`, with `interval` recorded for the
 /// count node.
 fn stamped(
@@ -78,13 +92,7 @@ fn stamped(
     }
     program.push_function(HirFunction {
         name: "mk".into(),
-        body: HirBlock::new(
-            vec![HirStmt::new(
-                HirStmtKind::Expression(allocation),
-                Span::dummy(),
-            )],
-            Span::dummy(),
-        ),
+        body: body_of(allocation),
         ..Default::default()
     });
     run(&mut program);
@@ -199,4 +207,137 @@ fn test_count_proof_reaches_the_headered_array_repeat() {
     let unproven = stamped(array_repeat(), None, false);
     assert_eq!(unproven.check, ArrayCountCheck::RequireNonNegative);
     assert_eq!(unproven.ceiling, CountCeiling::Unproven);
+}
+
+// ── The decision journal ────────────────────────────────────────────
+
+/// The proof `run` leaves on `allocation` and the lines it filed, with a
+/// recorder live.
+fn journalled(allocation: HirExpr, interval: Option<Interval>) -> (ArrayCountProof, Vec<Decision>) {
+    let recording = recorder().expect("a fresh thread is not recording");
+    let proof = stamped(allocation, interval, false);
+    (proof, recording.take())
+}
+
+/// The two lines an allocation files: the sign guard, then the size ceiling.
+fn guard_lines(log: Vec<Decision>) -> (Decision, Decision) {
+    assert_eq!(log.len(), 2, "one line per guard: {log:?}");
+    let mut lines = log.into_iter();
+    let sign = lines.next().expect("the sign line is first");
+    let ceiling = lines.next().expect("the ceiling line is second");
+    for line in [&sign, &ceiling] {
+        assert_eq!(line.subject, Subject::ArrayCountGuard);
+        assert_eq!(line.node, Some(HirNodeId::new(0)));
+        assert_eq!(line.pass, PASS_NAME);
+    }
+    (sign, ceiling)
+}
+
+#[test]
+fn test_journal_bounded_nonnegative_count_files_both_rules() {
+    let (_, log) = journalled(new_array(), range(0, CEILING));
+    let (sign, ceiling) = guard_lines(log);
+    assert_eq!(
+        sign.outcome,
+        Outcome::Applied(Reason::ProvenNonNegativeCount)
+    );
+    assert_eq!(ceiling.outcome, Outcome::Applied(Reason::CountBoundedAbove));
+    assert!(ceiling.detail.contains("100"), "{}", ceiling.detail);
+}
+
+#[test]
+fn test_journal_count_without_an_interval_names_the_missing_range_twice() {
+    let (_, log) = journalled(new_array(), None);
+    let (sign, ceiling) = guard_lines(log);
+    assert_eq!(
+        sign.outcome,
+        Outcome::Declined(Blocker::CountRangeNotProven)
+    );
+    assert_eq!(
+        ceiling.outcome,
+        Outcome::Declined(Blocker::CountRangeNotProven)
+    );
+}
+
+#[test]
+fn test_journal_count_with_a_negative_floor_names_the_floor_twice() {
+    let (_, log) = journalled(new_array(), range(-1, CEILING));
+    let (sign, ceiling) = guard_lines(log);
+    assert_eq!(sign.outcome, Outcome::Declined(Blocker::CountMayBeNegative));
+    assert_eq!(
+        ceiling.outcome,
+        Outcome::Declined(Blocker::CountMayBeNegative)
+    );
+}
+
+/// The floor and the ceiling are separate questions: an unbounded count drops
+/// only the sign guard, and the ceiling line says why it is not discharged.
+#[test]
+fn test_journal_count_unbounded_above_drops_only_the_sign_guard() {
+    let (_, log) = journalled(new_array(), range(0, POS_INF));
+    let (sign, ceiling) = guard_lines(log);
+    assert_eq!(
+        sign.outcome,
+        Outcome::Applied(Reason::ProvenNonNegativeCount)
+    );
+    assert_eq!(
+        ceiling.outcome,
+        Outcome::Declined(Blocker::CountNotBoundedAbove)
+    );
+}
+
+#[test]
+fn test_journal_count_of_the_empty_interval_says_it_is_unreachable() {
+    let (_, log) = journalled(new_array(), Some(Interval::Empty));
+    let (sign, ceiling) = guard_lines(log);
+    assert_eq!(
+        sign.outcome,
+        Outcome::Declined(Blocker::CountRangeNotProven)
+    );
+    assert!(sign.detail.contains("empty"), "{}", sign.detail);
+    assert!(ceiling.detail.contains("empty"), "{}", ceiling.detail);
+}
+
+#[test]
+fn test_journal_array_repeat_files_the_same_two_lines() {
+    let (_, log) = journalled(array_repeat(), range(0, CEILING));
+    let (sign, ceiling) = guard_lines(log);
+    assert_eq!(
+        sign.outcome,
+        Outcome::Applied(Reason::ProvenNonNegativeCount)
+    );
+    assert_eq!(ceiling.outcome, Outcome::Applied(Reason::CountBoundedAbove));
+}
+
+/// A template body is emitted by no one: it is stamped, and nothing is filed
+/// for it.
+#[test]
+fn test_journal_template_body_files_nothing() {
+    let mut program = HirProgram::new();
+    program.push_function(HirFunction {
+        name: "mk".into(),
+        body: body_of(new_array()),
+        is_template_body: true,
+        ..Default::default()
+    });
+    let recording = recorder().expect("a fresh thread is not recording");
+    run(&mut program);
+    assert!(recording.take().is_empty());
+}
+
+/// The journal reads the verdicts the stamp is written from: the same
+/// allocation is stamped the same with a recorder open or not.
+#[test]
+fn test_journal_stamp_is_unchanged_by_recording() {
+    for interval in [
+        None,
+        range(0, CEILING),
+        range(-1, CEILING),
+        range(0, POS_INF),
+        Some(Interval::Empty),
+    ] {
+        let quiet = stamped(new_array(), interval, false);
+        let (noisy, _) = journalled(new_array(), interval);
+        assert_eq!(quiet, noisy, "interval {interval:?}");
+    }
 }

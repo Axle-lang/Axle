@@ -236,6 +236,172 @@ impl Blocker {
                 "store a fresh or moved object in the `dyn` slot, or hold the object by its \
                  concrete class"
             }
+            Blocker::SignatureSharedWithIndirectCallers => {
+                "call the function by name only: no function value, trait slot, `spawn` or \
+                 constructor reaching it"
+            }
+            Blocker::FunctionCallsItself => {
+                "split the recursion from the function that takes the struct"
+            }
+            Blocker::ParameterWrittenInBody => {
+                "copy the struct into a local before writing it, or declare the parameter `mut`"
+            }
+            Blocker::ParameterAddressTaken => {
+                "read the fields the callee needs, instead of lending the struct or a part of it"
+            }
+            Blocker::ParameterCapturedByClosure => {
+                "copy the fields the closure needs into locals first"
+            }
+            Blocker::StructFitsInArgumentRegisters => {
+                "nothing — a struct this small is cheaper in registers than behind a pointer"
+            }
+            Blocker::OperandTypesDiffer => {
+                "cast the dividend to the type of the remainder before the `%`, so both read one integer type"
+            }
+            Blocker::DivisorNotMersenne => {
+                "divide by a literal `2^k - 1` with `k >= 2` (3, 7, 15, …, 2147483647), or accept the runtime division"
+            }
+            Blocker::DivisorShiftOutsideWidth => {
+                "take the remainder in an integer type wider than `k` bits, or accept the runtime division"
+            }
+            Blocker::DividendRangeNotProven => {
+                "bound the dividend where `range` can read it: a mask, a guard, or a non-negative source"
+            }
+            Blocker::DividendOutsideExactWindow => {
+                "prove the dividend non-negative and below `2^(2k) - 1`, with a sum the type holds: a mask, a smaller factor or a wider type"
+            }
+            Blocker::DividendNotCheapToRepeat => {
+                "bind the dividend to a local first and take the remainder of the local, or shrink it to a few effect-free operations"
+            }
+            Blocker::NoRecognisedGrowShape => {
+                "write the grow in one block as `let old = place; place = new T[n]; <copy>; free_array(old)`, or as `let new = new T[n]; <copy>; free_array(place); place = new`"
+            }
+            Blocker::ReleaseCarriesElementCleanup => {
+                "nothing — `realloc` moves elements and cannot run a per-element teardown, so a buffer of owning elements keeps its copy and its release"
+            }
+            Blocker::AllocationTierCannotRealloc => {
+                "allocate the replacement from the heap — no arena, stack or huge tier — and zero-fill it only when its elements own nothing"
+            }
+            Blocker::CopyNotALeadingPrefix => {
+                "copy the old buffer into the new one as a bulk copy of `0..n`, or a `while (i < n)` or `for (i of 0..n)` loop whose body is only `new[i] = old[i]`, stepping by one"
+            }
+            Blocker::CopyCounterNotProvenZero => {
+                "set the copy counter to the literal `0` in the last statement before the loop that names it"
+            }
+            Blocker::ReplacementAllocationNotAdjacent => {
+                "allocate the replacement right before the copy, with only plain bindings of pure arithmetic between them"
+            }
+            Blocker::CheckedCountMovesBeforeTheAllocation => {
+                "make the copy count a literal or a signed local that nothing between the allocation and the copy writes"
+            }
+            Blocker::OldBufferStillNamed => {
+                "stop naming the old buffer, or its snapshot, anywhere in the block but the grow itself"
+            }
+            Blocker::CountRangeNotProven => {
+                "bound the count where `range` can read it: a literal, a mask, a guard, or a length"
+            }
+            Blocker::CountMayBeNegative => {
+                "prove the count non-negative: a guard, or a non-negative source"
+            }
+            Blocker::CountNotBoundedAbove => {
+                "give the count a finite upper bound: a literal, a mask, or a guard `n <= limit`"
+            }
+            Blocker::BodyHoldsLoop => {
+                "take the loop out of the function, or accept that a loop may never end and so stays unclassified"
+            }
+            Blocker::BodyMayUnwind => {
+                "move the `throw`, `try` or `defer` into a caller, or accept the unclassified body"
+            }
+            Blocker::BodyReleasesStorage => {
+                "move the release out of the function, or accept that a body that frees keeps the conservative effect"
+            }
+            Blocker::BodySynchronizes => {
+                "move the `synchronized` region into a caller, or accept the conservative effect"
+            }
+            Blocker::BodyHoldsOpaqueStatement => {
+                "flatten the nested block, or move the `unsafe` region, nested item or `super(...)` call out of the body"
+            }
+            Blocker::BodyWritesMemory => {
+                "move the write into a caller, or accept that a writing body keeps the conservative effect"
+            }
+            Blocker::CalleeHasNoSummary => {
+                "call a function by name whose own body is classified and writes nothing; a method, trait, builtin or indirect call has no summary"
+            }
+            Blocker::ExpressionNotEffectFree => {
+                "reduce the expression to arithmetic, a read through a place, or a call the pass can summarise"
+            }
+            Blocker::PatternReadsMemory => {
+                "match on integer, bool, char or `null` patterns, or move the string or struct match out of the function"
+            }
+            Blocker::NativeNotWhitelisted => {
+                "nothing — a foreign body is claimed only for a libm symbol; the runtime symbols are claimed by the backend's own catalogue"
+            }
+            Blocker::BodyResetsArena => {
+                "keep the arena out of the function, so no reset runs at its exit"
+            }
+            Blocker::BodyRunsOpaqueCode => {
+                "move the `spawn`, `await` or coroutine creation into a caller"
+            }
+            Blocker::CalleeTargetUnresolved => {
+                "call the function by name, so the call graph can follow it, instead of a trait slot, function value or import"
+            }
+            Blocker::CalleeMayFree => {
+                "make the callee the detail names free nothing, or call it from a function that does not need `nofree`"
+            }
+            Blocker::SomePathLeavesNormally => {
+                "make every path of the function throw, or declare it `@heat(cold)`"
+            }
+            Blocker::BothArmsLeaveColdly => {
+                "nothing — a weight steers one arm, and both of these are the unlikely one"
+            }
+            Blocker::ArgumentNotByValueScalar => {
+                "pass the callee scalars only, or read what it needs out of the aggregate into locals first"
+            }
+            Blocker::QuotientTruncatedToIndex => {
+                "keep the quotient at its own width, or accept the hardware division under the truncating cast"
+            }
+            Blocker::BranchOutsideAnyLoop => {
+                "nothing — outside a loop the branch runs once per call, and a hint would not repay itself"
+            }
+            Blocker::ConditionNotTwoLoadedValues => {
+                "order two values read from memory, with `<`, `<=`, `>` or `>=`, rather than a value against a name or an equality"
+            }
+            Blocker::ConditionFedByItsOwnResult => {
+                "compare values the arms do not assign; a running minimum is a loop-carried chain a select would slow"
+            }
+            Blocker::ParameterPassedMutable => {
+                "declare the parameter without `mut`, so it addresses a value the body cannot write"
+            }
+            Blocker::ParameterReadInBody => {
+                "stop the body reading through the parameter, or writing deeper than a direct store into it"
+            }
+            Blocker::DynamicArrayLengthHeaderIsRead => {
+                "nothing — a dynamic array's bounds guard reads its length header, so a write through it is never write-only"
+            }
+            Blocker::ParameterTypeHasNoCaptureGuarantee => {
+                "nothing — an array, function value, future or raw pointer is not a reference whose capture can be proven absent"
+            }
+            Blocker::LoadedPointerMayBeNull => {
+                "declare the field without `| null` if it is never null, or accept the load without the assumption"
+            }
+            Blocker::LoadReadsTheRawSlot => {
+                "nothing — a teardown or refcount read must be allowed to see the zero of a fresh instance"
+            }
+            Blocker::BindingNullabilityNotProven => {
+                "prove the binding non-null: assign it a fresh object, or guard it with a null test"
+            }
+            Blocker::CalledFromOutsideTheProgram => {
+                "drop the `extern \"C\"` export, or accept that the function keeps the C convention"
+            }
+            Blocker::FunctionAddressTaken => {
+                "call the function by name only: no function value, dispatch row or spawn target holding it"
+            }
+            Blocker::CalledThroughOtherLowerers => {
+                "nothing — a constructor, destructor or method is also called outside the call lowerer, which only the C convention serves"
+            }
+            Blocker::ArenaValueOutlivesIteration => {
+                "keep the arena value in a local the body declares, or stop the route the detail names"
+            }
         }
     }
 }
@@ -357,11 +523,108 @@ mod tests {
         );
     }
 
+    /// The remainder-fold, buffer-growth and array-count refusals each say what
+    /// to supply, and no two say the same thing.
+    #[test]
+    fn test_what_would_unblock_fold_growth_and_count_blockers_are_distinct() {
+        let blockers = [
+            Blocker::OperandTypesDiffer,
+            Blocker::DivisorNotMersenne,
+            Blocker::DivisorShiftOutsideWidth,
+            Blocker::DividendRangeNotProven,
+            Blocker::DividendOutsideExactWindow,
+            Blocker::DividendNotCheapToRepeat,
+            Blocker::NoRecognisedGrowShape,
+            Blocker::ReleaseCarriesElementCleanup,
+            Blocker::AllocationTierCannotRealloc,
+            Blocker::CopyNotALeadingPrefix,
+            Blocker::CopyCounterNotProvenZero,
+            Blocker::ReplacementAllocationNotAdjacent,
+            Blocker::CheckedCountMovesBeforeTheAllocation,
+            Blocker::OldBufferStillNamed,
+            Blocker::CountRangeNotProven,
+            Blocker::CountMayBeNegative,
+            Blocker::CountNotBoundedAbove,
+        ];
+        let answers: HashSet<&str> = blockers
+            .into_iter()
+            .map(Blocker::what_would_unblock)
+            .collect();
+        assert_eq!(answers.len(), blockers.len());
+    }
+
+    /// The effect, free and cold refusals each say what to change, and no two say
+    /// the same thing.
+    #[test]
+    fn test_what_would_unblock_effect_free_and_cold_blockers_are_distinct() {
+        let blockers = [
+            Blocker::BodyHoldsLoop,
+            Blocker::BodyMayUnwind,
+            Blocker::BodyReleasesStorage,
+            Blocker::BodySynchronizes,
+            Blocker::BodyHoldsOpaqueStatement,
+            Blocker::BodyWritesMemory,
+            Blocker::CalleeHasNoSummary,
+            Blocker::ExpressionNotEffectFree,
+            Blocker::PatternReadsMemory,
+            Blocker::NativeNotWhitelisted,
+            Blocker::BodyResetsArena,
+            Blocker::BodyRunsOpaqueCode,
+            Blocker::CalleeTargetUnresolved,
+            Blocker::CalleeMayFree,
+            Blocker::SomePathLeavesNormally,
+            Blocker::BothArmsLeaveColdly,
+        ];
+        let answers: HashSet<&str> = blockers
+            .into_iter()
+            .map(Blocker::what_would_unblock)
+            .collect();
+        assert_eq!(answers.len(), blockers.len());
+    }
+
+    /// The call-shape, attribute and arena-scope refusals each say what to
+    /// change, and no two say the same thing.
+    #[test]
+    fn test_what_would_unblock_call_shape_attribute_and_scope_blockers_are_distinct() {
+        let blockers = [
+            Blocker::ArgumentNotByValueScalar,
+            Blocker::QuotientTruncatedToIndex,
+            Blocker::BranchOutsideAnyLoop,
+            Blocker::ConditionNotTwoLoadedValues,
+            Blocker::ConditionFedByItsOwnResult,
+            Blocker::ParameterPassedMutable,
+            Blocker::ParameterReadInBody,
+            Blocker::DynamicArrayLengthHeaderIsRead,
+            Blocker::ParameterTypeHasNoCaptureGuarantee,
+            Blocker::LoadedPointerMayBeNull,
+            Blocker::LoadReadsTheRawSlot,
+            Blocker::BindingNullabilityNotProven,
+            Blocker::CalledFromOutsideTheProgram,
+            Blocker::FunctionAddressTaken,
+            Blocker::CalledThroughOtherLowerers,
+            Blocker::ArenaValueOutlivesIteration,
+        ];
+        let answers: HashSet<&str> = blockers
+            .into_iter()
+            .map(Blocker::what_would_unblock)
+            .collect();
+        assert_eq!(answers.len(), blockers.len());
+    }
+
+    /// A refusal that is a choice opens its answer with `nothing`.
+    #[test]
+    fn test_what_would_unblock_effect_and_cold_dead_ends_open_with_nothing() {
+        for blocker in [Blocker::NativeNotWhitelisted, Blocker::BothArmsLeaveColdly] {
+            let answer = blocker.what_would_unblock();
+            assert!(answer.starts_with("nothing"), "{blocker:?}: {answer}");
+        }
+    }
+
     /// Refusals with different missing premises get different answers, so the
     /// journal's repair line tells them apart.
     #[test]
     fn test_what_would_unblock_distinct_premises_get_distinct_answers() {
-        let answers: HashSet<&str> = [
+        let blockers = [
             Blocker::NoUpperRelation,
             Blocker::IndexNotProvenNonNegative,
             Blocker::DivisorNotProvenPositive,
@@ -372,10 +635,11 @@ mod tests {
             Blocker::CalleeIsExported,
             Blocker::DeclaredCold,
             Blocker::DeclaredNeverInline,
-        ]
-        .into_iter()
-        .map(Blocker::what_would_unblock)
-        .collect();
-        assert_eq!(answers.len(), 10);
+        ];
+        let answers: HashSet<&str> = blockers
+            .into_iter()
+            .map(Blocker::what_would_unblock)
+            .collect();
+        assert_eq!(answers.len(), blockers.len());
     }
 }

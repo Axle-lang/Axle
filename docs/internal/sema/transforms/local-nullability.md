@@ -76,7 +76,7 @@ call does. Both are conjunctions, so each is one system handed to the kernel's
 `dataflow::conjunctive::Requirements`, solved by a single propagation from what
 is refuted.
 
-```
+```text
  every body ──▶ BodyReading ──┬──▶ ProvenParams::of ─────────▶ proven slots
    (one walk)                 │      one system for the program:    │
                               │      slots + every provable local   │

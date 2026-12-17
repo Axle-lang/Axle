@@ -298,7 +298,7 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
             // freely.
             if let HirExprKind::CmpBinary(inner) = &outer.operand.kind {
                 if !inner.unified_ty.is_float() {
-                    let inverted = invert_cmp(inner.op);
+                    let inverted = inner.op.negated();
                     let lhs = inner.lhs.clone();
                     let rhs = inner.rhs.clone();
                     let unified_ty = inner.unified_ty.clone();
@@ -344,20 +344,6 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
             expr.kind = HirExprKind::BoolLiteral(folded);
         }
         _ => {}
-    }
-}
-
-/// Invert a comparison operator. `<` → `>=`, `==` → `!=`, etc. Used
-/// to fold `!(x < y)` into `x >= y` so codegen emits a single `icmp
-/// sge` instead of `icmp slt + xor i1 1`.
-fn invert_cmp(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Eq => CmpOp::NotEq,
-        CmpOp::NotEq => CmpOp::Eq,
-        CmpOp::Less => CmpOp::GreaterEq,
-        CmpOp::LessEq => CmpOp::Greater,
-        CmpOp::Greater => CmpOp::LessEq,
-        CmpOp::GreaterEq => CmpOp::Less,
     }
 }
 

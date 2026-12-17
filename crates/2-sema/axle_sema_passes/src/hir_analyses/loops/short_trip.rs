@@ -36,8 +36,8 @@
 //! The comparison is inclusive: the ceiling is the *most* iterations the loop can
 //! run, so a loop that can reach [`AUTOVEC_MIN_TRIP_COUNT`] mostly runs fewer, and
 //! at the ceiling the vector body would run once and be followed by its scalar
-//! epilogue. `loop_unroll` compares an exact literal count, which is the count
-//! itself, strictly.
+//! epilogue. `loop_unroll` compares its stamped bound strictly: an upper bound
+//! at the floor is not proven short, so the loop keeps its default.
 
 use std::collections::HashMap;
 
@@ -63,6 +63,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     if program.loop_guard_ranges.is_empty() {
         return;
     }
+
     let guards = &program.loop_guard_ranges;
     for f in program.functions.iter_mut() {
         let mut refiner = ShortLoopRefiner {
@@ -94,15 +95,18 @@ impl ShortLoopRefiner<'_> {
         if !matches!(w.meta.trip_count, HirTripCount::Unknown) {
             return;
         }
+
         let Some(ranges) = self.guards.get(&w.condition.id) else {
             return;
         };
+
         let Some(ceiling) = trip_ceiling(w, ranges, &self.address_taken) else {
             return;
         };
         if ceiling > AUTOVEC_MIN_TRIP_COUNT {
             return;
         }
+
         if w.meta.refine_inherited_to_no_vectorize() {
             file_refinement(w.condition.id, ceiling);
         }
@@ -165,6 +169,7 @@ impl Climb {
         let HirExprKind::CmpBinary(cmp) = &guard.kind else {
             return None;
         };
+
         let first = ranges.first_test;
         let every = ranges.every_test;
         let (counter, inclusive, start, limit) = match cmp.op {
@@ -174,15 +179,18 @@ impl Climb {
             CmpOp::GreaterEq => (&cmp.rhs, true, first.rhs, every.lhs),
             CmpOp::Eq | CmpOp::NotEq => return None,
         };
+
         let HirExprKind::Local(counter_id) = counter.kind else {
             return None;
         };
+
         let (start_lo, _) = endpoints(start)?;
         let (limit_lo, limit_hi) = endpoints(limit)?;
         let (_, counter_type_hi) = endpoints(int_type_range(&counter.ty)?)?;
         if start_lo < 0 || limit_lo < 0 || limit_hi == POS_INF {
             return None;
         }
+
         Some(Self {
             counter: counter_id,
             inclusive,
@@ -200,6 +208,7 @@ impl Climb {
         if self.limit_hi.checked_add(step)? > self.counter_type_hi {
             return None;
         }
+
         let span = self.limit_hi - self.start_lo;
         let count = match (self.inclusive, span) {
             (true, span) if span < 0 => 0,

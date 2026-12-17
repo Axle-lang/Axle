@@ -27,6 +27,12 @@ use super::{boost_cost, nested, random_access, small_unroll, strided, vector_mai
 /// mean two things. An unproven loop (`Unknown`) is not short: the default is to
 /// leave the back end alone. A bound that only the interval analyses prove is
 /// `short_trip`'s, which runs later and compares a ceiling inclusively.
+///
+/// `AtMost` is the exact span of a literal range or an upper bound from a
+/// bounded slot or a counting `while`. Reading it as `Exact` keeps the
+/// comparison strict, so a bound sitting on the floor is not called short: the
+/// loop may reach the floor, and only a bound strictly below it is proven too
+/// short.
 fn too_short_to_vectorize(trip_count: HirTripCount) -> bool {
     match trip_count {
         HirTripCount::Unknown => false,
@@ -45,6 +51,7 @@ pub(super) fn decide_no_induction(meta: &HirLoopMeta, body: &HirBlock) -> Verdic
     if let Some(hint) = meta.vectorize_hint {
         return Verdict::new(LoopUnrollDirective::Source(hint), Cause::SourceAnnotation);
     }
+
     if too_short_to_vectorize(meta.trip_count) {
         return Verdict::new(
             LoopUnrollDirective::NoVectorize,
@@ -57,6 +64,7 @@ pub(super) fn decide_no_induction(meta: &HirLoopMeta, body: &HirBlock) -> Verdic
             Cause::VectorMainLoop,
         );
     }
+
     if strided::is_strided_scatter(body) {
         return Verdict::new(LoopUnrollDirective::NoVectorize, Cause::StridedScatter);
     }
@@ -79,18 +87,21 @@ pub(super) fn decide_for_with_induction(
     if let Some(hint) = meta.vectorize_hint {
         return Verdict::new(LoopUnrollDirective::Source(hint), Cause::SourceAnnotation);
     }
+
     if small_unroll::is_small_const_zero_to_n(iterable) && nested::contains_heavy_inner_loop(body) {
         return Verdict::new(
             LoopUnrollDirective::Disable,
             Cause::SmallRangeOverHeavyInnerLoop,
         );
     }
+
     if too_short_to_vectorize(meta.trip_count) {
         return Verdict::new(
             LoopUnrollDirective::NoVectorize,
             Cause::TripCountBelowVectorFloor,
         );
     }
+
     if is_gather_body(body, induction) {
         return Verdict::new(
             LoopUnrollDirective::Boost(RANDOM_ACCESS_UNROLL_FACTOR_NONZERO),

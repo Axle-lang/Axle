@@ -46,17 +46,17 @@ pub(crate) fn lower<'ctx, 'hir>(
     if let Some(Some(g)) = cg.mcg.string_globals.get(idx) {
         return Ok(byte_ptr_of(cg, *g)?.into());
     }
-    let s = read::program::interned_string(cg, id)
+    let text = read::program::interned_string(cg, string)
         .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?;
     // `CString::new` rejects an interior NUL, which would truncate the C view.
     let cstr =
-        CString::new(s.as_bytes()).map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
+        CString::new(text.as_bytes()).map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
     let data = cstr.as_bytes_with_nul(); // payload + NUL
     let byte_len = (data.len() - 1) as u64;
 
     let i8_ty = cg.types().int(IntBits::B8);
     let i64_ty = cg.types().int(IntBits::B64);
-    let arr: Vec<Value<'ctx>> = data
+    let byte_values: Vec<Value<'ctx>> = data
         .iter()
         .map(|b| i8_ty.const_bits(u64::from(*b), SignFill::Zeroed).into())
         .collect();
@@ -66,7 +66,7 @@ pub(crate) fn lower<'ctx, 'hir>(
     let tagged_len = byte_len | limits::STRING_STATIC_LEN_TAG;
     let bytes = cg
         .types()
-        .const_array(i8_ty.into(), &arr)
+        .const_array(i8_ty.into(), &byte_values)
         .ok_or_else(|| internal_err(msg::STRING_LITERAL_NOT_CONSTANT))?;
     let init = cg.types().const_struct(
         &[

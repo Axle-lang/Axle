@@ -22,7 +22,12 @@ surfaces are layered from the cheapest to the widest; a property belongs at the 
 
 ## Samples and their headers
 
-- `compile_pass/` samples that carry `// EXPECTED_EXIT: N` are compiled and **run**; `// EXPECTED_STDERR: <text>` also asserts the program wrote that text. Every one of them is also held to **allocation balance**: the counting sweep (`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`) builds it with the allocation counter and requires as many releases as allocations. A sample that leaks for a known reason opts out on a line of its own, `// ALLOC_UNBALANCED: <reason>`; the reason is mandatory, the number of opt-outs has a ceiling that only goes down, and an opt-out whose counters meet fails the sweep, so a fix removes its markers. `// ALLOC_BALANCED` may still be written to say that balance is what the sample is about.
+- `compile_pass/` samples that carry `// EXPECTED_EXIT: N` are compiled and **run**. `// EXPECTED_STDERR: <text>` also asserts the program wrote that text.
+- Every `compile_pass` sample is also held to **allocation balance**. The counting sweep (`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`) builds it with the allocation counter and requires as many releases as allocations.
+  - A sample that leaks for a known reason opts out on a line of its own, `// ALLOC_UNBALANCED: <reason>`.
+  - The reason is mandatory, and the number of opt-outs has a ceiling that only goes down.
+  - An opt-out whose counters meet fails the sweep, so a fix removes its markers.
+  - `// ALLOC_BALANCED` may still be written to say that balance is what the sample is about.
 - `compile_fail/` samples carry `// EXPECT_ERROR: Exxxx` (the code is the contract).
 - `pending_features/` samples are kept as live documentation of what is tracked but unbuilt: skipped by sema and codegen, still lexed and parsed.
 - `tests/samples/problems/` is the Euler-style set: each program prints one line compared with a solutions file, with a pass floor that only ratchets up.
@@ -30,13 +35,13 @@ surfaces are layered from the cheapest to the widest; a property belongs at the 
 
 ## How the integration suite runs
 
-The harness fans samples out across a worker pool derived from the core count, bounded by a process-wide permit
-ceiling, because each sample spawns a compile and a link, so the number of live processes is what has to be bounded. Each test exe is
-owned by an RAII scratch object that removes it on every exit path, panics included. The three whole-corpus sweeps
-are `#[ignore]`d so the default run stays quick; CI and the definition of done run them explicitly. Readers over the
-emitted IR (a basic block, a function body, a symbol's call sites) live in `integration/ir_text.rs` and are reached
-through `support`; an IR guard reads the module **raw** when the point is what codegen emitted, and **optimised**
-when the point is what survived.
+The harness fans samples out across a worker pool derived from the core count, bounded by a process-wide permit ceiling. Each sample spawns a compile and a link, so the number of live processes is what has to be bounded.
+
+Each test exe is owned by an RAII scratch object that removes it on every exit path, panics included.
+
+The three whole-corpus sweeps are `#[ignore]`d so the default run stays quick. CI and the definition of done run them explicitly.
+
+Readers over the emitted IR (a basic block, a function body, a symbol's call sites) live in `integration/ir_text.rs` and are reached through `support`. An IR guard reads the module **raw** when the point is what codegen emitted, and **optimised** when the point is what survived.
 
 ## Choosing the layer for a new test
 

@@ -138,7 +138,9 @@ answers in refusals only:
 | lane load or store (`T.load(buf, i)`) | element tag | the element's tag | the element's alignment (see below) |
 
 The verdict is **the chain's, not the access's**. `(*p).f` addresses the bytes
-`p` names whatever the field was declared as. This is the spelling the FFI
+`p` names whatever the field was declared as.
+
+This is the spelling the FFI
 surface is written in: `extern "C" fn f(v : ptr<Vec3>)` reaches its argument as
 `(*v).x`.
 
@@ -166,7 +168,9 @@ They are stated together or not at all.
 The one claim a raw access may still carry is the alignment sema *proved* for
 its address: `AccessBytes::ReinterpretedAligned`, which `AliasTag::Aligned`
 carries to the load/store door. It states the alignment and nothing about the
-bytes. The bytes may still be read under another type, so there is no alias
+bytes.
+
+The bytes may still be read under another type, so there is no alias
 tag, no range and no definedness claim. The figure is narrowed a last time at
 the boundary through `ProvenAlignment::claim`, so a stamp cannot reach LLVM as
 an alignment no allocator on these targets returns.
@@ -276,7 +280,9 @@ matches the layout reconstructed from the class's facts:
 - no tag slot at all for a `Tagless` one, so "no header" is never read as
   "trailing tag".
 
-Offsets come from the same `TargetData` oracle the field GEPs use. Every
+Offsets come from the same `TargetData` oracle the field GEPs use.
+
+Every
 descriptor is written at the slot the layout **placed** its field in, through
 `ProgramCodegen::phys_field_index`, the one logical-to-physical door the field
 GEPs also go through. The layout packs a type's fields by descending alignment,
@@ -298,7 +304,9 @@ load-bearing. A `TypeId` is minted in registration order *within one
 compilation*, and this metadata outlives one. The stdlib compiles each `.axle`
 module to its own bitcode blob and the blobs are merged, at which point LLVM
 unifies TBAA type nodes **by name**. Keyed on the id, `axle_struct.7` named one
-class in one module and a different class in another. The merged module then
+class in one module and a different class in another.
+
+The merged module then
 declared two unrelated accesses to be the same type, and every optimisation
 above `-O1` believed it. The result was a field read answering with another
 object's bytes: nothing `module.verify()` can see, and a corrupted heap several
@@ -331,6 +339,7 @@ Two guards hold this. `tbaa_type_identity_ir.rs` reads the raw `-O0` module of
 the chunked loopback sample and refuses any struct node spelled with a stdlib
 class's bare name. The discriminator itself is the bare-name spelling, since the
 collision alone would redden nothing while the stdlib class names stay distinct.
+
 The end-to-end half is `tests/samples/compile_pass/net/http_loopback_*.axle`,
 rebuilt at `-O3` by `tbaa_o3.rs`. The HTTP client's message parser lives in one
 stdlib module and the classes it answers with live in another, so a real exchange
@@ -494,12 +503,36 @@ cold and hot patterns. The `BranchProfile` enum catalogues seven sites:
 | Profile | Emitted by | Sema input | Description |
 |---|---|---|---|
 | `ExceptionUnwind` | codegen | none | throw path after `axle_has_exception` poll |
-| `RuntimeErrorGuard` | codegen | none | divide-by-zero / OOM / bounds-check / arena trim guards, and the refcount underflow abort |
+| `RuntimeErrorGuard` | codegen | none | divide-by-zero / OOM / bounds-check / arena trim guards, and the refcount underflow abort: `(1, 2^31)`, see below |
 | `LastStrongRelease` | codegen | none | the refcount release arm (dtor + free): `(1 / 1)`, no direction claimed. A uniquely owned object releases every time |
 | `LoopContinuation(HirTripCount)` | codegen | `HirLoopMeta::trip_count` | back-edge weight *computed* from the sema trip-count bound, not tabulated. `n` visits give `(n, 1)`; unknown gives 1024; saturates at 1024 |
 | `NullCheck` | codegen | none | `??` / `?.` null-check branches (true = cold); weight swapped via `attach_flipped` |
 | `UserColdArm` | codegen | `HirProgram::cold_if_arms` | user `if` / `else` arm sema proved always-cold (by exit via throw or cold call, or by position as a fault guard) |
 | `ArenaChunkExhausted` | codegen | none | bump pointer overran the chunk, calls the slow path; weight swapped via `attach_flipped` |
+
+**An abort edge is weighed apart from an edge that rejoins.** LLVM's block
+frequencies conserve flow, so an edge that leaves the program takes its
+probability away from every block after it, once per execution of the guard.
+
+```
+ loop body ──► guard ──► abort edge        never rejoins: the flow it takes is gone
+                 │
+                 └─────► next iteration ─► … ─► code after the loop
+```
+
+| Abort weight against a loop weighed `1024:1` | Effect |
+|---|---|
+| `1:1000` | the loop leaves through its abort more often than not; the code after it is weighed as cold |
+| strictly larger than the back-edge weight compounded over three levels of nesting (`2^31` against `1024^3`) | the abort stays negligible however deep the guard sits |
+
+A call after the loop in the first case is a cold call site: the inliner holds
+it to the cold threshold, and a small `inlinehint` callee stays out of line.
+Which calls fall under it then depends on how many guarded loops precede them,
+which a split into codegen units changes.
+
+The arms that rejoin (`UserColdArm`, `ArenaChunkExhausted`) lose nothing
+downstream and keep `1:1000`. The guard is
+`axle_cli/tests/guarded_loop_call_site_opt.rs`, which reads the optimised IR.
 
 ## `!unpredictable` — a branch no predictor can learn
 
@@ -530,10 +563,13 @@ that leaves the function is not a cheap assignment.
 `RangeLoopPlan::trip_count`). All others are codegen-owned.
 
 **LoopContinuation details.** Sema proves two shapes through
-`hir_analyses::trip_count`: a literal-bounded `for-of` (exact), and a
-capacity-doubling `while` behind a positivity floor (a loose approximation). An
-unproven bound falls back to `UNKNOWN_LOOP_BACKEDGE_WEIGHT` (1024). That value is
-a heuristic default, not a claim. A proven bound saturates at the same 1024, so a
+`hir_analyses::trip_count`: a literal-bounded `for-of` (exact), a `while` whose
+counter steps by a literal against a literal limit (an upper bound, since a `break`
+shortens it), and a capacity-doubling `while` behind a positivity floor (a loose
+approximation). An unproven bound falls back to `UNKNOWN_LOOP_BACKEDGE_WEIGHT` (1024). That value is
+a heuristic default, not a claim.
+
+A proven bound saturates at the same 1024, so a
 proven loop is never weighted worse than an unproven one. The constant is
 codegen-local by design: sema stamps the *count*, never the weight. That is why
 it does not live in `axle_common::limits` with the thresholds the two crates

@@ -9,7 +9,7 @@
 //! `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>`) is guaranteed non-null
 //! by Axle's ownership system. Codegen reads `field.load_attrs.nonnull`
 //! and attaches the `!nonnull` metadata to the LLVM load instruction
-//! ; the predicate itself lives on [`HirType::is_nonnull_pointer`],
+//! instruction. The predicate itself lives on [`HirType::is_nonnull_pointer`],
 //! shared with the param side.
 //!
 //! # `!dereferenceable`
@@ -35,34 +35,34 @@
 //! receiver-non-null branch materialises the **declared** type, so that is
 //! the type tested. Peeling `expr.ty` instead stamps `!nonnull` on a load
 //! that reads a null slot, and LLVM deletes the branch that tests it.
+//!
+//! # The journal
+//!
+//! Each load that materialises a pointer wrapper — a non-null one or a
+//! nullable pointer wrapper — and each pointer-typed local, files the
+//! assumption it earned or the premise it lacked ([`verdict`], [`journal`]);
+//! the stamp is written from the same verdict. A load of anything else files
+//! nothing. The weak-handle and no-class-layout cases are filed as `!nonnull`
+//! without `!dereferenceable`; a nullable pointer wrapper and a raw-slot read
+//! file their refusal, in the line's words.
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::TypeId;
+use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::PointerNullability;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
-use axle_hir::program::HirProgram;
-use axle_hir::stmt::HirStmtKind;
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
-/// The pointee class id when `ty` is an `own` / `shared` / `borrow` /
-/// `arenaref` of a user class — the deref-eligible set. `weak` is
-/// deliberately excluded (its payload may already be freed, so its bytes
-/// are not guaranteed dereferenceable); `Nullable<T>` and non-class
-/// shapes yield `None`. Mirrors the parameter-side
-/// `attrs/param_attrs/dereferenceable.rs` gate.
-fn deref_class(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::HeapOwned(_)
-        | HirType::HeapShared(_)
-        | HirType::Borrow(_)
-        | HirType::ArenaRef(_, _) => ty.peel_class_id(),
-        _ => None,
-    }
-}
+use verdict::{BindingSite, BindingVerdict, LoadSite, LoadVerdict, SlotRead};
+
+mod journal;
+#[cfg(test)]
+mod journal_tests;
+mod verdict;
 
 /// Stamp the load `!nonnull` summary on both field accesses and local
 /// bindings. Field accesses carry an access-node payload
@@ -78,16 +78,31 @@ pub(crate) fn run(program: &mut HirProgram) {
     };
     p.visit_program(program);
     for f in program.functions.iter_mut() {
-        for local in f.locals.iter_mut() {
-            let load_nonnull =
-                local.ty.is_nonnull_pointer() && local.nullability == PointerNullability::NonNull;
-            local.set_load_nonnull(load_nonnull);
+        stamp_locals(f);
+    }
+}
+
+/// Stamp `load_nonnull` on every local of `f` and file the pointer-typed ones.
+fn stamp_locals(f: &mut HirFunction) {
+    let function = f.id;
+    let function_name = &f.name;
+    for local in f.locals.iter_mut() {
+        let verdict = BindingVerdict::of(&local.ty, local.nullability);
+        local.set_load_nonnull(verdict.is_some_and(BindingVerdict::is_nonnull));
+        if let Some(verdict) = verdict {
+            verdict.file(BindingSite {
+                function,
+                function_name,
+                local: &local.name,
+            });
         }
     }
 }
 
 #[derive(Default)]
 struct LoadAbiAttrsPass {
+    /// The function whose body is being walked, for the journal's lines.
+    function: Option<FunctionId>,
     /// Set while descending a statement whose field loads read the **slot as it
     /// is** — including the zero a fresh instance carries.
     ///
@@ -174,7 +189,7 @@ impl HirVisitMut for LoadAbiAttrsPass {
     /// be freed. Every other statement descends normally, so the guarantee is
     /// kept everywhere it holds — this removes the metadata from the loads the
     /// compiler synthesises for reclaim, not from the ones the program wrote.
-    fn visit_stmt(&mut self, stmt: &mut axle_hir::stmt::HirStmt) {
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         let raw = matches!(
             stmt.kind,
             HirStmtKind::Free(_)
@@ -192,27 +207,50 @@ impl HirVisitMut for LoadAbiAttrsPass {
         self.reads_raw_slot = outer;
     }
 
+    fn visit_function(&mut self, function: &mut HirFunction) {
+        let outer = self.function.replace(function.id);
+        visitor::walk_hir_function_mut(self, function);
+        self.function = outer;
+    }
+
     fn visit_expr(&mut self, expr: &mut HirExpr) {
+        self.weigh_load(expr);
+        walk_hir_expr_mut(self, expr);
+    }
+}
+
+impl LoadAbiAttrsPass {
+    /// Stamp and file the load a field access makes, when `expr` is one.
+    ///
+    /// The verdict is computed against the type the load materialises, before
+    /// `expr.kind` is borrowed mutably. A raw-slot read is filed and left
+    /// unstamped.
+    fn weigh_load(&self, expr: &mut HirExpr) {
+        let effective_ty = match &expr.kind {
+            HirExprKind::Field(_) => &expr.ty,
+            HirExprKind::SafeField(access) => self.safe_field_load_ty(access, &expr.ty),
+            _ => return,
+        };
+        let slot = match self.reads_raw_slot {
+            true => SlotRead::Raw,
+            false => SlotRead::Constructed,
+        };
+        let verdict = LoadVerdict::of(effective_ty, slot);
+        if let Some(verdict) = verdict {
+            verdict.file(LoadSite {
+                function: self.function,
+                node: expr.id,
+            });
+        }
         if self.reads_raw_slot {
-            walk_hir_expr_mut(self, expr);
             return;
         }
-        // Both facts are computed against the type the load materialises,
-        // before `expr.kind` is borrowed mutably.
-        let effective_ty = match &expr.kind {
-            HirExprKind::Field(_) => Some(&expr.ty),
-            HirExprKind::SafeField(access) => Some(self.safe_field_load_ty(access, &expr.ty)),
-            _ => None,
-        };
-        if let Some(ty) = effective_ty {
-            let nonnull = ty.is_nonnull_pointer();
-            let dereferenceable = deref_class(ty);
-            if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = &mut expr.kind {
-                f.load_attrs.nonnull = nonnull;
-                f.load_attrs.dereferenceable = dereferenceable;
-            }
+        let nonnull = verdict.is_some_and(LoadVerdict::is_nonnull);
+        let dereferenceable = verdict.and_then(LoadVerdict::dereferenceable_class);
+        if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = &mut expr.kind {
+            f.load_attrs.nonnull = nonnull;
+            f.load_attrs.dereferenceable = dereferenceable;
         }
-        walk_hir_expr_mut(self, expr);
     }
 }
 
@@ -222,7 +260,7 @@ impl HirVisitMut for LoadAbiAttrsPass {
 /// Split out because these are the reclaim-shaped reads the statement-kind match
 /// above cannot see: they carry no statement kind of their own, and the field
 /// load inside one reads a slot `zero_init` may have left at zero.
-fn refcount_statement(stmt: &axle_hir::stmt::HirStmt) -> bool {
+fn refcount_statement(stmt: &HirStmt) -> bool {
     let HirStmtKind::Expression(e) = &stmt.kind else {
         return false;
     };
@@ -237,7 +275,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::AccessBytes;
+    use axle_hir_core::verdict::{AccessBytes, PointerNullability};
 
     use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
     use axle_hir::program::{HirField, HirFunction, HirProgram, HirTypeDef};

@@ -91,13 +91,19 @@ For nodes whose source span covers more than the identifier (calls, struct liter
 | `HirStructInit` | `s.name_span` | `expr.span` |
 | `HirTypeDef::*` | none: `def.span` is the declaration's **first token** (`class`, `pub`, `@`) | n/a |
 
-A declaration's stamped span is its first token, not its name. That is true of a type head, a field (`pub(file) v : T` stamps `pub`), a trait method (`fn`), an enum variant and a parameter (`mut b : T` stamps `mut`). `decls.rs` therefore never paints the stamped span: it re-lexes a window from it and paints the first identifier spelled like the declared name (`binding_name_span`). Painting the stamped span would put the type colour on the keyword and hide the keyword's own colour.
+A declaration's stamped span is its first token, not its name. That is true of a type head, a field (`pub(file) v : T` stamps `pub`), a trait method (`fn`), an enum variant and a parameter (`mut b : T` stamps `mut`).
+
+`decls.rs` therefore never paints the stamped span: it re-lexes a window from it and paints the first identifier spelled like the declared name (`binding_name_span`). Painting the stamped span would put the type colour on the keyword and hide the keyword's own colour.
 
 The same recovery applies to a local (its span covers the whole `let` statement) and a global (its span covers the `let` / `const` keyword). A span from another source (a stdlib or synthesised declaration) yields no name and no token, because its offsets index a different text.
 
 For `ScopedPath { namespace, name }` the HIR carries a single span covering `Type::Name`. The collector splits it on `::` so each segment becomes a distinct token. See `TokenCollector::push_scoped_path`.
 
-**Static-path call split.** A static-path callee (`Console::print`, `Random::nextI32`) has a `callee_span` that covers the whole `Type::method` run, so painting it as one token would colour the type head like the method leaf. `push_callee` splits the span at the **last** `::`: the head takes its type kind (`named_type_token`, defaulting to `class`) and the leaf takes the call's `function` or `method`. A bare callee (`add`) has no `::` and emits one token. Both halves are rebuilt with `Span::with_source` carrying the original `SourceId`: a plain `Span::new` would stamp `SourceId::ANONYMOUS`, which the cross-source guard filters out, silently dropping the token.
+**Static-path call split.** A static-path callee (`Console::print`, `Random::nextI32`) has a `callee_span` that covers the whole `Type::method` run, so painting it as one token would colour the type head like the method leaf.
+
+`push_callee` splits the span at the **last** `::`: the head takes its type kind (`named_type_token`, defaulting to `class`) and the leaf takes the call's `function` or `method`. A bare callee (`add`) has no `::` and emits one token.
+
+Both halves are rebuilt with `Span::with_source` carrying the original `SourceId`. A plain `Span::new` would stamp `SourceId::ANONYMOUS`, which the cross-source guard filters out, silently dropping the token.
 
 For nodes whose span already equals the identifier (`Local`, `Param`, `Field`, literals, `self`), the collector pushes `expr.span` directly.
 
@@ -153,15 +159,21 @@ A keyword added to the lexer and not to `keyword_kind` is caught by a test that 
 
 **What the lexer settles that the HIR cannot.** A keyword inside a string literal or a comment is not a token, so it is never painted. A name written in a type position (`x : Foo`, `class A extends B : T`, a generic argument, a cast) has no HIR node, so it is matched by name.
 
-**Type-name precision.** The match rests on the surface convention: a type is PascalCase and a binding camelCase, as `type_refs.rs` documents. A registered type's bare name drops the crate path and the generic arguments (`Box` for `mathx::Box<i32>`). A binding that no HIR token covers and that is spelled like a type would be painted as the type. The HIR layer covers every local, parameter and field declaration, so the edge needs an unusual spot, such as a lowercase `type` alias that is also a name elsewhere.
+**Type-name precision.** The match rests on the surface convention: a type is PascalCase and a binding camelCase, as `type_refs.rs` documents. A registered type's bare name drops the crate path and the generic arguments (`Box` for `mathx::Box<i32>`).
+
+A binding that no HIR token covers and that is spelled like a type would be painted as the type. The HIR layer covers every local, parameter and field declaration, so the edge needs an unusual spot, such as a lowercase `type` alias that is also a name elsewhere.
 
 **SIMD sugar** mirrors the parser's decoder: `<numeric scalar>x<lanes>` with the lane counts of `axle_common::limits::SIMD_SURFACE_LANE_COUNTS`, the table the parser reads too (2, 4, 8, 16, 32 or 64). `i32x5` and `boolx4` stay ordinary names.
 
 ### Overlap rule: the HIR wins
 
-The collector pushes the HIR tokens first and the lexical ones last. The encoder sorts stably and drops a token equal to the one before it in line, column and length, so at one extent the first token pushed is the one sent. A lexical token never replaces a token sema decided that way. A field named like a class is a `property`, not a `class`. Two tokens that start together with different lengths are both sent (see the limits).
+The collector pushes the HIR tokens first and the lexical ones last. The encoder sorts stably and drops a token equal to the one before it in line, column and length, so at one extent the first token pushed is the one sent.
 
-Order is the whole mechanism. Moving the lexical pass before the HIR walk reverses the rule, and `hir_token_wins_over_the_lexical_guess_on_the_same_spelling` is the test that goes red.
+A lexical token never replaces a token sema decided that way. A field named like a class is a `property`, not a `class`. Two tokens that start together with different lengths are both sent (see the limits).
+
+Order is the whole mechanism. Moving the lexical pass before the HIR walk reverses the rule.
+
+Guard: `hir_token_wins_over_the_lexical_guess_on_the_same_spelling` is the test that goes red.
 
 ## Cross-source guard
 

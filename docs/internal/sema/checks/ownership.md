@@ -156,6 +156,7 @@ declare it, so a caller passing a shared receiver knows what can change.
 ## Flow lattice E0501-E0506
 
 `flow/` — fixpoint walker catching the branch- and loop-sensitive patterns a flat counter cannot:
+
 - Use-after-move on a CFG path
 - Double-move on a path
 - Inconsistent states at join (one branch moves, the other doesn't)
@@ -167,19 +168,19 @@ Each binding sits in one of six states (`flow/binding_state.rs`): `LiveOwned`,
 `LiveBorrow`, `Consumed { at }`, `Dropped { at }`, `MaybeDropped { at }`, and `MaybeConsumed { at }`
 — the "consumed on some paths but not others" state a branch join produces.
 `State::meet` is the branch-join reduction, defined arm-by-arm rather than by a
-catch-all: a `Consumed` on one side against a still-readable other widens to
-`MaybeConsumed` (the conditional-consume that fires E0505 on the next read);
-`Dropped` against a readable side widens to `MaybeDropped` (a `drop` on some paths only, reported where the binding leaves scope); a
-`MaybeConsumed` on either side sticks; and — the arm the catch-all would
-otherwise swallow — `Consumed × Consumed` stays `Consumed`, keeping the
-**earliest** span so the double-move diagnostic points at the first move
-(`if c { take(own w) } else { take(own w) }` is moved on every path).
+catch-all:
+
+- a `Consumed` on one side against a still-readable other widens to
+  `MaybeConsumed` (the conditional-consume that fires E0505 on the next read);
+- `Dropped` against a readable side widens to `MaybeDropped` (a `drop` on some paths only, reported where the binding leaves scope);
+- a `MaybeConsumed` on either side sticks;
+- the arm the catch-all would otherwise swallow: `Consumed × Consumed` stays `Consumed`, keeping the **earliest** span so the double-move diagnostic points at the first move (`if c { take(own w) } else { take(own w) }` is moved on every path).
 
 `BindingState::join` (`flow/binding_state.rs`), the per-binding algebra `State::meet`
 folds over every key, is total and commutative — every pair of states has a
 defined answer, so there is no unreachable-pair fallback to get wrong:
 
-```
+```text
    pre-branch state S
           │
    ┌──────┼──────┐            fork S once per arm (If / Ternary / Match /
@@ -212,7 +213,9 @@ read and where the binding leaves scope; `Consumed`/`LiveOwned`/`LiveBorrow` wid
 where the branches disagree (`E0505` on the next read); `Consumed` on both
 sides stays `Consumed`, keeping the earliest move's span so the double-move
 diagnostic names the first move, not the last one the walker happened to
-visit. A key present on only one side is kept as-is — absence means "this
+visit.
+
+A key present on only one side is kept as-is — absence means "this
 binding does not exist on that path", the opposite convention from the L0
 kernel's `MapLattice` (absence there means "unconstrained"), which is why
 this domain does not ride it.
@@ -221,7 +224,9 @@ The walker handles short-circuiting branch shapes (`If`, `Ternary`, `Match`,
 `MatchType`, `??` / `NullCoalesce`) with a clone-and-meet pattern: the per-arm
 state is forked from the pre-branch state, walked independently, then joined —
 `if` through `then.meet(&else)`, the multi-arm forms (`Match` / `MatchType`)
-through the shared `meet_all` fold. Expression-position arms ride
+through the shared `meet_all` fold.
+
+Expression-position arms ride
 `walk_branch_body`, the statement-position `if` its `walk_scoped_block`; both
 walk the arm and then **forget the arm's own block-scope locals** before the
 meet, so a `let` bound inside one alternative never leaks a binding into the
@@ -270,7 +275,9 @@ keeps its `LiveBorrow` contract: a write mutates *through* the binding and never
 transfers ownership, so a borrowed / `mut` param stays `LiveBorrow` (a later
 `own`-transfer still trips E0504) while only an owned param is restored to
 `LiveOwned`. A borrowed param never reaches `Consumed`, so its current state
-alone distinguishes the two. A rebind of the whole binding also drops the fields
+alone distinguishes the two.
+
+A rebind of the whole binding also drops the fields
 charged on it — a new object takes the old one's fields with it — and a **field**
 write (`h.buf = …`) puts a value back into that field, clearing the charge a
 transfer left there.

@@ -48,11 +48,13 @@ open (see Open questions).
 | `async fn` + `await` | coroutine state machine | `Future<T>` | shipped |
 | `gpu_enqueue(fn, ...)` | GPU worker | `Future<T>` | spec only |
 
-`await` lowers to one call, `axle_await`, which reads the entry kind out of
-the runtime's handle table and waits on whichever backing the entry holds (a
-task parks, a plain frame drives the loop); the HIR node (`HirAwait`) carries
-no backing choice. A GPU handle would slot in as
-one more entry kind consumed by `await`, keeping the awaiter side identical
+`await` lowers to one call, `axle_await`. It reads the entry kind out of the
+runtime's handle table and waits on whichever backing the entry holds: a task
+parks, or a plain frame drives the loop. The HIR node (`HirAwait`) carries no
+backing choice.
+
+A GPU handle would slot in as one more entry kind consumed by `await`, keeping
+the awaiter side identical
 ([`../concurrency/handle-space.md`](../concurrency/handle-space.md),
 [`runtime-abi.md`](runtime-abi.md)).
 

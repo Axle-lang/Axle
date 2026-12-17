@@ -94,8 +94,8 @@ fn seed_per_function_state(
 /// HIR analysis, because an AST-lowering site cannot see a call inside a stdlib
 /// container template cloned from `stdlib_meta.bin`. `uses_simd` and
 /// `uses_exceptions` are written at AST-lowering time and answer for what the
-/// user source spells; a `VectorBuiltin` or a `throw` that reaches the final
-/// HIR by any other route would find its half of the prologue skipped.
+/// user source spells; a `VectorBuiltin` or a `throw` that reaches the final HIR by
+/// any other route would find its half of the prologue skipped.
 fn emit_program_entry_prologue(
     emit: &mut EmitFnCtx<'_, '_, '_>,
     f: &HirFunction,
@@ -150,6 +150,7 @@ fn lower_body<'ctx, 'hir>(
             return Ok(());
         }
     }
+
     let v = cg.lower_expr(tail.ok_or_else(|| internal_err(msg::TAIL_RETURNS_NO_RESULT))?)?;
     // The exit chain fires `synchronized` cleanups before the return, as in
     // `lower_return`.

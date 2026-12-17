@@ -17,16 +17,11 @@ of the design that have no route in the code yet.
   runtime distributes is the runtime's own move, not a program's: the handle
   stays on the carrier that minted it, a borrower posts the result there, and
   the frame that awaits it never sees the second thread.
-- **A borrowed task that parks stays in the borrower's table.** Everything that
-  can wake it — a timer, an armed fd, a handoff slot, a channel — was registered
-  on the carrier it is running on, so that carrier is the one that can make it
-  runnable again. It is not a limitation to lift: it names the carrier a fact
-  belongs to. What keeps it from stranding the task is that **a wake carries** —
-  the waiter names the inbox of the thread that parked it, and the primitive that
-  fires posts the wake there (`thread::wake_task_homed` →
-  `carrier::drain::wake_round`). A spawn from inside a task is distributed on the same
-  mechanism, so a nested `spawn` runs on a peer and its `await` resolves across
-  the pool.
+- **A borrowed task that parks stays in the borrower's table.**
+  - Everything that can wake it — a timer, an armed fd, a handoff slot, a channel — was registered on the carrier it is running on, so that carrier is the one that can make it runnable again.
+  - It is not a limitation to lift: it names the carrier a fact belongs to.
+  - What keeps it from stranding the task is that **a wake carries**. The waiter names the inbox of the thread that parked it, and the primitive that fires posts the wake there (`thread::wake_task_homed` → `carrier::drain::wake_round`).
+  - A spawn from inside a task is distributed on the same mechanism, so a nested `spawn` runs on a peer and its `await` resolves across the pool.
 - **The pool is sized from the machine** (`host/cpu_count.rs`). By default it
   is `cpus - 1`, where `cpus` is what the process's affinity mask allows where
   the platform reports one, clamped to between two and sixty-four.

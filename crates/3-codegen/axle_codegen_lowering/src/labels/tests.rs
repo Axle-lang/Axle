@@ -272,9 +272,9 @@ fn test_ll_float_unary_intrinsic_formats_op() {
 #[test]
 fn test_ll_fptosi_sat_intrinsic_formats_both_widths_in_order() {
     assert_eq!(ll_fptosi_sat_intrinsic(32, 64), "llvm.fptosi.sat.i32.f64");
-    // Swapping the argument order must NOT be silently accepted:
-    // (64, 32) names a different (and likely non-existent for
-    // Axle's i32/i64×f32/f64 matrix confusion) intrinsic.
+    // The two widths are positional: swapped, they name another intrinsic
+    // (an `i64` result from an `f32` operand), so the order is part of the
+    // symbol.
     assert_ne!(
         ll_fptosi_sat_intrinsic(32, 64),
         ll_fptosi_sat_intrinsic(64, 32)

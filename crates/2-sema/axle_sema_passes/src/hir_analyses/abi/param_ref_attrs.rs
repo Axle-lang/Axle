@@ -22,11 +22,11 @@
 //! `&p[i]` do not, an interior address carrying the parameter's provenance to a
 //! write this walk never sees.
 //!
-//! The escape half is the shared [`captured_params`] walk — the same
-//! enumeration `hir_passes::param_rc_convention` reads, so the two cannot drift
-//! — and it carries the one call the language writes *without* its receiver:
-//! `super(args)`, whose base constructor writes through a `self` no argument
-//! list mentions.
+//! The escape half is the shared [`capture_channels`] walk — the same walk as
+//! `captured_params`, which `hir_passes::param_rc_convention` reads, so the
+//! two cannot drift — and it carries the one call the language writes *without*
+//! its receiver: `super(args)`, whose base constructor writes through a `self`
+//! no argument list mentions.
 //!
 //! A write whose base does not root to a single parameter (pointer arithmetic,
 //! an indirect receiver) is the write-side mirror — every parameter feeding the
@@ -36,24 +36,41 @@
 //! The bits are **never** derived from `OwnershipKind::Borrowed` (not enforced
 //! read-only — `self` is `Borrowed` yet a method writes `this.field`).
 //!
+//! A struct parameter handed over as [`ParamPassing::ByReadOnlyAddress`] is the
+//! one place the verdict is not re-derived from the escape walk: the pointer
+//! addresses storage no one writes for the call, and `hir_passes::param_passing`
+//! admitted the parameter only after proving the body writes none of it and lends
+//! none of it.
+//! Here the write walk can only withdraw `readonly`, never grant it.
+//!
 //! Native (`@link(symbol = …)`) and `async`-lowered functions are skipped: a foreign
 //! body's behaviour is unknown, and an async body is a coroutine state machine whose
 //! parameters are frame fields.
+//!
+//! Every pointer parameter files one decision-journal line per attribute asked
+//! of it: the rule that earned the bit, or the first premise it lacked
+//! ([`verdict`], [`journal`]). The verdict is one value the stamp and the line
+//! both read.
 //!
 //! Entry: the built HIR after drop-insertion / async lowering. Exit: every
 //! `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` stamped.
 
 use std::collections::HashSet;
 
-use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing};
-
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::HirVisit;
 
-use axle_sema_facts::ownership::param::capture::captured_params;
+use axle_sema_facts::ownership::param::capture::capture_channels;
 
 use super::param_abi_attrs::{param_lowers_to_pointer, AbiTypeIds};
 use super::param_ref_walk::ParamAccessWalk;
+
+use verdict::{ParamSite, ParamUse};
+
+mod journal;
+#[cfg(test)]
+mod journal_tests;
+mod verdict;
 
 /// Stamp `abi_attrs.{readonly, writeonly, nocapture}` on every parameter
 /// of every user function in `program`.
@@ -66,43 +83,37 @@ pub(crate) fn run(program: &mut HirProgram) {
         if f.is_native || f.is_async || f.async_frame.is_some() {
             continue;
         }
+
         let self_id = f.receiver_param().map(|id| id.0);
 
-        // The capture verdict is the source the refcount convention also reads;
-        // the walk computes only `read` / `written`.
-        let captured_set = captured_params(&f.body, self_id);
+        // The capture walk is the source the refcount convention also reads;
+        // the walk below computes only `read` / `written`. Its channels are
+        // keyed by exactly the captured set.
+        let channels = capture_channels(&f.body, self_id);
         let mut walk = ParamAccessWalk {
             written: HashSet::new(),
             read: HashSet::new(),
             self_id,
         };
         walk.visit_block(&f.body);
+
         for p in f.params.iter_mut() {
-            let by_address = p.passing == ParamPassing::ByAddress;
-            let is_ptr = by_address || param_lowers_to_pointer(&p.ty, &abi_ids);
-            let captured = captured_set.contains(&p.id.0);
-            let written = walk.written.contains(&p.id.0);
-            let read = walk.read.contains(&p.id.0);
-
-            // `mut` says the callee *may* write the caller's value, and the walk
-            // sees a write only through a projection: a whole-value store `p = v`
-            // or a hand-over to another by-address callee writes it too. So the
-            // pointee claims are withheld; what the walk proves of the pointer
-            // itself, that no copy of it outlives the call, still stands.
-            let readonly = is_ptr && !by_address && !captured && !written;
-
-            // Written through, pointee never read, never captured — and not
-            // a dynamic `T[]` (its bounds guard loads the length header
-            // through the pointer, a read the HIR cannot show). Mutually
-            // exclusive with `readonly` (`written` is true here). See `//!`.
-            let writeonly =
-                is_ptr && !by_address && written && !read && !captured && !p.ty.is_dynamic_array();
-            let nocapture = is_ptr && p.ty.is_escapable_ref() && !captured;
-            p.set_abi_attrs(ParamAbiAttrs {
-                readonly,
-                writeonly,
-                nocapture,
-                ..p.abi_attrs
+            let usage = ParamUse {
+                passing: p.passing,
+                is_pointer: p.passing.is_through_pointer()
+                    || param_lowers_to_pointer(&p.ty, &abi_ids),
+                kept_by: channels.get(&p.id.0).copied(),
+                written: walk.written.contains(&p.id.0),
+                read: walk.read.contains(&p.id.0),
+                dynamic_array: p.ty.is_dynamic_array(),
+                escapable_ref: p.ty.is_escapable_ref(),
+            };
+            let claims = usage.claims();
+            p.set_abi_attrs(claims.abi_attrs(p.abi_attrs));
+            claims.file(&ParamSite {
+                function: f.id,
+                function_name: &f.name,
+                parameter: &p.name,
             });
         }
     }
@@ -114,13 +125,16 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, IncDecOp};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::{AccessBytes, HirLenSource};
+    use axle_hir_core::verdict::{AccessBytes, HirLenSource, ParamPassing};
 
     use axle_hir::expr::{
         HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
         HirIncDecExpr, HirLValue,
     };
+    use axle_hir::program::{HirFunction, HirParameter};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+
+    use axle_sema_facts::ownership::param::capture::captured_params;
 
     use super::*;
     use crate::tests::analyze_code;
@@ -632,5 +646,47 @@ mod tests {
             !receiver_is_nocapture(&hir, "Derived::__ctor"),
             "the base constructor writes through the derived `self` via `super`, so it is captured"
         );
+    }
+
+    /// Run the pass over one function whose parameter is handed over as
+    /// `passing`, with `body` as the function's body.
+    fn run_read_only_address(passing: ParamPassing, body: Vec<HirStmt>) -> HirProgram {
+        let mut program = HirProgram::new();
+        program.push_function(HirFunction {
+            name: "f".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "p".into(),
+                ty: ptr_ty(),
+                passing,
+                ..Default::default()
+            }],
+            body: HirBlock::new(body, sp()),
+            ..Default::default()
+        });
+        run(&mut program);
+        program
+    }
+
+    /// A read-only address parameter is granted `readonly` even though its
+    /// ownership is not what decides the bit.
+    #[test]
+    fn test_run_read_only_address_parameter_is_readonly() {
+        let program = run_read_only_address(
+            ParamPassing::ByReadOnlyAddress,
+            vec![expr_stmt(field(param(0)))],
+        );
+        assert!(program.functions[0].params[0].abi_attrs.readonly);
+    }
+
+    /// The write walk can only withdraw `readonly` from a read-only address
+    /// parameter: a write rooting at the parameter takes the bit away.
+    #[test]
+    fn test_run_read_only_address_parameter_written_in_body_is_not_readonly() {
+        let program = run_read_only_address(
+            ParamPassing::ByReadOnlyAddress,
+            vec![assign(field_lv(param(0)), int(5))],
+        );
+        assert!(!program.functions[0].params[0].abi_attrs.readonly);
     }
 }

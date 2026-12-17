@@ -41,7 +41,6 @@ use std::mem;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME};
-use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 
@@ -213,7 +212,7 @@ fn lower_one(
     // emits a resume code in its place: kept, it puts `noalias` on an `i64`,
     // which LLVM rejects. `drop_insertion` read it before this pass ran, so
     // the caller loses nothing.
-    f.set_returns_fresh_alloc(Stamped::conservative(false));
+    f.withdraw_returns_fresh_alloc();
     f.set_async_frame(Some(layout.type_id));
     f.set_async_frame_drops(frame_drops);
     f.set_async_array_drops(array_drops);

@@ -408,7 +408,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§627` | `validate_references` looks at no call target and no expression `LocalId` | [`refactor.md`](refactor.md) |
 | `§628` | The fingerprint of the program does not read the content of strings and allocates a `String` per table entry | [`refactor.md`](refactor.md) |
 | `§629` | The `inbounds` proof is tied to the index, not to the allocation | [`refactor.md`](refactor.md) |
-| `§630` | The constant gates `splat`, `const_lanes` and `const_fields` refuse neither width nor arity | [`refactor.md`](refactor.md) |
 | `§631` | `store_word` does not know the width of the word, and `ByteSwap` does not carry its own | [`refactor.md`](refactor.md) |
 | `§632` | The strategy of a comparison is chosen by codegen from the shape of the types and of the lowered value | [`refactor.md`](refactor.md) |
 | `§633` | The class hierarchy and the archive lookup are each derived twice | [`refactor.md`](refactor.md) |

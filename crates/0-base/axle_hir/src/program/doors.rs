@@ -33,7 +33,8 @@ impl HirProgram {
     }
 
     /// Add a function and return its [`FunctionId`]; the incoming `f.id` is
-    /// overwritten.
+    /// overwritten. A new function carries no stamp derived from its body, so
+    /// the program's body stamps stop being fresh.
     pub fn push_function(&mut self, mut f: HirFunction) -> FunctionId {
         let id = FunctionId::new(table_id(self.functions.len()));
         f.id = id;

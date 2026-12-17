@@ -1,5 +1,6 @@
 //! Loop statement payloads and the metadata sema stamps on every loop.
 
+use axle_common::VectorizeHint;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::LoopUnrollDirective;
 
@@ -13,7 +14,7 @@ pub struct HirLoopMeta {
     /// `@vectorize` hint copied verbatim from the AST. Codegen
     /// attaches an `!llvm.loop` metadata node carrying the matching
     /// `llvm.loop.vectorize.enable` property when this is `Some`.
-    pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    pub vectorize_hint: Option<VectorizeHint>,
     /// `true` when every arena allocation in the body is provably
     /// confined to one iteration. Codegen wraps the body between
     /// `axle_arena_mark` and `axle_arena_reset_to_mark`.
@@ -65,6 +66,11 @@ pub struct HirLoopMeta {
 }
 
 impl HirLoopMeta {
+    /// Whether the author wrote `@vectorize(disable)` on the loop.
+    pub fn forbids_vectorization(&self) -> bool {
+        self.vectorize_hint == Some(VectorizeHint::Disable)
+    }
+
     /// Meta as lowered from source: the `@vectorize` hint carried
     /// verbatim, the analysis-stamped fields at their pre-analysis
     /// defaults (`loop_arena_scope` / `loop_unroll` / `trip_count` fill

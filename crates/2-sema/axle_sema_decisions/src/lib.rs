@@ -11,19 +11,18 @@
 //! here: an unapplied optimisation leaves a default value behind, and a default
 //! is indistinguishable from a pass that never looked.
 //!
-//! One facility in the whole compiler said otherwise: `AXLE_REL_TRACE` logs
-//! both outcomes of every bounds obligation, positive and negative. It is also
-//! the only pass anyone can debug without reading its source. This module is
-//! that idea, generalised into a queryable record instead of a stderr stream.
+//! `AXLE_REL_TRACE` logs both outcomes of every bounds obligation, positive and
+//! negative, which makes that pass debuggable without reading its source. This
+//! module generalises the idea into a queryable record instead of a stderr
+//! stream.
 //!
 //! # Why a thread-local, and not a parameter
 //!
-//! The alternative is a sink threaded through every pass signature. Fifty
-//! passes would carry a parameter that a handful use, and the sink type of the
-//! schedule that runs them would change for all of them. The
-//! journal is a property of a *compilation run*, not of the program, so it is
-//! also not a field on `HirProgram` — which is `Clone`,
-//! and cloning a log is meaningless.
+//! The alternative is a sink threaded through every pass signature. Every pass
+//! would carry a parameter that a handful use, and the sink type of the
+//! schedule that runs them would change for all of them. The journal is a
+//! property of a *compilation run*, not of the program, so it is also not a
+//! field on `HirProgram` — which is `Clone`, and cloning a log is meaningless.
 //!
 //! Thread-local rather than global because the point of the tooling built on
 //! this is to compile several variants and compare them; two variants on two
@@ -39,6 +38,6 @@ mod blocker;
 mod entry;
 mod recorder;
 
-pub use blocker::Blocker;
+pub use blocker::{Blocker, RepairClass};
 pub use entry::{Decision, Outcome, Subject};
 pub use recorder::{record, recorder, recording, Recorder};

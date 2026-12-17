@@ -56,11 +56,32 @@ strict loop bound `i < n` contributes the `−1`; the outer guard
 | Shape | Why the other tiers miss it | How this pass reaches it |
 |---|---|---|
 | **Transitive chains** — outer guard `if (n <= a.length)` plus loop guard `i < n` on a runtime-length `a` | [`range`](value-range/range.md) bounds against constants and cannot relate two variables | the two edges compose to `i < a.length` |
-| **Merges** — a relation both arms of a branch establish | a per-edge join drops a relation held in two spellings | the forward must-dataflow meets predecessor states by intersection (`meet_states` in `relational/dataflow/flow.rs`). The `ArrayList` `size <= cap` tier is a class invariant, not a merge: see [`relational/invariants.md`](relational/invariants.md) |
+| **Merges** — a relation both arms of a branch establish | a per-edge join drops a relation held in two spellings | the forward must-dataflow meets predecessor states by intersection (`meet_states` in `relational/dataflow/flow.rs`); see *Merges* below |
 | **Clamped indices** — `arr[(e).min(w - 1).max(0)]` under `w <= arr.length` | the clamped value is a call result, and the interval of `e` says nothing about `w` | the `min` / `max` call is stamped with its identity, each operand bounds the result, and `close_clamps` orders the two bounds against the state |
 | **Variable AND-masks** — `arr[i & self.mask]` against a runtime buffer | `bounds::infer` handles only a *constant* `a & C` | `close_masks`, fed by the class invariants |
 | **A literal index into a parameter's buffer** — `a[7]` in a callee whose every caller passes at least 8 cells | `range` reads no length for a parameter | the index is `κ0 + 7`, so its upper half is `κ0 − len ≤ −8`, an entry fact every site grants ([`interprocedural.md`](relational/interprocedural.md#what-a-call-site-binds)) |
+| **A constant AND-mask against a prechecked length** — `table[x & 255]` after `if (table.length < 256) { return; }` | `range` reads a constant length only, and the table is a parameter | `x & c` with a non-negative literal `c` lies in `[0, c]` whatever `x` is, so the index is `κ0 + c` like a literal one; see *A constant AND-mask* below |
+| **An unsigned value against a prechecked length** — `table[src[i] as i64]` over a `u8[]` after `if (table.length < 256) { return; }` | `range` reads a constant length only, and the table is a parameter | an unsigned expression of at most 32 bits lies in `[0, max]` by its type, so the index is `κ0 + max` like a masked one; see *An unsigned value* below |
 | **Container class invariants** — the SwissTable `self.keys[h & self.mask]` | needs the non-local `mask == cap - 1 ∧ keys.length == cap ∧ cap >= 1`, spanning the constructor, the grow method and the accessor | the invariant tier infers, verifies and spends it |
+
+Details of three rows:
+
+- **Merges.** The `ArrayList` `size <= cap` tier is a class invariant, not a
+  merge: see [`relational/invariants.md`](relational/invariants.md).
+- **A constant AND-mask.** The index is `κ0 + c` like a literal one, and its
+  upper half is the entry fact `κ0 − len ≤ −(c + 1)` the guard seeds. The
+  operand may be any scalar, a lane
+  read of a vector included (`graph/extract.rs`, `mask_ceiling`, whose bound is
+  `Interval::and_mask`).
+- **An unsigned value.** The index is `κ0 + max` unless it has an offset form of
+  its own:
+  - `i + 1` over an unsigned `i` stays `i + 1`, the relation to the loop bound
+    being the stronger fact;
+  - while an unsigned `i - 1` wraps above the buffer and keeps the ceiling.
+
+  A widening cast is looked through, a narrowing cast is the expression's own
+  type, and a signed type is refused because it sign-extends to a negative index
+  (`graph/extract.rs`, `unsigned_ceiling`).
 
 ---
 
@@ -78,7 +99,8 @@ strict loop bound `i < n` contributes the `−1`; the outer guard
 
 ## Schedule
 
-The three relational rows are the `fault_rows` of the analyses table
+The three relational rows sit in the `fault_rows` of the analyses table, which
+opens with `callee_writes`, the write summary the `relational` row requires
 (`crates/2-sema/axle_sema_passes/src/hir_analyses/schedule_bounds.rs`). They come after
 the bounds rows (`range`, `bounds_dom`, `bounds_redundancy`) and after
 `template_body` and `realloc_idiom`:
@@ -120,23 +142,50 @@ under `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` unless it starts
 
 | File | Role |
 |---|---|
-| `crates/2-sema/axle_sema_kernel/src/relational/` | the difference-bound domain (L0): `mod.rs` (store, `query_diff`, `relax_from`), `graph.rs` and `graph/` (layout, walk, row), `rows.rs`, `zone.rs` (transfers), `summary.rs`, `step.rs`, `guarantee.rs`, `access_fact.rs`, `feasibility.rs`, `keys.rs`, `windows.rs` (the per-type integer windows, `TypeWindows`), `gated.rs` (premise-gated transfers: masks, quotients, extrema, clamps; see [`../../overview/kernels/domains.md`](../../overview/kernels/domains.md)), plus `tests.rs` |
+| `crates/2-sema/axle_sema_kernel/src/relational/` | the difference-bound domain (L0), files listed below the table |
 | `relational/run.rs` | the pass entry `run`: the phase sequence from program-wide inputs to the stamped elisions |
 | `relational/mod.rs` | the folder's wiring and re-export surface, plus the test probes |
 | `relational/methods.rs` | the program-wide `(class, method-slot) → FunctionId` table every phase resolves a `Method` call through |
 | `relational/trace.rs` | the env-gated trace (`AXLE_REL_TRACE`), zero cost when off |
+
+The kernel domain `crates/2-sema/axle_sema_kernel/src/relational/` holds:
+
+- `mod.rs` (store, `query_diff`, `relax_from`);
+- `graph.rs` and `graph/` (layout, walk, row);
+- `rows.rs`;
+- `zone.rs` (transfers);
+- `summary.rs`, `step.rs`, `guarantee.rs`, `access_fact.rs`, `feasibility.rs`,
+  `keys.rs`;
+- `windows.rs` (the per-type integer windows, `TypeWindows`);
+- `gated.rs` (premise-gated transfers: masks, quotients, extrema, clamps; see
+  [`../../overview/kernels/domains.md`](../../overview/kernels/domains.md));
+- plus `tests.rs`.
 
 ### `domain/` and `graph/`
 
 | File | Role |
 |---|---|
 | `relational/domain/terms.rs` | `Term` (incl. `PlaceField` / `ContainerSize`), `Place`, `Rel`, `KeyMap` — the vocabulary |
-| `relational/domain/decompose.rs` + `decompose/{conditions,operands,extremum}.rs` | HIR condition → difference constraints: `conditions.rs` is the condition split, `operands.rs` holds `operand_affine` and `is_self`, `extremum.rs` recognises a stamped signed `min` / `max` call |
+| `relational/domain/decompose.rs` + `decompose/{conditions,operands,extremum}.rs` | HIR condition → difference constraints, split as listed below the table |
 | `relational/domain/ty_facts.rs` | the two type questions the rest of the pass asks: the width of a machine integer, the class behind a container-typed value |
-| `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,access_fact,assign_facts,window_scan,extremum,tests}.rs` | the constraint-CFG builder, split by responsibility (shape queries / statement lowering / expression spine / the relation a checked access leaves behind / what an assigned minimum or maximum proves) |
+| `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,access_fact,assign_facts,window_scan,extremum,tests}.rs` | the constraint-CFG builder, split by responsibility, as listed below the table |
 | `relational/graph/cfg_types.rs` | the per-node `Payload` the builder produces and the solver reads — data only |
 | `relational/graph/{extract,record,seed,field_barrier}.rs` | shape extraction, access records, assign seeds, the constructs that could rebind a `self` field unseen |
 | `relational/graph/parking_callees.rs` | the functions a call to which may park the task, lifted from the E0767 suspension fixpoint for the field-barrier scan |
+
+The `decompose/` files:
+
+- `conditions.rs` is the condition split;
+- `operands.rs` holds `operand_affine` and `is_self`;
+- `extremum.rs` recognises a stamped signed `min` / `max` call.
+
+The `graph/cfg/` files are split by responsibility:
+
+- shape queries;
+- statement lowering;
+- expression spine;
+- the relation a checked access leaves behind;
+- what an assigned minimum or maximum proves.
 
 ### `dataflow/`
 
@@ -175,21 +224,52 @@ under `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` unless it starts
 |---|---|
 | `relational/interproc/interface.rs` | the interface term set and the canonical key layout every stored summary is written in |
 | `relational/interproc/sealed_callees.rs` | the gate for which functions' entry facts may be concluded from the recorded call sites |
-| `relational/interproc/size_ctx.rs` + `interproc/size_effect/` | `ContainerSize` recognition (value-preserving cast peel) + per-call size effects (`mod.rs` = the effect lattice and its `is_non_shrinking` gate, `derive.rs` = the per-callee derivation) |
-| `relational/interproc/whole_program.rs` + `whole_program/{unit,assumed,candidate,fixpoint,keys,propose,sites}.rs` | the greatest fixpoint over loop invariants and entry preconditions together: one unit's solve, what a round assumes, the candidate, the driver, the key layout, candidate proposal, call-site reading |
-| `relational/interproc/accessor_stamp.rs` | recognises each container-accessor shape once and stamps it on `HirFunction::accessor` (`HirAccessor::{Length, BoundedRead, BoundedWrite}`), so the three consumers read a field instead of each walking every body |
+| `relational/interproc/size_ctx.rs` + `interproc/size_effect/` | `ContainerSize` recognition (value-preserving cast peel) + per-call size effects |
+| `relational/interproc/whole_program.rs` + `whole_program/{unit,assumed,candidate,fixpoint,keys,propose,sites}.rs` | the greatest fixpoint over loop invariants and entry preconditions together, one file per step listed below the table |
+| `relational/interproc/accessor_stamp.rs` | recognises each container-accessor shape once and stamps it on `HirFunction::accessor` (`HirAccessor::{Length, BoundedRead, BoundedWrite}`) |
 | `relational/fault/fault_summary.rs` | the general leading-fault-guard extraction |
 | `relational/fault/interproc_fault/{entry,call_site,receiver}.rs` | the interprocedural entry **facts** (one `Dbc` per function, the kernel `intersect` over its call sites), what one call site proves, and the length-read metadata |
-| `relational/fault/fault_lower/` | the `recv.get(i) ?? d` retarget and the `recv.set(i, v)` write channel: `guard.rs` is the discharge proof (incl. the `discharged_faults` dataflow bridge), `lower.rs` + `route.rs` the retargeting walk, `kill.rs` the guard invalidation, `recognise.rs` the shape predicates, `splice.rs` the graft helpers, `write.rs` the write channel |
+| `relational/fault/fault_lower/` | the `recv.get(i) ?? d` retarget and the `recv.set(i, v)` write channel, one file per step listed below the table |
+
+`interproc/size_effect/`:
+
+- `mod.rs` is the effect lattice and its `is_non_shrinking` gate;
+- `derive.rs` is the per-callee derivation.
+
+`interproc/whole_program/{unit,assumed,candidate,fixpoint,keys,propose,sites}.rs`
+cover, in order: one unit's solve, what a round assumes, the candidate, the
+driver, the key layout, candidate proposal, call-site reading.
+
+`accessor_stamp.rs` stamps the shape once, so the three consumers read a field
+instead of each walking every body.
+
+`fault/fault_lower/`:
+
+- `guard.rs` is the discharge proof (incl. the `discharged_faults` dataflow
+  bridge);
+- `lower.rs` + `route.rs` the retargeting walk;
+- `kill.rs` the guard invalidation;
+- `recognise.rs` the shape predicates;
+- `splice.rs` the graft helpers;
+- `write.rs` the write channel.
 
 ### Tests
 
 | Where | What it pins |
 |---|---|
-| `crates/2-sema/axle_sema/tests/pipeline/relational_{consume,class_invariant_stamp,unsat_state}.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/{invariant,interproc,whole_program,write_shape}_tests.rs` | sema end to end through the real front end. `write_shape` pins the accessor recogniser directly, because the proof half and the recognition half fail invisibly through each other |
+| `crates/2-sema/axle_sema/tests/pipeline/relational_{consume,class_invariant_stamp,unsat_state}.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/{invariant,interproc,whole_program,write_shape}_tests.rs` | sema end to end through the real front end (see the `write_shape` note below the table) |
 | `crates/6-tools/axle_cli/tests/integration/relational_*_ir.rs`, `relational_bound_ir.rs` | IR guards: the covered sample carries fewer traps than its uncovered twin |
-| `tests/samples/compile_pass/optimize/relational_*.axle` | the `_covered` / `_uncovered` sample pairs (for example `relational_transitive_*`, `relational_stencil*`, `relational_downneighbour_*`, `relational_modulo_*`, `relational_maskfield_*`, `relational_writepath_*`, `relational_forof_*`, `relational_forloop_*`, `relational_dowhile_*`) |
+| `tests/samples/compile_pass/optimize/relational_*.axle` | the `_covered` / `_uncovered` sample pairs, listed below the table |
 | `tests/samples/compile_fail/classes/private_method_external_call.axle`, `tests/samples/compile_pass/oop/private_method_internal_call.axle` | the privacy rung the positivity tier rests on |
+
+`write_shape` pins the accessor recogniser directly, because the proof half and
+the recognition half fail invisibly through each other.
+
+The sample pairs include, for example:
+
+- `relational_transitive_*`, `relational_stencil*`, `relational_downneighbour_*`;
+- `relational_modulo_*`, `relational_maskfield_*`, `relational_writepath_*`;
+- `relational_forof_*`, `relational_forloop_*`, `relational_dowhile_*`.
 
 ---
 
@@ -231,15 +311,39 @@ under `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` unless it starts
 
 ## See also
 
-- [`value-range.md`](value-range.md) — the per-value `range` interpreter and `div_guard` this pass runs after, plus `loop_bounds_hoist`, the preheader-precheck tier that runs later in the same schedule.
-- [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md) — the lowering-time `bounds::infer` (constant AND-mask, static `T[N]`) and the `BoundsCheckPolicy` field codegen reads.
-- [`lowering-stamps.md`](lowering-stamps.md) — where this pass sits in the schedule.
-- [`conditional-fault-elision.md`](conditional-fault-elision.md) — the **general** mechanism: any function that faults (null / throw / trap) only under a relational guard `P`; prove `¬P` at a call and the box / poll / bounds branch all die together. Container accessors are one instance, not the scope.
+- [`value-range.md`](value-range.md) — the per-value `range` interpreter and
+  `div_guard` this pass runs after, plus `loop_bounds_hoist`, the
+  preheader-precheck tier that runs later in the same schedule.
+- [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md) — the
+  lowering-time `bounds::infer` (constant AND-mask, static `T[N]`) and the
+  `BoundsCheckPolicy` field codegen reads.
+- [`lowering-stamps.md`](lowering-stamps.md) — where this pass sits in the
+  schedule.
+- [`conditional-fault-elision.md`](conditional-fault-elision.md) — the **general**
+  mechanism: any function that faults (null / throw / trap) only under a
+  relational guard `P`; prove `¬P` at a call and the box / poll / bounds branch
+  all die together. Container accessors are one instance, not the scope.
 
 ## Limits / Uncabled
 
-| Item | State | Where it would plug in |
-|---|---|---|
-| Facts about array contents (data invariants) | Not built: the domain relates lengths and indices, never the values an array holds | A whole-program data-invariant analysis feeding the `relational` domain; see [`relational/limits.md`](relational/limits.md) |
-| Call gate on loop hoisting (`loop_bounds_hoist`, the alias oracle) | Not an alias oracle: a call to user code vetoes the hoist unless the callee is stable (re-points no array, frees nothing, stores only scalars, returns) | Behind `loops/loop_bounds_hoist/scan.rs` (`runs_user_code`) and the LICM veto |
-| Relations across a cast or a sum of two tracked terms | Sums are answered by splitting into two differences (`sum_ub`), not stored; casts are peeled where `ty_facts` allows | `axle_sema_kernel::bounds::sum_ub` and `relational/domain/ty_facts.rs` |
+**Facts about array contents (data invariants)**
+
+- **State:** Not built: the domain relates lengths and indices, never the values
+  an array holds.
+- **Where it would plug in:** A whole-program data-invariant analysis feeding the
+  `relational` domain; see [`relational/limits.md`](relational/limits.md).
+
+**Call gate on loop hoisting (`loop_bounds_hoist`, the alias oracle)**
+
+- **State:** Not an alias oracle: a call to user code vetoes the hoist unless the
+  callee is stable (re-points no array, frees nothing, stores only scalars,
+  returns).
+- **Where it would plug in:** Behind `loops/loop_bounds_hoist/scan.rs`
+  (`runs_user_code`) and the LICM veto.
+
+**Relations across a cast or a sum of two tracked terms**
+
+- **State:** Sums are answered by splitting into two differences (`sum_ub`), not
+  stored; casts are peeled where `ty_facts` allows.
+- **Where it would plug in:** `axle_sema_kernel::bounds::sum_ub` and
+  `relational/domain/ty_facts.rs`.

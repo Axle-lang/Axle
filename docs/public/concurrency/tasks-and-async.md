@@ -43,7 +43,9 @@ comes from expecting something the model deliberately does not do.
 
 **The task world does reach a core of its own.** A `spawn` runs on a **peer
 carrier**, another OS thread of the pool that the first spawn boots. Its body
-can therefore run at the same instant as the frame that spawned it. The pool is
+can therefore run at the same instant as the frame that spawned it.
+
+The pool is
 sized from the machine: `cpus - 1`, never fewer than two and never more than 64.
 The environment variable `AXLE_CARRIERS` overrides that count. A thousand
 spawned tasks spread over the cores, up to the pool's size. Past that, they take
@@ -52,8 +54,9 @@ turns.
 A coroutine never overlaps anything. The loop that drives it is the thread that
 awaits it. `Thread::run(f, args...)` is the surface that gives one call a
 platform thread of its own, one per call, with no pool ceiling.
+
 The arguments of a `Thread::run` or a `spawn` outlive the call that made them,
-so each object must be a `Shared<T>` or passed `own`; one the launching function
+so each object must be a `Shared<T>` or passed `own`. One the launching function
 only borrows is refused (**E0509**, see [Tasks](./tasks.md#what-may-cross-into-a-task)).
 
 So the question these worlds answer is not "how many cores?" It is **"what does
@@ -91,7 +94,9 @@ The task runs whether or not anything awaits it. That is the one place where
 `Future<T>`, but a coroutine waits for a driver. See [The async world](./async.md).
 
 Each carrier owns its task table, its inbox and its fault handler. Nothing
-migrates **once a task has started**. A task that has not started yet is
+migrates **once a task has started**.
+
+A task that has not started yet is
 published to the pool's shared injector, and any carrier other than the spawner
 may take it. This holds however deep the `spawn` is written. A function that
 spawns in a loop spreads its work over the pool rather than piling it onto its
@@ -100,7 +105,9 @@ own thread.
 A published task waits until a carrier takes it. That cost is bounded by how
 often a peer's loop runs, and it is what the distribution buys. When every peer
 is busy, the spawning carrier takes the task back after a short grace period and
-runs it itself. An `await` on a task that no carrier has started yet takes it
+runs it itself.
+
+An `await` on a task that no carrier has started yet takes it
 back at once. The awaiting carrier has nothing else to do until the result
 exists. A `spawn` from a `Thread::run` body goes to the pool the same way, and
 its result comes back to that thread.
@@ -112,7 +119,9 @@ tasks back.
 
 A task is placed once and runs on that carrier for life. A carrier that already
 holds a task tries to leave the next task of a burst to an idle peer that holds
-fewer. Placement is a scheduling choice, not a promise. A crew of `spawn`ed
+fewer. Placement is a scheduling choice, not a promise.
+
+A crew of `spawn`ed
 workers launched in one tight burst may still share carriers. A worker that
 lives as long as the program, and must have a core to itself, is better written
 as a `Thread::run`. It then owns a platform thread rather than a share of a
@@ -125,9 +134,13 @@ running meanwhile. These waits are: an `await`, a channel, a lock or
 and writes, and blocking name lookups. The syscall of those last ones runs on the
 worker pool.
 
-A task may also block. It has a real stack, so its frames survive the wait. But
+A task may also block. It has a real stack, so its frames survive the wait.
+
+But
 what such a wait blocks is the **carrier**, the thread the task was switched
-onto. **Every task already on that thread waits with it.** That covers every
+onto. **Every task already on that thread waits with it.**
+
+That covers every
 wait that nothing takes over: a spin loop, a poll of a flag that only a sibling
 can set, a blocking call into C of your own, a file read or write. Such a wait
 is safe only while nothing else on the carrier has to advance before it returns.
@@ -206,7 +219,9 @@ socket or a timer. A suspended coroutine costs its frame and nothing else. So
 ten thousand of them on one thread is routine.
 
 A coroutine must **never block**. One thread hosts many of them, so one blocking
-call freezes all of them. A task has more room, since a carrier runs one task at
+call freezes all of them.
+
+A task has more room, since a carrier runs one task at
 a time. It has no immunity, though. A call that holds the carrier stalls every
 task on it. That becomes a hang the moment one of those tasks is the thing the
 call is waiting for.
@@ -231,9 +246,12 @@ It is not cost, and it is not scale. A carrier runs one task at a time. A
 advance before it returns.
 
 A task that awaits another parks, and leaves its carrier to whatever else it
-holds. That includes the awaited task. What has no way out is a call that holds
-the carrier while another task on that same carrier is the thing it waits for. A
-coroutine has no escape at all. It may not block anything, because the same
+holds. That includes the awaited task.
+
+What has no way out is a call that holds
+the carrier while another task on that same carrier is the thing it waits for.
+
+A coroutine has no escape at all. It may not block anything, because the same
 thread is hosting many coroutines, and each of them is waiting to be advanced.
 
 `Thread` answers the question that neither task world can answer. It does not
@@ -294,7 +312,9 @@ fn main() : void ! IllegalStateException {
 ```
 
 A `Thread` shares its handle space with `Future<T>`. Both are one-word handles
-into the same registry, so an `i64` handle is unambiguous. Their verbs differ,
+into the same registry, so an `i64` handle is unambiguous.
+
+Their verbs differ,
 though. A thread is consumed by `.join()`. That call waits until the body
 finishes (a task parks, a plain frame blocks) and re-raises whatever the body
 threw.
@@ -302,7 +322,9 @@ threw.
 `join()` returns nothing. The body's own return value stays on the thread. It is
 freed there when the body made it (a `new` object, a built `string`, a
 `Shared<T>` reference). It is left to the caller when the body may return a value
-it was passed. `.isAlive()` is the non-consuming liveness peek.
+it was passed.
+
+`.isAlive()` is the non-consuming liveness peek.
 
 `await` on a `Thread` is **E0719**, and `.join()` on a `Future<T>` is also
 **E0719**. Each is the wrong verb for the handle, refused at compile time.
@@ -312,9 +334,13 @@ it was passed. `.isAlive()` is the non-consuming liveness peek.
 > put a captured environment. A closure entry is **E0001**. A call with no entry
 > at all is **E0006**.
 
-The handle is one-shot. A second `join()` throws `IllegalStateException`. Dropping
+The handle is one-shot. A second `join()` throws `IllegalStateException`.
+
+Dropping
 the handle without joining detaches the thread. Its work still happens, but the
-ability to wait for it is gone. `join()` declares that refusal
+ability to wait for it is gone.
+
+`join()` declares that refusal
 (`! IllegalStateException`, as `run()` does). A function that joins must
 therefore catch it or list it in its own `!` set. Otherwise the compiler reports
 **E0005**.
@@ -326,9 +352,13 @@ right tool for thousands of waits at once.
 
 ## Restrictions
 
-These restrictions concern the body of an `async fn`. A plain `fn`, including
+These restrictions concern the body of an `async fn`.
+
+A plain `fn`, including
 `main`, may `await` and `.timeout()` freely, anywhere. Those calls park the task,
-or drive the event loop inline from a plain frame. That is why a `for` loop over
+or drive the event loop inline from a plain frame.
+
+That is why a `for` loop over
 an array of tasks is the normal fan-in shape, and why an accept loop that must
 repeat lives in a plain `fn`.
 

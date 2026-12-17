@@ -26,9 +26,8 @@ use axle_codegen_llvm_kernel::machine::{self, UnitEmitError};
 use axle_codegen_lowering::error::{internal_err, llvm_err_vec, CodegenError};
 use axle_codegen_lowering::units::UnitPlan;
 
-use super::machine_level::MachineLevel;
 use super::Compiler;
-use crate::binary::{write_module, MachineSource, ObjectEmit, TargetCpu};
+use crate::binary::{write_module, ObjectEmit};
 use crate::error::msg;
 use crate::timings::{self, EMIT_DEPTH, IR_BUILD, LLVM_OPT, OBJ_EMIT};
 
@@ -101,22 +100,12 @@ fn emit_one_unit(
 
     let machine = compiler.pass_target_machine()?;
     let started = Instant::now();
-    compiler.run_passes(&module, machine.as_ref())?;
+    compiler.run_passes(&module, &machine)?;
     timings.llvm_opt = started.elapsed();
 
     let started = Instant::now();
     let emit = ObjectEmit::object(
-        match &machine {
-            Some(m) => MachineSource::Shared(m),
-            // Below `-O2` no configured machine was built, so the object goes
-            // out through the generic-CPU path — the same shape a single-module
-            // build below `-O2` takes.
-            None => MachineSource::Build {
-                cpu: TargetCpu::Generic,
-                opt: compiler.opt_level.to_machine(),
-                reloc: compiler.reloc_mode(),
-            },
-        },
+        compiler.object_machine(&machine),
         // The workers run at once and `Profiler` collects through interior
         // mutability, so no unit may hold it. The maxima below are how a split
         // build reports instead.

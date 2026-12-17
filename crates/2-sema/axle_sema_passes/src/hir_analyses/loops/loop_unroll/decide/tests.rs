@@ -276,6 +276,26 @@ fn test_decide_for_with_induction_short_trip_count_is_not_vectorised() {
     assert_eq!(v.cause, Cause::TripCountBelowVectorFloor);
 }
 
+/// The unroll ladder calls a loop too short strictly below the floor and long
+/// enough at the floor itself.
+#[test]
+fn test_too_short_to_vectorize_is_strictly_below_the_floor() {
+    let floor = u32::try_from(AUTOVEC_MIN_TRIP_COUNT).expect("the floor fits in u32");
+
+    assert!(
+        too_short_to_vectorize(at_most(floor - 1)),
+        "one below the floor is too short"
+    );
+    assert!(
+        !too_short_to_vectorize(at_most(floor)),
+        "the floor itself is long enough"
+    );
+    assert!(
+        !too_short_to_vectorize(at_most(floor + 1)),
+        "above the floor is long enough"
+    );
+}
+
 #[test]
 fn test_decide_no_induction_source_hint_wins() {
     let v = decide_no_induction(

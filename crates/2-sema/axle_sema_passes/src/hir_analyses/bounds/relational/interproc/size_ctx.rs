@@ -18,6 +18,7 @@ use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
@@ -71,8 +72,9 @@ impl FieldSpelling {
 }
 
 impl<'a> SizeCtx<'a> {
+    /// The context of one program: its length accessors are recognised here, once.
     pub(crate) fn build(
-        program: &axle_hir::program::HirProgram,
+        program: &HirProgram,
         effects: &'a SizeEffects,
         table: &'a MethodTable,
     ) -> Self {
@@ -102,14 +104,17 @@ impl<'a> SizeCtx<'a> {
     pub(crate) fn size_ceiling(&self, e: &HirExpr) -> Option<i128> {
         let class = class_of(&e.ty)?;
         let bits = self.lengths.bits(class)?;
+
         // The accessor returns a *signed* `bits`-wide integer, so its greatest
         // value is `2^(bits-1) − 1`.
         let width_ceiling = (1i128 << (bits - 1)) - 1;
+
         // A stdlib container also holds its elements in memory, which bounds the
         // count well under a 64-bit accessor's range.
         if self.lengths.is_memory_backed(class) {
             return Some(width_ceiling.min(i128::from(limits::STDLIB_CONTAINER_SIZE_MAX)));
         }
+
         Some(width_ceiling)
     }
 
@@ -127,6 +132,7 @@ impl<'a> SizeCtx<'a> {
         let HirExprKind::Call(c) = &e.kind else {
             return None;
         };
+
         let fid = self.table.callee(c)?;
         if !self.lengths.fids().contains(&fid) {
             return None;
@@ -191,10 +197,13 @@ impl<'a> SizeCtx<'a> {
             (_, Some(p)) => (rhs, p, true),
             _ => return None,
         };
+
         let (idx_term, off) = operand_affine(idx_e, recv)?;
+
         // The effective op when the size sits on the left (`size > idx` ≡ `idx <
         // size`): mirror it.
-        let eff_op = if mirrored { mirror(op) } else { op };
+        let eff_op = if mirrored { op.mirrored() } else { op };
+
         // `idx + off <(=) size` ⟹ `idx − size ≤ (−1 − off) / (−off)`.
         let c: i128 = match (eff_op, truth) {
             (CmpOp::Less, GuardOutcome::Holds) | (CmpOp::GreaterEq, GuardOutcome::Fails) => {
@@ -203,6 +212,7 @@ impl<'a> SizeCtx<'a> {
             (CmpOp::LessEq, GuardOutcome::Holds) | (CmpOp::Greater, GuardOutcome::Fails) => -off,
             _ => return None,
         };
+
         let idx_key = keys.intern(idx_term)?;
         let cs_key = keys.intern(Term::ContainerSize(place))?;
         Some((DiffKey::new(idx_key, cs_key), MaxBound { limit: c }))
@@ -218,6 +228,7 @@ impl<'a> SizeCtx<'a> {
         recv: Option<ParamId>,
     ) -> Option<(axle_hir_core::ids::FunctionId, Vec<ArgKeys>, Vec<FieldKeys>)> {
         let callee = self.table.callee(c)?;
+
         // The width the receiver's logical size fits in — the gate for peeling a
         // narrowing index cast `idx as TP` (sound iff `TP >= size width`, so an
         // index proven `< size` cannot truncate). `None` for a non-method / a
@@ -257,6 +268,7 @@ impl<'a> SizeCtx<'a> {
         let Some(receiver) = c.args.first() else {
             return Vec::new();
         };
+
         // Two spellings of one storage: a caller that is itself a method calls
         // `self.helper(...)` and its own `self.<f>` interns as the self-rooted `Field`,
         // never place-rooted — the shape a container's grow helper is always reached
@@ -302,13 +314,16 @@ impl<'a> SizeCtx<'a> {
         if let Some(t) = operand_term(arg, recv) {
             return Some((t, false));
         }
+
         // A narrowing cast the bare matcher rejected: `X as TP`, `TP < source`.
         let HirExprKind::Cast(cast) = &arg.kind else {
             return None;
         };
+
         let (Some(tp), Some(src)) = (int_bits(&arg.ty), int_bits(&cast.expr.ty)) else {
             return None;
         };
+
         // Only a *narrowing* cast reaches here (widening is value-preserving and
         // already peeled by `operand_term` upstream); gate it on the size width.
         if tp >= src || gate.is_none_or(|w| tp < w) {
@@ -326,16 +341,19 @@ impl<'a> SizeCtx<'a> {
         let Some(fid) = self.table.callee(c) else {
             return Vec::new();
         };
+
         let mut out = Vec::new();
         for (i, arg) in c.args.iter().enumerate() {
             let Some(place) = Place::named_by(arg) else {
                 continue;
             };
+
             let eff = match self.effects.effect(fid, i) {
                 SizeEffect::AtLeast(k) if k > 0 => CsEffect::Shift(k),
                 SizeEffect::AtLeast(_) => CsEffect::KeepLo,
                 SizeEffect::Unknown => continue,
             };
+
             if let Some(cs_key) = keys.intern(Term::ContainerSize(place)) {
                 out.push((cs_key, eff));
             }
@@ -351,46 +369,5 @@ fn callee_class(c: &HirCallExpr) -> Option<axle_hir_core::ids::TypeId> {
     match &c.target {
         HirCallTarget::Method { class, .. } => Some(*class),
         _ => None,
-    }
-}
-
-/// The comparison with its operands swapped (`a < b` ≡ `b > a`).
-fn mirror(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Less => CmpOp::Greater,
-        CmpOp::LessEq => CmpOp::GreaterEq,
-        CmpOp::Greater => CmpOp::Less,
-        CmpOp::GreaterEq => CmpOp::LessEq,
-        CmpOp::Eq => CmpOp::Eq,
-        CmpOp::NotEq => CmpOp::NotEq,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use axle_hir_core::ops::CmpOp;
-
-    use super::mirror;
-
-    #[test]
-    fn test_mirror_swaps_the_ordering_operators() {
-        assert_eq!(mirror(CmpOp::Less), CmpOp::Greater);
-        assert_eq!(mirror(CmpOp::Greater), CmpOp::Less);
-        assert_eq!(mirror(CmpOp::LessEq), CmpOp::GreaterEq);
-        assert_eq!(mirror(CmpOp::GreaterEq), CmpOp::LessEq);
-        // (in)equality is symmetric — unchanged.
-        assert_eq!(mirror(CmpOp::Eq), CmpOp::Eq);
-        assert_eq!(mirror(CmpOp::NotEq), CmpOp::NotEq);
-        // Involutive: mirroring twice is the identity for every operator.
-        for op in [
-            CmpOp::Less,
-            CmpOp::LessEq,
-            CmpOp::Greater,
-            CmpOp::GreaterEq,
-            CmpOp::Eq,
-            CmpOp::NotEq,
-        ] {
-            assert_eq!(mirror(mirror(op)), op);
-        }
     }
 }

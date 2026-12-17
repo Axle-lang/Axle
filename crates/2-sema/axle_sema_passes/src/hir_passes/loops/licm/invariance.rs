@@ -7,7 +7,8 @@
 //! overflow under a trapping policy) and whose operands all come from
 //! **outside** the loop —
 //! [`is_hoistable_init`] + [`operands_all_external`] — and is a `Call`
-//! target proven pure and non-throwing, so the whole call may join it —
+//! target proven pure, non-throwing and (unless the trap would fire first
+//! anyway) unable to abort, so the whole call may join it —
 //! [`is_hoistable_call`]. [`SubexprExtractor`] is the wider-tree sibling
 //! of the whole-`let` hoist: it pulls a hoistable arithmetic sub-term out
 //! of a larger, still-variant expression instead of requiring the whole
@@ -148,7 +149,11 @@ fn hoistable_init(e: &HirExpr, overflow: OverflowTraps) -> bool {
 
 /// The hoist question under an explicit overflow `policy`, so each policy's
 /// answer can be asked whatever the language chose.
-fn hoistable_init_under(e: &HirExpr, overflow: OverflowTraps, policy: PlainOverflow) -> bool {
+pub(super) fn hoistable_init_under(
+    e: &HirExpr,
+    overflow: OverflowTraps,
+    policy: PlainOverflow,
+) -> bool {
     e.trivial_leaf_children().is_some_and(|c| !c.is_empty())
         && e.is_pure_arith_leaf()
         && !contains_refused_trap(e, overflow, policy)
@@ -212,7 +217,7 @@ pub(super) fn is_hoistable_load(e: &HirExpr) -> bool {
 /// never enter `mutated_locals`. So a load hoist cannot lean on it. This
 /// is the sub-approximation that replaces the alias analysis Axle does not
 /// have: refuse the hoist whenever the body holds a store to a place, a
-/// call that is not itself [`is_hoistable_call`] (an opaque call may write
+/// call that is not itself [`is_pure_call`] (an opaque call may write
 /// through any pointer it was handed), an `&x` whose address may be
 /// written through, an allocation (whose constructor runs arbitrary
 /// code), or a statement-level write the expression walk cannot see — a bulk
@@ -224,7 +229,7 @@ pub(super) fn is_hoistable_load(e: &HirExpr) -> bool {
 /// shared with CSE. Coarse on purpose: the cost of a false `true` is a missed
 /// hoist; the cost of a false `false` is reading a stale value.
 pub(super) fn body_writes_memory(body: &HirBlock, facts: HoistFacts) -> bool {
-    let call_is_quiet = |call: &HirExpr| is_hoistable_call(call, facts);
+    let call_is_quiet = |call: &HirExpr| is_pure_call(call, facts);
     MemoryWriteFinder::searching(&call_is_quiet, AddressOf::CountsAsWrite).in_block(body)
 }
 
@@ -234,7 +239,7 @@ pub(super) fn body_writes_memory(body: &HirBlock, facts: HoistFacts) -> bool {
 /// slot, which sits outside `body.stmts` yet may store through a place or
 /// call before the next iteration.
 pub(super) fn expr_writes_memory(expr: &HirExpr, facts: HoistFacts) -> bool {
-    let call_is_quiet = |call: &HirExpr| is_hoistable_call(call, facts);
+    let call_is_quiet = |call: &HirExpr| is_pure_call(call, facts);
     MemoryWriteFinder::searching(&call_is_quiet, AddressOf::CountsAsWrite).in_expr(expr)
 }
 
@@ -270,40 +275,65 @@ impl HirVisit for ExternalCheck<'_> {
     }
 }
 
-/// The whole-program purity / may-throw facts a `Call` hoist needs,
-/// bundled since both travel together from [`super::run`] into every
-/// loop-kind hoist helper (CONV-014). `Copy` — two shared references,
+/// The whole-program purity / may-throw / may-trap facts a `Call` hoist needs,
+/// bundled since they travel together from [`super::run`] into every
+/// loop-kind hoist helper (CONV-014). `Copy` — three shared references,
 /// cheap to pass by value down the hoist call chain.
 #[derive(Clone, Copy)]
 pub(super) struct HoistFacts<'a> {
     pub purity: &'a HashMap<FunctionId, PurityInfo>,
     pub may_throw: &'a HashSet<FunctionId>,
+    /// The callees whose body may abort the program
+    /// ([`super::trap::functions_that_may_trap`]).
+    pub may_trap: &'a HashSet<FunctionId>,
 }
 
-/// `true` when `e` is a `Call` to a top-level function proven pure — no
-/// observable memory effect at all (`MemoryEffect::None`, the same
+/// The callee of `e` when `e` is a `Call` to a top-level function proven pure —
+/// no observable memory effect at all (`MemoryEffect::None`, the same
 /// verdict that earns codegen's `memory(none)` attribute) — and proven
 /// never to propagate an exception. Both facts come from the snapshot
 /// [`super::run`] takes of the canonical `hir_analyses::purity` /
 /// `may_throw` passes; a callee missing from `facts.purity` (not
 /// classified pure) fails conservatively, exactly like one present in
 /// `facts.may_throw` — the worst case is a missed hoist, never a moved
-/// side effect or a swallowed exception. The call's arguments are
-/// checked for loop invariance by the caller via
-/// [`operands_all_external`], which already descends into a `Call`'s
-/// `args`; this predicate judges only the callee itself.
-pub(super) fn is_hoistable_call(e: &HirExpr, facts: HoistFacts) -> bool {
+/// side effect or a swallowed exception.
+fn pure_callee(e: &HirExpr, facts: HoistFacts) -> Option<FunctionId> {
     let HirExprKind::Call(call) = &e.kind else {
-        return false;
+        return None;
     };
-    let Some(fid) = call.target.referenceable_function_id() else {
-        return false;
-    };
-    facts
+    let fid = call.target.referenceable_function_id()?;
+    let is_pure = facts
         .purity
         .get(&fid)
-        .is_some_and(|p| p.memory_effect == MemoryEffect::None)
-        && !facts.may_throw.contains(&fid)
+        .is_some_and(|p| p.memory_effect == MemoryEffect::None);
+    match is_pure && !facts.may_throw.contains(&fid) {
+        true => Some(fid),
+        false => None,
+    }
+}
+
+/// `true` when `e` is a call that writes no memory and lets no exception out —
+/// what the write scan needs to count the call as quiet. A pure callee that may
+/// abort is still quiet: whether it may *move* is [`is_hoistable_call`]'s question.
+pub(super) fn is_pure_call(e: &HirExpr, facts: HoistFacts) -> bool {
+    pure_callee(e, facts).is_some()
+}
+
+/// `true` when `e` is a [`is_pure_call`] that may also leave the loop. A callee
+/// whose body may abort (a division the stamps do not clear, an unproven
+/// overflow, an opaque call) leaves only where `traps` says the abort would have
+/// fired first anyway — the same first-iteration rule an arithmetic trap
+/// follows. The call's arguments are checked for loop invariance by the caller
+/// via [`operands_all_external`], which already descends into a `Call`'s
+/// `args`; this predicate judges only the callee itself.
+pub(super) fn is_hoistable_call(e: &HirExpr, facts: HoistFacts, traps: OverflowTraps) -> bool {
+    let Some(fid) = pure_callee(e, facts) else {
+        return false;
+    };
+    match (facts.may_trap.contains(&fid), traps) {
+        (true, OverflowTraps::Refused) => false,
+        (true, OverflowTraps::Carried) | (false, _) => true,
+    }
 }
 
 /// Extract a loop-invariant pure-arithmetic sub-expression buried inside
@@ -777,9 +807,11 @@ mod tests {
     fn test_expr_writes_memory_false_for_pure_update() {
         // `i = i + 1` writes only a local binding, no memory place.
         let (purity, may_throw) = no_facts();
+        let may_trap = HashSet::new();
         let facts = HoistFacts {
             purity: &purity,
             may_throw: &may_throw,
+            may_trap: &may_trap,
         };
         let update = assign(4, arith(ArithOp::Add, local(4), local(9)));
         assert!(!expr_writes_memory(&update, facts));
@@ -789,9 +821,11 @@ mod tests {
     fn test_expr_writes_memory_true_for_store_through_place() {
         // `*p = v` stores through a place — a hoisted load could go stale.
         let (purity, may_throw) = no_facts();
+        let may_trap = HashSet::new();
         let facts = HoistFacts {
             purity: &purity,
             may_throw: &may_throw,
+            may_trap: &may_trap,
         };
         let store = HirExpr::new(
             HirNodeId::new(0),

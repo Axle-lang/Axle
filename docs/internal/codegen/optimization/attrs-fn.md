@@ -56,7 +56,7 @@ and is not a pointer claim; its conditions, and the parameter half, are in
 
 | Attribute | When | Source |
 |---|---|---|
-| `alwaysinline` | `inline_hint == Always` **and** (`-O0`, or the body is declared `@inline(always)`) | `hir_analyses::dispatch::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body. `-O0` runs no pass, so the forced attribute there is inert. From `-O1` a size-derived `Always` is only an `inlinehint`, because the cost model runs and must keep its say |
+| `alwaysinline` | `inline_hint == Always` **and** (`-O0`, the body is declared `@inline(always)`, or a replicated body above the hint tier — see below) | `hir_analyses::dispatch::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body |
 | `inlinehint` | `inline_hint == Hint`, or a size-derived `Always` at `-O1` and up | `hir_analyses::dispatch::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates refused |
 | `noinline` | `inline_hint == Never` | `hir_analyses::dispatch::inline_decision` — a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` (`HirFunction::is_kept_out_of_line`) |
 | `cold` | a function declared `@heat(cold)`, or one whose every path leaves by `throw` (a syntactic test with no transitive closure); never the entry point | `hir_analyses::effects::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` in `with_cold` |
@@ -72,9 +72,27 @@ and is not a pointer claim; its conditions, and the parameter half, are in
 | `fastcc` | `read::function::call_convention(f)` is `CallConvention::Fast` (sema's `hir_analyses::abi::call_convention`) **and** the body has internal linkage (`with_call_conv`) | `optimization/attrs/call_conv.rs` (`decl_conv`, `is_fastcc_eligible`); every direct call site reads the same predicate |
 | `"target-cpu"`, `"target-features"` | the build options name them; absent at `-O0` (`with_target`) | `functions/declare.rs`, from `cg.opts` |
 
+### What a size-derived `Always` earns
+
+A size-derived `Always` is an estimate, so the attribute depends on where the
+body is built (`optimization/attrs/inline_hint.rs::earned`):
+
+| Build | Body | Attribute | Why |
+|---|---|---|---|
+| `-O0` | any `Always` | `alwaysinline` | no pass runs, so the forced attribute is inert |
+| `-O1` and up | an authored `@inline(always)` | `alwaysinline` | a demand, not an estimate |
+| `-O1` and up | size-derived, in one module | `inlinehint` | the cost model runs and keeps its say |
+| `-O1` and up | size-derived, replicated, expanded size within `INLINE_HINT_STMT_THRESHOLD` | `inlinehint` | the model already folds it; forcing would multiply it at every site |
+| `-O1` and up | size-derived, replicated, expanded size past that tier | `alwaysinline` | a unit's cost model would otherwise decide what a whole-program build folds |
+
+The replicated case is why a split build keeps the shape sema stamped
+([`codegen-units.md`](../binary/codegen-units.md)).
+
 `mustprogress` is withheld in the termination step of `functions/declare.rs`:
 it is set only when `termination.must_progress` holds **and** the function
-writes memory (`!info.memory_effect.writes_nothing()`). The IR-text guard
+writes memory (`!info.memory_effect.writes_nothing()`).
+
+The IR-text guard
 `axle_cli/tests/integration/trap_survives_readonly_ir.rs` pins the outcome.
 
 ## `probe-stack` and `uwtable` on the finished module
@@ -154,7 +172,9 @@ pipeline is the last stage that can contradict either — the function-attribute
 inference derives attributes from a body's control flow, and on a Windows target
 `WinEHPrepare` can attach a personality function to a body no Axle stage gave an
 EH edge. `post_link::normalize_module_attrs` therefore runs at the end of `run_pipeline`, on the pipeline's
-output, after the fold, and re-asserts them for every defined function. `run_pipeline`
+output, after the fold, and re-asserts them for every defined function.
+
+`run_pipeline`
 returns early when the level runs no IR pipeline (`-O0`), so the pass never runs there:
 
 - **The program entry point is not `cold`.** `cold` sinks a function out of the
@@ -203,7 +223,9 @@ LLVM reads these to:
 proves every path *ends*, and a path may end in a trap — a bounds, refcount or
 allocation check calling a `noreturn` abort. Under `willreturn` reaching that
 abort is undefined, so LLVM deletes the check and the access runs out of bounds
-(`arrays/index_i64_min_on_a_dynamic_array_traps.axle` at `-O2`). The abort
+(`arrays/index_i64_min_on_a_dynamic_array_traps.axle` at `-O2`).
+
+The abort
 entry points carry no `willreturn`, so LLVM's own inference grants it exactly
 to the functions that reach none.
 
@@ -220,7 +242,9 @@ that knows its release path.
 
 `mustprogress` reaches the same place by another road: on a function declared
 `memory(read)` or `memory(none)`, LLVM takes `mustprogress` for `willreturn`
-without looking at what the body calls. The `memory` attribute is sema's claim
+without looking at what the body calls.
+
+The `memory` attribute is sema's claim
 that nothing is written, and the abort on a guard's error path is not counted in
 it, so the pair let LLVM delete a call whose result was dead and the trap with
 it (the same sample at `-O2`, when its callee is left unfolded into the

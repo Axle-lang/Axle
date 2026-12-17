@@ -7,9 +7,12 @@ tags: ["install", "setup", "apt", "docker", "windows"]
 # Install the compiler
 
 The fast path is a pre-built `axle` binary. Install it from the project's apt
-repository (Debian and Ubuntu), or from its Windows MSI. Or build the container
-below and run `axle` inside it. If you want to work on the compiler itself, see
-[Build the compiler](./build.md) instead.
+repository (Debian and Ubuntu), or from its Windows MSI.
+
+Or build the container below and run `axle` inside it.
+
+If you want to work on the compiler itself, see [Build the compiler](./build.md)
+instead.
 
 This page covers:
 
@@ -39,10 +42,13 @@ sudo apt install axle
 axle --help
 ```
 
-The package is the compiler driver. Two tools it drives at link time come in
-alongside it: an LLD linker (`lld`, or a versioned `ld.lld-25` through `ld.lld-14`),
-and a C driver (`gcc` or `clang`). LLVM itself is not installed. The compiler
-links LLVM into its own binary, so no `llvm-*` package is needed.
+The package is the compiler driver.
+
+Two tools it drives at link time come in alongside it: an LLD linker (`lld`, or a
+versioned `ld.lld-25` through `ld.lld-14`), and a C driver (`gcc` or `clang`).
+
+LLVM itself is not installed. The compiler links LLVM into its own binary, so no
+`llvm-*` package is needed.
 
 > **Attention**: the exact dependency list that the `.deb` declares is not
 > recorded in this repository's packaging scripts. Check it with `apt show axle`
@@ -188,18 +194,21 @@ axle toolchain install      Download the Windows system libraries a machine
 axle toolchain path         The directory of the sysroot Axle manages
 ```
 
-`axle <subcommand> --help` lists every option. `axle build` takes
-`--emit` with eleven kinds: `binary` (the default), `llvm`, `llvm-raw`,
+`axle <subcommand> --help` lists every option.
+
+`axle build` takes `--emit` with eleven kinds: `binary` (the default), `llvm`, `llvm-raw`,
 `bitcode`, `asm`, `object`, `hir`, `ast`, `header`, `decisions` and
 `checks`. It also takes `-O 0` through `-O 3`, and `--target <triple>` for
 cross-compilation.
+
 `object` and `header` are the pair that make a library something C can link
 against. See [Exporting to C](../interop/exporting.md).
 
 A binary build lowers the program into several object files and builds them
 concurrently. The number follows the program's size and the machine's core
-count. `--codegen-units N` pins it, and `1` gives the single-module build. Only
-the binary path splits. Every other `--emit` produces one file and one module.
+count. `--codegen-units N` pins it, and `1` gives the single-module build.
+
+Only the binary path splits. Every other `--emit` produces one file and one module.
 
 The optimisation levels are not a single LLVM dial:
 

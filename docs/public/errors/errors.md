@@ -386,10 +386,14 @@ specific to stdlib handle classes.)
 ### E0729 — you can only `spawn` / `await` / `t.timeout(ms)` a portable result
 
 `spawn`, `await` and `t.timeout(ms)` carry a result across a task or coroutine
-boundary, so the result type must fit the uniform handle transport — integers,
+boundary, so the result type must fit the uniform handle transport.
+
+Integers,
 floats, strings, every pointer (heap, borrow, arena, raw), class values, stdlib
-handles, tuples and arrays all round-trip; a SIMD vector, a function value, a
-`Range`, a nullable, or a nested `Future<T>` does not. An ordinary
+handles, tuples and arrays all round-trip. A SIMD vector, a function value, a
+`Range`, a nullable, or a nested `Future<T>` does not.
+
+An ordinary
 `Thread::run` / `Thread::create` entry is not checked: `.join()` hands no value
 back, so the entry's result never crosses the handle. An `async fn` entry is
 checked: the thread drives the coroutine, whose result does cross its own
@@ -471,7 +475,9 @@ function reached through `spawn`.
 
 A task borrows an argument the launching function keeps — the function names it
 again, or the task may hand back part of it. The function owns that value, and
-the task may still be reading it after the function returns. If the task's
+the task may still be reading it after the function returns.
+
+If the task's
 handle leaves the function — returned, stored in a field or in an array the
 caller holds, put in a struct, or passed to a function that keeps it — whoever
 awaits it does so after the owner is gone, while the task may still be reading
@@ -495,11 +501,14 @@ fn start() : Future<i32[]> {
 `await` the handle before the function returns.
 
 **A handle that never leaves is the same defect.**
+
 Nothing joins a task whose handle is read on no path out of the function: the
 handle dies with the frame, and the frame releases the borrowed value on its way
-out while the task may still be reading it. An early `return`, a `throw` outside
+out while the task may still be reading it.
+
+An early `return`, a `throw` outside
 every `try` and the end of the body each end the frame, so the handle must be
-read on all of them — one `await` per path is enough, and a branch that returns
+read on all of them. One `await` per path is enough, and a branch that returns
 early needs its own:
 
 ```axle

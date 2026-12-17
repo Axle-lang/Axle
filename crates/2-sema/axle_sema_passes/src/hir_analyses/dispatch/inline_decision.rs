@@ -4,7 +4,7 @@
 //!
 //! | tier | condition | why that count |
 //! |---|---|---|
-//! | `Always` | `@inline(always)`, or body ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`] within the growth budget | sema's *offer*, not the verdict: codegen forces it only at `-O0`, where no pass runs, and for an authored `@inline(always)`; from `-O1` it is an `inlinehint` the cost model weighs against the call it removes |
+//! | `Always` | `@inline(always)` or a demanded fold (`InlineRequest::Demanded`), or body ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`] within the growth budget | sema's *offer*, not the verdict: codegen forces it only at `-O0`, where no pass runs, and for a requested fold (`@inline(always)` or `InlineRequest::Demanded`); from `-O1` it is an `inlinehint` the cost model weighs against the call it removes |
 //! | `Hint` | expanded ≤ [`INLINE_HINT_STMT_THRESHOLD`] | LLVM's cost model sees the body *after* its `Always` callees have landed in it, so that is the size worth suggesting on |
 //! | `None` | anything larger | |
 //! | `Never` | a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` | none — size is not the question: folding either back puts rarely-run code on a hot path |
@@ -42,6 +42,9 @@ use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
 use crate::hir_analyses::call_graph;
 use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
+
+/// The schedule row's label, shared by the row and the decision journal.
+pub(crate) const PASS_NAME: &str = "inline_decision";
 
 /// Build the direct-call cycle set once, then stamp `inline_hint` for
 /// every function against it.
@@ -85,7 +88,7 @@ pub(in crate::hir_analyses) fn decide(
     let fid = f.id;
     let expanded = expanded_size(f, sizes);
     record(move || Decision {
-        pass: "inline_decision",
+        pass: PASS_NAME,
         function: Some(fid),
         node: None,
         subject: Subject::Inline,
@@ -125,25 +128,25 @@ fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSi
         };
     }
     if folds_into_caller(f, unfoldable) {
-        let reason = if f.inline_request == InlineRequest::Always {
-            Reason::AuthoredInlineAlways
-        } else {
-            Reason::BodyWithinUnconditionalInlineThreshold
-        };
+        let reason = f
+            .inline_request
+            .folded_reason()
+            .unwrap_or(Reason::BodyWithinUnconditionalInlineThreshold);
         return Verdict {
             hint: InlineHint::Always,
             applied: Some(reason),
         };
     }
-    // Reachable only where folding was refused. `@inline(always)` is the
-    // author's own measurement, so it stays the strongest claim left; a body
-    // that measures within the unconditional threshold yet sits in `unfoldable`
-    // — a call-cycle member, or a fold the growth budget withdrew — is hinted;
-    // anything else is hinted only for measuring small.
-    if f.inline_request == InlineRequest::Always {
+    // Reachable only where folding was refused. A demanded fold stays the
+    // strongest claim left, whether the author wrote `@inline(always)` or the
+    // compiler asked it of a copy it made; a body that measures within the
+    // unconditional threshold yet sits in `unfoldable` — a call-cycle member,
+    // or a fold the growth budget withdrew — is hinted; anything else is hinted
+    // only for measuring small.
+    if let Some(rule) = f.inline_request.refused_reason() {
         return Verdict {
             hint: InlineHint::Hint,
-            applied: Some(Reason::AuthoredInlineAlwaysFoldRefused),
+            applied: Some(rule),
         };
     }
     let held_by_a_gate =
@@ -197,7 +200,8 @@ fn expanded_size(f: &HirFunction, sizes: &ExpandedSizes) -> usize {
 /// `true` when `f`'s body lands in **every** caller — the `Always` tier, asked as
 /// one question.
 ///
-/// Granted to `@inline(always)` and to a body within
+/// Granted to a requested fold (`@inline(always)` or a demanded
+/// [`InlineRequest::Demanded`]) and to a body within
 /// [`INLINE_ALWAYS_STMT_THRESHOLD`].
 ///
 /// The readers of that tier ask it here. [`decide`] asks about the function
@@ -211,10 +215,9 @@ fn expanded_size(f: &HirFunction, sizes: &ExpandedSizes) -> usize {
 /// an arena body folded into its caller merges the two arena scopes; a native or
 /// async body has no Axle-side body to fold at all, and a body
 /// [`HirFunction::is_kept_out_of_line`] would undo the split or the annotation. The gates bind
-/// `@inline(always)` too; [`verdict`] then gives it `Hint`. `unfoldable` carries
-/// the cycle members and the bodies over the growth budget — never an
-/// `@inline(always)` one for the budget's reason, since the annotation is the
-/// author's own measurement.
+/// a requested fold too; [`verdict`] then gives it `Hint`. `unfoldable` carries
+/// the cycle members and the bodies over the growth budget — never a requested
+/// one for the budget's reason, since the request is a stated measurement.
 pub(in crate::hir_analyses) fn folds_into_caller(
     f: &HirFunction,
     unfoldable: &HashSet<FunctionId>,
@@ -227,7 +230,8 @@ pub(in crate::hir_analyses) fn folds_into_caller(
     {
         return false;
     }
-    f.inline_request == InlineRequest::Always || f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD
+    f.inline_request.folds_into_every_caller()
+        || f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD
 }
 
 #[cfg(test)]
@@ -304,6 +308,59 @@ mod tests {
         assert_eq!(
             decide(&f, &HashSet::new(), &ExpandedSizes::new()),
             InlineHint::Hint
+        );
+    }
+
+    fn rule_of(f: &HirFunction, unfoldable: &HashSet<FunctionId>) -> Option<Reason> {
+        verdict(f, unfoldable, &ExpandedSizes::new()).applied
+    }
+
+    /// The journal names who asked: a source `@inline(always)` and a demanded
+    /// fold file their own rules.
+    #[test]
+    fn test_verdict_authored_and_demanded_folds_file_their_own_rule() {
+        assert_eq!(
+            rule_of(&requesting(InlineRequest::Always), &HashSet::new()),
+            Some(Reason::AuthoredInlineAlways)
+        );
+        assert_eq!(
+            rule_of(&requesting(InlineRequest::Demanded), &HashSet::new()),
+            Some(Reason::DemandedInlineAlways)
+        );
+    }
+
+    #[test]
+    fn test_verdict_refused_authored_and_demanded_folds_file_their_own_rule() {
+        let id = FunctionId::new(4);
+        let recursive = HashSet::from([id]);
+        let authored = HirFunction {
+            id,
+            ..requesting(InlineRequest::Always)
+        };
+        let demanded = HirFunction {
+            id,
+            ..requesting(InlineRequest::Demanded)
+        };
+        assert_eq!(
+            rule_of(&authored, &recursive),
+            Some(Reason::AuthoredInlineAlwaysFoldRefused)
+        );
+        assert_eq!(
+            rule_of(&demanded, &recursive),
+            Some(Reason::DemandedInlineFoldRefused)
+        );
+    }
+
+    /// The demand folds as far as the source's request does.
+    #[test]
+    fn test_decide_a_demanded_fold_on_a_large_body_is_always() {
+        assert_eq!(
+            decide(
+                &requesting(InlineRequest::Demanded),
+                &HashSet::new(),
+                &ExpandedSizes::new()
+            ),
+            InlineHint::Always
         );
     }
 

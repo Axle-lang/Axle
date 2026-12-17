@@ -12,5 +12,6 @@ pub(crate) mod main_signature;
 pub(crate) mod param_abi_attrs;
 pub(crate) mod param_ref_attrs;
 mod param_ref_walk;
+pub(crate) mod read_only_forwarding;
 pub(crate) mod return_pointer_claim;
 pub(crate) mod window_claims;

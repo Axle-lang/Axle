@@ -33,11 +33,37 @@ pub struct PurityInfo {
 }
 ```
 
-The classifier walks a flat body (variable declarations + expression
-statements + `Return`) over the effect-free expression whitelist and
-maps it to one of three refined effects; anything that assigns, calls,
-allocates, throws, or branches via `if`/loop/`match`/`try`/`defer` falls
-back to `Unknown` — with two exceptions.
+The classifier walks a body (variable declarations + expression
+statements + `Return` + `if` chains + scalar `match`) over the
+effect-free expression whitelist and maps it to one of three refined
+effects; anything that assigns, calls, allocates, throws, loops, or
+reaches `try`/`defer`/a block falls back to `Unknown` — with three
+exceptions.
+
+A **branching body** is walked path by path. An `if` / `else if` chain
+folds its condition, its `then` block and its `else` arm into the same
+flags, so the verdict is the coarsest effect any path has: `tap`
+(`if (i < 0) { return buf[0]; } return buf[i] * 0.5 + buf[i + 1] * 0.5;`)
+reaches `ArgMemRead`, and one store, one unsummarised call or one loop on
+any path taints the function. A `match` folds its scrutinee, each guard
+and each arm; a pattern is admitted only when testing it reads no memory
+(`_`, a binding, an integer / bool / char / `null` literal, an integer
+range, an or-pattern of those). A string, constant-equality, struct or
+variant pattern taints the function. What keeps this sound with no fixed
+point over control flow:
+
+- no loop is admitted and a call composes only through a callee that
+  already has a summary, so a recursive body is never classified and
+  every classified path ends;
+- a local is bound once and never reassigned (an assignment is a write),
+  so no path-sensitive value has to be tracked;
+- a block in statement or expression position stays `Unknown`: an
+  `unsafe` region lowers to one, and the walk cannot tell it from a
+  plain block;
+- the bounds trap of an element read is the one a flat body already
+  accepts, and a read-only function carries no `mustprogress`, so the
+  optimiser cannot delete the trap behind an unused result
+  (`purity_early_return_keeps_trap` runs it with the result used).
 
 A **direct call** (`HirCallTarget::Function`) to a callee whose summary reads
 at most is composed rather than refused (`purity_compose`): the call is taken
@@ -58,12 +84,10 @@ as it folds one across a sequence of statements. `return x < 0 ? -x : x;`
 through a pointer parameter reaches `ArgMemRead`
 instead of the two of them defaulting to `Unknown` together for the sole
 reason that the value was chosen by a condition rather than bound by a
-statement. The interception does not reach a ternary nested as an operand
-of `ArithBinary` / `Unary` / other combinators — that shape still falls to
-`Unknown`, since those predicates' own recursion does not know this shape
-either — and a `match` expression is a wider shape (an arbitrary arm
-count, patterns that may bind) left classified `Unknown` for the same
-reason those combinators are.
+statement. The interception does not reach a ternary or a `match` nested
+as an operand of `ArithBinary` / `Unary` / other combinators — that shape
+still falls to `Unknown`, since those predicates' own recursion does not
+know it either.
 
 **Native libm declarations.**
 
@@ -73,7 +97,7 @@ A **native** (`@link(symbol = …)`) declaration has no body to walk, so
 
 | Family | Symbols | Why it is pure |
 |---|---|---|
-| Faithful ops the compiler lowers to an `@llvm` intrinsic | `sqrt`, `fabs`, `floor`, `ceil`, `trunc` | one-to-one IEEE operations with no side effect |
+| Faithful ops the compiler lowers to an `@llvm` intrinsic | `sqrt`, `fabs`, `floor`, `ceil`, `trunc`, `floorf`, `ceilf` | one-to-one IEEE operations with no side effect |
 | `axle_common::abi::libm_symbol::ERRNO_ONLY` | `sin`, `cos`, `tan`, `exp`, `log`, `pow`, `cbrt`, … | the only side effect is the `errno` write of a domain or range error |
 
 **Why the second family may claim `None`.** The claim rests on a fact about the
@@ -106,10 +130,18 @@ these names from its library-function table. That blocks two optimisations:
   which is how a fixed-point kernel spells its scale factors. A string
   global is the one exception: it stands where a string literal would, and
   stays outside the leaf set with it (`ReadOnly` below).
+  A struct parameter passed by address — a `mut` one or a read-only one
+  (`ParamPassing::is_through_pointer`) — is the other exception: a bare use
+  of it is a load through the caller's storage, so a body the walk calls
+  pure is raised from `None` to `ArgMemRead` when it holds one.
 - `ArgMemRead` — reads memory, but **every** access is reached through
   the function's own pointer parameters (`self` included) —
   `p.field`, `p[i]`, `*p`, and projections thereof
-  (`HirExpr::is_arg_mem_read_expr`). A read rooted at a `Local` (which
+  (`HirExpr::is_arg_mem_read_expr`). A body that takes a parameter through a
+  pointer is `ArgMemRead` even when the walk observed no read, because a bare
+  use of that parameter is a leaf the walk cannot tell from a register read; the
+  journal words the claim "reads only through its pointer parameters, and takes
+  at least one parameter through a pointer". A read rooted at a `Local` (which
   could alias a global / capture), a `Global`, or a string literal is
   *not* argmem, so the classifier keeps it out of this class rather
   than claim it falsely — a false `argmem` lets LLVM reorder past a
@@ -121,8 +153,8 @@ these names from its library-function table. That blocks two optimisations:
   `CheckedIntNarrowing` calls `axle_panic_narrow`): read-only over it
   would let LLVM delete the trap whose result is unused.
 
-`WriteOnly` / `ArgMemWrite` / `InaccessibleMem` remain reserved for the
-deeper write-through / escape walker. `InaccessibleMemRead` and
+`WriteOnly` / `ArgMemWrite` remain reserved for the deeper write-through /
+escape walker. `InaccessibleMem`, `InaccessibleMemRead` and
 `ArgAndInaccessibleMem` are not produced by this classifier: they are the
 runtime-registrar shapes stamped codegen-side on runtime FFI declarations
 (`optimization/attrs/runtime_attrs/catalogue.rs`), carried on the same `MemoryEffect`
@@ -150,11 +182,65 @@ attaches a single typed `memory(...)` attribute (`axle_codegen_llvm_kernel/src/a
 | `ArgMemWrite` | `memory(argmem: write)` |
 | `InaccessibleMemRead` | `memory(inaccessiblemem: read)` |
 | `ArgAndInaccessibleMem` | `memory(argmem: readwrite, inaccessiblemem: readwrite)` |
-| `InaccessibleMem` / `Unknown` | none (LLVM treats absent attr as full r/w) |
+| `InaccessibleMem` | `memory(inaccessiblemem: readwrite)` |
+| `Unknown` | none (LLVM treats absent attr as full r/w) |
 
 The `argmem`-scoped forms are the sharper claim — LLVM may assume the
 function touches no global / captured / heap-rooted state — so sema
 only emits them when every access is provably parameter-rooted.
+
+## The journal: what a function was proven, or lacked
+
+`purity` and `nofree` file to [the decision journal](../decision-journal.md), so a
+function left at `Unknown` or without `nofree` says which premise it lacked. The
+verdict is one value that the stamp and the line both read, so they cannot
+disagree.
+
+**`purity`** (`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/finding.rs`
+and `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/journal.rs`) files one
+`MemoryEffect` line per user body, at the end of the fixed point, and one per native
+declaration.
+
+| Verdict | Filed as |
+|---|---|
+| `memory(none)`, `memory(argmem: read)`, `memory(read)` | applied: `BodyTouchesNoMemory`, `BodyReadsOnlyThroughParameters`, `BodyReadsOtherMemory`; the detail also says whether `nofree` and `nosync` were claimed or withheld |
+| a whitelisted libm native | applied: `NativeLibmHasNoMemoryEffect` |
+| a loop, `break` or `continue` | declined: `BodyHoldsLoop` |
+| a `throw`, `try` or `defer` | declined: `BodyMayUnwind` |
+| a free, a destructor or a teardown statement | declined: `BodyReleasesStorage` |
+| a `synchronized` region | declined: `BodySynchronizes` |
+| a nested block, nested item or `super(...)` call | declined: `BodyHoldsOpaqueStatement` |
+| an assignment, an increment or an array fill, copy or move | declined: `BodyWritesMemory` |
+| a call with no summary to compose | declined: `CalleeHasNoSummary`; the detail names `fn#N` for a direct call |
+| any other expression outside the whitelist | declined: `ExpressionNotEffectFree`, filed under the expression's node |
+| a string, constant, struct or variant pattern | declined: `PatternReadsMemory` |
+| a native outside the libm whitelist | declined: `NativeNotWhitelisted` |
+
+The first premise a body lacks is the one filed, in walk order. A function no run
+can reach holds no body and files nothing.
+
+**`nofree`** (`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/verdict.rs`
+and `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal.rs`) files one
+`NoFree` line per user function that holds a body, from the seeds of the taint and the
+nodes it reached.
+
+| Verdict | Filed as |
+|---|---|
+| nothing the function runs frees | applied: `NoPathFrees` |
+| an arena reset at every exit | declined: `BodyResetsArena` |
+| a teardown statement or a refcount release | declined: `BodyReleasesStorage` |
+| a `spawn`, `await` or coroutine creation | declined: `BodyRunsOpaqueCode` |
+| a call site that resolves to no callee | declined: `CalleeTargetUnresolved` |
+| a callee the taint came through | declined: `CalleeMayFree`, naming the direct callee `fn#N` |
+| the call graph refused an edge | one program-wide line, declined: `CallGraphNotBuilt` |
+
+A native declaration is never a `NoFree` candidate: its `purity` line carries its
+verdict, and a caller of one that is not proven free-free is filed as reaching it.
+
+Guards: the `test_journal_*` tests in
+`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/journal_tests.rs` and
+`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal_tests.rs`, among them
+`test_journal_stamps_are_unchanged_by_recording` in each.
 
 ## See also
 
@@ -167,5 +253,5 @@ only emits them when every access is provably parameter-rooted.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `WriteOnly`, `ArgMemWrite`, `InaccessibleMem` in `MemoryEffect` | Reserved: the classifier never produces them | The write-through / escape walker in `purity.rs` |
-| `InaccessibleMemRead`, `ArgAndInaccessibleMem` | Not produced by the sema classifier; already stamped codegen-side on runtime declarations | `crates/3-codegen/axle_codegen_lowering/src/optimization/attrs/runtime_attrs/catalogue.rs` (no sema stamp exists) |
+| `WriteOnly`, `ArgMemWrite` in `MemoryEffect` | Reserved: the classifier never produces them | The write-through / escape walker in `purity.rs` |
+| `InaccessibleMem`, `InaccessibleMemRead`, `ArgAndInaccessibleMem` | Not produced by the sema classifier; already stamped codegen-side on runtime declarations | `crates/3-codegen/axle_codegen_lowering/src/optimization/attrs/runtime_attrs/catalogue.rs` (no sema stamp exists) |

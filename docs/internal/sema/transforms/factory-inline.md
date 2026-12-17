@@ -27,10 +27,12 @@ escape. It cannot look through `let a = make(i)`: inside `make` the allocation
 `malloc` and a `free` per call.
 
 Written behind the call, `let a = make(i)` reaches a stack promotion only when
-the factory is inlined. Written where it is used, it is promoted directly. The
-behind-the-call shape therefore pays a `malloc` / `free` pair per call for as
-long as nothing inlines `make`. The cost grows with the call count, not with the
-object.
+the factory is inlined. Written where it is used, it is promoted directly.
+
+The behind-the-call shape therefore pays a `malloc` / `free` pair per call for as
+long as nothing inlines `make`.
+
+The cost grows with the call count, not with the object.
 
 > **Unverified:** that LLVM's inliner removes the same pair once it inlines
 > `make`, so the gap matters less at the optimisation level people build at.
@@ -86,7 +88,9 @@ write.
 
 `ctor_inline` runs before the checks, and its licence is that it invents **no
 new ownership edge**: `new C(...)` already means the container owns its
-children. This pass claims the same licence. `let a = make(i)`, where `make`
+children. This pass claims the same licence.
+
+`let a = make(i)`, where `make`
 returns `HeapOwned<Node>`, already makes the caller the sole owner of a fresh
 object. The splice makes the allocation site visible without changing who owns
 what.
@@ -101,7 +105,9 @@ The second applies to a body that builds its object before returning it: **every
 call on the object keeps nothing of it and cannot raise.** A parked object would
 leave the caller's frame holding an address a longer-lived name keeps, and an
 exception edge in the spliced statements would move the object's cleanup onto the
-caller's unwind edge. Every other gate condition keeps the pass small. These two
+caller's unwind edge.
+
+Every other gate condition keeps the pass small. These two
 keep it sound.
 
 The corpus differential in `axle_sema/tests/transform_independence.rs` does not
@@ -163,14 +169,18 @@ twice.
 A call in any other position (an argument of another call, a receiver, a discarded
 statement, an initialiser that is not a `let`) is not spliced: the object needs a
 temporary to land in, and the evaluation order of the statement's other operands
-would have to be proved. A site that is not a `let` directly in a block, such as a
+would have to be proved.
+
+A site that is not a `let` directly in a block, such as a
 `for` initialiser, is not reached.
 
 A function is not spliced into itself, and a binding's call is not revisited after
 a splice, so the walk ends whatever the call graph holds.
 
 The shape test is silent: a function that is not remotely a factory is not a
-refused opportunity. Past it, each refusal is filed against the function with its
+refused opportunity.
+
+Past it, each refusal is filed against the function with its
 blocker.
 
 ## Locals
@@ -188,8 +198,12 @@ caller's binding takes the place of `out`.
 The pass keeps no call graph. A factory's allocation holds no call, and a call in a
 binding ahead of it is run once and never opened again, so splicing one factory
 into another's caller cannot reach a cycle: the splice does not revisit what it
-inserts. A call-graph planner with cycle refusal and a growth budget would have no
-refusal to make here. The tree's direct-call graph
+inserts.
+
+A call-graph planner with cycle refusal and a growth budget would have no
+refusal to make here.
+
+The tree's direct-call graph
 (`hir_analyses/shared/call_graph.rs`) serves `inline_decision`'s `alwaysinline`
 decision and is not consulted by this pass.
 
@@ -200,7 +214,9 @@ descend into a grafted argument, and re-stamps every id. It is `splice_expr` and
 `splice_stmts`, with the map `PositionalArgs`, in
 `crates/0-base/axle_hir/src/build/splice.rs`. The map reads `Param(i)` from the
 call's `args[i]`, `self` from the receiver's position when the callee has one,
-and renames the body's own locals. `inline_trivial` splices through
+and renames the body's own locals.
+
+`inline_trivial` splices through
 `splice_expr`, and `ctor_inline` through `splice_stmts`.
 
 The module lives in `axle_hir` rather than `axle_sema_kernel` because it names

@@ -16,7 +16,8 @@ mod places;
 
 pub use classes::{exception_coverage, type_relations};
 pub use flow::{
-    call_result, control_flow, probes, return_sites, search, statement_count, trip_count,
+    call_result, control_flow, loop_presence, probes, return_sites, search, statement_count,
+    trip_count,
 };
 pub use inventory::{emitted_bodies, guard_sites, indexed_accesses};
 pub use locals::{binders, local_collect, local_mentions, param_copies};

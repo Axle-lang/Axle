@@ -170,12 +170,16 @@ fn emit_ast_writes_the_parsed_declarations() {
 #[test]
 fn emit_decisions_carries_a_refusal_not_only_successes() {
     let source = r#"
-fn main() : i32 {
+fn count(n : i32) : i32 {
     var i : i32 = 0;
-    while i < 1000 {
+    while i < n {
         i = i + 1;
     }
-    return 0;
+    return i;
+}
+
+fn main() : i32 {
+    return count(4) - 4;
 }
 "#;
     let dir = env::temp_dir().join("axle_emit_decisions");

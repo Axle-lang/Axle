@@ -70,8 +70,8 @@ pub enum BodyRole {
     /// a `declare` cannot be inlined, and an inliner runs at every level from
     /// `-O1` (the `always-inline` pass and the cost model). Replicating keeps a
     /// split build's generated code the same shape as a whole-program build's;
-    /// the copies are
-    /// small by construction and the inliner deletes the unused ones.
+    /// the copies are small by construction and the inliner deletes the unused
+    /// ones.
     Replicated,
 }
 
@@ -166,16 +166,15 @@ pub fn plan(hir: &HirProgram, count: usize, emitted: &EmittedSet) -> Vec<UnitPla
     // Heaviest first, index ascending on a tie: both halves of the key are
     // needed for a stable partition, since `sort_unstable_by` may reorder
     // equal elements and equal weights are common among small functions.
-    items.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    items.sort_unstable_by(|(weight_a, index_a), (weight_b, index_b)| {
+        weight_b.cmp(weight_a).then(index_a.cmp(index_b))
+    });
 
     let seed: Vec<BodyRole> = replicated
         .iter()
-        .map(|r| {
-            if *r {
-                BodyRole::Replicated
-            } else {
-                BodyRole::Absent
-            }
+        .map(|is_replicated| match is_replicated {
+            true => BodyRole::Replicated,
+            false => BodyRole::Absent,
         })
         .collect();
     let mut roles: Vec<Vec<BodyRole>> = vec![seed; count];
@@ -225,13 +224,26 @@ fn lightest_unit(load: &[u64]) -> usize {
 
 /// Whether a function is emitted in every unit rather than one.
 ///
-/// A body stamped `Always` and nothing else: it must be a definition where it is
-/// called, because the mark is either a forced `alwaysinline` (`-O0`, inert there
-/// since no pass runs) or a hint the cost model acts on (`-O1` and up), and both
-/// fold a body the unit must therefore hold. An `extern "C"` export and the entry
-/// point are excluded — the binary owes the outside world exactly one of each.
+/// A body the inliner may fold must be a definition where it is called: a
+/// `declare` cannot be folded, so a body left owned by one unit is a call from
+/// every other.
+///
+/// | Stamp | Replicated |
+/// |---|---|
+/// | `Always`, `Hint` | yes: sema offered it |
+/// | none | up to [`limits::CODEGEN_UNIT_REPLICATE_MAX_STMTS`]: no offer, yet small enough for the cost model |
+/// | `Never` | no: it was moved out of its caller or declared cold on purpose |
+///
+/// An `extern "C"` export and the entry point are never replicated — the binary
+/// owes the outside world exactly one of each.
 fn is_replicated(f: &HirFunction) -> bool {
-    f.inline_hint == InlineHint::Always && !f.c_export && !f.is_program_entry()
+    let owed_once = f.c_export || f.is_program_entry();
+    match (owed_once, f.inline_hint) {
+        (true, _) => false,
+        (false, InlineHint::Always | InlineHint::Hint) => true,
+        (false, InlineHint::None) => f.expanded_size <= limits::CODEGEN_UNIT_REPLICATE_MAX_STMTS,
+        (false, InlineHint::Never) => false,
+    }
 }
 
 /// Whether a declaration carries an emittable body — the two stamped shapes
@@ -293,11 +305,14 @@ mod tests {
 
     use super::*;
 
+    /// Functions weighing `weights`, each kept out of line so that the weight
+    /// alone decides the partition; a test about replication sets the hint.
     fn program_with_weights(weights: &[u32]) -> HirProgram {
         let mut p = HirProgram::default();
         for (i, w) in weights.iter().enumerate() {
             let mut f = HirFunction::placeholder(format!("f{i}"), Span::dummy());
             f.expanded_size = *w;
+            f.inline_hint = InlineHint::Never;
             p.functions.push(f);
         }
         p
@@ -482,6 +497,60 @@ mod tests {
         for idx in [0usize, 2] {
             assert_eq!(plans.iter().filter(|p| p.bodies.emits(idx)).count(), 1);
         }
+    }
+
+    /// A `Hint` body is the one sema judged worth folding wherever it is called,
+    /// so another unit holding only a `declare` of it can never fold it: it is
+    /// defined in every unit like an `Always` one. A body with no hint, or kept
+    /// out of line, is a body nobody asked to fold and stays owned by one unit.
+    #[test]
+    fn test_plan_hint_body_is_defined_in_every_unit_and_an_unhinted_one_is_owned() {
+        let mut hir = program_with_weights(&[500, 20, 300, 40]);
+        hir.functions[1].inline_hint = InlineHint::Hint;
+        hir.functions[2].inline_hint = InlineHint::None;
+        hir.functions[3].inline_hint = InlineHint::Never;
+        let emitted = EmittedSet::whole_program(&hir);
+        let plans = plan(&hir, 3, &emitted);
+        for p in &plans {
+            assert_eq!(p.bodies.role(1), BodyRole::Replicated);
+        }
+        for idx in [0usize, 2, 3] {
+            assert_eq!(plans.iter().filter(|p| p.bodies.emits(idx)).count(), 1);
+        }
+    }
+
+    /// A body with no stamp is the one the cost model may still fold at a hot
+    /// call site, so it is defined in every unit up to the ceiling and owned by
+    /// one past it. One kept out of line on purpose, or exported to C, stays
+    /// owned whatever it weighs.
+    #[test]
+    fn test_plan_unstamped_body_is_defined_everywhere_up_to_the_ceiling() {
+        let ceiling = limits::CODEGEN_UNIT_REPLICATE_MAX_STMTS;
+        let mut hir = program_with_weights(&[500, ceiling, ceiling + 1, 3, 2, 800]);
+        for idx in [1, 2, 4] {
+            hir.functions[idx].inline_hint = InlineHint::None;
+        }
+        hir.functions[4].c_export = true;
+        let emitted = EmittedSet::whole_program(&hir);
+        let plans = plan(&hir, 3, &emitted);
+        assert_eq!(plans.len(), 3);
+
+        let in_every_unit = |idx| {
+            plans
+                .iter()
+                .all(|p| p.bodies.role(idx) == BodyRole::Replicated)
+        };
+        let in_one_unit = |idx| {
+            plans
+                .iter()
+                .filter(|p| p.bodies.role(idx) == BodyRole::Owned)
+                .count()
+                == 1
+        };
+        assert!(in_every_unit(1), "at the ceiling");
+        assert!(in_one_unit(2), "one past the ceiling");
+        assert!(in_one_unit(3), "kept out of line");
+        assert!(in_one_unit(4), "an export");
     }
 
     /// An explicit count is a request, not a command: the ceiling and the

@@ -89,6 +89,7 @@ handle ──► speculative decrement  (this handle's reference is dropped here
 
 A weak reference never keeps the object alive. The payload is destroyed when the
 strong count reaches zero, and the block is freed when the weak count also does.
+
 An enum or an array slot that holds a weak reference releases it through
 `emit_weak_dec_slot`, which is a null-safe `axle_weak_decrement` on each slot and
 never a strong release, so the `U` a live strong owner holds is untouched.

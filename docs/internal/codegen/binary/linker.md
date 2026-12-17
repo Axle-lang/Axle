@@ -238,7 +238,9 @@ links more than once — a workspace with several binaries, and the MCP server,
 which compiles in a loop. When LLD says its state is spent, the LLVM kernel's door
 raises a process-wide flag and every later link is refused with a diagnostic
 naming the remedy (run the command again) rather than run on state LLD has
-disowned. The direction is deliberate: a refused build is recoverable, an image
+disowned.
+
+The direction is deliberate: a refused build is recoverable, an image
 linked from corrupt state is not, and nothing about it looks wrong.
 
 ## A fatal linker error
@@ -246,11 +248,15 @@ linked from corrupt state is not, and nothing about it looks wrong.
 LLD has two kinds of failure. An ordinary error (an undefined symbol, an unknown
 option) is counted, reported, and the driver returns its code. A **fatal** one
 (a malformed archive, an output it cannot open) leaves the driver at once,
-through LLVM's `Process::Exit`. Inside `lldMain` that exit is turned into a
+through LLVM's `Process::Exit`.
+
+Inside `lldMain` that exit is turned into a
 return only when a crash-recovery context is current, and LLVM's contexts are
 inert until `CrashRecoveryContext::Enable()` has been called for the process:
 the `lld` executable does it in its `main`, a host linking the library must do
-it itself. `lld_shim.cpp` holds the switch on for the span of the call and off
+it itself.
+
+`lld_shim.cpp` holds the switch on for the span of the call and off
 again afterwards, so the compiler's own faults keep their default handling.
 
 Without it the compiler ends with LLD's exit code and prints nothing: the report

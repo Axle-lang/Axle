@@ -16,12 +16,14 @@ loop — the compiler does ahead of time and stamps onto the program.
 
 This section is the **complete census** of that work: **what** the
 compiler optimises, **how much** it can prove, and — just as
-important — **where it stops**. Axle does not claim to make every
-program fast; it claims to remove the overheads it can *prove* are
-unnecessary, and to leave a runtime check in place the moment it
-cannot. A removed check that shouldn't have been removed is a
-memory-safety bug, so every elision below is conservative: **when
-in doubt, the check stays.**
+important — **where it stops**.
+
+Axle does not claim to make every program fast. It claims to remove the
+overheads it can *prove* are unnecessary, and to leave a runtime check in place
+the moment it cannot.
+
+A removed check that shouldn't have been removed is a memory-safety bug, so
+every elision below is conservative: **when in doubt, the check stays.**
 
 ## The full map
 
@@ -80,13 +82,15 @@ than repeating them.
 
 Axle's compiler is organised around a single contract: **the
 analysis phase decides, and code generation only transcribes.**
+
 Every shape decision — *does this allocation escape? is this loop
 index in bounds? is this divisor non-negative?* — is computed once
 by an analysis and recorded on the program. Code generation reads
 that recorded fact and emits the matching machine code; it never
-re-derives the decision. That is why two programs that look
-identical can compile very differently: what changes is not the
-syntax but **what the analysis was able to prove** about it.
+re-derives the decision.
+
+That is why two programs that look identical can compile very differently: what
+changes is not the syntax but **what the analysis was able to prove** about it.
 
 ## Staying honest
 

@@ -98,14 +98,17 @@ interrupted (see [`parse-errors.md`](parse-errors.md)), so one construct past a 
 ## Recovery
 
 `parse_program` calls `parse_top_level_item` and, on an error, records it and **synchronises** to the next
-token that can start a declaration, so one bad declaration does not drop its well-formed siblings. The stop set names every declaration head,
-`exception` included, and `impl` through the contextual-word test `at_impl_block`, since no token variant spells it. Inside a
-block the same idea is local: `synchronize_in_block` advances to the next statement start or to the block's
-own `}` **without consuming it**, because consuming the closer would discard the whole function body.
-`expect_semicolon_recovering` records a missing `;` at the end of the statement just parsed and keeps going.
-Inside a type body, `synchronize_in_type_body` resumes at the next member start and leaves the body's `}` in place.
-Every recovery step makes forward progress; a loop that can call a failing production without consuming a
-token is a defect.
+token that can start a declaration. One bad declaration therefore does not drop its well-formed siblings.
+
+The stop set names every declaration head, `exception` included. It reaches `impl` through the contextual-word test `at_impl_block`, since no token variant spells it.
+
+Inside a block the same idea is local:
+
+- `synchronize_in_block` advances to the next statement start or to the block's own `}` **without consuming it**, because consuming the closer would discard the whole function body.
+- `expect_semicolon_recovering` records a missing `;` at the end of the statement just parsed and keeps going.
+- Inside a type body, `synchronize_in_type_body` resumes at the next member start and leaves the body's `}` in place.
+
+Every recovery step makes forward progress. A loop that can call a failing production without consuming a token is a defect.
 
 The details of what an error carries, how a refusal consumes the construct it refused, and which constructs
 of other languages are refused at which word are in [`parse-errors.md`](parse-errors.md).

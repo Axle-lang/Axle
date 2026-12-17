@@ -207,6 +207,12 @@ pub(crate) fn inline_request(f: &HirFunction) -> InlineRequest {
     f.inline_request
 }
 
+/// The statement count sema measured for the body once its `Always` callees
+/// had landed in it: the size the inliner's cost model sees.
+pub(crate) fn expanded_size(f: &HirFunction) -> u32 {
+    f.expanded_size
+}
+
 /// The environment a function body captures, or `None` when it captures none.
 ///
 /// A present layout is what makes the function a function-*value* target: it

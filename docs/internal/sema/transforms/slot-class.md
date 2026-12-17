@@ -73,16 +73,22 @@ locals that are **mutated** or **address-taken**:
 Which expressions write, and which binding a write reaches, is not decided
 here. `axle_hir` classifies every expression kind once
 (the `write` method of the expression kind) and projects a write to a binding at a named depth
-(`ExprWrite::binding(WriteReach)`): `Rebinding` for a changed name,
-`SlotBytes` for this pass's bytes-of-the-slot question, `Rooted` for any
-projection chain. `MutationVisitor` asks `SlotBytes`; the other readers of
+(`ExprWrite::binding(WriteReach)`):
+
+| Reach | Asks |
+|---|---|
+| `Rebinding` | a changed name |
+| `SlotBytes` | this pass's bytes-of-the-slot question |
+| `Rooted` | any projection chain |
+
+`MutationVisitor` asks `SlotBytes`; the other readers of
 "which bindings are written" (`record_binding_write`, the unzeroed-allocation
 fill proof) ask the same classification at their own depth.
 
 The decision then differs for parameters and locals:
 
 ```text
-  parameter:  by-address (`passing == ByAddress`) ->  Alloca
+  parameter:  behind a pointer (`passing != ByValue`) ->  Alloca
               mutated or address-taken            ->  Alloca
               otherwise                           ->  Direct
 
@@ -94,7 +100,9 @@ The decision then differs for parameters and locals:
 A by-address parameter (a `mut` struct, see
 [`../../memory/ownership/aggregates.md`](../../memory/ownership/aggregates.md)) is
 `Alloca` whatever the body does: its storage is the caller's, read and written through
-the incoming pointer, so there is no register value to keep.
+the incoming pointer, so there is no register value to keep. A read-only address
+parameter (`ByReadOnlyAddress`) is `Alloca` for the same reason, its storage being
+the caller's copy.
 
 `fits_in_ssa_value` is checked for locals only. A scalar, a `String`, a pointer
 wrapper or a `Nullable` fits in one SSA value. An `Array`, a tuple, a range, a

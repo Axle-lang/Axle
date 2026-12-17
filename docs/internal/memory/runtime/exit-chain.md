@@ -10,6 +10,7 @@ reorder two of them.
 
 **How to read it.** Sema has already placed the scope releases and the deferred
 bodies as HIR statements ahead of the terminator (`hir_passes::memory::drop_insertion`).
+
 Codegen then runs the steps that have no HIR form: unlocks, frees of library
 buffers, the arena rewind. Codegen's single funnel is `ProgramCodegen::emit_function_exit`
 for clean exits, and `cleanup::steps::emit` for both clean and unwind exits.
@@ -82,7 +83,9 @@ cases:
 
 "Reads a local" includes a read through a net-zero `Shared<T>` alias (`let alias = cur;`,
 read once as a projection receiver). The alias owes no release, but the value it
-projects lives in the object `cur` releases. Returning a field of the alias therefore
+projects lives in the object `cur` releases.
+
+Returning a field of the alias therefore
 hoists the value into a temp ahead of the source's decrement. The block-tail exit
 does the same.
 
@@ -103,7 +106,9 @@ at allocation.
 
 When `hir_passes::memory::escape::arena` promotes a class whose finalization is not
 `Trivial`, the allocation site pushes `(ptr, destructor)` onto the arena's finalizer
-list (`axle_arena_push_finalizer`). The rewind drains that list LIFO down to the
+list (`axle_arena_push_finalizer`).
+
+The rewind drains that list LIFO down to the
 frame's mark before the chunks are reclaimed. The drain collects the list before it
 runs any destructor, so a destructor that allocates in the arena does not re-enter
 the borrow.

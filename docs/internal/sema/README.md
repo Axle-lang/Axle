@@ -2,9 +2,10 @@
 
 Sema transforms the AST into HIR and stamps every semantic decision (typing, ownership, exceptions, escape, effects) that codegen consumes.
 
-**What.** `axle_sema` drives the pipeline that turns a parsed program into a typed, checked, annotated HIR (`axle_hir`): `axle_sema_lowering` builds it, `axle_sema_passes` checks and stamps it.
-**Why.** Codegen transcribes; it never re-derives a shape decision. Every such decision is a field
-written by a sema pass and read by codegen (see [`analyses/lowering-stamps.md`](analyses/lowering-stamps.md)).
+**What.** `axle_sema` drives the pipeline that turns a parsed program into a typed, checked, annotated HIR (`axle_hir`). `axle_sema_lowering` builds it, and `axle_sema_passes` checks and stamps it.
+
+**Why.** Codegen transcribes; it never re-derives a shape decision. Every such decision is a field written by a sema pass and read by codegen (see [`analyses/lowering-stamps.md`](analyses/lowering-stamps.md)).
+
 **How.** Four schedule tables run in a fixed order, each driven by the kernel `Pipeline`:
 
 ```text
@@ -14,7 +15,9 @@ AST ──lower──▶ HIR ──pre-check──▶ HIR ──checks──▶ 
                             before checks  diagnostics   after checks      analyses_run bits
 ```
 
-The pipeline only runs past lowering on a clean program (`ProgramRun::run`, which `SemaPipeline::run_recovering` calls only when neither the request nor lowering has reported an error), and it re-checks for errors after the blocking checks before the post-check rewrites start. The checks are blocking; the lowered HIR is still returned to tooling on error.
+The pipeline only runs past lowering on a clean program. `ProgramRun::run` is called by `SemaPipeline::run_recovering` only when neither the request nor lowering has reported an error.
+
+It re-checks for errors after the blocking checks, before the post-check rewrites start. The checks are blocking, but the lowered HIR is still returned to tooling on error.
 
 ## Public surface
 
@@ -211,7 +214,7 @@ analyses table.
 **Rows, in order:**
 
 ```
-error_numbering · may_throw · tail_call · call_effects · purity · termination
+error_numbering · may_throw · read_only_forwarding · tail_call · call_effects · purity · termination
 cold_fn · arena_usage · nofree · ctor_init · zero_init · loop_shape
 alloc_routing · loop_arena_scope · trip_count · loop_unroll · len_source
 field_len · index_signedness · scalar_signedness · range · bounds_dom
@@ -273,7 +276,7 @@ Other cases:
 
 The Axle half of the kernel's pass driver, read by all four schedule tables and owned by none. None of the three files derives anything from a program, which is what keeps them out of `axle_sema_facts`.
 
-- `facts.rs` — `FactSet` / `SemaFact`: *which* facts exist, so a row declares what its rewrite destroys and the driver clears it. Applying an invalidation **clears** rather than recomputes, so the direction of conservativity inverts here and a row declares a fact only when it genuinely breaks it.
+- `facts.rs` — `FactSet` / `SemaFact`: *which* facts exist, so a row declares what its rewrite destroys and the driver clears it. Applying an invalidation **clears** rather than recomputes, so the direction of conservativity inverts here and a row declares a fact only when it genuinely breaks it. The body stamps (`AnalysesRun::body_stamps`) are the one fact the other way round: every changed row clears them unless it declares `keeping_body_stamps`.
 - `report.rs` — the one sink turning a kernel `OrderError`, or a refused request to drop a mandatory transform, into `SemanticError::pass_schedule_invalid`.
 - `watch.rs` — the observer at the single loop driving every pass: did it run, did the program come out different.
 
@@ -285,12 +288,15 @@ root binding, loop-relative index, written locals), the ownership tables
 (retention, parameter store-away and capture, refcount co-ownership, the move
 predicates, the owned-`String` producers), the integer window/transfer pair and
 the transitive frame-suspension set the `async fn` gate reads.
+
 Each is there because two passes that run too far apart to share a stamped field
-must answer the same question identically, and a disagreement is a double free
-or an unguarded access rather than a missed optimisation. The crate boundary is
-what holds it: nothing in that layer can reach back up into a pass family.
+must answer the same question identically. A disagreement is a double free or an
+unguarded access rather than a missed optimisation.
+
+The crate boundary is what holds it: nothing in that layer can reach back up into a pass family.
 
 Entry-point flavours of `AnalyzeOptions`:
+
 - `for_user` — standard, no stdlib metadata wired (tests / early bring-up).
 - `for_stdlib` — building stdlib modules themselves; relaxes `E0014` for implicit exception classes; makes the entry point optional.
 - `with_stdlib(meta)` — user program against an externally-supplied stdlib (production CLI / LSP path after `OnceLock` deserialisation).
@@ -311,12 +317,15 @@ touch: `effects/`, `bounds/`, `length/`, `arithmetic/`, `memory/`, `layout/`,
 `dispatch/`, `abi/`, `loops/`, and `shared/` for the mechanisms no row runs.
 `mod.rs` re-exports every module, so `crate::hir_analyses::<pass>` names it
 wherever the folder put it. Each folder's `mod.rs` says what its family
-answers. The rows, then :
+answers. The rows, then:
 
 - **`may_throw`** — transitive throw set per function. Drives the
   `axle_has_exception` post-call poll skip.
+- **`read_only_forwarding`** — a call argument that is the function's own
+  read-only struct parameter, passed on whole to a read-only parameter. Drives
+  the omitted argument copy in codegen and the `tail_call` gate below.
 - **`tail_call`** — `Return(Some(Call(_)))` whose args are all
-  by-value scalars. Drives the LLVM `tail` qualifier.
+  by-value scalars or such forwarded parameters. Drives the LLVM `tail` qualifier.
 - **`purity`** — per-function memory effects. Drives `memory(none)` /
   `readonly` / `writeonly` plus `nofree` / `nosync`.
 - **`termination`** — divergent shapes (`while (true)` without break,

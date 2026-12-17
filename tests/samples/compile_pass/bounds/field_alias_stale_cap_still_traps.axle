@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 1
+// An alias of a field is not a proof about the count a class keeps beside it.
+//
+// `sum` binds `self.keys` once and walks it up to `self.cap`. `shrink` re-points
+// the buffer and leaves the count alone, so no relation between the two survives
+// in the class: the alias is the field, and the field is shorter than the count.
+// The guard on `ks[r]` is the only thing standing between the loop and the end
+// of a three-element buffer.
+//
+// The soundness contract this pins: reading a local as the field it holds borrows
+// the field's guard, never a relation the class does not keep.
+//
+// exit 1  — the guard read the real length 3 and trapped at index 3: correct.
+// exit 42 — the walk went past the buffer unguarded.
+
+class Window {
+    keys : i64[];
+    cap  : i64;
+
+    constructor(n : i64) {
+        self.cap = n;
+        self.keys = new i64[n];
+    }
+
+    pub fn shrink(mut self, n : i64) : void {
+        self.keys = new i64[n];
+    }
+
+    pub fn sum(self) : i64 {
+        let ks : i64[] = self.keys;
+        var s : i64 = 0;
+        var r : i64 = 0;
+        while (r < self.cap) { s = s + ks[r]; r = r + 1; }
+        return s;
+    }
+}
+
+fn main() : i32 {
+    let w : Window = new Window(8);
+    w.shrink(3);
+
+    // Must trap: the buffer holds three elements, the count says eight.
+    let total : i64 = w.sum();
+    if (total > 1000000) { return 43; }
+    return 42;
+}

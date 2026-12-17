@@ -31,6 +31,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     if plans.is_empty() {
         return;
     }
+
     let mut ids = program.take_node_id_allocator();
     for (index, region) in &plans {
         extract::split(program, *index, region, &mut ids);

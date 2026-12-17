@@ -19,7 +19,7 @@
 | `String` | opaque `PointerRepr` (ptr to a length-prefixed UTF-8 payload — see [String representation](#string-representation)) |
 | `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`callable_fn_type` special-case) |
 | `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is a stdlib **handle** class (the `i64`-handle exception, `HirTypeMapper::wraps_handle_class`) |
-| `Nullable<T>` | a **tagged `{ i1 present, T value }` struct** when `axle_hir_core::ty::nullable::is_tagged` holds for `T` — every value primitive, every inline aggregate the type alone names (a tuple, a static `T[N]`, a function value, a SIMD vector), and every value type (`struct` / `enum`) other than a stdlib handle class. A handle class's `T \| null` is the `i64` of the handle, as above. Otherwise an opaque `PointerRepr` in which `null` is the sentinel. The rule is answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks/types/nullable_repr.rs`) — the tagged form has no teardown |
+| `Nullable<T>` | a **tagged `{ i1 present, T value }` struct** when `T` is tagged, otherwise an opaque `PointerRepr` in which `null` is the sentinel (see [Tagged nullable](#tagged-nullable)) |
 | `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerRepr` |
 | `Array { elem, size: Static(N) }` | `[N x T]` |
 | `Array { elem, size: Dynamic }` | opaque `PointerRepr` (ptr to header + data) |
@@ -39,6 +39,14 @@ pointer) maps to `i64` both as a bare `User(id)` and when wrapped in
 (`HirTypeMapper::wraps_handle_class`, `table.rs`). `Thread` is one: its value
 is the `i64` the launch entry returned.
 
+## Tagged nullable
+
+A `Nullable<T>` is a tagged `{ i1 present, T value }` struct when `axle_hir_core::ty::nullable::is_tagged` holds for `T`: every value primitive, every inline aggregate the type alone names (a tuple, a static `T[N]`, a function value, a SIMD vector), and every value type (`struct` / `enum`) other than a stdlib handle class. A handle class's `T | null` is the `i64` of the handle, as above. Otherwise it is an opaque `PointerRepr` in which `null` is the sentinel.
+
+The rule is answered against the id set `HirProgram::tagged_nullable_user_ids` builds. The mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule, so an ABI attribute can never describe a slot the emitter did not emit.
+
+A resource-owning value type is refused by sema (`hir_checks/types/nullable_repr.rs`), because the tagged form has no teardown.
+
 ## String representation
 
 A `string` is a single pointer to the **bytes** of a length-prefixed,
@@ -53,16 +61,22 @@ NUL-terminated UTF-8 payload:
 The `i64` byte length lives in the 8 bytes immediately before the data
 (`axle_common::limits::STRING_HEADER_SIZE` = 8, so the header sits at
 `ptr - STRING_HEADER_SIZE`), so `length` / `byteAt` / `as_str` are an
-O(1) header load rather than a `strlen` scan. The trailing NUL keeps the
+O(1) header load rather than a `strlen` scan.
+
+The trailing NUL keeps the
 payload a valid C string for the libc calls (`fputs` / `puts` in `Console`)
 and C interop; the printf `%s` slot reads the length header instead, so an
 interior NUL does not cut the output.
 
 The header's **high bit** (`STRING_STATIC_LEN_TAG` = `1 << 63`) is an
 owned-vs-static discriminator. A **literal** global carries it set; a
-**heap** buffer from `alloc_string` leaves it clear. `axle_string_free`
+**heap** buffer from `alloc_string` leaves it clear.
+
+`axle_string_free`
 reads it and no-ops on a static buffer (`libc::free` on read-only data is
-UB); every length reader masks it off. This is what lets ownership
+UB); every length reader masks it off.
+
+This is what lets ownership
 analysis emit a free on **any** `string` value uniformly — a value read
 back from a field / array / parameter has lost its static-vs-owned
 origin, which no compile-time analysis recovers, so the distinction lives
@@ -73,14 +87,18 @@ Two readers implement the load-bearing `load i64 + and !STRING_STATIC_LEN_TAG`
 sequence: the runtime leaf `AxleString::len` / `axle_string_byte_len`
 (`axle_runtime::marshal::string_len`, folded `available_externally`
 so it inlines at `-O ≥ 2`, see `axle_codegen_lowering::optimization::attrs`) for
-general FFI-facing code, and the codegen builtin
+general FFI-facing code.
+
+The codegen builtin
 `axle_codegen_lowering::builtins::strings::lower_string_byte_len` (behind `byteLength`;
 `__string_byte_len`
 in Axle source) for the handful of `std/text` pure-byte hot paths —
 `hashStringSeeded` (`std/text/hashing`) and the `HashMap<string, V>`
 compare side `__stringEquals` / `__stringEqualsIgnoreCase` /
 `__stringCompare` / `__stringHashCode` (`std/text/text`) — that would
-otherwise cross the FFI boundary on every `HashMap` probe. The builtin
+otherwise cross the FFI boundary on every `HashMap` probe.
+
+The builtin
 skips `axle_string_byte_len`'s null guard, which is sound only because
 every one of those call sites is typed as a non-nullable `string`
 operand (`cmp_strings` in `axle_codegen_lowering::ops::cmp::strings` proves it for
@@ -122,7 +140,9 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
   to its alignment. The element is the widest integer the alignment admits
   (`i8` / `i16` / `i32` / `i64`), and past 8 bytes a bundle of `i64` lanes —
   LLVM aligns a vector to its size, so a 16-byte payload keeps the alignment
-  its variant struct is addressed at. No payload the language admits today is
+  its variant struct is addressed at.
+
+  No payload the language admits today is
   aligned past 8 bytes (a vector payload is refused), so the lane branch is
   held by the unit test of `union_storage::storage_lanes` alone. A variant's
   payload is addressed by

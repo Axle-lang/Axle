@@ -1,4 +1,7 @@
 //! The stamp half of [`super`]: `HirParameter::passing`, from the signature.
+//!
+//! Only the by-address convention is decided here. Every other parameter is left
+//! by value, and [`super::read_only`] refines the struct ones its bodies allow.
 
 use std::collections::HashSet;
 
@@ -25,16 +28,20 @@ struct Stamper {
     spawned: HashSet<FunctionId>,
 }
 
-/// Stamp every function's parameters and every trait contract's parameters.
+/// Stamp every function's parameters and every trait contract's parameters,
+/// and hand back the functions a `spawn` launches so the read-only half does
+/// not walk the bodies a second time.
 ///
 /// The contract is stamped by the same rule as the bodies: a trait call is
 /// emitted from the contract and the body it reaches is bound from its own
 /// signature, so the two agree only because they ask one question.
-pub(super) fn run(program: &mut HirProgram) {
+pub(super) fn run(program: &mut HirProgram) -> HashSet<FunctionId> {
     let stamper = Stamper::of(program);
+
     for f in &mut program.functions {
         stamper.stamp_function(f);
     }
+
     for (_, def) in &mut program.types {
         if let HirTypeDef::Trait { methods, .. } = def {
             for p in methods.iter_mut().flat_map(|m| &mut m.params) {
@@ -42,6 +49,7 @@ pub(super) fn run(program: &mut HirProgram) {
             }
         }
     }
+    stamper.spawned
 }
 
 impl Stamper {
@@ -63,6 +71,7 @@ impl Stamper {
         } else {
             Admission::Refused
         };
+
         for p in &mut f.params {
             p.set_passing(self.passing_of(p, admission));
         }
@@ -107,13 +116,16 @@ impl Stamper {
                 walk_hir_expr(self, expr);
             }
         }
+
         let mut launches = Launches {
             program,
             targets: HashSet::new(),
         };
+
         for f in &program.functions {
             launches.visit_block(&f.body);
         }
+
         for l in &program.lambdas {
             launches.visit_lambda(l);
         }

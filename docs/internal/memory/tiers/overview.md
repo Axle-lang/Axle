@@ -97,39 +97,41 @@ The `malloc`-family tiers hand back storage aligned to 16 bytes, and that is the
 only guarantee: `malloc`, the huge tier, and the payload after a `Shared` or
 dynamic-array header. `limits::ALLOCATION_ALIGN` names that guarantee.
 `SHARED_ALLOC_ALIGN` is asserted equal to it in
-`crates/0-base/axle_common/src/limits.rs`. The huge tier's `mmap` in practice
-returns page-aligned storage, but no emitted claim may rely on that (see
-[`huge-alloc.md`](huge-alloc.md)). The arena bump is a separate case:
-its chunks are 16-aligned (`ARENA_ALIGN`), and it rounds each object to its own
-ABI alignment, so an arena address claims nothing beyond that.
+`crates/0-base/axle_common/src/limits.rs`.
 
-A type may ask for more — a SIMD lane asks for its width, 32 bytes for an
-`f64x4` — and is placed in that storage all the same. So emitted code never
-claims more than 16 about an address: the kernel caps the alignment on every
-load, store and memory intrinsic, and on every `align` attribute
-(`claimable_align` in `crates/3-codegen/axle_codegen_llvm_kernel/src/annotate/attributes/align.rs`).
-A claim of 32 would let LLVM pick an aligned move, which faults on that storage
-from `-O2` on. A stack slot or a global that really is 32-aligned loses the
-claim and nothing else: an aligned and an unaligned move cost the same on the
-targets Axle emits for.
+The huge tier's `mmap` in practice returns page-aligned storage, but no emitted
+claim may rely on that (see [`huge-alloc.md`](huge-alloc.md)).
+
+The arena bump is a separate case. Its chunks are 16-aligned (`ARENA_ALIGN`), and
+it rounds each object to its own ABI alignment, so an arena address claims
+nothing beyond that.
+
+A type may ask for more. A SIMD lane asks for its width, 32 bytes for an
+`f64x4`, and is placed in that storage all the same. So emitted code never
+claims more than 16 about an address:
+
+- the kernel caps the alignment on every load, store and memory intrinsic, and on every `align` attribute (`claimable_align` in `crates/3-codegen/axle_codegen_llvm_kernel/src/annotate/attributes/align.rs`);
+- a claim of 32 would let LLVM pick an aligned move, which faults on that storage from `-O2` on;
+- a stack slot or a global that really is 32-aligned loses the claim and nothing else, since an aligned and an unaligned move cost the same on the targets Axle emits for.
 
 The ceiling is stated twice because it is two facts, in the two layers that own
-them, and R-09 keeps Axle's out of the kernel: `MAX_CLAIMABLE_ALIGN` is the
-back end's — the fundamental alignment of the 64-bit targets it emits for, which
-is what any general-purpose allocator returns — and `limits::ALLOCATION_ALIGN`
-is Axle's, what its own tiers are built to meet. `attrs/pointee.rs` is the one
-layer that sees both, and asserts them equal at compile time; were the kernel's
-the higher, an access through an arena or header-backed address would claim
-alignment that tier never gave it.
+them. R-09 keeps Axle's out of the kernel.
+
+- `MAX_CLAIMABLE_ALIGN` is the back end's: the fundamental alignment of the 64-bit targets it emits for, which is what any general-purpose allocator returns.
+- `limits::ALLOCATION_ALIGN` is Axle's: what its own tiers are built to meet.
+
+`attrs/pointee.rs` is the one layer that sees both, and asserts them equal at
+compile time. Were the kernel's the higher, an access through an arena or
+header-backed address would claim alignment that tier never gave it.
 
 Honouring the type's alignment instead would change every allocator and every
-matching free — Windows frees an aligned block only through `_aligned_free` —
-for no instruction the cap does not already get.
+matching free (Windows frees an aligned block only through `_aligned_free`), for
+no instruction the cap does not already get.
 
-Guards: the `overaligned_lane_*` samples under `tests/samples/compile_pass/simd/`,
-replayed at `-O2` by `opt_floor_equivalence`, and
-`crates/6-tools/axle_cli/tests/integration/overaligned_storage_align_ir.rs`,
-which reads the claim itself.
+Guards:
+
+- the `overaligned_lane_*` samples under `tests/samples/compile_pass/simd/`, replayed at `-O2` by `opt_floor_equivalence`;
+- `crates/6-tools/axle_cli/tests/integration/overaligned_storage_align_ir.rs`, which reads the claim itself.
 
 ## Per-tier detail
 

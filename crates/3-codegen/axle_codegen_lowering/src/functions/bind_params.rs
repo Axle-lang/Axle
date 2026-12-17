@@ -57,15 +57,16 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
                 slot::ParamSlot::Alloca(cg.entry_alloca_init(llvm_ty, incoming, &p.name)?)
             }
             (ParamPassing::ByValue, SlotClass::Direct) => slot::ParamSlot::Direct(incoming),
-            // The incoming pointer is the storage itself: nothing is spilled,
-            // so a read, a field write and a whole-value store all reach the
-            // caller's value.
-            (ParamPassing::ByAddress, SlotClass::Alloca) => {
+            // The incoming pointer is the storage itself: nothing is spilled.
+            // For a `mut` struct a read, a field write and a whole-value store
+            // all reach the caller's value; a read-only one is the caller's copy
+            // for this call, which sema proved the body never writes.
+            (ParamPassing::ByAddress | ParamPassing::ByReadOnlyAddress, SlotClass::Alloca) => {
                 let storage = downcast::expect_ptr(incoming, msg::BY_ADDRESS_PARAM_NOT_POINTER)?;
                 let value_ty = cg.mcg.type_mapper.map(&p.ty)?;
                 slot::ParamSlot::Alloca(Addr::assume(storage, value_ty))
             }
-            (ParamPassing::ByAddress, SlotClass::Direct) => {
+            (ParamPassing::ByAddress | ParamPassing::ByReadOnlyAddress, SlotClass::Direct) => {
                 return Err(internal_err(msg::BY_ADDRESS_PARAM_DIRECT_SLOT));
             }
         };

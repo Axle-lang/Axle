@@ -131,11 +131,14 @@ fn main() : i32 {
 }
 ```
 
-Two chapters cover these constructs. [Enums](../language/enums.md) covers variant
-payloads, backing types and enum methods. [Pattern matching](../language/pattern-matching.md)
-covers every pattern kind, and the exhaustiveness rule. The rest of the type
-system (`struct` value types, `trait` contracts, generics and `@derive`) is in the
-[language tour](../language/tour.md) and in [Generics and traits](../language/generics-and-traits.md).
+Two chapters cover these constructs.
+
+- [Enums](../language/enums.md) covers variant payloads, backing types and enum methods.
+- [Pattern matching](../language/pattern-matching.md) covers every pattern kind, and the exhaustiveness rule.
+
+The rest of the type system (`struct` value types, `trait` contracts, generics and
+`@derive`) is in the [language tour](../language/tour.md) and in
+[Generics and traits](../language/generics-and-traits.md).
 
 ## Limits / Uncabled
 

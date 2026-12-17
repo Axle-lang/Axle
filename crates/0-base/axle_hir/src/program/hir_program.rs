@@ -158,8 +158,8 @@ pub struct HirProgram {
     pub errors: ErrorRanks,
     /// User functions whose body terminates in a `throw` on every path. Codegen
     /// stamps LLVM `cold` on these so call sites lay out off the hot path. Filled
-    /// by `hir_analyses::cold_fn`; `cold` is advisory, so a miss costs a layout
-    /// hint, never correctness.
+    /// by `hir_analyses::cold_fn`, written through [`Self::set_cold_functions`];
+    /// `cold` is advisory, so a miss costs a layout hint, never correctness.
     pub cold_functions: HashSet<FunctionId>,
     /// Per-`if` hint of which arm is provably always cold, keyed by the `if`'s
     /// **condition** node id. Present only when exactly one of `then` / `else`

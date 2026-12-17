@@ -33,11 +33,13 @@ let cmp : i32 = a.compareTo(b);   // <0, 0, >0: lexicographic, byte order
 ```
 
 `==` and `!=` on strings compare **content**, the same answer `equals` gives.
-Two strings built independently are equal when their bytes match. Use
-`equals` when you want the call site to read as a comparison, and
-`equalsIgnoreCase` when case must not matter. Classes are the exception:
-`==` compares their identity, so an `@derive(Eq)` class is where `==` will not
-do what you meant.
+Two strings built independently are equal when their bytes match.
+
+Use `equals` when you want the call site to read as a comparison, and
+`equalsIgnoreCase` when case must not matter.
+
+Classes are the exception: `==` compares their identity, so an `@derive(Eq)` class
+is where `==` will not do what you meant.
 
 ## Length and emptiness
 
@@ -140,9 +142,12 @@ fn main() : i32 {
 ## Character access
 
 `charAt(i)` returns the **codepoint** at character index `i`, or `-1` when `i`
-is past the end. It indexes codepoints, not bytes. For a multi-byte character,
-`charAt(1)` is the second character, whatever its byte offset. `charCodeAt` is
-the same operation under the conventional name.
+is past the end.
+
+It indexes codepoints, not bytes. For a multi-byte character, `charAt(1)` is the
+second character, whatever its byte offset.
+
+`charCodeAt` is the same operation under the conventional name.
 
 ```axle
 let s : string = "AB";
@@ -320,11 +325,16 @@ fn main() : i32 {
 
 **`toString()` allocates a fresh owned string on every call.** The builder
 keeps its buffer and stays usable, but each result is a new heap string whose
-ownership moves to you. Bind it or return it. A temporary that is never bound
-is still released, so a dropped `toString()` frees its allocation. A builder
-reused across a loop should still call `toString()` **once**, at the end, as
-`buildCsv` and `join` do. Calling it per iteration allocates a string each
-pass. Use `clear()` to reset the buffer without freezing it.
+ownership moves to you. Bind it or return it.
+
+A temporary that is never bound is still released, so a dropped `toString()`
+frees its allocation.
+
+A builder reused across a loop should still call `toString()` **once**, at the
+end, as `buildCsv` and `join` do. Calling it per iteration allocates a string each
+pass.
+
+Use `clear()` to reset the buffer without freezing it.
 
 ```text
   sb.append("a") ─┐
@@ -459,10 +469,13 @@ line.
 ## Regex
 
 `std::text::regex` offers a `Pattern` and a `Matcher`. Compile a `Pattern`
-once and reuse it. A `Pattern` holds a compiled regex, and it is `Closeable`,
-and the compiler frees it when the binding leaves scope. `close()` is
-idempotent, so `defer p.close()` is allowed but not required (E0511 applies
-only to `Closeable` types with no registered teardown).
+once and reuse it.
+
+A `Pattern` holds a compiled regex, and it is `Closeable`: the compiler frees it
+when the binding leaves scope.
+
+`close()` is idempotent, so `defer p.close()` is allowed but not required. E0511
+applies only to `Closeable` types with no registered teardown.
 
 ```axle
 use std::text::regex::Pattern;
@@ -562,11 +575,14 @@ fn roundTrip() : string ! ParseException, IllegalArgumentException {
 | `hexEncode(s)` | `string` | two hex digits per byte, never fails |
 | `hexDecode(s)` | `string` | throws `ParseException` on an odd length or a non-hex digit, `IllegalArgumentException` on a decoded NUL |
 
-The *encode* direction never fails. The *decode* direction throws
-`ParseException` on malformed input and `IllegalArgumentException` when the
-decoded bytes hold a NUL (an Axle `string` cannot carry one), so `base64Decode`
-and `hexDecode` must sit in a function that lists both, or wrap the call in a
-`catch`.
+The *encode* direction never fails.
+
+The *decode* direction throws `ParseException` on malformed input and
+`IllegalArgumentException` when the decoded bytes hold a NUL (an Axle `string`
+cannot carry one).
+
+So `base64Decode` and `hexDecode` must sit in a function that lists both, or wrap
+the call in a `catch`.
 
 ## URLs
 
@@ -635,10 +651,12 @@ let c : i64 = hashing::hashCombine(h, hashing::hashI64(42));
 | `fnv1aBytes(s)` | 64-bit FNV-1a over the bytes |
 | `djb2Bytes(s)` | djb2 over the bytes |
 
-These are fast **non-cryptographic** hashes. The string hashes are what
-`HashMap<string, V>` builds on, and the container uses a random per-process
-seed, so an attacker cannot precompute collisions against it. Code that builds
-its own table on `hashString` must supply its own seed through
+These are fast **non-cryptographic** hashes.
+
+The string hashes are what `HashMap<string, V>` builds on, and the container uses a
+random per-process seed, so an attacker cannot precompute collisions against it.
+
+Code that builds its own table on `hashString` must supply its own seed through
 `hashStringSeeded`.
 
 ### Checksums
@@ -650,10 +668,12 @@ let sum : i64 = checksum::crc32("hello");        // 907060870
 let adl : i64 = checksum::adler32("hello");
 ```
 
-`crc32` and `adler32` return the checksum of a string. `crc32Update(seed,
-data)` and `adler32Update(seed, data)` fold more bytes into a running value.
-Pass the previous result as `seed` to checksum a stream in chunks. Neither
-checksum is a cryptographic hash.
+`crc32` and `adler32` return the checksum of a string.
+
+`crc32Update(seed, data)` and `adler32Update(seed, data)` fold more bytes into a
+running value. Pass the previous result as `seed` to checksum a stream in chunks.
+
+Neither checksum is a cryptographic hash.
 
 ## UUIDs
 
@@ -785,10 +805,13 @@ if (p == q) { /* false: same fields, different objects */ }
 ```
 
 `==` compares a *reference* against a reference, so two `Point`s with identical
-fields are still different objects. Give the class an `equals`: `@derive(Eq)`
-writes one that compares the fields, or declare it by hand. A `string` is the
-exception. `==` on two strings compares their contents, because content is the
-only identity a string has.
+fields are still different objects.
+
+Give the class an `equals`: `@derive(Eq)` writes one that compares the fields, or
+declare it by hand.
+
+A `string` is the exception. `==` on two strings compares their contents, because
+content is the only identity a string has.
 
 ### `.length` counts characters, not bytes
 

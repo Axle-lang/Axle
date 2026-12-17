@@ -133,8 +133,7 @@ impl Row {
 /// Build a transform table from authored rows.
 ///
 /// # Errors
-/// A [`KernelError`] schedule variant when the authored rows violate their own
-/// `requires` column.
+/// [`KernelError`] when the authored rows violate their own `requires` column.
 fn table(
     rows: Vec<XformEntry>,
 ) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError> {
@@ -151,7 +150,31 @@ pub(crate) fn run_pre_check(
     prof: Option<&Profiler>,
     errors: &mut Vec<SemanticError>,
 ) {
-    match pre_check_schedule() {
+    run_schedule(pre_check_schedule(), program, config, prof, errors);
+}
+
+/// Run the post-check transform half in canonical order, gated by the
+/// config's toggles. A malformed table surfaces as an internal
+/// diagnostic in `errors` instead of running out of order.
+pub(crate) fn run_post_check(
+    program: &mut HirProgram,
+    config: &PipelineConfig,
+    prof: Option<&Profiler>,
+    errors: &mut Vec<SemanticError>,
+) {
+    run_schedule(post_check_schedule(), program, config, prof, errors);
+}
+
+/// Run one authored `schedule` over `program`, or report why it could not be
+/// built. The faults the rows reported move into `errors` once the table has run.
+fn run_schedule(
+    schedule: Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError>,
+    program: &mut HirProgram,
+    config: &PipelineConfig,
+    prof: Option<&Profiler>,
+    errors: &mut Vec<SemanticError>,
+) {
+    match schedule {
         Ok(mut table) => {
             let mut inputs = config.inputs();
             table.run_observed(
@@ -164,31 +187,6 @@ pub(crate) fn run_pre_check(
                 },
             );
             errors.append(&mut inputs.faults);
-        }
-        Err(e) => report_schedule_error(errors, &e),
-    }
-}
-
-/// Run the post-check transform half in canonical order, gated by the
-/// config's toggles. A malformed table surfaces as an internal
-/// diagnostic in `errors` instead of running out of order.
-pub(crate) fn run_post_check(
-    program: &mut HirProgram,
-    config: &PipelineConfig,
-    prof: Option<&Profiler>,
-    errors: &mut Vec<SemanticError>,
-) {
-    match post_check_schedule() {
-        Ok(mut table) => {
-            table.run_observed(
-                program,
-                Drive {
-                    sink: &mut config.inputs(),
-                    ctx: &config.transforms,
-                    prof,
-                    observer: watch::observer(),
-                },
-            );
         }
         Err(e) => report_schedule_error(errors, &e),
     }

@@ -47,9 +47,10 @@ pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut NullScope) {
 }
 
 /// Tighten `scope` based on the **falsity** of `cond` — used by the
-/// else-branch of an `if`. Flips the comparison op (`==` ↔ `!=`)
-/// before delegating so `!(x == null)` ≡ `x != null` marks `x` as
-/// non-null in the else frame.
+/// else-branch of an `if`. Negates the comparison ([`CmpOp::negated`]) before
+/// delegating, so the else of `x == null` reads as `x != null` and marks `x` as
+/// non-null in the else frame. Only `==` and `!=` against `null` narrow
+/// anything; the other operators negate to operators the propagator ignores.
 pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut NullScope) {
     match &cond.kind {
         // `!(a || b)` ≡ `!a && !b` — propagate both halves negated.
@@ -62,7 +63,7 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut NullS
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
             propagate_from_condition(&u.operand, scope);
         }
-        HirExprKind::CmpBinary(cb) => apply_null_cmp(negate_cmp(cb.op), &cb.lhs, &cb.rhs, scope),
+        HirExprKind::CmpBinary(cb) => apply_null_cmp(cb.op.negated(), &cb.lhs, &cb.rhs, scope),
         _ => {}
     }
 }
@@ -94,17 +95,6 @@ fn key_compared_to_null(lhs: &HirExpr, rhs: &HirExpr) -> Option<NullKey> {
         (HirExprKind::NullLiteral, HirExprKind::Local(id)) => Some(NullKey::Local(*id)),
         (HirExprKind::NullLiteral, HirExprKind::Param(id)) => Some(NullKey::Param(*id)),
         _ => None,
-    }
-}
-
-/// Inverse of `==` / `!=`. Other ops are returned unchanged because
-/// the propagator skips them anyway, so the negation is a no-op
-/// either way.
-fn negate_cmp(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Eq => CmpOp::NotEq,
-        CmpOp::NotEq => CmpOp::Eq,
-        CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => op,
     }
 }
 

@@ -142,6 +142,7 @@ pub(crate) fn lower_call<'ctx, 'hir>(
     if effect.never_returns() {
         cg.ir().unreachable()?;
     }
+
     Ok(result)
 }
 
@@ -166,7 +167,15 @@ fn lower_llvm_call<'ctx, 'hir>(
         effect,
     } = operands;
     let fail = function::fail_shape_of(cg, callee);
-    let mut lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
+
+    // The callee's own stamps say how each argument crosses: the declaration and
+    // this site read the same parameters. A callee the program does not carry
+    // stamps nothing, and every argument then crosses as a value.
+    let params = function::definition(cg, callee)
+        .map(|f| f.params.as_slice())
+        .unwrap_or(&[]);
+    let mut lowered = args::lower_args_to(cg, args, args::ArgProofs::Stamped(effect), params)?;
+
     if fail == FailShape::Tagged {
         lowered.push(cg.failure_record()?);
     }
@@ -178,6 +187,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     let site = cg.ir().call(fn_val, &lowered, LL_CALL)?;
     arena_inline::refill_chunk_slots(cg)?;
     let may_throw = cg.callee_may_throw(callee);
+
     if matches!(effect.tail_position, TailPosition::Tail) && fail == FailShape::None && !may_throw {
         site.mark_tail_call();
     }
@@ -190,6 +200,7 @@ fn lower_llvm_call<'ctx, 'hir>(
         (FailShape::Tagged, Some(value)) => Some(failure_tag(cg, value)?),
         _ => None,
     };
+
     let result = call_result(cg, CallReturn { raw, fail }, result_ty)?;
     if may_throw {
         match tag {
@@ -213,6 +224,7 @@ fn lower_llvm_call<'ctx, 'hir>(
             None => exceptions::emit_polled_unwind_check(cg, effect.unwind_replay())?,
         }
     }
+
     Ok(result)
 }
 
@@ -226,6 +238,7 @@ fn failure_tag<'ctx, 'hir>(
         Some(pair) => cg.ir().extract_field(pair, 0, labels::LL_FAIL_TAG)?,
         None => raw,
     };
+
     Ok(downcast::expect_int(
         tag,
         "the failure tag is an integer — the signature declares it i64",
@@ -253,9 +266,11 @@ fn lower_indirect_call<'ctx, 'hir>(
     let HirType::Function(sig) = &callee.ty else {
         return Err(internal_err(msg::INDIRECT_CALLEE_NOT_FUNCTION));
     };
+
     let param_refs: Vec<AbiParam<'_>> =
         sig.params.iter().map(AbiParam::of_function_value).collect();
     let callee_val = cg.lower_expr(callee)?;
+
     // The ABI sema stamped on the type says which shape this is; thin and fat
     // look alike in a register. A thin value *is* the code pointer; a fat one has
     // it in field 0 and the environment in field 1.
@@ -270,6 +285,7 @@ fn lower_indirect_call<'ctx, 'hir>(
             .split_fat_pointer(fat, LL_FNVAL_CODE, LL_FNVAL_ENV)?;
         Callee::Fat { code, env }
     };
+
     let fn_ty = cg.mcg.type_mapper.callable_fn_type(
         &sig.return_type,
         &param_refs,
@@ -289,9 +305,11 @@ fn lower_indirect_call<'ctx, 'hir>(
         },
         result_ty,
     )?;
+
     if !sig.abi.is_thin() {
         exceptions::emit_polled_unwind_check(cg, effect.unwind_replay())?;
     }
+
     Ok(result)
 }
 
@@ -323,6 +341,7 @@ fn call_result<'ctx, 'hir>(
             _ => Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
         };
     };
+
     if fail == FailShape::Tagged {
         return match raw.as_struct() {
             Some(pair) => Ok(cg.ir().extract_field(pair, 1, labels::LL_FAIL_VALUE)?),
@@ -333,6 +352,7 @@ fn call_result<'ctx, 'hir>(
             },
         };
     }
+
     Ok(raw)
 }
 

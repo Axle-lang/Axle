@@ -69,6 +69,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     if !program.trait_call_dispatchers.is_empty() {
         return;
     }
+
     let dispatchable: HashMap<TypeId, String> = program
         .types
         .iter()
@@ -89,12 +90,15 @@ pub(crate) fn run(program: &mut HirProgram) {
         dispatchable: &dispatchable,
         keys: HashSet::new(),
     };
+
     for f in &program.functions {
         sites.visit_block(&f.body);
     }
+
     for lambda in &program.lambdas {
         sites.visit_block(&lambda.body);
     }
+
     if sites.keys.is_empty() {
         return;
     }
@@ -111,9 +115,11 @@ pub(crate) fn run(program: &mut HirProgram) {
             let Some(receiver_name) = dispatchable.get(&slot.receiver_trait) else {
                 continue;
             };
+
             let HirTypeDef::Trait { methods, span, .. } = program.type_def(slot.slot_trait) else {
                 continue;
             };
+
             let Some(method) = methods.get(slot.method_index as usize) else {
                 continue;
             };
@@ -121,6 +127,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         };
         dispatchers.insert(slot, program.push_function(function));
     }
+
     let synthesized: HashSet<_> = dispatchers.values().copied().collect();
     for f in &mut program.functions {
         if synthesized.contains(&f.id) {
@@ -132,6 +139,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         }
         .visit_block(&mut f.body);
     }
+
     for lambda in &mut program.lambdas {
         ToDispatcher {
             dispatchers: &dispatchers,
@@ -183,6 +191,7 @@ impl HirVisitMut for ToDispatcher<'_> {
             } = &call.target
             {
                 let slot = dispatchable_slot(self.dispatchable, call, *trait_id, *method_index);
+
                 if let Some(&dispatcher) = slot.and_then(|slot| self.dispatchers.get(&slot)) {
                     call.target = HirCallTarget::Function(dispatcher);
                 }
@@ -237,6 +246,7 @@ fn dispatcher_function(
         receiver_ty,
         HirExprKind::Param(ParamId::new(0)),
     )];
+
     for (slot, param) in method.params.iter().enumerate() {
         let id = ParamId::new(slot as u32 + 1);
         let mut forwarded = HirParameter {
@@ -255,9 +265,12 @@ fn dispatcher_function(
         let value = HirExpr::new(ids.fresh(), span, param.ty.clone(), HirExprKind::Param(id));
         args.push(match param.passing {
             ParamPassing::ByAddress => AddressLender { ids: &mut *ids }.lend(value),
-            ParamPassing::ByValue => value,
+            // A contract never carries a read-only address: that verdict rests on a
+            // body, and a contract has none.
+            ParamPassing::ByValue | ParamPassing::ByReadOnlyAddress => value,
         });
     }
+
     let result_ty = method.return_type.clone();
 
     // The dispatcher declares what the contract declares: the one `TraitMethod`

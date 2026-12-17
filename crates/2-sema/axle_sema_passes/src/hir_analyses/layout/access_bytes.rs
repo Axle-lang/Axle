@@ -67,10 +67,12 @@ impl HirVisitMut for AccessBytesStamper {
         walk_hir_expr_mut(self, expr);
         match &mut expr.kind {
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
-                f.bytes = projected_from(&f.receiver);
+                let verdict = projected_from(&f.receiver);
+                f.set_bytes(verdict);
             }
             HirExprKind::Index(i) => {
-                i.bytes = index_verdict(&i.receiver, &self.aligns);
+                let verdict = index_verdict(&i.receiver, &self.aligns);
+                i.set_bytes(verdict);
             }
             HirExprKind::Call(call) => stamp_lane_buffer(call),
             _ => {}
@@ -80,13 +82,13 @@ impl HirVisitMut for AccessBytesStamper {
     fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
         walk_hir_lvalue_mut(self, lvalue);
         match lvalue {
-            HirLValue::Field {
-                receiver, bytes, ..
-            } => *bytes = projected_from(receiver),
-            HirLValue::Index {
-                receiver, bytes, ..
-            } => {
-                *bytes = index_verdict(receiver, &self.aligns);
+            HirLValue::Field { receiver, .. } => {
+                let verdict = projected_from(receiver);
+                lvalue.set_field_bytes(verdict);
+            }
+            HirLValue::Index { receiver, .. } => {
+                let verdict = index_verdict(receiver, &self.aligns);
+                lvalue.set_index_bytes(verdict);
             }
             HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Deref(_) | HirLValue::Error => {}
         }
@@ -139,6 +141,15 @@ fn index_verdict(receiver: &HirExpr, aligns: &AlignedBases) -> AccessBytes {
     )
 }
 
+/// Whether a stamped verdict says its bytes were reached through a raw
+/// pointer: a proven alignment refines that verdict and does not lift it.
+fn reached_through_raw_pointer(bytes: AccessBytes) -> bool {
+    match bytes {
+        AccessBytes::Declared => false,
+        AccessBytes::Reinterpreted | AccessBytes::ReinterpretedAligned(_) => true,
+    }
+}
+
 /// Does `place` name bytes a raw pointer reached?
 ///
 /// Only the addressing chain continues the question, and a projection in it
@@ -154,8 +165,8 @@ fn reaches_raw_bytes(place: &HirExpr) -> bool {
         // `*p` — the operand is the pointer, so its type is the verdict: a
         // dereferenced borrow keeps its promises.
         HirExprKind::Deref(inner) => inner.ty.is_raw_pointer(),
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.bytes == AccessBytes::Reinterpreted,
-        HirExprKind::Index(i) => i.bytes == AccessBytes::Reinterpreted,
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => reached_through_raw_pointer(f.bytes),
+        HirExprKind::Index(i) => reached_through_raw_pointer(i.bytes),
         HirExprKind::TupleAccess { base, .. } => reaches_raw_bytes(base),
         HirExprKind::Local(_)
         | HirExprKind::Param(_)
@@ -521,23 +532,36 @@ mod tests {
         )
     }
 
+    /// The first index and field stamps a body carries, captured in one walk.
+    #[derive(Default)]
+    struct FirstStamps {
+        index: Option<AccessBytes>,
+        field: Option<AccessBytes>,
+    }
+
+    impl HirVisit for FirstStamps {
+        fn visit_expr(&mut self, e: &HirExpr) {
+            match &e.kind {
+                HirExprKind::Index(i) if self.index.is_none() => self.index = Some(i.bytes),
+                HirExprKind::Field(f) if self.field.is_none() => self.field = Some(f.bytes),
+                _ => {}
+            }
+            axle_hir::visitor::walk_hir_expr(self, e);
+        }
+    }
+
+    fn first_stamps(body: &HirBlock) -> FirstStamps {
+        let mut probe = FirstStamps::default();
+        axle_hir::visitor::walk_hir_block(&mut probe, body);
+        probe
+    }
+
     /// Run the pass over `body` and return the stamp of its first `Index`.
     fn stamped_index_in(body: &mut HirBlock) -> AccessBytes {
-        struct FirstIndex(Option<AccessBytes>);
-        impl HirVisit for FirstIndex {
-            fn visit_expr(&mut self, e: &HirExpr) {
-                if let HirExprKind::Index(i) = &e.kind {
-                    if self.0.is_none() {
-                        self.0 = Some(i.bytes);
-                    }
-                }
-                axle_hir::visitor::walk_hir_expr(self, e);
-            }
-        }
         stamp_body(body);
-        let mut probe = FirstIndex(None);
-        axle_hir::visitor::walk_hir_block(&mut probe, body);
-        probe.0.expect("the body holds an index access")
+        first_stamps(body)
+            .index
+            .expect("the body holds an index access")
     }
 
     /// `let slot : i64 = …; let view : ptr<i64> = (&slot) as ptr<i64>; view[k]`
@@ -558,6 +582,30 @@ mod tests {
             stamped_index_in(&mut body),
             AccessBytes::ReinterpretedAligned(ProvenAlign::Eight)
         );
+    }
+
+    /// `view[k].f` where `view[k]` carries a proven alignment: the field sits
+    /// in bytes a raw pointer reached, so it keeps the unstated verdict and
+    /// never becomes `Declared`.
+    #[test]
+    fn test_access_bytes_field_of_an_aligned_raw_index_is_reinterpreted() {
+        let aligned_index = index_of(local_read(2, ptr_to_i64()), HirType::I64);
+        let mut body = HirBlock::new(
+            vec![
+                decl(1, HirType::I64, leaf(HirType::I64)),
+                decl(2, ptr_to_i64(), view_from_slot_addr(1)),
+                stmt(field(aligned_index)),
+            ],
+            Span::dummy(),
+        );
+        stamp_body(&mut body);
+        let stamps = first_stamps(&body);
+        assert_eq!(
+            stamps.index,
+            Some(AccessBytes::ReinterpretedAligned(ProvenAlign::Eight)),
+            "the receiver index is the aligned access the field projects out of"
+        );
+        assert_eq!(stamps.field, Some(AccessBytes::Reinterpreted));
     }
 
     /// The malloc-backed twin: a `ptr<u32>` decayed from a buffer this function

@@ -51,8 +51,19 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["error_numbering"],
             flips = may_throw
         ),
+        // Which read-only arguments are the caller's own read-only parameter,
+        // passed on — the `ReadOnlyArgSource` stamp codegen reads to skip the
+        // copy, and `tail_call` reads to know the storage is not this frame's.
+        // Raises no `analyses_run` bit: an absent stamp is `FreshCopy`, the
+        // conservative answer, so the row owes none.
+        analysis!("read_only_forwarding", read_only_forwarding::run),
         // Tail-call sites — read by codegen's `tail` qualifier.
-        analysis!("tail_call", tail_call::compute, flips = tail_call),
+        analysis!(
+            tail_call::FIRST_ROUND,
+            tail_call::compute,
+            requires = &["read_only_forwarding"],
+            flips = tail_call
+        ),
         // Projects both sets above onto each `Call`'s `effect`.
         analysis!(
             "call_effects",
@@ -61,18 +72,18 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             flips = call_effects
         ),
         // Per-fn purity classification — drives `memory(none)`.
-        analysis!("purity", purity::run, flips = purity),
+        analysis!(purity::PASS_NAME, purity::run, flips = purity),
         // Per-fn termination — drives `mustprogress`; `will_return` gates callees
         // and is never LLVM's `willreturn`, which a trap-ending path would violate.
         analysis!("termination", termination::compute, flips = termination),
         // Per-fn "always throws" — drives the LLVM `cold` attribute.
-        analysis!("cold_fn", cold_fn::run, flips = cold_fn),
+        analysis!(cold_fn::PASS_NAME, cold_fn::run, flips = cold_fn),
         // Per-fn arena usage — drives `emit_arena_reset_if_used`.
         analysis!("arena_usage", arena_usage::compute, flips = arena_usage),
         // Call-graph `nofree`. Optional: it only adds a `nofree`. Requires
         // `arena_usage` for correctness — a missed arena reset is a UAF.
         optional(analysis!(
-            "nofree",
+            nofree::PASS_NAME,
             nofree::run,
             requires = &["purity", "arena_usage"]
         )),
@@ -98,7 +109,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         analysis!("alloc_routing", alloc_routing::run, flips = alloc_routing),
         // Per-loop arena-scope classification.
         analysis!(
-            "loop_arena_scope",
+            loop_arena_scope::PASS_NAME,
             loop_arena_scope::compute,
             flips = loop_arena_scope
         ),
@@ -197,7 +208,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         ),
         // Per-function `alwaysinline` decision.
         analysis!(
-            "inline_decision",
+            inline_decision::PASS_NAME,
             inline_decision::run,
             flips = inline_decision
         ),
@@ -346,7 +357,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         )),
         // Drops an allocation's `count < 0` guard on a count proven non-negative.
         optional(analysis!(
-            "array_count_check_downgrade",
+            array_count_check_downgrade::PASS_NAME,
             array_count_check_downgrade::run,
             requires = &["nonneg_params", "alloc_routing"]
         )),
@@ -419,6 +430,7 @@ mod tests {
     const EXPECTED_ORDER: &[&str] = &[
         "error_numbering",
         "may_throw",
+        "read_only_forwarding",
         "tail_call",
         "call_effects",
         "purity",

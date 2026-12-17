@@ -29,8 +29,10 @@ hello/
 
 `axle build` and `axle run` with no path build the project in the current
 directory; you can also pass a project directory: `axle build hello`.
-A binary is written to `target/`. Passing a `.axle` file instead of a
-directory keeps the single-file behaviour.
+
+A binary is written to `target/`.
+
+Passing a `.axle` file instead of a directory keeps the single-file behaviour.
 
 `--lib` scaffolds a library crate instead, and `--workspace` a root binary
 crate (its manifest lists the workspace members) with a `core` library it
@@ -75,14 +77,16 @@ build does.
   explicit `-O` wins over both. Release defaults to `3`.
 - **`[dependencies]`** — local path dependencies. A dependency is itself
   a project (its own `axle.toml` and `src/`), seen through its
-  `src/lib.axle` when it has one — a project with a `src/main.axle` too is
-  a program when you build it, and a library to the projects that depend
-  on it. A symbol becomes importable with `use <name>::Symbol;` when it is
-  marked `pub` **and** reachable from `lib.axle`'s import closure
-  (declared in `lib.axle`, or pulled in there with a `use crate::…`). Such
-  a dependency's `main.axle` is never pulled into your build, so its
-  `main` can't collide with yours. A dependency whose manifest names its
-  `entry` or `kind` is seen through that root instead.
+  `src/lib.axle` when it has one.
+  - A project with a `src/main.axle` too is a program when you build it, and a
+    library to the projects that depend on it.
+  - A symbol becomes importable with `use <name>::Symbol;` when it is
+    marked `pub` **and** reachable from `lib.axle`'s import closure
+    (declared in `lib.axle`, or pulled in there with a `use crate::…`).
+  - Such a dependency's `main.axle` is never pulled into your build, so its
+    `main` can't collide with yours.
+  - A dependency whose manifest names its `entry` or `kind` is seen through that
+    root instead.
 - **`[features]`** and **`[port.<name>]`** — the backends this project
   has, and when each applies. Both are optional and most projects have
   neither; the section below covers them.
@@ -120,10 +124,13 @@ across the project's files.
 
 ## Code that differs by operating system
 
-A module path names a capability, not a file. Most capabilities have one
-implementation; the ones that sit on an OS have one per backend, and the
-path must not change depending on which is being compiled — otherwise
-every portable caller would carry the backend in its own imports.
+A module path names a capability, not a file.
+
+Most capabilities have one implementation; the ones that sit on an OS have one
+per backend.
+
+The path must not change depending on which is being compiled — otherwise every
+portable caller would carry the backend in its own imports.
 
 A **port** is one such backend: a condition (`when`), and the directory
 names that carry its code (`dirs`, matched at any depth under `src/`). You
@@ -166,12 +173,15 @@ src/
 
 The build's target decides which port is active: `--target
 x86_64-unknown-linux-gnu` takes `x11`, and with no `--target` a build is
-for the host. Exactly one port is active for any target — a project whose
-ports leave a target uncovered, or whose ports both apply with neither
-narrower, is refused rather than resolved by declaration order. The
-inactive port's files are not compiled, so they may call anything that
-platform provides: a Win32 `extern "C" from "gdi32"` block never reaches
-a Linux link line.
+for the host.
+
+Exactly one port is active for any target. A project whose ports leave a target
+uncovered, or whose ports both apply with neither narrower, is refused rather
+than resolved by declaration order.
+
+The inactive port's files are not compiled, so they may call anything that
+platform provides: a Win32 `extern "C" from "gdi32"` block never reaches a Linux
+link line.
 
 ### Features
 
@@ -206,11 +216,13 @@ smalt = { path = "../smalt", features = ["wayland"] }
 
 The flag reaches the **root** crate and stops there, because a feature
 is declared in one manifest and two crates may spell one the same way
-while meaning different things. A dependency's features are asked for by
-the `[dependencies]` edge that names it — the one place that knows which
-crate is meant — and `--features` works the same on `build`, `run`,
-`check` and `ports`, so the port a build compiles is the port a check
-analyses and the listing marks.
+while meaning different things.
+
+A dependency's features are asked for by the `[dependencies]` edge that names it —
+the one place that knows which crate is meant.
+
+`--features` works the same on `build`, `run`, `check` and `ports`, so the port a
+build compiles is the port a check analyses and the listing marks.
 
 Requests only ever *enable*. Two crates depending on one library with
 different features both get theirs, in any order; nothing can take a
@@ -247,15 +259,20 @@ targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 With that line, `axle check` and `axle build` also refuse a project where
 some promised target has no port, or where one port implements a module
 another does not — **on any machine**, since both compare what is on disk
-rather than building anything. A Windows box says what the Linux port is
-missing. Promise nothing and neither check runs, which is what lets a
-port be written one module at a time.
+rather than building anything.
+
+A Windows box says what the Linux port is missing.
+
+Promise nothing and neither check runs, which is what lets a port be written one
+module at a time.
 
 A third refusal comes with the promise, and it is the one `axle ports`
 cannot make: two ports that implement the same seam with **different
-shapes**. If one port's `SysClock` declares `frequency()` and the other's
-declares `freqHz()`, both files exist — and a portable caller compiles for
-one target and fails for the other:
+shapes**.
+
+If one port's `SysClock` declares `frequency()` and the other's declares
+`freqHz()`, both files exist — and a portable caller compiles for one target and
+fails for the other:
 
 ```
 error: axle.toml: `platform::sys_clock` is implemented with different surfaces:
@@ -311,11 +328,14 @@ share a name as long as exactly one applies to the target being built.
 
 The axes are `os` and `arch`, with the same spellings the manifest uses
 (`os = linux`, `os = "linux"`, `os = [windows, macos]`); several axes in
-one `@target` must all hold. There is deliberately no `not`, no `any` /
-`all` and no nesting — that is what keeps "does this project serve every
-target it promises" a question with an answer. An axis or a value the
-compiler does not know is an error, never a declaration that silently
-applies nowhere.
+one `@target` must all hold.
+
+There is deliberately no `not`, no `any` / `all` and no nesting. That is what
+keeps "does this project serve every target it promises" a question with an
+answer.
+
+An axis or a value the compiler does not know is an error, never a declaration
+that silently applies nowhere.
 
 A declaration the target excludes is removed *before* anything is
 resolved, so it may call APIs this target does not have — that is the
@@ -347,11 +367,14 @@ smalt (…/smalt)
 ```
 
 One row per module path that crosses a port boundary, one column per
-port, and the file to write for each hole. It is the same reading the
-build refuses on for a missing file or a doubly-implemented path — but the
-listing compares **presence**, not shape: two ports that implement a seam
-with different method sets both show a tick here, and only `axle check`
-or `axle build` refuses them (see above).
+port, and the file to write for each hole.
+
+It is the same reading the build refuses on for a missing file or a
+doubly-implemented path.
+
+The listing compares **presence**, not shape: two ports that implement a seam
+with different method sets both show a tick here, and only `axle check` or
+`axle build` refuses them (see above).
 
 ## Using a dependency
 
@@ -420,13 +443,14 @@ structs **by value** (such as raylib's `Vector3` / `Color`) need a thin C
 shim that flattens those structs into scalar arguments, since Axle's FFI
 marshals scalars, pointers, and strings — not by-value aggregates.
 
-After a successful binary build, the compiler looks for each linked
-library's `<name>.dll` in the directories you named — the `--lib-path`
-flags and the manifest's `[link] paths` — and copies the first hit
-**next to the produced executable**, so a Windows binary runs without
-touching `PATH`. A library with no `.dll` in those directories is skipped
-without a word, which is the right outcome for a static or system library
-and for a build on a platform that has no DLLs at all.
+After a successful binary build, the compiler looks for each linked library's
+`<name>.dll` in the directories you named — the `--lib-path` flags and the
+manifest's `[link] paths` — and copies the first hit **next to the produced
+executable**, so a Windows binary runs without touching `PATH`.
+
+A library with no `.dll` in those directories is skipped without a word. That is
+the right outcome for a static or system library, and for a build on a platform
+that has no DLLs at all.
 
 ## Rebuilding only what changed
 
@@ -440,13 +464,16 @@ axle build --incremental          # first run: builds
 axle build --incremental          # ✓ Up to date (cached)
 ```
 
-The flag is opt-in and errs towards rebuilding: a changed source, a different
+The flag is opt-in and errs towards rebuilding. A changed source, a different
 `-O`, another `--emit`, a new `--link-lib` or `--lib-path`, a different
 `--target`, `--target-cpu` or `--target-features`, a different `--pie`,
 `--alloc-stats` or `--codegen-units`, a different output path, or simply a
-newer `axle` all rebuild. The stamp lives in `.axle-cache/` beside the
-artefact; deleting it costs one rebuild and nothing else. `axle run` ignores
-the cache and always builds fresh.
+newer `axle` all rebuild.
+
+The stamp lives in `.axle-cache/` beside the artefact. Deleting it costs one
+rebuild and nothing else.
+
+`axle run` ignores the cache and always builds fresh.
 
 ## Limits / Uncabled
 

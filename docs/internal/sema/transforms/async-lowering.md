@@ -1,15 +1,17 @@
 # Async lowering — `async fn` → coroutine state machine
 
 `hir_passes/concurrency/async_lowering/{mod,normalize,frame,frame_release,rewrite,extract,release_nulling,flag_classes,departure_hoist}.rs` and `segments/`
-— the transform that turns an `async fn` into a coroutine state machine. An
-`async fn` must return to its caller at each `await` and resume later, so its
-locals cannot live on the native stack. This pass moves them into a heap frame
-and splits the body at each suspension.
+— the transform that turns an `async fn` into a coroutine state machine.
+
+An `async fn` must return to its caller at each `await` and resume later, so its locals
+cannot live on the native stack. This pass moves them into a heap frame, and splits the
+body at each suspension.
 
 A dedicated pipeline stage (`ProgramRun::lower_async`) runs between
-`run_blocking_checks` and `run_post_check`. It is skipped on the LSP path,
-where hover wants source-shaped HIR, and whenever a blocking check reported an
-error.
+`run_blocking_checks` and `run_post_check`. It is skipped in two cases:
+
+- on the LSP path, where hover wants source-shaped HIR;
+- whenever a blocking check reported an error.
 
 ```text
 source body                         after lower_async
@@ -44,10 +46,10 @@ machine.
 4. `run_post_check` (incl. `slot_class`, last) annotates the **final machine
    shape**, and `run_analyses` (`may_throw`, …) computes over it.
 
-A frame that runs to completion has already released everything its body
-owned. Each release nulls its field, so the frame's teardown descriptor
-(`async_frame_drops`) finds nothing left and disposal releases the block alone.
-No frame destructor exists.
+A frame that runs to completion has already released everything its body owned.
+
+Each release nulls its field. So the frame's teardown descriptor (`async_frame_drops`)
+finds nothing left, and disposal releases the block alone. No frame destructor exists.
 
 ### Who releases a moved-in argument
 
@@ -291,10 +293,10 @@ spellable ones are pinned end to end:
   resolves.
 
 Hoisting an await ahead of its host statement also moves it ahead of the host's
-remaining operands: in `g() + await f`, `f` resolves before `g()` runs. That
-reordering is the evaluation-order trade the single suspension shape costs, and
-a program whose operands have order-sensitive side effects around an await
-observes it.
+remaining operands: in `g() + await f`, `f` resolves before `g()` runs.
+
+That reordering is the evaluation-order trade the single suspension shape costs. A
+program whose operands have order-sensitive side effects around an await observes it.
 
 ### 2. `frame`
 

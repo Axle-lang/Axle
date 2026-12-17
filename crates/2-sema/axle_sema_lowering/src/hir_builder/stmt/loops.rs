@@ -51,15 +51,15 @@ use crate::hir_builder::ctx::{Guard, LowerCtx};
 use crate::hir_builder::expr;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
-/// Reject `@vectorize(width: N)` requests the code being emitted can't
-/// execute, against the capabilities the build resolved for its target
-/// (the SSE2 / NEON baseline when it named none).
-/// `Enable` / `Disable` / `Unroll` shapes have no width to validate;
-/// they pass through unchanged.
+/// Reject `@vectorize(width: N)` requests the build's target cannot
+/// execute, against the capabilities the CLI resolved for it (the SSE2 /
+/// NEON baseline when no target is named). `Enable` / `Disable` / `Unroll`
+/// shapes carry no width and pass through unchanged.
 fn validate_vectorize_hint(ctx: &mut LowerCtx, hint: &Option<VectorizeHint>, span: Span) {
     let Some(VectorizeHint::Width(width)) = hint else {
         return;
     };
+
     let max = ctx.opts.simd_capabilities.max_f32_lanes();
     if *width > max {
         ctx.err(SemanticError::vectorize_width_unsupported(
@@ -77,6 +77,7 @@ pub(crate) fn while_stmt(
 ) -> HirStmt {
     validate_vectorize_hint(ctx, &vectorize_hint, span);
     let cond = expr::convert_expression(ctx, condition);
+
     // Propagate the loop guard into a fresh bounds + null frame so the body's
     // index accesses prove against the tightened range AND dereference a
     // `Nullable<T>` binding the guard proved non-null. Without it a while / for
@@ -104,6 +105,7 @@ pub(crate) fn do_while(
     span: Span,
 ) -> HirStmt {
     validate_vectorize_hint(ctx, &vectorize_hint, span);
+
     // do-while runs the body before evaluating the guard, so the condition is
     // *not* propagated into the body: the bound holds only from the second
     // iteration onwards, which the propagation engine doesn't model. The body's
@@ -139,15 +141,18 @@ pub(crate) fn for_loop(ctx: &mut LowerCtx, parts: ForLoopParts<'_>, span: Span) 
         vectorize_hint,
     } = parts;
     validate_vectorize_hint(ctx, &vectorize_hint, span);
+
     // The C-style `for` body shares scope with its init: open one
     // frame, lower init + body inside it, then close.
     let (init_hir, cond_hir, update_hir, body_hir) = ctx.with_scope(|ctx| {
         let init_hir = init.map(|s| Box::new(convert_statement(ctx, s)));
         let cond_hir = condition.map(|c| expr::convert_expression(ctx, c));
+
         // Init and update run outside the guarded region: the update mutates the
         // induction variable after the body and is re-tested against the guard,
         // so it is checked against its true range, lowered before propagation.
         let update_hir = update.map(|u| expr::convert_expression(ctx, u));
+
         // As in `while_stmt`, the body's index accesses prove against the
         // guard-tightened range. The guard's frames sit above the shared
         // init/body frame, so the narrowing never reaches init or update.
@@ -181,6 +186,7 @@ pub(crate) fn for_of(
     span: Span,
 ) -> HirStmt {
     validate_vectorize_hint(ctx, &vectorize_hint, span);
+
     // Lowered once, here, because the shape of what comes back decides
     // which loop this is. Lowering it a second time inside the range path
     // would double every diagnostic its subexpressions produce.
@@ -190,6 +196,7 @@ pub(crate) fn for_of(
             return for_of_array::desugar(ctx, name, iter_hir, body, vectorize_hint, span);
         }
     }
+
     if let Some(protocol) = IterationProtocol::of(ctx, &iter_hir.ty) {
         // The loop becomes a `while` over method calls, which no vector
         // directive applies to; dropping the annotation unseen would let the
@@ -197,14 +204,17 @@ pub(crate) fn for_of(
         if vectorize_hint.is_some() {
             ctx.err(SemanticError::vectorize_on_iteration_protocol(span));
         }
+
         let site = IterationSite {
             pattern,
             iterable,
             body,
             span,
         };
+
         return site.desugar(ctx, protocol, iter_hir);
     }
+
     // A range held in a value is walked from the bounds it carries. A name list
     // over it is refused below, for the same reason one over a header range is.
     if matches!(pattern, ForPattern::Identifier(_))
@@ -217,8 +227,10 @@ pub(crate) fn for_of(
             vectorize_hint,
             span,
         };
+
         return site.desugar(ctx, iter_hir);
     }
+
     // A non-iterable has no element and is refused by the loop's own check.
     let walks_elements = !matches!(iter_hir.ty.iteration_element(), HirType::Error);
     if matches!(pattern, ForPattern::Destructure(_)) && walks_elements {
@@ -227,6 +239,7 @@ pub(crate) fn for_of(
             &found, span,
         ));
     }
+
     let elem_ty = iter_hir.ty.iteration_element();
     let (hir_pattern, body_hir) = ctx.with_scope(|ctx| {
         let hir_pattern = bind_pattern(ctx, pattern, &elem_ty, span);
@@ -269,9 +282,11 @@ fn bind_induction_range(
     let HirForPattern::Identifier(id) = pat else {
         return;
     };
+
     let HirExprKind::RangeBinary(rb) = &iter.kind else {
         return;
     };
+
     // `for i in L..arr.length` — a literal, non-negative lower bound and a
     // dynamic `.length` upper bound. Pins `i >= L` numerically and records the
     // symbolic `i < length(arr)`, together the proof that elides the
@@ -292,13 +307,16 @@ fn bind_induction_range(
                     ctx.fn_ctx.bounds_scope.bind_len_bound(induction, key);
                 }
             }
+
             return;
         }
     }
+
     let (HirExprKind::IntLiteral(lo), HirExprKind::IntLiteral(hi)) = (&rb.lo.kind, &rb.hi.kind)
     else {
         return;
     };
+
     // `hi + 1` for an inclusive range can overflow when `hi` is the
     // literal `i64::MAX`; leave the range unbound rather than panic
     // (debug) or wrap to a nonsensical bound (release).

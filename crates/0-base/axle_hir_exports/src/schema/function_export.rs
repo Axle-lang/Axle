@@ -185,6 +185,12 @@ impl HirFunctionExport {
 
     /// [`Self::returns_fresh_alloc`] as the stamp it was on the body, for the
     /// bodiless declaration a consumer synthesises from this export.
+    ///
+    /// The export carries one bit, not the provenance, and the layout stays so.
+    /// The rebuild is exact because a `true` stamp has one origin —
+    /// `drop_insertion` over a body's return paths, the pair written here — and
+    /// every other origin is the conservative `false`. A second writer of `true`
+    /// would make this credit the wrong pass.
     pub fn returns_fresh_alloc_stamp(&self) -> Stamped<bool> {
         if self.returns_fresh_alloc {
             Stamped::new(

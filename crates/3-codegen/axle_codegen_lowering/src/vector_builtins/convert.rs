@@ -73,29 +73,29 @@ pub(super) fn lower_saturate<'ctx, 'hir>(
     let high_lanes = splat_in(cg, shape, high)?;
     let clamped = if shape.elem.is_signed() {
         let low_lanes = splat_in(cg, shape, low)?;
-        let args = CallArgs::new().and(v).and(low_lanes);
+        let floored_args = CallArgs::new().and(v).and(low_lanes);
         let floored = call_lane_intrinsic(
             cg,
             labels::LL_INTR_SMAX,
             shape,
-            args,
+            floored_args,
             labels::LL_VEC_SATURATE,
         )?;
-        let args = CallArgs::new().and(floored).and(high_lanes);
+        let clamped_args = CallArgs::new().and(floored).and(high_lanes);
         call_lane_intrinsic(
             cg,
             labels::LL_INTR_SMIN,
             shape,
-            args,
+            clamped_args,
             labels::LL_VEC_SATURATE,
         )?
     } else {
-        let args = CallArgs::new().and(v).and(high_lanes);
+        let clamped_args = CallArgs::new().and(v).and(high_lanes);
         call_lane_intrinsic(
             cg,
             labels::LL_INTR_UMIN,
             shape,
-            args,
+            clamped_args,
             labels::LL_VEC_SATURATE,
         )?
     };
@@ -118,7 +118,7 @@ fn splat_in<'ctx>(
         .types()
         .int_of_width(shape.elem.bits())
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
-    Ok(ty.splat(cg.ir().const_exact(lane, value)?))
+    Ok(ty.try_splat(cg.ir().const_exact(lane, value)?)?)
 }
 
 /// `to.reinterpret(v)`: the same bits, typed as `to`.

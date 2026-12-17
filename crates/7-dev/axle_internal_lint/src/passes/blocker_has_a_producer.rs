@@ -54,11 +54,6 @@ pub const DECIDED_BUT_UNFILED: &[(&str, &str)] = &[
          the budget, and traces the drop without filing it",
     ),
     (
-        "DivisorNotLoopInvariant",
-        "the loop-invariant-divisor analysis leaves a division unstamped when its \
-         divisor is written inside the loop, and files nothing on either outcome",
-    ),
-    (
         "PairShapeNotRecognised",
         "the upsert fuser leaves a lookup-then-update pair alone when the container \
          is fusable but the pair is not the shape it rewrites, filing nothing",

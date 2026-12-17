@@ -5,14 +5,20 @@
 // what may be claimed about it — an offset of unknown sign, an inner sum that
 // overflows on the way to an in-range index, an induction plus a literal, an
 // induction minus a literal, and a count minus an induction.
+//
 // Every loop must read exactly the elements the source names. The counts and
 // offsets reach each function scaled by `argc()`, which no analysis can read:
 // a literal at the only call site would prove the access on its own and the
 // loop would carry no precheck to read the operands' signs from.
+//
+// Each loop is `@vectorize(disable)`: the subject is the scalar loop's covered
+// index, and a vector rewrite of it would replace that index with the vector
+// loop's own arithmetic.
 use std::sys::process::argc;
 
 fn window(a : i32[], d : i32, n : i32) : i32 {
     var s : i32 = 0;
+    @vectorize(disable)
     for (i of 1..n) {
         s = s + a[i + d];
     }
@@ -21,6 +27,7 @@ fn window(a : i32[], d : i32, n : i32) : i32 {
 
 fn wrapped(a : i32[], n : i32, big : i32) : i32 {
     var s : i32 = 0;
+    @vectorize(disable)
     for (i of 0..n) {
         s = s + a[(i + big) + big + 2];
     }
@@ -29,6 +36,7 @@ fn wrapped(a : i32[], n : i32, big : i32) : i32 {
 
 fn shifted(a : i32[], n : i32) : i32 {
     var s : i32 = 0;
+    @vectorize(disable)
     for (i of 0..n) {
         s = s + a[i + 1];
     }
@@ -37,6 +45,7 @@ fn shifted(a : i32[], n : i32) : i32 {
 
 fn backward(a : i32[], n : i32) : i32 {
     var s : i32 = 0;
+    @vectorize(disable)
     for (i of 1..n) {
         s = s + a[i - 1];
     }
@@ -45,6 +54,7 @@ fn backward(a : i32[], n : i32) : i32 {
 
 fn mirrored(a : i32[], n : i32) : i32 {
     var s : i32 = 0;
+    @vectorize(disable)
     for (i of 0..n) {
         s = s + a[n - 1 - i];
     }

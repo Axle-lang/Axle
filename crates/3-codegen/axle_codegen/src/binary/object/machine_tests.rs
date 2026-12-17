@@ -84,9 +84,14 @@ fn test_write_module_rejects_an_unverifiable_module() {
 fn test_write_module_rejects_an_unverifiable_module_through_a_shared_machine() {
     let ctx = Context::new();
     let module = unverifiable_module(&ctx);
-    let machine =
-        machine::build_machine(host_triple(), GENERIC_CPU, "", OptLevel::None, Reloc::Pic)
-            .expect("a machine for the host triple must build");
+    let machine = machine::build_machine(
+        host_triple(),
+        machine::GENERIC_CPU,
+        "",
+        OptLevel::None,
+        Reloc::Pic,
+    )
+    .expect("a machine for the host triple must build");
 
     let out = scratch("shared");
     let _ = fs::remove_file(&out);
@@ -150,7 +155,7 @@ fn sample_names(prof: &Profiler) -> Vec<&'static str> {
 
 #[test]
 fn test_generic_cpu_is_the_name_llvm_reads_as_baseline() {
-    assert_eq!(GENERIC_CPU, "generic");
+    assert_eq!(machine::GENERIC_CPU, "generic");
 }
 
 #[test]
@@ -331,8 +336,14 @@ fn test_write_module_build_source_records_machine_verify_and_backend_rows() {
 fn test_write_module_shared_source_records_no_machine_row() {
     let ctx = Context::new();
     let module = valid_module(&ctx);
-    let shared = machine::build_machine(host_triple(), GENERIC_CPU, "", OptLevel::None, Reloc::Pic)
-        .expect("a machine for the host triple must build");
+    let shared = machine::build_machine(
+        host_triple(),
+        machine::GENERIC_CPU,
+        "",
+        OptLevel::None,
+        Reloc::Pic,
+    )
+    .expect("a machine for the host triple must build");
     let out = scratch("rows_shared");
     let prof = Profiler::new(None);
 
@@ -376,8 +387,14 @@ fn test_write_module_files_verify_and_backend_at_the_backend_depth() {
 fn test_write_module_refused_module_files_no_row_through_a_shared_machine() {
     let ctx = Context::new();
     let module = unverifiable_module(&ctx);
-    let shared = machine::build_machine(host_triple(), GENERIC_CPU, "", OptLevel::None, Reloc::Pic)
-        .expect("a machine for the host triple must build");
+    let shared = machine::build_machine(
+        host_triple(),
+        machine::GENERIC_CPU,
+        "",
+        OptLevel::None,
+        Reloc::Pic,
+    )
+    .expect("a machine for the host triple must build");
     let out = scratch("rows_refused");
     let prof = Profiler::new(None);
 

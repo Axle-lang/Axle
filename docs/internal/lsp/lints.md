@@ -2,7 +2,11 @@
 
 **What it is.** Two warnings the editor shows that the compiler itself does not emit: an unused binding and a `var` nothing reassigns. **Why it matters.** They are cheap to see while typing and each has a quick fix. **How to use it.** Read the algorithm to see which fact each lint trusts.
 
-The compiler returns only hard errors: every sema diagnostic is an `error`, and the `warning` and `note` severities are not used. The LSP therefore computes these two lints itself, from the HIR, in `crates/6-tools/axle_lsp/src/diagnostics/lints.rs`. They are appended to the published diagnostics for the active file only. In a multi-file unit, sibling files are not linted.
+The compiler returns only hard errors: every sema diagnostic is an `error`, and the `warning` and `note` severities are not used.
+
+The LSP therefore computes these two lints itself, from the HIR, in `crates/6-tools/axle_lsp/src/diagnostics/lints.rs`.
+
+They are appended to the published diagnostics for the active file only. In a multi-file unit, sibling files are not linted.
 
 ## Request flow
 
@@ -51,7 +55,13 @@ for each local  l:  not in usage.locals            → axle.unused
                          and slot_class == Direct  → axle.unused-var
 ```
 
-Three kinds of name are exempt from the unused check, through `skip_name`: a binding whose name starts with `_`, a compiler-synthesised name (`naming::is_internal`), and the implicit `self` receiver. The unused message suggests the `_` prefix as the silencing idiom.
+Three kinds of name are exempt from the unused check, through `skip_name`:
+
+1. a binding whose name starts with `_`;
+2. a compiler-synthesised name (`naming::is_internal`);
+3. the implicit `self` receiver.
+
+The unused message suggests the `_` prefix as the silencing idiom.
 
 ## Wire-up
 

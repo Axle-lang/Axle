@@ -34,7 +34,11 @@ pub(super) fn narrow_true(ctx: &RangeCtx, env: &mut Env, cond: &HirExpr) {
             narrow_true(ctx, env, &l.lhs);
             narrow_true(ctx, env, &l.rhs);
         }
-        HirExprKind::CmpBinary(c) => narrow_by_comparison(ctx, env, c, c.op),
+        // Over integers only, as the false edge is: a float interval is not a
+        // value the environment holds, and `!=` on a `NaN` is true.
+        HirExprKind::CmpBinary(c) if c.unified_ty.is_integer() => {
+            narrow_by_comparison(ctx, env, c, c.op)
+        }
         _ => {}
     }
 }
@@ -52,7 +56,7 @@ pub(super) fn narrow_false(ctx: &RangeCtx, env: &mut Env, cond: &HirExpr) {
         // Over integers only: a float `NaN` makes a comparison and its negation
         // both false.
         HirExprKind::CmpBinary(c) if c.unified_ty.is_integer() => {
-            narrow_by_comparison(ctx, env, c, negate_cmp(c.op))
+            narrow_by_comparison(ctx, env, c, c.op.negated())
         }
         _ => {}
     }
@@ -67,7 +71,7 @@ fn narrow_by_comparison(ctx: &RangeCtx, env: &mut Env, c: &HirCmpBinary, op: Cmp
         narrow_local(env, ctx, slot, op, bound);
     } else if let Some(slot) = narrowable_slot(ctx, &c.rhs) {
         let bound = bound_within_type(eval_pure(ctx, env, &c.lhs), &c.lhs);
-        narrow_local(env, ctx, slot, flip_cmp(op), bound);
+        narrow_local(env, ctx, slot, op.mirrored(), bound);
     }
 }
 
@@ -90,9 +94,11 @@ fn narrowable_slot(ctx: &RangeCtx, operand: &HirExpr) -> Option<LocalId> {
     if let HirExprKind::Local(local) = &operand.kind {
         return Some(*local);
     }
+
     let HirExprKind::Param(param) = &operand.kind else {
         return None;
     };
+
     match ctx.writes_param(*param) {
         true => None,
         false => param_slot(*param),
@@ -124,6 +130,7 @@ fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Int
     let Interval::Range { lo: blo, hi: bhi } = bound else {
         return;
     };
+
     let constraint = match op {
         CmpOp::Less => Interval::range(NEG_INF, dec(bhi)),
         CmpOp::LessEq => Interval::range(NEG_INF, bhi),
@@ -133,6 +140,7 @@ fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Int
         // `!=` cannot tighten a contiguous interval.
         CmpOp::NotEq => return,
     };
+
     let held = env_get(env, ctx, v);
     let within_type = match ctx.local_range(v) {
         Some(window) => held.meet(window),
@@ -141,32 +149,7 @@ fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Int
     env_set(env, ctx, v, within_type.meet(constraint));
 }
 
-/// Flip a comparison when the tracked local is the right operand
-/// (`N > j` ⇒ `j < N`).
-fn flip_cmp(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Less => CmpOp::Greater,
-        CmpOp::LessEq => CmpOp::GreaterEq,
-        CmpOp::Greater => CmpOp::Less,
-        CmpOp::GreaterEq => CmpOp::LessEq,
-        CmpOp::Eq => CmpOp::Eq,
-        CmpOp::NotEq => CmpOp::NotEq,
-    }
-}
-
-/// The comparison that holds exactly when `op` does not, over integers.
-fn negate_cmp(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Less => CmpOp::GreaterEq,
-        CmpOp::LessEq => CmpOp::Greater,
-        CmpOp::Greater => CmpOp::LessEq,
-        CmpOp::GreaterEq => CmpOp::Less,
-        CmpOp::Eq => CmpOp::NotEq,
-        CmpOp::NotEq => CmpOp::Eq,
-    }
-}
-
-/// Saturating `±1` that leaves the ∓∞ sentinels fixed.
+/// Saturating `-1` that leaves the ∓∞ sentinels fixed.
 fn dec(x: i128) -> i128 {
     if x == NEG_INF || x == POS_INF {
         x
@@ -175,6 +158,7 @@ fn dec(x: i128) -> i128 {
     }
 }
 
+/// Saturating `+1` that leaves the ∓∞ sentinels fixed.
 fn inc(x: i128) -> i128 {
     if x == NEG_INF || x == POS_INF {
         x
@@ -309,6 +293,20 @@ mod tests {
             compare(CmpOp::Greater, HirType::I32, local(0), lit(9)),
         );
         narrow_false(&ctx, &mut env, &cond);
+        assert_eq!(value(&env, &ctx), Interval::range(-16, 16));
+    }
+
+    #[test]
+    fn test_narrow_true_of_a_float_comparison_narrows_nothing() {
+        // A float local carries no integer interval a bound could meet, and a
+        // `!=` over a `NaN` is true, so the taken edge states nothing either.
+        let ctx = ctx();
+        let mut env = remainder_env(&ctx);
+        narrow_true(
+            &ctx,
+            &mut env,
+            &compare(CmpOp::Less, HirType::F64, local(0), lit(0)),
+        );
         assert_eq!(value(&env, &ctx), Interval::range(-16, 16));
     }
 
@@ -568,12 +566,14 @@ mod tests {
 
     /// The bounds policy of every `arr[i]` read in `function` of `source`,
     /// lowered through the front end with inlining and vectorisation held off.
-    struct IndexReads(Vec<BoundsCheckPolicy>);
+    struct IndexReads {
+        checks: Vec<BoundsCheckPolicy>,
+    }
 
     impl HirVisit for IndexReads {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let HirExprKind::Index(i) = &expr.kind {
-                self.0.push(i.check.value);
+                self.checks.push(i.check.value);
             }
             walk_hir_expr(self, expr);
         }
@@ -590,9 +590,9 @@ mod tests {
             .iter()
             .find(|f| f.name == function)
             .unwrap_or_else(|| panic!("no function named {function}"));
-        let mut reads = IndexReads(Vec::new());
+        let mut reads = IndexReads { checks: Vec::new() };
         reads.visit_block(&f.body);
-        reads.0
+        reads.checks
     }
 
     /// `i` enters the loop at 50 on one path, and the guard both tests `i` against

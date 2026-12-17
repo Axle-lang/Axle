@@ -83,9 +83,9 @@ impl HirProgram {
         })
     }
 
-    /// The arguments of `call` that its callee takes as `mut`: the places it
-    /// may write, receiver included. Empty for a callee that names no body or
-    /// contract (a builtin, an indirect call, a constructor).
+    /// The arguments of `call` that its callee may write: the ones it takes as
+    /// `mut`, receiver included. Empty for a callee that names no body or
+    /// contract (an indirect call, a constructor).
     ///
     /// The one door for "which of these arguments does the call let the callee
     /// write", beside [`Self::callee_receiver`], which asks it of the receiver

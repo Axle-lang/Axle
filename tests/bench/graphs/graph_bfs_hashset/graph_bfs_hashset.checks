@@ -1,4 +1,4 @@
-# bounds checks — 4 kept (4 in loops), 1 other guards, 21 proven, 2 waived
+# bounds checks — 4 kept (4 in loops), 1 other guards, 20 proven, 2 waived
 ## kept
 [loop 1] main graph_bfs_hashset.axle:64 store adj[slot] = v as i32
     length constant 3000000; index sign unknown
@@ -66,8 +66,6 @@
 [loop 1] HashSet<i64>.__rehashInto - read local#4[local#7]
     Elided by Relational (RelationalUpperAndLower)
 [loop 2] HashSet<i64>.contains - read self.field#1[local#15]
-    Elided by Relational (RelationalUpperAndLower)
-[loop 1] HashSet<i64>::__ctor - store self.field#0[local#4] = local#3
     Elided by Relational (RelationalUpperAndLower)
 [loop 0] ArrayList<i64>.add - store self.field#0[self.field#1] = param#1
     Elided by Relational (RelationalUpperAndLower)

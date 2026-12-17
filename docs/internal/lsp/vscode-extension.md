@@ -90,7 +90,9 @@ today (see the Limits table).
 | `axle: bench` | `axle bench ${file}` | none |
 | `axle: profile` | `axle profile ${file}` | none |
 
-The `axle` binary is resolved as the **sibling** of `axle.server.path` when that path has a directory part. The packaged `axle` and `axle-lsp` ship together, so the sibling is the right binary. A bare `axle.server.path` falls back to `axle` on `PATH`; the workspace build the language server finds is not used here (see Limits).
+The `axle` binary is resolved as the **sibling** of `axle.server.path` when that path has a directory part. The packaged `axle` and `axle-lsp` ship together, so the sibling is the right binary.
+
+A bare `axle.server.path` falls back to `axle` on `PATH`. The workspace build the language server finds is not used here (see Limits).
 
 Tasks declared by the user in `tasks.json` are accepted by `resolveTask`. The `args` and `file` fields are appended after the subcommand:
 
@@ -129,7 +131,9 @@ The older-server case compares `major.minor` of the server with the extension ve
 
 ## Colouring
 
-Colour is two layers over one set of names. The TextMate grammar paints the file before the server answers, and is the only layer without a client. The server's semantic tokens then repaint each identifier by what sema decided it is. Both layers name their tokens with Rust-style TextMate scopes, because those are the scopes existing themes already colour: any theme paints Axle close to Rust.
+Colour is two layers over one set of names. The TextMate grammar paints the file before the server answers, and is the only layer without a client. The server's semantic tokens then repaint each identifier by what sema decided it is.
+
+Both layers name their tokens with Rust-style TextMate scopes, because those are the scopes existing themes already colour. Any theme paints Axle close to Rust.
 
 ```text
  axle.tmLanguage.json ──► scopes (keyword.control.axle, entity.name.type.struct.axle, …)
@@ -198,11 +202,19 @@ The server's token types map to scopes as follows. A modifier pair is listed onl
 | `string` | `string.quoted.double` |
 | `number` | `constant.numeric` |
 
-`mutable` has no scope: a TextMate scope cannot express "written after declaration", so only the client-side underline rule carries it. The legend itself is defined in [`semantic-tokens.md`](semantic-tokens.md); the custom ids are registered in `package.json` and must stay in step with it.
+`mutable` has no scope: a TextMate scope cannot express "written after declaration", so only the client-side underline rule carries it.
+
+The legend itself is defined in [`semantic-tokens.md`](semantic-tokens.md). The custom ids are registered in `package.json` and must stay in step with it.
 
 ## Grammar
 
-The grammar describes the current language, and its reserved words come from `crates/1-frontend/axle_lexer/src/keywords.rs`. Words that are not reserved (`extends`, `copy`, `share`, `unshare`) are patterns that fire only in their context: `extends` before a base type, the verbs before an operand and never after a `.` or a `fn`, the `for` of `impl Trait for Type` by the type and body that follow it.
+The grammar describes the current language, and its reserved words come from `crates/1-frontend/axle_lexer/src/keywords.rs`.
+
+Words that are not reserved (`extends`, `copy`, `share`, `unshare`) are patterns that fire only in their context:
+
+- `extends` before a base type;
+- the verbs before an operand, and never after a `.` or a `fn`;
+- the `for` of `impl Trait for Type`, by the type and body that follow it.
 
 | Construct | Scopes |
 |---|---|
@@ -214,7 +226,9 @@ The grammar describes the current language, and its reserved words come from `cr
 | `"a ${x} \n"` | `string.quoted.double`, `punctuation.section.embedded`, `constant.character.escape` |
 | `@derive` | `meta.decorator`, `entity.name.function.decorator` |
 
-The `operators` patterns list multi-character operators (`===`, `!==`, `==`, `=>`, `<=`, `>=`, `<<`, `>>`, `>>=`, `..=`, `...`, `??`, `?.`) before their single-character prefixes (`=`, `<`, `>`, `&`, `|`, `.`, `?`). TextMate matches top-down, so a lone `=` rule placed first would colour `==` as two assignment tokens, and a `<` rule before `<<` would split every left shift.
+The `operators` patterns list multi-character operators (`===`, `!==`, `==`, `=>`, `<=`, `>=`, `<<`, `>>`, `>>=`, `..=`, `...`, `??`, `?.`) before their single-character prefixes (`=`, `<`, `>`, `&`, `|`, `.`, `?`).
+
+TextMate matches top-down. A lone `=` rule placed first would colour `==` as two assignment tokens, and a `<` rule before `<<` would split every left shift.
 
 ## Status
 

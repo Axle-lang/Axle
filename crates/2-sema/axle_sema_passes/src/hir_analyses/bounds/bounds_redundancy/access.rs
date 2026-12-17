@@ -12,9 +12,10 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
-use axle_hir_core::ops::ArithOp;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
+
+use crate::hir_analyses::bounds::affine::{affine_shape, AffineShape};
 
 /// The array base of a tracked index access — a bare, never-rebound binding
 /// (its stability is checked at record time). Two accesses share a base only
@@ -65,7 +66,9 @@ pub(super) fn base_of(e: &HirExpr, wl: &HashSet<LocalId>, wp: &HashSet<ParamId>)
 
 /// Reduce an index expression to affine form `var + off`, or `None` when it
 /// is not a supported shape. Supported: a literal, a bare local, and
-/// `local ± literal`.
+/// `local + literal` / `literal + local` / signed `local - literal` — the
+/// shared [`affine_shape`] recogniser the relational pass reads too, which
+/// refuses an unsigned subtraction (it wraps below zero).
 ///
 /// The variable must be stable across the function (`wl` is the set of locals
 /// the body reassigns or takes the address of): the coverage rule compares two
@@ -74,20 +77,14 @@ pub(super) fn base_of(e: &HirExpr, wl: &HashSet<LocalId>, wp: &HashSet<ParamId>)
 /// shape it rejects — see the module doc's rule 6 for why this is checked here
 /// rather than left to the non-negative witness.
 pub(super) fn affine_of(e: &HirExpr, wl: &HashSet<LocalId>) -> Option<(Option<LocalId>, i128)> {
-    let (var, off) = match &e.kind {
-        HirExprKind::IntLiteral(n) => (None, *n),
-        HirExprKind::Local(v) => (Some(*v), 0),
-        HirExprKind::ArithBinary(b) => match b.op {
-            ArithOp::Add => add_affine(&b.lhs, &b.rhs)?,
-            // `local - literal`; a `- INT_MIN` offset overflows and is
-            // dropped (conservative).
-            ArithOp::Sub => match (as_local(&b.lhs), b.rhs.as_int_literal()) {
-                (Some(v), Some(n)) => (Some(v), n.checked_neg()?),
-                _ => return None,
-            },
-            _ => return None,
-        },
-        _ => return None,
+    let (var, off) = match affine_shape(e)? {
+        AffineShape::FromZero { offset } => (None, offset),
+        AffineShape::Base { base, offset } => {
+            let HirExprKind::Local(v) = &base.kind else {
+                return None;
+            };
+            (Some(*v), offset)
+        }
     };
     if var.is_some_and(|v| wl.contains(&v)) {
         return None;
@@ -95,33 +92,14 @@ pub(super) fn affine_of(e: &HirExpr, wl: &HashSet<LocalId>) -> Option<(Option<Lo
     Some((var, off))
 }
 
-/// `local + literal` or `literal + local` → `(Some(local), literal)`.
-fn add_affine(lhs: &HirExpr, rhs: &HirExpr) -> Option<(Option<LocalId>, i128)> {
-    if let (Some(v), Some(n)) = (as_local(lhs), rhs.as_int_literal()) {
-        return Some((Some(v), n));
-    }
-    if let (Some(n), Some(v)) = (lhs.as_int_literal(), as_local(rhs)) {
-        return Some((Some(v), n));
-    }
-    None
-}
-
-/// `Some(id)` when `e` is a bare local read.
-fn as_local(e: &HirExpr) -> Option<LocalId> {
-    if let HirExprKind::Local(id) = &e.kind {
-        Some(*id)
-    } else {
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::{ArithOp, CastKind};
     use axle_hir_core::ty::HirType;
 
-    use axle_hir::expr::HirArithBinary;
+    use axle_hir::expr::{HirArithBinary, HirCastExpr};
 
     use super::*;
 
@@ -148,6 +126,64 @@ mod tests {
             signedness: Default::default(),
             exactness: Default::default(),
         }))
+    }
+
+    fn typed_local(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            ty,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    /// `local - 1` over `ty`.
+    fn minus_one(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            ty.clone(),
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Sub,
+                lhs: Box::new(typed_local(id, ty.clone())),
+                rhs: Box::new(lit(1)),
+                unified_ty: ty,
+                signedness: Default::default(),
+                exactness: Default::default(),
+            }),
+        )
+    }
+
+    /// `inner as i64`, a value-preserving widening.
+    fn widened(inner: HirExpr) -> HirExpr {
+        expr(HirExprKind::Cast(HirCastExpr {
+            expr: Box::new(inner),
+            to: HirType::I64,
+            kind: CastKind::IntWidening,
+            signedness: Default::default(),
+            narrowing_fit: Default::default(),
+        }))
+    }
+
+    /// Below zero an unsigned `v - 1` wraps to the top of its type, which the
+    /// offset form would call `-1`: it has no affine shape.
+    #[test]
+    fn test_affine_of_refuses_an_unsigned_subtraction() {
+        let stable = HashSet::new();
+        assert_eq!(affine_of(&minus_one(3, HirType::U32), &stable), None);
+        assert_eq!(
+            affine_of(&minus_one(3, HirType::I32), &stable),
+            Some((Some(LocalId::new(3)), -1))
+        );
+    }
+
+    /// A widening cast keeps the value, so the index is read through it.
+    #[test]
+    fn test_affine_of_reads_through_a_widening_cast() {
+        let stable = HashSet::new();
+        let index = widened(typed_local(3, HirType::I32));
+        assert_eq!(affine_of(&index, &stable), Some((Some(LocalId::new(3)), 0)));
     }
 
     #[test]

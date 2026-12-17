@@ -41,12 +41,13 @@ mod predicates;
 mod project;
 mod values;
 
-use calls::{call_effect, call_target, closure, unwind_edge};
+use calls::{argument_reach, call_effect, call_target, closure, unwind_edge};
 use memory::{aggregate_flow, realloc, slot_fill, storage_origin};
 use places::{buffer_scalar, field_write, place_root, writes};
 use values::{effect, roundtrip};
 
 pub use aggregate_flow::AggregateFlow;
+pub use argument_reach::ArgumentReach;
 pub use buffer_scalar::BufferScalar;
 pub use call_effect::CallEffect;
 pub use call_target::{HirCallTarget, HirLValue};

@@ -8,7 +8,7 @@
 
 ## Pipeline of one index access
 
-```
+```text
 arr[i]   (HirIndexExpr: check, len_source, idx_signedness)
   │
   ├─ widen_index        zext (KnownNonNeg) or sext
@@ -43,7 +43,7 @@ The result is an entry-block alloca slot, pre-set to the answer for a null
 receiver. The guarded branch writes the slot, and the join reloads it as the
 `Nullable` result.
 
-```
+```text
 entry:   %slot = alloca <Nullable T>
          store <null>, ptr %slot           ; the answer for a null receiver
          %is_null = icmp eq ptr %obj, null
@@ -60,7 +60,9 @@ The null test is the kernel's `NullGuard`
 (`crates/3-codegen/axle_codegen_llvm_kernel/src/regions/cond_branch/guard.rs`), so the null path
 is the branch itself: it reaches the join with the slot untouched, and no block
 holds it. The `is_null` branch carries a flipped `NullCheck` weight, since null is
-the cold side. The load sits **after** the branch. That order is what the
+the cold side.
+
+The load sits **after** the branch. That order is what the
 `safe_field_reads_the_field_only_under_the_null_guard` test holds. The labels
 alone would survive a collapsed guard that dereferenced a null receiver.
 
@@ -197,7 +199,7 @@ For an index into a statically sized inline array `T[N]`, codegen reads the
 sema-stamped `HirIndexExpr.check: BoundsCheckPolicy`. When it is `Checked`, codegen
 emits a runtime guard before the GEP:
 
-```
+```text
 %bad = icmp uge i64 %i, N            ; one unsigned compare covers both bounds
 br i1 %bad, label %idx.bounds.panic, label %idx.bounds.ok   ; RuntimeErrorGuard weight
 idx.bounds.panic:

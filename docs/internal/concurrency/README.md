@@ -30,10 +30,15 @@ the verb for a thread. Using either on the other handle is E0719, and the
 runtime raises `IllegalStateException` behind it.
 
 **The two backings differ in execution, not in surface.** `await t` lowers to a
-single call, `axle_await(handle)`, which reads the entry kind out of the handle
-table and waits on whichever backing answers — the stackful task or the
-coroutine engine: a task parks, a plain frame drives the loop. Nothing in the HIR discriminates between them, so codegen has
-no fact to re-derive (CONV-001).
+single call, `axle_await(handle)`. It reads the entry kind out of the handle
+table and waits on whichever backing answers: the stackful task or the
+coroutine engine.
+
+- A task parks.
+- A plain frame drives the loop.
+
+Nothing in the HIR discriminates between them, so codegen has no fact to
+re-derive (CONV-001).
 
 **A `Future<T>` handle is one-shot.** E0510 covers a double consumption, by
 `await t` or `t.timeout(ms)`.
@@ -223,12 +228,13 @@ committed against a `DEFAULT_RESERVED_BYTES` reservation grown on demand (by
 the OS on Windows, by the runtime's fault handler on unix) — so a task is
 affordable where a thread is not.
 
-A spawn goes to the pool — any carrier but the one that spawned it, unless no
-peer takes it within the reclaim grace — so one
-whose neighbour parks on an awaited timer, an armed fd or a channel keeps
-running, and two spawns land on two carriers when the pool has the width. What
-a task does not get is a thread of its own: the tasks one carrier holds run one
-after the other.
+A spawn goes to the pool: any carrier but the one that spawned it, unless no
+peer takes it within the reclaim grace. A task whose neighbour parks on an
+awaited timer, an armed fd or a channel keeps running, and two spawns land on
+two carriers when the pool has the width.
+
+What a task does not get is a thread of its own. The tasks one carrier holds
+run one after the other.
 
 Where two spawns land is a property of the machine, so a sample that asserts it
 asserts the machine. The corpus's determinism rule — assert an invariant, or
@@ -257,16 +263,17 @@ an array of futures, say — compiles and runs: see the two `for` loops in
 `async_four_worlds.axle`.
 
 Inside an `async fn`, `while (true) { let c = await srv.acceptAsync(); }`
-does not compile (E0721), and the shape the samples use instead is
-**awaited recursion**: await one accept, handle it, then await a
-recursive call for the next connection
-(`async_many_clients_one_thread.axle`). Every open recursion level keeps
-its coroutine frame alive until its callee resolves, so an accept
-recursion with no base case holds one live frame per connection it has
-served, for the process lifetime. The shipped coverage is bounded
-(`n = 50`); the unbounded case is not measured, so treat a
-never-terminating recursive accept as unproven at production scale. An accept
-shape inside an `async fn` whose live frames stay bounded is open work.
+does not compile (E0721). The shape the samples use instead is **awaited
+recursion**: await one accept, handle it, then await a recursive call for the
+next connection (`async_many_clients_one_thread.axle`).
+
+Every open recursion level keeps its coroutine frame alive until its callee
+resolves. An accept recursion with no base case therefore holds one live frame
+per connection it has served, for the process lifetime.
+
+The shipped coverage is bounded (`n = 50`). The unbounded case is not measured,
+so a never-terminating recursive accept is unproven at production scale. An
+accept shape inside an `async fn` whose live frames stay bounded is open work.
 
 ---
 
@@ -339,9 +346,8 @@ Gating a handle's **type or use**, in any body:
 | E0739 | `Async::all` called with anything other than exactly one argument |
 | E0701 | `async { … }` block at expression position (`HirExprKind::AsyncBlock`, unimplemented) |
 
-**E0724 is retired** — its wire slot stays allocated, but no site emits it. The
-full statement is in
-[`../errors/codes/concurrency.md`](../errors/codes/concurrency.md).
+**E0724 is retired.** Its wire slot stays allocated, but no site emits it. The
+full statement is in [`../errors/codes/concurrency.md`](../errors/codes/concurrency.md).
 
 ## Limits / Uncabled
 

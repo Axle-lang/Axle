@@ -89,7 +89,9 @@ header on the latch.
 |---|---|
 | A write to the binding | `node_kills` — every relation naming that binding, and every term rooted at it |
 | A store into field `f`, through **any** receiver | every relation over `f` rooted at a name whose object the store can reach (`self.f`, `p.f`, `p.f.length`), and those names' `ContainerSize` |
-| A store through a pointer, or `&x.f` | every field term and every `ContainerSize` |
+| A store through a pointer | every field term and every `ContainerSize` |
+| `&x.f` | the terms of field `f`: a pointer the analysis does not follow may overwrite that field |
+| `&x` | the relations naming the binding `x` |
 | A **field barrier** | the relations the barrier could rebind |
 
 **A store is told apart by the field it fills, never by the name it is spelled

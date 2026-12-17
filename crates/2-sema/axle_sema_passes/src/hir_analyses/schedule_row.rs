@@ -52,7 +52,7 @@ pub(super) fn optional(row: Row) -> Row {
 /// `always`, `no_hook`) resolve at the invocation site, so each table module
 /// imports them; `$crate` cannot reach kernel types.
 macro_rules! analysis {
-    ($label:literal, $run:path $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
+    ($label:expr, $run:path $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
         PipelineEntry {
             label: $label,
             tier: PassTier::Lower,
@@ -75,7 +75,7 @@ macro_rules! analysis {
 /// A rewrite cannot claim the `StampPass` adapter's "only ever adds", so it
 /// declares its invalidation set instead.
 macro_rules! rewrite {
-    ($label:literal, $run:path, destroys = $facts:expr
+    ($label:expr, $run:path, destroys = $facts:expr
      $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
         PipelineEntry {
             label: $label,

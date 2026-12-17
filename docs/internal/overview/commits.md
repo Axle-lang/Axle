@@ -1,6 +1,10 @@
 # Commits
 
-**What it is.** The discipline for turning a branch into commits. **Why it matters.** A history that mixes subjects cannot be bisected or reverted. **How to use it.** Write the plan first, then check each commit on its own.
+**What it is.** The discipline for turning a branch into commits.
+
+**Why it matters.** A history that mixes subjects cannot be bisected or reverted.
+
+**How to use it.** Write the plan first, then check each commit on its own.
 
 **This page covers** how a branch becomes a history somebody can read, bisect
 and revert, in the order a session meets it:

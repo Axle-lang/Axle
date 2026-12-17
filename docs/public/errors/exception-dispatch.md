@@ -21,10 +21,14 @@ Strict LLVM-EH requires `invoke` / `landingpad` / `resume` plus the
 MSVC SEH funclet primitives (`catchpad` / `catchswitch` /
 `cleanuppad`) on Windows. The LLVM kernel opens no door onto the
 funclet primitives, and an Itanium-style personality function isn't available
-on an MSVC linker — so LLVM-native EH cannot be emitted. A
+on an MSVC linker — so LLVM-native EH cannot be emitted.
+
+A
 `setjmp` / `longjmp` scheme is also ruled out (setjmp needs SEH
 unwind metadata LLVM doesn't emit, and the jump buffer must live in
-the caller's own frame). Polling sidesteps all of that and is
+the caller's own frame).
+
+Polling sidesteps all of that and is
 **Windows MSVC-compatible out of the box**.
 
 ## How a throw flows
@@ -56,18 +60,26 @@ branch to try.dispatch                   return a non-zero tag
 ```
 
 In a try-scope the exception never leaves the function: control goes
-straight to the dispatch block. Outside one, the failure climbs one
+straight to the dispatch block.
+
+Outside one, the failure climbs one
 frame at a time, each caller testing the tag or the probe, until a
-`try` catches it or the chain reaches `main`. `main` terminates with
+`try` catches it or the chain reaches `main`.
+
+`main` terminates with
 `axle_unhandled_exception()` followed by `unreachable`, so an uncaught
 exception ends the process.
 
 `axle_native_throw(class_name, message)` is the entry point for
 Rust-side native code, and also the path a `throw` of a stdlib exception
-class takes (such as `IOException`). It resolves the class id from the
+class takes (such as `IOException`).
+
+It resolves the class id from the
 runtime's name registry, so a native raise and a user `throw` of the same
 class agree even though the stdlib module and the user program number
-their types separately. In a tagged function the armed slot is then moved
+their types separately.
+
+In a tagged function the armed slot is then moved
 into the failure record the caller owns.
 
 ## The check after a call

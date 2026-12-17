@@ -13,7 +13,7 @@ use super::*;
 /// Phase B (inlining) + Phase C/F — runs **after** the blocking checks.
 ///
 /// # Errors
-/// [`OrderError`] when the authored table violates its own `requires`
+/// [`KernelError`] when the authored table violates its own `requires`
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
 pub(super) fn post_check_schedule(
@@ -129,31 +129,37 @@ pub(super) fn post_check_schedule(
         .into_entry(),
         // After `dce`, so the region it measures is the final one and a statement about
         // to be deleted does not make it heavy; before the loop-shaping rows,
-        // which then see the split bodies.
+        // which then see the split bodies. It derives the template, arena and
+        // raise-set stamps for its own gate and publishes them as current, so it
+        // keeps them: the clearing a changed row triggers runs after the row.
         Row {
             label: "branch_outline",
             tier: PassTier::Optimise,
-            destroys: FactSet::NONE,
+            destroys: FactSet::NONE.keeping_body_stamps(),
             requires: &["dce"],
             gate: |t, _| t.branch_outline,
             body: RowBody::Rewrite(branch_outline::run),
         }
         .into_entry(),
-        // After `dce`, so a bind about to be deleted is not rewritten.
+        // After `dce`, so a bind about to be deleted is not rewritten. Stamps an
+        // allocation's initialisation and nothing the template, arena and raise-set
+        // stamps read — no allocation tier, no call, no `throw` — so it keeps them.
         Row {
             label: "unzeroed_alloc",
             tier: PassTier::Optimise,
-            destroys: FactSet::NONE,
+            destroys: FactSet::NONE.keeping_body_stamps(),
             requires: &["dce"],
             gate: |t, _| t.unzeroed_alloc,
             body: RowBody::Rewrite(unzeroed_alloc::run),
         }
         .into_entry(),
-        // The predicate must not have been folded out.
+        // The predicate must not have been folded out. Turns a guarded body into
+        // an early `break` over the same statements in the same `try` frames, so
+        // it keeps the template, arena and raise-set stamps.
         Row {
             label: "monotonic_break",
             tier: PassTier::Optimise,
-            destroys: FactSet::NONE,
+            destroys: FactSet::NONE.keeping_body_stamps(),
             requires: &["inline_trivial", "dce"],
             gate: |t, _| t.monotonic_break,
             body: RowBody::Rewrite(monotonic_break::run),

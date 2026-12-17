@@ -54,6 +54,12 @@ impl HirFieldExpr {
         }
     }
 
+    /// Stamp [`Self::bytes`]; `hir_analyses::layout::access_bytes` alone
+    /// concludes it, from the addressing chain, and restates it on every run.
+    pub fn set_bytes(&mut self, bytes: AccessBytes) {
+        self.bytes = bytes;
+    }
+
     /// Stamp [`Self::receiver_storage`].
     pub fn set_receiver_storage(&mut self, storage: FieldReceiverStorage) {
         self.receiver_storage = storage;

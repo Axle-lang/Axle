@@ -44,7 +44,7 @@ fn fold_truncation_chain(expr: &mut HirExpr) {
     *outer.expr = source;
     // The stamp records the *source* operand's signedness, and the source
     // is now the inner cast's operand, so its witness travels with it.
-    outer.signedness = signedness;
+    outer.set_signedness(signedness);
 }
 
 /// The operand a truncation `outer` can address directly, when its own
@@ -53,8 +53,8 @@ fn fold_truncation_chain(expr: &mut HirExpr) {
 /// The `IntTruncation` label alone is not taken as proof that the pair
 /// narrows: the widths are re-read off the types, and **both** hops are
 /// checked against them, because the identity being used is
-/// `trunc_M(trunc_N(x)) == trunc_M(x)` and it needs `N >= M >= ` nothing
-/// else. Checking only that the ultimate source is wider than the final
+/// `trunc_M(trunc_N(x)) == trunc_M(x)`, which needs the source wider than `N`
+/// and `N` at least as wide as `M`. Checking only that the ultimate source is wider than the final
 /// target would leave the outer hop unconstrained — a mislabelled widening
 /// (`x:i64 as i8 as i32`) satisfies `64 > 32` and is not `x as i32`. The
 /// shape the corpus actually contains, `x as i32 as i64`, is refused one

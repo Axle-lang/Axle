@@ -29,11 +29,12 @@
 //! Entry: `len_source` has run, so a field-rooted access already carries
 //! `Header`. Exit: such an access carries `Const(n)` when its field qualifies,
 //! and is untouched otherwise. Submodules: [`candidates`], [`constructors`],
-//! [`count`], [`scan`], [`stamp`].
+//! [`count`], [`local_count`], [`scan`], [`stamp`].
 
 mod candidates;
 mod constructors;
 mod count;
+mod local_count;
 mod scan;
 mod stamp;
 

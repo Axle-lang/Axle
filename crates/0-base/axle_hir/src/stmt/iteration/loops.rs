@@ -6,6 +6,8 @@
 //! else, and every reader of [`HirStmtKind::as_loop`] inherits the answer
 //! instead of carrying its own list with a `_` in it.
 
+use axle_hir_core::ids::HirNodeId;
+
 use crate::stmt::{
     HirBlock, HirBoundsPrecheck, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirStmtKind,
     HirWhileStmt,
@@ -107,6 +109,19 @@ impl<'a> HirLoop<'a> {
             HirLoop::While(w) => &w.bounds_prechecks,
             HirLoop::For(fl) => &fl.bounds_prechecks,
             HirLoop::DoWhile(_) => &[],
+        }
+    }
+
+    /// The node the loop is named by within its function: the iterable of a
+    /// `for … of`, the test of every other form. A statement carries no id of
+    /// its own, so a decision filed against a loop, or a pass looking one up
+    /// again, keys it by this node. `None` for a C-style `for` with no test.
+    pub fn anchor(&self) -> Option<HirNodeId> {
+        match self {
+            HirLoop::ForOf(fo) => Some(fo.iterable.id),
+            HirLoop::While(w) => Some(w.condition.id),
+            HirLoop::DoWhile(dw) => Some(dw.condition.id),
+            HirLoop::For(fl) => fl.condition.as_ref().map(|c| c.id),
         }
     }
 }

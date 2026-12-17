@@ -3,6 +3,7 @@
 //! edge replays, what a closure captures, and where another task may run.
 
 pub mod arg_mem;
+pub mod argument_reach;
 pub mod call_effect;
 pub mod call_target;
 pub mod closure;

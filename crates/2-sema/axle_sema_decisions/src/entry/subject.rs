@@ -66,6 +66,40 @@ pub enum Subject {
     /// or not anyone instrumented it. Consumers separate the two tiers on this
     /// variant, so it is the one that most needs not to be a literal.
     PassEffect,
+    /// Whether a remainder by `2^k - 1` is computed by a fold and one subtract
+    /// instead of a division.
+    RemainderFold,
+    /// Whether a hand-written grow of a buffer — allocate, copy the live
+    /// prefix, release the old block — becomes one `realloc`.
+    ReallocFusion,
+    /// Whether a counted allocation keeps its `count < 0` guard, and whether a
+    /// finite ceiling on the count discharges its size-overflow trap.
+    ArrayCountGuard,
+    /// Which `memory(...)` effect a function's body is proven to have, and so
+    /// what a caller may merge, reorder or hoist across a call to it.
+    MemoryEffect,
+    /// Whether a function frees nothing a caller can observe, so a caller may
+    /// keep a load across a call to it.
+    NoFree,
+    /// Whether a function is laid out on the unlikely side: declared
+    /// `@heat(cold)`, or leaving by `throw` on every path.
+    ColdFunction,
+    /// Whether one arm of an `if` is weighted as the unlikely side.
+    ColdBranchArm,
+    /// Whether a call that is returned carries LLVM's `tail` qualifier.
+    TailQualifier,
+    /// Whether an `if` whose choice follows loaded data is tagged so the
+    /// optimiser keeps it a conditional move.
+    BranchHint,
+    /// Whether a loop rewinds its arena to the mark taken at the start of each
+    /// iteration.
+    IterationRewind,
+    /// Whether the load of a pointer carries the `!nonnull` and
+    /// `!dereferenceable` assumptions.
+    LoadAssumption,
+    /// Whether a function takes the private calling convention or keeps the C
+    /// one.
+    CallingConvention,
 }
 
 impl Subject {
@@ -93,11 +127,23 @@ impl Subject {
             Subject::AliasRefcountPair => "alias refcount pair",
             Subject::CalleeWrites => "callee writes",
             Subject::PassEffect => "pass effect",
+            Subject::RemainderFold => "remainder fold",
+            Subject::ReallocFusion => "realloc fusion",
+            Subject::ArrayCountGuard => "array count guard",
+            Subject::MemoryEffect => "memory effect",
+            Subject::NoFree => "no free",
+            Subject::ColdFunction => "cold function",
+            Subject::ColdBranchArm => "cold branch arm",
+            Subject::TailQualifier => "tail qualifier",
+            Subject::BranchHint => "branch hint",
+            Subject::IterationRewind => "iteration rewind",
+            Subject::LoadAssumption => "load assumption",
+            Subject::CallingConvention => "calling convention",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 21] = [
+    pub const ALL: [Subject; 33] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -119,6 +165,18 @@ impl Subject {
         Subject::AliasRefcountPair,
         Subject::CalleeWrites,
         Subject::PassEffect,
+        Subject::RemainderFold,
+        Subject::ReallocFusion,
+        Subject::ArrayCountGuard,
+        Subject::MemoryEffect,
+        Subject::NoFree,
+        Subject::ColdFunction,
+        Subject::ColdBranchArm,
+        Subject::TailQualifier,
+        Subject::BranchHint,
+        Subject::IterationRewind,
+        Subject::LoadAssumption,
+        Subject::CallingConvention,
     ];
 }
 
@@ -141,7 +199,19 @@ mod tests {
     /// from it is a question nobody can discover.
     #[test]
     fn test_all_holds_every_variant() {
-        assert_eq!(Subject::ALL.len(), 21);
+        assert_eq!(Subject::ALL.len(), 33);
+        assert!(Subject::ALL.contains(&Subject::RemainderFold));
+        assert!(Subject::ALL.contains(&Subject::ReallocFusion));
+        assert!(Subject::ALL.contains(&Subject::ArrayCountGuard));
+        assert!(Subject::ALL.contains(&Subject::MemoryEffect));
+        assert!(Subject::ALL.contains(&Subject::NoFree));
+        assert!(Subject::ALL.contains(&Subject::ColdFunction));
+        assert!(Subject::ALL.contains(&Subject::ColdBranchArm));
+        assert!(Subject::ALL.contains(&Subject::TailQualifier));
+        assert!(Subject::ALL.contains(&Subject::BranchHint));
+        assert!(Subject::ALL.contains(&Subject::IterationRewind));
+        assert!(Subject::ALL.contains(&Subject::LoadAssumption));
+        assert!(Subject::ALL.contains(&Subject::CallingConvention));
         assert!(Subject::ALL.contains(&Subject::PassEffect));
     }
 }

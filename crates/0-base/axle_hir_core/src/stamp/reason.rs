@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 /// Grouped by fact family. A family gains variants as its analysis gains rules;
 /// the enum stays flat so a dump line is one token and a reader never has to
 /// know which family a reason belongs to in order to read it.
+///
+/// A variant is appended after the last one rather than placed by family: the
+/// metadata blob tags reasons by index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum Reason {
     /// Nothing was proven; the value is the safe default. The only reason that
@@ -172,46 +175,141 @@ pub enum Reason {
     /// A constant-count buffer of plain scalars is reachable only through its one
     /// binding, which the body indexes and measures but never re-binds or hands
     /// on, so the frame holds it and no release is owed.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     FrameConfinedBuffer,
 
     /// An alias of a `Shared<T>` binding declared earlier is read once, as a
     /// projection receiver, and its source is never re-pointed nor read from a
     /// position that hands its reference on: the source's count covers the
     /// alias's whole life, so the alias's own inc/dec pair cancels.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     AliasHeldBySource,
 
     /// The author signed for the bound under `unsafe` (`getUnchecked` /
     /// `setUnchecked`, a raw pointer offset): no guard, and nothing proven.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     AuthorWaived,
 
     /// The compiler built the access itself, over an index it chose inside the
     /// buffer it chose: a binding's own slot, a prefetch of a guarded access.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     SynthesisedInBounds,
 
     /// The value leaves the block that allocates it but never its frame, so
     /// the frame's arena rewind is the last thing that can reach it.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     ScopeEscapeOnly,
 
     /// The operands' proven intervals combine to a result inside the window of the
     /// operation's type, so the exact result cannot leave it.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     OperandsFitTheWindow,
 
     /// The compiler built the operation itself, over a counter bounded by a trip
     /// count or a buffer length it chose, so the exact result is in range by
     /// construction.
-    ///
-    /// Appended, not placed by family: the metadata blob tags reasons by index.
     SynthesisedInRange,
+
+    /// The dividend's proven interval lies inside the window on which
+    /// `(x & M) + (x >> k)` and one conditional subtract equal `x % M`, for a
+    /// divisor `M = 2^k - 1`.
+    DividendInsideMersenneWindow,
+
+    /// The allocation replaces a buffer whose live prefix is copied across and
+    /// which is then released, so one `realloc` carries the prefix and the copy
+    /// and the release are deleted.
+    GrowCopyFoldedIntoRealloc,
+
+    /// `range` proved a finite upper bound for an allocation's element count,
+    /// so the size-overflow trap is decided against that ceiling.
+    CountBoundedAbove,
+
+    /// The body reads no memory and writes none: every statement and expression
+    /// is arithmetic over values, or a call to a function already proven so.
+    BodyTouchesNoMemory,
+
+    /// The body reads memory and writes none, every read reached through the
+    /// function's own pointer parameters.
+    BodyReadsOnlyThroughParameters,
+
+    /// The body reads memory and writes none, but at least one read is rooted
+    /// outside the parameters (a local pointer, a global, a callee's reads).
+    BodyReadsOtherMemory,
+
+    /// A libm symbol whose only effect is one the language cannot observe: a pure
+    /// operation, or a write to `errno`.
+    NativeLibmHasNoMemoryEffect,
+
+    /// No statement or expression of the body frees, and every function it can
+    /// reach is itself proven to free nothing.
+    NoPathFrees,
+
+    /// Every path of the body leaves by `throw`, so it never returns normally.
+    EveryPathThrows,
+
+    /// The arm leaves by `throw`, or by an unconditional call to a function that
+    /// always throws, on every path.
+    ArmAlwaysLeavesByThrow,
+
+    /// The `if` is the function's leading fault guard, whose then-arm is the
+    /// fault path whatever it returns.
+    LeadingFaultGuardArm,
+
+    /// Every argument of the returned call is a by-value scalar, so no pointer
+    /// into this frame can be read by the callee after the frame is released.
+    ReturnedCallTakesOnlyScalars,
+
+    /// The `if` assigns only cheap scalars and its condition orders two loaded
+    /// values, so the data decides the choice and no predictor can learn it.
+    ChoiceFollowsLoadedData,
+
+    /// The loaded value is an owning or borrowing pointer wrapper, which the
+    /// ownership rules keep non-null once its object is constructed.
+    OwnedPointerLoadIsNonNull,
+
+    /// The binding's type is a pointer wrapper and its nullability was proven
+    /// non-null, so a zeroed slot's null cannot reach a load of it.
+    BindingProvenNonNull,
+
+    /// Every caller of the function is a direct call this program compiles, so
+    /// the declaration and each call site can agree on a private convention.
+    EveryCallerIsADirectCall,
+
+    /// The body bumps arena storage and none of it reaches a place that outlives
+    /// one iteration, so each turn of the loop may rewind to its entry mark.
+    ArenaStorageConfinedToIteration,
+
+    /// The compiler demanded the fold of a copy it made, and no gate refused
+    /// it, so the body is folded into every call site whatever its size.
+    DemandedInlineAlways,
+
+    /// The compiler demanded the fold of a copy it made, but a gate refused it
+    /// — a call cycle, an arena body — so only the hint is left to give.
+    DemandedInlineFoldRefused,
+
+    /// A build with no fused multiply-add of its own gave every function one
+    /// rounding per operation, so a CPU-level copy that has the unit answers the
+    /// bits the build does.
+    FusionForbiddenForTheCopies,
+
+    /// The argument is the caller's own read-only parameter, whose storage is
+    /// already a copy made for the caller's call that nothing writes, so the
+    /// callee reads that storage and no second copy is made.
+    ArgumentForwardedWithoutCopy,
+
+    /// Every argument of the returned call is a by-value scalar or the caller's
+    /// own read-only parameter passed on as the storage it was given, so none
+    /// points into this frame and the call may carry `tail`.
+    ReturnedCallTakesNothingFromThisFrame,
+
+    /// The one call into this split-off function passes a buffer of constant
+    /// size for the parameter (`HirFunction::entry_buffer_counts`), and the
+    /// body neither re-binds the parameter nor takes its address.
+    ParamGrantConstCount,
+
+    /// The relational engine discharged the upper half `index < bound` alone,
+    /// for a restated loop precheck whose lower half is the loop's own premise
+    /// (a non-negative literal start ascending by one). Appended rather than
+    /// placed beside the other bounds reasons: `Reason` reaches the stdlib
+    /// metadata blob, which bincode writes by variant index.
+    RelationalUpperBound,
+
+    /// The parameter is passed by read-only address, so the callee holds a copy
+    /// the caller made for this call and nothing else names it; `noalias` is
+    /// sound without any ownership premise.
+    ReadOnlyAddressIsTheCallersCopy,
 }

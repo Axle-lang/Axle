@@ -52,10 +52,13 @@ the site.
 ### Fields a raising constructor wrote
 
 A constructor that raises leaves the block its allocation obtained to the caller, and the
-object is not built, so its destructor does not run. A field the constructor already wrote
-would leak with it, and the destructor cannot release it: it would run the author's `drop()`
-on an object never built and read fields no store reached. What can be said is which stores
-dominate a raise.
+object is not built, so its destructor does not run.
+
+A field the constructor already wrote would leak with it. The destructor cannot release
+it: it would run the author's `drop()` on an object never built, and read fields no store
+reached.
+
+What can be said is which stores dominate a raise.
 
 A store `self.f = v` that is a statement of the constructor's own body runs before every raise
 that follows it in that body. The walk (`fields/written_fields.rs`) files one
@@ -88,15 +91,18 @@ verdict does not name is an internal error, and a named field on the list that n
 covers is left unfiled by the close. Both the declared leaks and the unfiled fields are
 listed under `AXLE_OWNERSHIP_AUDIT`, by `release_audit` alone.
 
-A site is stamped with the bindings live when it is reached. An exit evaluates its
-value either ahead of its chain or after it, and the stamp follows: a value run first
-is stamped with everything live, a value left in the terminator past the chain
-(`stamp_throwing_calls_past`) is stamped with what the chain left, so the edge never
-replays a binding the chain already released. A `return` and a `throw` share the
-rule, `ExitChain::value_order`
-([`exits.md`](exits.md#where-the-value-of-an-exit-runs)): the value runs first only
-when a `defer` is pending or a `try` of this frame may receive the raise. There a
-`throw mk()` binds the call into a temporary, runs its releases, and throws the
+A site is stamped with the bindings live when it is reached. An exit evaluates its value
+either ahead of its chain or after it, and the stamp follows:
+
+- a value run first is stamped with everything live;
+- a value left in the terminator past the chain (`stamp_throwing_calls_past`) is stamped
+  with what the chain left, so the edge never replays a binding the chain already released.
+
+A `return` and a `throw` share the rule, `ExitChain::value_order`
+([`exits.md`](exits.md#where-the-value-of-an-exit-runs)). The value runs first only when
+a `defer` is pending or a `try` of this frame may receive the raise.
+
+There, a `throw mk()` binds the call into a temporary, runs its releases, and throws the
 temporary. A binding is released by the call's edge when the call raises, and by the
 releases when it returns, never by both.
 

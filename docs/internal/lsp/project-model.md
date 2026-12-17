@@ -75,10 +75,11 @@ The package-layout spellings live once in `axle_project::layout`, so the CLI and
 | `[profile.dev]`, `[profile.release]` | `opt-level`, `target-cpu` and `target-features` per build mode: `[profile.dev]` governs a plain build, `[profile.release]` a `--release` one. An explicit `-O`, `--target-cpu` or `--target-features` wins over either. |
 
 The `[fmt]` table is parsed here as plain data and folded into an
-`axle_fmt::FmtConfig` by `axle_fmt::config_for_project` — the one conversion
+`axle_fmt::FmtConfig` by `axle_fmt::config_for_project`. That is the one conversion
 the CLI, the LSP and the MCP share, so two drivers cannot disagree about what
-"formatted" means. An unknown `[fmt] use_sort` spelling is that function's
-error: the CLI prints it, the editor formats nothing for that file, and the MCP answers with it as a failed `E_BAD_MANIFEST`.
+"formatted" means.
+
+An unknown `[fmt] use_sort` spelling is that function's error. The CLI prints it, the editor formats nothing for that file, and the MCP answers with it as a failed `E_BAD_MANIFEST`.
 
 The entry file and its kind are inferred from the layout when they are not written:
 

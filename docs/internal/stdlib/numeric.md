@@ -45,7 +45,15 @@ Each operation with a natural receiver resolves through the primitive-method tab
 
 `round` rounds half away from zero, through `libm::round`, and narrows to `i64`. `round` and the three `*ToInt` methods narrow through an `as i64` cast. That cast lowers to the saturating `fptosi.sat` intrinsic, so an out-of-range magnitude clamps and `NaN` maps to `0` rather than being undefined. The result is total.
 
-The `f32` versions of those four do not widen. `floorToInt` and `ceilToInt` round with `libm::floorf` / `libm::ceilf` (the `FloorF32` / `CeilF32` intrinsic lowerings, `llvm.floor.f32` / `llvm.ceil.f32`), `round` with `libm::roundf`, and `truncToInt` is the cast alone. The conversion then reads the `f32` itself (`fptosi.sat.i64.f32`). The widening is exact, so the results equal the `f64` path's for every input; what it cost was a `fpext` between the rounding and the conversion. `tests/samples/compile_pass/numeric/f32_round_to_int_matches_f64.axle` pins the values and `crates/6-tools/axle_cli/tests/integration/f32_round_to_int_ir.rs` the absence of the widening.
+The `f32` versions of those four do not widen.
+
+- `floorToInt` and `ceilToInt` round with `libm::floorf` / `libm::ceilf` (the `FloorF32` / `CeilF32` intrinsic lowerings, `llvm.floor.f32` / `llvm.ceil.f32`).
+- `round` rounds with `libm::roundf`.
+- `truncToInt` is the cast alone.
+
+The conversion then reads the `f32` itself (`fptosi.sat.i64.f32`). The widening is exact, so the results equal the `f64` path's for every input. What it cost was a `fpext` between the rounding and the conversion.
+
+Guard: `tests/samples/compile_pass/numeric/f32_round_to_int_matches_f64.axle` pins the values, and `crates/6-tools/axle_cli/tests/integration/f32_round_to_int_ir.rs` pins the absence of the widening.
 
 `min` and `max` on `f64` answer `b` when either operand is `NaN`. That is the comparison's answer, not a choice: `a < b` is false whenever a NaN is involved, so the fall-through returns `b`. The two argument orders are therefore not interchangeable.
 
@@ -57,7 +65,11 @@ On the unsigned widths, `min` and `max` compare with the **unsigned** ordering, 
 
 `isNaN`, `isFinite` and `isInfinite` are stated on the bit pattern. That is a **correctness requirement**, not a speed trick.
 
-Written in float arithmetic (`x != x` for a NaN, `(x - x) != 0.0` for an infinity), each predicate asks the FPU about values that `FpMode::Fast` tells LLVM do not exist. Under `nnan` and `ninf` the compiler may fold both comparisons to `false`. A predicate whose whole job is to detect those values would then answer "no" for every input, and nothing would go red. A classification written in float arithmetic is a bet on which relaxations never reach it. `@float(fast)` is a source annotation the user controls (see [`../codegen/optimization/metadata.md`](../codegen/optimization/metadata.md#fast-math-flags)).
+Written in float arithmetic (`x != x` for a NaN, `(x - x) != 0.0` for an infinity), each predicate asks the FPU about values that `FpMode::Fast` tells LLVM do not exist.
+
+Under `nnan` and `ninf` the compiler may fold both comparisons to `false`. A predicate whose whole job is to detect those values would then answer "no" for every input, and nothing would go red.
+
+A classification written in float arithmetic is a bet on which relaxations never reach it. `@float(fast)` is a source annotation the user controls (see [`../codegen/optimization/metadata.md`](../codegen/optimization/metadata.md#fast-math-flags)).
 
 Read from the encoding, there is no float instruction to carry such a flag. Clearing the sign bit orders the pattern space against the infinity pattern `0x7FF0000000000000`:
 

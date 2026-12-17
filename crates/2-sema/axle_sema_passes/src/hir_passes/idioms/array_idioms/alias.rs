@@ -37,7 +37,7 @@ use axle_sema_facts::place::addr_taken;
 /// - absent / [`Origin::Unknown`] — initialised from anything else
 ///   (a call, a field, a parameter), or reassigned anywhere in the
 ///   body. Treated as possibly aliasing every other buffer.
-pub(super) struct AliasMap {
+pub(in crate::hir_passes) struct AliasMap {
     origins: HashMap<LocalId, Origin>,
     /// The fresh locals named only as an indexed receiver (or for their
     /// length) until one escape, and not at all after it.
@@ -60,18 +60,20 @@ enum Origin {
 
 impl AliasMap {
     /// Build the map for one function / lambda body.
-    pub(super) fn build(body: &HirBlock) -> Self {
+    pub(in crate::hir_passes) fn build(body: &HirBlock) -> Self {
         let mut b = AliasBuilder {
             origins: HashMap::new(),
             reassigned: Vec::new(),
             next_fresh: 0,
         };
         b.visit_block(body);
+
         // A reassigned local can hold any buffer at the copy site, so
         // collapse it to Unknown regardless of its declared origin.
         for id in &b.reassigned {
             b.origins.insert(*id, Origin::Unknown);
         }
+
         // A local whose address is handed out is rebindable with no syntactic
         // store — `&a` then `*p = other` leaves `a` naming a buffer this map
         // never saw — and the scan above reads assignment targets only.
@@ -80,6 +82,7 @@ impl AliasMap {
         for local in addr_taken::collect(body).locals {
             b.origins.insert(local, Origin::Unknown);
         }
+
         let mut order = UseOrder::default();
         order.visit_block(body);
         let unshared = b
@@ -217,12 +220,14 @@ impl HirVisit for UseOrder {
                 return;
             }
         }
+
         if let HirExprKind::ArrayLen(l) = &expr.kind {
             if let HirExprKind::Local(local) = l.receiver.kind {
                 self.accessed(local);
                 return;
             }
         }
+
         if let HirExprKind::Local(local) = expr.kind {
             self.escaped(local);
             return;

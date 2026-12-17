@@ -1,10 +1,14 @@
 # Pre-passes — preregister + lower_declarations
 
 **What this page covers.** The walkers that run over the AST before any body is
-lowered. They exist to remove declaration-order constraints: a function may call
-one defined below it, a class may call a method of a class declared further down,
-and a trait impl may precede its trait. Each pass fills in one kind of fact, so a
-later pass can rely on everything an earlier one settled.
+lowered.
+
+They exist to remove declaration-order constraints. A function may call one
+defined below it, a class may call a method of a class declared further down,
+and a trait impl may precede its trait.
+
+Each pass fills in one kind of fact, so a later pass can rely on everything an
+earlier one settled.
 
 ```text
 AST ─► preregister_ids ─► preregister_signatures ─► preregister_field_layouts
@@ -26,13 +30,23 @@ AST ─► preregister_ids ─► preregister_signatures ─► preregister_fiel
 
 **A refused declaration is skipped by every later pass.** When pass 1 refuses a
 declaration because the library already holds its name (`E0003`), the name still
-resolves — to the library's class. Each pass that walks the declarations
-(`preregister_signatures`, `preregister_field_layouts`, `preregister_method_tables`,
-`check_inheritance`, `preregister_inheritance`, and the fid join `class_method_fids`) therefore asks
-`IdTable::declared_type`, which answers `None` for a refused name, instead of
-`lookup_type`. A pass that resolved the bare name would install the refused
-class's constructor and method table on the library class, and the library's own
-methods would read as missing in cascade after the one error that mattered.
+resolves — to the library's class.
+
+Each pass that walks the declarations asks `IdTable::declared_type` instead of
+`lookup_type`. `declared_type` answers `None` for a refused name:
+
+| Pass that walks the declarations |
+|---|
+| `preregister_signatures` |
+| `preregister_field_layouts` |
+| `preregister_method_tables` |
+| `check_inheritance` |
+| `preregister_inheritance` |
+| the fid join `class_method_fids` |
+
+A pass that resolved the bare name would install the refused class's constructor
+and method table on the library class. The library's own methods would then read
+as missing, in a cascade after the one error that mattered.
 
 ### `preregister_ids`
 

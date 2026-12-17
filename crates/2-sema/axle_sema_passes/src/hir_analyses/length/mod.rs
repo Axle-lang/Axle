@@ -6,5 +6,8 @@
 //! field-rooted receiver to a constant. The order between the two is
 //! load-bearing and stated in [`super::schedule`].
 
+mod declarations;
+#[cfg(test)]
+mod declarations_tests;
 pub(crate) mod field_len;
 pub(crate) mod len_source;

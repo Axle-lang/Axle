@@ -71,8 +71,8 @@ mod function;
 mod memory;
 
 pub use abi::{
-    ParamAbiAttrs, ParamPassing, ParamRcConvention, PointerNullability, ReturnPointerClaim,
-    SelfAbiKind, SlotClass,
+    ParamAbiAttrs, ParamPassing, ParamRcConvention, PointerNullability, ReadOnlyArgSource,
+    ReturnPointerClaim, SelfAbiKind, SlotClass,
 };
 pub use access::{
     AccessBytes, ArrayBulkMode, BoundsCheckPolicy, BulkBounds, CopyBounds, FieldReceiverStorage,

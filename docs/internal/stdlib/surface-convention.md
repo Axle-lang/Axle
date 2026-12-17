@@ -7,7 +7,9 @@
 Every name the standard library exposes is placed by one rule, asked as three
 questions in order. The rule is not a style preference: it decides whether a
 caller writes `x.abs().sqrt()` or the shape this page rejects — a fieldless
-`Math` class forcing `Math::sqrt(Math::absF64(x))`. That second spelling reads
+`Math` class forcing `Math::sqrt(Math::absF64(x))`.
+
+That second spelling reads
 outside-in, never chains, and needs one name per operand width for an idea the
 compiler already types.
 
@@ -71,7 +73,9 @@ A name goes **bare** into the prelude only when both hold:
    every call site.
 
 `println` passes both: it is the single most frequent call any program makes,
-and no program means something else by it. `info`, `sqrt`, `round`, `pow`,
+and no program means something else by it.
+
+`info`, `sqrt`, `round`, `pow`,
 `seed`, `sin` fail the first — each is an ordinary word a program is entitled
 to define — so they stay behind their module path or their receiver. Writing
 `sqrt(x)` bare is refused with `E0002`, because the name genuinely does
@@ -98,7 +102,9 @@ What an entry costs the user turns on whether it is a **free function** or a
 
 The four bare builtins (`print`, `println`, `eprint`, `eprintln`) declare
 themselves so, on the builtin they describe: `BuiltinSpec::bare_prelude`
-(`axle_hir_core::tables::builtins`), read by `LowerCtx::resolve_callable`. They are
+(`axle_hir_core::tables::builtins`), read by `LowerCtx::resolve_callable`.
+
+They are
 the exception to the free-function rule above: `resolve_callable` answers a
 user's own top-level function before a bare-prelude builtin, so `fn println`
 is accepted and outranks the builtin. See
@@ -124,7 +130,9 @@ The receiver gate (`hir_builder::expr::dispatch::calls::method`, asking
 `primitive_methods::admits_receiver`) admits `string`, `i32`,
 `i64`, `f64`, `f32`, `char`, `bool`, and the four unsigned widths (`u8` / `u16`
 / `u32` / `u64`) — admission is derived from the table, so a receiver is offered
-exactly when a row names it. Rows are keyed on **exact** receiver equality —
+exactly when a row names it.
+
+Rows are keyed on **exact** receiver equality —
 `min` on `i32` and on `i64` are two rows — because the resolved function's own
 signature is what `check_call_signature` widens the arguments against, and one
 row cannot stand for two signatures.
@@ -163,17 +171,23 @@ by omission.
 carry a *stream*: `Random` a process-wide PRNG whose next value depends on
 every previous one, `Async` the executor it drives. That is state between two
 calls — question 2 — and the fact that it lives process-wide rather than
-per-instance does not make it absent. What the class buys here is that every
+per-instance does not make it absent.
+
+What the class buys here is that every
 call demonstrably reaches the one stream.
 
 **`Float` and `Char` are classes for their producers and bounds.** The receiver
 gate admits `f32` and `char`, so every *value* operation of either is a method —
-`x.toString()`, `c.toI32()`. What has no receiver to hang on stays on the
+`x.toString()`, `c.toI32()`.
+
+What has no receiver to hang on stays on the
 class: `Float::parse` (which a `s.toF32()` would make a method on the text, one
 row away), `Char::fromI32` / `parse`, and the zero-argument bounds
 (`Float::min()`, `Float::positiveInfinity()`, `Char::max()`, …), which are
 statics of the class because a type-associated constant does not exist (see the
-gap below). Both classes also keep a static spelling of each value operation
+gap below).
+
+Both classes also keep a static spelling of each value operation
 (`Char::isDigit(c)`, `Float::isNaN(v)`) that delegates to the same `__`-prefixed
 free function the table names, so the two spellings — `c.isDigit()` and
 `Char::isDigit(c)` — cannot answer differently.
@@ -186,7 +200,9 @@ not about a `Process` object is not the one that survives.
 
 ## The gap this convention names
 
-Axle has **no type-associated constant**. A type's bounds therefore cannot be
+Axle has **no type-associated constant**.
+
+A type's bounds therefore cannot be
 written where they belong (`i32::MIN`), and they are not a value's method
 either — `i32Min()` has no receiver, since asking a particular `i32` for the
 type's minimum is a different question from asking it for its own magnitude.
@@ -194,7 +210,9 @@ They land on question 3 as free functions of `math`: `math::i32Min()`,
 `math::i64Max()`, `math::f64PositiveInfinity()`, `math::f64NotANumber()`.
 
 The reader should know this is a workaround, and also why the workaround is
-not a fieldless class with a zero-argument `min`. `a.min(b)` is the binary
+not a fieldless class with a zero-argument `min`.
+
+`a.min(b)` is the binary
 operation on two values; a type's bound is a different question. One word for
 both meanings is a trap, and the free function is what keeps them apart —
 `math::i32Min()` is reached by a module path and `a.min(b)` by a receiver, so

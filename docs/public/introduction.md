@@ -62,18 +62,26 @@ compiler does the optimisations a hand-tuned C version would.
   A caller must handle every listed failure: declare it onward in its own
   `!` set, or catch it. The declaration is the whole contract, so the call
   site carries no marker: a failure leaves the frame rather than producing a
-  value. There are no silent escapes and no unchecked exemptions. A value that
-  may be absent is typed `T | null`, which is a value type. A failure is never a
+  value.
+
+  There are no silent escapes and no unchecked exemptions. A value that
+  may be absent is typed `T | null`, which is a value type.
+
+  A failure is never a
   value. It is declared in the signature with `!`. See
   [Error handling](./errors/error-handling.md).
 - **First-class SIMD.** `a.fma(b, c)`, `v.sum()`, vector arithmetic
   `a + b` — and one binary that adapts to the CPU under it. SIMD kernels
   are multi-versioned: the first thing `main` does is probe the host's
   microarchitecture level and wire each kernel to the widest variant it
-  can run, with no per-call cost. Auto-vectorised loops are the other half:
+  can run, with no per-call cost.
+
+  Auto-vectorised loops are the other half:
   they are compiled for the target's baseline CPU features, so their lane width
   follows the target, not the machine doing the compiling. Only `--target-cpu
-  native` tunes for that machine. See the [command-line reference](./toolchain/cli.md) and [SIMD and
+  native` tunes for that machine.
+
+  See the [command-line reference](./toolchain/cli.md) and [SIMD and
   auto-vectorisation](./vectorisation/simd.md) and
   [SIMD CPU dispatch](./vectorisation/simd-cpu-dispatch.md).
 - **Deterministic cleanup with `defer`.** `defer f.close();` runs on every

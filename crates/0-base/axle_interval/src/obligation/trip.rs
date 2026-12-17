@@ -17,6 +17,16 @@ pub enum RangeInclusion {
     Inclusive,
 }
 
+impl From<bool> for RangeInclusion {
+    /// The inclusion a range node's `inclusive` flag names.
+    fn from(inclusive: bool) -> Self {
+        match inclusive {
+            true => RangeInclusion::Inclusive,
+            false => RangeInclusion::Exclusive,
+        }
+    }
+}
+
 /// The most iterations `for v of lo..hi` (`lo..=hi` when `inclusion` is
 /// [`RangeInclusion::Inclusive`]) can run when its ends lie in `lo` and `hi`.
 ///

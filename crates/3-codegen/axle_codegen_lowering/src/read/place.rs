@@ -44,6 +44,18 @@ pub(crate) fn local_storage(expr: &HirExpr) -> Option<LocalId> {
     }
 }
 
+/// The parameter an argument reads whole, when it is a bare `Param`.
+///
+/// A variant unpacking, not a decision: a call's read-only-forwarding stamp names
+/// the parameter it forwards, and the lowerer holds that name against the
+/// argument it is handed. `None` for every other shape.
+pub(crate) fn param_read(expr: &HirExpr) -> Option<ParamId> {
+    match &expr.kind {
+        HirExprKind::Param(id) => Some(*id),
+        _ => None,
+    }
+}
+
 /// Refuses a release operand that names a class stored **inside** its parent.
 ///
 /// A sub-object has no allocation of its own: `hir_analyses::field_inline`
