@@ -66,6 +66,9 @@ that is an exact integer (an induction, a place) has no width and no ceiling at 
   ([`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md)).
 - `axle_sema_passes::hir_passes::loops::auto_vectorize::bounds` builds the one precheck a
   vectorised loop needs, with `span_width` on its width.
+- `axle_sema_kernel::vectorize` states each buffer access as a `Recurrence` over
+  the induction, so "one lane per iteration at a literal offset" is a property of
+  the algebra ([`vectorize.md`](vectorize.md)).
 
 ## See also
 
