@@ -243,11 +243,13 @@ src/
     runtime_fn/                              770  (2 files)
       catalogue.rs                           634
       mod.rs                                 136
-  target/                                    888  (6 files)
+  target/                                   1001  (8 files)
     axis.rs                                   20
-    features.rs                              304
+    feature_entry.rs                          86
+    features.rs                              314
     identity.rs                              388
-    mod.rs                                    29
+    mod.rs                                    35
+    option_value.rs                           11
     predicate.rs                             123
     relocation.rs                             24
 ```
@@ -1077,18 +1079,19 @@ src/
     context.rs                               115
     identity.rs                               77
     mod.rs                                    31
-  machine/                                  1596  (12 files)
+  machine/                                  1835  (13 files)
     cache.rs                                  63
     emit.rs                                  105
+    features.rs                              228
     host.rs                                   93
     layout.rs                                 70
     lld.rs                                   197
-    mod.rs                                    36
+    mod.rs                                    38
     module_target.rs                         117
     passes.rs                                155
-    processors.rs                            302
-    target.rs                                277
-    target_cpu.rs                             81
+    processors.rs                            310
+    target.rs                                280
+    target_cpu.rs                             79
     units.rs                                 100
   module/                                   1721  (9 files)
     globals.rs                               180

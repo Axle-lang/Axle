@@ -202,7 +202,9 @@ target's own backend was built from (`MCSubtargetInfo`), the one thing LLVM's C
 API does not list, so a feature the linked LLVM gains is accepted with no table
 to update and a name it does not define cannot sit in one.
 `Compiler::admit_target` runs `check_target_cpu` and `check_target_features` at
-the head of `compile_module` and `prepare_user_module`; a split build asks it
+the head of `compile_hir_to_binary`, before the runtime archives are looked
+for, so a refusal does not depend on which archives the machine has built, and
+at the head of `compile_module` and `prepare_user_module`; a split build asks it
 once before its codegen units fan out, so one refusal is one diagnostic and no
 worker builds a machine to repeat it.
 

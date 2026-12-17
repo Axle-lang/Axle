@@ -13,8 +13,13 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- **`--target`, `--target-cpu` and `--target-features` list their values on `help`.** `axle build --target-cpu help` prints the processors of the target, `--target-features help` every feature with its description, and `--target help` the supported triples.
+
 ### Breaking
 
+- **`--target-features` refuses an entry that LLVM used to skip with a warning.** An entry with no sign (`avx2`), with a name the target does not define (`avx512`, `AVX2`), with whitespace around it (`+avx2, +fma`), a doubled sign, an empty entry or an empty value stops the build. Migration: write each entry as `+name` or `-name` in the target's lowercase spelling, separated by a single comma, and drop the entries the target has no feature for. The diagnostic offers the features an entry may have meant (`+avx512` offers `+avx512f`, `+avx512bw`, …) and tells an entry without its sign (`avx2`) to write `+avx2`.
 - **`--target-cpu` takes a processor, not a feature.** A CPU feature (`avx512`, `+avx2`), an empty value, or a value holding spaces or commas is refused with a diagnostic. Migration: pass features to `--target-features`.
 
 ### Changed
@@ -23,6 +28,7 @@ under **Breaking**.
 
 ### Fixed
 
+- `--target-features -avx2` takes a value that starts with `-` instead of reading it as an option.
 - A value computed in a loop from a variable the loop's own test changes (`while (i++ < n) { let k = i * 2; … }`) is computed on every pass again. It was moved ahead of the loop and kept its first value.
 - **`MIN % -1` stops the program at every optimisation level.** The minimum of an integer type taken modulo `-1` has no quotient, so the program stops with "integer division: divisor is zero, or MIN / -1 overflows"; an optimised build used to fold a constant one to `0` and carry on, so the outcome changed with `-O`.
 - A struct parameter passed by address (`mut` or read-only) is no longer attributed `memory(none)`, so the optimiser cannot drop the store that fills the caller's storage or the private copy.
