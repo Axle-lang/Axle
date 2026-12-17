@@ -419,6 +419,7 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
 #[cfg(test)]
 mod tests {
     use axle_common::target::{Arch, Platform};
+    use axle_common::RuntimeUpgrade;
 
     use super::*;
 
@@ -587,12 +588,19 @@ mod tests {
         }
     }
 
+    /// The registers sema plans for are the baseline's. The one difference
+    /// allowed is the `x86-64-v3` copy a default x86-64 build carries: a path
+    /// that never asked (a test, the editor) goes without it, and the copy
+    /// answers what the original answers, so no result can tell them apart.
     #[test]
     fn test_no_flag_build_resolves_to_the_baseline_simd_capabilities() {
         let options = PipelineOptions::default();
         let default_build = options.simd_capabilities();
         assert_eq!(
-            PipelineOptions::default().simd_capabilities(),
+            SimdCapabilities {
+                runtime_upgrade: RuntimeUpgrade::None,
+                ..default_build
+            },
             SimdCapabilities::baseline(),
             "a flag-less build, less its runtime upgrade, must plan against the baseline capabilities"
         );

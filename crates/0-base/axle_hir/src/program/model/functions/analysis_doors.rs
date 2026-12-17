@@ -332,6 +332,7 @@ impl HirExprKind {
         if let Self::NewArray(array) = self {
             return Some(array.strategy);
         }
+
         if let Self::ArrayRepeat { strategy, .. }
         | Self::HeapArrayInit { strategy, .. }
         | Self::ArrayConcat { strategy, .. } = self

@@ -11,15 +11,27 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{HirNodeId, ParamId};
-use axle_hir_core::verdict::HirLenSource;
+use axle_hir_core::verdict::{HirLenSource, HirPrecheckWindow};
 
 use axle_hir::expr::HirExpr;
+use axle_hir::stmt::HirBoundsPrecheck;
 
 use axle_sema_kernel::relational::{checked_access_edges, DiffKey, MaxBound};
 
 use super::extract::{affine_index, shifted_index};
 use crate::hir_analyses::relational::domain::decompose::len_term_of;
 use crate::hir_analyses::relational::domain::terms::KeyMap;
+
+/// Which halves of `0 <= index < length` a recorded access must prove to lose
+/// its guard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Halves {
+    /// An element access: the guard traps on either side.
+    Both,
+    /// A restated loop guard: the first index it reaches is a non-negative
+    /// literal and the walk ascends, so only the last one needs a proof.
+    UpperOnly,
+}
 
 /// A recorded index access — the pieces the solver needs to try to prove it
 /// in-bounds and, if proven, the sequence number that identifies it for the
@@ -55,6 +67,8 @@ pub(crate) struct Rec {
     /// (`meta.length ≥ cap + 16` ⟹ `slot + cap < meta.length` reduces to
     /// `slot < 16`). `None` for the ordinary affine shape.
     pub(crate) shift_key: Option<u32>,
+    /// The halves of the obligation this record must prove.
+    pub(crate) halves: Halves,
 }
 
 /// The pair of keys a guard that actually executed compared: the access has
@@ -101,6 +115,7 @@ pub(crate) struct PendingRec {
     len_key: u32,
     off: i128,
     shift_key: Option<u32>,
+    halves: Halves,
     /// What falling through the access's own guard establishes, when that guard
     /// exists and compares exactly the tracked terms. `None` for an access whose
     /// receiver carries no length (no guard is emitted, nothing was compared) and
@@ -125,6 +140,7 @@ impl PendingRec {
             len_key: self.len_key,
             off: self.off,
             shift_key: self.shift_key,
+            halves: self.halves,
         }
     }
 }
@@ -175,6 +191,7 @@ pub(crate) fn build_rec(
         len_key,
         off,
         shift_key,
+        halves: Halves::Both,
         established: guarded.then_some(GuardedPair {
             index: idx_key,
             length: len_key,

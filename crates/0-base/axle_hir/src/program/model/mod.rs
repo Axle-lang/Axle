@@ -7,6 +7,7 @@
 
 mod bindings;
 mod functions;
+pub mod target_tier;
 mod type_defs;
 mod value_types;
 

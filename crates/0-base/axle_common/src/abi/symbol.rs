@@ -513,6 +513,9 @@ pub const CORO_WAIT_FOR: &str = "axle_coro_wait_for";
 /// `axle_coro_cancel(handle) -> void` — drop an unfinished task
 /// (frame shell freed; field contents are not destructed).
 pub const CORO_CANCEL: &str = "axle_coro_cancel";
+/// `axle_timer_create(ms) -> i64` — register a `Future<void>` timer
+/// with the event loop.
+pub const TIMER_CREATE: &str = "axle_timer_create";
 /// `axle_raise_timeout() -> void` — stash a `TimeoutException` in the
 /// thread exception slot (registry-resolved class id). Emitted on the
 /// expiry path of `t.timeout(ms)`; the post-call poll then routes
@@ -649,6 +652,11 @@ pub fn array_drop_thunk_name(idx: u32) -> String {
 
 /// Entry point called as the first statement of generated `main`.
 pub const SIMD_INIT: &str = "__axle_simd_init";
+
+/// The one byte `__axle_simd_init` writes the host's CPU level into
+/// (`limits::SIMD_CPU_LEVEL_V3` encodes the scale), read by the switch at the
+/// head of a function that carries an `x86-64-v3` copy.
+pub const SIMD_CPU_LEVEL: &str = "__axle_simd_cpu_level";
 
 /// `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)` — fused
 /// multiply-add trampoline. Currently wired for f32x4 / f32x8 /

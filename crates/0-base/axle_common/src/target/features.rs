@@ -19,6 +19,14 @@ use crate::limits;
 use crate::target::feature_entry::{self, FeatureSwitch, ENABLE_SIGN};
 use crate::target::Arch;
 
+/// The CPU name the `x86-64-v3` copy of a vector function is compiled for —
+/// the level the [`RuntimeUpgrade::X86V3`] switch tests the host against.
+pub const X86_V3_CPU: &str = "x86-64-v3";
+
+/// The CPU name the `x86-64-v4` copy of a function holding a 512-bit vector is
+/// compiled for — the level the second switch tests the host against.
+pub const X86_V4_CPU: &str = "x86-64-v4";
+
 /// x86-64 CPU names the mapping treats as holding AVX2 and FMA but not AVX-512.
 ///
 /// One of the two tables `from_target` reads: a CPU name is answered from here,
@@ -26,7 +34,7 @@ use crate::target::Arch;
 /// processor LLVM accepts under two spellings has a row for each: a missing
 /// spelling would plan the narrow baseline for a machine that is wider.
 const X86_AVX2_FMA_CPUS: &[&str] = &[
-    "x86-64-v3",
+    X86_V3_CPU,
     "haswell",
     "core-avx2",
     "core_4th_gen_avx",
@@ -56,7 +64,7 @@ const X86_AVX2_FMA_CPUS: &[&str] = &[
 /// x86-64 CPU names the mapping treats as holding AVX-512F (and so AVX2 and
 /// FMA). The second of the two tables `from_target` reads.
 const X86_AVX512_CPUS: &[&str] = &[
-    "x86-64-v4",
+    X86_V4_CPU,
     "skylake-avx512",
     "skylake_avx512",
     "skx",
@@ -153,6 +161,7 @@ impl SimdCapabilities {
             has_avx2: false,
             has_avx512f: false,
             has_fma: false,
+            runtime_upgrade: RuntimeUpgrade::None,
         }
     }
 
@@ -194,6 +203,10 @@ impl SimdCapabilities {
         if let Some(features) = features {
             caps.apply_feature_tokens(features);
         }
+        caps.runtime_upgrade = match (arch, caps.has_avx2 && caps.has_fma) {
+            (Arch::X86_64, false) => RuntimeUpgrade::X86V3,
+            (Arch::X86_64, true) | (Arch::Aarch64, _) => RuntimeUpgrade::None,
+        };
         caps
     }
 
@@ -275,6 +288,20 @@ impl SimdCapabilities {
         }
     }
 
+    /// Maximum i32 lane count the build's target can execute. Same shape
+    /// as `max_f32_lanes` — AVX-512F gates 16-lane integer ops the
+    /// same way it gates floats.
+    pub fn max_i32_lanes(&self) -> u32 {
+        self.max_f32_lanes()
+    }
+
+    /// `true` iff `width` fits the largest f32 / i32 lane count these
+    /// capabilities execute (the build target's, or the host's when no target
+    /// is named). `N > max` in a `@vectorize(width: N)` is E0292.
+    pub fn supports_lane_width(&self, width: u32) -> bool {
+        width <= self.max_f32_lanes()
+    }
+
     /// Widest vector register, in bits, the build's target executes natively.
     /// `auto_vectorize` divides it by the element width to pick a lane
     /// count, so a machine without AVX still gets the 128-bit baseline —
@@ -286,6 +313,36 @@ impl SimdCapabilities {
             limits::SIMD_AVX2_LANE_BITS
         } else {
             limits::SIMD_BASELINE_LANE_BITS
+        }
+    }
+
+    /// What the body of a function's runtime upgrade executes: the
+    /// `x86-64-v3` copy's capabilities when the build carries one
+    /// ([`RuntimeUpgrade::X86V3`]), the build's own otherwise.
+    ///
+    /// The copy is compiled for `x86-64-v3` alone, without the build's feature
+    /// list, so its capabilities are that CPU's. Sema plans the copy's loops
+    /// with these and the original's with the build's: each body gets the
+    /// lanes it runs in one register.
+    #[must_use]
+    pub fn upgraded(&self) -> Self {
+        match self.runtime_upgrade {
+            RuntimeUpgrade::X86V3 => Self::from_target(Arch::X86_64, Some(X86_V3_CPU), None),
+            RuntimeUpgrade::None => *self,
+        }
+    }
+
+    /// What the `x86-64-v4` copy of a function executes: AVX-512 registers when
+    /// the build carries an upgrade at all, the build's own otherwise.
+    ///
+    /// The copy is compiled for `x86-64-v4` alone, as the v3 copy is for v3;
+    /// sema plans its loops with these capabilities, so a loop it rewrites
+    /// there takes 512-bit lanes.
+    #[must_use]
+    pub fn upgraded_v4(&self) -> Self {
+        match self.runtime_upgrade {
+            RuntimeUpgrade::X86V3 => Self::from_target(Arch::X86_64, Some(X86_V4_CPU), None),
+            RuntimeUpgrade::None => *self,
         }
     }
 
@@ -414,6 +471,16 @@ mod tests {
     }
 
     #[test]
+    fn supports_lane_width_caps_at_max() {
+        let avx512 = SimdCapabilities::from_feature_string("+avx2,+avx512f");
+        assert!(avx512.supports_lane_width(16));
+        assert!(!avx512.supports_lane_width(32));
+        let sse = SimdCapabilities::from_feature_string("");
+        assert!(sse.supports_lane_width(4));
+        assert!(!sse.supports_lane_width(8));
+    }
+
+    #[test]
     fn test_from_target_default_x86_baseline_is_128_bit_without_fma() {
         let c = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), None);
         assert!(c.has_sse2_or_neon);
@@ -529,7 +596,8 @@ mod tests {
         assert!(!c.has_avx512f);
     }
 
-    /// An unknown name plans the baseline's registers.
+    /// An unknown name plans the baseline's registers, and like any x86-64
+    /// build below v3 carries the copy the host may switch to.
     #[test]
     fn test_from_target_answers_both_spellings_of_a_processor_alike() {
         let spellings = [
@@ -553,7 +621,13 @@ mod tests {
     #[test]
     fn test_from_target_unknown_x86_cpu_is_the_baseline() {
         let c = SimdCapabilities::from_target(Arch::X86_64, Some("no-such-cpu"), None);
-        assert_eq!(c, SimdCapabilities::baseline());
+        assert_eq!(
+            c,
+            SimdCapabilities {
+                runtime_upgrade: RuntimeUpgrade::X86V3,
+                ..SimdCapabilities::baseline()
+            }
+        );
     }
 
     #[test]

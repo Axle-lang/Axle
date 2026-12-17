@@ -109,6 +109,17 @@ pub const BSWAP_I64: &str = "bswap_i64";
 /// `bswap_i32` → `@llvm.bswap.i32`, the builtin the stdlib's `byteSwap32`
 /// calls through.
 pub const BSWAP_I32: &str = "bswap_i32";
+/// `simd_host_runs_v3()` → `true` when the host the program runs on is at
+/// least `x86-64-v3`: one load of the CPU-level byte `__axle_simd_init`
+/// wrote, compared with the v3 value. Synthesised by sema's
+/// `simd_multiversion` at the head of a function that carries a v3 copy; no
+/// source spells it.
+pub const SIMD_HOST_RUNS_V3: &str = "simd_host_runs_v3";
+/// `simd_host_runs_v4()` → `true` when the host is at least `x86-64-v4`
+/// (AVX-512): the same load as [`SIMD_HOST_RUNS_V3`], compared with the v4
+/// value. Synthesised by sema's `simd_multiversion` ahead of the v3 test of a
+/// function that carries a v4 copy; no source spells it.
+pub const SIMD_HOST_RUNS_V4: &str = "simd_host_runs_v4";
 pub const ROTL_I64: &str = "rotl_i64";
 pub const ROTR_I64: &str = "rotr_i64";
 

@@ -31,6 +31,13 @@ pub const PROFILE_STOP_ENV: &str = "AXLE_PROFILE_STOP";
 /// threshold, or by a user on a host no probe can read.
 pub const LLC_BYTES_ENV: &str = "AXLE_LLC_BYTES";
 
+/// Caps the CPU level `__axle_simd_init` records, as the ordinal
+/// `limits::SIMD_CPU_LEVEL_V3` reads (`0` baseline … `3` v4). It can only lower
+/// the probed level, never raise it, so it cannot make a program run an
+/// instruction its host lacks: a test sets it to `1` to run the compiled-level
+/// copy of every multi-versioned function on a host that would take the v3 one.
+pub const SIMD_LEVEL_ENV: &str = "AXLE_SIMD_LEVEL";
+
 /// Mirrors every native throw on stderr when set, whatever its value. Read once
 /// per process by the runtime's throw diagnostics; set by whoever is debugging
 /// a program whose caught exceptions would otherwise pass unseen.

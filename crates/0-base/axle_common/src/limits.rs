@@ -578,16 +578,17 @@ pub const AUTOVEC_REDUCTION_ACCUMULATORS: u32 = 4;
 /// `hir_analyses::loop_unroll`.
 pub const SMALL_TRIP_MAX: i64 = 8;
 
-/// `(elem_tag, lanes)` pairs whose FMA + horizontal-reduction kernels
-/// have CPU-dispatched implementations in `axle_runtime::simd_dispatch`.
+/// `(elem_tag, lanes)` pairs whose fused multiply-add has a CPU-dispatched
+/// kernel in `axle_runtime::simd_dispatch`.
 ///
 /// `elem_tag` is the string suffix in the ABI symbol
 /// (`__axle_simd_fma_f32x4` → `"f32"`, lanes = 4). This is the single
 /// source of truth consumed by both:
-/// - `axle_codegen` — `RuntimeKernel::of` routes these shapes to the
-///   runtime trampoline instead of the inline LLVM intrinsic.
-/// - `axle_runtime` — `define_fma_shape!` / `define_reduce_shape!`
-///   macros register exactly these shapes in the dispatch table.
+/// - `axle_codegen` — `RuntimeKernel::for_fma` routes these shapes to the
+///   runtime trampoline on a target without FMA, instead of the inline LLVM
+///   intrinsic.
+/// - `axle_runtime` — the `define_fma_shape!` macro registers exactly these
+///   shapes in the dispatch table.
 ///
 /// Divergence between the two consumers causes either a link error
 /// (shape in codegen but not in runtime) or a silent perf loss (shape
@@ -766,6 +767,8 @@ const _: () = assert!(RANDOM_ACCESS_BOOST_BODY_COST_MAX > 0);
 // A zero distance would prefetch the line the loop is already reading.
 const _: () = assert!(PREFETCH_DISTANCE > 0);
 const _: () = assert!(AUTOVEC_INTERLEAVE_FACTOR > 0);
+// Zero accumulators would leave a reduction with no chain to fold into.
+const _: () = assert!(AUTOVEC_REDUCTION_ACCUMULATORS > 0);
 // The small-trip window is a positive count.
 const _: () = assert!(SMALL_TRIP_MAX > 0);
 // A codegen-unit ceiling of zero would ask for a build that emits nothing, and

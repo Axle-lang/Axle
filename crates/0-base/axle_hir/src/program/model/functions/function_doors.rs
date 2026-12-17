@@ -7,7 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir_core::ids::ParamId;
+use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
@@ -59,10 +60,7 @@ impl HirFunction {
     /// Each writes whole and unconditionally. The one writer that revisits a
     /// stamp is [`Self::withdraw_returns_fresh_alloc`], and it runs after
     /// `drop_insertion` by the schedule.
-    pub fn set_returns_fresh_alloc(
-        &mut self,
-        returns_fresh_alloc: axle_hir_core::stamp::Stamped<bool>,
-    ) {
+    pub fn set_returns_fresh_alloc(&mut self, returns_fresh_alloc: Stamped<bool>) {
         self.returns_fresh_alloc = returns_fresh_alloc;
     }
 
@@ -72,7 +70,7 @@ impl HirFunction {
     /// conservative `false`: `drop_insertion` has already run, and a proof it
     /// made is never made again about a body that no longer returns the object.
     pub fn withdraw_returns_fresh_alloc(&mut self) {
-        self.returns_fresh_alloc = axle_hir_core::stamp::Stamped::conservative(false);
+        self.returns_fresh_alloc = Stamped::conservative(false);
     }
 
     /// Stamp [`Self::atomic_lowering`] — the fact's one write door.

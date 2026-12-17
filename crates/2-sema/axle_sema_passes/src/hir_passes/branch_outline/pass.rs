@@ -13,9 +13,11 @@ use super::region::Region;
 ///
 /// The candidate filter and the region scan read `is_template_body`,
 /// `uses_arena` and `may_throw`, whose official stamps come from `run_analyses`
-/// after this pass. They are taken here, from the same analyses, so the verdicts
-/// do not depend on which earlier transform happened to compute them; the final
-/// stamps supersede these for every later reader.
+/// after this pass. They are derived here, from the same analyses, so the
+/// verdicts do not depend on which earlier transform happened to compute them,
+/// and recorded as current: the rows after this one that read them again
+/// (`simd_multiversion`) find them standing when nothing in between touched a
+/// body, and the final stamps supersede them for every later reader.
 pub(crate) fn run(program: &mut HirProgram) {
     body_stamps::recompute(program);
     let plans: Vec<_> = program

@@ -318,11 +318,13 @@ impl HirLValue {
         let HirLValue::Index { receiver, .. } = self else {
             return None;
         };
+
         // The gate belongs to the indexed receiver alone: the walk below
         // crosses struct and nested-array parents, which are not arrays.
         if !receiver.ty.is_static_array() {
             return None;
         }
+
         let mut place: &HirExpr = receiver.as_ref();
         loop {
             match &place.kind {

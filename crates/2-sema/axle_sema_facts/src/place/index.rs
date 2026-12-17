@@ -209,9 +209,6 @@ mod tests {
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
-    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirBitBinary, HirIndexExpr, HirLValue};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-
     use super::*;
 
     /// The class under the loop's own variable alone.

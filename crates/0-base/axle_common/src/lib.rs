@@ -60,5 +60,6 @@ pub use lang::{DataInit, Mutability, OwnershipKind, Visibility};
 pub use node_id::NodeId;
 pub use profiling::{timed, PassSample, Profiler};
 pub use target::Platform;
+pub use target::RuntimeUpgrade;
 pub use target::SimdCapabilities;
 pub use vectorize::VectorizeHint;

@@ -37,6 +37,19 @@ pub enum ArgumentUse {
     Keeps,
 }
 
+/// What caller-visible memory a builtin writes.
+///
+/// The position, not only the fact: the ownership checks read it to see a
+/// word store as a write through the buffer it is handed, which a builtin's
+/// missing parameter list cannot say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallerWrite {
+    /// Writes nothing a caller can observe (pure compute, or `stdout` only).
+    Nothing,
+    /// Writes the buffer handed at this argument position.
+    ThroughArgument(usize),
+}
+
 /// The memory / ownership effect of a builtin — the SSOT three sema
 /// analyses read instead of concluding "no builtin stores or retains"
 /// from the bare `HirCallTarget::Builtin(_)` spelling.
@@ -58,15 +71,16 @@ pub enum ArgumentUse {
 /// the table, so an out-of-range lookup never under-approximates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuiltinEffect {
-    /// `true` when the builtin may write memory a caller can observe —
-    /// reallocate an array through an alias, or mutate a caller-visible
-    /// buffer. `false` for a pure-compute or stdout-only builtin (writing
-    /// to `stdout` touches neither a cached caller local nor an array
-    /// backing store). Read by `call_effects::caches::preserves_caller_locals`
-    /// (a writing builtin cannot keep the load cache alive across it) and
+    /// The memory a caller can observe the builtin writing — a caller-visible
+    /// buffer, through the argument that hands it over. [`CallerWrite::Nothing`]
+    /// for a pure-compute or stdout-only builtin (writing to `stdout` touches
+    /// neither a cached caller local nor an array backing store). Read by
+    /// `call_effects::caches::preserves_caller_locals` (a writing builtin
+    /// cannot keep the load cache alive across it),
     /// `loop_bounds_hoist::scan::runs_user_code` (a writing builtin could
-    /// reallocate a hoisted array).
-    pub writes_caller_memory: bool,
+    /// reallocate a hoisted array) and the ownership checks (a write through a
+    /// parameter needs `mut`).
+    pub writes: CallerWrite,
     /// Whether the builtin keeps an argument beyond the call. Read by
     /// `ffi_string_ownership::facts::moves_string_into_callee` — a retaining builtin's
     /// `string` argument must not be freed per loop iteration — and, through
@@ -79,7 +93,7 @@ impl BuiltinEffect {
     /// The pure-compute / stdout-only effect: writes no caller-visible
     /// memory, lends every argument.
     pub const PURE: Self = Self {
-        writes_caller_memory: false,
+        writes: CallerWrite::Nothing,
         arguments: ArgumentUse::Lends,
     };
 
@@ -325,6 +339,20 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
+    BuiltinSpec {
+        name: fn_name::SIMD_HOST_RUNS_V3,
+        arity: Arity::Exact(0),
+        ret: Some(HirType::Bool),
+        effect: BuiltinEffect::PURE,
+        bare_prelude: false,
+    },
+    BuiltinSpec {
+        name: fn_name::SIMD_HOST_RUNS_V4,
+        arity: Arity::Exact(0),
+        ret: Some(HirType::Bool),
+        effect: BuiltinEffect::PURE,
+        bare_prelude: false,
+    },
 ];
 
 /// The argument position of a word intrinsic's buffer: the rows below take the
@@ -346,10 +374,11 @@ pub const fn word_value_type(width: WordWidth) -> HirType {
 /// read from the source every other guard on the buffer reads.
 ///
 /// A store writes the caller's buffer, so it is declared as writing caller
-/// memory: every analysis that must not look through a buffer write treats it
-/// as one.
+/// memory through [`WORD_BUFFER_ARGUMENT`]: every analysis that must not look
+/// through a buffer write treats it as one.
 const fn word_row(index: usize) -> BuiltinSpec {
     let intrinsic = &word_access::WORD_INTRINSICS[index];
+
     match intrinsic.access.op {
         WordOp::Get => BuiltinSpec {
             name: intrinsic.builtin,
@@ -363,7 +392,7 @@ const fn word_row(index: usize) -> BuiltinSpec {
             arity: Arity::Exact(4),
             ret: None,
             effect: BuiltinEffect {
-                writes_caller_memory: true,
+                writes: CallerWrite::ThroughArgument(WORD_BUFFER_ARGUMENT),
                 arguments: ArgumentUse::Lends,
             },
             bare_prelude: false,

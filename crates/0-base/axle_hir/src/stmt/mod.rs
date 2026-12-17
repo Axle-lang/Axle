@@ -37,7 +37,7 @@ pub use payloads::{
     FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirCatchClause, HirDoWhileStmt,
     HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta,
     HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirVariableDecl,
-    HirWhileStmt, NestedItemRef,
+    HirWhileStmt, LoopRole, NestedItemRef,
 };
 pub use select_diamond::SelectVerdict;
 pub use side_effect::StmtSideEffect;
@@ -82,6 +82,7 @@ impl HirStmt {
         let HirStmtKind::VariableDecl(decl) = &self.kind else {
             return None;
         };
+
         Some(decl)
     }
 
@@ -109,9 +110,11 @@ impl HirStmt {
         let HirStmtKind::VariableDecl(decl) = &mut self.kind else {
             return;
         };
+
         let Some(init) = decl.init.as_mut() else {
             return;
         };
+
         if let HirExprKind::ArrayRepeat { uninit_ok, .. } = &mut init.kind {
             *uninit_ok = true;
         } else if let HirExprKind::NewArray(array) = &mut init.kind {

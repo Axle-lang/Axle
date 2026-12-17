@@ -116,6 +116,7 @@ impl BufferCounts {
             .filter_map(|l| l.static_buf_count.map(|count| (l.id, count)))
             .collect();
         declared.extend(more);
+
         let rebound = match declared.is_empty() {
             true => HashSet::new(),
             false => body.binding_writes().locals,

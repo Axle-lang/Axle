@@ -32,6 +32,7 @@ use super::merge::{in_state, MergePins};
 use crate::hir_analyses::relational;
 use crate::hir_analyses::relational::domain::terms;
 use crate::hir_analyses::relational::graph::cfg_types;
+use crate::hir_analyses::relational::graph::record::Halves;
 use crate::hir_analyses::relational::interproc::interface;
 use crate::hir_analyses::relational::interproc::whole_program::{self, UnitSolution};
 use crate::hir_analyses::relational::trace;

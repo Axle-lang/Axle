@@ -110,6 +110,7 @@ impl HirProgram {
         if !self.reserved_types.contains(&id) {
             return ClauseInstalled::No;
         }
+
         match self.types.get_mut(id.0 as usize).map(|(_, def)| def) {
             Some(
                 HirTypeDef::Class {
@@ -127,6 +128,7 @@ impl HirProgram {
                 *slot_traits = traits;
                 ClauseInstalled::Yes
             }
+
             Some(
                 HirTypeDef::Struct { .. }
                 | HirTypeDef::Trait { .. }
@@ -185,6 +187,7 @@ impl HirProgram {
         if let Some(&id) = self.string_index.get(&s) {
             return id;
         }
+
         let id = StringId::new(table_id(self.strings.len()));
         self.string_index.insert(s.clone(), id);
         self.strings.push(s);
