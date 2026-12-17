@@ -8,7 +8,7 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use super::analyze_code;
 
 /// Whether a `HirStmtKind::ForLoop` appears: source ranges are always `for-of`,
-/// so one is the vector main loop `hir_passes::loops::auto_vectorize::emit` built.
+/// so one is the vector main loop `hir_passes::loops::auto_vectorize::leave` built.
 struct HasVectorMainLoop(bool);
 
 impl HirVisit for HasVectorMainLoop {

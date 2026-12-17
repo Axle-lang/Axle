@@ -125,6 +125,10 @@
 //! - [`target_option_help`] — `help` as the value of `--target`, `--target-cpu`
 //!   and `--target-features` lists what the option takes, and a feature entry
 //!   LLVM would have skipped is refused with the spelling that was meant.
+//! - [`autovec_lane_operators_ir`] — the shifts, negations, remainders, conversions
+//!   and comparisons against a literal the vector rewrite builds are whole-vector
+//!   instructions in every lane type, and a conversion with no packed instruction
+//!   stays a scalar loop.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -581,6 +585,11 @@ mod prologue_init_ir;
 #[path = "integration/autovec_bounds_precheck_ir.rs"]
 mod autovec_bounds_precheck_ir;
 
+#[path = "integration/autovec_interleaved_ir.rs"]
+mod autovec_interleaved_ir;
+
+#[path = "integration/autovec_lane_operators_ir.rs"]
+mod autovec_lane_operators_ir;
 #[path = "integration/vector_reduce_label_ir.rs"]
 mod vector_reduce_label_ir;
 
