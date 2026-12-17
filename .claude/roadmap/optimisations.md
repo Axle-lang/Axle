@@ -530,9 +530,9 @@ catalogue**
 (figure in the bench, not copied here).
 
 `auto_vectorize` **has** a reduction path (`hir_passes/loops/auto_vectorize/reduce.rs`,
-`ReducePlan`); what it does not do is the *masked* reduction, and its loop body is an
-`Assign` to a vector accumulator, not a `VectorOp::Store` — hence the fact that
-`loop_unroll::vector_main` ignored it for a long time.
+`ReducePlan`); what it does not do is the *masked* reduction. The vector main loop
+`auto_vectorize` emits is recognised by `meta.role == LoopRole::VectorMain`, not by
+inspecting the body for a `VectorOp::Store`.
 
 **Missing fact**: recognise the masked reduction, and prove that the i64 accumulator does not overflow on a
 vector step — **gated on §1.5**.

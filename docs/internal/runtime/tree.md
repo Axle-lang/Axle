@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17931  (126 files)
+  concurrency/                             17936  (126 files)
     frame_pool.rs                            196
     refusal.rs                               203
     result_drop.rs                           127
@@ -276,13 +276,13 @@ src/
       table_wake.rs                          147
       table_write.rs                         372
       tcb.rs                                 396
-    thread/                                 1386  (12 files)
+    thread/                                 1391  (12 files)
       finish.rs                              126
       mod.rs                                  65
       os_pair.rs                             266
       os_sys_unix.rs                          90
       os_sys_windows.rs                      109
-      os_thread.rs                           253
+      os_thread.rs                           258
       spawn_args.rs                          190
       spawn_latch.rs                         105
       tasks.rs                               109
@@ -412,11 +412,13 @@ src/
     stop_event.rs                             65
     stop_signal.rs                            55
     tree.rs                                  158
-  simd_dispatch/                             974  (5 files)
-    cpu_features.rs                          149
-    fma.rs                                   220
-    mod.rs                                    85
-    reduce.rs                                266
+  simd_dispatch/                            1132  (7 files)
+    cpu_features.rs                          287
+    fma.rs                                   307
+    fused_f32.rs                             152
+    level_cap.rs                              38
+    mod.rs                                    94
+    operands_tests.rs                         76  [test]
     vmath.rs                                 254
   stress/                                    587  (5 files)  [test]
     arena_reentrance_tests.rs                166
