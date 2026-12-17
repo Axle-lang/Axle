@@ -327,17 +327,18 @@ src/
     mod.rs                                    36
     store_shape.rs                            52
     tests.rs                                1942  [test]
-  builtins/                                 2674  (18 files)
+  builtins/                                 2746  (19 files)
     bits.rs                                  245
     call.rs                                   52
     cmp3.rs                                  258
+    cpu_level.rs                              63
     hash.rs                                  345
-    mod.rs                                    44
+    mod.rs                                    45
     sortkey.rs                               239
     sortkey_tests.rs                         325
     string_clone.rs                          274
     strings.rs                               146
-    table.rs                                 111
+    table.rs                                 119
     tests.rs                                 874  [test]
     widen.rs                                  56
     word.rs                                  134
@@ -482,17 +483,17 @@ src/
       locals.rs                               76
       mod.rs                                  12
       string_literal.rs                      147
-  functions/                                 962  (9 files)
+  functions/                                 990  (9 files)
     arena_scope.rs                            72
     bind_params.rs                            76
-    declare.rs                               372
-    emit_body.rs                             158
+    declare.rs                               399
+    emit_body.rs                             159
     main_prologue.rs                          91
     mod.rs                                    20
     prof_hooks.rs                            107
     return_policy.rs                          66
     tests.rs                                 969  [test]
-  labels/                                   1715  (21 files)
+  labels/                                   1720  (21 files)
     access.rs                                 43
     aggregates.rs                            166
     allocation.rs                            183
@@ -510,7 +511,7 @@ src/
     object_format.rs                          24
     operators.rs                              91
     ownership.rs                              50
-    simd.rs                                   82
+    simd.rs                                   87
     strings.rs                                35
     testing.rs                                 9  [test]
     tests.rs                                 372  [test]
@@ -631,15 +632,15 @@ src/
         mod.rs                                39
         plan.rs                              124
         tree.rs                              389
-  read/                                     2477  (18 files)
-    function.rs                              333
+  read/                                     2493  (18 files)
+    function.rs                              347
     layout.rs                                 43
     local.rs                                  43
     memory.rs                                 30
     mod.rs                                    36
     parameter.rs                              42
     place.rs                                 201
-    program.rs                               100
+    program.rs                               102
     program_tests.rs                         220
     tests.rs                                 319  [test]
     class/                                  1429  (8 files)
@@ -683,17 +684,17 @@ src/
     rtti_tag_tests.rs                        504
     table.rs                                 358
     union_storage.rs                          68
-  vector_builtins/                          2252  (25 files)
+  vector_builtins/                          2269  (25 files)
     mod.rs                                   177
-    arithmetic/                              805  (6 files)
+    arithmetic/                              815  (6 files)
       float_lanes.rs                         103
       fma.rs                                 209
       lanewise.rs                            261
       mod.rs                                  13
       reduce.rs                              166
-      runtime_kernel.rs                       53
-    buffers/                                 553  (9 files)
-      gather.rs                              176
+      runtime_kernel.rs                       63
+    buffers/                                 560  (9 files)
+      gather.rs                              183
       gather_raw.rs                           84
       gather_raw_tests.rs                    145  [test]
       gather_tests.rs                        197  [test]

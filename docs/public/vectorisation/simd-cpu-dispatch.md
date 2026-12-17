@@ -171,9 +171,11 @@ the rest of the loop's values stay in registers across it.
 
 `__axle_simd_init` is the install entry point. The compiler emits a call to it
 as the **first statement of the generated `main`**, and only when the program
-holds vector code: a vector builtin.
+holds vector code: a vector builtin, or a function that got a v3 or v4 copy. The
+copies read the level the probe writes, so without the call they would never be
+taken.
 
-Binaries without one never reference the symbol. They do not pay for the CPU
+Binaries with neither never reference the symbol. They do not pay for the CPU
 probe or the slot stores.
 
 ## What a dispatched call looks like in the IR
@@ -194,9 +196,80 @@ call void @__axle_simd_fma_f32x8(ptr %a_ptr, ptr %b_ptr,
 %result = load <8 x float>, ptr %out_ptr
 ```
 
-This call is the slow path of a build whose target lacks FMA: the CPU the
-program runs on is asked once at startup, and the kernel it can run is the one
-called.
+This call is the slow path of the build's own level. On a v3 host a function
+that holds it does not run this code at all: it runs its v3 copy, where `fma` is
+one instruction (next section).
+
+## Whole functions: the v3 and v4 copies
+
+A default x86-64 build gives each vector function that would gain from AVX2 and
+FMA a second body, compiled for `x86-64-v3`. A function gains when it holds a
+vector of 256 bits or more, which is one register at v3 and two halves below it,
+or an exact `fma`.
+
+A function that holds a vector of 512 bits or more (`u32x16`, `i16x32`,
+`f32x16`) gains a third body, compiled for `x86-64-v4`: one AVX-512 register
+where v3 uses two and the build's own level four. Its first instructions ask the
+CPU-level byte the startup probe wrote, and the host takes the highest copy it
+can run:
+
+```text
+fn post(src, dst, n)
+├─ host is v4 ──────────► post$v4(src, dst, n)   AVX-512, u32x16 in one register
+├─ host is v3 or better ► post$v3(src, dst, n)   AVX2 + FMA, f32x8 in one register
+└─ otherwise           ──► the body as built      runs on any x86-64
+```
+
+A function with no 512-bit vector gets no v4 copy, so the binary grows only
+where the wider register exists.
+
+- **Same answer.** The copy gives the same bits as the original. The `fma` is
+  exact in both, and a reduction keeps its tree. An `a * b + c`, which the
+  default float mode lets the compiler fuse, is kept as two roundings in the
+  copy, as in the original. Code that wants the fused result writes `.fma()`.
+  Under `@float(fast)`, you have already accepted a result that depends on the
+  host.
+- **Cost.** One byte load and one predicted branch per call. A copy calls the
+  copies of the other copied functions of its own level directly, so a call tree
+  asks only once.
+- **Which functions.** A free function, `main` included, a static method or a
+  method, that does not throw, owns none of its parameters, takes no `mut`
+  struct parameter, and returns nothing, a `bool`, a number or a vector. `async` functions, closures,
+  constructors, destructors and C exports are never copied.
+- **Hot loops.** A function that cannot be copied (it may throw, say), or a
+  large one with a single hot loop, gives the loop alone a copy: the loop moves
+  into a function of its own, called where it was.
+  - A loop qualifies when it holds an `fma` or a 256-bit vector, or when the
+    compiler vectorises it on `f32` or `f64` lanes, whatever its form (`for … of`,
+    `while`, C-style `for`).
+  - It stays in place if it returns or throws out of the loop, assigns more than
+    one outer variable, touches a `mut` struct parameter, or reads a 256-bit
+    vector that the compiler cannot recompute inside the loop's function.
+  - A `let` of a `splat` or a literal lane list over literals, unchanged
+    variables and parameters you never assign moves with the loop, which declares
+    it again.
+  - A vector loaded from memory, returned by a call, taken as a parameter or
+    built from a variable you assign stays out: declare it inside the loop, where
+    the optimiser moves it back out.
+- **Wide vectors in a signature.** A function that takes or returns a 256-bit
+  or wider vector by value is copied too, but no switch opens it: only the other
+  copies call its copy.
+  - The bodies of two levels pass such a vector in different registers (a 512-bit
+    vector is one register at v4, two at v3 and four at the build's level), so
+    every call that carries one stays inside one level.
+  - A function that hands a wide vector to a method, a function value or a
+    function that cannot be copied (one that may throw, say) is not copied.
+  - Write hot code over arrays (`f32x8.load(src, i)` … `.store(dst, i)`) and free
+    functions, and it all takes the fast path.
+- **Same answer at every level.** The v4 copy answers what the v3 copy and the
+  original answer, bit for bit, under the same rules.
+- **When it is off.** A build that already targets v3 needs no copy. That
+  covers `--target-cpu x86-64-v3`, `--target-cpu native` on an AVX2 host,
+  `--target-features +avx2,+fma`, and AArch64.
+- **Testing the other bodies.** `AXLE_SIMD_LEVEL` caps the level the probe
+  records: `2` makes an AVX-512 host run the v3 copies, `1` makes a v3 host run
+  the original body and the baseline kernels. The variable can lower the level,
+  never raise it.
 
 ## Which shapes are dispatched
 
@@ -235,8 +308,9 @@ Not dispatched:
 |---|---|---|
 | Two variants per shape, not one per level | Design | the table holds a portable baseline and an FMA-plus-AVX variant. A v4 host runs the fused variant. |
 | AVX-512 kernels | Not provided | a v4 host runs the fused kernels; wider shapes take the inline intrinsic |
+| An AVX-512 copy of a function | Made for a function holding a 512-bit vector | a function with no such vector keeps the v3 copy on a v4 host |
 | Dispatch for NEON or other non-x86 hosts | Not needed | AArch64 always has FMA, so `fma` compiles in line there and no kernel is called |
-| A program with no vector code starts no dispatch | By design | the install call is emitted only when the program holds a vector builtin. A loop that only carries `@vectorize` is compiled for the build's `target-features`. |
+| A program with no vector code starts no dispatch | By design | the install call is emitted only when the program holds a vector builtin or a function with a v3 or v4 copy. A loop that only carries `@vectorize` is compiled for the build's `target-features`. |
 | Dispatched shapes are `f32x4`, `f32x8`, `f64x2`, `f64x4` | Design | a wider or narrower shape takes the inline LLVM intrinsic on the compile-time baseline |
 
 ## See also

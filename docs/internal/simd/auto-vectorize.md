@@ -165,7 +165,8 @@ shape of a counted `while`; a `while` without it is no candidate and files nothi
 
 A step by another amount is not recognised: the engine's range steps by one. The
 vector main loops and the remainder are the engine's plan for that range; the
-entry door reads a `while` the same way, with the statement before it.
+probe of `simd_multiversion` reads a `while` the same way, with the statement
+before it.
 
 ### Float semantics
 
@@ -201,7 +202,8 @@ How each choice is settled:
 
 - **Overlapping final vector.** Distinct means both are bare locals the function's alias map traces to different fresh allocations (`array_idioms::alias`); two parameters are never distinct. A constant trip count is at least one vector, so it always runs; a runtime count runs it only after a full vector ran, else the scalar loop covers the short range.
 - **Interleaved accumulators.** A single-vector cleanup loop covers whole vectors the interleaved loop leaves; the partials are combined once, then folded into the scalar accumulator.
-- **Lane register width.** It is `SimdCapabilities::max_lane_bits` of the build.
+- **Lane register width.** It is `SimdCapabilities::max_lane_bits` of the build for an original body, of `SimdCapabilities::upgraded` (256 bits) for an `x86-64-v3` copy and of `SimdCapabilities::upgraded_v4` (512 bits) for an `x86-64-v4` copy ([`multiversion.md`](multiversion.md)).
+- `simd_multiversion` runs first, so each body is planned in registers it holds whole; one 256-bit plan for both cost the original a third more on a widening loop, its lanes run as halves plus the shuffles a conversion needs.
 
 ## Preconditions for the sema rewrite
 
@@ -224,7 +226,8 @@ asks every access what its scalar guard was
 - **Nothing is owed** when that access emitted no guard: its `check` is `Elided`
   or `Waived`, or its `len_source` is `Unknown` — a bare `ptr<T>`, which codegen
   addresses with the flat GEP — or the buffer is a `new T[N]` local with constant
-  `N` (or a parameter whose one caller grants a count) and the literal
+  `N` (or a parameter whose one caller grants a count: a loop moved out by
+  `simd_multiversion`, see [`multiversion.md`](multiversion.md)) and the literal
   span, shifted by the access's offset, stays inside `[0, N)`. The `Unknown` case
   is asked before `check`, because codegen refuses a precheck whose stamp names
   no length.
@@ -482,7 +485,7 @@ Sema rejects `@vectorize(width: N)` requests the emitted target cannot satisfy t
 
 The snapshot also reaches `hir_passes::loops::auto_vectorize`, through `PipelineConfig::simd_capabilities` and the transform schedule's `XformInputs` sink:
 
-- `max_lane_bits()` of the build is the register width the engine plans against; and
+- `max_lane_bits()` of the body's level (`upgraded()` for a v3 copy, `upgraded_v4()` for a v4 one) is the register width the engine plans against; and
 - `has_fma` licenses the FMA contraction (with the function's `FpMode`, which also decides whether a float reduction may be reassociated).
 
 See [`target-features.md`](target-features.md).
@@ -573,6 +576,7 @@ IR guards that pin the emitted shape:
 - [`vec-types.md`](vec-types.md) — manual vec types
 - [`builtins.md`](builtins.md) — manual SIMD
 - [`cpu-dispatch.md`](cpu-dispatch.md) — how the host's widest register is discovered at startup
+- [`multiversion.md`](multiversion.md) — the `x86-64-v3` copy planned at 256 bits, the `x86-64-v4` copy at 512
 - [`target-features.md`](target-features.md) — the `SimdCapabilities` snapshot this pass reads
 - [`../overview/kernels/vectorize.md`](../overview/kernels/vectorize.md) — the engine
 - [`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md) — `loop_unroll` directive stamp

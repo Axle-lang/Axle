@@ -80,7 +80,7 @@ which earlier transform computed them. The final stamps supersede the entry ones
 every later reader.
 
 The pass also records them as current (`AnalysesRun::body_stamps`), and its row keeps
-them. So a reader after it does not derive them again.
+them. So the next reader (`simd_multiversion`) does not derive them again.
 
 That holds after a split because of the candidate gate. What leaves is a piece
 of a body that uses no arena, raises nothing and is no template.
@@ -135,8 +135,11 @@ Every refusal costs the fold and never a behaviour.
 ## The move
 
 The scan (`outlining::scan::Scan`) and the capture table
-(`outlining::capture`: `Captured::bind`, `call`, `CaptureMap`) are the one
-classifier of what a run touches and the one rule for how a capture is passed.
+(`outlining::capture`: `Captured::bind`, `call`, `CaptureMap`) are shared with
+`simd_multiversion::outline`, which moves a hot loop out
+([`../../simd/multiversion.md`](../../simd/multiversion.md#hot-loops-moved-out)):
+one classifier of what a run touches and one rule for how a capture is passed,
+under two callers' admission rules.
 
 The scan counts every store as a write to its root binding: an assignment, a
 store through a field or an element, and a bulk array statement

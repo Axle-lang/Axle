@@ -61,6 +61,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 | Vector bitwise and shifts | `&` / `\|` / `^` / `~` / `<<` / `>>` / `>>>` on integer-lane shapes, same shape rule as arithmetic; a shift count may be a scalar of the lane type, broadcast into a `Splat` by sema — lowers through `ops::bit_vector`, `>>` reading the stamped `ScalarSignedness` (`ashr` / `lshr`); compound `&=` … `>>=` share both | Shipped |
 | Cross-platform CPU dispatch | `__axle_simd_init` probes the host at startup, installs the best variant per shape into `AtomicPtr<()>` slots; every call from generated IR is one `Acquire` load + indirect call | Shipped |
 | Wired runtime kernels | FMA for `f32x4`, `f32x8`, `f64x2`, `f64x4`, taken only on a target without FMA (otherwise it is the inline `llvm.fma`) | Shipped |
+| Function multiversioning | a vector function of a default x86-64 build gets an `x86-64-v3` copy, entered when the host runs v3; there `f32x8` is one register and `fma` one instruction — [`multiversion.md`](multiversion.md) | Shipped |
 | Horizontal float reductions | `sum` / `max` / `min` as the fixed halving tree, inline on every shape: the same bits on every CPU, `log2(lanes)` steps, the scalar `max` / `min` rule at each pair — [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md) | Shipped |
 | Loop hint stamping (LLVM-delegated auto-vec) | `@vectorize` / `@unroll` annotations + `hir_analyses::loops::loop_unroll` heuristic detectors → `!llvm.loop.*` metadata; LLVM performs the vectorisation | Shipped |
 | Sema-side scalar-loop → SIMD rewrite | `hir_passes::loops::auto_vectorize` (entry door, the `axle_sema_kernel::vectorize` engine, exit door) rewrites counted loops of same-index and constant-offset element-wise bodies, `let` temporaries, conditional values and reductions → vector loops + a remainder | Partial |
@@ -90,6 +91,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 | [`cpu-dispatch.md`](cpu-dispatch.md) | `axle_runtime::simd_dispatch` — `cpuid` probe, `CpuLevel` (Baseline / V2 / V3 / V4), per-shape `AtomicPtr<()>` install/load, trampoline ABI, `uses_simd` gate |
 | [`auto-vectorize.md`](auto-vectorize.md) | the sema rewrite (two doors around the engine, what is recognised, remainder and accumulator choices, the refusals) + `@vectorize` / `@unroll` annotations + `hir_analyses::loops::loop_unroll` heuristics |
 | [`target-features.md`](target-features.md) | `axle_common::SimdCapabilities` snapshot + `axle_codegen::host_simd_capabilities` + `AnalyzeOptions::simd_capabilities` |
+| [`multiversion.md`](multiversion.md) | the `x86-64-v3` copy of a vector function a default x86-64 build carries: which functions, the switch on the CPU-level byte, why the copy answers the same bits |
 
 ## Cross-crate map (single source of truth per concern)
 
@@ -108,7 +110,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 | Runtime trampoline symbols | `axle_common::abi::symbol::{SIMD_INIT, simd_fma_symbol}` |
 | Runtime kernels + dispatch table | `axle_runtime::simd_dispatch::{mod, cpu_features, fma, fused_f32, level_cap, vmath}` |
 | Float reduction tree | `axle_codegen_llvm_kernel::horizontal::LaneFold`, `FnBuilder::fold_lanes` |
-| `uses_simd` init gate | `axle_hir::program::HirProgram::uses_simd` (sema raises it in `make_vec_call`); codegen reads it in `functions::emit_body` |
+| `uses_simd` init gate | `axle_hir::program::HirProgram::uses_simd` (sema raises it in `make_vec_call` and in `hir_passes::simd_multiversion`); codegen reads it in `functions::emit_body` |
 | Codegen prologue emission | `axle_codegen_lowering::functions::main_prologue::emit_simd_init` |
 
 ## Targeted gain

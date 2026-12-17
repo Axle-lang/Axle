@@ -412,12 +412,12 @@ src/
     stop_event.rs                             65
     stop_signal.rs                            55
     tree.rs                                  158
-  simd_dispatch/                            1132  (7 files)
-    cpu_features.rs                          287
+  simd_dispatch/                            1151  (7 files)
+    cpu_features.rs                          289
     fma.rs                                   307
     fused_f32.rs                             152
     level_cap.rs                              38
-    mod.rs                                    94
+    mod.rs                                   111
     operands_tests.rs                         76  [test]
     vmath.rs                                 254
   stress/                                    587  (5 files)  [test]

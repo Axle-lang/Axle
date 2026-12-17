@@ -256,6 +256,7 @@ Per-row constraints beyond the table:
 
 - Some positions are authored order with no `requires` edge, because a mandatory row may not require an optional one:
   - `self_tail_call` runs after `inline_trivial`.
+  - `simd_multiversion` runs before `auto_vectorize` (each body is then planned for the level it runs at).
   - `gather_prefetch` runs before `strength_reduce`.
   - `ptr_offset` runs before `slot_class`, the last row.
 
@@ -322,7 +323,7 @@ loop the program runs, with its end read once.
    escape_analyse, escape_promote                                        gather_literal, gather_addresses,
                                                                          branch_outline,
                                                                          unzeroed_alloc, monotonic_break,
-                                                                         auto_vectorize,
+                                                                         simd_multiversion, auto_vectorize,
                                                                          gather_prefetch, strength_reduce,
                                                                          ptr_offset, slot_class
 ```

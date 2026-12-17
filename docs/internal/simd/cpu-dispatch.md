@@ -109,23 +109,40 @@ the pure half, tested on register values like `level_of`.
 pub extern "C" fn __axle_simd_init() {
     let host = cpu_features::detect_host().capped(level_cap::cap());
     fma::install(host.fma);
+    __axle_simd_cpu_level.store(host.level.ordinal(), Ordering::Release);
 }
 ```
 
+- The byte `__axle_simd_cpu_level` holds `CpuLevel::ordinal` (`0` baseline …
+  `3` v4). It is the answer the switches into a function's `x86-64-v3` and
+  `x86-64-v4` copies read ([`multiversion.md`](multiversion.md)). It stays `0`
+  until the probe runs, so an early read takes the body every host runs.
+- Each switch compares the byte with a threshold in `axle_common::limits`, the
+  v4 test ahead of the v3 one, and the runtime holds both to its ordinals by a
+  test:
+
+  | Switch | Taken when the byte is at least | Host levels that take it |
+  |---|---|---|
+  | `simd_host_runs_v4()` | `SIMD_CPU_LEVEL_V4` (`3`) | `V4` |
+  | `simd_host_runs_v3()` | `SIMD_CPU_LEVEL_V3` (`2`) | `V3`, `V4` |
+  | neither | | `Baseline`, `V2`: the build's own body |
 - `HostSimd::capped` holds the host to `AXLE_SIMD_LEVEL`
   (`runtime_env::SIMD_LEVEL_ENV`) when that is set, before either half reads
   it. The cap only lowers the level, never raises it past the host's.
 
   A host held below `V3` also loses its FMA unit, since that level promises none, so
-  a capped run takes the kernels of the lower level: that is what lets a `V3`
-  machine run the portable kernels under test.
+  a capped run takes both the copies and the kernels of the lower level: that
+  is what lets a `V3` machine run the portable kernels under test. `2` holds an
+  AVX-512 host to the v3 copies, `1` to the build-level bodies.
 
 - Codegen emits one call to `__axle_simd_init` as the **first
   prologue statement of `main`** — but only when
   `HirProgram::uses_simd` is `true`.
-- One writer raises that flag, through `set_uses_simd`: sema's
+- Two writers raise that flag, both through `set_uses_simd`: sema's
   `vector_builtins::make_vec_call` the first time a `VectorBuiltin` HIR
-  call is built. Binaries without one emit zero
+  call is built, and `hir_passes::simd_multiversion` when it opens a
+  function with a v3/v4 copy switch (without the init the level byte
+  stays 0 and no copy is ever taken). Binaries with neither emit zero
   references to `__axle_simd_init`, paying zero cycles and zero static
   atomic stores at startup.
 - `install` writes each dispatch slot with `Ordering::Release`; the
@@ -384,7 +401,9 @@ equal to `axle_common::limits::SIMD_DISPATCH_SHAPES`, the one list the runtime's
 
 A body that has FMA lowers the same shapes to the inline `llvm.fma.*`, one
 instruction per vector, with no spill and no indirect call. That is a build
-whose target has FMA.
+whose target has FMA, and every `x86-64-v3` or `x86-64-v4` copy whatever the
+build's level, since only a host of that level enters it
+([`multiversion.md`](multiversion.md)).
 
 Every other shape, and every other op:
 

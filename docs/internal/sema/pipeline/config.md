@@ -188,6 +188,7 @@ covers, with the reason each one is off.
 | `gather_prefetch` | prepends a statement built out of copies of the table, the index array and the affine index, each carrying the original's span at a position the user never wrote; an editor never codegens, so the hint buys it nothing to offset that |
 | `branch_outline` | moves user statements into a synthesised `<name>$tail`; hover on them would resolve inside a body the user never wrote |
 | `ptr_offset` | replaces the `(p as i64 + k) as ptr<T>` cast nodes the user wrote with an `AddrOf(Index …)` the span index never saw |
+| `simd_multiversion` | copies whole functions and mints nodes carrying a copied span; an editor never codegens, so the copy buys it nothing |
 | `gather_literal` | replaces the literal vector list the user wrote with a `Gather` call at the same position |
 | `gather_addresses` | does the same with a `GatherAddresses` call, over the addresses its raw-read lanes named |
 

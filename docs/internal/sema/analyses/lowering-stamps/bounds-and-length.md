@@ -433,8 +433,9 @@ reads off the declarations.
 ### A parameter's count
 
 `BufferCounts::of_function` adds the count a split-off function's one caller
-passes for an array parameter (`HirFunction::entry_buffer_counts`, written by the pass that moves a loop out
-into a function of its own). The door
+passes for an array parameter (`HirFunction::entry_buffer_counts`, written by
+`simd_multiversion::outline` when it moves a loop out; see
+[`../../../simd/multiversion.md`](../../../simd/multiversion.md)). The door
 answers it through `receiver_count` for a `Local` or a `Param` read alike, with
 the same two answers and the same refusal: the count is the argument at entry, so
 a body that re-binds the parameter or takes its address answers `Rebound`.

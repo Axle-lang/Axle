@@ -15,6 +15,7 @@ under **Breaking**.
 
 ### Added
 
+- **A program built for a baseline x86-64 processor runs its vector code at the level of the machine it starts on.** A function that works on vectors is compiled a second time for AVX2 and FMA (`x86-64-v3`), and a third time for AVX-512 (`x86-64-v4`) when it holds a 512-bit vector; the program reads the processor once at start and each call enters the widest copy the machine runs. Every copy answers the same bits: a program that carries copies rounds `a * b + c` twice at every level, and `.fma()` asks for the fused result. A build that already targets AVX2 and FMA carries no copy, and the `AXLE_SIMD_LEVEL` environment variable caps the level, to test the other copies on one machine.
 - **Automatic vectorisation covers more loops**: a `while` that steps a counter by one, temporaries inside the body, a store under an `if`/`else`, and reductions into a scalar local. A vector built from a literal list of reads of one buffer is loaded as one gather.
 - `convert`, `laneMin` and `laneMax` accept float lanes.
 - **The automatic vectorisation covers shifts and float negation.** A loop that shifts every element by a literal, or by a count the loop never changes (`d[i] = s[i] >> 2`, a rotation by a parameter), and a loop that negates floats (`d[i] = -s[i]`, which keeps `-0.0` and `+0.0` apart) now run on whole vectors, including at `-O1`. A shift by a count read from a buffer stays scalar.
@@ -32,10 +33,14 @@ under **Breaking**.
 
 ### Changed
 
+- `axle why` tells whose request folded a function: one the compiler folded into a loop on its own is told apart from one the source marked `@inline(always)`, and a build with no fused multiply-add gets one line saying every function was held to one rounding per operation, and for which copy.
 - A table indexed by an unsigned byte or halfword read from a buffer (`table[src[i] as i64]` over a `u8[]`) is not bounds-checked when the table was checked to hold 256 (or 65536) elements before the loop: the type bounds the index.
 - A field filled from a local array literal (`let table : f64[] = [1.0, 2.0]; self.grad = table;`) has the literal's length, so an index into it is checked against a constant instead of a length read from the buffer, as it already was for `new T[N]`.
 - A wide struct that a function only reads is handed over behind a pointer to a copy made for the call, instead of field by field, which removes the per-field work of every such call. Nothing changes in what a program computes; a narrow struct, a `mut` or `own` parameter and a function used as a value keep their convention.
 - **A vector reduction answers the same bits on every target.** `sum`, `min` and `max` over a vector are computed in lane order: a sum of `-0.0` stays `-0.0`, and a `NaN` result follows lane order rather than the target's.
+- A build whose `--target-features` disable AVX2 still carries `x86-64-v3`
+  copies of its vector functions; a copy runs only on a host that reports v3,
+  and `AXLE_SIMD_LEVEL` caps what the host may use.
 
 ### Fixed
 

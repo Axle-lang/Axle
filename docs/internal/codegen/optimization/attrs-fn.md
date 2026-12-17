@@ -56,7 +56,7 @@ and is not a pointer claim; its conditions, and the parameter half, are in
 
 | Attribute | When | Source |
 |---|---|---|
-| `alwaysinline` | `inline_hint == Always` **and** (`-O0`, the body is declared `@inline(always)`, or a replicated body above the hint tier — see below) | `hir_analyses::dispatch::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body. |
+| `alwaysinline` | `inline_hint == Always` **and** (`-O0`, the body is declared `@inline(always)`, or a replicated body above the hint tier — see below) | `hir_analyses::dispatch::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body. Also `HirFunction::demand_inlining`, asked by `simd_multiversion` of a CPU-level copy that a loop of another copy calls, under the same refusals |
 | `inlinehint` | `inline_hint == Hint`, or a size-derived `Always` at `-O1` and up | `hir_analyses::dispatch::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates refused |
 | `noinline` | `inline_hint == Never` | `hir_analyses::dispatch::inline_decision` — a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` (`HirFunction::is_kept_out_of_line`) |
 | `cold` | a function declared `@heat(cold)`, or one whose every path leaves by `throw` (a syntactic test with no transitive closure); never the entry point | `hir_analyses::effects::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` in `with_cold` |

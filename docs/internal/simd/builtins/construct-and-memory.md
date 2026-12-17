@@ -100,7 +100,8 @@ dereferences a raw address, which has no buffer to name. Those lists stay the
 
 Samples: `tests/samples/compile_pass/simd/gather_literal_agrees.axle` (lanes out
 of order against the scalar loop), `gather_literal_out_of_bounds_traps.axle` (a
-lane past the table traps).
+lane past the table traps). The IR guard is
+`crates/6-tools/axle_cli/tests/integration/gather_literal_ir.rs`.
 
 ## `GatherAddresses` — a literal list of raw reads
 
@@ -145,7 +146,8 @@ to rewrite, and codegen reads only the op.
   list calls the reader once per lane.
 
 Sample: `tests/samples/compile_pass/simd/gather_addresses_agrees.axle` (lanes out
-of order against the scalar loop, the last lane on the table's final word).
+of order against the scalar loop, the last lane on the table's final word). The IR
+guard is `crates/6-tools/axle_cli/tests/integration/gather_addresses_ir.rs`.
 
 ## `Load` — `Tx<L>.load(buf, i)`
 
