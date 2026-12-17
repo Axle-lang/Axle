@@ -2,9 +2,9 @@
 
 **What.** The fused multiply-add `Fma` and the horizontal reductions `Sum`, `Max` and `Min`.
 
-**Why.** Float kernels rely on the fused form, and reductions collapse a vector to one lane. `Fma` takes a runtime-kernel path on the four wired shapes and an LLVM intrinsic path elsewhere. The reductions take the runtime path only on float lanes of those shapes; integer lanes always use the intrinsic.
+**Why.** Float kernels rely on the fused form, and reductions collapse a vector to one lane. `Fma` takes a runtime-kernel path on the four wired shapes of a target without FMA, and an LLVM intrinsic elsewhere. A float reduction is a fixed halving tree emitted inline; an integer one is the LLVM intrinsic.
 
-**How.** Sema checks the operand shape. Codegen picks the runtime kernel when the shape has one, and the intrinsic otherwise.
+**How.** Sema checks the operand shape. Codegen picks the fma kernel or intrinsic by the target, and emits every reduction inline.
 
 This page covers four operations that combine or reduce vectors: `Fma`, `Sum`, `Max`, `Min`.
 
@@ -19,7 +19,7 @@ Fused multiply-add — float lanes only.
   - Per-arg `shape.matches_vec` → **E0716** on shape mismatch.
 - **Result**: `Vec<elem, lanes>` (= `shape.vec()`).
 - **Codegen**: `vector_builtins/fma.rs::lower_fma`:
-  - **Runtime kernel path** (when `RuntimeKernel::for_fma(cg, shape)` answers: the shape has a kernel **and** the compiled target has no FMA — see below). Allocates 4 entry-block `alloca <L x elem>` slots (`a`, `b`, `c`, `out`), spills the three input vectors, calls `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`, reloads from `out`. The symbol is built via `axle_common::abi::symbol::simd_fma_symbol(elem_tag, lanes)`.
+  - **Runtime kernel path** (when `RuntimeKernel::for_fma(cg, shape)` answers: the shape has a kernel **and** the compiled target has no FMA — see below). Allocates 4 entry-block `alloca <L x elem>` slots (`a`, `b`, `c`, `out`), spills the three input vectors, calls `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`, reloads from `out`. The symbol is built via `axle_common::abi::symbol::simd_fma_symbol(elem_tag, lanes)`. The declaration states what the trampoline touches (`fma.rs::trampoline_summary`): the three operands `readonly`, the answer `writeonly`, all four `captures(none)` and `noalias`, `memory(argmem: readwrite, other: read, errnomem: write)`, `nounwind willreturn nofree`. Without it LLVM reads the call as writing every location, and spills and reloads every value of the loop around it.
   - **Inline intrinsic path** (every other case: a shape with no kernel, or any shape on a target with FMA). Declares `llvm.fma.v<lanes>f<bits>` lazily via `labels::ll_fma_intrinsic` and emits a `call` with the three vector args. Where the target has FMA that is one `vfmadd` (or `fmla`) per vector; where it has not, LLVM emits one exact libm `fma` call per lane.
 
 The four runtime-kernel shapes are exactly `f32x4`, `f32x8`,
@@ -41,12 +41,12 @@ a.fma(b, c)  ──► build_fma (float lanes, else E0718)
 
 ## Summary by operation
 
-| Builtin | Operands | Runtime kernel (float lanes, `RuntimeKernel` shapes) | Inline LLVM, float lanes | Inline LLVM, integer lanes |
-|---|---|---|---|---|
-| `Fma` | `a, b, c : Vec<elem, lanes>` (float only, E0718) | `__axle_simd_fma_<elem>x<lanes>`, only when the target has no FMA | `llvm.fma.v<lanes>f<bits>` | not built (E0718 in sema) |
-| `Sum` | `v` | `__axle_simd_reduce_fadd_<shape>` | `llvm.vector.reduce.fadd`, seeded `0.0` | `llvm.vector.reduce.add`, no seed |
-| `Max` | `v` | `__axle_simd_reduce_fmax_<shape>` | `llvm.vector.reduce.fmax` | `llvm.vector.reduce.smax` / `umax` by lane signedness |
-| `Min` | `v` | `__axle_simd_reduce_fmin_<shape>` | `llvm.vector.reduce.fmin` | `llvm.vector.reduce.smin` / `umin` by lane signedness |
+| Builtin | Operands | Float lanes | Integer lanes |
+|---|---|---|---|
+| `Fma` | `a, b, c : Vec<elem, lanes>` (float only, E0718) | `llvm.fma.v<lanes>f<bits>`; `__axle_simd_fma_<elem>x<lanes>` on a `RuntimeKernel` shape when the target has no FMA | not built (E0718 in sema) |
+| `Sum` | `v` | the halving tree of `fadd` | `llvm.vector.reduce.add`, no seed |
+| `Max` | `v` | the halving tree of `a > b ? a : b` | `llvm.vector.reduce.smax` / `umax` by lane signedness |
+| `Min` | `v` | the halving tree of `a < b ? a : b` | `llvm.vector.reduce.smin` / `umin` by lane signedness |
 
 ## Reduction operations — `Sum`, `Max`, `Min`
 
@@ -56,23 +56,45 @@ All three horizontal-reduction operations take a single vector and produce the l
 - **Sema**: `vector_builtins/instance.rs::build_reduction` (receiver-only check shared across the three).
 - **Result**: `elem` (= `shape.elem.to_hir_type()`).
 
+### The order of a float reduction is the language's
+
+A float reduction is a **fixed halving tree**: the low half of the bundle is
+combined lane by lane with the high half, and the result folded again, until
+one lane is left. Codegen emits exactly that tree through the kernel engine
+`FnBuilder::fold_lanes` (`axle_codegen_llvm_kernel::horizontal`), on every shape and
+every target:
+
+```text
+f32x8 sum   [x0 x1 x2 x3 | x4 x5 x6 x7]
+step 1      [x0+x4  x1+x5 | x2+x6  x3+x7]
+step 2      [(x0+x4)+(x2+x6) | (x1+x5)+(x3+x7)]
+step 3      answer
+```
+
+| Property | Why |
+|---|---|
+| The same bits on every machine and at every optimisation level | the order is written in the IR; no runtime kernel picks another one |
+| `lanes` adds become `log2(lanes)` steps | the serial chain of an ordered `llvm.vector.reduce.fadd` is gone |
+| No seed, so a sum of `-0.0` lanes is `-0.0` | an ordered reduction seeded with `+0.0` answered `+0.0` and added one step |
+| Each `max` / `min` pair is `a > b ? a : b` / `a < b ? a : b` | the scalar `f32.max` / `f64.max` rule (`math.axle`), and on x86 one `maxps` / `minps` per step |
+
+A NaN therefore answers as the scalar rule composed in the tree's order: one in
+the low half loses to its partner, one in the last lane of the high half is
+carried to the answer. The behaviour is deterministic; a program that wants a
+NaN-propagating or a NaN-ignoring reduction tests for NaN itself.
+
+Every step carries the function's fast-math flags. Under `@float(fast)` they
+include `reassoc`, so LLVM may re-associate the tree further, which that mode
+allows. `tests/samples/compile_pass/simd/float_reduction_halving_tree.axle`
+holds the order, the signed zero and both NaN cases.
+
 ### `Sum` — `v.sum()`
 
-Horizontal reduce-add to the lane scalar.
-
-- **Codegen**: `vector_builtins/reduce.rs::lower_sum`:
-  - **Runtime kernel path** (float lane + `RuntimeKernel::of`). Spills `v` to alloca, scalar output alloca, calls `__axle_simd_reduce_fadd_<elem>x<lanes>(in*, out*)`, reloads. Symbol built via `simd_reduce_symbol(op_tag, elem_tag, lanes)` where `op_tag` comes from `VectorOp::reduce_op_tag()` (`Sum → "fadd"`).
-  - **Inline float path**. `llvm.vector.reduce.fadd.v<lanes>f<bits>` with a `0.0` accumulator seed.
-  - **Inline integer path**. `llvm.vector.reduce.add.v<lanes>i<bits>` — no accumulator (matches LLVM's integer reducer signature).
+- **Codegen**: `vector_builtins/reduce.rs::lower_sum` — `fold_lanes(v, LaneFold::Add)` on float lanes; `llvm.vector.reduce.add.v<lanes>i<bits>` on integer lanes, with no accumulator (integer addition is associative, so the back end's order is exact).
 
 ### `Max` / `Min` — `v.max()` / `v.min()`
 
-Horizontal reduce-max / reduce-min.
-
-- **Codegen**: `vector_builtins/reduce.rs::lower_reduce_minmax`:
-  - **Runtime kernel path** (float lane + `RuntimeKernel::of`). Same `__axle_simd_reduce_<op>_…` symbol family with `op_tag` = `"fmax"` / `"fmin"`.
-  - **Inline float path**. `llvm.vector.reduce.fmax/fmin.v<lanes>f<bits>`.
-  - **Inline integer path**. The lane signedness picks the opcode (`shape.elem.is_signed()`): signed lanes emit `llvm.vector.reduce.smax/smin.v<lanes>i<bits>`, unsigned lanes (`u8x16`, …) emit `umax/umin`. The four intrinsic factories are `labels::ll_reduce_{smax,smin,umax,umin}_intrinsic`.
+- **Codegen**: `vector_builtins/reduce.rs::lower_reduce_minmax` — `fold_lanes(v, LaneFold::Max / Min)` on float lanes. On integer lanes the lane signedness picks the opcode (`shape.elem.is_signed()`): signed lanes emit `llvm.vector.reduce.smax/smin.v<lanes>i<bits>`, unsigned lanes (`u8x16`, …) emit `umax/umin`. The four intrinsic factories are `labels::ll_reduce_{smax,smin,umax,umin}_intrinsic`.
 
 ## Dispatch
 
@@ -83,15 +105,16 @@ All four operations follow the **instance receiver** path: `a.fma(b, c)`, `v.sum
 - [`../cpu-dispatch.md`](../cpu-dispatch.md) — runtime kernel symbols and CPU dispatch mechanism
 
 Samples: `tests/samples/compile_pass/simd/splat_fma_sum.axle` (`f64x4` FMA and
-`sum`, which reach the runtime trampolines) and
-`tests/samples/compile_pass/simd/instance_reduce.axle` (the instance-form
-reductions). The float `sum` IR shape is pinned by
-`crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs`.
+`sum`), `tests/samples/compile_pass/simd/instance_reduce.axle` (the
+instance-form reductions) and
+`tests/samples/compile_pass/simd/float_reduction_halving_tree.axle` (the tree's
+order and NaN rule). The float `sum` IR shape is pinned by
+`crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs`, the tree
+itself by the kernel tests in `axle_codegen_llvm_kernel/src/builder/operators/horizontal.rs`.
 
 ## Limits / Uncabled
 
 | item | state | where it would plug in |
 |---|---|---|
 | `fma` on integer lanes | not built, by design: sema refuses it with **E0718**, and the lowering reports an internal error if one reaches it | `vector_builtins/instance.rs::build_fma` (sema) |
-| Runtime kernels for integer `sum` / `max` / `min`, and for shapes beyond the four wired float shapes | not built; those shapes use the inline LLVM intrinsic | a new entry in `axle_common::limits::SIMD_DISPATCH_SHAPES` and a `define_reduce_shape!` invocation in `axle_runtime::simd_dispatch::reduce` |
-| A V3 kernel for `max` and `min` | not built, by design: an AVX chain collapses to the scalar loop's throughput on the wired shapes | `axle_runtime::simd_dispatch::reduce::install` |
+| A float reduction in another order (sequential, NaN-propagating, NaN-ignoring) | not built, by design: the halving tree is the one order the language defines, the same on every target | a second `LaneFold` in `axle_codegen_llvm_kernel::horizontal`, with its own surface name |
