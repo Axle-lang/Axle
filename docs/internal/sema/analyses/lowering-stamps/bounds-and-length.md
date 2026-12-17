@@ -430,6 +430,20 @@ The readers:
 `len_source` reads the field plus the frame-resident and array-literal counts it
 reads off the declarations.
 
+### A parameter's count
+
+`BufferCounts::of_function` adds the count a split-off function's one caller
+passes for an array parameter (`HirFunction::entry_buffer_counts`, written by the pass that moves a loop out
+into a function of its own). The door
+answers it through `receiver_count` for a `Local` or a `Param` read alike, with
+the same two answers and the same refusal: the count is the argument at entry, so
+a body that re-binds the parameter or takes its address answers `Rebound`.
+
+| Reader | Does with a granted `Param` receiver |
+|---|---|
+| `len_source` | stamps `Const(n)`, as for a local with a declaring count; a `Rebound` parameter keeps the `Header` its type gave it |
+| `hir_passes::loops::auto_vectorize` | a literal span inside the count owes no precheck |
+
 The door answers the same at every point of the pipeline. A transform running
 before every analysis and an analysis running after it read one answer, and no
 pass has to repair the field first.

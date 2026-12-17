@@ -4,10 +4,19 @@
 own. Every caller then carries the cheap part of the function, and the heavy part
 is paid for once.
 
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/branch_outline/` — `mod.rs`
-(the module contract and the candidate filter), `pass.rs` (the driver loop),
-`region.rs` (which region may leave, and what it captures), `extract.rs` (the
-move). It runs post-check, right after `dce`. Tier `Optimise`.
+**Where.** The pass lives in `crates/2-sema/axle_sema_passes/src/hir_passes/branch_outline/`:
+
+| File | Role |
+|---|---|
+| `mod.rs` | the module contract and the candidate filter |
+| `pass.rs` | the driver loop |
+| `region.rs` | which region may leave: `Region::first_of` |
+| `extract.rs` | the move: `Region::split_out` |
+
+What a region reads, writes and declares is asked of the shared
+`hir_passes/outlining/scan.rs`. Its captures cross the call by `outlining/capture.rs`.
+
+It runs post-check, right after `dce`. Tier `Optimise`.
 
 ## The shape it answers
 
@@ -43,24 +52,42 @@ reserve:                             reserve:
 
 ## Candidates
 
-A body is a candidate when `inline_decision` would fold it: it is no larger than
-`limits::INLINE_HINT_STMT_THRESHOLD` statements, or it is declared
-`@inline(always)`. The frame of a candidate must also be one that a call can
-reproduce. A candidate is therefore not native, not async (and not an async
-frame), not a generic template or a carried body, and not arena-scoped, because
-folding and splitting both move arena scopes. It must not be a body that may throw,
-because the new call would need an unwind poll the caller does not have. A body
-that was already split out is never split again. Bodies that `inline_decision`
-keeps out of line (a cold heat, or `@inline(never)`) are skipped for the same
-reason: splitting them would move no cost off a caller that folds them.
+A body is a candidate when `inline_decision` would fold it. That means it is no larger
+than `limits::INLINE_HINT_STMT_THRESHOLD` statements, or it folds into every caller
+(`InlineRequest::folds_into_every_caller`): declared `@inline(always)`, or a copy the
+compiler demanded.
 
-Those three verdicts (`is_template_body`, `uses_arena`, `may_throw()` — the
-error mask's answer) are official
-stamps of `run_analyses`, which runs after this pass. The pass computes them on
-entry from the same analyses (`template_body`, `arena_usage`, `may_throw`), as
-`licm` does for `may_throw`. It stays `Optimise`, declares no inter-phase
-`requires`, and does not depend on which earlier transform computed them. The final
-stamps supersede the entry ones for every later reader.
+The frame of a candidate must also be one that a call can reproduce. So a candidate is:
+
+- not native;
+- not async, and not an async frame;
+- not a generic template or a carried body;
+- not arena-scoped, because folding and splitting both move arena scopes;
+- not a body that may throw, because the new call would need an unwind poll the caller
+  does not have.
+
+A body that was already split out is never split again. Bodies that `inline_decision`
+keeps out of line (a cold heat, or `@inline(never)`) are skipped for the same reason.
+Splitting them would move no cost off a caller that folds them.
+
+Those three verdicts (`is_template_body`, `uses_arena`, `may_throw()`, the error mask's
+answer) are official stamps of `run_analyses`, which runs after this pass. The pass computes them on entry from the same analyses (`template_body`,
+`arena_usage`, `may_throw`), as `licm` does for `may_throw`, through
+`hir_analyses::effects::body_stamps`.
+
+The pass stays `Optimise`, declares no inter-phase `requires`, and does not depend on
+which earlier transform computed them. The final stamps supersede the entry ones for
+every later reader.
+
+The pass also records them as current (`AnalysesRun::body_stamps`), and its row keeps
+them. So a reader after it does not derive them again.
+
+That holds after a split because of the candidate gate. What leaves is a piece
+of a body that uses no arena, raises nothing and is no template.
+
+So the new function carries exactly the default stamps, and the caller lost only
+code. A `branch_outline` test holds the stamps it leaves to a fresh derivation
+over a program that splits.
 
 ## The region
 
@@ -76,11 +103,13 @@ Either form ends with its block's parked `result`. The region moves that result 
 the statement it was written as, because nothing reads its value.
 
 A region leaves only when it **allocates**: `NewArray`, `HeapAlloc`,
-`SharedAlloc`, `StackAlloc`, array literals and repeats, or a concatenation. The
-pass makes no guess about which branch is cold. An allocation is the path taken
-when the fast one did not fit, and next to a `malloc` a call costs nothing either
-way. A loop alone does not qualify. It is often the function's whole work (a
-heap's sift, a probe), and a loop moved into another function loses every fact the
+`SharedAlloc`, `StackAlloc`, array literals and repeats, or an array
+concatenation (a string concatenation does not count). The pass makes no guess
+about which branch is cold. An allocation is the path taken when the fast one
+did not fit, and next to a `malloc` a call costs nothing either way.
+
+A loop alone does not qualify. It is often the function's whole work (a heap's
+sift, a probe), and a loop moved into another function loses every fact the
 caller had established about its values. The bounds checks that were elided on
 those facts would stay behind in the caller.
 
@@ -94,8 +123,9 @@ The region is **refused**, and the body is left as written, when it:
 - calls anything that may throw, or a constructor that runs a body;
 - reads a caller local that owns something, writes a caller local (read back or
   not: a capture reaches `$tail` by value, so the write would land in the
-  callee's copy; `region::admit` closes over `read_locals` ∪ `written_locals`),
-  or takes the address of a local, a parameter or the receiver;
+  callee's copy; `Region::admit` closes over `read_locals` ∪ `written_locals`),
+  or takes the address of a local, a parameter or the receiver (the binding itself,
+  a field of it or an element of it);
 - writes a parameter, or reads an owned parameter that owns something;
 - reads a receiver that is not passed by pointer;
 - holds a cleanup statement that names a local it does not declare.
@@ -103,6 +133,22 @@ The region is **refused**, and the body is left as written, when it:
 Every refusal costs the fold and never a behaviour.
 
 ## The move
+
+The scan (`outlining::scan::Scan`) and the capture table
+(`outlining::capture`: `Captured::bind`, `call`, `CaptureMap`) are the one
+classifier of what a run touches and the one rule for how a capture is passed.
+
+The scan counts every store as a write to its root binding: an assignment, a
+store through a field or an element, and a bulk array statement
+(`ArrayFill`, `ArrayCopy`, `ArrayMove`) into its destination. A region that
+writes an outer binding it would receive by value refuses. Handing out the
+address of a place rooted at a local or a parameter (`&x`, `&x.f`, `&a[i]`) is
+the same refusal: a later store through it would land in the callee's copy.
+
+An argument granted `mut` or `own` is a write too (`Scan::record_granted_arguments`):
+the callee stores through that parameter, and the store lands in whatever the
+caller passed. A callee whose parameters cannot be paired with the arguments is
+read as writing every one of them.
 
 The new function is a `Free` function named `naming::outlined_tail(parent)`, which
 is `<parent>$tail`. A `$` cannot occur in a source identifier, so the name never

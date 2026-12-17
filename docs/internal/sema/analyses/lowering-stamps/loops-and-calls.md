@@ -110,6 +110,10 @@ read of a bounded slot the function never writes (`AtMost` the window's ceiling,
 `[0, 9]` stays `Unknown` there, and LLVM wraps its handful of iterations in a minimum
 trip-count check, a vector body, a reduction and a scalar epilogue.
 
+`trip_count/additive_while.rs` is a subordinate prover of the same fact, for a
+counting `while` (`while (c < LIMIT) { …; c = c + STEP }`), not a second
+analysis.
+
 `hir_analyses::loops::short_trip` closes that gap after the fact. It is an optional
 (`Optimise`) row placed after `nonneg_params`, because `loop_unroll` is mandatory and
 may not depend on the optional passes that produce the intervals. It visits `while`
