@@ -78,6 +78,26 @@ pub(crate) fn adopt_float_literal_width(lhs: &mut HirExpr, rhs: &mut HirExpr) {
     }
 }
 
+/// Give a literal written against a comparison's other operand that operand's
+/// type, whenever doing so cannot change the answer.
+///
+/// The arithmetic rule above refuses a signed counterpart because `a + 100` on
+/// an `i8` is computed in `i32`, so typing the literal `i8` would re-answer it.
+/// A comparison folds nothing into a wider result: `a < 100` is the same truth
+/// in `i8` as in `i32` once the value fits, and a literal beside an `f32` that
+/// the `f32` holds exactly is the same truth in `f32` as in `f64`. A literal
+/// the type cannot hold exactly stays as written and keeps its promotion.
+///
+/// Without it every narrow or single-precision lane meets a literal of another
+/// type, so the comparison runs widened and a vector select over it is refused
+/// as mixing lanes.
+pub(crate) fn adopt_comparison_literal_types(lhs: &mut HirExpr, rhs: &mut HirExpr) {
+    literals::adopt_literal_type(lhs, &rhs.ty);
+    literals::adopt_literal_type(rhs, &lhs.ty);
+    literals::adopt_exact_float_literal_width(lhs, &rhs.ty);
+    literals::adopt_exact_float_literal_width(rhs, &lhs.ty);
+}
+
 /// Both literal adoptions for two values that meet at one type — the operands
 /// of an operator, the branches of a ternary, a pair of match arms — so every
 /// door that joins two values lets a bare constant take the typed side's width

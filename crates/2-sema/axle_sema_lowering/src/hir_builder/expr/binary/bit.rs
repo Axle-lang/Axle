@@ -17,6 +17,7 @@ use super::shift_count;
 use crate::assignability::{join_numeric, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::literals;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -43,10 +44,17 @@ pub(crate) fn check(
         }
         VectorBitOperands::Rejected(rhs) => return build(ctx, op, HirType::Error, lhs, rhs, span),
     };
-    // The shift count keeps its own type — `x << n` does not join, so a
-    // literal count has no counterpart to adopt from.
-    if matches!(op, BitOp::And | BitOp::Or | BitOp::Xor) {
-        super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
+    // A shift count is not joined with the shifted value, so it keeps the type
+    // it has unless it is a literal: `confine` has already held a literal
+    // inside the value's width, which any integer type holds, so reading it in
+    // the shifted type changes no answer and spares the count a conversion.
+    match op {
+        BitOp::And | BitOp::Or | BitOp::Xor => {
+            super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
+        }
+        BitOp::Shl | BitOp::Shr | BitOp::Ushr => {
+            literals::adopt_literal_type(&mut rhs, &lhs.ty);
+        }
     }
     if !(lhs.ty.is_integer() || lhs.ty.is_deferred())
         || !(rhs.ty.is_integer() || rhs.ty.is_deferred())

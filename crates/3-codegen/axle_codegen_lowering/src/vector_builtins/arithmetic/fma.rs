@@ -15,16 +15,19 @@ use axle_hir_core::vector::VectorShape;
 
 use axle_hir::expr::HirExpr;
 
+use axle_codegen_llvm_kernel::annotate::{
+    self, Access, AttrKind, FnAttrPlan, MemoryEffectSpec, ParamAttrPlan,
+};
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Value, Vector};
 use axle_codegen_llvm_kernel::types::VectorRepr;
 
 use super::runtime_kernel::RuntimeKernel;
-use super::{call_intrinsic, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::optimization::fast_math;
+use crate::vector_builtins::{call_intrinsic, vec_llvm_ty, ProgramCodegen};
 
 /// FMA operand bundle — every per-op `emit_*_fma` consumes the same
 /// `(shape, llvm vector type, three operand SSA values)` quintuple.
@@ -38,7 +41,7 @@ struct FmaInputs<'ctx> {
     c: Vector<'ctx>,
 }
 
-pub(super) fn lower_fma<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
@@ -46,11 +49,13 @@ pub(super) fn lower_fma<'ctx, 'hir>(
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
+
     if !shape.elem.is_float() {
         return Err(internal_err(
             msg::VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA,
         ));
     }
+
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let a = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
@@ -71,6 +76,7 @@ pub(super) fn lower_fma<'ctx, 'hir>(
         b,
         c,
     };
+
     if RuntimeKernel::for_fma(cg, shape).is_some() {
         emit_runtime_fma(cg, &inputs)
     } else {
@@ -110,17 +116,18 @@ fn emit_llvm_fma<'ctx, 'hir>(
 /// four `<lanes x elem>` slots on the entry block, spills the three input
 /// vectors, declares the runtime symbol lazily, and loads the result back.
 ///
-/// The alloca+spill is what the source-level `let v : f32x8 = …` already pays
-/// for; we just borrow its address instead of materialising a fresh memory
-/// roundtrip.
+/// The spill and the reload are the price of the pointer ABI, paid on every
+/// call; the [`trampoline_summary`] is what keeps it from also costing every
+/// other value of the loop around it.
+///
+/// The trampoline takes its three operands and leaves its answer through
+/// memory, so each needs a slot. All four are entry-block allocas through
+/// `entry_slot`: one emitted here would re-run on every iteration of a hot
+/// SIMD loop and overflow the stack.
 fn emit_runtime_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inputs: &FmaInputs<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // The trampoline takes its three operands and leaves its answer through
-    // memory, so each needs a slot. All four MUST be entry-block allocas: one
-    // emitted here would re-run on every iteration of a hot SIMD loop and
-    // overflow the stack — `alloc/stack.rs`'s `entry_slot` is the idiom.
     let vec_ty = inputs.vec_ty.into();
     let a = cg.entry_slot(vec_ty, labels::LL_VEC_FMA_A)?;
     let b = cg.entry_slot(vec_ty, labels::LL_VEC_FMA_B)?;
@@ -139,14 +146,70 @@ fn emit_runtime_fma<'ctx, 'hir>(
         .and(answer.ptr());
     let signature = args.fn_type_void(cg.types())?;
     let trampoline = cg.declare_shaped_fn(&symbol, signature)?;
+    annotate::apply_fn_plan(cg.types(), trampoline, &trampoline_summary())?;
     cg.ir().call(trampoline, &args, labels::LL_NOOP)?;
     cg.ir()
         .load_at(answer, labels::LL_VEC_FMA_OUT)
         .map_err(Into::into)
 }
 
+/// The positions of the trampoline's three operands and of its answer.
+const OPERAND_SLOTS: [u32; 3] = [0, 1, 2];
+const ANSWER_SLOT: u32 = 3;
+
+/// What the trampoline touches, stated so the optimiser can keep a loop's
+/// values in registers across the call.
+///
+/// The kernel reads the three operand slots and writes the answer slot, each
+/// a distinct entry-block alloca no copy of which outlives the call; the
+/// trampoline itself reads the dispatch slot, a static (`other: read`); the
+/// portable kernel's libm `fma` may set `errno` (`errno: write`). Which way
+/// an error runs: claiming less than the body does lets LLVM forward a load
+/// across a write it missed, claiming more only costs a fold, so every
+/// location the bodies can reach is stated. `nosync` is not claimed: the
+/// dispatch slot is read with `Acquire`, a synchronising load.
+fn trampoline_summary() -> FnAttrPlan {
+    let operand = |slot| ParamAttrPlan {
+        slot,
+        attrs: vec![
+            AttrKind::Nonnull,
+            AttrKind::CapturesNone,
+            AttrKind::Noalias,
+            AttrKind::ReadonlyParam,
+        ],
+        ..Default::default()
+    };
+
+    let answer = ParamAttrPlan {
+        slot: ANSWER_SLOT,
+        attrs: vec![
+            AttrKind::Nonnull,
+            AttrKind::CapturesNone,
+            AttrKind::Noalias,
+            AttrKind::WriteonlyParam,
+        ],
+        ..Default::default()
+    };
+    FnAttrPlan {
+        fn_attrs: vec![AttrKind::Nounwind, AttrKind::Willreturn, AttrKind::Nofree],
+        memory: Some(MemoryEffectSpec {
+            argmem: Access::ReadWrite,
+            inaccessible: Access::None,
+            errno: Access::Write,
+            other: Access::Read,
+        }),
+        params: OPERAND_SLOTS
+            .into_iter()
+            .map(operand)
+            .chain(std::iter::once(answer))
+            .collect(),
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use axle_common::abi::symbol;
     use axle_common::SimdCapabilities;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
@@ -164,6 +227,26 @@ mod tests {
 
     fn sp() -> Span {
         Span::dummy()
+    }
+
+    /// The shapes the runtime wires a dispatched fma kernel for.
+    const DISPATCHED_SHAPES: [(VectorElem, u32); 4] = [
+        (VectorElem::F32, 4),
+        (VectorElem::F32, 8),
+        (VectorElem::F64, 2),
+        (VectorElem::F64, 4),
+    ];
+
+    /// The trampoline symbol of `shape`, built the way codegen builds it.
+    fn trampoline(shape: VectorShape) -> String {
+        symbol::simd_fma_symbol(shape.elem.bit_tag(), shape.lanes)
+    }
+
+    /// Whether `ir` names the trampoline of any dispatched shape.
+    fn names_a_trampoline(ir: &str) -> bool {
+        DISPATCHED_SHAPES
+            .iter()
+            .any(|&(elem, lanes)| ir.contains(&trampoline(VectorShape::new(elem, lanes))))
     }
 
     fn splat(shape: VectorShape, scalar: HirExpr) -> HirExpr {
@@ -253,13 +336,38 @@ mod tests {
         let shape = VectorShape::new(VectorElem::F32, 4);
         let ir = compile(shape, fma_call(shape), "fma_runtime");
         assert!(
-            ir.contains("call void @__axle_simd_fma_f32x4"),
+            ir.contains(&format!("call void @{}", trampoline(shape))),
             "a shape with a registered runtime kernel must call the trampoline:\n{ir}"
         );
         assert!(
             !ir.contains("llvm.fma.v4f32"),
             "the runtime-trampoline path must not also declare the inline intrinsic:\n{ir}"
         );
+    }
+
+    /// The trampoline's declaration states what it touches: without the
+    /// summary LLVM reads the call as writing every location, and spills and
+    /// reloads every value of the loop around it.
+    #[test]
+    fn test_lower_fma_trampoline_declaration_carries_its_memory_summary() {
+        let shape = VectorShape::new(VectorElem::F32, 8);
+        let ir = compile(shape, fma_call(shape), "fma_summary");
+        let declaration = ir
+            .lines()
+            .find(|line| {
+                line.starts_with("declare") && line.contains(&format!("@{}", trampoline(shape)))
+            })
+            .expect("the trampoline is declared");
+        assert_eq!(declaration.matches("readonly").count(), 3, "{declaration}");
+        assert!(declaration.contains("writeonly"), "{declaration}");
+        assert_eq!(
+            declaration.matches("captures(none)").count(),
+            4,
+            "{declaration}"
+        );
+        // The function attributes print in an attribute group, not on the line.
+        assert!(ir.contains("argmem: readwrite"), "{ir}");
+        assert!(ir.contains("willreturn"), "{ir}");
     }
 
     fn compile_for_target(shape: VectorShape, body: HirExpr, simd: SimdCapabilities) -> String {
@@ -297,7 +405,7 @@ mod tests {
             "an FMA target must inline the intrinsic:\n{ir}"
         );
         assert!(
-            !ir.contains("__axle_simd_fma_"),
+            !names_a_trampoline(&ir),
             "no trampoline is wanted where the target already fuses:\n{ir}"
         );
     }
@@ -309,7 +417,7 @@ mod tests {
         let shape = VectorShape::new(VectorElem::F32, 8);
         let ir = compile_for_target(shape, fma_call(shape), SimdCapabilities::baseline());
         assert!(
-            ir.contains("call void @__axle_simd_fma_f32x8"),
+            ir.contains(&format!("call void @{}", trampoline(shape))),
             "a target without FMA must keep the runtime kernel:\n{ir}"
         );
     }
@@ -326,7 +434,7 @@ mod tests {
             "an unregistered shape must inline llvm.fma with the exact intrinsic name:\n{ir}"
         );
         assert!(
-            !ir.contains("__axle_simd_fma_"),
+            !names_a_trampoline(&ir),
             "no runtime trampoline symbol should appear for an unregistered shape:\n{ir}"
         );
     }
@@ -339,7 +447,7 @@ mod tests {
         let shape = VectorShape::new(VectorElem::F64, 2);
         let ir = compile(shape, fma_call(shape), "fma_f64_runtime");
         assert!(
-            ir.contains("call void @__axle_simd_fma_f64x2"),
+            ir.contains(&format!("call void @{}", trampoline(shape))),
             "the f64x2 trampoline symbol must be exact:\n{ir}"
         );
     }
@@ -418,7 +526,7 @@ mod tests {
         let shape = VectorShape::new(VectorElem::F64, 4);
         let ir = compile(shape, fma_call(shape), "fma_f64x4_runtime");
         assert!(
-            ir.contains("call void @__axle_simd_fma_f64x4"),
+            ir.contains(&format!("call void @{}", trampoline(shape))),
             "a registered f64x4 shape must call its trampoline:\n{ir}"
         );
     }
@@ -439,9 +547,23 @@ mod tests {
     fn test_lower_fma_runtime_trampoline_is_declared_over_four_pointers() {
         let shape = VectorShape::new(VectorElem::F32, 4);
         let ir = compile(shape, fma_call(shape), "fma_decl");
-        assert!(
-            ir.contains("@__axle_simd_fma_f32x4(ptr, ptr, ptr, ptr)"),
-            "the trampoline must take four pointers:\n{ir}"
+        let declaration = ir
+            .lines()
+            .find(|line| {
+                line.starts_with("declare") && line.contains(&format!("@{}(", trampoline(shape)))
+            })
+            .expect("the trampoline is declared");
+        let params = declaration
+            .split_once('(')
+            .and_then(|(_, rest)| rest.rsplit_once(')'))
+            .map_or("", |(params, _)| params);
+        assert_eq!(
+            params
+                .split(',')
+                .filter(|p| p.trim_start().starts_with("ptr"))
+                .count(),
+            4,
+            "the trampoline must take four pointers:\n{declaration}"
         );
     }
 
@@ -456,7 +578,7 @@ mod tests {
             "an FMA target must inline the f64 intrinsic:\n{ir}"
         );
         assert!(
-            !ir.contains("__axle_simd_fma_"),
+            !names_a_trampoline(&ir),
             "no trampoline is wanted where the target already fuses:\n{ir}"
         );
     }

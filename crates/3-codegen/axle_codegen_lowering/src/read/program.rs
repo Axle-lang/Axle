@@ -12,9 +12,8 @@ use axle_hir::program::HirGlobal;
 
 use crate::ProgramCodegen;
 
-/// Whether the binary holds vector code (a `VectorBuiltin` call or a CPU-level
-/// copy switch), so `main` must resolve the CPU's SIMD level before any user
-/// statement runs.
+/// Whether the binary holds vector code (a `VectorBuiltin` call), so `main`
+/// must resolve the CPU's SIMD level before any user statement runs.
 ///
 /// Stamped by sema's `vector_builtins::make_vec_call`. A wrong `false` leaves
 /// every multi-versioned kernel pointer unset; a needless `true` costs one

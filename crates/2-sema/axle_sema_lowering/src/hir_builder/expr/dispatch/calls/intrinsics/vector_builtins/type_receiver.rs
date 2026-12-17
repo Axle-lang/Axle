@@ -13,7 +13,7 @@ use axle_hir_core::vector::{VectorOp, VectorShape};
 use axle_ast::expression::Expression as AstExpression;
 use axle_hir::expr::HirExpr;
 
-use super::helpers::internal_dispatch_invariant;
+use super::arguments::helpers::internal_dispatch_invariant;
 use super::{blend, convert, memory, splat, LowerCtx, SemanticError};
 
 /// `shape.method(args)` for a type-name receiver.
@@ -27,6 +27,7 @@ pub(super) fn dispatch_method(
     if let Some(conversion) = convert::Conversion::named(method) {
         return convert::build_conversion(ctx, shape, conversion, args, span);
     }
+
     // Resolve `method` → `VectorOp` via the centralised mapping.
     let Some(op) = VectorOp::from_method_name(method) else {
         ctx.err(SemanticError::vector_method_unknown(
@@ -37,6 +38,7 @@ pub(super) fn dispatch_method(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     };
+
     match op {
         // Producers fabricate a vector, so the receiver is genuinely
         // the type name (`f32x8.splat(0.0)`, `f32x8.load(buf, i)`).
@@ -70,7 +72,12 @@ pub(super) fn dispatch_method(
         | VectorOp::DotPairs
         | VectorOp::LeadingZeros
         | VectorOp::PopCount
-        | VectorOp::StoreCompressed => {
+        | VectorOp::StoreCompressed
+        | VectorOp::Sqrt
+        | VectorOp::Floor
+        | VectorOp::Ceil
+        | VectorOp::Trunc
+        | VectorOp::Round => {
             ctx.err(SemanticError::vector_op_needs_instance_receiver(
                 &shape.name(),
                 method,
@@ -106,7 +113,10 @@ pub(super) fn dispatch_method(
         VectorOp::Convert { .. }
         | VectorOp::Saturate { .. }
         | VectorOp::Reinterpret { .. }
-        | VectorOp::Permute { .. } => {
+        | VectorOp::Permute { .. }
+        | VectorOp::Gather
+        | VectorOp::GatherAddresses
+        | VectorOp::LoadInterleaved { .. } => {
             internal_dispatch_invariant(ctx, shape, op, span);
             ctx.walk_args_for_errors(args);
             ctx.make_error(span, HirType::Unit)

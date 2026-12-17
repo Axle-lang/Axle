@@ -7,7 +7,7 @@
 //! drift on type-check spellings.
 //!
 //! `VectorShape` itself (the `(elem, lanes)` carrier) is defined in
-//! `axle_hir_core::vector::VectorOp` so codegen + sema agree on the shape.
+//! `axle_hir_core::vector` so codegen + sema agree on the shape.
 
 use axle_diagnostics::Span;
 use axle_hir_core::ty::{ArraySize, HirType};
@@ -27,22 +27,30 @@ use crate::int_eval;
 /// one. Answering the *bit* type instead lets a signed value enter an unsigned
 /// vector with nothing said — the same mix E0037 refuses on scalars, waved
 /// through one level down.
-pub(super) fn type_matches_scalar(ty: &HirType, elem: VectorElem) -> bool {
+pub(in super::super) fn type_matches_scalar(ty: &HirType, elem: VectorElem) -> bool {
     elem.to_hir_type() == *ty
 }
 
-/// Give a bare integer literal in lane position the lane's own type, when the
-/// value fits it.
+/// Give a bare literal in lane position the lane's own type.
 ///
-/// The same rule the binary operators apply, and here it needs no asymmetry:
-/// a lane demands its exact type, so there is no promotion whose meaning
-/// adopting could change. `u32x4(1, 2, 3, 4)` means four `u32`s, and
-/// `i8x16(1, …)` means sixteen `i8`s — neither has ever meant an `i32`.
+/// An integer literal takes it when the value fits — the same rule the binary
+/// operators apply, and here it needs no asymmetry: a lane demands its exact
+/// type, so there is no promotion whose meaning adopting could change.
+/// `u32x4(1, 2, 3, 4)` means four `u32`s, and `i8x16(1, …)` means sixteen
+/// `i8`s — neither has ever meant an `i32`. One that does not fit is left
+/// alone, so `u8x16(300, …)` is reported against the lane type rather than
+/// silently truncated.
 ///
-/// A literal that does not fit is left alone, so `u8x16(300, …)` is reported
-/// against the lane type rather than silently truncated.
-pub(super) fn adopt_lane_literal(arg: &mut HirExpr, elem: VectorElem) {
-    literals::adopt_literal_type(arg, &elem.to_hir_type());
+/// A float literal takes an `f32` lane the way `let x : f32 = 1.5` takes its
+/// slot, so `f32x8.splat(1.0)` means eight `f32`s rather than an `f64`
+/// refused.
+pub(in super::super) fn adopt_lane_literal(arg: &mut HirExpr, elem: VectorElem) {
+    let lane = elem.to_hir_type();
+
+    match matches!(arg.kind, HirExprKind::FloatLiteral(_)) {
+        true => literals::adopt_float_literal_width(arg, &lane),
+        false => literals::adopt_literal_type(arg, &lane),
+    };
 }
 
 /// Validate that `arg` is an array of the lane scalar — `elem[]` or
@@ -50,7 +58,7 @@ pub(super) fn adopt_lane_literal(arg: &mut HirExpr, elem: VectorElem) {
 /// Returns `true` when admissible; a `false` result gates HIR
 /// construction so a mistyped buffer never reaches the `load`/`store`
 /// GEP in codegen.
-pub(super) fn check_array_buf_arg(
+pub(in super::super) fn check_array_buf_arg(
     ctx: &mut LowerCtx,
     arg: &HirExpr,
     shape: VectorShape,
@@ -79,15 +87,15 @@ pub(super) fn check_array_buf_arg(
 /// the `i` slot of `Tx<L>.load(buf, i)` / `.store(buf, i, v)`. Any
 /// integer width is accepted at sema (codegen widens to `i64` via
 /// `compute_index_gep`), so the display says `integer` — advising a
-/// specific `i64` would wrongly imply a narrow-cast is needed. Matches
-/// `LANE_INDEX_EXPECTED_TY` in `lane.rs`.
+/// specific `i64` would wrongly imply a narrow-cast is needed. The lane-index
+/// slot reads the same name through [`check_integer_index_arg`].
 const INDEX_ARG_EXPECTED_TY: &str = "integer";
 
 /// Validate that `arg` is an integer scalar — the index slot of
 /// `Tx<L>.load(buf, i)` / `.store(buf, i, v)`. Returns `true` when
 /// admissible; a `false` result gates HIR construction so a non-integer
 /// index never reaches `compute_index_gep` in codegen.
-pub(super) fn check_integer_index_arg(
+pub(in super::super) fn check_integer_index_arg(
     ctx: &mut LowerCtx,
     arg: &HirExpr,
     shape: VectorShape,
@@ -128,7 +136,7 @@ const SHUFFLE_INDICES_EXPECTED_TY: &str = "a constant i32[] index array";
 /// folded by `int_eval::try_eval`; one outside `[0, bound)` or one that does
 /// not fold is refused (E0716), since an index past the operands would select
 /// a poison lane.
-pub(super) fn check_shuffle_indices_arg(
+pub(in super::super) fn check_shuffle_indices_arg(
     ctx: &mut LowerCtx,
     arg: &HirExpr,
     shape: VectorShape,
@@ -162,6 +170,7 @@ pub(super) fn check_shuffle_indices_arg(
             return None;
         }
     };
+
     let mut all_ok = true;
     let mut values = Vec::with_capacity(elems.len());
     for elem in elems {
@@ -186,4 +195,64 @@ pub(super) fn check_shuffle_indices_arg(
         }
     }
     all_ok.then_some(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_builder::expr::literals;
+
+    use super::*;
+
+    const FITS_I8: i128 = 100;
+    const PAST_I8: i128 = 300;
+    const FLOAT_VALUE: f64 = 1.5;
+
+    fn span() -> Span {
+        Span::new(0, 1)
+    }
+
+    #[test]
+    fn test_adopt_lane_literal_integer_that_fits_takes_the_lane_type() {
+        for elem in [VectorElem::I8, VectorElem::U8, VectorElem::I32] {
+            let mut ctx = LowerCtx::new();
+            let mut arg = literals::int_literal(&mut ctx, FITS_I8, span());
+
+            adopt_lane_literal(&mut arg, elem);
+
+            assert_eq!(arg.ty, elem.to_hir_type());
+        }
+    }
+
+    #[test]
+    fn test_adopt_lane_literal_integer_past_the_lane_is_left_for_the_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let mut arg = literals::int_literal(&mut ctx, PAST_I8, span());
+
+        adopt_lane_literal(&mut arg, VectorElem::U8);
+
+        assert_eq!(arg.ty, HirType::I32);
+    }
+
+    #[test]
+    fn test_adopt_lane_literal_float_takes_an_f32_lane_and_leaves_an_f64_one() {
+        let mut ctx = LowerCtx::new();
+        let mut narrow = literals::float_literal(&mut ctx, FLOAT_VALUE, span());
+        let mut wide = literals::float_literal(&mut ctx, FLOAT_VALUE, span());
+
+        adopt_lane_literal(&mut narrow, VectorElem::F32);
+        adopt_lane_literal(&mut wide, VectorElem::F64);
+
+        assert_eq!(narrow.ty, HirType::F32);
+        assert_eq!(wide.ty, HirType::F64);
+    }
+
+    #[test]
+    fn test_adopt_lane_literal_value_that_is_not_a_literal_keeps_its_type() {
+        let mut ctx = LowerCtx::new();
+        let mut arg = literals::bool_literal(&mut ctx, true, span());
+
+        adopt_lane_literal(&mut arg, VectorElem::I8);
+
+        assert_eq!(arg.ty, HirType::Bool);
+    }
 }

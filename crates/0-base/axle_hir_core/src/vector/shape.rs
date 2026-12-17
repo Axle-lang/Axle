@@ -197,16 +197,11 @@ impl VectorElem {
         }
     }
 
-    /// Canonical source-level name of the lane scalar — `"i8"`,
-    /// `"f32"`, etc. Used by:
-    /// - sema diagnostics composing the `<elem>x<lanes>` form
-    ///   (`f32x8`, `i64x2`, …);
-    /// - codegen as the suffix tag for LLVM intrinsic mangling
-    ///   (`llvm.fma.v8f32`, `llvm.vector.reduce.fadd.v4f64`);
-    /// - the runtime SIMD-dispatch trampoline symbols
-    ///   (`__axle_simd_fma_f32x8`).
-    ///
-    /// The one mapping all three read, so they cannot spell a lane apart.
+    /// Canonical source-level name of the lane scalar — `"i8"`, `"u8"`,
+    /// `"f32"`, … — which sema diagnostics compose into the `<elem>x<lanes>`
+    /// form (`f32x8`, `u8x16`). Codegen and the runtime trampoline symbols
+    /// spell a lane through [`Self::bit_tag`] instead, which is
+    /// sign-agnostic.
     pub fn name(self) -> &'static str {
         match self {
             VectorElem::I8 => "i8",

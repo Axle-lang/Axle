@@ -15,7 +15,7 @@ use axle_hir_core::vector::{VectorOp, VectorShape};
 use axle_ast::expression::Expression as AstExpression;
 use axle_hir::expr::HirExpr;
 
-use super::helpers::{
+use super::arguments::helpers::{
     check_vec_operands, expect_arity, extra_into_1, extra_into_2, internal_dispatch_invariant,
     rec_err, VectorCall,
 };
@@ -36,6 +36,7 @@ pub(crate) fn dispatch_vec_instance(
     if convert::Conversion::named(method).is_some() {
         return needs_type_receiver(ctx, shape, method, args, span);
     }
+
     let Some(op) = VectorOp::from_method_name(method) else {
         ctx.err(SemanticError::vector_method_unknown(
             &shape.name(),
@@ -45,6 +46,7 @@ pub(crate) fn dispatch_vec_instance(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     };
+
     // A producer names the shape it makes, and `select`'s receiver is its
     // mask, whose shape is not the value's: both keep the type form.
     if matches!(
@@ -53,6 +55,7 @@ pub(crate) fn dispatch_vec_instance(
     ) {
         return needs_type_receiver(ctx, shape, method, args, span);
     }
+
     let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     route(
         ctx,
@@ -92,6 +95,7 @@ fn route(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
         extra,
         span,
     } = call;
+
     match op {
         VectorOp::Extract => {
             if !expect_arity(ctx, shape, op, &extra, 1, span) {
@@ -103,6 +107,7 @@ fn route(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
             if !expect_arity(ctx, shape, op, &extra, 2, span) {
                 return ctx.make_error(span, shape.vec());
             }
+
             let (k, x) = extra_into_2(extra);
             lane::build_lane_insert(ctx, shape, recv, k, x, span)
         }
@@ -139,7 +144,12 @@ fn route(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
         | VectorOp::MulHigh
         | VectorOp::DotPairs
         | VectorOp::LeadingZeros
-        | VectorOp::PopCount => lanewise::build_lanewise(
+        | VectorOp::PopCount
+        | VectorOp::Sqrt
+        | VectorOp::Floor
+        | VectorOp::Ceil
+        | VectorOp::Trunc
+        | VectorOp::Round => lanewise::build_lanewise(
             ctx,
             VectorCall {
                 shape,
@@ -160,6 +170,9 @@ fn route(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
         | VectorOp::Splat
         | VectorOp::Load
         | VectorOp::LiteralConstruct
+        | VectorOp::Gather
+        | VectorOp::GatherAddresses
+        | VectorOp::LoadInterleaved { .. }
         | VectorOp::Select => {
             internal_dispatch_invariant(ctx, shape, op, span);
             ctx.make_error(span, HirType::Unit)
@@ -176,6 +189,7 @@ fn build_reduction(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
         extra,
         span,
     } = call;
+
     if !expect_arity(ctx, shape, op, &extra, 0, span) {
         return rec_err(ctx, shape, op, span);
     }
@@ -192,11 +206,13 @@ fn build_compare(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
         extra,
         span,
     } = call;
+
     if !expect_arity(ctx, shape, op, &extra, 1, span)
         || !check_vec_operands(ctx, shape, op, &extra, span)
     {
         return rec_err(ctx, shape, op, span);
     }
+
     let mut args = vec![recv];
     args.extend(extra);
     make_vec_call(ctx, shape, op, args, span)
@@ -211,6 +227,7 @@ fn build_fma(
     span: Span,
 ) -> HirExpr {
     let op = VectorOp::Fma;
+
     if !shape.elem.is_float() {
         ctx.err(SemanticError::vector_op_requires_float(
             &shape.name(),
@@ -219,11 +236,13 @@ fn build_fma(
         ));
         return rec_err(ctx, shape, op, span);
     }
+
     if !expect_arity(ctx, shape, op, &extra, 2, span)
         || !check_vec_operands(ctx, shape, op, &extra, span)
     {
         return rec_err(ctx, shape, op, span);
     }
+
     let mut args = vec![recv];
     args.extend(extra);
     make_vec_call(ctx, shape, op, args, span)

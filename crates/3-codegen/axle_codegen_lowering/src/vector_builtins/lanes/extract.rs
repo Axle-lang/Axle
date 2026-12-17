@@ -10,12 +10,12 @@ use axle_hir::expr::HirExpr;
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;
 
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use crate::ProgramCodegen;
 
 /// `v.lane(k)` — extract lane `k` as `elem`.
-pub(super) fn lower_extract<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_extract<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {

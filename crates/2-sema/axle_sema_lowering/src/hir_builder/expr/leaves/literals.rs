@@ -138,6 +138,31 @@ pub(crate) fn float_literal_with_target(
     ctx.make_expr(span, ty, HirExprKind::FloatLiteral(value))
 }
 
+/// Give an already-lowered float literal the width of the `f32` slot it flows
+/// into — the rule [`float_literal_with_target`] applies when the slot is
+/// known at lowering. Answers whether it did; any other expression, and any
+/// other target, is left as it is.
+pub(crate) fn adopt_float_literal_width(e: &mut HirExpr, target: &HirType) -> bool {
+    let is_float_literal = matches!(e.kind, HirExprKind::FloatLiteral(_));
+
+    if !is_float_literal || *target != HirType::F32 || e.ty == HirType::F32 {
+        return false;
+    }
+    e.ty = HirType::F32;
+    true
+}
+
+/// [`adopt_float_literal_width`] for a literal the `f32` holds exactly — the
+/// answer-preserving half, for an operator that folds nothing into a wider
+/// result. A constant that rounds in `f32` (`0.1`) keeps its own width, because
+/// comparing against the rounded value is a different question.
+pub(crate) fn adopt_exact_float_literal_width(e: &mut HirExpr, target: &HirType) -> bool {
+    if target.peel_nullable() != &HirType::F32 || !e.is_exact_in_single_precision() {
+        return false;
+    }
+    adopt_float_literal_width(e, &HirType::F32)
+}
+
 /// Lower a float literal with no target context — defaults to `f64`.
 /// Call sites that know the declared slot type call
 /// [`float_literal_with_target`] directly.

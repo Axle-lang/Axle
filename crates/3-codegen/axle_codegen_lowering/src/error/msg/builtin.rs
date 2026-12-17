@@ -105,14 +105,6 @@ pub const STRING_EQ_NATIVE_NO_VALUE: &str =
 pub const CMP_STRINGS_ORDERED_UNSUPPORTED: &str =
     "ordering comparison on strings reached codegen (sema should reject it)";
 
-/// `VectorBuiltin` lowering reached codegen with an unsupported
-/// `(elem, op)` combination — sema's `vector_builtins` dispatch must
-/// have let it through. Every legal pair is enumerated in
-/// `axle_codegen_lowering::vector_builtins`; new ops should add
-/// their lowering there rather than hit this branch.
-pub const VECTOR_BUILTIN_UNSUPPORTED_OP: &str =
-    "vector_builtins: (elem, op) combination has no lowering";
-
 /// `VectorBuiltin` reached codegen with the wrong number of args.
 /// Sema's `try_vector_method` enforces arity with E0715; if codegen
 /// sees a mismatch the check was bypassed (synthesised HIR site,
@@ -151,6 +143,29 @@ pub const VECTOR_DIV_GUARD_NO_REDUCE_VALUE: &str =
 /// itself routed somewhere other than `vec_type(lanes)`.
 pub const VECTOR_BUILTIN_BAD_LANE_TYPE: &str =
     "vector_builtins: lane shape did not lower to an LLVM vector type";
+
+/// A gather reached codegen with no constant element count on its call: the
+/// rewrite that mints it seeds one, and the lane guards compare against it.
+pub const GATHER_BUFFER_COUNT_NOT_CONSTANT: &str =
+    "vector_builtins: a gather carries no constant element count to guard its lanes against";
+
+/// An interleaved load names a record narrower than two elements, or a member
+/// the record does not hold: the rewrite that mints it validates both.
+pub const INTERLEAVED_MEMBER_OUTSIDE_RECORD: &str =
+    "vector_builtins: an interleaved load names a member outside its record";
+
+/// The records of an interleaved load span more lanes than a vector type counts.
+pub const INTERLEAVED_RECORDS_TOO_WIDE: &str =
+    "vector_builtins: an interleaved load spans more lanes than a vector holds";
+
+/// A lane address of a raw-address gather lowered to something other than an
+/// integer: the rewrite that mints the op admits `i64` addresses only.
+pub const GATHER_RAW_ADDRESS_NOT_AN_INTEGER: &str =
+    "vector_builtins: a raw-address gather lane address is not an integer";
+
+/// The vector of lane addresses a gather reads through could not be formed.
+pub const GATHER_ADDRESS_VECTOR_UNBUILDABLE: &str =
+    "vector_builtins: the lane addresses of a gather do not form a pointer vector";
 
 /// `VectorBuiltin::Fma` received a non-float element kind.
 /// Sema's `vector_builtins` dispatch rejects this with E0718; if
@@ -434,7 +449,6 @@ mod tests {
     #[test]
     fn test_vector_builtin_consts_are_pairwise_distinct() {
         let consts = [
-            VECTOR_BUILTIN_UNSUPPORTED_OP,
             VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA,
             VECTOR_SHUFFLE_MASK_NOT_VECTOR,
             VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED,

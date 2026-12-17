@@ -22,11 +22,11 @@ use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Int, Value, Vector};
 
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use crate::ProgramCodegen;
 
-pub(super) fn lower_movemask<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_movemask<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
@@ -62,7 +62,7 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
 /// Integer lanes only. A float-lane pair is never fused — the pass builds
 /// this op only over an `Eq` whose shape the [`lower_movemask`] arm would
 /// have accepted — and is rejected here on the same invariant.
-pub(super) fn lower_eq_movemask<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_eq_movemask<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],

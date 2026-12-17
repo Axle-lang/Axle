@@ -17,17 +17,17 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
 /// A value-receiver vector call whose arguments are already lowered.
-pub(super) struct VectorCall {
-    pub(super) shape: VectorShape,
-    pub(super) op: VectorOp,
-    pub(super) recv: HirExpr,
+pub(in super::super) struct VectorCall {
+    pub(in super::super) shape: VectorShape,
+    pub(in super::super) op: VectorOp,
+    pub(in super::super) recv: HirExpr,
     /// The trailing (non-receiver) arguments.
-    pub(super) extra: Vec<HirExpr>,
-    pub(super) span: Span,
+    pub(in super::super) extra: Vec<HirExpr>,
+    pub(in super::super) span: Span,
 }
 
 /// Arity guard for an instance op's trailing (non-receiver) args.
-pub(super) fn expect_arity(
+pub(in super::super) fn expect_arity(
     ctx: &mut LowerCtx,
     shape: VectorShape,
     op: VectorOp,
@@ -52,7 +52,7 @@ pub(super) fn expect_arity(
 /// Returns `true` when all match; a `false` result gates HIR
 /// construction so a shape-mismatched operand never reaches the
 /// element-wise codegen for `eq` / `fma`.
-pub(super) fn check_vec_operands(
+pub(in super::super) fn check_vec_operands(
     ctx: &mut LowerCtx,
     shape: VectorShape,
     op: VectorOp,
@@ -77,7 +77,12 @@ pub(super) fn check_vec_operands(
 
 /// Recovery node typed by the op's return shape (used on an arity miss
 /// for the receiver-only / `Eq` ops).
-pub(super) fn rec_err(ctx: &mut LowerCtx, shape: VectorShape, op: VectorOp, span: Span) -> HirExpr {
+pub(in super::super) fn rec_err(
+    ctx: &mut LowerCtx,
+    shape: VectorShape,
+    op: VectorOp,
+    span: Span,
+) -> HirExpr {
     ctx.make_error(span, op.result_type(shape))
 }
 
@@ -86,7 +91,7 @@ pub(super) fn rec_err(ctx: &mut LowerCtx, shape: VectorShape, op: VectorOp, span
 /// PRECONDITION: `v.len() == 1` (the `Extract` caller's `expect_arity(…,
 /// 1, …)`). `remove(0)` panics on an empty `v`, so the guard must stay
 /// upstream of this call.
-pub(super) fn extra_into_1(mut v: Vec<HirExpr>) -> HirExpr {
+pub(in super::super) fn extra_into_1(mut v: Vec<HirExpr>) -> HirExpr {
     v.remove(0)
 }
 
@@ -95,7 +100,7 @@ pub(super) fn extra_into_1(mut v: Vec<HirExpr>) -> HirExpr {
 /// PRECONDITION: `v.len() == 2` (the `Insert` caller's `expect_arity(…,
 /// 2, …)`). `remove(1)` precedes `remove(0)` so removing index 0 doesn't
 /// shift the old index 1 down; both panic without the upstream guard.
-pub(super) fn extra_into_2(mut v: Vec<HirExpr>) -> (HirExpr, HirExpr) {
+pub(in super::super) fn extra_into_2(mut v: Vec<HirExpr>) -> (HirExpr, HirExpr) {
     let b = v.remove(1);
     let a = v.remove(0);
     (a, b)
@@ -106,7 +111,7 @@ pub(super) fn extra_into_2(mut v: Vec<HirExpr>) -> (HirExpr, HirExpr) {
 /// (never a fabricated `"vector"` / `"<internal>"`) keep the message
 /// honest if a routing regression surfaces it; recovery is panic-free
 /// (CONV-023).
-pub(super) fn internal_dispatch_invariant(
+pub(in super::super) fn internal_dispatch_invariant(
     ctx: &mut LowerCtx,
     shape: VectorShape,
     op: VectorOp,

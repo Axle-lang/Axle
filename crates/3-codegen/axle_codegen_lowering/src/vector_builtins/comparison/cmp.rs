@@ -21,14 +21,14 @@ use axle_codegen_llvm_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;
 
-use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::optimization::fast_math;
+use crate::vector_builtins::{vec_llvm_ty, ProgramCodegen};
 
 /// The relation a lane-wise comparison op asks of each lane pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum LaneRelation {
+pub(in crate::vector_builtins) enum LaneRelation {
     /// `a.eq(b)`.
     Equal,
     /// `a.lt(b)`.
@@ -69,7 +69,7 @@ impl LaneRelation {
 /// `<lanes x int_elem>` (-1 where the relation holds, 0 elsewhere). The sext
 /// destination is `shape.integer_mask()`, the shape sema stamps on the call
 /// type, so a float-lane compare lands in the bit-equivalent integer vector.
-pub(super) fn lower_compare<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_compare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],

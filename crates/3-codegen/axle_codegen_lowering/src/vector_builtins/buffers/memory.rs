@@ -44,12 +44,12 @@ use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::ir::{Instruction, Value};
 use axle_codegen_llvm_kernel::{downcast, module};
 
-use super::{vec_llvm_ty, LaneBuffer, ProgramCodegen};
 use crate::aggregates::array::elem_alignment;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::mem::{compute_index_gep, GepPlan, IndexAccess};
 use crate::optimization::tbaa::AliasTag;
+use crate::vector_builtins::{vec_llvm_ty, LaneBuffer, ProgramCodegen};
 
 /// The alignment a `<L x T>` access at a free element index `i` is entitled
 /// to: the element's own, per the module `//!`.
@@ -62,7 +62,7 @@ fn lane_align(
 
 /// Element-aligns a lane `access` and, when `bytes` lets it state their type,
 /// tags it with the element's alias class — the module `//!`'s two sections.
-fn settle_lane_access<'ctx>(
+pub(in crate::vector_builtins) fn settle_lane_access<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     shape: VectorShape,
     access: Instruction<'ctx>,
@@ -71,16 +71,18 @@ fn settle_lane_access<'ctx>(
     if !access.set_alignment(lane_align(cg, shape)?) {
         return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
     }
+
     if AliasTag::of(bytes).states_the_bytes() {
         cg.mcg
             .tbaa
             .attach_lane_access(access, &shape.elem.to_hir_type())?;
     }
+
     Ok(())
 }
 
 /// `Tx<L>.load(buf, i)` — typed `<L x T>` load at `&buf[i]`.
-pub(super) fn lower_load<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_load<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
@@ -89,12 +91,15 @@ pub(super) fn lower_load<'ctx, 'hir>(
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
+
     let buf = &args[0];
     let idx = &args[1];
+
     // `load(buf, i)` reads L lanes from `i`: a single-element guard would be
     // wrong and the intrinsic is unchecked.
     let access = IndexAccess::unguarded(buf, idx, buffer.len_source);
     let plan = GepPlan::read(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
+
     // The bare pointer, and the type is restated on purpose: a lane load reads
     // `N` elements through an address that describes one. That reinterpretation
     // is the builtin's whole contract, so it is the one place a width other than
@@ -111,7 +116,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
 
 /// `Tx<L>.store(buf, i, v)` — typed `<L x T>` store at `&buf[i]`.
 /// Returns `Unit` (lowered as the `i8` constant zero).
-pub(super) fn lower_store<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
@@ -120,19 +125,24 @@ pub(super) fn lower_store<'ctx, 'hir>(
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
+
     let buf = &args[0];
     let idx = &args[1];
     let val_expr = &args[2];
+
     // Unchecked: `store(buf, i, v)` writes L lanes from `i` (see load).
     let access = IndexAccess::unguarded(buf, idx, buffer.len_source);
+
     // A store: the lanes must land in the buffer, not in a copy of it.
     let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
+
     // The bare pointer, for the reason the lane load takes one: `N` lanes are
     // written through an address that describes one element.
     let gep = compute_index_gep(cg, access, plan)?.ptr();
     let val = cg.lower_expr(val_expr)?;
     let inst = cg.ir().store(gep, val)?;
     settle_lane_access(cg, shape, inst, buffer.bytes)?;
+
     // Store returns `Unit`, so value-flow stays uniform with scalar statements.
     Ok(cg.unit_placeholder())
 }
@@ -141,7 +151,7 @@ pub(super) fn lower_store<'ctx, 'hir>(
 /// non-zero, stored one after another from `&buf[i]` through
 /// `llvm.masked.compressstore`. Args `[buf, idx, mask, v]`. Unchecked, on the
 /// contract `store` follows; nothing past the selected lanes is written.
-pub(super) fn lower_store_compressed<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_store_compressed<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
@@ -150,6 +160,7 @@ pub(super) fn lower_store_compressed<'ctx, 'hir>(
     let [buf, idx, mask, val] = args else {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     };
+
     let access = IndexAccess::unguarded(buf, idx, buffer.len_source);
     let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
     let gep = compute_index_gep(cg, access, plan)?.ptr();

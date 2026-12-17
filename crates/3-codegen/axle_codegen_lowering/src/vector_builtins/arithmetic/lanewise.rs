@@ -25,13 +25,13 @@ use axle_codegen_llvm_kernel::types::{IntRepr, VectorRepr};
 use axle_codegen_llvm_kernel::widths::SignFill;
 use axle_codegen_llvm_kernel::{downcast, module};
 
-use super::{call_intrinsic, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use crate::vector_builtins::{call_intrinsic, vec_llvm_ty, ProgramCodegen};
 
 /// A lane-wise op that is one lane-generic LLVM intrinsic.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum LaneIntrinsic {
+pub(in crate::vector_builtins) enum LaneIntrinsic {
     Min,
     Max,
     Abs,
@@ -80,7 +80,7 @@ impl LaneIntrinsic {
 }
 
 /// `recv.op(args…)` for an op that is one lane-generic intrinsic.
-pub(super) fn lower_intrinsic<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_intrinsic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: VectorOp,
     shape: VectorShape,
@@ -107,7 +107,7 @@ pub(super) fn lower_intrinsic<'ctx, 'hir>(
 
 /// `a.mulHigh(b)`: both operands extended to twice the lane width by the
 /// lane's signedness, multiplied exactly there, and the high half kept.
-pub(super) fn lower_mul_high<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_mul_high<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
@@ -139,7 +139,7 @@ pub(super) fn lower_mul_high<'ctx, 'hir>(
 /// `a.dotPairs(b)`: lanes sign-extended to the pair-sum width, multiplied,
 /// and lane `2i` added to lane `2i + 1`. The sum wraps, as the instruction it
 /// selects to does.
-pub(super) fn lower_dot_pairs<'ctx, 'hir>(
+pub(in crate::vector_builtins) fn lower_dot_pairs<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
@@ -165,7 +165,7 @@ pub(super) fn lower_dot_pairs<'ctx, 'hir>(
 
 /// Call the `llvm.<stem>` intrinsic overloaded on `shape`'s vector type,
 /// answering that same type.
-pub(super) fn call_lane_intrinsic<'ctx>(
+pub(in crate::vector_builtins) fn call_lane_intrinsic<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     stem: &str,
     shape: VectorShape,
@@ -182,7 +182,7 @@ pub(super) fn call_lane_intrinsic<'ctx>(
     )?)
 }
 
-pub(super) fn lower_vector<'ctx>(
+pub(in crate::vector_builtins) fn lower_vector<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     arg: &HirExpr,
 ) -> Result<Vector<'ctx>, CodegenError> {
@@ -193,7 +193,7 @@ pub(super) fn lower_vector<'ctx>(
     )?)
 }
 
-pub(super) fn two_operands<'ctx>(
+pub(in crate::vector_builtins) fn two_operands<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     args: &[HirExpr],
 ) -> Result<(Vector<'ctx>, Vector<'ctx>), CodegenError> {

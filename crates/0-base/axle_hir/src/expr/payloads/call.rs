@@ -21,3 +21,11 @@ pub struct HirCallExpr {
     /// qualifier). Defaults pessimistic until the analysis runs.
     pub effect: CallEffect,
 }
+
+impl HirCallExpr {
+    /// The argument a body-less call writes through — the buffer of a vector
+    /// or word store — read off the target's declared position.
+    pub fn written_argument(&self) -> Option<&HirExpr> {
+        self.args.get(self.target.written_argument()?)
+    }
+}

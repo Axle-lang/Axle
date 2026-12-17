@@ -1,6 +1,6 @@
-//! The vector shapes whose fused multiply-add and horizontal reductions run in
-//! a CPU-dispatched runtime kernel (`axle_runtime::simd_dispatch`) rather than
-//! as an inline LLVM intrinsic.
+//! The vector shapes whose fused multiply-add runs in a CPU-dispatched runtime
+//! kernel (`axle_runtime::simd_dispatch`) rather than as an inline LLVM
+//! intrinsic, on a target compiled without FMA.
 //!
 //! The set is typed here and must stay equal to
 //! `axle_common::limits::SIMD_DISPATCH_SHAPES`, the list the runtime registers
@@ -14,7 +14,7 @@ use crate::ProgramCodegen;
 
 /// A shape the runtime holds a kernel for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum RuntimeKernel {
+pub(in crate::vector_builtins) enum RuntimeKernel {
     F32x4,
     F32x8,
     F64x2,
@@ -25,7 +25,7 @@ impl RuntimeKernel {
     const ALL: [Self; 4] = [Self::F32x4, Self::F32x8, Self::F64x2, Self::F64x4];
 
     /// The kernel serving `shape`, or `None` for a shape LLVM lowers inline.
-    pub(super) fn of(shape: VectorShape) -> Option<Self> {
+    pub(in crate::vector_builtins) fn of(shape: VectorShape) -> Option<Self> {
         Self::ALL.into_iter().find(|kernel| kernel.shape() == shape)
     }
 
@@ -34,7 +34,10 @@ impl RuntimeKernel {
     /// Only when the target lacks FMA: with it, `llvm.fma` is one instruction
     /// per vector and the kernel would add a spill of three operands, an
     /// indirect call and a reload for the same single-rounded answer.
-    pub(super) fn for_fma(cg: &ProgramCodegen<'_, '_>, shape: VectorShape) -> Option<Self> {
+    pub(in crate::vector_builtins) fn for_fma(
+        cg: &ProgramCodegen<'_, '_>,
+        shape: VectorShape,
+    ) -> Option<Self> {
         Self::of(shape).filter(|_| !cg.opts.simd.has_fma)
     }
 

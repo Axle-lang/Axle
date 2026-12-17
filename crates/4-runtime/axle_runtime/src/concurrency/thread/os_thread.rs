@@ -37,6 +37,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use crate::exception::verbose;
 use crate::host::{cpu_count, llc};
 use crate::profile;
+use crate::simd_dispatch::level_cap;
 use crate::sync::Mutex;
 
 /// What a spawned thread publishes for its joiner.
@@ -131,6 +132,7 @@ where
     llc::prime();
     profile::prime();
     cpu_count::prime();
+    level_cap::prime();
 
     let shared = Arc::new(Shared {
         done: AtomicBool::new(false),
@@ -142,6 +144,7 @@ where
         on_end,
         shared: shared.clone(),
     });
+
     // Erased to one concrete entry point, so the platform side has a
     // single `extern` signature to name whatever `T` and `F` are.
     let raw = Box::into_raw(Box::new(payload)).cast::<ffi::c_void>();
@@ -185,6 +188,7 @@ where
             on_end,
             shared,
         } = *self;
+
         // A Rust panic must not unwind past the platform's entry point:
         // unwinding across an `extern` boundary is undefined, and the
         // thread would take the process with it. Caught here, the missing
@@ -196,6 +200,7 @@ where
             }
             body()
         };
+
         if let Ok(value) = catch_unwind(AssertUnwindSafe(named_body)) {
             *shared.outcome.lock() = Some(value);
         }
@@ -398,17 +403,28 @@ mod tests {
 
     #[test]
     fn test_a_body_gets_the_stack_it_was_promised() {
-        // A recursion that fits comfortably inside `STACK_BYTES` and would
-        // not inside a small platform default. Recursive rather than a big
-        // local so the optimiser cannot fold the frames away.
-        fn deep(n: u32, acc: u64) -> u64 {
-            let pad = [n as u64; 64];
-            if n == 0 {
-                return acc + pad[0];
+        /// Stack to consume: above the 1 MiB a Windows executable hands a thread
+        /// by default, below the `STACK_BYTES` the thread was promised.
+        const STACK_TO_USE: usize = STACK_BYTES / 4 * 3;
+
+        // The depth is measured as the distance between the address of a local in
+        // the first frame and in the current one, so it holds whatever size a
+        // frame takes in this build profile. The `max` after the call keeps the
+        // recursion from being a tail call.
+        fn descend(base: usize) -> usize {
+            let marker = core::hint::black_box(0u8);
+            let used = base.abs_diff(core::ptr::addr_of!(marker) as usize);
+            match used >= STACK_TO_USE {
+                true => used,
+                false => descend(base).max(used),
             }
-            deep(n - 1, acc.wrapping_add(pad[63]))
         }
-        let h = spawn("", || deep(1200, 0)).expect("the platform creates a thread");
-        assert!(h.join().is_ok(), "the promised stack was not there");
+        let h = spawn("", || {
+            let marker = core::hint::black_box(0u8);
+            descend(core::ptr::addr_of!(marker) as usize)
+        })
+        .expect("the platform creates a thread");
+        let used = h.join().expect("the promised stack was not there");
+        assert!(used >= STACK_TO_USE);
     }
 }

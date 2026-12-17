@@ -184,6 +184,13 @@ impl HirProgram {
         self.requires_zero_init = requires_zero_init;
     }
 
+    /// Record that the program holds vector code, so `main` opens with the
+    /// SIMD dispatch init: the lowering of a vector builtin. The flag only
+    /// rises.
+    pub fn set_uses_simd(&mut self) {
+        self.uses_simd = true;
+    }
+
     /// Publish [`Self::thread_local_shared_classes`]; `hir_analyses::thread_locality`
     /// alone concludes it.
     pub fn set_thread_local_shared_classes(&mut self, classes: HashSet<TypeId>) {
