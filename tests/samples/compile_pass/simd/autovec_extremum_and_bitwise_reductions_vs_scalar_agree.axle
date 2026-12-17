@@ -1,0 +1,112 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorised reductions (`min`, `max`, `*`, `&`, `|`, `^`) × every
+// remainder length — CROSS-CHECKED against `while` twins that stay scalar.
+//
+// Each reduction splits into independent lane partials and combines them after
+// the loop; an idempotent operator starts every lane from the accumulator, the
+// others from their identity. That is exact for integers in any order, so each
+// result must equal the scalar fold bit for bit at every length — including the
+// short lengths where no full vector runs, and the exact multiples where there is
+// no remainder. The data holds INT_MAX and INT_MIN so a lane that compared or
+// wrapped differently is visible.
+//
+// exit codes: the number of the reduction that disagreed, times 100, plus the
+// length it disagreed at.
+
+fn maximum(a : i32[], n : i32) : i32 {
+    var m : i32 = -2147483647 - 1;
+    for (i of 0..n) {
+        if (a[i] > m) { m = a[i]; }
+    }
+    return m;
+}
+
+fn minimum(a : i32[], n : i32) : i32 {
+    var m : i32 = 2147483647;
+    for (i of 0..n) {
+        m = a[i] < m ? a[i] : m;
+    }
+    return m;
+}
+
+fn product(a : i32[], n : i32) : i32 {
+    var p : i32 = 1;
+    for (i of 0..n) {
+        p = p * a[i];
+    }
+    return p;
+}
+
+fn all_bits(a : i32[], n : i32) : i32 {
+    var r : i32 = -1;
+    for (i of 0..n) {
+        r = r & a[i];
+    }
+    return r;
+}
+
+fn any_bits(a : i32[], n : i32) : i32 {
+    var r : i32 = 0;
+    for (i of 0..n) {
+        r = r | a[i];
+    }
+    return r;
+}
+
+fn parity(a : i32[], n : i32) : i32 {
+    var r : i32 = 0;
+    for (i of 0..n) {
+        r = r ^ a[i];
+    }
+    return r;
+}
+
+fn scalar_fold(a : i32[], n : i32, which : i32) : i32 {
+    var r : i32 = 0;
+    if (which == 1) { r = -2147483647 - 1; }
+    if (which == 2) { r = 2147483647; }
+    if (which == 3) { r = 1; }
+    if (which == 4) { r = -1; }
+    var i : i32 = 0;
+    while (i < n) {
+        let x : i32 = a[i];
+        if (which == 1) { if (x > r) { r = x; } }
+        if (which == 2) { if (x < r) { r = x; } }
+        if (which == 3) { r = r * x; }
+        if (which == 4) { r = r & x; }
+        if (which == 5) { r = r | x; }
+        if (which == 6) { r = r ^ x; }
+        i = i + 1;
+    }
+    return r;
+}
+
+fn reduced(a : i32[], n : i32, which : i32) : i32 {
+    if (which == 1) { return maximum(a, n); }
+    if (which == 2) { return minimum(a, n); }
+    if (which == 3) { return product(a, n); }
+    if (which == 4) { return all_bits(a, n); }
+    if (which == 5) { return any_bits(a, n); }
+    return parity(a, n);
+}
+
+fn main() : i32 {
+    var a : i32[] = new i32[100];
+    var seed : i32 = 99991;
+    for (i of 0..100) {
+        seed = seed * 1664525 + 1013904223;
+        a[i] = seed | 3;
+    }
+    a[17] = 2147483647;
+    a[58] = -2147483647 - 1;
+    a[59] = -2147483647 - 1;
+
+    for (which of 1..7) {
+        for (n of 0..100) {
+            if (reduced(a, n, which) != scalar_fold(a, n, which)) {
+                return which * 100 + n;
+            }
+        }
+    }
+    return 0;
+}

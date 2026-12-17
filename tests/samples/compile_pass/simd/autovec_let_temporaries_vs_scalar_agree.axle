@@ -1,0 +1,89 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorisation × `let` temporaries × wrapping edge values —
+// CROSS-CHECKED against a hand-written scalar twin.
+//
+// The body binds three temporaries and stores `s * s - x`, a shape the rewrite
+// carries as vector locals read by every use. Two vectorised forms are compared
+// with the twin, which is a `while` loop and so stays scalar:
+//   * `lanes`  — runtime count over parameters: guards restated, scalar tail;
+//   * `w` loop — literal count over fresh, distinct arrays: an overlapping final
+//     vector replaces the tail (53 is a multiple of no lane count).
+// The inputs hold INT_MAX, INT_MIN and -1 so a lane that wrapped differently from
+// the scalar loop is visible.
+//
+// exit codes:
+//  1 — the runtime-count vector loop and the scalar twin differ at some index
+//  2 — the literal-count vector loop and the scalar twin differ at some index
+//  3 — an element was written more than once and so went wrong (the in-place twin)
+
+fn lanes(mut d : i32[], a : i32[], b : i32[], n : i32) : i32 {
+    for (i of 0..n) {
+        let x : i32 = a[i];
+        let y : i32 = b[i];
+        let s : i32 = x + y;
+        d[i] = s * s - x;
+    }
+    return 0;
+}
+
+fn twin(mut d : i32[], a : i32[], b : i32[], n : i32) : i32 {
+    var i : i32 = 0;
+    while (i < n) {
+        let x : i32 = a[i];
+        let y : i32 = b[i];
+        let s : i32 = x + y;
+        d[i] = s * s - x;
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    var a : i32[] = new i32[53];
+    var b : i32[] = new i32[53];
+    var v : i32[] = new i32[53];
+    var w : i32[] = new i32[53];
+    var t : i32[] = new i32[53];
+    var seed : i32 = 12345;
+    for (i of 0..53) {
+        seed = seed * 1664525 + 1013904223;
+        a[i] = seed;
+        seed = seed * 1664525 + 1013904223;
+        b[i] = seed;
+    }
+    a[0] = 2147483647;
+    b[0] = 2147483647;
+    a[1] = -2147483647 - 1;
+    b[1] = -2147483647 - 1;
+    a[2] = -1;
+    b[2] = 1;
+
+    lanes(mut v, a, b, 53);
+    twin(mut t, a, b, 53);
+    for (i of 0..53) {
+        let x : i32 = a[i];
+        let y : i32 = b[i];
+        let s : i32 = x + y;
+        w[i] = s * s - x;
+    }
+
+    for (i of 0..53) {
+        if (v[i] != t[i]) { return 1; }
+    }
+    for (i of 0..53) {
+        if (w[i] != t[i]) { return 2; }
+    }
+
+    // In place: a replayed element would be bumped twice.
+    var c : i32[] = new i32[53];
+    for (i of 0..53) {
+        c[i] = i;
+    }
+    for (i of 0..53) {
+        c[i] = c[i] * 3 + 1;
+    }
+    for (i of 0..53) {
+        if (c[i] != i * 3 + 1) { return 3; }
+    }
+    return 0;
+}

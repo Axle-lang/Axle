@@ -1,0 +1,110 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorised COUNTED `while` × the counter read after the loop ×
+// trip counts that are not a multiple of the lane width — CROSS-CHECKED against
+// a `for … of` twin the rewrite is told to leave scalar.
+//
+// A `while (i < n) { …; i = i + 1; }` seeded by the `let` above it is the range
+// `lo..n` with its step in the body. The rewrite takes the step out of the
+// body, so no loop it builds writes the counter: it is set
+// once after them, to the end of the range, or left at its seed when the range
+// is empty. The function returns the counter, so a rewrite that forgot to set
+// it, or set it to the aligned end of the vector span, is read directly.
+//
+// Three forms cross the same sizes: `<` from zero, `<=` from zero, and `<` from a
+// literal other than zero. The sizes include an empty range, one shorter than the
+// seed, a single element, the lane width and its neighbours, and a negative bound.
+//
+// exit codes (k is the index of the size that failed, 10·(k+1) + the cause):
+//  1/3/5 — the counter after the loop differs from what the scalar loop leaves
+//  2/4/6 — the elements written differ from the scalar twin's
+
+fn counted(mut d : i32[], s : i32[], n : i32) : i32 {
+    var i : i32 = 0;
+    while (i < n) {
+        d[i] = s[i] * 3 + 1;
+        i = i + 1;
+    }
+    return i;
+}
+
+fn counted_inclusive(mut d : i32[], s : i32[], n : i32) : i32 {
+    var i : i32 = 0;
+    while (i <= n) {
+        d[i] = s[i] * 3 + 1;
+        i = i + 1;
+    }
+    return i;
+}
+
+fn counted_from_five(mut d : i32[], s : i32[], n : i32) : i32 {
+    var i : i32 = 5;
+    while (i < n) {
+        d[i] = s[i] * 3 + 1;
+        i = i + 1;
+    }
+    return i;
+}
+
+// The same computation over `first..end`, kept scalar.
+fn scalar_twin(mut d : i32[], s : i32[], first : i32, end : i32) : void {
+    @vectorize(disable)
+    for (i of first..end) {
+        d[i] = s[i] * 3 + 1;
+    }
+}
+
+fn differences(a : i32[], b : i32[]) : i32 {
+    var diff : i32 = 0;
+    for (i of 0..40) {
+        if (a[i] != b[i]) { diff = diff + 1; }
+    }
+    return diff;
+}
+
+fn check(n : i32) : i32 {
+    var s : i32[] = new i32[40];
+    for (i of 0..40) {
+        s[i] = i * 7 - 5;
+    }
+
+    // `i < n` from 0: the counter ends at n, or stays 0 when n is not positive.
+    var d : i32[] = new i32[40];
+    var t : i32[] = new i32[40];
+    let after : i32 = counted(mut d, s, n);
+    scalar_twin(mut t, s, 0, n);
+    var want : i32 = n;
+    if (want < 0) { want = 0; }
+    if (after != want) { return 1; }
+    if (differences(d, t) != 0) { return 2; }
+
+    // `i <= n` from 0: the counter ends at n + 1, or stays 0 when n is negative.
+    var di : i32[] = new i32[40];
+    var ti : i32[] = new i32[40];
+    let after_inclusive : i32 = counted_inclusive(mut di, s, n);
+    scalar_twin(mut ti, s, 0, n + 1);
+    var want_inclusive : i32 = n + 1;
+    if (n < 0) { want_inclusive = 0; }
+    if (after_inclusive != want_inclusive) { return 3; }
+    if (differences(di, ti) != 0) { return 4; }
+
+    // `i < n` from 5: the counter ends at n, or stays 5 when n is not above 5.
+    var df : i32[] = new i32[40];
+    var tf : i32[] = new i32[40];
+    let after_five : i32 = counted_from_five(mut df, s, n);
+    scalar_twin(mut tf, s, 5, n);
+    var want_five : i32 = n;
+    if (want_five < 5) { want_five = 5; }
+    if (after_five != want_five) { return 5; }
+    if (differences(df, tf) != 0) { return 6; }
+
+    return 0;
+}
+
+fn main() : i32 {
+    let sizes : i32[] = [0, 1, 3, 4, 5, 7, 8, 9, 13, 16, 17, 37, -2];
+    for (k of 0..13) {
+        let failed : i32 = check(sizes[k]);
+        if (failed != 0) { return 10 * (k + 1) + failed; }
+    }
+    return 0;
+}

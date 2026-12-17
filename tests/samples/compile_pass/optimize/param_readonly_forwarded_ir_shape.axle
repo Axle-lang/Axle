@@ -1,3 +1,4 @@
+// EXPECTED_EXIT: 0
 // A read-only struct parameter handed on whole to a callee that only reads it
 // is passed as the storage the function was itself given: the callee reads the
 // bytes its caller already copied, so no second slot is filled for the call.

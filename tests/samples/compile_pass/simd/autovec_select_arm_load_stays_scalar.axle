@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A conditional arm that loads an element nothing else in the iteration reads
+// must stay scalar.
+//
+// `d[i] = c[i] > 0 ? a[i] : 0` runs over 64 indices, but `c[i] > 0` holds only for
+// the first 40, the length of `a`. The scalar loop never reads `a[40..63]`. A
+// vector select evaluates both arms for every lane, so a vectorised loop would
+// load `a` past its end and its restated bounds guard would trap. The rewrite
+// refuses the loop, so the guard stays where the program put it — behind the
+// condition — and the program runs to the end.
+//
+// exit codes:
+//  1 — the program trapped, or the stored values are wrong
+
+fn gate(mut d : i32[], c : i32[], a : i32[], n : i32) : i32 {
+    for (i of 0..n) {
+        d[i] = c[i] > 0 ? a[i] : 0;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    var c : i32[] = new i32[64];
+    var a : i32[] = new i32[40];
+    var d : i32[] = new i32[64];
+    for (i of 0..64) {
+        c[i] = 0;
+        if (i < 40) { c[i] = 1; }
+    }
+    for (i of 0..40) {
+        a[i] = i + 100;
+    }
+    gate(mut d, c, a, 64);
+    for (i of 0..40) {
+        if (d[i] != i + 100) { return 1; }
+    }
+    for (i of 40..64) {
+        if (d[i] != 0) { return 1; }
+    }
+    return 0;
+}

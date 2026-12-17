@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// The index additions of a vectorised loop carry the overflow flags a guarded
+// read proves, and only those.
+//
+// `guarded_total` reads `a[i]`: the scalar read was guarded, the vector loop
+// restates the guard once, and each interleaved chain forms `counter + 4`,
+// `counter + 8`, `counter + 12` from a counter that starts at zero and never
+// passes the range's end — an addition that wraps in neither sense.
+// `ahead_total` reads `a[i + 1]`: the same guard, but the range's end is only
+// known at run time, so an index one past it may leave the counter's type and
+// its additions keep the language's wrapping. The IR guard reads both functions.
+
+fn guarded_total(a : i32[], n : i32) : i32 {
+    var total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[i];
+    }
+    return total;
+}
+
+fn ahead_total(a : i32[], n : i32) : i32 {
+    var total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[i + 1];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    var a : i32[] = new i32[40];
+    for (k of 0..40) {
+        a[k] = k;
+    }
+    if (guarded_total(a, 30) != 435) { return 1; }
+    if (ahead_total(a, 30) != 465) { return 2; }
+    return 0;
+}

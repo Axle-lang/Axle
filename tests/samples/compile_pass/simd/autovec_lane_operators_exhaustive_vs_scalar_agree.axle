@@ -1,0 +1,1897 @@
+// EXPECTED_EXIT: 0
+// Adversarial agreement of the lane operators the vector rewrite builds: shifts
+// by a literal at both ends of every lane width, shifts by a count a parameter
+// holds, and negation on every signed and float lane. Each vector loop is
+// compared, element by element and past the end of its range, with a scalar twin
+// carrying `@vectorize(disable)`, for every length from 0 to 37 so each tail
+// shape (none, one element, a vector less one) is met. A destination holds a
+// sentinel beyond `n`, so a lane written past the range shows.
+
+fn same(a : f64, b : f64) : bool {
+    if (a != a) { return b != b; }
+    if (a != b) { return false; }
+    if (a != 0.0) { return true; }
+    return 1.0 / a == 1.0 / b;
+}
+
+fn fill_i8(mut a : i8[]) {
+    let specials : i64[] = [0, 1, -1, 127, 128, 255, -128, 32767, -32768, 65535, 2147483647, -2147483648];
+    for (k of 0..40) {
+        if (k < 12) { a[k] = specials[k] as i8; }
+        else { a[k] = ((k as i64) * 40503 - 777777) as i8; }
+    }
+}
+
+fn sentinel_i8(mut a : i8[]) {
+    for (k of 0..40) { a[k] = (85 + k) as i8; }
+}
+
+fn eq_i8(a : i8[], b : i8[]) : bool {
+    for (k of 0..40) { if (a[k] != b[k]) { return false; } }
+    return true;
+}
+
+fn fill_i16(mut a : i16[]) {
+    let specials : i64[] = [0, 1, -1, 127, 128, 255, -128, 32767, -32768, 65535, 2147483647, -2147483648];
+    for (k of 0..40) {
+        if (k < 12) { a[k] = specials[k] as i16; }
+        else { a[k] = ((k as i64) * 40503 - 777777) as i16; }
+    }
+}
+
+fn sentinel_i16(mut a : i16[]) {
+    for (k of 0..40) { a[k] = (85 + k) as i16; }
+}
+
+fn eq_i16(a : i16[], b : i16[]) : bool {
+    for (k of 0..40) { if (a[k] != b[k]) { return false; } }
+    return true;
+}
+
+fn fill_i32(mut a : i32[]) {
+    let specials : i64[] = [0, 1, -1, 127, 128, 255, -128, 32767, -32768, 65535, 2147483647, -2147483648];
+    for (k of 0..40) {
+        if (k < 12) { a[k] = specials[k] as i32; }
+        else { a[k] = ((k as i64) * 40503 - 777777) as i32; }
+    }
+}
+
+fn sentinel_i32(mut a : i32[]) {
+    for (k of 0..40) { a[k] = (85 + k) as i32; }
+}
+
+fn eq_i32(a : i32[], b : i32[]) : bool {
+    for (k of 0..40) { if (a[k] != b[k]) { return false; } }
+    return true;
+}
+
+fn fill_i64(mut a : i64[]) {
+    let specials : i64[] = [0, 1, -1, 127, 128, 255, -128, 32767, -32768, 65535, 2147483647, -2147483648];
+    for (k of 0..40) {
+        if (k < 12) { a[k] = specials[k] as i64; }
+        else { a[k] = ((k as i64) * 40503 - 777777) as i64; }
+    }
+}
+
+fn sentinel_i64(mut a : i64[]) {
+    for (k of 0..40) { a[k] = (85 + k) as i64; }
+}
+
+fn eq_i64(a : i64[], b : i64[]) : bool {
+    for (k of 0..40) { if (a[k] != b[k]) { return false; } }
+    return true;
+}
+
+fn fill_u8(mut a : u8[]) {
+    let specials : i64[] = [0, 1, -1, 127, 128, 255, -128, 32767, -32768, 65535, 2147483647, -2147483648];
+    for (k of 0..40) {
+        if (k < 12) { a[k] = specials[k] as u8; }
+        else { a[k] = ((k as i64) * 40503 - 777777) as u8; }
+    }
+}
+
+fn sentinel_u8(mut a : u8[]) {
+    for (k of 0..40) { a[k] = (85 + k) as u8; }
+}
+
+fn eq_u8(a : u8[], b : u8[]) : bool {
+    for (k of 0..40) { if (a[k] != b[k]) { return false; } }
+    return true;
+}
+
+fn fill_u16(mut a : u16[]) {
+    let specials : i64[] = [0, 1, -1, 127, 128, 255, -128, 32767, -32768, 65535, 2147483647, -2147483648];
+    for (k of 0..40) {
+        if (k < 12) { a[k] = specials[k] as u16; }
+        else { a[k] = ((k as i64) * 40503 - 777777) as u16; }
+    }
+}
+
+fn sentinel_u16(mut a : u16[]) {
+    for (k of 0..40) { a[k] = (85 + k) as u16; }
+}
+
+fn eq_u16(a : u16[], b : u16[]) : bool {
+    for (k of 0..40) { if (a[k] != b[k]) { return false; } }
+    return true;
+}
+
+fn fill_u32(mut a : u32[]) {
+    let specials : i64[] = [0, 1, -1, 127, 128, 255, -128, 32767, -32768, 65535, 2147483647, -2147483648];
+    for (k of 0..40) {
+        if (k < 12) { a[k] = specials[k] as u32; }
+        else { a[k] = ((k as i64) * 40503 - 777777) as u32; }
+    }
+}
+
+fn sentinel_u32(mut a : u32[]) {
+    for (k of 0..40) { a[k] = (85 + k) as u32; }
+}
+
+fn eq_u32(a : u32[], b : u32[]) : bool {
+    for (k of 0..40) { if (a[k] != b[k]) { return false; } }
+    return true;
+}
+
+fn fill_u64(mut a : u64[]) {
+    let specials : i64[] = [0, 1, -1, 127, 128, 255, -128, 32767, -32768, 65535, 2147483647, -2147483648];
+    for (k of 0..40) {
+        if (k < 12) { a[k] = specials[k] as u64; }
+        else { a[k] = ((k as i64) * 40503 - 777777) as u64; }
+    }
+}
+
+fn sentinel_u64(mut a : u64[]) {
+    for (k of 0..40) { a[k] = (85 + k) as u64; }
+}
+
+fn eq_u64(a : u64[], b : u64[]) : bool {
+    for (k of 0..40) { if (a[k] != b[k]) { return false; } }
+    return true;
+}
+
+fn fill_f32(mut a : f32[]) {
+    let specials : i64[] = [0, 1, -1, 127, 128, 255, -128, 32767, -32768, 65535, 2147483647, -2147483648];
+    for (k of 0..40) {
+        if (k < 12) { a[k] = specials[k] as f32; }
+        else { a[k] = ((k as i64) * 40503 - 777777) as f32; }
+    }
+}
+
+fn sentinel_f32(mut a : f32[]) {
+    for (k of 0..40) { a[k] = (85 + k) as f32; }
+}
+
+fn eq_f32(a : f32[], b : f32[]) : bool {
+    for (k of 0..40) { if (!same(a[k] as f64, b[k] as f64)) { return false; } }
+    return true;
+}
+
+fn fill_f64(mut a : f64[]) {
+    let specials : i64[] = [0, 1, -1, 127, 128, 255, -128, 32767, -32768, 65535, 2147483647, -2147483648];
+    for (k of 0..40) {
+        if (k < 12) { a[k] = specials[k] as f64; }
+        else { a[k] = ((k as i64) * 40503 - 777777) as f64; }
+    }
+}
+
+fn sentinel_f64(mut a : f64[]) {
+    for (k of 0..40) { a[k] = (85 + k) as f64; }
+}
+
+fn eq_f64(a : f64[], b : f64[]) : bool {
+    for (k of 0..40) { if (!same(a[k] as f64, b[k] as f64)) { return false; } }
+    return true;
+}
+
+fn shl1_i8_v(mut d : i8[], s : i8[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shl1_i8_s(mut d : i8[], s : i8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shr1_i8_v(mut d : i8[], s : i8[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shr1_i8_s(mut d : i8[], s : i8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shl7_i8_v(mut d : i8[], s : i8[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 7; }
+}
+
+fn shl7_i8_s(mut d : i8[], s : i8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 7; }
+}
+
+fn shr7_i8_v(mut d : i8[], s : i8[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 7; }
+}
+
+fn shr7_i8_s(mut d : i8[], s : i8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 7; }
+}
+
+fn shl1_i16_v(mut d : i16[], s : i16[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shl1_i16_s(mut d : i16[], s : i16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shr1_i16_v(mut d : i16[], s : i16[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shr1_i16_s(mut d : i16[], s : i16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shl15_i16_v(mut d : i16[], s : i16[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 15; }
+}
+
+fn shl15_i16_s(mut d : i16[], s : i16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 15; }
+}
+
+fn shr15_i16_v(mut d : i16[], s : i16[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 15; }
+}
+
+fn shr15_i16_s(mut d : i16[], s : i16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 15; }
+}
+
+fn shl1_i32_v(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shl1_i32_s(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shr1_i32_v(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shr1_i32_s(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shl31_i32_v(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 31; }
+}
+
+fn shl31_i32_s(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 31; }
+}
+
+fn shr31_i32_v(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 31; }
+}
+
+fn shr31_i32_s(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 31; }
+}
+
+fn shl1_i64_v(mut d : i64[], s : i64[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shl1_i64_s(mut d : i64[], s : i64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shr1_i64_v(mut d : i64[], s : i64[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shr1_i64_s(mut d : i64[], s : i64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shl63_i64_v(mut d : i64[], s : i64[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 63; }
+}
+
+fn shl63_i64_s(mut d : i64[], s : i64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 63; }
+}
+
+fn shr63_i64_v(mut d : i64[], s : i64[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 63; }
+}
+
+fn shr63_i64_s(mut d : i64[], s : i64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 63; }
+}
+
+fn shl1_u8_v(mut d : u8[], s : u8[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shl1_u8_s(mut d : u8[], s : u8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shr1_u8_v(mut d : u8[], s : u8[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shr1_u8_s(mut d : u8[], s : u8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shl7_u8_v(mut d : u8[], s : u8[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 7; }
+}
+
+fn shl7_u8_s(mut d : u8[], s : u8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 7; }
+}
+
+fn shr7_u8_v(mut d : u8[], s : u8[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 7; }
+}
+
+fn shr7_u8_s(mut d : u8[], s : u8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 7; }
+}
+
+fn shl1_u16_v(mut d : u16[], s : u16[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shl1_u16_s(mut d : u16[], s : u16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shr1_u16_v(mut d : u16[], s : u16[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shr1_u16_s(mut d : u16[], s : u16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shl15_u16_v(mut d : u16[], s : u16[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 15; }
+}
+
+fn shl15_u16_s(mut d : u16[], s : u16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 15; }
+}
+
+fn shr15_u16_v(mut d : u16[], s : u16[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 15; }
+}
+
+fn shr15_u16_s(mut d : u16[], s : u16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 15; }
+}
+
+fn shl1_u32_v(mut d : u32[], s : u32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shl1_u32_s(mut d : u32[], s : u32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shr1_u32_v(mut d : u32[], s : u32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shr1_u32_s(mut d : u32[], s : u32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shl31_u32_v(mut d : u32[], s : u32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 31; }
+}
+
+fn shl31_u32_s(mut d : u32[], s : u32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 31; }
+}
+
+fn shr31_u32_v(mut d : u32[], s : u32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 31; }
+}
+
+fn shr31_u32_s(mut d : u32[], s : u32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 31; }
+}
+
+fn shl1_u64_v(mut d : u64[], s : u64[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shl1_u64_s(mut d : u64[], s : u64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 1; }
+}
+
+fn shr1_u64_v(mut d : u64[], s : u64[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shr1_u64_s(mut d : u64[], s : u64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 1; }
+}
+
+fn shl63_u64_v(mut d : u64[], s : u64[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] << 63; }
+}
+
+fn shl63_u64_s(mut d : u64[], s : u64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] << 63; }
+}
+
+fn shr63_u64_v(mut d : u64[], s : u64[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >> 63; }
+}
+
+fn shr63_u64_s(mut d : u64[], s : u64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >> 63; }
+}
+
+fn ushr1_i8_v(mut d : i8[], s : i8[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >>> 1; }
+}
+
+fn ushr1_i8_s(mut d : i8[], s : i8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >>> 1; }
+}
+
+fn ushr7_i8_v(mut d : i8[], s : i8[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >>> 7; }
+}
+
+fn ushr7_i8_s(mut d : i8[], s : i8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >>> 7; }
+}
+
+fn ushr1_i16_v(mut d : i16[], s : i16[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >>> 1; }
+}
+
+fn ushr1_i16_s(mut d : i16[], s : i16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >>> 1; }
+}
+
+fn ushr15_i16_v(mut d : i16[], s : i16[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >>> 15; }
+}
+
+fn ushr15_i16_s(mut d : i16[], s : i16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >>> 15; }
+}
+
+fn ushr1_i32_v(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >>> 1; }
+}
+
+fn ushr1_i32_s(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >>> 1; }
+}
+
+fn ushr31_i32_v(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >>> 31; }
+}
+
+fn ushr31_i32_s(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >>> 31; }
+}
+
+fn ushr1_i64_v(mut d : i64[], s : i64[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >>> 1; }
+}
+
+fn ushr1_i64_s(mut d : i64[], s : i64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >>> 1; }
+}
+
+fn ushr63_i64_v(mut d : i64[], s : i64[], n : i32) {
+    for (i of 0..n) { d[i] = s[i] >>> 63; }
+}
+
+fn ushr63_i64_s(mut d : i64[], s : i64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = s[i] >>> 63; }
+}
+
+fn neg_i8_v(mut d : i8[], s : i8[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_i8_s(mut d : i8[], s : i8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_i16_v(mut d : i16[], s : i16[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_i16_s(mut d : i16[], s : i16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_i32_v(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_i32_s(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_i64_v(mut d : i64[], s : i64[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_i64_s(mut d : i64[], s : i64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_f32_v(mut d : f32[], s : f32[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_f32_s(mut d : f32[], s : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_f64_v(mut d : f64[], s : f64[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn neg_f64_s(mut d : f64[], s : f64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i]; }
+}
+
+fn mix_i8_v(mut d : i8[], s : i8[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_i8_s(mut d : i8[], s : i8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_i16_v(mut d : i16[], s : i16[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_i16_s(mut d : i16[], s : i16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_i32_v(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_i32_s(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_i64_v(mut d : i64[], s : i64[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_i64_s(mut d : i64[], s : i64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_u8_v(mut d : u8[], s : u8[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_u8_s(mut d : u8[], s : u8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_u16_v(mut d : u16[], s : u16[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_u16_s(mut d : u16[], s : u16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_u32_v(mut d : u32[], s : u32[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_u32_s(mut d : u32[], s : u32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_u64_v(mut d : u64[], s : u64[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn mix_u64_s(mut d : u64[], s : u64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] >> 1) ^ (s[i] << 1); }
+}
+
+fn count_u8_v(mut d : u8[], s : u8[], k : u8, n : i32) {
+    for (i of 0..n) { d[i] = (s[i] << k) | (s[i] >> (8 - k)); }
+}
+
+fn count_u8_s(mut d : u8[], s : u8[], k : u8, n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] << k) | (s[i] >> (8 - k)); }
+}
+
+fn count_u16_v(mut d : u16[], s : u16[], k : u16, n : i32) {
+    for (i of 0..n) { d[i] = (s[i] << k) | (s[i] >> (16 - k)); }
+}
+
+fn count_u16_s(mut d : u16[], s : u16[], k : u16, n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] << k) | (s[i] >> (16 - k)); }
+}
+
+fn count_u32_v(mut d : u32[], s : u32[], k : u32, n : i32) {
+    for (i of 0..n) { d[i] = (s[i] << k) | (s[i] >> (32 - k)); }
+}
+
+fn count_u32_s(mut d : u32[], s : u32[], k : u32, n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] << k) | (s[i] >> (32 - k)); }
+}
+
+fn count_u64_v(mut d : u64[], s : u64[], k : u64, n : i32) {
+    for (i of 0..n) { d[i] = (s[i] << k) | (s[i] >> (64 - k)); }
+}
+
+fn count_u64_s(mut d : u64[], s : u64[], k : u64, n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] << k) | (s[i] >> (64 - k)); }
+}
+
+fn select_i8_v(mut d : i8[], s : i8[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] < 0 ? s[i] >>> 1 : s[i] << 1); }
+}
+
+fn select_i8_s(mut d : i8[], s : i8[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] < 0 ? s[i] >>> 1 : s[i] << 1); }
+}
+
+fn select_i16_v(mut d : i16[], s : i16[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] < 0 ? s[i] >>> 1 : s[i] << 1); }
+}
+
+fn select_i16_s(mut d : i16[], s : i16[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] < 0 ? s[i] >>> 1 : s[i] << 1); }
+}
+
+fn select_i32_v(mut d : i32[], s : i32[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] < 0 ? s[i] >>> 1 : s[i] << 1); }
+}
+
+fn select_i32_s(mut d : i32[], s : i32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] < 0 ? s[i] >>> 1 : s[i] << 1); }
+}
+
+fn select_i64_v(mut d : i64[], s : i64[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] < 0 ? s[i] >>> 1 : s[i] << 1); }
+}
+
+fn select_i64_s(mut d : i64[], s : i64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] < 0 ? s[i] >>> 1 : s[i] << 1); }
+}
+
+fn negsel_f32_v(mut d : f32[], s : f32[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] < 0.0 ? -s[i] : s[i]); }
+}
+
+fn negsel_f32_s(mut d : f32[], s : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] < 0.0 ? -s[i] : s[i]); }
+}
+
+fn negneg_f32_v(mut d : f32[], s : f32[], n : i32) {
+    for (i of 0..n) { d[i] = -(-s[i]); }
+}
+
+fn negneg_f32_s(mut d : f32[], s : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -(-s[i]); }
+}
+
+fn negprod_f32_v(mut d : f32[], s : f32[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i] * s[i]; }
+}
+
+fn negprod_f32_s(mut d : f32[], s : f32[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i] * s[i]; }
+}
+
+fn negsel_f64_v(mut d : f64[], s : f64[], n : i32) {
+    for (i of 0..n) { d[i] = (s[i] < 0.0 ? -s[i] : s[i]); }
+}
+
+fn negsel_f64_s(mut d : f64[], s : f64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = (s[i] < 0.0 ? -s[i] : s[i]); }
+}
+
+fn negneg_f64_v(mut d : f64[], s : f64[], n : i32) {
+    for (i of 0..n) { d[i] = -(-s[i]); }
+}
+
+fn negneg_f64_s(mut d : f64[], s : f64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -(-s[i]); }
+}
+
+fn negprod_f64_v(mut d : f64[], s : f64[], n : i32) {
+    for (i of 0..n) { d[i] = -s[i] * s[i]; }
+}
+
+fn negprod_f64_s(mut d : f64[], s : f64[], n : i32) {
+    @vectorize(disable)
+    for (i of 0..n) { d[i] = -s[i] * s[i]; }
+}
+
+fn t_shl1_i8() : bool {
+    var src : i8[] = new i8[40];
+    fill_i8(mut src);
+    for (n of 0..38) {
+        var dv : i8[] = new i8[40];
+        var ds : i8[] = new i8[40];
+        sentinel_i8(mut dv);
+        sentinel_i8(mut ds);
+        shl1_i8_v(mut dv, src, n);
+        shl1_i8_s(mut ds, src, n);
+        if (!eq_i8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr1_i8() : bool {
+    var src : i8[] = new i8[40];
+    fill_i8(mut src);
+    for (n of 0..38) {
+        var dv : i8[] = new i8[40];
+        var ds : i8[] = new i8[40];
+        sentinel_i8(mut dv);
+        sentinel_i8(mut ds);
+        shr1_i8_v(mut dv, src, n);
+        shr1_i8_s(mut ds, src, n);
+        if (!eq_i8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl7_i8() : bool {
+    var src : i8[] = new i8[40];
+    fill_i8(mut src);
+    for (n of 0..38) {
+        var dv : i8[] = new i8[40];
+        var ds : i8[] = new i8[40];
+        sentinel_i8(mut dv);
+        sentinel_i8(mut ds);
+        shl7_i8_v(mut dv, src, n);
+        shl7_i8_s(mut ds, src, n);
+        if (!eq_i8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr7_i8() : bool {
+    var src : i8[] = new i8[40];
+    fill_i8(mut src);
+    for (n of 0..38) {
+        var dv : i8[] = new i8[40];
+        var ds : i8[] = new i8[40];
+        sentinel_i8(mut dv);
+        sentinel_i8(mut ds);
+        shr7_i8_v(mut dv, src, n);
+        shr7_i8_s(mut ds, src, n);
+        if (!eq_i8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl1_i16() : bool {
+    var src : i16[] = new i16[40];
+    fill_i16(mut src);
+    for (n of 0..38) {
+        var dv : i16[] = new i16[40];
+        var ds : i16[] = new i16[40];
+        sentinel_i16(mut dv);
+        sentinel_i16(mut ds);
+        shl1_i16_v(mut dv, src, n);
+        shl1_i16_s(mut ds, src, n);
+        if (!eq_i16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr1_i16() : bool {
+    var src : i16[] = new i16[40];
+    fill_i16(mut src);
+    for (n of 0..38) {
+        var dv : i16[] = new i16[40];
+        var ds : i16[] = new i16[40];
+        sentinel_i16(mut dv);
+        sentinel_i16(mut ds);
+        shr1_i16_v(mut dv, src, n);
+        shr1_i16_s(mut ds, src, n);
+        if (!eq_i16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl15_i16() : bool {
+    var src : i16[] = new i16[40];
+    fill_i16(mut src);
+    for (n of 0..38) {
+        var dv : i16[] = new i16[40];
+        var ds : i16[] = new i16[40];
+        sentinel_i16(mut dv);
+        sentinel_i16(mut ds);
+        shl15_i16_v(mut dv, src, n);
+        shl15_i16_s(mut ds, src, n);
+        if (!eq_i16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr15_i16() : bool {
+    var src : i16[] = new i16[40];
+    fill_i16(mut src);
+    for (n of 0..38) {
+        var dv : i16[] = new i16[40];
+        var ds : i16[] = new i16[40];
+        sentinel_i16(mut dv);
+        sentinel_i16(mut ds);
+        shr15_i16_v(mut dv, src, n);
+        shr15_i16_s(mut ds, src, n);
+        if (!eq_i16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl1_i32() : bool {
+    var src : i32[] = new i32[40];
+    fill_i32(mut src);
+    for (n of 0..38) {
+        var dv : i32[] = new i32[40];
+        var ds : i32[] = new i32[40];
+        sentinel_i32(mut dv);
+        sentinel_i32(mut ds);
+        shl1_i32_v(mut dv, src, n);
+        shl1_i32_s(mut ds, src, n);
+        if (!eq_i32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr1_i32() : bool {
+    var src : i32[] = new i32[40];
+    fill_i32(mut src);
+    for (n of 0..38) {
+        var dv : i32[] = new i32[40];
+        var ds : i32[] = new i32[40];
+        sentinel_i32(mut dv);
+        sentinel_i32(mut ds);
+        shr1_i32_v(mut dv, src, n);
+        shr1_i32_s(mut ds, src, n);
+        if (!eq_i32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl31_i32() : bool {
+    var src : i32[] = new i32[40];
+    fill_i32(mut src);
+    for (n of 0..38) {
+        var dv : i32[] = new i32[40];
+        var ds : i32[] = new i32[40];
+        sentinel_i32(mut dv);
+        sentinel_i32(mut ds);
+        shl31_i32_v(mut dv, src, n);
+        shl31_i32_s(mut ds, src, n);
+        if (!eq_i32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr31_i32() : bool {
+    var src : i32[] = new i32[40];
+    fill_i32(mut src);
+    for (n of 0..38) {
+        var dv : i32[] = new i32[40];
+        var ds : i32[] = new i32[40];
+        sentinel_i32(mut dv);
+        sentinel_i32(mut ds);
+        shr31_i32_v(mut dv, src, n);
+        shr31_i32_s(mut ds, src, n);
+        if (!eq_i32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl1_i64() : bool {
+    var src : i64[] = new i64[40];
+    fill_i64(mut src);
+    for (n of 0..38) {
+        var dv : i64[] = new i64[40];
+        var ds : i64[] = new i64[40];
+        sentinel_i64(mut dv);
+        sentinel_i64(mut ds);
+        shl1_i64_v(mut dv, src, n);
+        shl1_i64_s(mut ds, src, n);
+        if (!eq_i64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr1_i64() : bool {
+    var src : i64[] = new i64[40];
+    fill_i64(mut src);
+    for (n of 0..38) {
+        var dv : i64[] = new i64[40];
+        var ds : i64[] = new i64[40];
+        sentinel_i64(mut dv);
+        sentinel_i64(mut ds);
+        shr1_i64_v(mut dv, src, n);
+        shr1_i64_s(mut ds, src, n);
+        if (!eq_i64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl63_i64() : bool {
+    var src : i64[] = new i64[40];
+    fill_i64(mut src);
+    for (n of 0..38) {
+        var dv : i64[] = new i64[40];
+        var ds : i64[] = new i64[40];
+        sentinel_i64(mut dv);
+        sentinel_i64(mut ds);
+        shl63_i64_v(mut dv, src, n);
+        shl63_i64_s(mut ds, src, n);
+        if (!eq_i64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr63_i64() : bool {
+    var src : i64[] = new i64[40];
+    fill_i64(mut src);
+    for (n of 0..38) {
+        var dv : i64[] = new i64[40];
+        var ds : i64[] = new i64[40];
+        sentinel_i64(mut dv);
+        sentinel_i64(mut ds);
+        shr63_i64_v(mut dv, src, n);
+        shr63_i64_s(mut ds, src, n);
+        if (!eq_i64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl1_u8() : bool {
+    var src : u8[] = new u8[40];
+    fill_u8(mut src);
+    for (n of 0..38) {
+        var dv : u8[] = new u8[40];
+        var ds : u8[] = new u8[40];
+        sentinel_u8(mut dv);
+        sentinel_u8(mut ds);
+        shl1_u8_v(mut dv, src, n);
+        shl1_u8_s(mut ds, src, n);
+        if (!eq_u8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr1_u8() : bool {
+    var src : u8[] = new u8[40];
+    fill_u8(mut src);
+    for (n of 0..38) {
+        var dv : u8[] = new u8[40];
+        var ds : u8[] = new u8[40];
+        sentinel_u8(mut dv);
+        sentinel_u8(mut ds);
+        shr1_u8_v(mut dv, src, n);
+        shr1_u8_s(mut ds, src, n);
+        if (!eq_u8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl7_u8() : bool {
+    var src : u8[] = new u8[40];
+    fill_u8(mut src);
+    for (n of 0..38) {
+        var dv : u8[] = new u8[40];
+        var ds : u8[] = new u8[40];
+        sentinel_u8(mut dv);
+        sentinel_u8(mut ds);
+        shl7_u8_v(mut dv, src, n);
+        shl7_u8_s(mut ds, src, n);
+        if (!eq_u8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr7_u8() : bool {
+    var src : u8[] = new u8[40];
+    fill_u8(mut src);
+    for (n of 0..38) {
+        var dv : u8[] = new u8[40];
+        var ds : u8[] = new u8[40];
+        sentinel_u8(mut dv);
+        sentinel_u8(mut ds);
+        shr7_u8_v(mut dv, src, n);
+        shr7_u8_s(mut ds, src, n);
+        if (!eq_u8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl1_u16() : bool {
+    var src : u16[] = new u16[40];
+    fill_u16(mut src);
+    for (n of 0..38) {
+        var dv : u16[] = new u16[40];
+        var ds : u16[] = new u16[40];
+        sentinel_u16(mut dv);
+        sentinel_u16(mut ds);
+        shl1_u16_v(mut dv, src, n);
+        shl1_u16_s(mut ds, src, n);
+        if (!eq_u16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr1_u16() : bool {
+    var src : u16[] = new u16[40];
+    fill_u16(mut src);
+    for (n of 0..38) {
+        var dv : u16[] = new u16[40];
+        var ds : u16[] = new u16[40];
+        sentinel_u16(mut dv);
+        sentinel_u16(mut ds);
+        shr1_u16_v(mut dv, src, n);
+        shr1_u16_s(mut ds, src, n);
+        if (!eq_u16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl15_u16() : bool {
+    var src : u16[] = new u16[40];
+    fill_u16(mut src);
+    for (n of 0..38) {
+        var dv : u16[] = new u16[40];
+        var ds : u16[] = new u16[40];
+        sentinel_u16(mut dv);
+        sentinel_u16(mut ds);
+        shl15_u16_v(mut dv, src, n);
+        shl15_u16_s(mut ds, src, n);
+        if (!eq_u16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr15_u16() : bool {
+    var src : u16[] = new u16[40];
+    fill_u16(mut src);
+    for (n of 0..38) {
+        var dv : u16[] = new u16[40];
+        var ds : u16[] = new u16[40];
+        sentinel_u16(mut dv);
+        sentinel_u16(mut ds);
+        shr15_u16_v(mut dv, src, n);
+        shr15_u16_s(mut ds, src, n);
+        if (!eq_u16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl1_u32() : bool {
+    var src : u32[] = new u32[40];
+    fill_u32(mut src);
+    for (n of 0..38) {
+        var dv : u32[] = new u32[40];
+        var ds : u32[] = new u32[40];
+        sentinel_u32(mut dv);
+        sentinel_u32(mut ds);
+        shl1_u32_v(mut dv, src, n);
+        shl1_u32_s(mut ds, src, n);
+        if (!eq_u32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr1_u32() : bool {
+    var src : u32[] = new u32[40];
+    fill_u32(mut src);
+    for (n of 0..38) {
+        var dv : u32[] = new u32[40];
+        var ds : u32[] = new u32[40];
+        sentinel_u32(mut dv);
+        sentinel_u32(mut ds);
+        shr1_u32_v(mut dv, src, n);
+        shr1_u32_s(mut ds, src, n);
+        if (!eq_u32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl31_u32() : bool {
+    var src : u32[] = new u32[40];
+    fill_u32(mut src);
+    for (n of 0..38) {
+        var dv : u32[] = new u32[40];
+        var ds : u32[] = new u32[40];
+        sentinel_u32(mut dv);
+        sentinel_u32(mut ds);
+        shl31_u32_v(mut dv, src, n);
+        shl31_u32_s(mut ds, src, n);
+        if (!eq_u32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr31_u32() : bool {
+    var src : u32[] = new u32[40];
+    fill_u32(mut src);
+    for (n of 0..38) {
+        var dv : u32[] = new u32[40];
+        var ds : u32[] = new u32[40];
+        sentinel_u32(mut dv);
+        sentinel_u32(mut ds);
+        shr31_u32_v(mut dv, src, n);
+        shr31_u32_s(mut ds, src, n);
+        if (!eq_u32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl1_u64() : bool {
+    var src : u64[] = new u64[40];
+    fill_u64(mut src);
+    for (n of 0..38) {
+        var dv : u64[] = new u64[40];
+        var ds : u64[] = new u64[40];
+        sentinel_u64(mut dv);
+        sentinel_u64(mut ds);
+        shl1_u64_v(mut dv, src, n);
+        shl1_u64_s(mut ds, src, n);
+        if (!eq_u64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr1_u64() : bool {
+    var src : u64[] = new u64[40];
+    fill_u64(mut src);
+    for (n of 0..38) {
+        var dv : u64[] = new u64[40];
+        var ds : u64[] = new u64[40];
+        sentinel_u64(mut dv);
+        sentinel_u64(mut ds);
+        shr1_u64_v(mut dv, src, n);
+        shr1_u64_s(mut ds, src, n);
+        if (!eq_u64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shl63_u64() : bool {
+    var src : u64[] = new u64[40];
+    fill_u64(mut src);
+    for (n of 0..38) {
+        var dv : u64[] = new u64[40];
+        var ds : u64[] = new u64[40];
+        sentinel_u64(mut dv);
+        sentinel_u64(mut ds);
+        shl63_u64_v(mut dv, src, n);
+        shl63_u64_s(mut ds, src, n);
+        if (!eq_u64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_shr63_u64() : bool {
+    var src : u64[] = new u64[40];
+    fill_u64(mut src);
+    for (n of 0..38) {
+        var dv : u64[] = new u64[40];
+        var ds : u64[] = new u64[40];
+        sentinel_u64(mut dv);
+        sentinel_u64(mut ds);
+        shr63_u64_v(mut dv, src, n);
+        shr63_u64_s(mut ds, src, n);
+        if (!eq_u64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_ushr1_i8() : bool {
+    var src : i8[] = new i8[40];
+    fill_i8(mut src);
+    for (n of 0..38) {
+        var dv : i8[] = new i8[40];
+        var ds : i8[] = new i8[40];
+        sentinel_i8(mut dv);
+        sentinel_i8(mut ds);
+        ushr1_i8_v(mut dv, src, n);
+        ushr1_i8_s(mut ds, src, n);
+        if (!eq_i8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_ushr7_i8() : bool {
+    var src : i8[] = new i8[40];
+    fill_i8(mut src);
+    for (n of 0..38) {
+        var dv : i8[] = new i8[40];
+        var ds : i8[] = new i8[40];
+        sentinel_i8(mut dv);
+        sentinel_i8(mut ds);
+        ushr7_i8_v(mut dv, src, n);
+        ushr7_i8_s(mut ds, src, n);
+        if (!eq_i8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_ushr1_i16() : bool {
+    var src : i16[] = new i16[40];
+    fill_i16(mut src);
+    for (n of 0..38) {
+        var dv : i16[] = new i16[40];
+        var ds : i16[] = new i16[40];
+        sentinel_i16(mut dv);
+        sentinel_i16(mut ds);
+        ushr1_i16_v(mut dv, src, n);
+        ushr1_i16_s(mut ds, src, n);
+        if (!eq_i16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_ushr15_i16() : bool {
+    var src : i16[] = new i16[40];
+    fill_i16(mut src);
+    for (n of 0..38) {
+        var dv : i16[] = new i16[40];
+        var ds : i16[] = new i16[40];
+        sentinel_i16(mut dv);
+        sentinel_i16(mut ds);
+        ushr15_i16_v(mut dv, src, n);
+        ushr15_i16_s(mut ds, src, n);
+        if (!eq_i16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_ushr1_i32() : bool {
+    var src : i32[] = new i32[40];
+    fill_i32(mut src);
+    for (n of 0..38) {
+        var dv : i32[] = new i32[40];
+        var ds : i32[] = new i32[40];
+        sentinel_i32(mut dv);
+        sentinel_i32(mut ds);
+        ushr1_i32_v(mut dv, src, n);
+        ushr1_i32_s(mut ds, src, n);
+        if (!eq_i32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_ushr31_i32() : bool {
+    var src : i32[] = new i32[40];
+    fill_i32(mut src);
+    for (n of 0..38) {
+        var dv : i32[] = new i32[40];
+        var ds : i32[] = new i32[40];
+        sentinel_i32(mut dv);
+        sentinel_i32(mut ds);
+        ushr31_i32_v(mut dv, src, n);
+        ushr31_i32_s(mut ds, src, n);
+        if (!eq_i32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_ushr1_i64() : bool {
+    var src : i64[] = new i64[40];
+    fill_i64(mut src);
+    for (n of 0..38) {
+        var dv : i64[] = new i64[40];
+        var ds : i64[] = new i64[40];
+        sentinel_i64(mut dv);
+        sentinel_i64(mut ds);
+        ushr1_i64_v(mut dv, src, n);
+        ushr1_i64_s(mut ds, src, n);
+        if (!eq_i64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_ushr63_i64() : bool {
+    var src : i64[] = new i64[40];
+    fill_i64(mut src);
+    for (n of 0..38) {
+        var dv : i64[] = new i64[40];
+        var ds : i64[] = new i64[40];
+        sentinel_i64(mut dv);
+        sentinel_i64(mut ds);
+        ushr63_i64_v(mut dv, src, n);
+        ushr63_i64_s(mut ds, src, n);
+        if (!eq_i64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_neg_i8() : bool {
+    var src : i8[] = new i8[40];
+    fill_i8(mut src);
+    for (n of 0..38) {
+        var dv : i8[] = new i8[40];
+        var ds : i8[] = new i8[40];
+        sentinel_i8(mut dv);
+        sentinel_i8(mut ds);
+        neg_i8_v(mut dv, src, n);
+        neg_i8_s(mut ds, src, n);
+        if (!eq_i8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_neg_i16() : bool {
+    var src : i16[] = new i16[40];
+    fill_i16(mut src);
+    for (n of 0..38) {
+        var dv : i16[] = new i16[40];
+        var ds : i16[] = new i16[40];
+        sentinel_i16(mut dv);
+        sentinel_i16(mut ds);
+        neg_i16_v(mut dv, src, n);
+        neg_i16_s(mut ds, src, n);
+        if (!eq_i16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_neg_i32() : bool {
+    var src : i32[] = new i32[40];
+    fill_i32(mut src);
+    for (n of 0..38) {
+        var dv : i32[] = new i32[40];
+        var ds : i32[] = new i32[40];
+        sentinel_i32(mut dv);
+        sentinel_i32(mut ds);
+        neg_i32_v(mut dv, src, n);
+        neg_i32_s(mut ds, src, n);
+        if (!eq_i32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_neg_i64() : bool {
+    var src : i64[] = new i64[40];
+    fill_i64(mut src);
+    for (n of 0..38) {
+        var dv : i64[] = new i64[40];
+        var ds : i64[] = new i64[40];
+        sentinel_i64(mut dv);
+        sentinel_i64(mut ds);
+        neg_i64_v(mut dv, src, n);
+        neg_i64_s(mut ds, src, n);
+        if (!eq_i64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_neg_f32() : bool {
+    var src : f32[] = new f32[40];
+    fill_f32(mut src);
+    for (n of 0..38) {
+        var dv : f32[] = new f32[40];
+        var ds : f32[] = new f32[40];
+        sentinel_f32(mut dv);
+        sentinel_f32(mut ds);
+        neg_f32_v(mut dv, src, n);
+        neg_f32_s(mut ds, src, n);
+        if (!eq_f32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_neg_f64() : bool {
+    var src : f64[] = new f64[40];
+    fill_f64(mut src);
+    for (n of 0..38) {
+        var dv : f64[] = new f64[40];
+        var ds : f64[] = new f64[40];
+        sentinel_f64(mut dv);
+        sentinel_f64(mut ds);
+        neg_f64_v(mut dv, src, n);
+        neg_f64_s(mut ds, src, n);
+        if (!eq_f64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_mix_i8() : bool {
+    var src : i8[] = new i8[40];
+    fill_i8(mut src);
+    for (n of 0..38) {
+        var dv : i8[] = new i8[40];
+        var ds : i8[] = new i8[40];
+        sentinel_i8(mut dv);
+        sentinel_i8(mut ds);
+        mix_i8_v(mut dv, src, n);
+        mix_i8_s(mut ds, src, n);
+        if (!eq_i8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_mix_i16() : bool {
+    var src : i16[] = new i16[40];
+    fill_i16(mut src);
+    for (n of 0..38) {
+        var dv : i16[] = new i16[40];
+        var ds : i16[] = new i16[40];
+        sentinel_i16(mut dv);
+        sentinel_i16(mut ds);
+        mix_i16_v(mut dv, src, n);
+        mix_i16_s(mut ds, src, n);
+        if (!eq_i16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_mix_i32() : bool {
+    var src : i32[] = new i32[40];
+    fill_i32(mut src);
+    for (n of 0..38) {
+        var dv : i32[] = new i32[40];
+        var ds : i32[] = new i32[40];
+        sentinel_i32(mut dv);
+        sentinel_i32(mut ds);
+        mix_i32_v(mut dv, src, n);
+        mix_i32_s(mut ds, src, n);
+        if (!eq_i32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_mix_i64() : bool {
+    var src : i64[] = new i64[40];
+    fill_i64(mut src);
+    for (n of 0..38) {
+        var dv : i64[] = new i64[40];
+        var ds : i64[] = new i64[40];
+        sentinel_i64(mut dv);
+        sentinel_i64(mut ds);
+        mix_i64_v(mut dv, src, n);
+        mix_i64_s(mut ds, src, n);
+        if (!eq_i64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_mix_u8() : bool {
+    var src : u8[] = new u8[40];
+    fill_u8(mut src);
+    for (n of 0..38) {
+        var dv : u8[] = new u8[40];
+        var ds : u8[] = new u8[40];
+        sentinel_u8(mut dv);
+        sentinel_u8(mut ds);
+        mix_u8_v(mut dv, src, n);
+        mix_u8_s(mut ds, src, n);
+        if (!eq_u8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_mix_u16() : bool {
+    var src : u16[] = new u16[40];
+    fill_u16(mut src);
+    for (n of 0..38) {
+        var dv : u16[] = new u16[40];
+        var ds : u16[] = new u16[40];
+        sentinel_u16(mut dv);
+        sentinel_u16(mut ds);
+        mix_u16_v(mut dv, src, n);
+        mix_u16_s(mut ds, src, n);
+        if (!eq_u16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_mix_u32() : bool {
+    var src : u32[] = new u32[40];
+    fill_u32(mut src);
+    for (n of 0..38) {
+        var dv : u32[] = new u32[40];
+        var ds : u32[] = new u32[40];
+        sentinel_u32(mut dv);
+        sentinel_u32(mut ds);
+        mix_u32_v(mut dv, src, n);
+        mix_u32_s(mut ds, src, n);
+        if (!eq_u32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_mix_u64() : bool {
+    var src : u64[] = new u64[40];
+    fill_u64(mut src);
+    for (n of 0..38) {
+        var dv : u64[] = new u64[40];
+        var ds : u64[] = new u64[40];
+        sentinel_u64(mut dv);
+        sentinel_u64(mut ds);
+        mix_u64_v(mut dv, src, n);
+        mix_u64_s(mut ds, src, n);
+        if (!eq_u64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_count_u8() : bool {
+    var src : u8[] = new u8[40];
+    fill_u8(mut src);
+    for (c of 1..8) {
+        for (n of 0..38) {
+            var dv : u8[] = new u8[40];
+            var ds : u8[] = new u8[40];
+            sentinel_u8(mut dv);
+            sentinel_u8(mut ds);
+            count_u8_v(mut dv, src, c as u8, n);
+            count_u8_s(mut ds, src, c as u8, n);
+            if (!eq_u8(dv, ds)) { return false; }
+        }
+    }
+    return true;
+}
+
+fn t_count_u16() : bool {
+    var src : u16[] = new u16[40];
+    fill_u16(mut src);
+    for (c of 1..16) {
+        for (n of 0..38) {
+            var dv : u16[] = new u16[40];
+            var ds : u16[] = new u16[40];
+            sentinel_u16(mut dv);
+            sentinel_u16(mut ds);
+            count_u16_v(mut dv, src, c as u16, n);
+            count_u16_s(mut ds, src, c as u16, n);
+            if (!eq_u16(dv, ds)) { return false; }
+        }
+    }
+    return true;
+}
+
+fn t_count_u32() : bool {
+    var src : u32[] = new u32[40];
+    fill_u32(mut src);
+    for (c of 1..32) {
+        for (n of 0..38) {
+            var dv : u32[] = new u32[40];
+            var ds : u32[] = new u32[40];
+            sentinel_u32(mut dv);
+            sentinel_u32(mut ds);
+            count_u32_v(mut dv, src, c as u32, n);
+            count_u32_s(mut ds, src, c as u32, n);
+            if (!eq_u32(dv, ds)) { return false; }
+        }
+    }
+    return true;
+}
+
+fn t_count_u64() : bool {
+    var src : u64[] = new u64[40];
+    fill_u64(mut src);
+    for (c of 1..64) {
+        for (n of 0..38) {
+            var dv : u64[] = new u64[40];
+            var ds : u64[] = new u64[40];
+            sentinel_u64(mut dv);
+            sentinel_u64(mut ds);
+            count_u64_v(mut dv, src, c as u64, n);
+            count_u64_s(mut ds, src, c as u64, n);
+            if (!eq_u64(dv, ds)) { return false; }
+        }
+    }
+    return true;
+}
+
+fn t_select_i8() : bool {
+    var src : i8[] = new i8[40];
+    fill_i8(mut src);
+    for (n of 0..38) {
+        var dv : i8[] = new i8[40];
+        var ds : i8[] = new i8[40];
+        sentinel_i8(mut dv);
+        sentinel_i8(mut ds);
+        select_i8_v(mut dv, src, n);
+        select_i8_s(mut ds, src, n);
+        if (!eq_i8(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_select_i16() : bool {
+    var src : i16[] = new i16[40];
+    fill_i16(mut src);
+    for (n of 0..38) {
+        var dv : i16[] = new i16[40];
+        var ds : i16[] = new i16[40];
+        sentinel_i16(mut dv);
+        sentinel_i16(mut ds);
+        select_i16_v(mut dv, src, n);
+        select_i16_s(mut ds, src, n);
+        if (!eq_i16(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_select_i32() : bool {
+    var src : i32[] = new i32[40];
+    fill_i32(mut src);
+    for (n of 0..38) {
+        var dv : i32[] = new i32[40];
+        var ds : i32[] = new i32[40];
+        sentinel_i32(mut dv);
+        sentinel_i32(mut ds);
+        select_i32_v(mut dv, src, n);
+        select_i32_s(mut ds, src, n);
+        if (!eq_i32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_select_i64() : bool {
+    var src : i64[] = new i64[40];
+    fill_i64(mut src);
+    for (n of 0..38) {
+        var dv : i64[] = new i64[40];
+        var ds : i64[] = new i64[40];
+        sentinel_i64(mut dv);
+        sentinel_i64(mut ds);
+        select_i64_v(mut dv, src, n);
+        select_i64_s(mut ds, src, n);
+        if (!eq_i64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_negsel_f32() : bool {
+    var src : f32[] = new f32[40];
+    fill_f32(mut src);
+    for (n of 0..38) {
+        var dv : f32[] = new f32[40];
+        var ds : f32[] = new f32[40];
+        sentinel_f32(mut dv);
+        sentinel_f32(mut ds);
+        negsel_f32_v(mut dv, src, n);
+        negsel_f32_s(mut ds, src, n);
+        if (!eq_f32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_negneg_f32() : bool {
+    var src : f32[] = new f32[40];
+    fill_f32(mut src);
+    for (n of 0..38) {
+        var dv : f32[] = new f32[40];
+        var ds : f32[] = new f32[40];
+        sentinel_f32(mut dv);
+        sentinel_f32(mut ds);
+        negneg_f32_v(mut dv, src, n);
+        negneg_f32_s(mut ds, src, n);
+        if (!eq_f32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_negprod_f32() : bool {
+    var src : f32[] = new f32[40];
+    fill_f32(mut src);
+    for (n of 0..38) {
+        var dv : f32[] = new f32[40];
+        var ds : f32[] = new f32[40];
+        sentinel_f32(mut dv);
+        sentinel_f32(mut ds);
+        negprod_f32_v(mut dv, src, n);
+        negprod_f32_s(mut ds, src, n);
+        if (!eq_f32(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_negsel_f64() : bool {
+    var src : f64[] = new f64[40];
+    fill_f64(mut src);
+    for (n of 0..38) {
+        var dv : f64[] = new f64[40];
+        var ds : f64[] = new f64[40];
+        sentinel_f64(mut dv);
+        sentinel_f64(mut ds);
+        negsel_f64_v(mut dv, src, n);
+        negsel_f64_s(mut ds, src, n);
+        if (!eq_f64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_negneg_f64() : bool {
+    var src : f64[] = new f64[40];
+    fill_f64(mut src);
+    for (n of 0..38) {
+        var dv : f64[] = new f64[40];
+        var ds : f64[] = new f64[40];
+        sentinel_f64(mut dv);
+        sentinel_f64(mut ds);
+        negneg_f64_v(mut dv, src, n);
+        negneg_f64_s(mut ds, src, n);
+        if (!eq_f64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn t_negprod_f64() : bool {
+    var src : f64[] = new f64[40];
+    fill_f64(mut src);
+    for (n of 0..38) {
+        var dv : f64[] = new f64[40];
+        var ds : f64[] = new f64[40];
+        sentinel_f64(mut dv);
+        sentinel_f64(mut ds);
+        negprod_f64_v(mut dv, src, n);
+        negprod_f64_s(mut ds, src, n);
+        if (!eq_f64(dv, ds)) { return false; }
+    }
+    return true;
+}
+
+fn main() : i32 {
+    if (!t_shl1_i8()) { return 1; }
+    if (!t_shr1_i8()) { return 2; }
+    if (!t_shl7_i8()) { return 3; }
+    if (!t_shr7_i8()) { return 4; }
+    if (!t_shl1_i16()) { return 5; }
+    if (!t_shr1_i16()) { return 6; }
+    if (!t_shl15_i16()) { return 7; }
+    if (!t_shr15_i16()) { return 8; }
+    if (!t_shl1_i32()) { return 9; }
+    if (!t_shr1_i32()) { return 10; }
+    if (!t_shl31_i32()) { return 11; }
+    if (!t_shr31_i32()) { return 12; }
+    if (!t_shl1_i64()) { return 13; }
+    if (!t_shr1_i64()) { return 14; }
+    if (!t_shl63_i64()) { return 15; }
+    if (!t_shr63_i64()) { return 16; }
+    if (!t_shl1_u8()) { return 17; }
+    if (!t_shr1_u8()) { return 18; }
+    if (!t_shl7_u8()) { return 19; }
+    if (!t_shr7_u8()) { return 20; }
+    if (!t_shl1_u16()) { return 21; }
+    if (!t_shr1_u16()) { return 22; }
+    if (!t_shl15_u16()) { return 23; }
+    if (!t_shr15_u16()) { return 24; }
+    if (!t_shl1_u32()) { return 25; }
+    if (!t_shr1_u32()) { return 26; }
+    if (!t_shl31_u32()) { return 27; }
+    if (!t_shr31_u32()) { return 28; }
+    if (!t_shl1_u64()) { return 29; }
+    if (!t_shr1_u64()) { return 30; }
+    if (!t_shl63_u64()) { return 31; }
+    if (!t_shr63_u64()) { return 32; }
+    if (!t_ushr1_i8()) { return 33; }
+    if (!t_ushr7_i8()) { return 34; }
+    if (!t_ushr1_i16()) { return 35; }
+    if (!t_ushr15_i16()) { return 36; }
+    if (!t_ushr1_i32()) { return 37; }
+    if (!t_ushr31_i32()) { return 38; }
+    if (!t_ushr1_i64()) { return 39; }
+    if (!t_ushr63_i64()) { return 40; }
+    if (!t_neg_i8()) { return 41; }
+    if (!t_neg_i16()) { return 42; }
+    if (!t_neg_i32()) { return 43; }
+    if (!t_neg_i64()) { return 44; }
+    if (!t_neg_f32()) { return 45; }
+    if (!t_neg_f64()) { return 46; }
+    if (!t_mix_i8()) { return 47; }
+    if (!t_mix_i16()) { return 48; }
+    if (!t_mix_i32()) { return 49; }
+    if (!t_mix_i64()) { return 50; }
+    if (!t_mix_u8()) { return 51; }
+    if (!t_mix_u16()) { return 52; }
+    if (!t_mix_u32()) { return 53; }
+    if (!t_mix_u64()) { return 54; }
+    if (!t_count_u8()) { return 55; }
+    if (!t_count_u16()) { return 56; }
+    if (!t_count_u32()) { return 57; }
+    if (!t_count_u64()) { return 58; }
+    if (!t_select_i8()) { return 59; }
+    if (!t_select_i16()) { return 60; }
+    if (!t_select_i32()) { return 61; }
+    if (!t_select_i64()) { return 62; }
+    if (!t_negsel_f32()) { return 63; }
+    if (!t_negneg_f32()) { return 64; }
+    if (!t_negprod_f32()) { return 65; }
+    if (!t_negsel_f64()) { return 66; }
+    if (!t_negneg_f64()) { return 67; }
+    if (!t_negprod_f64()) { return 68; }
+    return 0;
+}
