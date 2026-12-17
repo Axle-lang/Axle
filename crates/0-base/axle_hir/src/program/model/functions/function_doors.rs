@@ -5,7 +5,9 @@
 //! the door is what names its writer: `git grep set_<fact>` lists every pass
 //! that concludes it.
 
-use axle_hir_core::ids::TypeId;
+use std::collections::BTreeMap;
+
+use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::ty::HirType;
@@ -144,11 +146,18 @@ impl HirFunction {
     pub fn set_return_pointer_claim(&mut self, claim: ReturnPointerClaim) {
         self.return_pointer_claim = claim;
     }
+
+    /// Stamp [`Self::entry_buffer_counts`] — the fact's one write door.
+    /// The pass that moves a loop out into a function of its own is the single
+    /// writer, on the function it splits off.
+    pub fn set_entry_buffer_counts(&mut self, counts: BTreeMap<ParamId, u64>) {
+        self.entry_buffer_counts = counts;
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::stamp::{PassId, Reason};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
 
     use super::*;
 

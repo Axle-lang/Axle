@@ -75,6 +75,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         expanded_size,
         return_nullability,
         split_from,
+        entry_buffer_counts,
         reach,
         heat,
         inline_request,
@@ -147,6 +148,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(expanded_size, h);
     debug_hash(return_nullability, h);
     debug_hash(split_from, h);
+    debug_hash(entry_buffer_counts, h);
     debug_hash(reach, h);
     debug_hash(heat, h);
     debug_hash(inline_request, h);
@@ -222,7 +224,9 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{ArraySize, HirType, LayoutRepr};
-    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, IndexSignedness, InlineHint};
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, ColdArm, IndexSignedness, InlineHint,
+    };
     use axle_interval::Interval;
 
     use super::*;
@@ -495,6 +499,40 @@ mod tests {
         moves("uses_hash_key", |p| p.uses_hash_key = true);
         moves("uses_arena", |p| p.uses_arena = true);
         moves("uses_exceptions", |p| p.uses_exceptions = true);
+    }
+
+    /// Whether any `Shared` has a weak handle decides the release path of all
+    /// of them.
+    #[test]
+    fn test_fingerprint_moves_when_the_program_is_proven_weak_free() {
+        moves("program_weak_free", |p| p.program_weak_free = true);
+    }
+
+    /// The classes `thread_locality` keeps off atomics.
+    #[test]
+    fn test_fingerprint_moves_when_a_shared_class_is_thread_local() {
+        moves("the thread-local shared classes", |p| {
+            p.thread_local_shared_classes.insert(TypeId::new(1));
+        });
+    }
+
+    /// A function whose address is taken keeps the default calling convention.
+    #[test]
+    fn test_fingerprint_moves_when_a_function_address_is_taken() {
+        moves("the address-taken functions", |p| {
+            p.address_taken.insert(FunctionId::new(0));
+        });
+    }
+
+    /// The branch weights `cold_if_arms` and `unpredictable_branches` publish.
+    #[test]
+    fn test_fingerprint_moves_when_a_branch_is_weighted() {
+        moves("the cold-arm table", |p| {
+            p.cold_if_arms.insert(HirNodeId::new(0), ColdArm::Then);
+        });
+        moves("the unpredictable-branch set", |p| {
+            p.unpredictable_branches.insert(HirNodeId::new(0));
+        });
     }
 
     /// A type added to the program.

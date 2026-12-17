@@ -2,12 +2,14 @@
 //! that survives a re-binding is an unguarded access past the end of an
 //! allocation, in every consumer that reads it.
 
+use std::collections::BTreeMap;
+
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
-use axle_hir::program::HirLocal;
+use axle_hir::program::{HirFunction, HirLocal};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirWhileStmt};
 
 use super::{BufferCount, BufferCounts};
@@ -131,6 +133,85 @@ fn test_buffer_counts_read_extra_declarations_against_the_same_writes() {
     );
     assert_eq!(counts.count(LocalId::new(1)), Some(BufferCount::Rebound));
     assert_eq!(counts.count(LocalId::new(2)), None);
+}
+
+/// The parameter the caller grants a count in the fixtures below.
+const GRANTED_PARAM: u32 = 0;
+
+/// `param = <expr>;` — the re-binding that stales a grant.
+fn rebind_param(id: u32) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Param(ParamId::new(id)),
+                value: Box::new(lit(0)),
+            }),
+        )),
+        Span::dummy(),
+    )
+}
+
+/// A function whose caller grants parameter [`GRANTED_PARAM`] [`DECLARED`] elements.
+fn granted(stmts: Vec<HirStmt>) -> HirFunction {
+    HirFunction {
+        body: HirBlock::new(stmts, Span::dummy()),
+        entry_buffer_counts: BTreeMap::from([(ParamId::new(GRANTED_PARAM), DECLARED)]),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn test_buffer_counts_trust_a_granted_param_the_body_never_writes() {
+    let counts = BufferCounts::of_function(&granted(vec![]));
+    assert_eq!(
+        counts.param_count(ParamId::new(GRANTED_PARAM)),
+        Some(BufferCount::Trusted(DECLARED))
+    );
+    assert_eq!(counts.param_count(ParamId::new(GRANTED_PARAM + 1)), None);
+}
+
+/// The grant is what the caller passed at entry, so a body that re-binds the
+/// parameter holds another buffer by the time it reads it.
+#[test]
+fn test_buffer_counts_refuse_the_grant_of_a_rebound_param() {
+    let counts = BufferCounts::of_function(&granted(vec![rebind_param(GRANTED_PARAM)]));
+    assert_eq!(
+        counts.param_count(ParamId::new(GRANTED_PARAM)),
+        Some(BufferCount::Rebound)
+    );
+}
+
+/// A write to another parameter leaves the grant alone, and a function nobody
+/// granted anything answers nothing.
+#[test]
+fn test_buffer_counts_refuse_a_grant_per_param() {
+    let counts = BufferCounts::of_function(&granted(vec![rebind_param(GRANTED_PARAM + 1)]));
+    assert_eq!(
+        counts.param_count(ParamId::new(GRANTED_PARAM)),
+        Some(BufferCount::Trusted(DECLARED))
+    );
+    let ungranted = BufferCounts::of_function(&HirFunction::default());
+    assert_eq!(ungranted.param_count(ParamId::new(GRANTED_PARAM)), None);
+}
+
+/// A receiver read names its count through the one door, local or parameter.
+#[test]
+fn test_buffer_counts_answer_a_receiver_read_of_a_local_or_a_param() {
+    let mut function = granted(vec![]);
+    function.locals = vec![buffer_local(1, NEIGHBOUR)];
+    let counts = BufferCounts::of_function(&function);
+    assert_eq!(
+        counts.receiver_count(&HirExprKind::Param(ParamId::new(GRANTED_PARAM))),
+        Some(BufferCount::Trusted(DECLARED))
+    );
+    assert_eq!(
+        counts.receiver_count(&HirExprKind::Local(LocalId::new(1))),
+        Some(BufferCount::Trusted(NEIGHBOUR))
+    );
+    assert_eq!(counts.receiver_count(&HirExprKind::NullLiteral), None);
 }
 
 /// Through the real front end and the whole pipeline, because the fixtures

@@ -110,11 +110,9 @@ pub(crate) fn run(program: &mut HirProgram) {
         // A frame-resident buffer's count is its initialiser's literal even when
         // lowering stamped none (a count that only became a literal after it),
         // and an array literal's is its element count.
-        let counts = BufferCounts::with_declarations(
-            &f.body,
-            &f.locals,
-            fixed.iter().map(|(local, count)| (*local, *count)),
-        );
+        let counts =
+            BufferCounts::of_function_with(f, fixed.iter().map(|(local, count)| (*local, *count)));
+
         // A frame-resident buffer is never re-bound: one that reads as re-bound
         // is a premise break, not a decision to make here.
         debug_assert!(
@@ -234,19 +232,12 @@ struct Complete {
 }
 
 impl Complete {
-    /// What a bare `Local` buffer receiver's length is, or `None` when the
-    /// receiver is not one — a field / index / call receiver has no declaring
-    /// local to consult and keeps whatever its type said.
+    /// What a bare `Local` or `Param` buffer receiver's length is, or `None`
+    /// when the receiver is not one, or nothing gives it a count — a field /
+    /// index / call receiver has no declaring local to consult and keeps
+    /// whatever its type said.
     fn buffer_len(&self, receiver: &HirExpr) -> Option<HirLenSource> {
-        let HirExprKind::Local(id) = &receiver.kind else {
-            return None;
-        };
-        // Re-bound: the count belongs to the *first* buffer, so only the header
-        // still tells the truth about this one.
-        Some(match self.counts.count(*id)? {
-            BufferCount::Trusted(n) => HirLenSource::Const(n),
-            BufferCount::Rebound => HirLenSource::Header,
-        })
+        self.counts.len_source_of(&receiver.kind)
     }
 
     /// Overwrite the stamp with what the declaring local proves. A constant
@@ -309,7 +300,10 @@ impl HirVisitMut for Complete {
 
         if let HirExprKind::Call(call) = &mut expr.kind {
             if let HirCallTarget::VectorBuiltin { op, .. } = &call.target {
-                if op.addresses_buffer() {
+                // A guarded lane read carries the count its rewrite seeded: the
+                // type of the lane indexes it replaced is gone by now, so no
+                // answer here could be as exact, and `Unknown` would unguard it.
+                if op.addresses_buffer() && !op.guards_each_lane() {
                     // The door keeps a constant alone: the lanes are unchecked,
                     // so a header answer would guard nothing.
                     let stamped = call.args.first().map(|buffer| self.buffer_len(buffer));
