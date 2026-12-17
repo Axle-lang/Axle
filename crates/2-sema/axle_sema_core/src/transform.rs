@@ -121,11 +121,22 @@ pub enum Transform {
     /// every one optional, and `check_order`'s second tier rule refuses a
     /// mandatory row that requires it.
     DivGuard,
+    /// Reads a literal vector list over one fixed-size buffer as one gather.
+    ///
+    /// Optional: the gather left as written evaluates the same reads, each
+    /// behind the same guard.
+    GatherLiteral,
+    /// Reads a literal vector list of raw reads as one gather over their
+    /// addresses.
+    ///
+    /// Optional: the gather left as written evaluates the same reads through
+    /// the same addresses.
+    GatherAddresses,
 }
 
 impl Transform {
     /// Every transform, for a caller listing what can be turned off.
-    pub const ALL: [Transform; 22] = [
+    pub const ALL: [Transform; 24] = [
         Transform::ConstFold,
         Transform::Peephole,
         Transform::EscapeAnalyse,
@@ -148,6 +159,8 @@ impl Transform {
         Transform::PtrOffset,
         Transform::ParamPassing,
         Transform::DivGuard,
+        Transform::GatherLiteral,
+        Transform::GatherAddresses,
     ];
 
     /// Whether this transform may be left out.
@@ -190,7 +203,9 @@ impl Transform {
             | Transform::GatherPrefetch
             | Transform::BranchOutline
             | Transform::PtrOffset
-            | Transform::DivGuard => PassTier::Optimise,
+            | Transform::DivGuard
+            | Transform::GatherLiteral
+            | Transform::GatherAddresses => PassTier::Optimise,
         }
     }
 
@@ -228,6 +243,8 @@ impl Transform {
             Transform::PtrOffset => "ptr_offset",
             Transform::ParamPassing => "param_passing",
             Transform::DivGuard => "div_guard",
+            Transform::GatherLiteral => "gather_literal",
+            Transform::GatherAddresses => "gather_addresses",
         }
     }
 
@@ -302,7 +319,9 @@ mod tests {
             Transform::BranchOutline => Some(Transform::PtrOffset),
             Transform::PtrOffset => Some(Transform::ParamPassing),
             Transform::ParamPassing => Some(Transform::DivGuard),
-            Transform::DivGuard => None,
+            Transform::DivGuard => Some(Transform::GatherLiteral),
+            Transform::GatherLiteral => Some(Transform::GatherAddresses),
+            Transform::GatherAddresses => None,
         }
     }
 

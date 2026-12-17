@@ -38,7 +38,7 @@ pub(crate) mod write_effects;
 
 pub use concurrency::async_lowering;
 pub use dispatch::{bound_dispatch, ctor_inline, factory_inline, inline_trivial, param_passing};
-pub use idioms::{array_idioms, upsert_idiom};
+pub use idioms::{array_idioms, gather_addresses, gather_literal, upsert_idiom};
 pub(crate) use loops::for_of_range_end;
 pub use loops::{auto_vectorize, gather_prefetch, licm, monotonic_break, self_tail_call};
 pub use redundancy::{cse, dce};

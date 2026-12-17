@@ -6,4 +6,5 @@
 pub mod array_fill;
 pub mod borrowed_return;
 pub mod memory_effects;
+pub mod recomputable;
 pub mod window_checks;
