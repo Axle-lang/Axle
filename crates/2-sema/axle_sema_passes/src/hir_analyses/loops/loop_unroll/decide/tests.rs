@@ -342,6 +342,15 @@ fn test_decide_no_induction_boosts_the_vector_main_loop() {
     assert_eq!(v.cause, Cause::VectorMainLoop);
 }
 
+/// The boost is read off the stamp: a body that only looks like the rewrite's
+/// output, in a loop no pass stamped, is an ordinary loop.
+#[test]
+fn test_decide_no_induction_unstamped_vector_body_is_not_boosted() {
+    let v = decide_no_induction(&meta(None, HirTripCount::Unknown), &vector_main_body());
+    assert_eq!(v.directive, LoopUnrollDirective::Inherit);
+    assert_eq!(v.cause, Cause::NoRuleApplies);
+}
+
 /// A source `@vectorize` still outranks the interleave boost.
 #[test]
 fn test_decide_no_induction_source_hint_wins_over_vector_main_boost() {

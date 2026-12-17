@@ -679,10 +679,10 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExportKind", 64),
         ("HirClassExport", 392),
         ("HirTraitExport", 96),
-        ("HirTraitMethodExport", 912),
+        ("HirTraitMethodExport", 944),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 1040),
-        ("HirFunction", 688),
+        ("HirFunctionExport", 1072),
+        ("HirFunction", 720),
         ("HirBoundsPrecheck", 432),
         ("HirLocal", 128),
         ("HirType", 48),
@@ -695,9 +695,10 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // the version — an unnecessary bump invalidates every built blob for a
     // change no decoder can see.
     //
-    // `HirFunction`'s `#[serde(skip)]` fields `escapes`, `writes_when_called` and
-    // `result_window` are that case: each widens the struct (and every export
-    // carrying it by value) and encodes nothing, so only the snapshot moves.
+    // `HirFunction`'s `#[serde(skip)]` fields `escapes`, `writes_when_called`,
+    // `result_window` and `entry_buffer_counts` are that case: each widens the
+    // struct (and every export carrying it by value) and encodes nothing, so
+    // only the snapshot moves.
     // `stdlib_meta_deserializes_with_current_schema` settles it — the built blob
     // still decodes.
     assert_eq!(
