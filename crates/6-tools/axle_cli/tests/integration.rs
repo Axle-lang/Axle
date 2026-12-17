@@ -125,10 +125,24 @@
 //! - [`target_option_help`] — `help` as the value of `--target`, `--target-cpu`
 //!   and `--target-features` lists what the option takes, and a feature entry
 //!   LLVM would have skipped is refused with the spelling that was meant.
+//! - [`simd_multiversion_ir`] — a default x86-64 build defines an `x86-64-v3`
+//!   copy of a 256-bit vector function with its `fma` inline, a v3 build defines
+//!   none, and the binary passes on both bodies.
+//! - [`simd_multiversion_cost_ir`] — what a copy costs the program around it: no
+//!   body that is no copy enters a copy from inside a loop, a copy never steps
+//!   down to a callee that has the same copy, and a copy called from a copy's loop
+//!   is demanded inline.
 //! - [`autovec_lane_operators_ir`] — the shifts, negations, remainders, conversions
 //!   and comparisons against a literal the vector rewrite builds are whole-vector
 //!   instructions in every lane type, and a conversion with no packed instruction
 //!   stays a scalar loop.
+//! - [`gather_literal_ir`] — a literal vector list over one table is one
+//!   `llvm.masked.gather` in the `x86-64-v3` copy and a load and an insertion per
+//!   lane in the build's own body, each lane guarded in both.
+//! - [`gather_addresses_ir`] — a literal vector list of raw reads is one
+//!   `llvm.masked.gather` over their addresses in the `x86-64-v3` copy and an
+//!   unaligned load and an insertion per lane in the build's own body, neither
+//!   calling the reader.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -715,6 +729,17 @@ mod short_trip_vectorize_ir;
 
 #[path = "integration/fma_inline_on_fma_target_ir.rs"]
 mod fma_inline_on_fma_target_ir;
+
+#[path = "integration/simd_multiversion_cost_ir.rs"]
+mod simd_multiversion_cost_ir;
+#[path = "integration/simd_multiversion_ir.rs"]
+mod simd_multiversion_ir;
+
+#[path = "integration/gather_literal_ir.rs"]
+mod gather_literal_ir;
+
+#[path = "integration/gather_addresses_ir.rs"]
+mod gather_addresses_ir;
 
 #[path = "integration/payload_binder_move_ir.rs"]
 mod payload_binder_move_ir;

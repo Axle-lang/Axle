@@ -69,7 +69,8 @@
 //! counted `while` the vectoriser now rewrites: a vector loop and its scalar
 //! remainder stand where one loop stood. That is code, not a lost proof, and the
 //! run time of the three benchmarks held against the previous compiler does not
-//! move.
+//! move. `simd_sort` also carries three copies of `main`, one per level a host
+//! can run, each with the three guards the histogram loops keep.
 
 /// What one optimisation level may emit for one benchmark.
 pub(super) struct Level {
@@ -137,7 +138,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "mandelbrot", o1: Level { traps: 1, instructions: 234 }, o2: Level { traps: 1, instructions: 259 } },
     Budget { bench: "mat4_chain", o1: Level { traps: 0, instructions: 735 }, o2: Level { traps: 0, instructions: 609 } },
     Budget { bench: "math_intensive", o1: Level { traps: 0, instructions: 118 }, o2: Level { traps: 0, instructions: 110 } },
-    Budget { bench: "nbody_f64", o1: Level { traps: 0, instructions: 392 }, o2: Level { traps: 0, instructions: 721 } },
+    Budget { bench: "nbody_f64", o1: Level { traps: 0, instructions: 523 }, o2: Level { traps: 0, instructions: 721 } },
     Budget { bench: "nucleotides", o1: Level { traps: 0, instructions: 401 }, o2: Level { traps: 0, instructions: 950 } },
     Budget { bench: "particles_grid", o1: Level { traps: 7, instructions: 746 }, o2: Level { traps: 6, instructions: 1298 } },
     Budget { bench: "pcg_montecarlo", o1: Level { traps: 0, instructions: 167 }, o2: Level { traps: 0, instructions: 142 } },
@@ -148,7 +149,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "sh9_irradiance", o1: Level { traps: 0, instructions: 398 }, o2: Level { traps: 0, instructions: 501 } },
     Budget { bench: "shaft_march", o1: Level { traps: 9, instructions: 553 }, o2: Level { traps: 5, instructions: 655 } },
     Budget { bench: "shared_rc_micro", o1: Level { traps: 0, instructions: 71 }, o2: Level { traps: 0, instructions: 73 } },
-    Budget { bench: "simd_sort", o1: Level { traps: 3, instructions: 155 }, o2: Level { traps: 9, instructions: 722 } },
+    Budget { bench: "simd_sort", o1: Level { traps: 9, instructions: 472 }, o2: Level { traps: 9, instructions: 722 } },
     Budget { bench: "sliding_window_distinct", o1: Level { traps: 3, instructions: 699 }, o2: Level { traps: 2, instructions: 570 } },
     Budget { bench: "sort_int", o1: Level { traps: 2, instructions: 328 }, o2: Level { traps: 1, instructions: 363 } },
     Budget { bench: "sparse_fill", o1: Level { traps: 31, instructions: 769 }, o2: Level { traps: 31, instructions: 737 } },
