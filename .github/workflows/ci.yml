@@ -220,19 +220,8 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-      # The host's unused toolchains, mounted so a step can delete them (free-disk).
-      volumes:
-        - /usr/share/dotnet:/hostrm/usr_share_dotnet
-        - /usr/local/lib/android:/hostrm/usr_local_lib_android
-        - /opt/ghc:/hostrm/opt_ghc
-        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
-        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
-        - /usr/share/swift:/hostrm/usr_share_swift
-        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
-        - /usr/local/share/boost:/hostrm/usr_local_share_boost
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/free-disk
       - uses: ./.github/actions/setup-rust
         with:
           baked: 'true'
@@ -245,6 +234,9 @@ jobs:
       - name: Compile cache statistics
         if: always()
         run: sccache --show-stats || true
+      - name: Disk left
+        if: always()
+        run: df -h / | tail -1
 
   build-tests-linux:
     name: build the tests (linux)
@@ -300,6 +292,9 @@ jobs:
       - name: Compile cache statistics
         if: always()
         run: sccache --show-stats || true
+      - name: Disk left
+        if: always()
+        run: df -h / | tail -1
 
   tests-linux:
     name: tests (linux, ${{ matrix.partition }}/4)
@@ -343,6 +338,9 @@ jobs:
           cargo nextest run --archive-file nextest-archive.tar.zst \
             --extract-to "$GITHUB_WORKSPACE" --extract-overwrite --workspace-remap "$GITHUB_WORKSPACE" \
             --no-fail-fast --partition count:${{ matrix.partition }}/4
+      - name: Disk left
+        if: always()
+        run: df -h / | tail -1
 
   sweeps-linux:
     # The whole-corpus sweeps are `#[ignore]`d so a local run stays quick. Each
@@ -392,6 +390,9 @@ jobs:
             --extract-to "$GITHUB_WORKSPACE" --extract-overwrite --workspace-remap "$GITHUB_WORKSPACE" \
             --run-ignored ignored-only --no-fail-fast \
             -E 'package(axle_cli) and test(${{ matrix.sweep }})'
+      - name: Disk left
+        if: always()
+        run: df -h / | tail -1
 
   doc-tests-linux:
     # nextest does not run doc tests.
@@ -404,20 +405,9 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-      # The host's unused toolchains, mounted so a step can delete them (free-disk).
-      volumes:
-        - /usr/share/dotnet:/hostrm/usr_share_dotnet
-        - /usr/local/lib/android:/hostrm/usr_local_lib_android
-        - /opt/ghc:/hostrm/opt_ghc
-        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
-        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
-        - /usr/share/swift:/hostrm/usr_share_swift
-        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
-        - /usr/local/share/boost:/hostrm/usr_local_share_boost
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/free-disk
       - uses: ./.github/actions/setup-rust
         with:
           baked: 'true'
@@ -427,6 +417,9 @@ jobs:
       - name: Compile cache statistics
         if: always()
         run: sccache --show-stats || true
+      - name: Disk left
+        if: always()
+        run: df -h / | tail -1
 
   build-tests-windows:
     # Built natively: GitLab only cross-compiles Windows. This also compiles
