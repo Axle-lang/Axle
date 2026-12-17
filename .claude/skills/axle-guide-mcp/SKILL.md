@@ -27,7 +27,7 @@ file. The tools are deferred in a Claude Code session: load a schema with
 | What IR did codegen emit for it? | `axle_llvm` `fn:<name>` or `grep:<pattern>` | never `full` blindly |
 | Is the IR valid? | `axle_verify` | `module.verify()` — the real build does not run it |
 | Why did a proof fail / an optimisation not fire? | `axle_why` | `summary`, then `not:<subject>`, `fn:<name>`, `ir:<ssa-name>` |
-| What does this pass buy, with it off? | `axle_matrix` | N sources × M configurations, reports only what differs |
+| What does this pass buy, with it off? Or this target? | `axle_matrix` | N sources (inline, file or project) × M configurations (`opt`, `without`, `target_cpu`, `target_features`), reports only what differs |
 | Where did the compiler spend its path? | `axle_trace` | the profiler's samples joined to the journal's verdicts |
 | Who owns this value and where does it die? Any leak? | `axle_own` | `unreleased: true` is the leak list |
 | Which facts did sema stamp for codegen? | `axle_facts` | `may_throw`, `uses_arena`, `inline_hint`, per-class `sharing` |
@@ -41,7 +41,7 @@ file. The tools are deferred in a Claude Code session: load a schema with
 2. `axle_check` until the diagnostics are the ones you expect.
 3. `axle_hir summary`, then `fn:<name>` for the one function; `axle_llvm grep:<call or symbol>` for the one instruction you care about.
 4. When something should have been optimised and was not: `axle_why summary`, then `not:<subject>` — read the **blocker** and `what_would_unblock()` before touching a pass.
-5. To attribute an effect to a pass, `axle_matrix` with a `without` list at **`stage=hir`**, not `llvm`: LLVM folds many things itself and hides whether sema did its job. `opt` moves the backend, `without` moves sema.
+5. To attribute an effect to a pass, `axle_matrix` with a `without` list at **`stage=hir`**, not `llvm`: LLVM folds many things itself and hides whether sema did its job. `opt` moves the backend, `without` moves sema. `target_cpu` / `target_features` move both: they pick the SIMD level sema plans for and the one LLVM emits, so a copy made at `x86-64-v3` shows only under it.
 6. Pin the result: a sample under `tests/samples/` (see `axle-guide-tests`), then clean the sandbox with `sandbox_clean`.
 
 ## Rules that keep the answer honest

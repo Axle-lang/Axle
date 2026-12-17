@@ -13,7 +13,8 @@ use axle_hir::program::HirProgram;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::machine::{
-    self, CpuNameFault, Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
+    self, CpuNameFault, Features, Machine, MachineCache, MachineKey, PassPipeline,
+    TargetMachineError,
 };
 use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 use axle_codegen_lowering::error::{emit_err, llvm_err_vec as codegen_err_vec, CodegenError};
@@ -60,6 +61,37 @@ impl Compiler {
         }
     }
 
+    /// Refuse an explicit `--target-features` entry the target has no feature
+    /// for, before any function is stamped with the string.
+    ///
+    /// LLVM answers such an entry with a warning on stderr and builds without
+    /// it, so a misspelling would cost the instructions the user asked for and
+    /// the build would say nothing.
+    fn check_target_features(&self) -> Result<(), Vec<CodegenError>> {
+        let Some(list) = self.target_features.as_deref() else {
+            return Ok(());
+        };
+
+        let features =
+            target_features(self.effective_target().triple()).map_err(|why| vec![emit_err(why)])?;
+        match features.refusal_of(list) {
+            None => Ok(()),
+            Some(refusal) => Err(vec![emit_err(msg::invalid_target_features(&refusal))]),
+        }
+    }
+
+    /// Refuse a CPU or a feature string the target cannot take.
+    ///
+    /// A verdict on the build, not on a module or on the archives: the binary
+    /// path asks it before it looks for them, the entry points that lower one
+    /// module ask it themselves, and a split build asks it once before its
+    /// units fan out, so a refusal is reported once however many units there
+    /// are and no unit builds a machine only to repeat it.
+    pub(crate) fn admit_target(&self) -> Result<(), Vec<CodegenError>> {
+        self.check_target_cpu()?;
+        self.check_target_features()
+    }
+
     /// Lower HIR to a fresh module whose per-fn `target-cpu` /
     /// `target-features` attributes come from
     /// [`Compiler::effective_cpu_attrs`].
@@ -69,7 +101,18 @@ impl Compiler {
         context: &'ctx Context,
         unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-        self.check_target_cpu()?;
+        self.admit_target()?;
+        self.lower_admitted_module(hir, context, unit)
+    }
+
+    /// [`Compiler::compile_module`] for a caller that has already asked
+    /// [`Compiler::admit_target`].
+    pub(crate) fn lower_admitted_module<'ctx>(
+        &self,
+        hir: &HirProgram,
+        context: &'ctx Context,
+        unit: &UnitPlan,
+    ) -> Result<Module<'ctx>, Vec<CodegenError>> {
         // Mirror of sema's end-of-build check for a `HirProgram` built outside
         // the sema pipeline (tests, alternate front-ends), before any id is
         // read as a table index.
@@ -114,7 +157,19 @@ impl Compiler {
         context: &'ctx Context,
         unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-        let module = self.compile_module(hir, context, unit)?;
+        self.admit_target()?;
+        self.prepare_admitted_module(hir, context, unit)
+    }
+
+    /// [`Compiler::prepare_user_module`] for a caller that has already asked
+    /// [`Compiler::admit_target`]: the units of a split build.
+    pub(super) fn prepare_admitted_module<'ctx>(
+        &self,
+        hir: &HirProgram,
+        context: &'ctx Context,
+        unit: &UnitPlan,
+    ) -> Result<Module<'ctx>, Vec<CodegenError>> {
+        let module = self.lower_admitted_module(hir, context, unit)?;
         machine::pin_to_triple(&module, self.effective_target().triple());
 
         // The triple pin has no relocation context, so the PIC/PIE module
@@ -187,7 +242,7 @@ impl Compiler {
             // Generic by design: this machine drives target-independent
             // passes, so it must not inherit the host's tuning.
             cpu: machine::UNNAMED_CPU.to_string(),
-            features: NO_FEATURES.to_string(),
+            features: machine::NO_FEATURES.to_string(),
             opt: self.opt_level.to_machine(),
             reloc: self.reloc_mode(),
         };
@@ -225,7 +280,7 @@ impl Compiler {
         machine::build_machine(
             self.effective_target().triple(),
             attrs.cpu.as_deref().unwrap_or(machine::UNNAMED_CPU),
-            attrs.features.as_deref().unwrap_or(NO_FEATURES),
+            attrs.features.as_deref().unwrap_or(machine::NO_FEATURES),
             self.opt_level.to_machine(),
             self.reloc_mode(),
         )
@@ -296,9 +351,6 @@ impl Compiler {
     }
 }
 
-/// The feature string that enables nothing beyond the CPU's own set.
-const NO_FEATURES: &str = "";
-
 /// Map a kernel [`ModuleLinkError`] onto the linker diagnostic factories,
 /// keeping the parse-vs-link distinction and the blob's `name`. The kernel
 /// carries the LLVM detail, not the message wording.
@@ -307,6 +359,15 @@ pub(crate) fn module_link_error(name: &str, e: ModuleLinkError) -> String {
         ModuleLinkError::Parse(detail) => msg::failed_to_parse_bitcode(name, detail),
         ModuleLinkError::Link(detail) => msg::llvm_link_of_failed(name, detail),
     }
+}
+
+/// The features the backend of `triple` defines, or the diagnostic saying why
+/// the target cannot be asked.
+///
+/// The one door to the feature table, so the refusal of a `--target-features`
+/// entry and the listing `--target-features help` prints read the same set.
+pub fn target_features(triple: &str) -> Result<Features, String> {
+    Features::of(triple).map_err(pass_manager_machine_error)
 }
 
 /// Map a kernel [`TargetMachineError`] onto the pass-manager diagnostics; an
@@ -350,6 +411,8 @@ mod tests {
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::machine::TargetMachineError;
     use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
+
+    use std::path::Path;
 
     use axle_common::target::{Arch, Platform, Target};
 
@@ -547,6 +610,49 @@ mod tests {
             .check_target_cpu();
         assert!(accepted.is_ok());
         assert!(Compiler::new("p").check_target_cpu().is_ok());
+    }
+
+    /// An unknown feature is refused with the typed message, which offers the
+    /// family it may belong to; a known signed one and an unset string pass.
+    /// Without the check LLVM only warns, and the build loses the feature.
+    #[test]
+    fn test_check_target_features_refuses_an_unknown_feature_and_accepts_a_known_one() {
+        let refused = Compiler::new("p")
+            .with_target_cpu_attrs(None, Some("+avx512".to_string()))
+            .check_target_features()
+            .expect_err("avx512 is a family, not a feature");
+        assert_eq!(refused.len(), 1);
+        let text = refused[0].to_string();
+        assert!(text.contains("+avx512f"), "{text}");
+        let accepted = Compiler::new("p")
+            .with_target_cpu_attrs(None, Some("+avx2,+fma".to_string()))
+            .check_target_features();
+        assert!(accepted.is_ok());
+        assert!(Compiler::new("p").check_target_features().is_ok());
+    }
+
+    /// The verdict on the target comes before the search for its archives, so
+    /// the refusal does not depend on what the machine has built. The target is
+    /// the one whose archives this host lacks: Linux archives on Windows,
+    /// Windows archives elsewhere.
+    #[test]
+    fn test_compile_hir_to_binary_refuses_a_feature_before_looking_for_the_archives() {
+        let foreign_os = match cfg!(windows) {
+            true => Platform::Linux,
+            false => Platform::Windows,
+        };
+
+        let refused = Compiler::new("p")
+            .with_target(Target {
+                os: foreign_os,
+                arch: Arch::X86_64,
+            })
+            .with_target_cpu_attrs(None, Some("+avx512".to_string()))
+            .compile_hir_to_binary(&HirProgram::default(), Path::new("unused"), None)
+            .expect_err("avx512 is a family, not a feature");
+
+        let text = refused[0].to_string();
+        assert!(text.contains("+avx512f"), "{text}");
     }
 
     /// A misspelled processor is refused with the name it most likely meant.

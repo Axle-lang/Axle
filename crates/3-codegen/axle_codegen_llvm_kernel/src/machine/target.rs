@@ -83,6 +83,9 @@ pub const GENERIC_CPU: &str = "generic";
 /// target-independent passes and have no CPU of their own to validate.
 pub const UNNAMED_CPU: &str = "";
 
+/// The feature string that enables nothing beyond the CPU's own set.
+pub const NO_FEATURES: &str = "";
+
 /// Why [`build_machine`] could not produce a machine. Carries enough detail for
 /// the caller to map each case onto its own typed diagnostic without the kernel
 /// knowing the back end's error type.

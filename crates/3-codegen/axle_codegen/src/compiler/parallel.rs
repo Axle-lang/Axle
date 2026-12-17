@@ -62,6 +62,10 @@ pub(super) fn emit_units(
     outputs: &[PathBuf],
     prof: Option<&Profiler>,
 ) -> Result<(), Vec<CodegenError>> {
+    // Before the fan-out: the target is one fact of the build, so its refusal
+    // is one diagnostic and no worker builds a machine to repeat it.
+    compiler.admit_target()?;
+
     // Registering LLVM's backends mutates a process-global registry. It is
     // `Once`-guarded; doing it here keeps that guard uncontended.
     machine::ensure_backends_for(compiler.effective_target().triple());
@@ -95,7 +99,7 @@ fn emit_one_unit(
     let mut timings = UnitTimings::default();
 
     let started = Instant::now();
-    let module = compiler.prepare_user_module(hir, context, plan)?;
+    let module = compiler.prepare_admitted_module(hir, context, plan)?;
     timings.ir_build = started.elapsed();
 
     let machine = compiler.pass_target_machine()?;
@@ -121,7 +125,7 @@ fn emit_one_unit(
 fn flatten_unit_errors(errors: Vec<UnitEmitError<Vec<CodegenError>>>) -> Vec<CodegenError> {
     errors
         .into_iter()
-        .flat_map(|e| match e {
+        .flat_map(|error| match error {
             UnitEmitError::Unit(unit_errors) => unit_errors,
             UnitEmitError::Panicked { index, detail } => {
                 llvm_err_vec(msg::codegen_unit_worker_panicked(index, detail.as_deref()))
@@ -187,6 +191,26 @@ mod tests {
         assert_eq!(folded.ir_build, millis(7));
         assert_eq!(folded.llvm_opt, millis(0));
         assert_eq!(folded.obj_emit, millis(2));
+    }
+
+    /// A feature the target does not define is one fact of the build, so a split
+    /// build reports it once however many units it fans out to; checked per
+    /// worker it would be one copy per unit, and each would build a machine to
+    /// say it.
+    #[test]
+    fn test_emit_units_reports_a_refused_target_once_for_all_units() {
+        const UNITS: usize = 3;
+        let compiler =
+            Compiler::new("units").with_target_cpu_attrs(None, Some("+avx512".to_string()));
+        let plans: Vec<UnitPlan> = (0..UNITS).map(|_| UnitPlan::whole_program()).collect();
+        let outputs: Vec<PathBuf> = (0..UNITS)
+            .map(|unit| std::env::temp_dir().join(format!("axle_units_refused_{unit}.o")))
+            .collect();
+
+        let refused = emit_units(&compiler, &HirProgram::default(), &plans, &outputs, None)
+            .expect_err("the target has no `avx512` feature");
+
+        assert_eq!(refused.len(), 1, "{refused:?}");
     }
 
     /// Every unit's own error reaches the caller in unit order, so the diagnostic

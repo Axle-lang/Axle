@@ -15,6 +15,7 @@ use serde_json::{json, Map, Value};
 
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
+use crate::opt_arg::HIGHEST_OPT;
 use crate::sandbox;
 
 /// The object-schema `properties` for a compile tool: the three input
@@ -32,6 +33,14 @@ fn input_props(extra: &[(&str, Value)]) -> Value {
     map.insert(
         "project".to_string(),
         json!({ "type": "string", "description": "path to a project directory holding axle.toml" }),
+    );
+    map.insert(
+        "target_cpu".to_string(),
+        json!({ "type": "string", "description": "as `axle build --target-cpu`: an LLVM CPU name (x86-64-v3, znver4, ...) or `native`; default is the portable baseline. Sema plans lanes and the fusing licence for it, and the emit uses it" }),
+    );
+    map.insert(
+        "target_features".to_string(),
+        json!({ "type": "string", "description": "as `axle build --target-features`, e.g. `+avx2,+fma`" }),
     );
     for (key, value) in extra {
         map.insert((*key).to_string(), value.clone());
@@ -63,7 +72,12 @@ fn tool_required(name: &str, description: &str, properties: Value, required: &[&
 /// The `tools/list` catalogue. Each description tells the agent the
 /// token-economy contract: verdict-first, filtered by `mode`.
 pub fn list_json() -> Value {
-    let opt = json!({ "type": "integer", "minimum": 0, "maximum": 3, "description": "codegen optimisation level (0..3), default 0" });
+    let opt = json!({
+        "type": "integer",
+        "minimum": 0,
+        "maximum": HIGHEST_OPT,
+        "description": format!("codegen optimisation level (0..{HIGHEST_OPT}), default 0"),
+    });
     let mode_hir = json!({ "type": "string", "description": "summary (default) | fn:<name> | why:<name> | spy | full | full-decisions" });
     let mode_llvm = json!({ "type": "string", "description": "summary (default) | fn:<name> | grep:<pattern> | full" });
     let mode_ast =
@@ -143,10 +157,10 @@ pub fn list_json() -> Value {
         ),
         tool_required(
             "axle_matrix",
-            "A/B/C/D/E: compile N sources under M configurations and report ONLY what differs. `sources`: [{label?, inline|file}]. `configs`: [{label?, opt?: 0..3, without?: [transform labels]}] — `without` runs the pipeline with those HIR transforms OFF, which is how you attribute an effect to a pass instead of guessing (disable `licm`, see what changed). Each cell reports counts as a delta from the baseline; identical cells report nothing. `stage` picks what is counted: llvm (instructions, bounds traps, nsw truncs, exception polls, allocations, nullable boxes) or hir (nodes, arithmetic, literals, calls, checked/elided indices, allocations). Read both — a sema transform the LLVM pipeline redoes moves the HIR and leaves the IR identical, so llvm alone cannot separate a pass that does nothing from a pass whose work the LLVM pipeline redoes. An unknown transform label or stage is rejected, never ignored.",
+            "A/B/C/D/E: compile N sources under M configurations and report ONLY what differs. `sources`: [{label?, inline|file|project}]. `configs`: [{label?, opt?: 0..3, target_cpu?, target_features?, without?: [transform labels]}] — `target_cpu` / `target_features` make the target an axis, planned by sema and emitted by codegen as `axle build` does (`x86-64-v3` has FMA, the baseline does not); `without` runs the pipeline with those HIR transforms OFF, which is how you attribute an effect to a pass instead of guessing (disable `licm`, see what changed). Each cell reports counts as a delta from the baseline; identical cells report nothing. `stage` picks what is counted: llvm (instructions, bounds traps, nsw truncs, exception polls, allocations, nullable boxes) or hir (nodes, arithmetic, literals, calls, checked/elided indices, allocations). Read both — a sema transform the LLVM pipeline redoes moves the HIR and leaves the IR identical, so llvm alone cannot separate a pass that does nothing from a pass whose work the LLVM pipeline redoes. An unknown transform label or stage is rejected, never ignored.",
             json!({
-                "sources": { "type": "array", "items": { "type": "object" }, "description": "[{label?, inline|file}] — the code variants to compare" },
-                "configs": { "type": "array", "items": { "type": "object" }, "description": "[{label?, opt?: 0..3, without?: [\"licm\", \"cse\", ...]}] — defaults to a single -O0 run" },
+                "sources": { "type": "array", "items": { "type": "object" }, "description": "[{label?, inline|file|project}] — the code variants to compare" },
+                "configs": { "type": "array", "items": { "type": "object" }, "description": "[{label?, opt?: 0..3, target_cpu?, target_features?, without?: [\"licm\", \"cse\", ...]}] — defaults to a single -O0 run" },
                 "stage": { "type": "string", "description": "llvm (default) | hir — what each cell counts" },
             }),
             &["sources"],

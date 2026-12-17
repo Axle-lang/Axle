@@ -17,23 +17,22 @@ mod deep_check;
 mod emit;
 pub(crate) mod front;
 mod header;
-mod workspace;
-
-pub use deep_check::{lower_and_verify, run_deep_check_pipeline_unit, CheckDepth};
-pub use workspace::{check_workspace, compile_workspace_emit, deep_check_workspace};
 mod profiling;
+mod workspace;
 
 use std::mem;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+pub use deep_check::{lower_and_verify, run_deep_check_pipeline_unit, CheckDepth};
 pub use emit::{
     compile_emit_unit, compile_emit_with_opts, compile_to_binary, compile_to_binary_with_opts,
     EmitKind,
 };
 pub(crate) use profiling::{make_profiler, render};
+pub use workspace::{check_workspace, compile_workspace_emit, deep_check_workspace};
 
-use axle_common::target::{Target, TargetFacts};
+use axle_common::target::{Target, TargetFacts, NATIVE_CPU};
 use axle_common::{Profiler, SimdCapabilities};
 use axle_diagnostics::SourceMap;
 
@@ -199,11 +198,6 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
     })
 }
 
-/// The `--target-cpu` value meaning "the machine compiling", which
-/// [`make_compiler`] turns into host tuning instead of handing LLVM a literal
-/// CPU name that names no CPU.
-const NATIVE_TARGET_CPU: &str = "native";
-
 /// The `(cpu, features, native_tuning)` a `PipelineOptions`' `--target-cpu` /
 /// `--target-features` resolve to.
 ///
@@ -212,7 +206,7 @@ const NATIVE_TARGET_CPU: &str = "native";
 /// pass through unchanged; a features-only override keeps whatever CPU axis the
 /// build default chose.
 fn resolve_cpu_attrs(opts: &PipelineOptions) -> (Option<String>, Option<String>, NativeTuning) {
-    if opts.target_cpu.as_deref() == Some(NATIVE_TARGET_CPU) {
+    if opts.target_cpu.as_deref() == Some(NATIVE_CPU) {
         (None, opts.target_features.clone(), NativeTuning::Host)
     } else {
         (
@@ -494,7 +488,7 @@ mod tests {
     #[test]
     fn test_resolve_cpu_attrs_native_selects_host_tuning_and_drops_the_literal() {
         let opts = PipelineOptions {
-            target_cpu: Some("native".to_string()),
+            target_cpu: Some(NATIVE_CPU.to_string()),
             ..PipelineOptions::default()
         };
         let (cpu, features, native) = resolve_cpu_attrs(&opts);
@@ -541,7 +535,7 @@ mod tests {
         let spellings = [
             PipelineOptions::default(),
             PipelineOptions {
-                target_cpu: Some("native".to_string()),
+                target_cpu: Some(NATIVE_CPU.to_string()),
                 ..PipelineOptions::default()
             },
             PipelineOptions {
@@ -555,7 +549,7 @@ mod tests {
             },
             PipelineOptions {
                 target: Some(foreign),
-                target_cpu: Some("native".to_string()),
+                target_cpu: Some(NATIVE_CPU.to_string()),
                 ..PipelineOptions::default()
             },
         ];

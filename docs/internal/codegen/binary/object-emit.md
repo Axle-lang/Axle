@@ -172,6 +172,55 @@ table lacks it, because the `native` path hands LLVM's own answer to `build_mach
 and a table older than the linked LLVM must not refuse the machine the compiler runs on;
 any other unlisted name stays refused.
 
+An explicit `--target-features` string is refused the same way, entry by entry
+(`Features::refusal_of`, in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/features.rs`), because LLVM answers an
+unknown feature with a warning on stderr and builds the machine without it: the
+program loses the instructions it was asked for and the build says nothing.
+Each entry carries a sign, has no whitespace around it, and names a feature the
+target defines in the spelling the target defines it: a capitalised name is
+`Unknown`, with the lowercase feature offered. A value starting with `-`
+(`--target-features -avx2`) is a value, not an option.
+
+The shape of an entry is one grammar, `FeatureEntry::parse`
+(`crates/0-base/axle_common/src/target/feature_entry.rs`). The refusal reads it, and so do the
+readers that derive capabilities from the same string (`SimdCapabilities`,
+`enabled_features`), which skip an entry it rejects: the entry the user is
+refused for is the entry the planner ignores, and whitespace is never forgiven
+by one reader and passed through to LLVM by another.
+
+| Fault | Entry | Offered |
+|---|---|---|
+| `Empty` | the whole value is blank | the form `+avx2,+fma` |
+| `NoName` | a comma with nothing beside it (`+avx2,,+fma`, a trailing comma), a bare sign | the form |
+| `Padded` | whitespace before or after an entry (`+avx2, +fma`), which LLVM does not trim | the form, with no space |
+| `MissingSign` | a known feature with no `+` or `-` (`avx2`) | `+avx2` |
+| `Unknown` | no feature of that name on this architecture (`+avx512`, `+avx22`, `+neon` on x86), a doubled sign (`++avx2`) or a capitalised name (`+AVX2`) | the features the entry is the start of (`avx512f`, `avx512bw`, …), else the nearest spelling (looked up lower-cased), with the sign the user wrote |
+
+The names are not held here.
+`crates/3-codegen/axle_codegen_llvm_kernel/feature_shim.cpp` reads the table the
+target's own backend was built from (`MCSubtargetInfo`), the one thing LLVM's C
+API does not list, so a feature the linked LLVM gains is accepted with no table
+to update and a name it does not define cannot sit in one.
+`Compiler::admit_target` runs `check_target_cpu` and `check_target_features` at
+the head of `compile_hir_to_binary`, before the runtime archives are looked
+for, so a refusal does not depend on which archives the machine has built, and
+at the head of `compile_module` and `prepare_user_module`; a split build asks it
+once before its codegen units fan out, so one refusal is one diagnostic and no
+worker builds a machine to repeat it.
+
+`axle_codegen::target_features` is the one door to the table, so the refusal and
+the `help` listing read the same set. The refusal is worded by
+`msg::invalid_target_features`.
+
+`--target`, `--target-cpu` and `--target-features` each take `help` in place of
+a value (`axle_common::target::OPTION_HELP_VALUE`): the CLI prints the triples,
+the processors of the target (`Processors::names`, plus `native`
+(`axle_common::target::NATIVE_CPU`) only when the target is the host, since host
+tuning is refused on a cross target), or the features of its backend with LLVM's
+description of each, and builds nothing. A listing is written to a locked stdout
+and a closed pipe (`| head`) ends it quietly. A value is otherwise
+learnt by getting it wrong.
+
 Two names mean "no tuning", and both live in `machine::target`: `GENERIC_CPU` is the
 explicit `generic` model an object is emitted for, and `UNNAMED_CPU` (empty) is the
 baseline of the triple's architecture, the key of the machines that only run

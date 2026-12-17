@@ -120,6 +120,11 @@
 //! - [`fma_inline_on_fma_target_ir`] — a vector `fma` lowers to `llvm.fma` when the
 //!   compiled target has FMA and keeps the runtime kernel when it does not, and
 //!   rounds once on both builds.
+//! - [`cli_build`] — the harness the target-option tests build through: one
+//!   source, the flags under test, the process's own output.
+//! - [`target_option_help`] — `help` as the value of `--target`, `--target-cpu`
+//!   and `--target-features` lists what the option takes, and a feature entry
+//!   LLVM would have skipped is refused with the spelling that was meant.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -129,6 +134,9 @@ mod ir_text;
 
 #[path = "integration/scratch.rs"]
 mod scratch;
+
+#[path = "integration/cli_build.rs"]
+mod cli_build;
 
 #[path = "integration/parallel.rs"]
 mod parallel;
@@ -510,6 +518,8 @@ mod incremental_workspace;
 mod profiles;
 #[path = "integration/target_cpu_refusal.rs"]
 mod target_cpu_refusal;
+#[path = "integration/target_option_help.rs"]
+mod target_option_help;
 
 #[path = "integration/root_extern_lib.rs"]
 mod root_extern_lib;
@@ -570,6 +580,7 @@ mod prologue_init_ir;
 
 #[path = "integration/autovec_bounds_precheck_ir.rs"]
 mod autovec_bounds_precheck_ir;
+
 #[path = "integration/vector_reduce_label_ir.rs"]
 mod vector_reduce_label_ir;
 

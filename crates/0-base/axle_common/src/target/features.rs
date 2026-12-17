@@ -16,7 +16,17 @@
 use std::fmt;
 
 use crate::limits;
+use crate::target::feature_entry::{self, FeatureSwitch};
 use crate::target::Arch;
+
+/// Width of one `f32` lane, which turns a register width into a lane count.
+const F32_LANE_BITS: u32 = 32;
+
+/// The CPU name of the `x86-64-v3` level: AVX2 and FMA.
+pub const X86_V3_CPU: &str = "x86-64-v3";
+
+/// The CPU name of the `x86-64-v4` level: AVX-512.
+pub const X86_V4_CPU: &str = "x86-64-v4";
 
 /// x86-64 CPU names the mapping treats as holding AVX2 and FMA but not AVX-512.
 ///
@@ -25,7 +35,7 @@ use crate::target::Arch;
 /// processor LLVM accepts under two spellings has a row for each: a missing
 /// spelling would plan the narrow baseline for a machine that is wider.
 const X86_AVX2_FMA_CPUS: &[&str] = &[
-    "x86-64-v3",
+    X86_V3_CPU,
     "haswell",
     "core-avx2",
     "core_4th_gen_avx",
@@ -55,7 +65,7 @@ const X86_AVX2_FMA_CPUS: &[&str] = &[
 /// x86-64 CPU names the mapping treats as holding AVX-512F (and so AVX2 and
 /// FMA). The second of the two tables `from_target` reads.
 const X86_AVX512_CPUS: &[&str] = &[
-    "x86-64-v4",
+    X86_V4_CPU,
     "skylake-avx512",
     "skylake_avx512",
     "skx",
@@ -122,16 +132,16 @@ impl SimdCapabilities {
 
     /// Parse an LLVM feature string of the form
     /// `"+avx2,+fma,-avx512f"`. Unknown flags are ignored, a known flag
-    /// the string does not mention keeps its baseline value. The leading sign is
-    /// required: a bare token without `+` / `-` is treated as the
-    /// `+` form for forwards compatibility with sources that emit
-    /// the simplified shape (`get_host_cpu_features` always
-    /// includes the sign in modern LLVM).
+    /// the string does not mention keeps its baseline value. An entry that is
+    /// no entry of the grammar (no sign, whitespace around it, no name) is
+    /// skipped, as the driver refuses the value it sits in.
     ///
     /// SSE2 / NEON is part of every shipping target's baseline, so the parse
     /// starts from [`Self::baseline`] and only a token that names the baseline
     /// itself (`-sse`, `-sse2`, `-neon`) switches it off. Disabling a later
-    /// level (`-sse4.2`) leaves the 128-bit lanes in place.
+    /// level (`-sse4.2`) leaves the 128-bit lanes in place, but switches off
+    /// what is built on it: AVX, AVX2, AVX-512F and FMA all require the SSE
+    /// levels, so LLVM emits none of their instructions once one is off.
     pub fn from_feature_string(s: &str) -> Self {
         let mut caps = Self::baseline();
         caps.apply_feature_tokens(s);
@@ -185,24 +195,22 @@ impl SimdCapabilities {
     }
 
     fn apply_feature_tokens(&mut self, s: &str) {
-        for raw in s.split(',') {
-            let token = raw.trim();
-            if token.is_empty() {
-                continue;
-            }
-            let (enabled, name) = if let Some(rest) = token.strip_prefix('+') {
-                (true, rest)
-            } else if let Some(rest) = token.strip_prefix('-') {
-                (false, rest)
-            } else {
-                (true, token)
-            };
-
-            match name {
+        for entry in feature_entry::well_formed_entries(s) {
+            let enabled = entry.switch == FeatureSwitch::Enable;
+            match entry.name {
                 // Everything wider is built on the baseline: switching it off
                 // switches off what requires it.
                 "sse" | "sse2" | "neon" => {
                     self.has_sse2_or_neon = enabled;
+                    if !enabled {
+                        self.has_avx2 = false;
+                        self.has_avx512f = false;
+                        self.has_fma = false;
+                    }
+                }
+                // The SSE levels above the baseline and AVX are the rungs under
+                // AVX2: LLVM drops everything wider than the one switched off.
+                "sse3" | "ssse3" | "sse4.1" | "sse4.2" | "avx" => {
                     if !enabled {
                         self.has_avx2 = false;
                         self.has_avx512f = false;
@@ -241,15 +249,17 @@ impl SimdCapabilities {
     /// sema to upper-bound `@vectorize(width: N)` and the
     /// `f32xN` typed-vector parser.
     pub fn max_f32_lanes(&self) -> u32 {
-        if self.has_avx512f {
-            16
-        } else if self.has_avx2 {
-            8
-        } else if self.has_sse2_or_neon {
-            4
-        } else {
-            1
+        match self.has_sse2_or_neon {
+            true => self.max_lane_bits() / F32_LANE_BITS,
+            false => 1,
         }
+    }
+
+    /// `true` iff `width` fits the largest f32 / i32 lane count these
+    /// capabilities execute (the build target's, or the host's when no target
+    /// is named). `N > max` in a `@vectorize(width: N)` is E0292.
+    pub fn supports_lane_width(&self, width: u32) -> bool {
+        width <= self.max_f32_lanes()
     }
 
     /// Widest vector register, in bits, the build's target executes natively.
@@ -391,6 +401,16 @@ mod tests {
     }
 
     #[test]
+    fn supports_lane_width_caps_at_max() {
+        let avx512 = SimdCapabilities::from_feature_string("+avx2,+avx512f");
+        assert!(avx512.supports_lane_width(16));
+        assert!(!avx512.supports_lane_width(32));
+        let sse = SimdCapabilities::from_feature_string("");
+        assert!(sse.supports_lane_width(4));
+        assert!(!sse.supports_lane_width(8));
+    }
+
+    #[test]
     fn test_from_target_default_x86_baseline_is_128_bit_without_fma() {
         let c = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), None);
         assert!(c.has_sse2_or_neon);
@@ -439,7 +459,7 @@ mod tests {
         assert!(!c.has_avx512f);
     }
 
-    /// An unknown name plans the baseline's registers.
+    /// Both spellings of one processor answer the same capabilities.
     #[test]
     fn test_from_target_answers_both_spellings_of_a_processor_alike() {
         let spellings = [
@@ -487,12 +507,33 @@ mod tests {
     fn test_from_feature_string_disabling_a_later_sse_level_keeps_the_baseline() {
         // `-sse4.2` and `-sse3` switch off an extension above the baseline:
         // the 128-bit lanes SSE2 gives are still there.
-        for features in ["-sse4.2", "+avx2,-sse4.2", "-sse3,-ssse3,-sse4.1"] {
+        for features in [
+            "-sse4.2",
+            "+avx2,-sse4.2",
+            "-sse3,-ssse3,-sse4.1",
+            "+fma,-avx",
+        ] {
             let c = SimdCapabilities::from_feature_string(features);
             assert!(c.has_sse2_or_neon, "{features}");
         }
         let c = SimdCapabilities::from_feature_string("-sse4.2");
         assert_eq!(c.max_f32_lanes(), BASELINE_F32_LANES);
+    }
+
+    #[test]
+    fn test_from_feature_string_disabling_a_rung_under_avx2_drops_what_needs_it() {
+        for features in [
+            "+avx2,-avx",
+            "+avx2,-sse4.2",
+            "+avx2,+avx512f,-sse4.1",
+            "+fma,-avx",
+        ] {
+            let c = SimdCapabilities::from_feature_string(features);
+            assert!(!c.has_avx2, "{features}");
+            assert!(!c.has_avx512f, "{features}");
+            assert!(!c.has_fma, "{features}");
+            assert_eq!(c.max_f32_lanes(), BASELINE_F32_LANES, "{features}");
+        }
     }
 
     #[test]

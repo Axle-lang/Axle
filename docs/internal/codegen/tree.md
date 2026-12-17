@@ -708,7 +708,7 @@ fold of foreign bitcode, the pass pipeline and object emission.
 ```
 src/
   bitcode_link.rs                            126
-  lib.rs                                      83
+  lib.rs                                      84
   post_link.rs                               205
   tests.rs                                    53  [test]
   timings.rs                                  73
@@ -724,27 +724,28 @@ src/
       plan.rs                                103
       plan_tests.rs                          138
       scratch.rs                             114
-  compiler/                                 2082  (13 files)
+  compiler/                                 2153  (13 files)
     alloc_stats.rs                            63
     builder.rs                               364
     codegen_options.rs                        56
     cpu_attrs.rs                             128
-    emit.rs                                  295
+    emit.rs                                  300
     fold.rs                                  123
     intent.rs                                114
     machine_level.rs                         160
-    mod.rs                                    34
-    parallel.rs                              144
-    pipeline.rs                              344
+    mod.rs                                    35
+    parallel.rs                              148
+    pipeline.rs                              405
     unit_planning.rs                         100
     vector_kernels.rs                        157
-  error/                                     192  (5 files)
+  error/                                     256  (6 files)
     mod.rs                                     5
-    msg/                                     187  (4 files)
+    msg/                                     251  (5 files)
       linker.rs                              116
-      mod.rs                                  11
+      mod.rs                                  14
       target.rs                               14
       target_cpu.rs                           46
+      target_features.rs                      61
   tests/                                     828  (4 files)  [test]
     emission.rs                              304
     linkage.rs                               139

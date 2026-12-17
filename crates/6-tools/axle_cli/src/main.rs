@@ -1,11 +1,12 @@
 //! `axle` CLI entry point. Parses clap subcommands and dispatches
 //! to the per-command handlers in [`commands`]. The handlers own all
 //! per-command formatting, error paths, and external-tool spawns;
-//! this file only wires arguments and computes the default output
-//! path.
+//! this file wires arguments, computes the default output path and answers
+//! the `help` value of a target option before any compilation starts.
 
 mod cli_args;
 mod commands;
+mod target_help;
 
 use std::path::{Path, PathBuf};
 use std::process;
@@ -14,7 +15,7 @@ use clap::Parser;
 use colored::*;
 
 use axle_cli::pipeline::{CheckDepth, EmitKind, PipelineOptions};
-use axle_common::target::{self, Target};
+use axle_common::target::{self, Target, OPTION_HELP_VALUE};
 
 use axle_codegen::{NativeLeaves, OptLevel};
 
@@ -83,6 +84,10 @@ fn reads_stdlib_contracts(command: &Commands) -> bool {
 /// triple must not be addable and leavable out of the message.
 fn target_or_exit(triple: Option<&str>) -> Option<Target> {
     let triple = triple?;
+    if triple == OPTION_HELP_VALUE {
+        target_help::print_and_exit(&target_help::triples_listing());
+    }
+
     match Target::from_triple(triple) {
         Some(target) => Some(target),
         None => {
@@ -157,7 +162,7 @@ fn main() {
             // follows the project's `[profile]` table, resolved where the
             // manifest is in hand; a single file has no profile and
             // compiles at the mode's default.
-            let explicit_level = opt_level.or(if optimize { Some(2) } else { None });
+            let explicit_level = opt_level.or(optimize.then_some(2));
             let intent = BuildIntent {
                 cli_opt: explicit_level,
                 release,
@@ -181,6 +186,11 @@ fn main() {
             };
 
             let target_spec = target_or_exit(target.as_deref());
+            target_help::answer_and_exit(
+                target_spec,
+                target_cpu.as_deref(),
+                target_features.as_deref(),
+            );
 
             // A directory (or no input at all) means "build the project
             // described by its axle.toml"; a file means single-file build.

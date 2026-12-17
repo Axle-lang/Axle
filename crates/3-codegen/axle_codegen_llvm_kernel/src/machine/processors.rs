@@ -7,8 +7,9 @@
 //! LLVM's C API lists no processors and answers an unknown one by ending the
 //! process, so the names are held here. They are the ones `llc -mcpu=help`
 //! prints for the LLVM this crate links; a name LLVM gains is added here, and
-//! the tests build a machine for every row, so a name LLVM does not know cannot
-//! stay in a table.
+//! the tests build a machine for every 64-bit row, so a name LLVM does not know
+//! cannot stay in those tables. The 32-bit-only names exist to be refused with
+//! the right words, and no test builds a machine for them.
 
 use axle_common::edit_distance;
 use axle_common::target::Arch;
@@ -271,6 +272,13 @@ impl Processors {
                 thirty_two_bit: &[],
             },
         }
+    }
+
+    /// The names a 64-bit machine of this architecture can be built for, in
+    /// the order of the table.
+    #[must_use]
+    pub fn names(&self) -> &'static [&'static str] {
+        self.sixty_four_bit
     }
 
     /// The fault `name` carries as a processor of this architecture. LLVM
