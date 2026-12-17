@@ -4,7 +4,6 @@
 /target/
 /debug/
 /release/
-Cargo.lock
 **/*.rs.bk
 *.rlib
 *.rmeta
@@ -264,8 +263,9 @@ node_modules/
 # Build Scripts & Locks
 ################################################################################
 
-# Session locks (temporary)
+# Session locks (temporary); the Cargo lockfile is committed
 *.lock
+!Cargo.lock
 
 ################################################################################
 # Misc
