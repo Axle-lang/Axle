@@ -103,7 +103,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
             .get(node)
             .is_none_or(|edges| edges.iter().any(taints));
         let rearming = program.reraises_captured_exception.contains(&f.id);
-        unattested[node] = local.raises_unattested || unresolved_taints || rearming;
+        unattested[node] = local.is_unattested() || unresolved_taints || rearming;
 
         let mut seed = ErrorMask::default();
         let declared: &[HirType] = if declares_only_by_signature(f) {
@@ -129,7 +129,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
                 None => seed.mark_unnamed(),
             }
         }
-        if local.unnamed || unattested[node] {
+        if local.is_unnamed() || unattested[node] {
             seed.mark_unnamed();
         }
         if !seed.is_empty() {
@@ -210,7 +210,7 @@ fn declares_only_by_signature(f: &HirFunction) -> bool {
 /// `Thread::run` raises the platform's refusal at the launch door, which
 /// nothing names and codegen polls (`concurrency/spawn.rs`).
 ///
-/// Only the second is `raises_unattested`: it is what a `catch` around a call
+/// Only the second is [`LocalThrow::Unattested`]: it is what a `catch` around a call
 /// to this function cannot have covered, so the caller still answers for it.
 ///
 /// A `throw` is deliberately not here: which of a body's throws can *leave* it
@@ -218,12 +218,33 @@ fn declares_only_by_signature(f: &HirFunction) -> bool {
 /// `from_hir::EdgeScan`'s — the one already maintaining them, and the one the
 /// call half of this analysis reads. A second walk here would be a second
 /// answer to "what does this `try` answer for".
-#[derive(Default)]
-struct LocalThrow {
-    /// A raise no class names: an `await` / `spawn` re-raises what somebody
-    /// else chose.
-    unnamed: bool,
-    raises_unattested: bool,
+///
+/// The states are ordered by what they cost: a later one implies the earlier.
+#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum LocalThrow {
+    /// Nothing beyond the calls and `throw`s the shared walk already sees.
+    #[default]
+    Clean,
+    /// A raise no class names: an `await` re-raises what somebody else chose.
+    Unnamed,
+    /// An unnamed raise a `catch` around a call to this function cannot have
+    /// covered: a `spawn` refused at the launch door.
+    Unattested,
+}
+
+impl LocalThrow {
+    /// Take on `other` when it is the costlier state.
+    fn escalate(&mut self, other: LocalThrow) {
+        *self = (*self).max(other);
+    }
+
+    fn is_unnamed(self) -> bool {
+        self >= LocalThrow::Unnamed
+    }
+
+    fn is_unattested(self) -> bool {
+        self >= LocalThrow::Unattested
+    }
 }
 
 impl HirVisit for LocalThrow {
@@ -231,11 +252,10 @@ impl HirVisit for LocalThrow {
         // Every variant is named. A wildcard here would read a new raise form
         // as a clean body, which is the direction this analysis must not err in.
         match &expr.kind {
-            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => self.unnamed = true,
-            HirExprKind::Spawn(_) => {
-                self.unnamed = true;
-                self.raises_unattested = true;
+            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
+                self.escalate(LocalThrow::Unnamed)
             }
+            HirExprKind::Spawn(_) => self.escalate(LocalThrow::Unattested),
             HirExprKind::IntLiteral(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
