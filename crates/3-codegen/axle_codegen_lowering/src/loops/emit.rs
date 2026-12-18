@@ -71,26 +71,52 @@ fn continue_target<'ctx>(blocks: &LoopSkeleton<'ctx>, shape: LoopShape) -> Block
     }
 }
 
-/// Whether each iteration brackets its own arena scope.
+/// How each iteration brackets its arena scope.
 ///
-/// Both halves are read together from the stamped meta because the second is
-/// meaningless without the first: a body that is not per-iteration scoped
-/// rewinds with its function, which runs its own registered teardowns. Taking
-/// the meta, not two flags, stops a caller setting the rewind and forgetting
-/// the teardowns it owes, or swapping them.
+/// Built from the stamped meta because sema stamps the teardown half only
+/// under the rewind half: a body that is not per-iteration scoped rewinds with
+/// its function, which runs its own registered teardowns. Taking the meta, not
+/// two flags, stops a caller setting the rewind and forgetting the teardowns it
+/// owes, and the pair "teardowns without rewind" has no variant.
 #[derive(Clone, Copy, Default)]
-pub(super) struct IterationScope {
-    arena_per_iteration: bool,
-    arena_finalizers_per_iteration: bool,
+pub(super) enum IterationScope {
+    /// The iteration rewinds the arena at each exit edge.
+    Rewind,
+    /// The iteration rewinds, and the rewind first runs the teardowns the body
+    /// registered.
+    RewindWithFinalizers,
+    /// The arena is left to the enclosing function.
+    #[default]
+    Unscoped,
 }
 
 impl IterationScope {
     /// The scope sema stamped on a loop: `loop_arena_scope` stamps the flags
     /// only once it has proved no arena value outlives the iteration.
     pub(super) fn of(meta: &HirLoopMeta) -> Self {
-        Self {
-            arena_per_iteration: meta.arena_per_iteration,
-            arena_finalizers_per_iteration: meta.arena_finalizers_per_iteration,
+        match (
+            meta.arena_per_iteration,
+            meta.arena_finalizers_per_iteration,
+        ) {
+            (false, _) => Self::Unscoped,
+            (true, false) => Self::Rewind,
+            (true, true) => Self::RewindWithFinalizers,
+        }
+    }
+
+    /// Whether the iteration takes a bump mark to rewind to.
+    fn rewinds(self) -> bool {
+        match self {
+            Self::Rewind | Self::RewindWithFinalizers => true,
+            Self::Unscoped => false,
+        }
+    }
+
+    /// Whether the rewind has registered teardowns to run first.
+    fn runs_finalizers(self) -> bool {
+        match self {
+            Self::RewindWithFinalizers => true,
+            Self::Rewind | Self::Unscoped => false,
         }
     }
 }
@@ -151,13 +177,13 @@ pub(super) fn lower_iteration<'ctx, 'hir>(
     cg.ir().position(sites.body_bb);
     // The rewind then reclaims exactly this iteration's allocations.
     let arena_mark = scope
-        .arena_per_iteration
+        .rewinds()
         .then(|| arena_inline::emit_arena_mark(cg))
         .transpose()?;
     // Gated apart from the bump mark: both calls land in the hot loop, and a
     // plain-data body must keep paying nothing.
     let arena_finalizer_mark = scope
-        .arena_finalizers_per_iteration
+        .runs_finalizers()
         .then(|| arena_finalizer::emit_mark(cg))
         .transpose()?;
 
