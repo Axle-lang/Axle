@@ -1,4 +1,4 @@
-// EXPECTED_EXIT: 30
+// EXPECTED_EXIT: 31
 // The sift-loop counter rebind `i = parent` (parent = (i - 1) / 2), guarded only
 // by `i > 0` for the lower bound and the outer `size < a.length` for the upper.
 // The rebind severs the transitive `parent -> i -> a.length` chain across the
@@ -8,6 +8,7 @@
 // length flavour) recover it, so `a[parent]` elides. Paired with
 // `relational_sift_rebind_uncovered`, which drops the `size < a.length` link so
 // the identical access keeps its check.
+// A second call site passes an array of another length, so no single count reaches the callee.
 fn siftSum(a : i32[], size : i64) : i32 ! IndexOutOfBoundsException {
     var acc : i32 = 0;
     if (size < a.length) {
@@ -23,5 +24,6 @@ fn siftSum(a : i32[], size : i64) : i32 ! IndexOutOfBoundsException {
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let a : i32[] = [10, 20, 30, 40];
-    return siftSum(a, 3);   // i=3: a[1]=20; i=1: a[0]=10 -> 30
+    let b : i32[] = [1, 2];
+    return siftSum(a, 3) + siftSum(b, 1);
 }

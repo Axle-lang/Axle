@@ -125,6 +125,9 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["trip_count"],
             flips = loop_unroll
         ),
+        // The count an array parameter has at entry, from what every caller
+        // passes. Mandatory with `len_source`, which reads it.
+        analysis!("entry_buffer_counts", entry_counts::run),
         // Index length source from the local's const buffer count. Mandatory:
         // unstamped, codegen emits no bounds guard at all —
         // `tests/samples/compile_pass/optimize/frontier/bounds_empty_array_index_zero_traps.axle`.
@@ -445,6 +448,7 @@ mod tests {
         "loop_arena_scope",
         "trip_count",
         "loop_unroll",
+        "entry_buffer_counts",
         "len_source",
         "field_len",
         "index_signedness",

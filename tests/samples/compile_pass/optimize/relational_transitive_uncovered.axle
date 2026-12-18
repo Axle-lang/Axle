@@ -1,10 +1,11 @@
-// EXPECTED_EXIT: 30
+// EXPECTED_EXIT: 38
 // The UNCOVERED control for the `relational_bound_ir` guard: identical to
 // `relational_transitive_covered.axle` but WITHOUT the `n <= a.length` link, so
 // the chain `i < n < a.length` cannot close and the `a[i]` guard must survive.
 // Its `axle_panic_oob` count therefore stays above the covered sample's — the
 // signal that proves the relational pass, not LLVM, elided the covered guard.
 // The call keeps `i` in bounds so the kept check never fires. Returns a[2] = 30.
+// A second call site passes an array of another length, so no single count reaches the callee.
 fn at(a : i32[], i : i64, n : i64) : i32 ! IndexOutOfBoundsException {
     if (i >= 0 && i < n) {
         return a[i];
@@ -14,5 +15,6 @@ fn at(a : i32[], i : i64, n : i64) : i32 ! IndexOutOfBoundsException {
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let a : i32[] = [10, 20, 30, 40];
-    return at(a, 2, 4);
+    let b : i32[] = [7, 8];
+    return at(a, 2, 4) + at(b, 1, 2);
 }

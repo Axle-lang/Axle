@@ -153,7 +153,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// The element counts a body's declarations fix: a `new T[k]` the frame holds,
 /// with its `k`, and an array literal, with its element count.
 #[derive(Default)]
-struct DeclaredCounts {
+pub(super) struct DeclaredCounts {
     /// The frame-resident buffers, which the body never re-binds.
     frame: HashMap<LocalId, u64>,
     /// The array literals, which a re-binding takes away from their count.
@@ -161,7 +161,7 @@ struct DeclaredCounts {
 }
 
 impl DeclaredCounts {
-    fn of(body: &HirBlock) -> Self {
+    pub(super) fn of(body: &HirBlock) -> Self {
         let mut found = Self::default();
         declarations::for_each_declaration(body, |decl| found.note(decl));
         found
@@ -183,7 +183,7 @@ impl DeclaredCounts {
     }
 
     /// Every count a declaration fixes, whichever kind declared it.
-    fn fixed(&self) -> HashMap<LocalId, u64> {
+    pub(super) fn fixed(&self) -> HashMap<LocalId, u64> {
         self.frame
             .iter()
             .chain(&self.literal)

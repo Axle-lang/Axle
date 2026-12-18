@@ -77,7 +77,7 @@ pub(crate) use effects::{
     hash_key_usage, may_throw, nofree, purity, tail_call, tail_expr, termination,
 };
 pub(crate) use layout::{access_bytes, field_inline, field_layout, field_receiver, rtti_layout};
-pub(crate) use length::{field_len, len_source};
+pub(crate) use length::{entry_counts, field_len, len_source};
 pub(crate) use loops::{
     loop_bounds_hoist, loop_shape, loop_unroll, short_trip, trip_count, unpredictable_branch,
 };

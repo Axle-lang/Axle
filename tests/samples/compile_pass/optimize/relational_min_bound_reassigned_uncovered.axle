@@ -1,9 +1,10 @@
-// EXPECTED_EXIT: 42
+// EXPECTED_EXIT: 48
 // The soundness control of `relational_min_bound_covered`: the bound `w` is
 // rewritten between the clamp and the read, so `a <= w - 1` describes a value
 // `w` no longer holds and the relation is dead by the time `px[a]` runs. The
 // check must stay. Every call site keeps `a` in range, so the program returns
 // the same value as the covered one.
+// A second call site passes an array of another length, so no single count reaches the callee.
 @inline(never)
 fn clampedSum(px : i32[], w : i32, k : i32, rewritten : i32) : i32 {
     var s : i32 = 0;
@@ -20,5 +21,6 @@ fn clampedSum(px : i32[], w : i32, k : i32, rewritten : i32) : i32 {
 
 fn main() : i32 {
     let px : i32[] = [1, 2, 3, 4, 5, 6];
-    return clampedSum(px, 6, 2, 6) + clampedSum(px, 6, -2, 6);
+    let py : i32[] = [1, 2, 3];
+    return clampedSum(px, 6, 2, 6) + clampedSum(px, 6, -2, 6) + clampedSum(py, 3, 0, 3);
 }

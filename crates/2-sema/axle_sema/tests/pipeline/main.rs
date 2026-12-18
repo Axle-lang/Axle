@@ -40,6 +40,7 @@ mod departing_release;
 mod drop_clears_the_field;
 mod drop_places;
 mod drop_refusals;
+mod entry_array_param_count;
 mod enum_payload_coercion;
 mod error_cases;
 mod escape_stamp;

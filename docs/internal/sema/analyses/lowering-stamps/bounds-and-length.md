@@ -434,7 +434,7 @@ reads off the declarations.
 
 `BufferCounts::of_function` adds the count a split-off function's one caller
 passes for an array parameter (`HirFunction::entry_buffer_counts`, written by the pass that moves a loop out
-into a function of its own). The door
+into a function of its own, and by `entry_buffer_counts`, below). The door
 answers it through `receiver_count` for a `Local` or a `Param` read alike, with
 the same two answers and the same refusal: the count is the argument at entry, so
 a body that re-binds the parameter or takes its address answers `Rebound`.
@@ -443,6 +443,28 @@ a body that re-binds the parameter or takes its address answers `Rebound`.
 |---|---|
 | `len_source` | stamps `Const(n)`, as for a local with a declaring count; a `Rebound` parameter keeps the `Header` its type gave it |
 | `hir_passes::loops::auto_vectorize` | a literal span inside the count owes no precheck |
+
+#### `entry_buffer_counts`
+
+Runs before `len_source`. For a free function whose every call is listed
+(`EnumeratedCalls::complete`) and that takes a dynamic array parameter, it grants
+the count when **every call site names the same one**: an argument that is a
+local with a known count (`BufferCounts` over the caller, so a `new T[8]` or a
+literal), or a parameter of the caller that holds a grant itself. The grants
+flow down a chain of calls by a fixpoint that stops when a round grants nothing
+new; grants only grow, so it ends.
+
+| Site | Answer |
+|---|---|
+| every site passes the same count | the parameter reads `Const(n)` through the door above |
+| sites disagree | no grant, the `Header` read stays |
+| an argument the pass cannot name (a call result, a field) | no grant |
+| a call from a lambda body | the callee is unlisted, no grant |
+
+A callee that copies the parameter into a local and re-binds that local reads
+the local's own count, never the parameter's grant. Refusing costs a header
+load; granting a wrong count removes a guard in front of an out-of-bounds read,
+which is why one disagreeing or unnamed site refuses the whole function.
 
 The door answers the same at every point of the pipeline. A transform running
 before every analysis and an analysis running after it read one answer, and no

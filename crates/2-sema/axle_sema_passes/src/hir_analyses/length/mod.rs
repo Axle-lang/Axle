@@ -9,5 +9,6 @@
 mod declarations;
 #[cfg(test)]
 mod declarations_tests;
+pub(crate) mod entry_counts;
 pub(crate) mod field_len;
 pub(crate) mod len_source;
