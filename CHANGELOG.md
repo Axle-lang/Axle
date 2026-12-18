@@ -32,13 +32,17 @@ under **Breaking**.
 
 ### Changed
 
+- **Division and remainder of a 32-bit integer by a constant are cheaper at `-O2` and `-O3`.** `v / 10` and `v % 10` on an `i32` use the sequence the back end picks for the operand's width instead of a 128-bit product, which makes digit-extraction loops about 10% faster.
+- **A derived class's constructor no longer zeroes the object first when its base constructor sets every base field.** A base constructor that calls a method on `self` keeps the zeroing, since an override could read a field not yet written.
+- **A guard on a shifted counter proves more bounds checks.** `if (x - 3 >= 0) { a[x - 3] }`, `if (x - n >= 0)` with `n` a bounded counter, and the same value passed to a function now elide the bounds check when the subtraction cannot wrap; a guard that could be satisfied by a wrapped value still keeps it.
 - A table indexed by an unsigned byte or halfword read from a buffer (`table[src[i] as i64]` over a `u8[]`) is not bounds-checked when the table was checked to hold 256 (or 65536) elements before the loop: the type bounds the index.
-- A field filled from a local array literal (`let table : f64[] = [1.0, 2.0]; self.grad = table;`) has the literal's length, so an index into it is checked against a constant instead of a length read from the buffer, as it already was for `new T[N]`.
+- An index into a field filled from a local array literal (`let table : f64[] = [1.0, 2.0]; self.grad = table;`) is checked against the literal's length, as it already was for `new T[N]`.
 - A wide struct that a function only reads is handed over behind a pointer to a copy made for the call, instead of field by field, which removes the per-field work of every such call. Nothing changes in what a program computes; a narrow struct, a `mut` or `own` parameter and a function used as a value keep their convention.
 - **A vector reduction answers the same bits on every target.** `sum`, `min` and `max` over a vector are computed in lane order: a sum of `-0.0` stays `-0.0`, and a `NaN` result follows lane order rather than the target's.
 
 ### Fixed
 
+- **A constructor that reads a field before writing it no longer sees stray memory.** `self.count = self.count + 1` as the first use of a field relied on the object being zeroed, and the zeroing was skipped when every field was written. Such a constructor keeps the zeroing.
 - **`MIN % -1` stops the program at every optimisation level.** The minimum of an integer type taken modulo `-1` has no quotient, so the program stops with "integer division: divisor is zero, or MIN / -1 overflows"; an optimised build used to fold a constant one to `0` and carry on, so the outcome changed with `-O`.
 - `--target-features -avx2` takes a value that starts with `-` instead of reading it as an option.
 - A loop that reduces a buffer and then writes the same elements (`total = total + a[i]; a[i] = 0;`) now reads the value the source read, not the one the same iteration stored.

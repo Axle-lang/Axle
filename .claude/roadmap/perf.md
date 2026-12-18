@@ -42,6 +42,7 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 1124 | Scalar shading code is compiled for the baseline x86-64-v2 only, and the per-CPU copies cover vector loops alone | 🟡 | sema multiversion + runtime dispatch |
 | 1125 | With eight codegen units the dev build emits about 1.8 times the machine code of the installed compiler for the same program | 🟡 | codegen units |
 | 1126 | The cost of `simd_multiversion` on a large project is not measured | 🟡 | sema multiversion |
+| 1130 | A `while (i <= n)` whose `n` the call sites bound is runtime-unrolled with a remainder: the ceiling `short_trip` proves arrives after `loop_unroll` decided | 🟡 | sema loops |
 | 325 | `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured | 🟢 | stdlib + sema |
 | 328 | A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | 🟢 | sema + codegen |
 | 330 | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | 🟡 | runtime + codegen |
@@ -3504,3 +3505,13 @@ The pass probes each function of the program with a scratch rewrite to learn whe
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/` (`mod.rs::run`, `GainingLoops::of`, `Selection::of`).
 **Size**: S
 > **To reconfirm:** the attribution of the cost to the bodies the program never calls.
+
+### §1130 — A `while (i <= n)` whose `n` the call sites bound is runtime-unrolled with a remainder: the ceiling `short_trip` proves arrives after `loop_unroll` decided 🟡
+
+`short_trip` proves the loop runs at most eight times and now stores it as `HirLoopMeta::trip_count`, but `loop_unroll` (mandatory) runs before the interval analyses (optional) and so never reads it; the only consumers after it are the loop-continuation branch weights. The loop keeps the back end's runtime unroll with its epilogue. A hand rewrite to `for (t of 0..8) { if (i > n) { break; } … }` makes the same function vectorise and runs about twice as fast; an exit counter at the ceiling and `llvm.loop.unroll.full` were tried and did not change the code, because the back end deletes a counter it can prove redundant and reads no maximum trip count from `n`.
+
+**Repro**: `euler34_digit_factorials`: `factorial(x % 10)` called per digit; `axle build -O 2 --emit=decisions` shows `short_trip [trip count] … applied(StaticRangeBelowLength) … at most 8 iterations`, `--emit=llvm` shows the ×8 unrolled loop with `xtraiter`.
+**Guard.** An IR-floor row for `euler34_digit_factorials`, and a pipeline test that the loop's directive reads the ceiling.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/{short_trip,loop_unroll}`, `hir_analyses/schedule.rs`, `hir_passes/transforms_schedule/`.
+**Size**: L
+> **To reconfirm:** the clean route is a mandatory pass before `loop_unroll` that proves the ceiling from the intervals, which reorders `range`; or a rewrite of the counting `while` into a `for-of` with a break, which needs a fresh induction local (the `LocalId` holes landmine).

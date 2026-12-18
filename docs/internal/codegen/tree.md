@@ -264,7 +264,7 @@ src/
   abi_resolver.rs                             85
   attribution.rs                             150
   lib.rs                                      89
-  opt_level.rs                               143
+  opt_level.rs                               153
   options.rs                                  97
   program.rs                                  85
   test_support.rs                            102
@@ -563,14 +563,14 @@ src/
     new_array/                               183  (2 files)
       arena.rs                                71
       grow.rs                                112
-  ops/                                      3392  (20 files)
+  ops/                                      3396  (20 files)
     arith.rs                                 394
     atomic.rs                                298
     bit.rs                                   173
     bit_vector.rs                             85
     cmp.rs                                   295
     cmp_tests.rs                              77
-    const_div.rs                             275
+    const_div.rs                             279
     const_div_tests.rs                        97
     div_guard.rs                             280
     float_intrinsic.rs                        90

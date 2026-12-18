@@ -718,9 +718,9 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            51455  (384 files)
+  hir_analyses/                            52579  (390 files)
     mod.rs                                   150
-    schedule.rs                              422
+    schedule.rs                              425
     schedule_bounds.rs                       132
     schedule_calls.rs                         69
     schedule_row.rs                           94
@@ -782,7 +782,7 @@ src/
         plan.rs                              153
         tests.rs                             270  [test]
         tours.rs                             139
-    bounds/                                22281  (146 files)
+    bounds/                                22758  (149 files)
       adversarial_tests.rs                   776  [test]
       affine.rs                              112
       bounds_dom.rs                          406
@@ -803,37 +803,40 @@ src/
         spine.rs                             133
         scan/                                  0  (1 files)
           tests.rs                           177  [test]
-      range/                                4239  (28 files)
+      range/                                4701  (31 files)
         callees.rs                           229
         carry.rs                             316
         collect.rs                           195
         counter.rs                           162
-        ctx.rs                               280
-        driver.rs                            219
-        env.rs                               158
-        eval.rs                              447
+        ctx.rs                               285
+        driver.rs                            222
+        edge.rs                               60
+        env.rs                               179
+        eval.rs                              450
         eval_pure.rs                          64
-        held_range.rs                        124
+        expression_facts.rs                  155
+        held_range.rs                        119
         interp.rs                            234
         jumps.rs                             109
         loop_exec.rs                         264
         loop_guard.rs                         95
-        mod.rs                                51
-        narrow.rs                            169
+        mod.rs                                54
+        narrow.rs                            242
         place.rs                             124
-        remainder.rs                          82
-        try_catch.rs                          77
+        remainder.rs                          83
+        shifted.rs                            95
+        try_catch.rs                          79
         window.rs                             37
         window_tests.rs                      358  [test]
-        sealed_tables/                       803  (7 files)
-          declared.rs                        257
+        sealed_tables/                       849  (7 files)
+          declared.rs                        272
           inductive.rs                        72
-          mod.rs                              32
-          ranges.rs                           64
-          tests.rs                           839  [test]
-          unbound.rs                          23
-          uses.rs                            355
-      relational/                          15685  (102 files)
+          mod.rs                              33
+          ranges.rs                           65
+          tests.rs                           981  [test]
+          unbound.rs                          29
+          uses.rs                            378
+      relational/                          15700  (102 files)
         constructor_solves_tests.rs          160  [test]
         interproc_tests.rs                   197  [test]
         invariant_tests.rs                   570  [test]
@@ -914,7 +917,7 @@ src/
             tests.rs                         549  [test]
             window_scan.rs                    85
             wire.rs                          121
-        interproc/                          3055  (17 files)
+        interproc/                          3070  (17 files)
           accessor_stamp.rs                  104
           interface.rs                       145
           mod.rs                              20
@@ -926,10 +929,10 @@ src/
             derive.rs                        337
             mod.rs                           318
             tracked.rs                       132
-          whole_program/                    1293  (7 files)
+          whole_program/                    1308  (7 files)
             assumed.rs                        90
             candidate.rs                     125
-            fixpoint.rs                      224
+            fixpoint.rs                      239
             keys.rs                          184
             propose.rs                       329
             sites.rs                         195
@@ -1023,11 +1026,12 @@ src/
         mod.rs                                44
         rank.rs                              134
         slots.rs                             145
-    length/                                 1284  (13 files)
+    length/                                 1571  (14 files)
       declarations.rs                         33
       declarations_tests.rs                   55  [test]
+      entry_counts.rs                        286
       len_source.rs                          357
-      mod.rs                                  13
+      mod.rs                                  14
       field_len/                             881  (8 files)
         candidates.rs                        111
         constructors.rs                      189
@@ -1039,10 +1043,10 @@ src/
         tests.rs                             687  [test]
       len_source/                              0  (1 files)
         tests.rs                             578  [test]
-    loops/                                  4931  (38 files)
+    loops/                                  4966  (38 files)
       loop_shape.rs                          107
       mod.rs                                  18
-      short_trip.rs                          235
+      short_trip.rs                          270
       trip_count.rs                          256
       unpredictable_branch.rs                112
       loop_bounds_hoist/                    2624  (15 files)
@@ -1077,7 +1081,7 @@ src/
         decide/                                0  (1 files)
           tests.rs                           362  [test]
       short_trip/                              0  (1 files)
-        tests.rs                             425  [test]
+        tests.rs                             470  [test]
       trip_count/                            219  (2 files)
         additive_while.rs                    219
         additive_while/                        0  (1 files)
@@ -1086,14 +1090,16 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7168  (56 files)
+    memory/                                 7490  (58 files)
       abandoned_release.rs                    92
       address_taken.rs                       208
       array_count_check_downgrade.rs         180
-      ctor_init.rs                           206
+      ctor_base.rs                           111
+      ctor_init.rs                           292
+      ctor_reads.rs                          123
       join_release.rs                         59
       launch_result.rs                        46
-      mod.rs                                  30
+      mod.rs                                  32
       monitor_exclusion.rs                   131
       returns_owned_string.rs                268
       shared_weak_usage.rs                    93
