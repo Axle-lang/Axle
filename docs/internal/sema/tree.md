@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             51049  (299 files)
+  hir_builder/                             51085  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -397,7 +397,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22164  (136 files)
+    expr/                                  22171  (136 files)
       layout_query.rs                        161
       mod.rs                                 404
       tests.rs                               328  [test]
@@ -442,14 +442,14 @@ src/
         type_ops_tests.rs                    441
         unary.rs                             176
         window_store.rs                      135
-      ctrl/                                 2205  (10 files)
+      ctrl/                                 2212  (10 files)
         catch_expr.rs                        227
         lambda.rs                            312
         lambda_capture.rs                    228
         match_type.rs                        141
         mod.rs                               115
-        match_expr/                         1182  (5 files)
-          exhaustive.rs                      261
+        match_expr/                         1189  (5 files)
+          exhaustive.rs                      268
           mod.rs                             320
           pattern_lower.rs                   448
           pattern_variant.rs                 153
@@ -572,7 +572,7 @@ src/
       null_scope.rs                          120
       type_propagate.rs                       90
       type_scope.rs                           96
-    pre_passes/                             4987  (27 files)
+    pre_passes/                             5016  (27 files)
       annotation_check.rs                     78
       annotation_check_tests.rs              320
       class_statics.rs                        67
@@ -591,9 +591,9 @@ src/
       link_libs.rs                            28
       lower_decls.rs                         442
       method_tables.rs                        49
-      mod.rs                                 244
-      native_symbol_collision.rs              79
-      preregister_ids.rs                     305
+      mod.rs                                 257
+      native_symbol_collision.rs              91
+      preregister_ids.rs                     309
       preregister_reserve.rs                 172
       preregister_signatures.rs              352
       register_refusals.rs                   115
@@ -718,30 +718,30 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52741  (391 files)
+  hir_analyses/                            52760  (391 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
     schedule_calls.rs                         69
     schedule_row.rs                           94
-    abi/                                    2399  (24 files)
+    abi/                                    2418  (24 files)
       call_convention.rs                      55
       crate_symbols.rs                        47
-      load_abi_attrs.rs                      272
+      load_abi_attrs.rs                      270
       main_signature.rs                       19
       mod.rs                                  17
       param_ref_attrs.rs                     121
       param_ref_walk.rs                      392
       return_pointer_claim.rs                 35
-      window_claims.rs                        55
+      window_claims.rs                        75
       call_convention/                       139  (3 files)
         journal.rs                            65
         journal_tests.rs                     155  [test]
         verdict.rs                            74
-      load_abi_attrs/                        230  (3 files)
+      load_abi_attrs/                        231  (3 files)
         journal.rs                            89
         journal_tests.rs                     206  [test]
-        verdict.rs                           141
+        verdict.rs                           142
       param_abi_attrs/                       519  (3 files)
         ids.rs                               105
         mod.rs                               284

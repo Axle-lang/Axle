@@ -33,6 +33,13 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor;
 
+/// The declaration that first bound a symbol.
+struct FirstBinding {
+    /// The name the declaration gave it.
+    name: String,
+    span: Span,
+}
+
 /// Refuse the second top-level `extern "C" fn` binding one uncatalogued C
 /// symbol, whichever way it crosses — an import of a symbol defined elsewhere,
 /// or an export that defines it here. A same-named pair is the duplicate-name
@@ -42,9 +49,8 @@ pub(super) fn reject_duplicate_native_symbols(ctx: &mut LowerCtx, ast: &Program)
     if ctx.opts.is_stdlib_module {
         return;
     }
-    // symbol → (declaring name, declaration span), the first binding in source
-    // order.
-    let mut first: HashMap<String, (String, Span)> = HashMap::new();
+    // symbol → the first binding in source order.
+    let mut first: HashMap<String, FirstBinding> = HashMap::new();
     for decl in declaration_visitor::non_synthetic_declarations(ast) {
         let DeclarationKind::Function(f) = &decl.kind else {
             continue;
@@ -61,7 +67,10 @@ pub(super) fn reject_duplicate_native_symbols(ctx: &mut LowerCtx, ast: &Program)
         }
         match first.entry(symbol.to_string()) {
             Entry::Occupied(e) => {
-                let (owner, owner_span) = e.get();
+                let FirstBinding {
+                    name: owner,
+                    span: owner_span,
+                } = e.get();
                 // A same-named pair is the duplicate-name refusal's (`E0003`),
                 // reported where the name is registered.
                 if owner != &f.name {
@@ -72,7 +81,10 @@ pub(super) fn reject_duplicate_native_symbols(ctx: &mut LowerCtx, ast: &Program)
                 }
             }
             Entry::Vacant(e) => {
-                e.insert((f.name.clone(), decl.span));
+                e.insert(FirstBinding {
+                    name: f.name.clone(),
+                    span: decl.span,
+                });
             }
         }
     }

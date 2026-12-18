@@ -24,7 +24,9 @@ use super::global_constants::GlobalConstants;
 use super::impl_index::ImplIndex;
 use super::preregister_reserve::MemberOwner;
 use super::register_refusals::{reject_reserved_fn_name, stdlib_path_holds};
-use super::{classify_use_bindings, reg_fn, register_import_binding, xcrate, SymbolImport};
+use super::{
+    classify_use_bindings, reg_fn, register_import_binding, xcrate, ImportBinding, SymbolImport,
+};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::{declaration_visitor, function, type_def};
@@ -268,9 +270,11 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
                 &mut ctx.naming.ids,
                 &ctx.stdlib_meta,
                 &mut ctx.errors,
-                &alias,
-                &name,
-                span,
+                ImportBinding {
+                    alias: &alias,
+                    original_name: &name,
+                    span,
+                },
             );
         }
     }
