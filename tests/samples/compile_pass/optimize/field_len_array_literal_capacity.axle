@@ -8,7 +8,7 @@
 // each field must take its own count. `fillNear` is called with an index valid
 // for both lengths and `fillFar` with one valid only for the longer: a length
 // shared between the fields would make the second guard trap here. The indices
-// are read out of a heap buffer so no guard is decided by the call site; the
+// are read out of a heap buffer a callee fills, so no guard is decided by the call site; the
 // shorter field's own bound is held by the IR guard in `field_len_ir.rs`. The
 // paired control is `field_len_runtime_capacity.axle`, where the count arrives at run
 // time.
@@ -33,11 +33,16 @@ class Table {
     }
 }
 
+@inline(never)
+fn load(mut seed : i32[]) : void {
+    seed[0] = 7;
+    seed[1] = 12;
+}
+
 fn main() : i32 {
     let t : Table = new Table();
     var seed : i32[] = new i32[2];
-    seed[0] = 7;
-    seed[1] = 12;
+    load(mut seed);
     t.fillNear(seed[0]);
     t.fillFar(seed[1]);
     return 0;

@@ -20,15 +20,10 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_facts::int::ty_range::{fit_or_top, int_type_range};
 
-use super::env::{env_get, env_set, Env};
+use super::env::{env_get, env_set, Env, RANGE_SLOT_BASE};
 use super::eval_pure::eval_pure;
 use super::narrow::condition_is_write_free;
 use super::RangeCtx;
-
-/// First environment key of the range-end slots: above every parameter slot
-/// (`env::param_slot`), which starts at `1 << 31` and spans fewer than `1 << 30`
-/// parameters, and far above any local a body declares.
-const RANGE_SLOT_BASE: u32 = 3 << 30;
 
 /// The slots a range occupies: one per end.
 const ENDS_PER_RANGE: u32 = 2;

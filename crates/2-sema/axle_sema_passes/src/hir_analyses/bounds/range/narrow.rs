@@ -3,8 +3,8 @@
 //! On the edge where a comparison of a local against a value holds, the local
 //! sits inside the interval the comparison allows; [`narrow_true`] and
 //! [`narrow_false`] meet the environment with it. Only the simple
-//! `Local <cmp> expr` shapes (and the `&&` / `||` that combine them) tighten a
-//! range; every other condition leaves the environment alone, which is sound —
+//! `Local <cmp> expr` shapes, the same with the local shifted by a bounded offset
+//! (`x - n >= 0`), and the `&&` / `||` that combine them tighten a range; every other condition leaves the environment alone, which is sound —
 //! a missed refinement only keeps a wider, still-valid interval.
 //!
 //! Entry: an environment already past the condition's own evaluation. Exit: the
@@ -19,8 +19,9 @@ use axle_hir::expr::{HirCmpBinary, HirExpr, HirExprKind};
 
 use axle_sema_facts::int::ty_range::int_type_range;
 
-use super::env::{env_get, env_set, param_slot, Env};
+use super::env::{env_get, env_refine, param_slot, Env};
 use super::eval_pure::eval_pure;
+use super::shifted::ShiftedOperand;
 use super::RangeCtx;
 
 /// Refine `env` under the assumption that `cond` is true — the filter that lets
@@ -62,17 +63,59 @@ pub(super) fn narrow_false(ctx: &RangeCtx, env: &mut Env, cond: &HirExpr) {
     }
 }
 
-/// Narrow the local a comparison names on one side by `op`, read against the
-/// other side — `op` is the comparison's own operator on the true edge and its
+/// Narrow what a comparison names on one side by `op`, read against the other
+/// side — `op` is the comparison's own operator on the true edge and its
 /// negation on the false one.
 fn narrow_by_comparison(ctx: &RangeCtx, env: &mut Env, c: &HirCmpBinary, op: CmpOp) {
-    if let Some(slot) = narrowable_slot(ctx, &c.lhs) {
-        let bound = bound_within_type(eval_pure(ctx, env, &c.rhs), &c.rhs);
-        narrow_local(env, ctx, slot, op, bound);
-    } else if let Some(slot) = narrowable_slot(ctx, &c.rhs) {
-        let bound = bound_within_type(eval_pure(ctx, env, &c.lhs), &c.lhs);
-        narrow_local(env, ctx, slot, op.mirrored(), bound);
+    narrow_expression(ctx, env, &c.lhs, &c.rhs, op);
+    narrow_expression(ctx, env, &c.rhs, &c.lhs, op.mirrored());
+    if let Some(narrowing) = local_narrowing(ctx, env, c, op) {
+        let window = ctx.local_range(narrowing.slot);
+        narrow_slot(
+            env,
+            ctx,
+            narrowing.slot,
+            window,
+            narrowing.op,
+            narrowing.bound,
+        );
     }
+}
+
+/// A binding a comparison bounds, and the bound.
+struct LocalNarrowing {
+    slot: LocalId,
+    op: CmpOp,
+    bound: Interval,
+}
+
+/// The binding a comparison narrows: a plain local on the left, then one on the
+/// right, then a shifted one on either side.
+fn local_narrowing(
+    ctx: &RangeCtx,
+    env: &Env,
+    c: &HirCmpBinary,
+    op: CmpOp,
+) -> Option<LocalNarrowing> {
+    let bound_of = |other: &HirExpr| bound_within_type(eval_pure(ctx, env, other), other);
+    let direct = |operand: &HirExpr, other: &HirExpr, op: CmpOp| {
+        narrowable_slot(ctx, operand).map(|slot| LocalNarrowing {
+            slot,
+            op,
+            bound: bound_of(other),
+        })
+    };
+    let shifted = |operand: &HirExpr, other: &HirExpr, op: CmpOp| {
+        ShiftedOperand::of(ctx, env, operand).map(|shifted| LocalNarrowing {
+            slot: shifted.slot,
+            op,
+            bound: shifted.unshifted(bound_of(other)),
+        })
+    };
+    direct(&c.lhs, &c.rhs, op)
+        .or_else(|| direct(&c.rhs, &c.lhs, op.mirrored()))
+        .or_else(|| shifted(&c.lhs, &c.rhs, op))
+        .or_else(|| shifted(&c.rhs, &c.lhs, op.mirrored()))
 }
 
 /// The interval a comparison's other side is read at: what the analysis knows
@@ -90,7 +133,7 @@ fn bound_within_type(bound: Interval, side: &HirExpr) -> Interval {
 /// The environment key of the binding `operand` reads, when a guard can narrow
 /// it: a local, or a parameter the body never writes (its slot, see
 /// [`param_slot`]).
-fn narrowable_slot(ctx: &RangeCtx, operand: &HirExpr) -> Option<LocalId> {
+pub(super) fn narrowable_slot(ctx: &RangeCtx, operand: &HirExpr) -> Option<LocalId> {
     if let HirExprKind::Local(local) = &operand.kind {
         return Some(*local);
     }
@@ -118,35 +161,65 @@ pub(super) fn condition_is_write_free(cond: &HirExpr) -> bool {
     }
 }
 
-/// Intersect `env[v]` with the constraint `v <op> bound`. A comparison
+/// Intersect `env[slot]` with the constraint `slot <op> bound`. A comparison
 /// against a range `bound = [blo, bhi]` yields the soundest one-sided bound
 /// (`v < bound` ⇒ `v <= bhi-1`, `v > bound` ⇒ `v >= blo+1`, …).
 ///
-/// The held value is first met with the local's type window: after a loop's
-/// join it can be wider than the type, and `n > 1` alone would leave
-/// `[2, +∞)`, which `env_set` cannot store inside the width and records as ⊤.
-/// Within the window the same guard leaves `[2, MAX]`.
-fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Interval) {
-    let Interval::Range { lo: blo, hi: bhi } = bound else {
+/// The held value is first met with `window`, the width the slot's type holds:
+/// after a loop's join it can be wider than the type, and `n > 1` alone would
+/// leave `[2, +∞)`, which `env_refine` cannot store inside the width and records
+/// as ⊤. Within the window the same guard leaves `[2, MAX]`.
+fn narrow_slot(
+    env: &mut Env,
+    ctx: &RangeCtx,
+    slot: LocalId,
+    window: Option<Interval>,
+    op: CmpOp,
+    bound: Interval,
+) {
+    let Some(constraint) = comparison_constraint(op, bound) else {
         return;
     };
 
-    let constraint = match op {
-        CmpOp::Less => Interval::range(NEG_INF, dec(bhi)),
-        CmpOp::LessEq => Interval::range(NEG_INF, bhi),
-        CmpOp::Greater => Interval::range(inc(blo), POS_INF),
-        CmpOp::GreaterEq => Interval::range(blo, POS_INF),
-        CmpOp::Eq => bound,
-        // `!=` cannot tighten a contiguous interval.
-        CmpOp::NotEq => return,
-    };
-
-    let held = env_get(env, ctx, v);
-    let within_type = match ctx.local_range(v) {
+    let held = env_get(env, ctx, slot);
+    let within_type = match window {
         Some(window) => held.meet(window),
         None => held,
     };
-    env_set(env, ctx, v, within_type.meet(constraint));
+    env_refine(env, ctx, slot, within_type.meet(constraint));
+}
+
+/// The one-sided interval a value must lie in for `value <op> bound` to hold
+/// against some member of `bound`, or `None` when `bound` is empty or `op`
+/// cannot tighten a contiguous interval.
+fn comparison_constraint(op: CmpOp, bound: Interval) -> Option<Interval> {
+    let Interval::Range { lo: blo, hi: bhi } = bound else {
+        return None;
+    };
+
+    match op {
+        CmpOp::Less => Some(Interval::range(NEG_INF, dec(bhi))),
+        CmpOp::LessEq => Some(Interval::range(NEG_INF, bhi)),
+        CmpOp::Greater => Some(Interval::range(inc(blo), POS_INF)),
+        CmpOp::GreaterEq => Some(Interval::range(blo, POS_INF)),
+        CmpOp::Eq => Some(bound),
+        // `!=` cannot tighten a contiguous interval.
+        CmpOp::NotEq => None,
+    }
+}
+
+/// Narrow the slot that holds a sum or difference both of whose sides the
+/// comparison reads, on the side `operand` names: the guard `x - n >= 0` is a
+/// fact about the value `x - n`, whatever the intervals of `x` and `n` are.
+fn narrow_expression(ctx: &RangeCtx, env: &mut Env, operand: &HirExpr, other: &HirExpr, op: CmpOp) {
+    let HirExprKind::ArithBinary(arith) = &operand.kind else {
+        return;
+    };
+    let Some(slot) = ctx.expression_facts.slot_of(ctx, arith) else {
+        return;
+    };
+    let bound = bound_within_type(eval_pure(ctx, env, other), other);
+    narrow_slot(env, ctx, slot, int_type_range(&operand.ty), op, bound);
 }
 
 /// Saturating `-1` that leaves the ∓∞ sentinels fixed.
@@ -171,6 +244,7 @@ fn inc(x: i128) -> i128 {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::BoundsCheckPolicy;
 
@@ -180,6 +254,7 @@ mod tests {
     use crate::tests::analyze_code_without_transforms;
     use crate::Transform;
 
+    use super::super::env::env_set;
     use super::*;
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
@@ -231,6 +306,79 @@ mod tests {
 
     fn value(env: &Env, ctx: &RangeCtx) -> Interval {
         env_get(env, ctx, LocalId::new(0))
+    }
+
+    fn shifted(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        node(
+            HirType::I32,
+            HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
+                div: Default::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+                signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
+            }),
+        )
+    }
+
+    /// `x - 3 >= 0` over `x` in `[0, 127]` leaves `[3, 127]`: the subtraction
+    /// cannot wrap, so the machine comparison is the mathematical one.
+    #[test]
+    fn test_narrow_true_subtracted_offset_bounds_the_local_from_below() {
+        let ctx = ctx();
+        let mut env = Env::new();
+        env_set(&mut env, &ctx, LocalId::new(0), Interval::range(0, 127));
+        let cond = compare(
+            CmpOp::GreaterEq,
+            HirType::I32,
+            shifted(ArithOp::Sub, local(0), lit(3)),
+            lit(0),
+        );
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value(&env, &ctx), Interval::range(3, 127));
+    }
+
+    /// `x + 3 <= 127` bounds `x` from above by the offset taken off the limit.
+    #[test]
+    fn test_narrow_true_added_offset_bounds_the_local_from_above() {
+        let ctx = ctx();
+        let mut env = Env::new();
+        env_set(&mut env, &ctx, LocalId::new(0), Interval::range(0, 200));
+        let cond = compare(
+            CmpOp::LessEq,
+            HirType::I32,
+            shifted(ArithOp::Add, local(0), lit(3)),
+            lit(127),
+        );
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value(&env, &ctx), Interval::range(0, 124));
+    }
+
+    /// The control: over a full-width `x`, `x - 1` can wrap to `i32::MAX`, which
+    /// passes `>= 0`, so the guard must narrow nothing.
+    #[test]
+    fn test_narrow_true_subtracted_offset_that_can_wrap_narrows_nothing() {
+        let ctx = ctx();
+        let mut env = Env::new();
+        env_set(
+            &mut env,
+            &ctx,
+            LocalId::new(0),
+            Interval::range(i128::from(i32::MIN), i128::from(i32::MAX)),
+        );
+        let cond = compare(
+            CmpOp::GreaterEq,
+            HirType::I32,
+            shifted(ArithOp::Sub, local(0), lit(1)),
+            lit(0),
+        );
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(
+            value(&env, &ctx),
+            Interval::range(i128::from(i32::MIN), i128::from(i32::MAX))
+        );
     }
 
     #[test]
@@ -564,8 +712,7 @@ mod tests {
         assert!(condition_is_write_free(&cond));
     }
 
-    /// The bounds policy of every `arr[i]` read in `function` of `source`,
-    /// lowered through the front end with inlining and vectorisation held off.
+    /// The bounds policy of every `arr[i]` read, in visiting order.
     struct IndexReads {
         checks: Vec<BoundsCheckPolicy>,
     }
@@ -579,6 +726,8 @@ mod tests {
         }
     }
 
+    /// The bounds policy of every `arr[i]` read in `function` of `source`,
+    /// lowered through the front end with inlining and vectorisation held off.
     fn index_read_checks(source: &str, function: &str) -> Vec<BoundsCheckPolicy> {
         let program = analyze_code_without_transforms(
             source,

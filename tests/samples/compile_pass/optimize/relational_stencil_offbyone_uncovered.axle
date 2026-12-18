@@ -1,4 +1,4 @@
-// EXPECTED_EXIT: 7
+// EXPECTED_EXIT: 14
 // UNCOVERED control for the affine-offset half of the relational guard:
 // identical to relational_stencil.axle but with a NON-strict `n <= a.length`,
 // so `a[i + 1]` may reach `a.length` and its check MUST survive (only `a[i]`
@@ -6,6 +6,7 @@
 // sample — the signal that the relational pass honours the affine offset rather
 // than eliding a neighbour unsoundly. The call keeps `i + 1` in bounds so the
 // kept check never fires. Returns a[2] + a[3] = 7.
+// A second call site passes an array of another length, so no single count reaches the callee.
 fn sweep(a : i32[], i : i64, n : i64) : i32 ! IndexOutOfBoundsException {
     if (i >= 0 && i < n && n <= a.length) {
         return a[i] + a[i + 1];
@@ -15,5 +16,6 @@ fn sweep(a : i32[], i : i64, n : i64) : i32 ! IndexOutOfBoundsException {
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let a : i32[] = [1, 2, 3, 4, 5, 6, 7, 8];
-    return sweep(a, 2, 5);
+    let b : i32[] = [1, 2, 3, 4, 5, 6];
+    return sweep(a, 2, 5) + sweep(b, 2, 5);
 }

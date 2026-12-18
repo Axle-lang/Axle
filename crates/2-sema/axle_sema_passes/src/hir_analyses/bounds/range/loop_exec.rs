@@ -218,7 +218,7 @@ where
     }
 
     if let Some((v, _)) = seeds.induction {
-        post.set(v, Interval::top());
+        env_set(&mut post, ctx, v, Interval::top());
     }
     post
 }

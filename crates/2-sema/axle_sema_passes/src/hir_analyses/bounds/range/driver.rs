@@ -14,6 +14,7 @@ use axle_sema_facts::int::ty_range::int_type_range;
 
 use super::collect::{collect_poisoned, collect_rewritten_params, collect_widen_thresholds};
 use super::env::param_slot;
+use super::expression_facts::ExpressionFacts;
 use super::{env, interp, sealed_tables, CalleeSummaries, RangeCtx, RangeMode};
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every provably
@@ -154,7 +155,9 @@ pub(super) fn interpret_function(
         loop_guards: RefCell::new(HashMap::new()),
         callees,
         jump_frames: RefCell::default(),
+        expression_facts: ExpressionFacts::default(),
     };
+    ctx.expression_facts = ExpressionFacts::collect(&ctx, &f.body);
     // Computed against the context it joins, so the first evaluation of a stored
     // value sees no table intervals at all.
     ctx.element_ranges = RefCell::new(sealed_tables::element_ranges(&ctx, &f.body));

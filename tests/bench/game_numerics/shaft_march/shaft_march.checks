@@ -1,27 +1,33 @@
 # bounds checks — 4 kept (4 in loops), 2 other guards, 6 proven, 0 waived
 ## kept
 [loop 1] marchShare shaft_march.axle:161 read share[(y0 * gw + x0) as i64]
-    length read from the header; index sign unknown
+    length constant 14400; index sign unknown
     refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    knows: len_source ParamGrantConstCount: the one call into this function passes 14400 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 14400)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): no dominating access on this array guards the same index variable
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k22 shift=None off=0 bound=Key(23) upper=false lower=false
 [loop 1] marchShare shaft_march.axle:162 read share[(y0 * gw + x1) as i64]
-    length read from the header; index sign unknown
+    length constant 14400; index sign unknown
     refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    knows: len_source ParamGrantConstCount: the one call into this function passes 14400 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 14400)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k24 shift=Some(25) off=0 bound=Key(23) upper=false lower=false
 [loop 1] marchShare shaft_march.axle:163 read share[(y1 * gw + x0) as i64]
-    length read from the header; index sign unknown
+    length constant 14400; index sign unknown
     refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    knows: len_source ParamGrantConstCount: the one call into this function passes 14400 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 14400)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingIndexVariableDiffers — index both accesses with the same variable, or guard this one directly: a dominating guard on this array indexes a different variable
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k26 shift=None off=0 bound=Key(23) upper=false lower=false
 [loop 1] marchShare shaft_march.axle:164 read share[(y1 * gw + x1) as i64]
-    length read from the header; index sign unknown
+    length constant 14400; index sign unknown
     refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    knows: len_source ParamGrantConstCount: the one call into this function passes 14400 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 14400)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k27 shift=Some(25) off=0 bound=Key(23) upper=false lower=false
 [loop 1] skyShare shaft_march.axle:107 precheck for (gx of 0..gw) { let x0 : i32 = gx * step; let x1 : i32 = upTo(x0 + step, w); var n : i32 = 0; for (y of y0..y1) { let row : i64 = (y as i64) * (w as i64); for (x of x0..x1) { if (sids[row + (x as i64)] == sky) { n = n + 1; } } } out[(gy * gw + gx) as i64] = (n as f32) / (((x1 - x0) * (y1 - y0)) as f32); }

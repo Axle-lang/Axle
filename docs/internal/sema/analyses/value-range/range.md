@@ -284,11 +284,14 @@ Split across the `range/` submodules:
 | `mod.rs` | entry `run` and the per-function `RangeCtx` (fields below) |
 | `ctx.rs` | `RangeCtx` (the per-function read-only context and its interior-mutable recording channels) and `RangeMode::{Measure, Stamp, Window}`: only a `Stamp` round records verdicts or elides, and only a `Window` round (the mandatory window proof, [`../value-range.md`](../value-range.md#declared-windows--a-premise-and-its-proof)) withdraws a store check of a bounded slot |
 | `callees.rs` | `CalleeSummaries`: the published summaries plus the `(class, method)` → `FunctionId` table; `summary_of` / `return_range` resolve a `Call` target through `HirCallTarget::named_function` and refuse any target that does not name one body; `restricted_to` cuts the table to a body's named callees, so a derivation under it can read nothing else |
-| `env.rs` | the abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env`; a parameter a guard narrows lives in the same map under `param_slot(id)`, read back through `param_get` as its seed met with the narrowed interval |
-| `axle_sema_facts::int::ty_range` | the declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
+| `env.rs` | the abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` (a write, forgets the expressions over the local) / `env_refine` (a guard's narrowing, keeps them) / `join_env` / `widen_env`; a parameter a guard narrows lives in the same map under `param_slot(id)`, read back through `param_get` as its seed met with the narrowed interval |
+| `axle_sema_facts::int::ty_range` | the declared-integer-type value window (`int_type_range`) and the wrap clamp `env_refine` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | the structured statement interpreter (`exec_block` / `exec_stmt`), which hands each loop to `loop_exec.rs` |
 | `loop_exec.rs` | the `while` / `do-while` / `for` / `for-of` forms and the widened fixpoint they share (`run_loop`) |
 | `narrow.rs` | refines the env by a branch condition: `narrow_true` / `narrow_false` over `Local <cmp> expr` or `Param <cmp> expr` (a parameter the body does not write), `&&` (true edge) and `||` (false edge); a condition that writes is not read (`condition_is_write_free`) |
+| `edge.rs` | the environment a branch operand runs in: `edge_env` narrows a copy by one edge of a condition, `eval_logic_operands` evaluates `&&` / `||` with it |
+| `expression_facts.rs` | the environment's entries for a sum or difference of two bindings (`x - n`), under synthetic slots: a guard on the expression narrows its slot, the arithmetic transfer reads it back, and a write to either operand clears it |
+| `shifted.rs` | reads `local ± offset <cmp> expr` for `narrow.rs`: moves the other side across a bounded offset, and only when the held intervals prove the sum or difference cannot wrap |
 | `remainder.rs` | `x - (x / d) * d` over one integer type with `x`, `d` pure leaves reads as `x % d`; `arith_binary` is the arithmetic transfer both evaluators call |
 | `try_catch.rs` | the states a `try` statement's handlers and `finally` start from (`exec_try_catch`) |
 | `jumps.rs` | where `break` and `continue` send the environment: one jump frame per loop body (and per `try` with a `finally`), joined per target |
@@ -329,7 +332,8 @@ is absent or poisoned reads as ⊤, can never be proven in bounds, and its index
 | Operation | Rule |
 |---|---|
 | `join_env` | keeps only the **intersection** of keys: a key on one side is ⊤ on the other, so its join is ⊤ and it is dropped |
-| `env_set` | confines the stored interval to the local's **declared integer width** first (the store clamp, see [soundness](#soundness)) |
+| `env_refine` | stores an interval, confined first to the local's **declared integer width** (the store clamp, see [soundness](#soundness)); a guard narrowing a local uses it, since that says nothing new about the value and an expression slot built on it stays true |
+| `env_set` | a write: `env_refine`, then clears every expression slot that depends on the local, since a store changes the value those entries were about |
 
 ### Forward interpretation (`interp.rs`, `loop_exec.rs`)
 
@@ -424,13 +428,42 @@ arithmetic only over-approximates, so a bound it returns is never tighter than r
 **Where the guard dominates the body, the body env is refined under "condition is true".** That
 is a `while` / `for` head, never a `do-while` tail: `while (j < N)` lets the body see `j <= N-1`.
 
-Only `Local <cmp> expr` (and its mirror `N > j`) and `&&` tighten a range, via `Interval::meet`.
-Every other condition leaves the env unchanged, which only keeps a wider, still valid range.
+A comparison tightens a range when one side is a local, or a parameter the body never writes,
+and the other side is an expression (the mirror `N > j` too). `&&` narrows on its true edge and
+`||` on its false edge, via `Interval::meet`. Every other condition leaves the env unchanged,
+which only keeps a wider, still valid range.
+
+**A local shifted by a bounded offset narrows too.** `x - n >= 0`, `x + 3 <= 127` and their
+mirrors move the other side across the offset (`bound ± offset`, `bounds/range/shifted.rs`) and
+narrow `x` by the result.
+
+Axle integers wrap, so the shift is taken only when the held intervals prove the exact
+`x ± offset` stays inside its type. `x - 1 >= 0` over a full-width `x` is true for `i32::MIN`
+(it wraps to `i32::MAX`) and narrows nothing, and an unbounded offset fails the same test.
+
+**A guard on a sum or difference of two ranges narrows the expression.** `x - n >= 0` with `n`
+itself a range is a relation between two variables, and narrowing `x` alone leaves `x - n` wide.
+`expression_facts.rs` gives each such expression a synthetic slot in the environment, narrowed by
+the guard like a local and met into the arithmetic transfer wherever the same expression is
+evaluated, so a call argument `x - n` is proven non-negative.
+
+A slot is forgotten with every write to either operand, through `env_set`, the one door a write
+goes through (a `try` block's writes, a loop's exit and a plain store included). It is never
+created for a poisoned local, a parameter the body writes, or an operand of another width. A
+guard's own narrowing goes through `env_refine`, because refining an operand is not a write.
+
+**The right operand of `&&` / `||` is evaluated on the edge where it runs.** `a && b` runs `b`
+only when `a` held, and `a || b` only when it did not, so `b` sees the guard of `a`: a call
+written inside a guard chain (`x - n >= 0 && f(x - n)`) has its argument proven like one in the
+guarded body (`edge.rs`).
+
+A left operand that writes narrows nothing. The environment after the pair is the join of the
+path that stopped after `a` and the one that ran both. A ternary's two arms use the same door.
 
 **The constraint is also met with the local's type window.** A local holds a value of its type,
 so an unbounded `n` under `n > 1` is `[2, MAX]`. After a loop's join the held state can be wider
-than the type: met with the guard alone it gives `[2, +∞)`, which `env_set` cannot store inside
-the width and records as ⊤. The guard would narrow nothing, and the Collatz `n % 2` under
+than the type: met with the guard alone it gives `[2, +∞)`, which `env_refine` cannot store
+inside the width and records as ⊤. The guard would narrow nothing, and the Collatz `n % 2` under
 `while (n > 1)` would stay signed.
 
 Guard: `crates/2-sema/axle_sema/tests/pipeline/guard_narrowing.rs`.
@@ -493,8 +526,10 @@ Three uses are not occurrences of the local and are named:
 | a compound / `++` update of a cell | its result depends on the old cell, so it cannot be joined |
 
 A lambda that was never hoisted is code this pass cannot read, and unseals every table of its
-function. `new T[n]` is never a table: its cells hold whatever the allocator left, or the
-replaced buffer's contents when it supersedes one.
+function. A `new T[n]` is a table when it starts from known contents: a zeroed one joins the
+constant `0` with its stores, an unzeroed one is the join of its stores alone (an `uninit_ok`
+table), and one that supersedes a buffer is not a table, since its cells hold the replaced
+buffer's contents.
 
 ### The element interval
 
@@ -505,9 +540,11 @@ initializer contribution: its interval is the join of its stores alone
 element type's window says nothing and is not kept.
 
 Each store value, and the initializer, is evaluated by the ordinary evaluator
-(`sealed_tables/unbound.rs`, one copy per value) under an **empty environment**. A value that
-depends on a local contributes the whole window: wider than any flow-sensitive answer, and
-therefore sound wherever the store runs.
+(`sealed_tables/unbound.rs`, one copy per value) under an **environment that holds only the loop
+counters the store sits inside**: a `for x of lo..hi` counter the body does not write keeps its
+induction interval, so `t[i] = i` stores `[lo, hi)`. Any other local contributes the whole
+window: wider than any flow-sensitive answer, and therefore sound wherever the store runs. A
+counter read outside its loop, or written in its body, is unbounded.
 
 A store that reads a table (`t[i] = t[j] + 1`) reads it as ⊤ for the same reason, which widens
 that table to its window. One pass is enough, because no table's interval feeds another's.
@@ -761,7 +798,7 @@ trap removed), so the analysis is conservative by construction. Six guarantees c
    at `i32` does not: `seed * 1103515245` overflows `i32` at once, the interval is ⊤, the modulo is
    symmetric, and the index is not provably non-negative.
 
-3. **Store-side width clamp (`env_set`).** The twin of `fit_or_top` on the store path: an interval
+3. **Store-side width clamp (`env_refine`).** The twin of `fit_or_top` on the store path: an interval
    written to a local is first confined to the local's declared integer width. An accumulator
    widened to `[1, +∞)` and stored in an `i32` wraps and can be negative, so it collapses to ⊤;
    that is what makes a later `x % C` / `x & mask` on a *stored* local sound. `local_ranges` is

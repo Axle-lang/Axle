@@ -36,7 +36,8 @@ pub(super) fn arith_binary(
     (lhs, rhs): (Interval, Interval),
     ty_range: Option<Interval>,
 ) -> Interval {
-    let general = transfers::arith_binary(arith.op, lhs, rhs, ty_range);
+    let general = transfers::arith_binary(arith.op, lhs, rhs, ty_range)
+        .meet(ctx.expression_facts.held(ctx, env, arith));
     match spelled_divisor(arith) {
         Some(divisor) => general.meet(lhs.rem_by(eval_pure(ctx, env, divisor))),
         None => general,

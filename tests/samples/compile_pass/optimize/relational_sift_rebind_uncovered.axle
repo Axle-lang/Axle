@@ -1,10 +1,11 @@
-// EXPECTED_EXIT: 30
+// EXPECTED_EXIT: 31
 // Control for `relational_sift_rebind_covered`: the outer `size < a.length` upper
 // guard is removed, so nothing relates the counter to `a.length` and `a[parent]`
 // is unprovable — the check stays. The runtime is still safe (parent <= i - 1 < i
 // <= size = 3 < a.length = 4), so the sample runs and returns the same value; the
 // discriminating signal is the relative `@axle_panic_oob` trap count, which must
 // be strictly higher here than in the covered sample.
+// A second call site passes an array of another length, so no single count reaches the callee.
 fn siftSum(a : i32[], size : i64) : i32 ! IndexOutOfBoundsException {
     var acc : i32 = 0;
     var i : i64 = size;
@@ -18,5 +19,6 @@ fn siftSum(a : i32[], size : i64) : i32 ! IndexOutOfBoundsException {
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let a : i32[] = [10, 20, 30, 40];
-    return siftSum(a, 3);
+    let b : i32[] = [1, 2];
+    return siftSum(a, 3) + siftSum(b, 1);
 }

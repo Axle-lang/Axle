@@ -18,7 +18,7 @@ use axle_interval::Interval;
 
 use axle_hir::stmt::HirTryCatchStmt;
 
-use crate::hir_analyses::range::env::{join_env, Env};
+use crate::hir_analyses::range::env::{env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::jumps::{collect_jumps, forward_through_finally};
 use crate::hir_analyses::range::{RangeCtx, RangeMode};
@@ -42,7 +42,7 @@ pub(super) fn exec_try_catch(
     mode: RangeMode,
 ) -> Env {
     let mut written = tc.try_block.binding_writes().locals;
-    let thrown = forget(&env, &written);
+    let thrown = forget(ctx, &env, &written);
     let (merged, jumps) = collect_jumps(ctx, || {
         let mut merged = exec_block(ctx, &mut tc.try_block, env.clone(), mode);
         for clause in &mut tc.catches {
@@ -58,7 +58,7 @@ pub(super) fn exec_try_catch(
     for clause in &tc.catches {
         written.extend(clause.body.binding_writes().locals);
     }
-    let escaped = forget(&env, &written);
+    let escaped = forget(ctx, &env, &written);
     forward_through_finally(ctx, jumps, |state| {
         exec_block(ctx, finally, state, RangeMode::Measure)
     });
@@ -66,11 +66,13 @@ pub(super) fn exec_try_catch(
     exec_block(ctx, finally, merged, RangeMode::Measure)
 }
 
-/// `env` with every local in `written` back to ⊤.
-fn forget(env: &Env, written: &HashSet<LocalId>) -> Env {
+/// `env` with every local in `written` back to ⊤, and every expression over one of
+/// them forgotten with it: a write the block may have made is a write the
+/// handler cannot rule out.
+fn forget(ctx: &RangeCtx, env: &Env, written: &HashSet<LocalId>) -> Env {
     let mut out = env.clone();
     for id in written {
-        out.set(*id, Interval::top());
+        env_set(&mut out, ctx, *id, Interval::top());
     }
     out
 }

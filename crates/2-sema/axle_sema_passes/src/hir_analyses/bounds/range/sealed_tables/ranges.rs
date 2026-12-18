@@ -1,7 +1,8 @@
 //! The join itself: sealed tables in, element intervals out.
 //!
 //! Every stored value and every initializer is evaluated with every local
-//! unknown ([`super::unbound`]). A store that reads a table (`t[i] = t[j] + 1`)
+//! unknown ([`super::unbound`]), except that a stored value sees the `for v of
+//! lo..hi` counters its store sits inside, at their range. A store that reads a table (`t[i] = t[j] + 1`)
 //! reads it as ⊤ for the same reason, which widens that table to its window: one
 //! pass is enough because no table's interval feeds another's.
 //!

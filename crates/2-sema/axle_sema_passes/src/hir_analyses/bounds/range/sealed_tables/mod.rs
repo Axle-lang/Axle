@@ -10,7 +10,8 @@
 //!
 //! The pieces: `declared` says which locals are tables and what the initializer
 //! wrote, `uses` says which of them are sealed and what their stores hold,
-//! `unbound` evaluates a value with every local unknown, and the join with the
+//! `unbound` evaluates a value with every local unknown but the loop counters
+//! the store sits inside, and the join with the
 //! width discipline is the kernel's `Interval::cell_contents`. A table whose
 //! stores read its own cells is bounded, when it can be, by `inductive`: an
 //! interval proposed from the body's moduli and kept only if the stores preserve

@@ -13,6 +13,7 @@
 //
 // The index crosses a function boundary, so `Checked` is what sema stamps and
 // the runtime guard is what answers. Exit 1 is `axle_panic_oob`.
+// A second call site passes an array of another length, so no single count reaches the callee.
 
 fn readAt(a : i32[], i : i64) : i32 {
     return a[i];
@@ -20,6 +21,10 @@ fn readAt(a : i32[], i : i64) : i32 {
 
 fn main() : i32 {
     var a : i32[] = new i32[4];
+    var b : i32[] = new i32[8];
     a[0] = 1;
+    if (readAt(b, 3) != 0) {
+        return 2;
+    }
     return readAt(a, -9223372036854775808);
 }

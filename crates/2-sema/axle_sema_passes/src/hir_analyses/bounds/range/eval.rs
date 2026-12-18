@@ -30,9 +30,9 @@ use axle_sema_facts::int::transfers;
 use axle_sema_facts::int::ty_range::{fit_or_top, int_type_range};
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
+use crate::hir_analyses::range::edge::{self, Edge};
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, param_get, Env};
 use crate::hir_analyses::range::interp::exec_block;
-use crate::hir_analyses::range::narrow::{condition_is_write_free, narrow_false, narrow_true};
 use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
 use crate::hir_analyses::range::{carry, remainder, window, RangeCtx, RangeMode};
 
@@ -206,13 +206,9 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
 
         HirExprKind::Ternary(t) => {
             eval(ctx, env, &mut t.cond, mode);
-            let mut then_env = env.clone();
-            let mut else_env = env.clone();
             // Each arm runs only on its edge of the condition, as an `if`'s block does.
-            if condition_is_write_free(&t.cond) {
-                narrow_true(ctx, &mut then_env, &t.cond);
-                narrow_false(ctx, &mut else_env, &t.cond);
-            }
+            let mut then_env = edge::edge_env(ctx, env, &t.cond, Edge::Taken);
+            let mut else_env = edge::edge_env(ctx, env, &t.cond, Edge::NotTaken);
             let tv = eval(ctx, &mut then_env, &mut t.then_expr, mode);
             let ev = eval(ctx, &mut else_env, &mut t.else_expr, mode);
             *env = join_env(&then_env, &else_env);
@@ -247,9 +243,17 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
         }
 
         HirExprKind::MatchType(m) => {
+            let mut merged: Option<Env> = None;
             for arm in &mut m.arms {
-                let mut ae = env.clone();
-                eval(ctx, &mut ae, &mut arm.body, mode);
+                let mut arm_env = env.clone();
+                eval(ctx, &mut arm_env, &mut arm.body, mode);
+                merged = Some(match merged {
+                    Some(previous) => join_env(&previous, &arm_env),
+                    None => arm_env,
+                });
+            }
+            if let Some(after) = merged {
+                *env = after;
             }
             Interval::top()
         }
@@ -382,8 +386,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             Interval::top()
         }
         HirExprKind::LogicBinary(b) => {
-            eval(ctx, env, &mut b.lhs, mode);
-            eval(ctx, env, &mut b.rhs, mode);
+            edge::eval_logic_operands(ctx, env, b, mode);
             Interval::top()
         }
         HirExprKind::RangeBinary(r) => {

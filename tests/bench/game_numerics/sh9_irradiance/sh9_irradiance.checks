@@ -2,23 +2,23 @@
 ## kept
 ## proven
 [loop 0] shBasis sh9_irradiance.axle:53 store b[0] = Y00
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by Range (StaticRangeBelowLength)
 [loop 0] shBasis sh9_irradiance.axle:54 store b[1] = Y1 * y
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by Range (StaticRangeBelowLength)
 [loop 0] shBasis sh9_irradiance.axle:55 store b[2] = Y1 * z
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by Range (StaticRangeBelowLength)
 [loop 0] shBasis sh9_irradiance.axle:56 store b[3] = Y1 * x
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by Range (StaticRangeBelowLength)
 [loop 0] shBasis sh9_irradiance.axle:57 store b[4] = Y2A * (x * y)
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by Range (StaticRangeBelowLength)
 [loop 0] shBasis sh9_irradiance.axle:58 store b[5] = Y2A * (y * z)
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by Range (StaticRangeBelowLength)
 [loop 0] shBasis sh9_irradiance.axle:59 store b[6] = Y2B * ((3.0 as f32) * z * z - (1.0 as f32))
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by Range (StaticRangeBelowLength)
 [loop 0] shBasis sh9_irradiance.axle:60 store b[7] = Y2A * (x * z)
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by Range (StaticRangeBelowLength)
 [loop 0] shBasis sh9_irradiance.axle:61 store b[8] = Y2C * (x * x - y * y)
-    Elided by Relational (RelationalUpperAndLower)
+    Elided by Range (StaticRangeBelowLength)
 [loop 2] main sh9_irradiance.axle:103 store acc[j * 3 + 0] = acc[j * 3 + 0] + ((l.r * basis[j]) as f64)
     Elided by Range (StaticRangeBelowLength)
 [loop 2] main sh9_irradiance.axle:103 read basis[j]

@@ -156,6 +156,7 @@ The interval interpreter's own transfers, not a second prover:
 | Shape | Why it proves |
 |---|---|
 | `if (x >= 0 && x < 28) { … }` | `narrow_true` of `&&` narrows by both conjuncts, a local **or a parameter the body does not write** (a parameter's slot is an environment key, `env::param_slot`) |
+| `if (x - 3 >= 0) { f(x - 3) }` | a local shifted by a bounded offset narrows too, when the held intervals prove the subtraction cannot wrap (`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/range/shifted.rs`); an offset that is itself a range gives the local a bound but not the expression, which stays a relational fact |
 | `if (x < 0 \|\| x >= 28) { return 0; } …` | `narrow_false` of `\|\|` narrows by both, and `merge_branches` drops an arm that leaves the statement (`return`, `throw`, `break`, `continue`), so the code after the `if` sees only the false edge |
 | `c ? x : y` under a guard | each arm of a ternary starts from its own edge of the condition |
 | `x % 28` with `x` proven `>= 0` | `Interval::rem_by` |

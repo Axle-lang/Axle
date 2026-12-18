@@ -34,6 +34,12 @@ pub(super) struct Round {
     pub(super) states: Vec<UnitState>,
 }
 
+/// A round together with the active mask it was solved under.
+struct SolvedRound {
+    active: Vec<bool>,
+    round: Round,
+}
+
 impl Round {
     /// The solution of the unit at `index`, or `None` when its solve did not
     /// converge.
@@ -121,6 +127,7 @@ impl SolveContext<'_> {
         let round_cap = u32::try_from(candidates.len())
             .unwrap_or(u32::MAX)
             .saturating_add(1);
+        let mut last_solved: Option<SolvedRound> = None;
         let outcome =
             dataflow::assume_verify_loop_invariants(candidates.len(), round_cap, |active| {
                 let assumed = Guess { candidates, active }.assumptions(units, granted);
@@ -130,6 +137,10 @@ impl SolveContext<'_> {
                     .zip(active)
                     .map(|(candidate, &on)| on && candidate.holds(units, &round))
                     .collect();
+                last_solved = Some(SolvedRound {
+                    active: active.to_vec(),
+                    round,
+                });
                 Some(still_holding)
             });
         if !outcome.converged || !outcome.any() {
@@ -148,7 +159,11 @@ impl SolveContext<'_> {
         trace::wp_verified(survivors.len(), outcome.rounds);
 
         // The states every consumer reads must be the ones the surviving
-        // assumptions produce.
+        // assumptions produce. The loop stops on a round that dropped nothing, so
+        // that round was already solved under exactly the survivors.
+        if let Some(solved) = last_solved.filter(|solved| solved.active == outcome.active) {
+            return Some((solved.round.states, survivors.len()));
+        }
         let assumed = Guess {
             candidates,
             active: &outcome.active,

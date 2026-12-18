@@ -26,6 +26,7 @@ use axle_sema_kernel::dataflow::loop_jumps::LoopJumps;
 
 use super::callees::CalleeSummaries;
 use super::env::Env;
+use super::expression_facts::ExpressionFacts;
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 
 /// Whether an evaluation round may write verdicts onto the HIR and into the
@@ -113,6 +114,9 @@ pub(crate) struct RangeCtx {
     /// The jump frames of the loop bodies (and `finally` blocks) enclosing the
     /// statement being interpreted, innermost last — see `jumps`.
     pub(super) jump_frames: RefCell<LoopJumps<Env>>,
+    /// The sums and differences a comparison names, each with the environment
+    /// slot that holds what the guards proved about it — see `expression_facts`.
+    pub(super) expression_facts: ExpressionFacts,
 }
 
 impl RangeCtx {
@@ -123,9 +127,9 @@ impl RangeCtx {
     }
 
     /// The declared integer-type range of `id`, or `None` for a non-integer
-    /// local. `env_set` confines every stored interval to this: an Axle
+    /// local. `env_refine` confines every stored interval to this: an Axle
     /// integer holds a two's-complement value, so a math-interval exceeding
-    /// the type is unsound as a bound and collapses to ⊤ (see `env::env_set`).
+    /// the type is unsound as a bound and collapses to ⊤ (see `env::env_refine`).
     pub(super) fn local_range(&self, id: LocalId) -> Option<Interval> {
         self.local_ranges.get(&id).copied()
     }
@@ -275,6 +279,7 @@ impl RangeCtx {
             loop_guards: RefCell::new(HashMap::new()),
             callees: CalleeSummaries::default(),
             jump_frames: RefCell::default(),
+            expression_facts: ExpressionFacts::default(),
         }
     }
 }

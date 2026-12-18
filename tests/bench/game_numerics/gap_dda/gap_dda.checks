@@ -1,45 +1,5 @@
-# bounds checks — 18 kept (9 in loops), 0 other guards, 11 proven, 0 waived
+# bounds checks — 10 kept (9 in loops), 0 other guards, 19 proven, 0 waived
 ## kept
-[loop 0] boxSum gap_dda.axle:65 read pre[(y1 * 129 + z1) * 129 + x1]
-    length read from the header; index sign unknown
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
-[loop 0] boxSum gap_dda.axle:65 read pre[(y0 * 129 + z1) * 129 + x1]
-    length read from the header; index sign unknown
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k4 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
-[loop 0] boxSum gap_dda.axle:65 read pre[(y1 * 129 + z0) * 129 + x1]
-    length read from the header; index sign unknown
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k5 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
-[loop 0] boxSum gap_dda.axle:66 read pre[(y1 * 129 + z1) * 129 + x0]
-    length read from the header; index sign unknown
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k1 shift=Some(6) off=0 bound=Key(2) upper=false lower=false
-[loop 0] boxSum gap_dda.axle:66 read pre[(y0 * 129 + z0) * 129 + x1]
-    length read from the header; index sign unknown
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k7 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
-[loop 0] boxSum gap_dda.axle:66 read pre[(y0 * 129 + z1) * 129 + x0]
-    length read from the header; index sign unknown
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #5 idx=k4 shift=Some(6) off=0 bound=Key(2) upper=false lower=false
-[loop 0] boxSum gap_dda.axle:67 read pre[(y1 * 129 + z0) * 129 + x0]
-    length read from the header; index sign unknown
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #6 idx=k5 shift=Some(6) off=0 bound=Key(2) upper=false lower=false
-[loop 0] boxSum gap_dda.axle:67 read pre[(y0 * 129 + z0) * 129 + x0]
-    length read from the header; index sign unknown
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #7 idx=k7 shift=Some(6) off=0 bound=Key(2) upper=false lower=false
 [loop 0] Walker.resolve gap_dda.axle:94 read self.classes[sec]
     length read from the header; index sign unknown
     refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
@@ -99,6 +59,22 @@
     refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
 ## proven
+[loop 0] boxSum gap_dda.axle:65 read pre[(y1 * 129 + z1) * 129 + x1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] boxSum gap_dda.axle:65 read pre[(y0 * 129 + z1) * 129 + x1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] boxSum gap_dda.axle:65 read pre[(y1 * 129 + z0) * 129 + x1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] boxSum gap_dda.axle:66 read pre[(y1 * 129 + z1) * 129 + x0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] boxSum gap_dda.axle:66 read pre[(y0 * 129 + z0) * 129 + x1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] boxSum gap_dda.axle:66 read pre[(y0 * 129 + z1) * 129 + x0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] boxSum gap_dda.axle:67 read pre[(y1 * 129 + z0) * 129 + x0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] boxSum gap_dda.axle:67 read pre[(y0 * 129 + z0) * 129 + x0]
+    Elided by Range (StaticRangeBelowLength)
 [loop 2] main gap_dda.axle:298 store hm[z * 128 + x] = 20 + (coarse as i32) + (fine as i32)
     Elided by Range (StaticRangeBelowLength)
 [loop 3] main gap_dda.axle:307 read hm[z * 128 + x]

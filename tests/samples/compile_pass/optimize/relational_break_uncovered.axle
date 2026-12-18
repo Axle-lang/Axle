@@ -1,10 +1,11 @@
-// EXPECTED_EXIT: 15
+// EXPECTED_EXIT: 18
 // The soundness control for the `break`-modelled loop: identical to the covered
 // sample but *without* the dominating `n <= a.length` link. The break-guard
 // still proves `i < n` in the body, but nothing bounds `n` by `a.length`, so
 // `i < a.length` is unprovable and `a[i]` keeps its bounds check — the analysis
 // must not elide on the loop shape alone. Same result (`n = 6 = a.length`, so
 // the reads are in fact in bounds and the sum is `0+1+2+3+4+5 = 15`).
+// A second call site passes an array of another length, so no single count reaches the callee.
 fn sum(a : i32[], n : i64) : i64 {
     var i : i64 = 0;
     var s : i64 = 0;
@@ -20,5 +21,6 @@ fn sum(a : i32[], n : i64) : i64 {
 
 fn main() : i32 {
     let a : i32[] = [0, 1, 2, 3, 4, 5];
-    return sum(a, 6) as i32;
+    let b : i32[] = [0, 1, 2];
+    return (sum(a, 6) + sum(b, 3)) as i32;
 }

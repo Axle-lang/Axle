@@ -9,7 +9,9 @@
 pub(crate) mod abandoned_release;
 pub(crate) mod address_taken;
 pub(crate) mod alloc_routing;
+pub(crate) mod ctor_base;
 pub(crate) mod ctor_init;
+pub(crate) mod ctor_reads;
 pub(crate) mod ffi_string_ownership;
 pub(crate) mod join_release;
 pub(crate) mod launch_result;
