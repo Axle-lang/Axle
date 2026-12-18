@@ -53,16 +53,15 @@ use std::collections::{HashMap, HashSet};
 use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_common::OwnershipKind;
 use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::{nullable, HirType};
 use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing, PointerNullability};
 
-use axle_hir::program::{HirParameter, HirProgram};
-
-use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
+use axle_hir::program::HirProgram;
 
 mod ids;
+mod noalias_verdict;
 pub(crate) use ids::AbiTypeIds;
+use noalias_verdict::{NoaliasGrant, NoaliasVerdict};
 
 /// The schedule label a journal line is filed under.
 const PASS: &str = "param_abi_attrs";
@@ -93,22 +92,9 @@ pub(crate) fn run(program: &mut HirProgram) {
         let fname = f.name.clone();
 
         for p in f.params.iter_mut() {
-            let annotated = p.abi_attrs.noalias;
-
-            let private_copy = p.passing == ParamPassing::ByReadOnlyAddress;
-
-            // The structural rule needs BOTH: the parameter is the lone pointer of
-            // its function (no sibling to alias) AND a provably *unique* owner —
-            // a lone *aliasable* pointer stays reachable through a global.
-            let structural = pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
-            noalias_verdict(&fname, fid, p, annotated, structural, pointer_params, &ids);
-
-            let derived = derive(
-                &p.ty,
-                p.nullability,
-                annotated || structural || private_copy,
-            );
-            p.set_abi_attrs(derived);
+            let verdict = NoaliasVerdict::of(p, p.abi_attrs.noalias, pointer_params);
+            verdict.file(&fname, fid, p, &ids);
+            p.set_abi_attrs(derive(&p.ty, p.nullability, verdict.grant()));
         }
     }
 }
@@ -125,79 +111,6 @@ fn bindings_speaking_for_their_symbol(program: &HirProgram) -> HashSet<FunctionI
         .filter(|(symbol, bindings)| bindings.len() == 1 && def_for_symbol(symbol).is_none())
         .flat_map(|(_, bindings)| bindings)
         .collect()
-}
-
-/// File one parameter's `noalias` verdict.
-///
-/// The address of a read-only struct is the caller's copy for this one call: no
-/// sibling, no global and no later caller can hold it, so that grant needs none
-/// of the premises a shared pointer must show.
-///
-/// Only **pointer** parameters are filed, plus a parameter passed by read-only
-/// address: a by-value scalar has no pointee for the attribute to be about, so
-/// posing the question of it would bury the answer for the parameters that did
-/// ask.
-fn noalias_verdict(
-    fname: &str,
-    fid: FunctionId,
-    p: &HirParameter,
-    annotated: bool,
-    structural: bool,
-    pointer_params: usize,
-    ids: &AbiTypeIds,
-) {
-    let private_copy = p.passing == ParamPassing::ByReadOnlyAddress;
-
-    if !recording() || !(private_copy || param_carries_pointer(&p.ty, ids)) {
-        return;
-    }
-
-    // The premises in the order they are *needed*, so the answer names the first
-    // thing that would have to change. The read-only copy comes first because it
-    // is the one shape that needs none of them; then ownership before
-    // neighbourhood — a borrowed pointer would not be announced even as its
-    // function's only one, and telling its author to remove a sibling would not
-    // help.
-    let unique_owner = param_is_unique_owner(&p.ty, p.ownership);
-    let (outcome, detail) = if private_copy {
-        (
-            Outcome::Applied(Reason::ReadOnlyAddressIsTheCallersCopy),
-            "read-only address is the caller's copy".to_string(),
-        )
-    } else if annotated {
-        (
-            Outcome::Applied(Reason::LonePointerUniqueOwner),
-            "declared `@noalias` at the source".to_string(),
-        )
-    } else if !unique_owner {
-        (
-            Outcome::Declined(Blocker::AliasablePointee),
-            "not an `own` pointer, so the caller may still reach what it points at".to_string(),
-        )
-    } else if pointer_params > 1 {
-        (
-            Outcome::Declined(Blocker::SiblingPointerParameter),
-            format!(
-                "owns what it reaches, but {pointer_params} pointer parameters could name the same memory"
-            ),
-        )
-    } else {
-        debug_assert!(structural, "a lone unique owner is the structural grant");
-        (
-            Outcome::Applied(Reason::LonePointerUniqueOwner),
-            "the function's only pointer, and a unique owner of what it reaches".to_string(),
-        )
-    };
-
-    let (fname, pname) = (fname.to_string(), p.name.clone());
-    record(move || Decision {
-        pass: PASS,
-        function: Some(fid),
-        node: None,
-        subject: Subject::ParameterAbi,
-        outcome,
-        detail: format!("`{fname}` parameter `{pname}`: {detail}"),
-    });
 }
 
 /// `true` when a parameter of type `ty` lowers to an LLVM **pointer** at the
@@ -354,14 +267,14 @@ fn wraps_handle_class(inner: &HirType, handle_ids: &HashSet<TypeId>) -> bool {
 pub(in crate::hir_analyses) fn derive(
     ty: &HirType,
     nullability: PointerNullability,
-    noalias: bool,
+    noalias: NoaliasGrant,
 ) -> ParamAbiAttrs {
     ParamAbiAttrs {
         nonnull: nullability.admits_nonnull_attr(ty),
         // Axle guarantees every parameter is initialised at the
         // call site — `noundef` is safe across the board.
         noundef: true,
-        noalias,
+        noalias: noalias.is_granted(),
         // `readonly` / `nocapture` are decided by the later
         // `param_ref_attrs` analysis; leave them at their `false`
         // default here so this pass does not clobber that stamp.
@@ -372,6 +285,7 @@ pub(in crate::hir_analyses) fn derive(
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{ArenaId, ParamId, TypeId};
+    use axle_hir_core::stamp::Reason;
     use axle_hir_core::ty::{FnAbi, HirType};
 
     use axle_hir::program::HirTypeDef;
@@ -385,7 +299,7 @@ mod tests {
             HirType::Borrow(Box::new(HirType::I32)),
             HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0)),
         ] {
-            let attrs = derive(&ty, PointerNullability::MaybeNull, false);
+            let attrs = derive(&ty, PointerNullability::MaybeNull, NoaliasGrant::Withheld);
             assert!(attrs.nonnull, "nonnull must hold for {:?}", ty);
             assert!(attrs.noundef);
         }
@@ -396,14 +310,14 @@ mod tests {
     #[test]
     fn test_derive_shared_pointer_is_nonnull_only_when_proven() {
         let ty = HirType::HeapShared(Box::new(HirType::I32));
-        assert!(!derive(&ty, PointerNullability::MaybeNull, false).nonnull);
-        assert!(derive(&ty, PointerNullability::NonNull, false).nonnull);
+        assert!(!derive(&ty, PointerNullability::MaybeNull, NoaliasGrant::Withheld).nonnull);
+        assert!(derive(&ty, PointerNullability::NonNull, NoaliasGrant::Withheld).nonnull);
     }
 
     #[test]
     fn nullable_pointer_drops_nonnull() {
         let ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32))));
-        let attrs = derive(&ty, PointerNullability::MaybeNull, false);
+        let attrs = derive(&ty, PointerNullability::MaybeNull, NoaliasGrant::Withheld);
         assert!(!attrs.nonnull);
         assert!(attrs.noundef);
     }
@@ -411,7 +325,7 @@ mod tests {
     #[test]
     fn primitives_are_noundef_but_not_nonnull() {
         for ty in [HirType::I32, HirType::Bool, HirType::String] {
-            let attrs = derive(&ty, PointerNullability::MaybeNull, false);
+            let attrs = derive(&ty, PointerNullability::MaybeNull, NoaliasGrant::Withheld);
             assert!(!attrs.nonnull);
             assert!(attrs.noundef);
         }
@@ -420,8 +334,22 @@ mod tests {
     #[test]
     fn noalias_annotation_is_threaded_through() {
         // `noalias` is decided by `run`; `derive` only carries it.
-        assert!(derive(&HirType::I32, PointerNullability::MaybeNull, true).noalias);
-        assert!(!derive(&HirType::I32, PointerNullability::MaybeNull, false).noalias);
+        assert!(
+            derive(
+                &HirType::I32,
+                PointerNullability::MaybeNull,
+                NoaliasGrant::Granted
+            )
+            .noalias
+        );
+        assert!(
+            !derive(
+                &HirType::I32,
+                PointerNullability::MaybeNull,
+                NoaliasGrant::Withheld
+            )
+            .noalias
+        );
     }
 
     #[test]
@@ -429,7 +357,7 @@ mod tests {
         // Bare `User(id)` is the i64-handle form for stdlib classes
         // — not a pointer at the LLVM level. `nonnull` doesn't apply.
         let ty = HirType::User(TypeId::new(0));
-        assert!(!derive(&ty, PointerNullability::MaybeNull, false).nonnull);
+        assert!(!derive(&ty, PointerNullability::MaybeNull, NoaliasGrant::Withheld).nonnull);
     }
 
     fn class_set(ids: &[u32]) -> HashSet<TypeId> {
@@ -1193,5 +1121,30 @@ mod tests {
             stamp_one_function(vec![p])[0].noalias,
             "the stamp and the journal must agree on the copy rule"
         );
+    }
+
+    /// The stamp is the verdict's grant, not a by-product of the journal: the
+    /// same parameters stamp identically with a recorder on and off, for each
+    /// shape that earns `noalias` (annotated, structural, private copy).
+    #[test]
+    fn test_stamp_is_identical_with_the_journal_on_and_off() {
+        let mut annotated = value_param(0);
+        annotated.abi_attrs.noalias = true;
+        annotated.ty = HirType::HeapShared(Box::new(HirType::I32));
+
+        let structural = own_ptr_param(0);
+
+        let mut private_copy = value_param(0);
+        private_copy.ty = HirType::User(TypeId::new(5));
+        private_copy.passing = ParamPassing::ByReadOnlyAddress;
+
+        for param in [annotated, structural, private_copy] {
+            let off = stamp_one_function(vec![param.clone()]);
+            let r = recorder().expect("a fresh thread is not recording");
+            let on = stamp_one_function(vec![param]);
+            drop(r);
+            assert_eq!(off, on);
+            assert!(off[0].noalias, "every shape here earns noalias");
+        }
     }
 }
