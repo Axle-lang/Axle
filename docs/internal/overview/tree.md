@@ -208,7 +208,7 @@ src/
   profiling.rs                               149
   redact.rs                                   60
   span_width.rs                               34
-  strength_reduce.rs                          68
+  strength_reduce.rs                          94
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210

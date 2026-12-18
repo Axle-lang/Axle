@@ -110,9 +110,9 @@ src/
   comments.rs                                 24
   error.rs                                    47
   lib.rs                                     114
-  comments/                                  442  (4 files)
+  comments/                                  451  (4 files)
     comment.rs                               125
-    cursor.rs                                175
+    cursor.rs                                184
     directives.rs                            100
     neighbourhood.rs                          42
   config/                                    425  (4 files)
@@ -137,10 +137,10 @@ src/
     checked.rs                               131
     identity.rs                              374
     mod.rs                                     5
-  lower/                                    4241  (28 files)
-    mod.rs                                   201
+  lower/                                    4263  (28 files)
+    mod.rs                                   204
     stmts.rs                                 423
-    decls/                                  1746  (14 files)
+    decls/                                  1765  (14 files)
       aggregates.rs                          236
       annotations.rs                          51
       binding.rs                              87
@@ -150,7 +150,7 @@ src/
       function.rs                            116
       head.rs                                 87
       member_span.rs                          38
-      members.rs                             242
+      members.rs                             261
       mod.rs                                  24
       types.rs                               168
       use_decl.rs                             67
