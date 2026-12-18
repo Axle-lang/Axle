@@ -2461,7 +2461,9 @@ fn is_positive_power_of_two(d: i64) -> bool {
 /// A positive divisor whose magic constant needs no dividend correction.
 fn positive_divisor_without_correction() -> i64 {
     (2..=DIVISOR_SEARCH_LIMIT)
-        .find(|&d| !is_positive_power_of_two(d) && strength_reduce::signed_magic_64(d).0 > 0)
+        .find(|&d| {
+            !is_positive_power_of_two(d) && strength_reduce::signed_magic_64(d).multiplier > 0
+        })
         .expect("a positive divisor with a positive magic constant exists in the search range")
 }
 
@@ -2469,7 +2471,9 @@ fn positive_divisor_without_correction() -> i64 {
 /// dividend back.
 fn positive_divisor_needing_add() -> i64 {
     (2..=DIVISOR_SEARCH_LIMIT)
-        .find(|&d| !is_positive_power_of_two(d) && strength_reduce::signed_magic_64(d).0 < 0)
+        .find(|&d| {
+            !is_positive_power_of_two(d) && strength_reduce::signed_magic_64(d).multiplier < 0
+        })
         .expect("a positive divisor with a negative magic constant exists in the search range")
 }
 
@@ -2478,7 +2482,7 @@ fn positive_divisor_needing_add() -> i64 {
 fn negative_divisor_needing_sub() -> i64 {
     (2..=DIVISOR_SEARCH_LIMIT)
         .map(|d| -d)
-        .find(|&d| strength_reduce::signed_magic_64(d).0 > 0)
+        .find(|&d| strength_reduce::signed_magic_64(d).multiplier > 0)
         .expect("a negative divisor with a positive magic constant exists in the search range")
 }
 

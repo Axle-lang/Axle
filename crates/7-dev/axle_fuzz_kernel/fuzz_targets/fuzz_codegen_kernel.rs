@@ -46,7 +46,10 @@ fuzz_target!(|data: &[u8]| {
 /// feeding them would be testing a contract nobody offers.
 fn magic_division(f: &mut Feed<'_>) {
     let d = f.divisor();
-    let (magic, shift) = strength_reduce::signed_magic_64(d);
+    let strength_reduce::SignedMagic {
+        multiplier: magic,
+        shift,
+    } = strength_reduce::signed_magic_64(d);
 
     for n in f.dividends() {
         let got = magic_divide(n, d, magic, shift);
