@@ -31,7 +31,7 @@ use axle_codegen_llvm_kernel::ir::Function;
 use axle_codegen_llvm_kernel::regions::{SynthFn, SynthFnPlan};
 
 use crate::alloc::array_free::lower_free_array_ptr;
-use crate::alloc::free::lower_drop_array_ptr;
+use crate::alloc::free::{lower_drop_array_ptr, ArrayHeader};
 use crate::error::{msg, CodegenError};
 use crate::labels;
 use crate::ProgramCodegen;
@@ -104,7 +104,7 @@ impl<'ctx> ArrayDropThunks<'ctx> {
             ArrayRelease::Buffer {
                 has_header,
                 free_size,
-            } => lower_drop_array_ptr(cg, array, *has_header, *free_size)?,
+            } => lower_drop_array_ptr(cg, array, ArrayHeader::from_stamp(*has_header), *free_size)?,
         }
         cg.ir().ret(None)?;
         Ok(synth.close(&cg.ir()))
