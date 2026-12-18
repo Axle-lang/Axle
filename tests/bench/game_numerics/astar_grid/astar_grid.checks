@@ -29,9 +29,9 @@
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #4 idx=k7 shift=None off=0 bound=Key(4) upper=true lower=false
 [loop 1] pickOpen astar_grid.axle:110 read blocked[c]
-    length read from the header; index sign unknown
-    refused: field_len NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: this receiver is not a field with one whole-program element count
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    length constant 262144; index sign unknown
+    knows: len_source ParamGrantConstCount: the one call into this function passes 262144 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 262144)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k3 shift=None off=0 bound=Key(4) upper=false lower=false
 [loop 1] main astar_grid.axle:145 store g[start] = 0
