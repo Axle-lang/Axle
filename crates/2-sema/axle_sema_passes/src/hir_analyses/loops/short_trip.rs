@@ -2,10 +2,11 @@
 //! below the vector floor.
 //!
 //! Entry: `range` and `nonneg_params` filled [`HirProgram::loop_guard_ranges`],
-//! and `loop_unroll` stamped every loop's directive. Exit: a `while` whose
-//! directive is still `LoopUnrollDirective::Inherit` and whose trip count is
-//! unproven carries `NoVectorize` when the intervals prove it runs at most
-//! [`AUTOVEC_MIN_TRIP_COUNT`] times.
+//! and `loop_unroll` stamped every loop's directive. Exit: a `while` whose trip
+//! count was unproven stores the ceiling the intervals prove as
+//! `HirTripCount::AtMost`, and, when its directive is still
+//! `LoopUnrollDirective::Inherit` and the ceiling is at most
+//! [`AUTOVEC_MIN_TRIP_COUNT`], carries `NoVectorize`.
 //!
 //! # Why this is a pass of its own
 //!
@@ -40,10 +41,12 @@
 //! at the floor is not proven short, so the loop keeps its default.
 
 use std::collections::HashMap;
+use std::num::NonZeroU32;
 
 use axle_common::limits::AUTOVEC_MIN_TRIP_COUNT;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::CmpOp;
+use axle_hir_core::stamp::Reason;
 use axle_hir_core::verdict::HirTripCount;
 use axle_interval::{Interval, POS_INF};
 
@@ -57,6 +60,9 @@ use axle_sema_facts::int::ty_range::int_type_range;
 use axle_sema_facts::loops::counted::{step_delta, trailing_step, writes_in_expr, writes_to};
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 use axle_sema_kernel::vectorize::TripEvidence;
+
+/// The name this pass files its journal lines under.
+const PASS_NAME: &str = "short_trip";
 
 /// Walk every function body and refine each counting `while` the guard
 /// intervals bound below the vector floor.
@@ -105,6 +111,8 @@ impl ShortLoopRefiner<'_> {
             return;
         };
 
+        stamp_ceiling(w, ceiling);
+
         if !TripEvidence::Ceiling(ceiling).is_below_floor(AUTOVEC_MIN_TRIP_COUNT) {
             return;
         }
@@ -115,17 +123,44 @@ impl ShortLoopRefiner<'_> {
     }
 }
 
+/// Store the proven ceiling where every later reader looks for a trip bound
+/// ([`HirLoopMeta::trip_count`]), whether or not it is short enough to switch
+/// vectorisation off: the intervals that prove it exist only after `trip_count`
+/// ran, and a bound kept in this pass alone is a bound no other pass can read.
+/// The loop is `Unknown` here (the caller checked), so nothing tighter is lost.
+/// A ceiling of zero has no `AtMost` form and is not stored.
+fn stamp_ceiling(w: &mut HirWhileStmt, ceiling: u64) {
+    let Some(bound) = u32::try_from(ceiling).ok().and_then(NonZeroU32::new) else {
+        return;
+    };
+    w.meta.set_trip_count(HirTripCount::AtMost(bound));
+    let guard = w.condition.id;
+    record(move || Decision {
+        pass: PASS_NAME,
+        function: None,
+        node: Some(guard),
+        subject: Subject::TripCount,
+        outcome: Outcome::Applied(Reason::StaticRangeBelowLength),
+        detail: ceiling_detail(ceiling),
+    });
+}
+
 /// File the refinement. A declined vectorisation is the journal's word for a
 /// `NoVectorize` stamped on a short trip count, whichever rule proved it.
 fn file_refinement(guard: HirNodeId, ceiling: u64) {
     record(move || Decision {
-        pass: "short_trip",
+        pass: PASS_NAME,
         function: None,
         node: Some(guard),
         subject: Subject::TripCount,
         outcome: Outcome::Declined(Blocker::TripCountBelowVectorFloor),
-        detail: format!("the guard intervals bound the loop to at most {ceiling} iterations"),
+        detail: ceiling_detail(ceiling),
     });
+}
+
+/// The journal's wording for a proven ceiling, shared by both of its lines.
+fn ceiling_detail(ceiling: u64) -> String {
+    format!("the guard intervals bound the loop to at most {ceiling} iterations")
 }
 
 /// The most iterations `w` can run, or `None` when its shape or its intervals do

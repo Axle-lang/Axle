@@ -423,3 +423,48 @@ fn test_short_trip_nested_loop_is_reached_through_the_outer_body() {
     );
     assert_eq!(outer.meta.unroll_directive, LoopUnrollDirective::Inherit);
 }
+
+/// The trip count `run` leaves on a loop the guard intervals bound by `limit`.
+fn trip_count_after(op: CmpOp, limit: (i128, i128)) -> HirTripCount {
+    let w = counting_loop(op, 1);
+    let guard_id = w.condition.id;
+    let mut program = HirProgram::new();
+    program.push_function(HirFunction {
+        name: "f".into(),
+        return_type: HirType::Unit,
+        body: HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::While(w), Span::dummy())],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    });
+    program.set_loop_guard_ranges(HashMap::from([(
+        guard_id,
+        ranges(Interval::constant(2), Interval::range(limit.0, limit.1)),
+    )]));
+    run(&mut program);
+    let HirStmtKind::While(done) = &program.functions[0].body.stmts[0].kind else {
+        panic!("the fixture body is one `while`");
+    };
+    done.meta.trip_count
+}
+
+/// The ceiling is stored for every reader of the trip count, not only the one
+/// that turns vectorisation off.
+#[test]
+fn test_short_trip_ceiling_is_stored_as_the_trip_count() {
+    assert_eq!(
+        trip_count_after(CmpOp::LessEq, (0, 9)),
+        HirTripCount::AtMost(NonZeroU32::new(8).expect("a fixture ceiling is positive"))
+    );
+}
+
+/// A ceiling well past the vector floor is still a proven bound.
+#[test]
+fn test_short_trip_long_ceiling_is_stored_without_a_directive() {
+    assert_eq!(
+        trip_count_after(CmpOp::LessEq, (0, 100)),
+        HirTripCount::AtMost(NonZeroU32::new(99).expect("a fixture ceiling is positive"))
+    );
+}

@@ -135,7 +135,12 @@ loops only.
   its type. Iteration `k` starts at `i0 + k * step`, so the count is at most
   `floor((limit_hi − start_lo) / step) + 1` for `<=` and
   `ceil((limit_hi − start_lo) / step)` for `<`.
-- **What it writes.** `NoVectorize`, through `HirLoopMeta::refine_inherited_to_no_vectorize`,
+- **What it writes.** First the ceiling itself, `HirTripCount::AtMost(ceiling)` through
+  `HirLoopMeta::set_trip_count`, for every loop whose trip count was `Unknown` and whose
+  intervals prove one, long or short: the bound is then the one every later reader of
+  `trip_count` sees (the loop-continuation branch weights today), where it used to live
+  in this pass alone, and the journal files it as applied. Then `NoVectorize`, through
+  `HirLoopMeta::refine_inherited_to_no_vectorize`,
   and only over `Inherit` with `trip_count == Unknown`: a source annotation, an
   unroll boost or an earlier `NoVectorize` stands. The refinement can never loosen a
   directive another rule chose.
