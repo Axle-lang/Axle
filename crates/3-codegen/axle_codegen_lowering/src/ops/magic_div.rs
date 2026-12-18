@@ -91,23 +91,47 @@ pub(crate) fn try_lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     node: IntArithNode<'_, 'ctx>,
 ) -> Result<Option<Int<'ctx>>, CodegenError> {
-    let IntArithNode {
-        node: b,
-        result_ty,
-        operands,
-    } = node;
-    let facts = b.div_facts();
-    let eligible = matches!(b.op, ArithOp::Div | ArithOp::Mod)
-        && matches!(result_ty, HirType::I64)
-        && div_guard::plan(b).signedness.is_signed()
-        && cg.opts.runtime_div_magic_ok
-        && cg.opts.opt_level.wants_runtime_div_magic()
-        && (*facts.guard).uses_magic_multiply()
-        && operands.rhs.sign_extended().is_none();
-    if !eligible {
+    if !node.qualifies_for_runtime_magic(cg) {
         return Ok(None);
     }
-    Ok(Some(runtime_magic_div(cg, operands)?))
+    Ok(Some(runtime_magic_div(cg, node.operands)?))
+}
+
+impl IntArithNode<'_, '_> {
+    /// Every clause of [`try_lower`]'s contract, in its order. The clauses
+    /// short-circuit: [`div_guard::plan`] and the operand's constant read run
+    /// only once the node is a signed `i64` division.
+    fn qualifies_for_runtime_magic(&self, cg: &ProgramCodegen<'_, '_>) -> bool {
+        self.is_i64_division()
+            && self.plans_signed_division()
+            && cg.opts.runtime_div_magic_ok
+            && cg.opts.opt_level.wants_runtime_div_magic()
+            && self.divisor_is_loop_invariant()
+            && self.divisor_is_runtime_value()
+    }
+
+    /// A `/` or `%` yielding `i64`: the only width the helper's table covers.
+    fn is_i64_division(&self) -> bool {
+        matches!(self.node.op, ArithOp::Div | ArithOp::Mod)
+            && matches!(self.result_ty, HirType::I64)
+    }
+
+    /// Whether the guard plan keeps the division signed: operands both proven
+    /// `>= 0` lower to `udiv`/`urem`, which the magic branch would break.
+    fn plans_signed_division(&self) -> bool {
+        div_guard::plan(self.node).signedness.is_signed()
+    }
+
+    /// Sema's verdict that the divisor does not change across its loop.
+    fn divisor_is_loop_invariant(&self) -> bool {
+        (*self.node.div_facts().guard).uses_magic_multiply()
+    }
+
+    /// A compile-time constant divisor lowers better through
+    /// `const_int_div_strength_reduce`.
+    fn divisor_is_runtime_value(&self) -> bool {
+        self.operands.rhs.sign_extended().is_none()
+    }
 }
 
 /// Emits a signed `i64` `l op r` with a loop-invariant divisor `r` as the
