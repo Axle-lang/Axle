@@ -50,7 +50,7 @@ pub(crate) fn lower<'ctx, 'hir>(
         // The stamped source signedness picks `zext` vs `sext`, which keeps a
         // `u8` from arriving negative. Truncation is signedness-invariant.
         CastKind::IntWidening => width_match(cg, conversion),
-        CastKind::IntTruncation => narrow(cg, conversion, c.narrowing_fit.value),
+        CastKind::IntTruncation => truncate_int(cg, conversion, c.narrowing_fit.value),
 
         // The same conversion, with the claim it carries checked.
         CastKind::CheckedIntNarrowing => {
@@ -147,7 +147,7 @@ fn shared_array_payload<'ctx, 'hir>(
 /// A width needing no truncation (equal, or a widening reaching this arm) routes
 /// to [`width_match`]: there is nothing to flag, and the flag on a `sext` would
 /// sit on the wrong opcode.
-fn narrow<'ctx, 'hir>(
+fn truncate_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     conversion: Conversion<'ctx>,
     fit: NarrowingFit,
