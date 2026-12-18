@@ -138,6 +138,15 @@ pub(crate) struct InjectedTask {
     pub(crate) published: Monotonic,
 }
 
+/// How the queue's length for one owner just moved.
+#[derive(Clone, Copy)]
+enum QueueChange {
+    /// A task of the owner was appended.
+    Gained,
+    /// A task of the owner was taken out.
+    Lost,
+}
+
 /// The queue every carrier publishes to and takes from, and the per-owner
 /// counts that keep a look from scanning it.
 struct Queues {
@@ -169,20 +178,20 @@ impl Queues {
 
     /// Count one entry of `owner` the queue just gained or lost, dropping the
     /// row once its owner holds nothing here.
-    fn count(&mut self, owner: HandleOwner, gained: bool) {
+    fn count(&mut self, owner: HandleOwner, change: QueueChange) {
         // A linear scan over the pairs rather than a hash map: the owners are
         // the carriers the pool booted plus `Unbound`, so the list is short
         // and lives under a lock that a hash lookup would only make costlier.
-        match self.owned.iter().position(|(who, _)| *who == owner) {
-            Some(at) if gained => self.owned[at].1 += 1,
-            Some(at) => {
+        match (self.owned.iter().position(|(who, _)| *who == owner), change) {
+            (Some(at), QueueChange::Gained) => self.owned[at].1 += 1,
+            (Some(at), QueueChange::Lost) => {
                 self.owned[at].1 = self.owned[at].1.saturating_sub(1);
                 if self.owned[at].1 == 0 {
                     self.owned.swap_remove(at);
                 }
             }
-            None if gained => self.owned.push((owner, 1)),
-            None => {}
+            (None, QueueChange::Gained) => self.owned.push((owner, 1)),
+            (None, QueueChange::Lost) => {}
         }
     }
 }
@@ -212,7 +221,7 @@ impl Injector {
 
     /// Append `task`, with the lock held.
     fn push(&self, queues: &mut Queues, task: InjectedTask) {
-        queues.count(task.owner, true);
+        queues.count(task.owner, QueueChange::Gained);
         queues.queue.push_back(task);
         self.queued.store(queues.queue.len(), Ordering::Relaxed);
     }
@@ -220,7 +229,7 @@ impl Injector {
     /// Take the task at `position`, with the lock held.
     fn remove(&self, queues: &mut Queues, position: usize) -> Option<InjectedTask> {
         let task = queues.queue.remove(position)?;
-        queues.count(task.owner, false);
+        queues.count(task.owner, QueueChange::Lost);
         self.queued.store(queues.queue.len(), Ordering::Relaxed);
         Some(task)
     }

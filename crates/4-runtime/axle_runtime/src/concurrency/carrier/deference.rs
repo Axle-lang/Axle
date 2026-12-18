@@ -153,6 +153,7 @@ impl AtomicPhase {
     /// candidate and is now [`CarrierPhase::Claimed`], `false` when another
     /// publisher claimed it first or it stopped waiting — the caller then
     /// picks again.
+    #[must_use = "a lost claim means the caller must pick another carrier"]
     pub(crate) fn claim(&self) -> bool {
         let if_candidate = |bits: u8| {
             CarrierPhase::from_bits(bits)

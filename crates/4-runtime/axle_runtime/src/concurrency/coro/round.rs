@@ -103,7 +103,7 @@ pub(crate) fn run_one_round() -> bool {
         }
         cancel_pass |= CANCEL_REQUESTS.with(|n| n.get()) != cancels_at_start;
         let pass_progressed = outcomes.iter().any(|(_, outcome)| outcome.made_progress());
-        let cancelled = settle_pass(outcomes, cancel_pass);
+        let cancelled = settle_pass(outcomes, CancelCheck::when_observed(cancel_pass));
         // A removed row woke its waiters, which are runnable now: the pass
         // advanced even if no state word changed.
         progressed |= pass_progressed || !cancelled.is_empty();
@@ -183,14 +183,36 @@ fn resume_one(coro: RunnableCoro) -> ResumeOutcome {
     ResumeOutcome::Yielded { park_dep, state }
 }
 
+/// Whether settling a pass looks for rows a cancel marked meanwhile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CancelCheck {
+    /// A cancel request landed during the pass: every row is asked.
+    Check,
+    /// No cancel request landed: no row can carry one.
+    Skip,
+}
+
+impl CancelCheck {
+    /// `Check` when the pass saw its cancel counter move.
+    fn when_observed(observed: bool) -> Self {
+        match observed {
+            true => Self::Check,
+            false => Self::Skip,
+        }
+    }
+}
+
 /// File a pass's outcomes under one table borrow. A row a cancel marked while
 /// the round held it leaves the table instead of being filed: what it would
 /// have become has no awaiter any more. Returns what those rows still own.
-fn settle_pass(outcomes: Vec<(i64, ResumeOutcome)>, cancel_pass: bool) -> Vec<CancelledRelease> {
+fn settle_pass(
+    outcomes: Vec<(i64, ResumeOutcome)>,
+    cancel_check: CancelCheck,
+) -> Vec<CancelledRelease> {
     let mut cancelled: Vec<CancelledRelease> = Vec::new();
     file_into_tasks(|table| {
         for (id, outcome) in outcomes {
-            if cancel_pass
+            if cancel_check == CancelCheck::Check
                 && matches!(table.get(&id), Some(TaskEntry::Coro(c)) if c.cancel_requested)
             {
                 // The check above matched this row as a coroutine's.
