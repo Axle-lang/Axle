@@ -139,6 +139,16 @@ impl OptLevel {
     pub fn wants_runtime_div_magic(self) -> bool {
         matches!(self, Self::O2 | Self::O3)
     }
+
+    /// True when a division of a narrow integer by a constant is left as a plain
+    /// `sdiv` / `srem`. From `-O2` the back end's own pipeline strength-reduces it
+    /// to a product as wide as the operand, where codegen's table holds only
+    /// 64-bit magic and pays a 128-bit product for an `i32`. Below `-O2` no pass
+    /// strength-reduces a division, and the size levels keep the hardware divide
+    /// on purpose.
+    pub fn keeps_narrow_constant_division_plain(self) -> bool {
+        matches!(self, Self::O2 | Self::O3)
+    }
 }
 
 #[cfg(test)]

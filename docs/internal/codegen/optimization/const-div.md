@@ -96,14 +96,27 @@ guarded `sdiv` / `srem`. The divisor `rhs` must be an LLVM constant
   the numerator's sign disagrees with `M`. The final `+ signbit` (a logical
   shift of the top bit) rounds toward zero. `%` is `l − q·d`.
 
-**Narrow widths.** The magic table is 64-bit. An `iN` operand
-(`N < 64`) is `sext`ed to i64, lowered by the same magic, and the i64
-result `trunc`ated back to `iN` — value-identical because `d ∉ {−1,0,1}`
-rules out the one overflowing quotient (`iN::MIN / −1`). `i128`+ operands
-fall through (`None`). Every intermediate goes through the guarded
-`cg.ir()` builder with `labels::LL_*` opcodes (`LL_ASHR`, `LL_LSHR`,
-`LL_AND`, `LL_SEXT`, `LL_MUL`, `LL_TRUNC`, …) — no inline label literal
-(CONV-006).
+**Narrow widths.** The magic table is 64-bit, so an operand narrower than 64 bits
+takes a detour, unless the optimisation level lets LLVM do it better.
+
+| Operand | Lowering |
+|---|---|
+| `iN`, `N < 64`, a power of two | the shift sequence at every level |
+| `iN`, `N < 64`, any other constant, at `-O0` / `-O1` | `sext` to i64, the same magic, `trunc` back to `iN` |
+| `iN`, `N < 64`, any other constant, at `-O2` / `-O3` | falls through: the plain `sdiv` / `srem` stays and LLVM expands it |
+| `i64` | the magic sequence directly |
+| `i128` and wider | falls through (`None`) |
+
+The widen-and-truncate detour is value-identical. The one quotient that could
+overflow is `iN::MIN / −1`, and `d ∉ {−1, 0, 1}` rules it out.
+
+At `-O2` and `-O3` the detour is a loss, so `OptLevel::keeps_narrow_constant_division_plain` sends the operand to the plain division.
+A division by a constant needs no guard, and LLVM expands it to a product as wide
+as the operand, whereas the i64 table pays a 128-bit product even for an `i32`.
+
+Every intermediate of the magic sequence goes through the guarded `cg.ir()` builder
+with `labels::LL_*` opcodes (`LL_ASHR`, `LL_LSHR`, `LL_AND`, `LL_SEXT`, `LL_MUL`,
+`LL_TRUNC`, …), never an inline label literal (CONV-006).
 
 ## Loop-invariant runtime-divisor magic
 

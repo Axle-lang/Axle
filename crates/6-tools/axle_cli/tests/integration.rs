@@ -204,6 +204,8 @@ mod array_length_range_ir;
 mod branch_outline_ir;
 #[path = "integration/index_exactness_ir.rs"]
 mod index_exactness_ir;
+#[path = "integration/narrow_constant_division_ir.rs"]
+mod narrow_constant_division_ir;
 #[path = "integration/precheck_width_ir.rs"]
 mod precheck_width_ir;
 #[path = "integration/string_byte_length_ir.rs"]

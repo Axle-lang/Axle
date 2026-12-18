@@ -48,6 +48,10 @@ struct ConstDivision<'ctx> {
 ///   64-bit; a narrow operand (`iN`, N < 64) is sign-extended to i64,
 ///   lowered by the same magic, and the i64 result truncated back to `iN`
 ///   (value-identical, since `d ∉ {−1, 0, 1}` rules out `iN::MIN / −1`).
+///   Where the optimisation level leaves a narrow constant division plain
+///   ([`crate::opt_level::OptLevel::keeps_narrow_constant_division_plain`]) a
+///   narrow operand falls through to the `sdiv`/`srem`, which the back end
+///   lowers to a product as wide as the operand needs.
 ///   Only `d ∉ {−1, 0, 1}` reduces; everything else falls through to the
 ///   guarded `sdiv`/`srem`.
 pub(crate) fn const_int_div_strength_reduce<'ctx, 'hir>(
@@ -134,7 +138,7 @@ pub(crate) fn const_int_div_strength_reduce<'ctx, 'hir>(
             },
         );
     }
-    if width > 64 {
+    if width > 64 || cg.opts.opt_level.keeps_narrow_constant_division_plain() {
         return Ok(None);
     }
     let i64_ty = cg.types().int(IntBits::B64);

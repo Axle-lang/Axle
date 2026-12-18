@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 2
+// A 32-bit `/` and `%` by a constant over a value that can be negative.
+// Where LLVM expands a constant division itself, codegen leaves the plain
+// `sdiv` / `srem` to it, so no 128-bit product is emitted for the 32-bit
+// operand; below that level codegen's own multiply/shift sequence stays.
+// Read by `narrow_constant_division_ir.rs`.
+// split(12345) = 1234 % 7 + 5 = 7; split(-5) = 0 % 7 + (-5) = -5; sum = 2.
+
+@inline(never)
+fn split(v : i32) : i32 {
+    return (v / 10) % 7 + v % 10;
+}
+
+fn main() : i32 {
+    return split(12345) + split(-5);
+}
