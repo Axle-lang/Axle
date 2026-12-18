@@ -24,7 +24,7 @@
 //!   helper.
 //! - `walker.rs` — `impl Walker` block with the declaration parsers
 //!   (`walk`, `parse_fn_decl`, `parse_class`, `parse_trait`,
-//!   `parse_class_body`, `parse_trait_body`, `parse_ctor_or_dtor`).
+//!   `parse_class_body`, `parse_trait_body`, `parse_constructor`).
 //! - `tokens.rs` — `impl Walker` block with the token-stream helpers
 //!   (`signature_until_body_or_semi`, `skip_body_or_semi`,
 //!   `skip_balanced_braces`, `try_parse_field`,
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn test_extract_constructor_with_error_set_signature() {
-        // `parse_ctor_or_dtor` (walker.rs) must splice the `constructor`
+        // `parse_constructor` (walker.rs) must splice the `constructor`
         // keyword back onto the parenthesised parameter list *and* the
         // trailing `! ErrorType` error-set clause.
         let src = "class C {\n\
