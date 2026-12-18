@@ -22,7 +22,7 @@
 //!
 //! Shared, arena and FFI-handle allocations route to their dedicated variant.
 
-use axle_common::limits::{HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
+use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_common::DataInit;
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;
@@ -31,6 +31,7 @@ use axle_hir_core::verdict::{ArrayCountCheck, HirAllocStrategy};
 use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
+use axle_sema_facts::ownership::huge_tier;
 
 use super::fill_tier;
 
@@ -44,19 +45,6 @@ use super::fill_tier;
 /// static byte-size threshold the tier decision rests on.
 pub(super) fn decide_array_concat() -> HirAllocStrategy {
     HirAllocStrategy::LibcMalloc
-}
-
-/// Whether an allocation of `total_bytes` routes to the huge-page
-/// allocator.
-pub(super) fn use_huge_allocator(total_bytes: u64) -> bool {
-    total_bytes >= HUGE_PAGE_MIN_BYTES
-}
-
-/// Extract a non-negative constant count from a HIR expression
-/// (zero included), or `None` for dynamic / negative / non-literal
-/// counts.
-pub(super) fn const_count(expr: &HirExpr) -> Option<u64> {
-    expr.as_int_literal().filter(|n| *n >= 0).map(|n| n as u64)
 }
 
 /// Extract the repeating byte of a constant fill value, or `None` for
@@ -119,8 +107,10 @@ pub(super) fn decide_array_repeat(
     if headered {
         return HirAllocStrategy::LibcMalloc;
     }
-    let (Some(count_const), Some(elem_size)) = (const_count(count), value.ty.storage_size_bytes())
-    else {
+    let (Some(count_const), Some(elem_size)) = (
+        huge_tier::constant_count(count),
+        value.ty.storage_size_bytes(),
+    ) else {
         return HirAllocStrategy::LibcMalloc;
     };
     let Some(total) = elem_size.checked_mul(count_const) else {
@@ -130,7 +120,7 @@ pub(super) fn decide_array_repeat(
     // `uninit_ok` (set by `unzeroed_alloc`) skips the fill entirely.
     // Routing becomes a plain malloc / huge_alloc decision.
     if uninit_ok {
-        if use_huge_allocator(total) {
+        if huge_tier::payload_routes_to_huge_tier(total) {
             return HirAllocStrategy::HugeAlloc;
         }
         return HirAllocStrategy::LibcMalloc;
@@ -147,7 +137,7 @@ pub(super) fn decide_array_repeat(
     }
     // Zero-fill above stack threshold → calloc tier.
     if zero_fill {
-        if use_huge_allocator(total) {
+        if huge_tier::payload_routes_to_huge_tier(total) {
             return HirAllocStrategy::HugeCalloc;
         }
         return HirAllocStrategy::LibcCalloc;
@@ -155,7 +145,7 @@ pub(super) fn decide_array_repeat(
     // Non-zero fill (replicable or otherwise) above the stack
     // threshold: codegen takes the malloc + memset / open-coded
     // loop path. Pick the alloc tier on size.
-    if use_huge_allocator(total) {
+    if huge_tier::payload_routes_to_huge_tier(total) {
         HirAllocStrategy::HugeAlloc
     } else {
         HirAllocStrategy::LibcMalloc
@@ -245,24 +235,19 @@ pub(super) fn decide_new_array(
         });
         return (HirAllocStrategy::ArenaBump, runtime_check);
     }
-    let strategy = match (const_count(&m.count), m.elem.storage_size_bytes()) {
-        (Some(count_const), Some(elem_size)) => match elem_size.checked_mul(count_const) {
-            // A zeroed buffer takes the calloc flavour: fresh kernel pages are
-            // already zero, so the tier clears nothing a `memset` would fault in.
-            Some(total) if use_huge_allocator(total) => match m.data_init {
-                DataInit::Zeroed => HirAllocStrategy::HugeCalloc,
-                DataInit::Unzeroed => HirAllocStrategy::HugeAlloc,
-            },
-            // Below the threshold, or a `count * elem_size` that overflows `u64`. The
-            // overflow lands on libc deliberately: the huge tier's free needs the exact
-            // original size an overflowed product lacks. Such a count never reaches an
-            // allocator — `hir_checks::allocation_count` refuses a total the compiler cannot compute.
-            Some(_) | None => HirAllocStrategy::LibcMalloc,
+    let strategy = match huge_tier::constant_payload_bytes(&m.count, m.elem.storage_size_bytes()) {
+        // A zeroed buffer takes the calloc flavour: fresh kernel pages are
+        // already zero, so the tier clears nothing a `memset` would fault in.
+        Some(total) if huge_tier::payload_routes_to_huge_tier(total) => match m.data_init {
+            DataInit::Zeroed => HirAllocStrategy::HugeCalloc,
+            DataInit::Unzeroed => HirAllocStrategy::HugeAlloc,
         },
-        // A dynamic count or an unsized element: the total is not a
-        // compile-time constant, so the huge tier — which sema can only prove
-        // for a constant total — cannot apply.
-        (None, _) | (_, None) => HirAllocStrategy::LibcMalloc,
+        // Below the threshold, or no constant payload: a dynamic count, an
+        // unsized element, or a `count * elem_size` that overflows `u64`. The
+        // overflow lands on libc deliberately: the huge tier's free needs the exact
+        // original size an overflowed product lacks. Such a count never reaches an
+        // allocator — `hir_checks::allocation_count` refuses a total the compiler cannot compute.
+        Some(_) | None => HirAllocStrategy::LibcMalloc,
     };
     let strategy = fill_tier::zeroed_libc_buffer_takes_calloc(strategy, m);
     // Recorded on every path. A buffer that stayed on libc when a reader
@@ -272,7 +257,8 @@ pub(super) fn decide_new_array(
         strategy,
         HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc
     );
-    let static_total = const_count(&m.count).is_some() && m.elem.storage_size_bytes().is_some();
+    let static_total =
+        huge_tier::constant_count(&m.count).is_some() && m.elem.storage_size_bytes().is_some();
     // The count expression anchors the verdict: it is the node the caller
     // wrote and the one whose shape decided the tier.
     let node = m.count.id;
@@ -647,5 +633,35 @@ mod tests {
         }));
         let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    }
+
+    /// The tier the router stamps and the reclaim's huge-tier gate are one
+    /// condition: a buffer the router sends to mmap must be flagged, and one
+    /// it keeps on libc must not, across the threshold, a dynamic count and a
+    /// negative literal.
+    #[test]
+    fn test_decide_new_array_huge_tier_agrees_with_reclaim_gate() {
+        use axle_sema_facts::ownership::reclaim::is_huge_tier_alloc;
+
+        const ELEMENT_BYTES: u64 = 8;
+        let threshold_elements = (HUGE_PAGE_MIN_BYTES / ELEMENT_BYTES) as i128;
+        let counts = [
+            int_lit(threshold_elements - 1),
+            int_lit(threshold_elements),
+            int_lit(threshold_elements + 1),
+            int_lit(-1),
+            int_lit(i128::from(u64::MAX)),
+            dynamic_count(),
+        ];
+        for count in counts {
+            let m = new_array(count);
+            let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
+            let routed_huge = matches!(
+                strat,
+                HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc
+            );
+            let init = new_array_init(m, HirType::HeapOwned(Box::new(HirType::I64)));
+            assert_eq!(routed_huge, is_huge_tier_alloc(&init), "{:?}", init.kind);
+        }
     }
 }

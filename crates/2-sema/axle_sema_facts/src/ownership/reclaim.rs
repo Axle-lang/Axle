@@ -13,7 +13,6 @@
 
 use std::collections::HashSet;
 
-use axle_common::limits::HUGE_PAGE_MIN_BYTES;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::{EnumPayloadDrop, HirType};
 
@@ -22,50 +21,37 @@ use axle_hir::expr::{
 };
 
 pub use crate::ownership::clean_move_ins::{clean_move_in_locals, CleanMoveIns};
+use crate::ownership::huge_tier;
 use crate::ownership::literal_block::fills_a_buffer_it_allocated;
 
 /// `true` when `expr` is an array allocation `alloc_routing` will route to
 /// the **huge (mmap) tier** — a `new T[N]` / `T[N](v)` whose
-/// *statically-constant* total byte size is `>= HUGE_PAGE_MIN_BYTES`. Such a
+/// *statically-constant* total byte size reaches the threshold. Such a
 /// buffer is released by `__axle_runtime_huge_free` (munmap), not `libc
 /// free`.
 ///
 /// The **local** reclaim (`drop_insertion`) frees through the
 /// declaration-derived `DropArray` plan, whose tier is fixed at the local's
-/// first allocation — so a local reassigned across the 2 MiB boundary would
-/// free an mmap buffer with the wrong (libc) plan (heap corruption). A slot
-/// with any statically-huge assigned value is therefore disqualified.
+/// first allocation — so a local reassigned across the threshold would free an
+/// mmap buffer with the wrong (libc) plan (heap corruption). A slot with any
+/// statically-huge assigned value is therefore disqualified.
 ///
 /// (The field reclaim's `FreeArray` cleanup reads the buffer header and
 /// dispatches per value at runtime, so it does not need this gate.)
 ///
-/// Mirrors `alloc_routing::strategy::decide_new_array`'s huge condition
-/// (`const_count × elem_size >= HUGE_PAGE_MIN_BYTES`, the SSOT threshold): a
-/// *variable* count routes to `LibcMalloc` (freed by libc, matching the
-/// reclaim), so it is correctly NOT flagged. The safety-critical direction
-/// is "never under-report huge" — the mirror is exact and the threshold is
-/// the shared constant, so it cannot silently drift into a missed huge
-/// buffer.
+/// The condition is [`huge_tier::constant_payload_is_huge`], the same function
+/// `alloc_routing` routes by, so the two cannot drift. A *variable* count
+/// routes to libc and is correctly NOT flagged.
 pub fn is_huge_tier_alloc(expr: &HirExpr) -> bool {
-    let total = match &expr.kind {
-        HirExprKind::NewArray(m) => const_total_bytes(&m.count, m.elem.storage_size_bytes()),
-        HirExprKind::ArrayRepeat { value, count, .. } => {
-            const_total_bytes(count, value.ty.storage_size_bytes())
+    match &expr.kind {
+        HirExprKind::NewArray(m) => {
+            huge_tier::constant_payload_is_huge(&m.count, m.elem.storage_size_bytes())
         }
-        _ => None,
-    };
-    total.is_some_and(|t| t >= HUGE_PAGE_MIN_BYTES)
-}
-
-/// `count * elem_size` when `count` is a non-negative integer literal and
-/// the element size is known; `None` (⇒ not the huge tier) otherwise — the
-/// same shape as `alloc_routing::strategy::const_count`.
-fn const_total_bytes(count: &HirExpr, elem_size: Option<u64>) -> Option<u64> {
-    let c = count
-        .as_int_literal()
-        .filter(|n| *n >= 0)
-        .map(|n| n as u64)?;
-    elem_size?.checked_mul(c)
+        HirExprKind::ArrayRepeat { value, count, .. } => {
+            huge_tier::constant_payload_is_huge(count, value.ty.storage_size_bytes())
+        }
+        _ => false,
+    }
 }
 
 /// `true` when `expr` produces a fresh, singly-owned heap value — the safe

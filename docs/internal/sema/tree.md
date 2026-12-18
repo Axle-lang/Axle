@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52579  (390 files)
+  hir_analyses/                            52567  (390 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -1090,7 +1090,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7490  (58 files)
+    memory/                                 7478  (58 files)
       abandoned_release.rs                    92
       address_taken.rs                       208
       array_count_check_downgrade.rs         180
@@ -1106,13 +1106,13 @@ src/
       string_accumulator.rs                  245
       thread_result_release.rs               121
       zero_init.rs                           104
-      alloc_routing/                         734  (7 files)
+      alloc_routing/                         722  (7 files)
         fill_tier.rs                          29
         frontend_tests.rs                    251  [test]
         mod.rs                                27
-        release_plan.rs                      197
+        release_plan.rs                      199
         router.rs                            184
-        strategy.rs                          297
+        strategy.rs                          283
         tests.rs                             557  [test]
       array_count_check_downgrade/           135  (2 files)
         journal.rs                           135
@@ -1880,9 +1880,10 @@ src/
     cursor.rs                                265
     mod.rs                                    31
     tests.rs                                 403  [test]
-  ownership/                                5004  (28 files)
-    mod.rs                                    56
-    reclaim.rs                               404
+  ownership/                                5037  (29 files)
+    huge_tier.rs                              43
+    mod.rs                                    60
+    reclaim.rs                               390
     retention.rs                             396
     locals/                                  987  (5 files)
       clean_move_ins.rs                      328

@@ -13,7 +13,9 @@ use axle_hir_core::verdict::HirAllocStrategy;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 
-use super::strategy::{const_count, decide_array_repeat, decide_new_array, ArrayHolder};
+use axle_sema_facts::ownership::huge_tier;
+
+use super::strategy::{decide_array_repeat, decide_new_array, ArrayHolder};
 
 /// Scope-exit drop plan for a heap **array buffer** local — the
 /// `drop_insertion` pass reads this (via [`classify_array_buffer_init`])
@@ -50,7 +52,7 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
             ..
         } => buffer_drop(
             decide_array_repeat(value, count, *uninit_ok, *headered),
-            const_count(count),
+            huge_tier::constant_count(count),
             value.ty.storage_size_bytes(),
             // A `headered` buffer carries the `[capacity|length]` prefix, so
             // its free base is `ptr - ARRAY_HEADER_SIZE` — exactly like a
@@ -62,7 +64,7 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
         HirExprKind::NewArray(_) if ArrayHolder::of(&init.ty) == ArrayHolder::Shared => None,
         HirExprKind::NewArray(m) => buffer_drop(
             decide_new_array(m, ArrayHolder::Owned).0,
-            const_count(&m.count),
+            huge_tier::constant_count(&m.count),
             m.elem.storage_size_bytes(),
             true,
         ),
@@ -98,7 +100,7 @@ pub(crate) fn classify_constant_libc_buffer(init: &HirExpr) -> Option<ArrayBuffe
     let HirExprKind::NewArray(m) = &init.kind else {
         return None;
     };
-    const_count(&m.count)
+    huge_tier::constant_count(&m.count)
         .and_then(|_| classify_array_buffer_init(init))
         .filter(|plan| plan.huge_size.is_none())
 }
@@ -189,7 +191,7 @@ pub(crate) fn array_repeat_freed_when_uninit(value: &HirExpr, count: &HirExpr) -
     let strat = decide_array_repeat(value, count, false, false);
     buffer_drop(
         strat,
-        const_count(count),
+        huge_tier::constant_count(count),
         value.ty.storage_size_bytes(),
         false,
     )
