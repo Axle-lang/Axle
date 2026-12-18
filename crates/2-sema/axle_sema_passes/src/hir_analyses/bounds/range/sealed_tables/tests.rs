@@ -837,3 +837,145 @@ fn test_run_index_through_a_self_reading_modular_table_past_the_array_keeps_the_
         BoundsCheckPolicy::Checked
     );
 }
+
+const COUNTER: u32 = 5;
+const COUNTER_END: i128 = 5;
+
+/// `for counter of 0..COUNTER_END { body }`
+fn counter_loop(body_stmts: Vec<HirStmt>) -> HirStmt {
+    use axle_hir::expr::HirRangeBinary;
+    use axle_hir::stmt::{HirForOfStmt, HirForPattern};
+    use axle_hir_core::verdict::RangeSignedness;
+
+    stmt(HirStmtKind::ForOf(HirForOfStmt {
+        pattern: HirForPattern::Identifier(LocalId::new(COUNTER)),
+        iterable: node(
+            HirType::I32,
+            HirExprKind::RangeBinary(HirRangeBinary {
+                inclusive: false,
+                lo: Box::new(lit(HirType::I32, 0)),
+                hi: Box::new(lit(HirType::I32, COUNTER_END)),
+                signedness: RangeSignedness::MixedSigned,
+            }),
+        ),
+        body: body(body_stmts),
+        bounds_prechecks: Vec::new(),
+        has_outer_continue: false,
+        meta: Default::default(),
+    }))
+}
+
+fn counter_read() -> HirExpr {
+    local(LocalId::new(COUNTER), HirType::I32)
+}
+
+#[test]
+fn test_element_ranges_store_of_a_loop_counter_is_the_counter_range() {
+    let ranges = ranges_of(vec![
+        declare_zeroed_i32_table(),
+        counter_loop(vec![store(1, counter_read())]),
+    ]);
+    assert_eq!(
+        ranges.get(&table()),
+        Some(&Interval::range(0, COUNTER_END - 1))
+    );
+}
+
+/// A body that steps the counter itself breaks the loop-control range, so the
+/// store holds nothing the table can bound.
+#[test]
+fn test_element_ranges_store_of_a_counter_the_body_writes_stays_unbounded() {
+    let bump = expression(node(
+        HirType::I32,
+        HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(COUNTER)),
+            value: Box::new(lit(HirType::I32, 100)),
+        }),
+    ));
+    let ranges = ranges_of(vec![
+        declare_zeroed_i32_table(),
+        counter_loop(vec![bump, store(1, counter_read())]),
+    ]);
+    assert_eq!(ranges.get(&table()), None);
+}
+
+/// The same value stored outside the loop sees no counter.
+#[test]
+fn test_element_ranges_store_of_a_counter_outside_its_loop_stays_unbounded() {
+    let ranges = ranges_of(vec![
+        declare_zeroed_i32_table(),
+        counter_loop(vec![]),
+        store(1, counter_read()),
+    ]);
+    assert_eq!(ranges.get(&table()), None);
+}
+
+fn new_array(data_init: axle_common::DataInit) -> HirExpr {
+    use axle_hir::expr::HirNewArray;
+
+    node(
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::NewArray(HirNewArray {
+            elem: HirType::I32,
+            count: Box::new(lit(HirType::I64, i128::from(LEN))),
+            strategy: Default::default(),
+            count_proof: Default::default(),
+            data_init,
+            supersedes: None,
+            confinement: Default::default(),
+        }),
+    )
+}
+
+fn declare_new_table(data_init: axle_common::DataInit) -> HirStmt {
+    declare(
+        table(),
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        Some(new_array(data_init)),
+    )
+}
+
+/// A zeroed `new T[n]` holds `0` in every cell until a store replaces it.
+#[test]
+fn test_element_ranges_zeroed_new_array_joins_zero_with_its_stores() {
+    let ranges = ranges_of(vec![
+        declare_new_table(axle_common::DataInit::Zeroed),
+        store(1, lit(HirType::I32, 9)),
+    ]);
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(0, 9)));
+}
+
+/// An unzeroed buffer is read only after it is written, so the zero it was not
+/// given is no part of the join.
+#[test]
+fn test_element_ranges_unzeroed_new_array_is_its_stores_alone() {
+    let ranges = ranges_of(vec![
+        declare_new_table(axle_common::DataInit::Unzeroed),
+        store(1, lit(HirType::I32, 9)),
+    ]);
+    assert_eq!(ranges.get(&table()), Some(&Interval::constant(9)));
+}
+
+#[test]
+fn test_element_ranges_new_array_that_supersedes_a_buffer_is_not_a_table() {
+    use axle_hir::expr::{HirExprKind as Kind, HirReallocSource};
+    use axle_hir_core::verdict::CopyBounds;
+
+    let mut buffer = new_array(axle_common::DataInit::Zeroed);
+    if let Kind::NewArray(new) = &mut buffer.kind {
+        new.supersedes = Some(Box::new(HirReallocSource {
+            old: Box::new(local(other(), HirType::HeapOwned(Box::new(HirType::I32)))),
+            preserved: Box::new(lit(HirType::I64, 0)),
+            copy_bounds: CopyBounds::Proven,
+        }));
+    }
+    let ranges = ranges_of(vec![
+        declare(
+            table(),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            Some(buffer),
+        ),
+        store(1, lit(HirType::I32, 9)),
+    ]);
+    assert_eq!(ranges.get(&table()), None);
+}

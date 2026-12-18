@@ -29,7 +29,9 @@ use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
-use super::unbound::interval_unbound;
+use super::unbound::interval_under;
+use crate::hir_analyses::range::env::{env_set, Env};
+use crate::hir_analyses::range::loop_exec::induction_seed;
 use crate::hir_analyses::range::RangeCtx;
 
 /// What one expression node does to a table.
@@ -58,6 +60,9 @@ pub(super) struct TableUses<'c> {
     opaque_code: bool,
     stored: HashMap<LocalId, Vec<Interval>>,
     self_referential: HashSet<LocalId>,
+    /// The `for v of lo..hi` counters the visit is inside, each at its range:
+    /// a value stored from one of them is bounded by it.
+    counters: Env,
 }
 
 impl<'c> TableUses<'c> {
@@ -78,6 +83,7 @@ impl<'c> TableUses<'c> {
             opaque_code: false,
             stored: HashMap::new(),
             self_referential: HashSet::new(),
+            counters: Env::new(),
         };
         uses.visit_block(body);
         uses
@@ -121,7 +127,7 @@ impl<'c> TableUses<'c> {
 
     fn record_store(&mut self, table: LocalId, value: &HirExpr) {
         if self.candidates.contains(&table) {
-            let interval = interval_unbound(self.ctx, value);
+            let interval = interval_under(self.ctx, &self.counters, value);
             self.stored.entry(table).or_default().push(interval);
             if reads_cell_of(value, table) {
                 self.self_referential.insert(table);
@@ -150,7 +156,24 @@ impl HirVisit for TableUses<'_> {
         if let Some(table) = released_table(&stmt.kind) {
             self.sanction(table);
         }
+        let HirStmtKind::ForOf(for_of) = &stmt.kind else {
+            walk_hir_stmt(self, stmt);
+            return;
+        };
+        let outer = self.counters.clone();
+        let written = for_of.body.binding_writes().locals;
+        let seed = induction_seed(
+            self.ctx,
+            &outer,
+            &for_of.pattern,
+            &for_of.iterable,
+            &written,
+        );
+        if let Some((counter, range)) = seed {
+            env_set(&mut self.counters, self.ctx, counter, range);
+        }
         walk_hir_stmt(self, stmt);
+        self.counters = outer;
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {

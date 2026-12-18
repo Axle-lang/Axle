@@ -21,3 +21,9 @@ use crate::hir_analyses::range::RangeCtx;
 pub(super) fn interval_unbound(ctx: &RangeCtx, value: &HirExpr) -> Interval {
     eval_pure(ctx, &Env::new(), value)
 }
+
+/// The interval of `value` under `env`, which holds the loop counters the store
+/// sits inside. Anything else stays unknown, as in [`interval_unbound`].
+pub(super) fn interval_under(ctx: &RangeCtx, env: &Env, value: &HirExpr) -> Interval {
+    eval_pure(ctx, env, value)
+}

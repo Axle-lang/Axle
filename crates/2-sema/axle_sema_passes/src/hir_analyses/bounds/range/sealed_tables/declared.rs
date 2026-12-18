@@ -8,18 +8,18 @@
 //! elided: a loop proved to write every cell before any read does the filling,
 //! so a cell holds only a stored value). A local declared twice, declared
 //! without an initializer, or initialised by anything whose cells this module
-//! cannot enumerate (a `new T[n]` buffer holds whatever the allocator left or,
-//! when it supersedes a buffer, the replaced contents; a call result holds
-//! whatever the callee built) is simply absent: no entry is the conservative
+//! cannot enumerate (a `new T[n]` that supersedes a buffer holds the replaced
+//! contents; a call result holds whatever the callee built) is simply absent: no entry is the conservative
 //! answer.
 
 use std::collections::{HashMap, HashSet};
 
+use axle_common::DataInit;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_interval::Interval;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
@@ -131,8 +131,22 @@ enum InitForm<'a> {
     /// `T[n](v)` whose fill `unzeroed_alloc` elided: no cell holds anything
     /// until the loop it proved writes them all.
     Unwritten,
+    /// `new T[n]` the allocator zeroes: every cell reads `0` until stored.
+    Zeroed,
     /// Anything else: the cells are not enumerable here.
     Unknown,
+}
+
+/// The cells of a `new T[n]`. A buffer that supersedes another carries that
+/// one's contents over, so its cells are not enumerable; an `Unzeroed` one is
+/// written before it is read by the proof or the promise that made it so, and
+/// holds only what is stored, as an elided `T[n](v)` does.
+fn new_array_form(new_array: &HirNewArray) -> InitForm<'_> {
+    match (&new_array.supersedes, new_array.data_init) {
+        (Some(_), DataInit::Zeroed | DataInit::Unzeroed) => InitForm::Unknown,
+        (None, DataInit::Zeroed) => InitForm::Zeroed,
+        (None, DataInit::Unzeroed) => InitForm::Unwritten,
+    }
 }
 
 /// What `init` puts into the cells of a local of type `declared`, or `None` when
@@ -145,6 +159,7 @@ fn initial_contents(ctx: &RangeCtx, init: &HirExpr, declared: &HirType) -> Optio
             .map(|element| interval_unbound(ctx, element))
             .collect(),
         InitForm::Unwritten => return Some(InitialCells::Unwritten),
+        InitForm::Zeroed => vec![Interval::constant(0)],
         InitForm::Elements(_) | InitForm::Unknown => return None,
     };
     Some(InitialCells::Known(Interval::join_all(parts)))
@@ -184,6 +199,7 @@ fn init_form(kind: &HirExprKind) -> InitForm<'_> {
         HirExprKind::ArrayRepeat {
             uninit_ok: true, ..
         } => InitForm::Unwritten,
+        HirExprKind::NewArray(new_array) => new_array_form(new_array),
         HirExprKind::ArrayInit(elements) => InitForm::Elements(elements),
         HirExprKind::HeapArrayInit { elements, .. } => InitForm::Elements(elements),
         HirExprKind::IntLiteral(_)
@@ -215,7 +231,6 @@ fn init_form(kind: &HirExprKind) -> InitForm<'_> {
         | HirExprKind::ArenaAlloc(_)
         | HirExprKind::HeapAlloc(_)
         | HirExprKind::SharedAlloc(_)
-        | HirExprKind::NewArray(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayConcat { .. }
         | HirExprKind::TupleInit(_)

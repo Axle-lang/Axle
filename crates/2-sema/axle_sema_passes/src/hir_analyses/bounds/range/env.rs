@@ -10,7 +10,7 @@
 //! alias-poisoned set, reads as ⊤ and therefore can never be proven in bounds —
 //! its index stays `Checked`. The two range-specific concerns the kernel
 //! lattice does not carry live here: the two's-complement store clamp
-//! (`env_set`) and the modulus / mask threshold widening (`widen_env`, the loop
+//! (`env_refine`) and the modulus / mask threshold widening (`widen_env`, the loop
 //! termination guarantee).
 
 use axle_hir_core::ids::{LocalId, ParamId};
@@ -25,12 +25,23 @@ use crate::hir_analyses::range::RangeCtx;
 /// meet a local's: a body does not declare two billion of them.
 const PARAM_SLOT_BASE: u32 = 1 << 31;
 
+/// First key of the range-end slots (`held_range`): above every key `param_slot`
+/// hands out, which spans fewer than `1 << 30` parameters.
+pub(super) const RANGE_SLOT_BASE: u32 = 3 << 30;
+
+/// First key of the expression slots (`expression_facts`): above the range-end
+/// slots, which a body fills from `RANGE_SLOT_BASE` two per range value.
+pub(super) const EXPRESSION_SLOT_BASE: u32 = 7 << 29;
+
 /// The environment key of parameter `id`, or `None` for an id with no room above
 /// the base: two such ids would otherwise alias one key and one's narrowing would
 /// answer for the other. A parameter with no key is read as its seed alone and
 /// narrowed by no guard.
 pub(crate) fn param_slot(id: ParamId) -> Option<LocalId> {
-    PARAM_SLOT_BASE.checked_add(id.0).map(LocalId::new)
+    PARAM_SLOT_BASE
+        .checked_add(id.0)
+        .filter(|key| *key < RANGE_SLOT_BASE)
+        .map(LocalId::new)
 }
 
 /// Read a parameter's interval: its entry seed (the declared window, or the
@@ -72,28 +83,38 @@ pub(crate) fn env_get(env: &Env, ctx: &RangeCtx, id: LocalId) -> Interval {
     }
 }
 
-/// Write a local's interval, keeping the map canonical: a poisoned local is
-/// never tracked, and a ⊤ value is the canonical "absent" so it is removed
-/// rather than stored.
+/// Write a local's interval, then forget every expression that reads the local:
+/// a write changes the value those entries were about.
+pub(crate) fn env_set(env: &mut Env, ctx: &RangeCtx, id: LocalId, iv: Interval) {
+    env_refine(env, ctx, id, iv);
+    for slot in ctx.expression_facts.dependents_of(id) {
+        env.set(*slot, Interval::top());
+    }
+}
+
+/// Record an interval for a local while keeping the map canonical: a poisoned
+/// local is never tracked, and a ⊤ value is the canonical "absent" so it is
+/// removed rather than stored.
 ///
 /// The stored interval is first **confined to the local's declared integer
 /// width**. An Axle integer holds a two's-complement value, so a math-interval
-/// that overflows the type (e.g. an accumulator widened to `[1, +∞)` stored in
-/// an `i32`) is not a sound bound — the concrete value wraps and can be
-/// negative. Only an interval that wholly fits the type survives; otherwise the
-/// value is unknown and collapses to ⊤. This is the store-side twin of the
+/// that overflows the type (an accumulator widened to `[1, +∞)` stored in an
+/// `i32`) is not a sound bound: the concrete value wraps and can be negative.
+/// Only an interval that wholly fits the type survives, otherwise the value is
+/// unknown and collapses to ⊤. This is the store-side twin of the
 /// arithmetic-transfer clamp in `eval`, and it is what makes a later `x % C` /
-/// `x & mask` on a stored local sound. A non-integer local (no range) is left
-/// unclamped.
-pub(crate) fn env_set(env: &mut Env, ctx: &RangeCtx, id: LocalId, iv: Interval) {
+/// `x & mask` on a stored local sound. A non-integer local is left unclamped.
+///
+/// A guard narrowing a local calls this door and not [`env_set`]: refining what
+/// is known about a value leaves the expressions that read it exactly as proven.
+pub(crate) fn env_refine(env: &mut Env, ctx: &RangeCtx, id: LocalId, iv: Interval) {
     let iv = match ctx.local_range(id) {
         Some(t) if iv.le(t) => iv,
         Some(_) => Interval::top(),
         None => iv,
     };
-    // A poisoned local is never tracked. [`MapLattice::set`] drops a ⊤ value
-    // to the absent default on its own, so both a clamp-to-⊤ and a poisoned
-    // local collapse to "unconstrained" without a hand-rolled removal.
+    // [`MapLattice::set`] drops a ⊤ value to the absent default on its own, so
+    // both a clamp-to-⊤ and a poisoned local collapse to "unconstrained".
     let stored = if ctx.is_poisoned(id) {
         Interval::top()
     } else {
@@ -166,7 +187,6 @@ mod tests {
     use axle_sema_facts::int::ty_range;
 
     use super::*;
-    use crate::hir_analyses::range::RangeCtx;
 
     fn empty_ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())
@@ -179,11 +199,12 @@ mod tests {
             Some(LocalId::new(PARAM_SLOT_BASE + 3))
         );
         assert_eq!(param_slot(ParamId(u32::MAX)), None);
+        assert_eq!(param_slot(ParamId(RANGE_SLOT_BASE - PARAM_SLOT_BASE)), None);
     }
 
     #[test]
     fn test_widen_interval_keeps_nonneg_lower_bound_at_zero() {
-        // [12345,12345] then join'd to [0, M-1]: the classic LCG shape. The
+        // [12345,12345] then joined to [0, M-1]: the classic LCG shape. The
         // low end moved down to 0 and the high end up — plain kernel
         // widening would send lo to −∞, but the 0-threshold keeps lo = 0,
         // proving the value stays non-negative.
@@ -252,7 +273,7 @@ mod tests {
     }
 
     /// A ctx where local `id` is declared with `ty`'s integer width — the
-    /// input `env_set`'s store clamp reads.
+    /// input `env_refine`'s store clamp reads.
     fn ctx_with_local_ty(id: u32, ty: HirType) -> RangeCtx {
         let mut ranges = HashMap::new();
         if let Some(iv) = ty_range::int_type_range(&ty) {
@@ -433,9 +454,8 @@ mod tests {
         assert!(widen_env(&Env::new(), &new, &[]).is_empty());
     }
 
-    /// The migration's behavioural anchor: on a two-key environment the
-    /// `MapLattice`-backed `join_env` / `widen_env` produce exactly what the
-    /// hand-rolled pointwise map lattice did. `join` hulls the shared key and
+    /// Pins `join_env` and `widen_env` to pointwise semantics on a two-key
+    /// environment. `join` hulls the shared key and
     /// drops the one-sided one to ⊤; `widen` threshold-widens each of `old`'s
     /// keys against `new` (⊤ when absent), keeping the non-negative `lo = 0`
     /// and dropping a key that widens to ⊤. A drift here is a wrong bound, so a
@@ -463,7 +483,7 @@ mod tests {
         // Widen(old = a, new = j) with no thresholds: k0's hi moves `10 → 20`
         // with no landmark to snap to, so it climbs to `+∞`, but the
         // non-negative clamp holds `lo = 0` → `[0, +∞)`. k1's new value is ⊤,
-        // so it widens to ⊤ and is dropped — matching the hand-rolled path.
+        // so it widens to ⊤ and is dropped.
         let w = widen_env(&a, &j, &[]);
         assert_eq!(w.get(&k0), Interval::range(0, POS_INF));
         assert_eq!(w.get(&k1), Interval::top());
