@@ -32,7 +32,7 @@ pub(crate) use array_size::{array_total_bytes, emit_checked_total_bytes, ArraySi
 pub(super) use field::{field, safe_field};
 pub(crate) use index::cached_struct_field_gep;
 pub(super) use index::{
-    array_len, compute_index_gep, index, stamped_array_len, GepPlan, IndexAccess,
+    array_len, compute_index_gep, index, stamped_array_len, GepLabels, GepPlan, IndexAccess,
 };
 pub(crate) use index::{emit_bounds_trap, IndexGuard};
 pub(crate) use index::{place_base_ptr, receiver_base_ptr};

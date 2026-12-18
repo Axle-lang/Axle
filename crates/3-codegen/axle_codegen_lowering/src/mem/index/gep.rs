@@ -23,6 +23,7 @@ use axle_codegen_llvm_kernel::{downcast, types};
 
 use super::bounds_trap::{emit_bounds_trap, IndexGuard};
 use super::length::load_dynamic_array_len;
+use super::plan::GepLabels;
 use super::receiver;
 use crate::ctx::{CastCacheKey, CastOp, GepBounds, GepCacheKey, GepIndex, GepShape};
 use crate::error::{internal_err, msg, CodegenError};
@@ -108,9 +109,14 @@ pub(crate) fn compute_index_gep<'ctx, 'hir>(
         // write does: a copy would name a buffer the program never reads from.
         // Both emit the nested receiver's index GEP as an lvalue: a hint names
         // a line the write path will reach, and a write *is* the lvalue.
-        Addressing::Place | Addressing::Hint => {
-            receiver::place_base_ptr(cg, receiver, plan.tmp_label, labels::LL_LV_IDX)?
-        }
+        Addressing::Place | Addressing::Hint => receiver::place_base_ptr(
+            cg,
+            receiver,
+            GepLabels {
+                spill: plan.tmp_label,
+                index_gep: labels::LL_LV_IDX,
+            },
+        )?,
     };
 
     // Emitted before the GEP-CSE lookup, never after: an `Elided` access would

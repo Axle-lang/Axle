@@ -22,6 +22,6 @@ pub(crate) use bounds_trap::{emit_bounds_trap, IndexGuard};
 pub(crate) use field_gep::cached_struct_field_gep;
 pub(crate) use gep::{compute_index_gep, IndexAccess};
 pub(crate) use length::{array_len, stamped_array_len};
-pub(crate) use plan::GepPlan;
+pub(crate) use plan::{GepLabels, GepPlan};
 pub(crate) use read::index;
 pub(crate) use receiver::{place_base_ptr, receiver_base_ptr};
