@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use axle_ast::program::Program;
 use axle_ast::statement::Block;
 
-use crate::comments::Trivia;
+use crate::comments::{ItemExtent, Trivia};
 use crate::config::FmtConfig;
 use crate::doc::Doc;
 use decls::uses::SortedRuns;
@@ -129,9 +129,12 @@ pub fn lower_program(cx: &mut LowerCtx, program: &Program) -> Doc {
     // the AST desugared into one declaration per member, and the library
     // it named has no other spelling. See [`decls::extern_block`].
     let mut items = decls::extern_block::group(program);
-    let extents: Vec<(u32, u32)> = items
+    let extents: Vec<ItemExtent> = items
         .iter()
-        .map(|item| (item.span().start(), item.span().end()))
+        .map(|item| ItemExtent {
+            start: item.span().start(),
+            end: item.span().end(),
+        })
         .collect();
     cx.trivia.discard_regions_inside(&extents);
     let sorted = SortedRuns::from_sorting(&mut items, cx);

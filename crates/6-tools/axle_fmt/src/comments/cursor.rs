@@ -10,6 +10,15 @@ use axle_lexer::{innermost_open_before, tokenize_with_trivia, BracketFamily, Com
 use super::comment::Comment;
 use super::directives::FmtOffRegion;
 
+/// The byte range an item occupies in the source.
+#[derive(Clone, Copy, Debug)]
+pub struct ItemExtent {
+    /// Offset of the item's first byte.
+    pub start: u32,
+    /// Offset one past the item's last byte.
+    pub end: u32,
+}
+
 /// A source-ordered, drainable list of the source's comments.
 #[derive(Debug, Default)]
 pub struct Trivia {
@@ -45,11 +54,11 @@ impl Trivia {
     /// Forget the regions that open inside one of `extents`: a directive written
     /// in an item's body is an ordinary comment, and a `// fmt: off` there with no
     /// `// fmt: on` would otherwise fence every item after it.
-    pub fn discard_regions_inside(&mut self, extents: &[(u32, u32)]) {
+    pub fn discard_regions_inside(&mut self, extents: &[ItemExtent]) {
         self.fmt_off.retain(|r| {
             !extents
                 .iter()
-                .any(|&(start, end)| r.start > start && r.start < end)
+                .any(|extent| r.start > extent.start && r.start < extent.end)
         });
     }
 

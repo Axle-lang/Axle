@@ -20,5 +20,5 @@ mod directives;
 mod neighbourhood;
 
 pub use comment::Comment;
-pub use cursor::Trivia;
+pub use cursor::{ItemExtent, Trivia};
 pub(crate) use neighbourhood::leading_block_start;
