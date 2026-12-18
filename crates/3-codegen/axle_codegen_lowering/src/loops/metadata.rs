@@ -51,13 +51,18 @@ pub(crate) fn attach_loop_metadata<'ctx, 'hir>(
     // discard the width when its cost model would otherwise leave
     // vectorization off.
     let properties: Vec<MdNode<'ctx>> = match hint {
-        VectorizeHint::Enable => vec![bool_property(md, loop_hints::VECTORIZE_ENABLE, true)],
+        VectorizeHint::Enable => vec![bool_property(
+            md,
+            loop_hints::VECTORIZE_ENABLE,
+            LoopHintSwitch::Enabled,
+        )],
         VectorizeHint::Disable => {
-            let disabled = bool_property(md, loop_hints::VECTORIZE_ENABLE, false);
+            let disabled =
+                bool_property(md, loop_hints::VECTORIZE_ENABLE, LoopHintSwitch::Disabled);
             vec![disabled, remainder_property(md, disabled)]
         }
         VectorizeHint::Width(n) => vec![
-            bool_property(md, loop_hints::VECTORIZE_ENABLE, true),
+            bool_property(md, loop_hints::VECTORIZE_ENABLE, LoopHintSwitch::Enabled),
             i32_property(md, loop_hints::VECTORIZE_WIDTH, n),
         ],
         VectorizeHint::Unroll(n) => vec![i32_property(md, loop_hints::UNROLL_COUNT, n)],
@@ -94,9 +99,20 @@ fn remainder_property<'ctx>(md: MdBuilder<'ctx>, inherited: MdNode<'ctx>) -> MdN
     md.node(&operands)
 }
 
+/// Whether a boolean loop-hint property switches its behaviour on or off.
+#[derive(Clone, Copy)]
+enum LoopHintSwitch {
+    Disabled,
+    Enabled,
+}
+
 /// Build a single `!{ !"<name>", i1 <value> }` property node.
-fn bool_property<'ctx>(md: MdBuilder<'ctx>, name: &str, value: bool) -> MdNode<'ctx> {
-    let operands: [MdOperand<'ctx>; 2] = [md.string(name), md.flag(value)];
+fn bool_property<'ctx>(md: MdBuilder<'ctx>, name: &str, switch: LoopHintSwitch) -> MdNode<'ctx> {
+    let flag = match switch {
+        LoopHintSwitch::Enabled => true,
+        LoopHintSwitch::Disabled => false,
+    };
+    let operands: [MdOperand<'ctx>; 2] = [md.string(name), md.flag(flag)];
     md.node(&operands)
 }
 
