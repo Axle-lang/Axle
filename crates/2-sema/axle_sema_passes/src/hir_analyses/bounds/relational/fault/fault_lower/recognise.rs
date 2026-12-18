@@ -135,9 +135,27 @@ pub(super) fn bounded_reads(program: &HirProgram) -> HashMap<FunctionId, Bounded
     out
 }
 
-/// `(param, F)` when `guard` is `index < 0 || (index as i64) >= self.<F>` — the
-/// canonical bounded-read fault. `index` is a parameter; `F` a self field.
-pub(crate) fn oob_guard_shape(guard: &HirExpr, recv: Option<ParamId>) -> Option<(usize, u32)> {
+/// The index parameter and the self field a recognised out-of-range guard
+/// compares it against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OobGuard {
+    /// The parameter holding the index the guard bounds.
+    pub(crate) index_param: ParamId,
+    /// The self field `F` the guard bounds it against (`index >= self.<F>`).
+    pub(crate) bound_field: u32,
+}
+
+impl OobGuard {
+    /// The index parameter's position in the argument list, the one place its
+    /// identity is read as an index.
+    pub(crate) fn index_position(self) -> usize {
+        self.index_param.0 as usize
+    }
+}
+
+/// The guard `index < 0 || (index as i64) >= self.<F>` — the canonical
+/// bounded-read fault. `index` is a parameter; `F` a self field.
+pub(crate) fn oob_guard_shape(guard: &HirExpr, recv: Option<ParamId>) -> Option<OobGuard> {
     let HirExprKind::LogicBinary(b) = &guard.kind else {
         return None;
     };
@@ -145,33 +163,36 @@ pub(crate) fn oob_guard_shape(guard: &HirExpr, recv: Option<ParamId>) -> Option<
         return None;
     }
     // `index >= self.<F>` on one side (the upper bound), `index < 0` on the other.
-    let (p1, f) = upper_bound(&b.lhs, recv).or_else(|| upper_bound(&b.rhs, recv))?;
-    let p2 = lower_zero(&b.lhs).or_else(|| lower_zero(&b.rhs))?;
-    (p1 == p2).then_some((p1, f))
+    let upper = upper_bound(&b.lhs, recv).or_else(|| upper_bound(&b.rhs, recv))?;
+    let lower = lower_zero(&b.lhs).or_else(|| lower_zero(&b.rhs))?;
+    (upper.index_param == lower).then_some(upper)
 }
 
-/// `(param, F)` for `(param [as i64]) >= self.<F>`.
-fn upper_bound(e: &HirExpr, recv: Option<ParamId>) -> Option<(usize, u32)> {
+/// The guard half `(param [as i64]) >= self.<F>`.
+fn upper_bound(e: &HirExpr, recv: Option<ParamId>) -> Option<OobGuard> {
     let HirExprKind::CmpBinary(b) = &e.kind else {
         return None;
     };
     if !matches!(b.op, CmpOp::GreaterEq) {
         return None;
     }
-    let p = param_pos(b.lhs.peel_widening_int_casts())?;
-    let f = self_field(&b.rhs, recv)?;
-    Some((p, f))
+    let index_param = param_of(b.lhs.peel_widening_int_casts())?;
+    let bound_field = self_field(&b.rhs, recv)?;
+    Some(OobGuard {
+        index_param,
+        bound_field,
+    })
 }
 
-/// The parameter position for `param < 0`.
-fn lower_zero(e: &HirExpr) -> Option<usize> {
+/// The parameter for `param < 0`.
+fn lower_zero(e: &HirExpr) -> Option<ParamId> {
     let HirExprKind::CmpBinary(b) = &e.kind else {
         return None;
     };
     if !matches!(b.op, CmpOp::Less) {
         return None;
     }
-    let p = param_pos(b.lhs.peel_widening_int_casts())?;
+    let p = param_of(b.lhs.peel_widening_int_casts())?;
     matches!(&b.rhs.kind, HirExprKind::IntLiteral(0)).then_some(p)
 }
 
@@ -262,11 +283,10 @@ pub(super) fn mentions_local(e: &HirExpr) -> bool {
     reader.found
 }
 
-fn param_pos(e: &HirExpr) -> Option<usize> {
-    if let HirExprKind::Param(p) = &e.kind {
-        Some(p.0 as usize)
-    } else {
-        None
+fn param_of(e: &HirExpr) -> Option<ParamId> {
+    match &e.kind {
+        HirExprKind::Param(p) => Some(*p),
+        _ => None,
     }
 }
 

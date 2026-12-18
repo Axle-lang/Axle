@@ -197,7 +197,7 @@ pub(crate) struct Payload {
     /// alias), the recorded per-arg [`Self::size_effects`] then re-asserting
     /// the refined ones. Set only when a `SizeCtx` is threaded (the elision
     /// path).
-    pub(crate) cs_barrier: bool,
+    pub(crate) container_size_barrier: bool,
     /// The index accesses described as part of this node, each awaiting the id
     /// the builder mints for it.
     pub(crate) accesses: Vec<PendingRec>,
@@ -265,7 +265,7 @@ impl Payload {
     /// key family its own way; a caller that only asks whether an edge may still
     /// be asserted wants the union.
     pub(crate) fn may_rewrite_tracked_keys(&self) -> bool {
-        self.is_field_barrier || self.cs_barrier
+        self.is_field_barrier || self.container_size_barrier
     }
 }
 

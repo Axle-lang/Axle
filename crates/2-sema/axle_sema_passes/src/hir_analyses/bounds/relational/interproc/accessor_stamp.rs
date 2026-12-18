@@ -66,15 +66,15 @@ fn shape_of(f: &HirFunction, summaries: &HashMap<FunctionId, FaultSummary>) -> O
         return Some(HirAccessor::Length { field });
     }
     let summary = summaries.get(&f.id)?;
-    if let Some((index_param, bound_field)) = summary
+    if let Some(guard) = summary
         .null_guard
         .as_ref()
         .and_then(|g| oob_guard_shape(g, recv))
     {
         if let Some(happy_path) = non_fault_return(&f.body) {
             return Some(HirAccessor::BoundedRead {
-                index_param: index_param as u32,
-                bound_field,
+                index_param: guard.index_param.0,
+                bound_field: guard.bound_field,
                 happy_path: Box::new(happy_path),
             });
         }
@@ -86,15 +86,15 @@ fn shape_of(f: &HirFunction, summaries: &HashMap<FunctionId, FaultSummary>) -> O
         .throw_guard
         .as_ref()
         .or(summary.silent_guard.as_ref());
-    if let Some((index_param, bound_field)) = write_guard.and_then(|g| oob_guard_shape(g, recv)) {
+    if let Some(guard) = write_guard.and_then(|g| oob_guard_shape(g, recv)) {
         if let Some((store, value_param)) = single_index_store(&f.body, recv) {
             // The index and the value must be distinct parameters — the store
             // writes a by-parameter value at a by-parameter index.
-            if value_param != index_param {
+            if value_param != guard.index_position() {
                 return Some(HirAccessor::BoundedWrite {
-                    index_param: index_param as u32,
+                    index_param: guard.index_param.0,
                     value_param: value_param as u32,
-                    bound_field,
+                    bound_field: guard.bound_field,
                     store: Box::new(store),
                 });
             }

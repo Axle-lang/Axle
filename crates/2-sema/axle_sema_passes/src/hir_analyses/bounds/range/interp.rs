@@ -131,11 +131,11 @@ pub(super) fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: 
                 narrow_false(ctx, &mut on_false, &i.condition);
             }
 
-            let then_leaves = i.then_block.leaves_join();
-            let else_leaves = match &i.else_arm {
-                Some(HirElse::Block(b)) => b.leaves_join(),
-                Some(HirElse::ElseIf(s)) => s.leaves_join(),
-                None => false,
+            let then_flow = ArmFlow::of(i.then_block.leaves_join());
+            let else_flow = match &i.else_arm {
+                Some(HirElse::Block(b)) => ArmFlow::of(b.leaves_join()),
+                Some(HirElse::ElseIf(s)) => ArmFlow::of(s.leaves_join()),
+                None => ArmFlow::Continues,
             };
 
             let then_env = exec_block(ctx, &mut i.then_block, on_true, mode);
@@ -144,7 +144,7 @@ pub(super) fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: 
                 Some(HirElse::ElseIf(s)) => exec_stmt(ctx, s, on_false, mode),
                 None => on_false,
             };
-            merge_branches(then_env, then_leaves, else_env, else_leaves)
+            merge_branches(then_env, then_flow, else_env, else_flow)
         }
         HirStmtKind::While(w) => exec_while(ctx, w, env, mode),
         HirStmtKind::DoWhile(dw) => exec_do_while(ctx, dw, env, mode),
@@ -216,6 +216,25 @@ pub(super) fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: 
     }
 }
 
+/// Whether an `if` arm reaches the statement after the `if`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArmFlow {
+    /// The arm falls through to what follows.
+    Continues,
+    /// The arm ends in a `return`, a `throw`, a `break` or a `continue`.
+    Leaves,
+}
+
+impl ArmFlow {
+    /// The flow of an arm the HIR answers `leaves_join` for.
+    fn of(leaves_join: bool) -> Self {
+        match leaves_join {
+            true => ArmFlow::Leaves,
+            false => ArmFlow::Continues,
+        }
+    }
+}
+
 /// The state after an `if`: the join of the two arms, minus an arm that leaves
 /// the statement by a `return`, a `throw`, a `break` or a `continue` — what
 /// follows the `if` is reached only through the other arm, which is how
@@ -224,11 +243,13 @@ pub(super) fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: 
 /// A jump hands its own state to its target when it executes
 /// ([`record_jump`]), so dropping the arm here loses nothing a loop needs. When
 /// both arms leave, nothing follows, and the join is the harmless answer.
-fn merge_branches(then_env: Env, then_leaves: bool, else_env: Env, else_leaves: bool) -> Env {
-    match (then_leaves, else_leaves) {
-        (true, false) => else_env,
-        (false, true) => then_env,
-        (true, true) | (false, false) => join_env(&then_env, &else_env),
+fn merge_branches(then_env: Env, then_flow: ArmFlow, else_env: Env, else_flow: ArmFlow) -> Env {
+    match (then_flow, else_flow) {
+        (ArmFlow::Leaves, ArmFlow::Continues) => else_env,
+        (ArmFlow::Continues, ArmFlow::Leaves) => then_env,
+        (ArmFlow::Leaves, ArmFlow::Leaves) | (ArmFlow::Continues, ArmFlow::Continues) => {
+            join_env(&then_env, &else_env)
+        }
     }
 }
 

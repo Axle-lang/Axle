@@ -273,7 +273,7 @@ impl Cfg<'_> {
             };
 
             if any {
-                self.cur.cs_barrier = true;
+                self.cur.container_size_barrier = true;
                 self.cur.size_effects.extend(effs);
 
                 // A ceiling is a property of the *term*, not of this node: the

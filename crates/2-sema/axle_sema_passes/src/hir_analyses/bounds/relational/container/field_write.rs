@@ -14,8 +14,8 @@
 //! receiver: `self`, a proven self-alias (`let r = self; r.F = v`), a bare
 //! local or parameter, or a field path (`h.ring.F = v`). Every one but the
 //! first two may be an unseen alias of `self` or another instance whose class
-//! invariant is assumed, so none is left out; only the first two are marked
-//! [`SelfFieldWrite::on_self`]. A store typed against a class that shares no
+//! invariant is assumed, so none is left out; only the first two are
+//! [`WriteReceiver::SelfItself`]. A store typed against a class that shares no
 //! object with the walked one is left out
 //! ([`axle_hir::program::HirProgram::may_be_one_object`]): it fills the field of the
 //! same index in an unrelated layout, such as an element of `self.entries`.
@@ -42,12 +42,22 @@ pub(crate) struct SelfFieldWrite<'a> {
     /// (`self.F op= v`) or `self.F++` write — a read-modify-write whose result
     /// the right-hand side alone does not give.
     pub(crate) value: Option<&'a HirExpr>,
-    /// `true` when the receiver is `self` or a proven self-alias — a store that
-    /// genuinely mutates `self`'s field. `false` for any other receiver, which
-    /// is only a *possible* self: a consumer that would **assert** a fact from
-    /// the store (the grow transfer) must not trust it, while one that only
-    /// keeps a check when it sees a store may.
-    pub(crate) on_self: bool,
+    /// Whether the receiver is certainly `self`. A consumer that would
+    /// **assert** a fact from the store (the grow transfer) must not trust a
+    /// [`WriteReceiver::MaybeSelf`], while one that only keeps a check when it
+    /// sees a store may.
+    pub(crate) receiver: WriteReceiver,
+}
+
+/// What is known of the receiver of a field write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WriteReceiver {
+    /// Any receiver other than the two below: only a *possible* self, or
+    /// another instance whose class invariant is assumed.
+    MaybeSelf,
+    /// `self` or a proven self-alias — a store that genuinely mutates `self`'s
+    /// field.
+    SelfItself,
 }
 
 /// The class whose fields a walk asks about, and the program that says which
@@ -127,7 +137,10 @@ impl<F: FnMut(SelfFieldWrite<'_>)> HirVisit for SelfFieldWrites<'_, F> {
             (self.on_write)(SelfFieldWrite {
                 field: *index,
                 value,
-                on_self: is_self_or_alias(receiver, self.aliases, self.recv),
+                receiver: match is_self_or_alias(receiver, self.aliases, self.recv) {
+                    true => WriteReceiver::SelfItself,
+                    false => WriteReceiver::MaybeSelf,
+                },
             });
         }
         walk_hir_expr(self, e);
@@ -151,7 +164,7 @@ mod tests {
     use axle_hir::program::{ClassFacts, HirProgram, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
-    use super::{for_each_self_field_write, FieldOwner};
+    use super::{for_each_self_field_write, FieldOwner, WriteReceiver};
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -238,7 +251,11 @@ mod tests {
             class: TypeId::new(1),
         };
         for_each_self_field_write(body, Some(ParamId::new(0)), owner, |write| {
-            seen.push((write.field, write.value.is_some(), write.on_self));
+            seen.push((
+                write.field,
+                write.value.is_some(),
+                write.receiver == WriteReceiver::SelfItself,
+            ));
         });
         seen
     }

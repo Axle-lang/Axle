@@ -41,31 +41,59 @@ pub(crate) fn every_written_value(
     let mut w = Walk {
         id,
         ok,
-        seen: false,
-        all_ok: true,
-        opaque: false,
+        writes: WriteSet::Unseen,
     };
     walk_hir_block(&mut w, body);
-    w.seen && w.all_ok && !w.opaque
+    w.writes == WriteSet::Proven
+}
+
+/// What the sweep has established about the values written into the local.
+///
+/// Precedence, strongest first: an unreadable write withdraws the answer
+/// whatever else was seen, a refuted value beats the ones that passed, and a
+/// local never written certifies nothing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WriteSet {
+    /// A write this sweep cannot read as a value — the set is then not
+    /// enumerable and the whole answer is withdrawn.
+    Opaque,
+    /// At least one enumerable write was found and every one passed the test.
+    Proven,
+    /// An enumerable write failed the test.
+    Refuted,
+    /// No write yet. A local this body never writes is one it does not own, so
+    /// it certifies nothing.
+    Unseen,
+}
+
+impl WriteSet {
+    /// The set after one more enumerable write whose test answered `passed`.
+    fn after_write(self, passed: bool) -> Self {
+        match (self, passed) {
+            (WriteSet::Opaque, _) => WriteSet::Opaque,
+            (WriteSet::Refuted, _) => WriteSet::Refuted,
+            (WriteSet::Proven | WriteSet::Unseen, false) => WriteSet::Refuted,
+            (WriteSet::Proven | WriteSet::Unseen, true) => WriteSet::Proven,
+        }
+    }
 }
 
 struct Walk<F> {
     id: u32,
     ok: F,
-    /// At least one enumerable write was found. A local this body never writes
-    /// is one it does not own, so it certifies nothing.
-    seen: bool,
-    all_ok: bool,
-    /// A write this sweep cannot read as a value — the set is then not
-    /// enumerable and the whole answer is withdrawn.
-    opaque: bool,
+    writes: WriteSet,
 }
 
 impl<F: FnMut(&HirExpr) -> bool> Walk<F> {
     /// Record one written value against the caller's test.
     fn note(&mut self, value: &HirExpr) {
-        self.seen = true;
-        self.all_ok &= (self.ok)(value);
+        let passed = (self.ok)(value);
+        self.writes = self.writes.after_write(passed);
+    }
+
+    /// A write the sweep cannot read as a value: the whole answer is withdrawn.
+    fn withdraw(&mut self) {
+        self.writes = WriteSet::Opaque;
     }
 
     /// `true` when `lv` names the local under test.
@@ -82,7 +110,7 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
                     Some(init) => self.note(init),
                     // A declaration with no initialiser: what the binding holds
                     // before its first assignment is not written here.
-                    None => self.opaque = true,
+                    None => self.withdraw(),
                 }
             }
         }
@@ -94,11 +122,11 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
             HirExprKind::Assign(a) if self.targets_local(&a.target) => self.note(&a.value),
             // `x += e` / `x++` read the old value, which this sweep does not
             // have; `&x` opens a store channel it cannot see at all.
-            HirExprKind::Compound(c) if self.targets_local(&c.target) => self.opaque = true,
-            HirExprKind::IncDec(d) if self.targets_local(&d.target) => self.opaque = true,
+            HirExprKind::Compound(c) if self.targets_local(&c.target) => self.withdraw(),
+            HirExprKind::IncDec(d) if self.targets_local(&d.target) => self.withdraw(),
             HirExprKind::AddrOf(inner) => {
                 if matches!(&inner.kind, HirExprKind::Local(l) if l.0 == self.id) {
-                    self.opaque = true;
+                    self.withdraw();
                 }
             }
             // A closure's body hangs off the lambda table, not this block, so a write
@@ -110,13 +138,13 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
                     .iter()
                     .any(|cap| matches!(cap.source, CaptureSource::Local(l) if l.0 == self.id))
                 {
-                    self.opaque = true;
+                    self.withdraw();
                 }
             }
             // A `Lambda` names a body in the lambda table with no capture list to
             // consult, so declining on *any* lambda in the block is coarse and costs
             // nothing real, and keeps the sweep's claim self-contained.
-            HirExprKind::Lambda(_) => self.opaque = true,
+            HirExprKind::Lambda(_) => self.withdraw(),
             // Every other kind stores no value into a local; the guarded arms above
             // fall here when their target is a different local. Enumerated rather
             // than wildcarded so a newly added variant cannot take the no-op arm in

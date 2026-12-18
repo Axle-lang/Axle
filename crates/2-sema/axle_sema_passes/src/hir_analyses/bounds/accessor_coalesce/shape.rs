@@ -65,8 +65,9 @@ impl BoundedReadAccessor {
         // and the retarget refused would bound an index whose width is unproven.
         let (spec, happy_path) = bounded_read_stamp(f)?;
         let guard = summary.null_guard.as_ref()?;
-        if oob_guard_shape(guard, f.receiver_param()) != Some((spec.index_param, spec.length_field))
-        {
+        let proved =
+            oob_guard_shape(guard, f.receiver_param()).map(|g| (g.index_position(), g.bound_field));
+        if proved != Some((spec.index_param, spec.length_field)) {
             return None;
         }
         let element = happy_path.peel_nullable_wrap();
