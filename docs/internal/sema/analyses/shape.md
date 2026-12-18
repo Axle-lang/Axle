@@ -75,6 +75,12 @@ conditional or partial write leaves `ctor_inits_all = false`, so the
 memset is kept (conservative, never a correctness risk). `zero_init`
 must therefore run after `ctor_init`.
 
+Totality is a fixpoint over the constructors: a base constructor is settled
+before the derived ones that call it, so the sweep repeats until no flag
+changes and a flag only ever goes from `false` to `true`. The credit for a
+`super(..)` call is computed in `memory/ctor_base.rs`, which snapshots each
+class's field names and base once and holds the `self`-escape test.
+
 What counts, and what keeps the flag `false`:
 
 | Case | Verdict |
@@ -84,7 +90,10 @@ What counts, and what keeps the flag `false`:
 | a compound write (`self.x += v`) | does not count: it reads the field first, and the memset gave that read its value |
 | a write after a `return` / `throw`, at the top level or hidden inside a branch (`if (early) { return; }`) | does not count: the tally stops at the first exit, because the write is skipped on that path |
 | a constructor that may throw (`may_throw`) | `false`: a `self.field = <throwing expr>` unwinds before its store lands, so the field and every field the throw skips stay unwritten |
-| a class with a base class, or with zero fields | `false` |
+| a derived constructor whose top-level `super(..)` reaches a total base constructor, then writes the remaining fields | counts: the base's fields are credited as written |
+| a derived constructor with no `super(..)` call, a conditional or nested one, or one into a base constructor that is not total | `false` |
+| a base constructor that hands `self` to anything but a field read or write (a method call, a capture, an argument) | its fields are not credited: an override reached through it could read a derived field before the derived constructor wrote it |
+| a class with zero fields | `false` |
 
 **Which way a wrong answer fails.**
 

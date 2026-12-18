@@ -10,7 +10,9 @@
 //! ctor's final `self.x = v`). An `if cond { self.x = 1; }` does not make the ctor
 //! total, and a `return` / `throw` anywhere ends the tally: a write after an early
 //! exit does not dominate the exit, so counting it would skip a needed memset.
-//! Class hierarchies (`base` set) and zero-field types stay `false`.
+//! A derived class's constructor counts the base's fields as written when its
+//! `super(..)` call reaches a total base constructor ([`super::ctor_base`]);
+//! zero-field types stay `false`.
 //!
 //! # What a wrong `true` costs — read this before touching the guards
 //!
@@ -34,62 +36,98 @@
 //! reads garbage as a live value — a double-free on a `Shared<T>`. Keeping the
 //! memset unless the ctor is proven throw-free is the safe direction.
 
+use std::collections::HashSet;
+
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
-use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirSuperCall};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+
+use super::ctor_base::{self, ClassShape};
+use super::ctor_reads::WrittenFields;
 
 /// Run the ctor-init analysis over every constructor in `program`.
 ///
-/// For each `HirFunctionKind::Constructor { class, .. }` function,
-/// scans the top-level body statements plus the body's trailing
-/// expression and flips `ctor_inits_all = true` iff each declared field
-/// of `class` is covered by a `self.field = …` assignment.
+/// A constructor is total when it writes every field of its class at the top
+/// level, or, for a derived class, writes the rest after a `super(..)` call to a
+/// base constructor that is itself total. A base is settled before its derived
+/// classes, so the sweep repeats until no constructor changes: the flag only ever
+/// goes from `false` to `true`.
 pub(crate) fn run(program: &mut HirProgram) {
-    // Snapshot the type table so we can read class layouts while
-    // mutating `program.functions`.
-    let type_layouts: Vec<Option<(usize, bool)>> = program
+    let shapes: Vec<Option<ClassShape>> = program
         .types
         .iter()
-        .map(|(_, def)| field_count_and_has_base(def))
+        .map(|(_, def)| ClassShape::of(def))
         .collect();
 
-    for f in program.functions.iter_mut() {
-        let HirFunctionKind::Constructor { class, .. } = f.kind else {
-            f.set_ctor_inits_all(false);
-            continue;
-        };
-        let layout = type_layouts.get(class.0 as usize).copied().flatten();
-        let Some((field_count, has_base)) = layout else {
-            f.set_ctor_inits_all(false);
-            continue;
-        };
-        if field_count == 0 || has_base {
-            // Conservative: no fields means nothing to init; a base class would
-            // require the base ctor to be total too, which this pass does not track.
-            // Kept `false` so the answer is read uniformly from the analysis.
-            f.set_ctor_inits_all(false);
-            continue;
+    let mut total: HashSet<FunctionId> = HashSet::new();
+    loop {
+        let newly_total: Vec<FunctionId> = program
+            .functions
+            .iter()
+            .filter(|f| !total.contains(&f.id))
+            .filter(|f| constructor_is_total(f, program, &shapes, &total))
+            .map(|f| f.id)
+            .collect();
+        if newly_total.is_empty() {
+            break;
         }
-        // The mask is non-empty when a `self.field = <throwing expr>` can unwind
-        // before its store lands, leaving that field (and every field the throw
-        // skips) unwritten. Coverage proves the normal path only, so a throwing ctor
-        // keeps its memset; the short-circuit also skips the body walk.
-        let covers = !f.may_throw() && body_writes_every_field(&f.body, class, field_count);
-        f.set_ctor_inits_all(covers);
+        total.extend(newly_total);
+    }
+
+    for f in program.functions.iter_mut() {
+        f.set_ctor_inits_all(total.contains(&f.id));
     }
 }
 
-fn field_count_and_has_base(def: &HirTypeDef) -> Option<(usize, bool)> {
-    match def {
-        HirTypeDef::Class { fields, base, .. } | HirTypeDef::Exception { fields, base, .. } => {
-            Some((fields.len(), base.is_some()))
-        }
-        HirTypeDef::Struct { fields, .. } => Some((fields.len(), false)),
-        _ => None,
+/// `true` when `f` is a constructor proven to write every field of its class.
+fn constructor_is_total(
+    f: &HirFunction,
+    program: &HirProgram,
+    shapes: &[Option<ClassShape>],
+    total: &HashSet<FunctionId>,
+) -> bool {
+    let HirFunctionKind::Constructor {
+        class, self_param, ..
+    } = f.kind
+    else {
+        return false;
+    };
+    let Some(shape) = shapes.get(class.0 as usize).and_then(Option::as_ref) else {
+        return false;
+    };
+    // A zero-field class has nothing to initialise, and the answer is read
+    // uniformly from this analysis, so it stays `false`.
+    if shape.field_names.is_empty() {
+        return false;
     }
+    // The mask is non-empty when a `self.field = <throwing expr>` can unwind
+    // before its store lands, leaving that field (and every field the throw
+    // skips) unwritten. Coverage proves the normal path only, so a throwing ctor
+    // keeps its memset.
+    if f.may_throw() {
+        return false;
+    }
+    // A derived class owes its base's fields to the base constructor: without a
+    // `super(..)` call into a total one, those fields are written by nobody.
+    let inherited =
+        |call: &HirSuperCall| ctor_base::fields_written_by(call, shape, program, shapes, total);
+    let calls_a_total_base = f
+        .body
+        .stmts
+        .iter()
+        .any(|stmt| matches!(&stmt.kind, HirStmtKind::SuperCall(call) if inherited(call) > 0));
+    let writes_every_field = body_writes_every_field(
+        &f.body,
+        class,
+        self_param,
+        shape.field_names.len(),
+        &inherited,
+    );
+    writes_every_field && (shape.base.is_none() || calls_a_total_base)
 }
 
 /// `true` when every declared field of `class` is written by a top-level
@@ -103,8 +141,10 @@ fn field_count_and_has_base(def: &HirTypeDef) -> Option<(usize, bool)> {
 /// detail.
 fn body_writes_every_field(
     body: &HirBlock,
-    class: axle_hir_core::ids::TypeId,
+    class: TypeId,
+    self_param: ParamId,
     field_count: usize,
+    inherited: &dyn Fn(&HirSuperCall) -> usize,
 ) -> bool {
     let mut written = vec![false; field_count];
     let mut tail_runs = true;
@@ -125,6 +165,18 @@ fn body_writes_every_field(
             tail_runs = false;
             break;
         }
+        // A write whose value reads a field not yet written, or a call that may
+        // reach an override, depends on the zero-fill the verdict would drop.
+        if reads_unwritten_state(&written, self_param, |fields| {
+            fields.stmt_reads_unwritten_state(stmt)
+        }) {
+            return false;
+        }
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            let covered = inherited(call).min(written.len());
+            written[..covered].fill(true);
+            continue;
+        }
         let HirStmtKind::Expression(expr) = &stmt.kind else {
             continue;
         };
@@ -133,24 +185,58 @@ fn body_writes_every_field(
     // The block's trailing expression is a top-level position too, and
     // the one a ctor's last `self.x = v` lands in; it is evaluated last,
     // so reaching it means every preceding write already happened.
-    if tail_runs {
-        if let Some(result) = &body.result {
+    let tail = body.result.as_deref().filter(|_| tail_runs);
+    if let Some(result) = tail {
+        if reads_unwritten_state(&written, self_param, |fields| {
+            fields.expr_reads_unwritten_state(result)
+        }) {
+            return false;
+        }
+        if !contains_early_exit_expr(result) {
             mark_self_field_write(result, class, &mut written);
         }
     }
+    all_written(&written)
+}
+
+/// `true` when every field has been written.
+fn all_written(written: &[bool]) -> bool {
     written.iter().all(|w| *w)
+}
+
+/// Ask `probe` whether a statement reads state `written` does not cover yet.
+/// Once every field is written nothing is left to read uninitialised.
+fn reads_unwritten_state(
+    written: &[bool],
+    self_param: ParamId,
+    probe: impl FnOnce(&WrittenFields<'_>) -> bool,
+) -> bool {
+    match all_written(written) {
+        true => false,
+        false => probe(&WrittenFields {
+            written,
+            self_param,
+        }),
+    }
 }
 
 /// `true` when `stmt`'s subtree contains a `return` / `throw`.
 ///
 /// Used to detect an early exit hidden inside a control-flow statement so
 /// the ctor-init tally can stop counting writes that no longer dominate the
-/// constructor's exit. A `return` inside a nested lambda body is not the
-/// constructor's exit, so a false positive there only keeps a memset the
-/// optimisation could have skipped — the conservative direction.
+/// constructor's exit. A lambda body is a leaf of the walk, so a `return` in one
+/// is not seen: it is not this constructor's exit.
 fn contains_early_exit(stmt: &HirStmt) -> bool {
     let mut probe = EarlyExitProbe { found: false };
     probe.visit_stmt(stmt);
+    probe.found
+}
+
+/// The same question for an expression, for a trailing `self.f = { … }` whose
+/// value block can leave the constructor before the store lands.
+fn contains_early_exit_expr(expr: &HirExpr) -> bool {
+    let mut probe = EarlyExitProbe { found: false };
+    probe.visit_expr(expr);
     probe.found
 }
 
@@ -180,7 +266,7 @@ impl HirVisit for EarlyExitProbe {
 /// initialising write. Anything else — a call, a nested block, an
 /// assignment through another receiver — leaves `written` untouched, so
 /// the caller's verdict stays `false` and the memset is kept.
-fn mark_self_field_write(expr: &HirExpr, class: axle_hir_core::ids::TypeId, written: &mut [bool]) {
+fn mark_self_field_write(expr: &HirExpr, class: TypeId, written: &mut [bool]) {
     let HirExprKind::Assign(HirAssignExpr { target, .. }) = &expr.kind else {
         return;
     };
@@ -213,8 +299,8 @@ mod tests {
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, ErrorMask, HirFunctionKind};
 
-    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
-    use axle_hir::program::{HirField, HirFunction, HirParameter};
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirFieldExpr, HirLValue};
+    use axle_hir::program::{HirField, HirFunction, HirParameter, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
 
     use super::*;
@@ -586,6 +672,169 @@ mod tests {
         assert!(!prog.functions[0].ctor_inits_all);
     }
 
+    /// A derived class laying out the base's `base_fields` first, then
+    /// `own_fields` of its own.
+    fn make_derived(
+        prog: &mut HirProgram,
+        base: TypeId,
+        base_fields: usize,
+        own_fields: usize,
+    ) -> TypeId {
+        let field_decls: Vec<HirField> = (0..base_fields + own_fields)
+            .map(|i| HirField {
+                name: format!("f{}", i),
+                ty: HirType::I32,
+                span: sp(),
+                visibility: Visibility::Public,
+            })
+            .collect();
+        prog.add_type(HirTypeDef::Class {
+            name: "D".into(),
+            base: Some(base),
+            traits: vec![],
+            fields: field_decls,
+            methods: vec![],
+            type_params: vec![],
+            type_args: vec![],
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        })
+    }
+
+    fn super_call(base_ctor: FunctionId) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::SuperCall(HirSuperCall {
+                args: vec![],
+                base_ctor: Some(base_ctor),
+            }),
+            sp(),
+        )
+    }
+
+    /// `super(..)` into a base constructor that writes the base's only field,
+    /// then the derived constructor writes its own: nothing is left for the
+    /// zero-fill, so both flags flip.
+    #[test]
+    fn test_ctor_init_derived_after_a_total_base_constructor_flips_flag() {
+        let mut prog = HirProgram::new();
+        let base = make_class(&mut prog, 1);
+        let derived = make_derived(&mut prog, base, 1, 1);
+        let base_ctor = prog.push_function(ctor_with_body(
+            base,
+            HirBlock::new(vec![assign_self_field(base, 0, lit(1))], sp()),
+        ));
+        prog.push_function(ctor_with_body(
+            derived,
+            HirBlock::new(
+                vec![super_call(base_ctor), assign_self_field(derived, 1, lit(2))],
+                sp(),
+            ),
+        ));
+        run(&mut prog);
+        assert!(prog.functions[0].ctor_inits_all);
+        assert!(prog.functions[1].ctor_inits_all);
+    }
+
+    /// The control: the base constructor leaves its field unwritten, so the
+    /// `super(..)` call covers nothing and the derived constructor keeps its
+    /// memset.
+    #[test]
+    fn test_ctor_init_derived_after_a_partial_base_constructor_stays_false() {
+        let mut prog = HirProgram::new();
+        let base = make_class(&mut prog, 1);
+        let derived = make_derived(&mut prog, base, 1, 1);
+        let base_ctor = prog.push_function(ctor_with_body(base, HirBlock::new(vec![], sp())));
+        prog.push_function(ctor_with_body(
+            derived,
+            HirBlock::new(
+                vec![super_call(base_ctor), assign_self_field(derived, 1, lit(2))],
+                sp(),
+            ),
+        ));
+        run(&mut prog);
+        assert!(!prog.functions[1].ctor_inits_all);
+    }
+
+    /// The control for the dispatch hazard: a base constructor that hands `self`
+    /// to anything but a field access may reach an override that reads derived
+    /// fields, so its fields are not credited to the derived constructor.
+    #[test]
+    fn test_ctor_init_base_constructor_that_uses_self_beyond_fields_is_not_credited() {
+        let mut prog = HirProgram::new();
+        let base = make_class(&mut prog, 1);
+        let derived = make_derived(&mut prog, base, 1, 1);
+        let self_use = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::SelfExpr,
+            )),
+            sp(),
+        );
+        let base_ctor = prog.push_function(ctor_with_body(
+            base,
+            HirBlock::new(vec![assign_self_field(base, 0, lit(1)), self_use], sp()),
+        ));
+        prog.push_function(ctor_with_body(
+            derived,
+            HirBlock::new(
+                vec![super_call(base_ctor), assign_self_field(derived, 1, lit(2))],
+                sp(),
+            ),
+        ));
+        run(&mut prog);
+        assert!(prog.functions[0].ctor_inits_all);
+        assert!(!prog.functions[1].ctor_inits_all);
+    }
+
+    /// `self.<index>` read as a value.
+    fn read_self_field(class: TypeId, index: u32) -> HirExpr {
+        let receiver = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::User(class))),
+            HirExprKind::SelfExpr,
+        );
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), index, class)),
+        )
+    }
+
+    /// `self.f0 = self.f0` leans on the zero-fill for the value it reads, so
+    /// dropping the fill would read allocator garbage.
+    #[test]
+    fn test_ctor_init_write_reading_its_own_unwritten_field_stays_false() {
+        let mut prog = HirProgram::new();
+        let class = make_class(&mut prog, 1);
+        let value = read_self_field(class, 0);
+        let body = HirBlock::new(vec![assign_self_field(class, 0, value)], sp());
+        prog.push_function(ctor_with_body(class, body));
+        run(&mut prog);
+        assert!(!prog.functions[0].ctor_inits_all);
+    }
+
+    /// The control: reading a field a statement above already wrote needs no fill.
+    #[test]
+    fn test_ctor_init_write_reading_an_earlier_written_field_flips_flag() {
+        let mut prog = HirProgram::new();
+        let class = make_class(&mut prog, 2);
+        let body = HirBlock::new(
+            vec![
+                assign_self_field(class, 0, lit(1)),
+                assign_self_field(class, 1, read_self_field(class, 0)),
+            ],
+            sp(),
+        );
+        prog.push_function(ctor_with_body(class, body));
+        run(&mut prog);
+        assert!(prog.functions[0].ctor_inits_all);
+    }
+
     #[test]
     fn non_ctor_function_stays_false() {
         let mut prog = HirProgram::new();
@@ -867,8 +1116,8 @@ mod tests {
     }
 
     /// A `Struct` layout has no base by construction, so a ctor writing every
-    /// field is total — the `field_count_and_has_base` `Struct` arm in the
-    /// positive direction (the `Class` arm has its own coverage).
+    /// field is total — the `Struct` shape in the positive direction
+    /// (the `Class` shape has its own coverage).
     #[test]
     fn test_ctor_init_struct_writing_every_field_flips_flag() {
         let mut prog = HirProgram::new();
