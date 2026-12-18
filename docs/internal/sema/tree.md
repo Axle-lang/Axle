@@ -718,13 +718,13 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52760  (391 files)
+  hir_analyses/                            52761  (391 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
     schedule_calls.rs                         69
     schedule_row.rs                           94
-    abi/                                    2418  (24 files)
+    abi/                                    2419  (24 files)
       call_convention.rs                      55
       crate_symbols.rs                        47
       load_abi_attrs.rs                      270
@@ -733,7 +733,7 @@ src/
       param_ref_attrs.rs                     121
       param_ref_walk.rs                      392
       return_pointer_claim.rs                 35
-      window_claims.rs                        75
+      window_claims.rs                        76
       call_convention/                       139  (3 files)
         journal.rs                            65
         journal_tests.rs                     155  [test]

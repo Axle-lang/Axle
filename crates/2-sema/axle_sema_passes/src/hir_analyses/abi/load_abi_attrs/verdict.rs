@@ -13,9 +13,10 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::PointerNullability;
 
 /// Whether a load reads a slot a constructed object holds, or the slot as it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SlotRead {
     /// An ordinary read of a field of a constructed object.
+    #[default]
     Constructed,
     /// The read a teardown or refcount statement makes, which may see the zero a
     /// fresh instance carries.
