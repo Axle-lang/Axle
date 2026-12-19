@@ -133,7 +133,7 @@ fn malloc(supersedes: Option<Box<HirReallocSource>>) -> HirStmt {
         HirExprKind::NewArray(HirNewArray {
             elem: HirType::I32,
             count: Box::new(int()),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()

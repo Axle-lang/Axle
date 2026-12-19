@@ -69,8 +69,8 @@ enum TierClass {
 fn class_of(strategy: HirAllocStrategy) -> TierClass {
     match strategy {
         HirAllocStrategy::StackAlloca | HirAllocStrategy::ArenaBump => TierClass::Frame,
-        HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc => TierClass::Libc,
-        HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc => TierClass::Huge,
+        HirAllocStrategy::LibcUnzeroed | HirAllocStrategy::LibcZeroed => TierClass::Libc,
+        HirAllocStrategy::HugeUnzeroed | HirAllocStrategy::HugeZeroed => TierClass::Huge,
         HirAllocStrategy::SharedAlloc | HirAllocStrategy::StdlibFfiHandle => TierClass::Shared,
     }
 }
@@ -427,7 +427,7 @@ fn test_decide_array_repeat_one_element_past_cap_zero_fill_is_libc_calloc() {
         FillElision::Written,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcZeroed);
 }
 
 #[test]
@@ -438,7 +438,7 @@ fn test_decide_array_repeat_one_element_past_cap_replicable_fill_is_libc_malloc(
         FillElision::Written,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
 }
 
 #[test]
@@ -460,7 +460,7 @@ fn test_decide_array_repeat_non_replicable_small_fill_is_libc_malloc() {
         FillElision::Written,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
 }
 
 #[test]
@@ -490,7 +490,7 @@ fn test_decide_array_repeat_bool_fill_counts_one_byte_per_element() {
         false,
     );
     assert_eq!(at_cap, HirAllocStrategy::StackAlloca);
-    assert_eq!(past_cap, HirAllocStrategy::LibcMalloc);
+    assert_eq!(past_cap, HirAllocStrategy::LibcUnzeroed);
 }
 
 #[test]
@@ -500,7 +500,7 @@ fn test_decide_array_repeat_char_fill_counts_four_bytes_per_element() {
     let past_cap =
         decide_array_repeat(&fill, &int(8193, HirType::I64), FillElision::Written, false);
     assert_eq!(at_cap, HirAllocStrategy::StackAlloca);
-    assert_eq!(past_cap, HirAllocStrategy::LibcCalloc);
+    assert_eq!(past_cap, HirAllocStrategy::LibcZeroed);
 }
 
 #[test]
@@ -510,7 +510,7 @@ fn test_decide_array_repeat_f32_zero_fill_counts_four_bytes_per_element() {
     let past_cap =
         decide_array_repeat(&fill, &int(8193, HirType::I64), FillElision::Written, false);
     assert_eq!(at_cap, HirAllocStrategy::StackAlloca);
-    assert_eq!(past_cap, HirAllocStrategy::LibcCalloc);
+    assert_eq!(past_cap, HirAllocStrategy::LibcZeroed);
 }
 
 #[test]
@@ -521,7 +521,7 @@ fn test_decide_array_repeat_uninit_under_cap_is_libc_malloc_never_stack() {
         FillElision::Elided,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
 }
 
 #[test]
@@ -532,7 +532,7 @@ fn test_decide_array_repeat_uninit_huge_is_huge_alloc() {
         FillElision::Elided,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::HugeAlloc);
+    assert_eq!(strategy, HirAllocStrategy::HugeUnzeroed);
 }
 
 #[test]
@@ -543,7 +543,7 @@ fn test_decide_array_repeat_headered_huge_zero_fill_is_libc_malloc() {
         FillElision::Written,
         true,
     );
-    assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
 }
 
 #[test]
@@ -554,7 +554,7 @@ fn test_decide_array_repeat_huge_exact_zero_fill_is_huge_calloc() {
         FillElision::Written,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::HugeCalloc);
+    assert_eq!(strategy, HirAllocStrategy::HugeZeroed);
 }
 
 #[test]
@@ -565,7 +565,7 @@ fn test_decide_array_repeat_one_below_huge_zero_fill_is_libc_calloc() {
         FillElision::Written,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcZeroed);
 }
 
 #[test]
@@ -576,7 +576,7 @@ fn test_decide_array_repeat_huge_exact_nonzero_fill_is_huge_alloc() {
         FillElision::Written,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::HugeAlloc);
+    assert_eq!(strategy, HirAllocStrategy::HugeUnzeroed);
 }
 
 #[test]
@@ -587,7 +587,7 @@ fn test_decide_array_repeat_one_below_huge_nonzero_fill_is_libc_malloc() {
         FillElision::Written,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
 }
 
 #[test]
@@ -598,7 +598,7 @@ fn test_decide_array_repeat_negative_count_is_libc_malloc() {
         FillElision::Written,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
 }
 
 #[test]
@@ -609,7 +609,7 @@ fn test_decide_array_repeat_overflowing_product_is_libc_malloc() {
         FillElision::Written,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
 }
 
 #[test]
@@ -620,7 +620,7 @@ fn test_decide_array_repeat_dynamic_count_replicable_fill_is_libc_malloc() {
         FillElision::Written,
         false,
     );
-    assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
 }
 
 /// `huge_tier::constant_count` narrows the literal with `n as u64`
@@ -689,7 +689,7 @@ fn test_decide_new_array_one_past_slot_unconfined_is_libc_calloc() {
         false,
     );
     let (strategy, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strategy, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcZeroed);
 }
 
 #[test]
@@ -798,7 +798,7 @@ fn test_decide_new_array_negative_literal_unconfined_is_libc_with_guard() {
         false,
     );
     let (strategy, check) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strategy, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcZeroed);
     assert_eq!(check, ArrayCountCheck::RequireNonNegative);
 }
 
@@ -813,7 +813,7 @@ fn test_decide_new_array_huge_exact_zeroed_unconfined_is_huge_calloc() {
     );
     assert_eq!(
         decide_new_array(&m, ArrayHolder::Owned).0,
-        HirAllocStrategy::HugeCalloc
+        HirAllocStrategy::HugeZeroed
     );
 }
 
@@ -828,7 +828,7 @@ fn test_decide_new_array_huge_exact_unzeroed_unconfined_is_huge_alloc() {
     );
     assert_eq!(
         decide_new_array(&m, ArrayHolder::Owned).0,
-        HirAllocStrategy::HugeAlloc
+        HirAllocStrategy::HugeUnzeroed
     );
 }
 
@@ -843,7 +843,7 @@ fn test_decide_new_array_huge_one_below_zeroed_is_libc_calloc() {
     );
     assert_eq!(
         decide_new_array(&m, ArrayHolder::Owned).0,
-        HirAllocStrategy::LibcCalloc
+        HirAllocStrategy::LibcZeroed
     );
 }
 
@@ -863,7 +863,7 @@ fn test_decide_new_array_header_straddling_payload_below_floor_stays_libc() {
     let payload = payload_elems as u64 * DOUBLE_WORD_BYTES;
     assert!(payload + ARRAY_HEADER_SIZE > HUGE_PAGE_MIN_BYTES);
     let strategy = decide_new_array(&m, ArrayHolder::Owned).0;
-    assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
     assert!(!is_huge_tier_alloc(&route(new_array_expr(
         m,
         ArrayHolder::Owned
@@ -901,7 +901,7 @@ fn test_decide_new_array_grown_constant_huge_total_stays_libc() {
         true,
     );
     let strategy = decide_new_array(&m, ArrayHolder::Owned).0;
-    assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
 }
 
 #[test]
@@ -915,7 +915,7 @@ fn test_decide_new_array_grown_small_zeroed_stays_libc_malloc() {
     );
     assert_eq!(
         decide_new_array(&m, ArrayHolder::Owned).0,
-        HirAllocStrategy::LibcMalloc
+        HirAllocStrategy::LibcUnzeroed
     );
 }
 
@@ -930,7 +930,7 @@ fn test_decide_new_array_unzeroed_dynamic_unconfined_is_libc_malloc() {
     );
     assert_eq!(
         decide_new_array(&m, ArrayHolder::Owned).0,
-        HirAllocStrategy::LibcMalloc
+        HirAllocStrategy::LibcUnzeroed
     );
 }
 
@@ -1092,7 +1092,7 @@ fn test_journal_array_repeat_headered_declines_the_dynamic_slot() {
         &int(0, HirType::I64),
         &int(4, HirType::I64),
         true,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
     );
     let lines = recording.take();
     assert_eq!(lines.len(), 1);
@@ -1110,7 +1110,7 @@ fn test_journal_array_repeat_constant_huge_applies_huge_tier() {
         &int(0, HirType::I64),
         &int(HUGE_I64_ELEMS, HirType::I64),
         false,
-        HirAllocStrategy::HugeCalloc,
+        HirAllocStrategy::HugeZeroed,
     );
     let lines = recording.take();
     assert_eq!(
@@ -1127,7 +1127,7 @@ fn test_journal_array_repeat_dynamic_count_declines_size_not_static() {
         &int(0, HirType::I64),
         &count_of(None),
         false,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
     );
     let lines = recording.take();
     assert_eq!(lines[0].outcome, Outcome::Declined(Blocker::SizeNotStatic));
@@ -1427,7 +1427,7 @@ fn test_array_repeat_grid_router_release_and_fill_agree() {
 /// a libc buffer, which leaks it rather than corrupts. A headered repeat of a
 /// huge constant must not count as huge.
 /// Roots: `axle_sema_facts/src/ownership/reclaim.rs` (`ArrayRepeat` arm) and
-/// `strategy.rs` `decide_array_repeat` (`if headered { return LibcMalloc }`).
+/// `strategy.rs` `decide_array_repeat` (`if headered { return LibcUnzeroed }`).
 #[test]
 fn test_is_huge_tier_alloc_agrees_with_router_for_headered_repeat() {
     let routed = route(repeat_expr(

@@ -156,11 +156,11 @@ fn buffer_drop(
         | HirAllocStrategy::ArenaBump
         | HirAllocStrategy::SharedAlloc
         | HirAllocStrategy::StdlibFfiHandle => None,
-        HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc => Some(ArrayBufferDrop {
+        HirAllocStrategy::LibcUnzeroed | HirAllocStrategy::LibcZeroed => Some(ArrayBufferDrop {
             has_header,
             huge_size: None,
         }),
-        HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc => {
+        HirAllocStrategy::HugeUnzeroed | HirAllocStrategy::HugeZeroed => {
             // Huge fires only on constant N, so the size is known. If it
             // somehow isn't, return `None` (leak) rather than risk a
             // `libc::free` on an mmap'd buffer (deallocator-mismatch UB).

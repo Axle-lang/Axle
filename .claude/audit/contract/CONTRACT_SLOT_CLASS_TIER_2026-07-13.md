@@ -20,7 +20,7 @@ a `slot_class` (`Direct`/`Alloca`, `crates/0-base/axle_hir/src/program/model/bin
 The failure mode the lens feared ("a local reaches codegen with an unresolved tier → mis-allocated") therefore does not have
 the assumed shape.
 
-Completeness is **safe by default**: the unresolved tier by default is **Heap / `LibcMalloc`** (`crates/0-base/axle_hir/src/program/model/alloc_strategy.rs:68-73`),
+Completeness is **safe by default**: the unresolved tier by default is **Heap / `LibcUnzeroed`** (`crates/0-base/axle_hir/src/program/model/alloc_strategy.rs:68-73`),
 always correct (never a use-after-free), only slower. Promotion (`escape/promoter.rs`) only **descends** `HeapAlloc →
 StackAlloc` for the provably non-escaping subset; it never ascends. The `slot_class` default is `Alloca` (conservative). A
 local the analysis never touched is allocated on the heap — correct.
@@ -38,10 +38,10 @@ pin down.
 
 | Axis / stamp | Where it lives | Producer (sema) | Codegen consumer | Safe default? |
 |---|---|---|---|---|
-| **Tier** (Stack/Arena/Heap/Shared) | `*Alloc` expression variant + `HirAllocation.strategy` | `escape::promote_stack_allocations` / `promote_arena_allocations` (`escape/mod.rs:195,231`); `alloc_routing::run` (`hir_analyses/memory/alloc_routing/mod.rs:31`) stamps the strategy | dispatcher by kind (`hir_codegen/expr/dispatcher.rs:151-154`); `tier_resolver::resolve_tier` (`hir_codegen/alloc/tier_resolver.rs:60`) | ✅ default `HeapAlloc`/`LibcMalloc` (never UAF) |
+| **Tier** (Stack/Arena/Heap/Shared) | `*Alloc` expression variant + `HirAllocation.strategy` | `escape::promote_stack_allocations` / `promote_arena_allocations` (`escape/mod.rs:195,231`); `alloc_routing::run` (`hir_analyses/memory/alloc_routing/mod.rs:31`) stamps the strategy | dispatcher by kind (`hir_codegen/expr/dispatcher.rs:151-154`); `tier_resolver::resolve_tier` (`hir_codegen/alloc/tier_resolver.rs:60`) | ✅ default `HeapAlloc`/`LibcUnzeroed` (never UAF) |
 | **Tier** (secondary) | `HirType::{HeapOwned,HeapShared,ArenaRef}` | builder / ownership | `type_tier()` (`crates/0-base/axle_hir/src/ty/tier.rs:337-341`) | ⚠️ **not** authoritative after stack promotion (F1) |
 | `slot_class` (`Direct`/`Alloca`) | `HirLocal.slot_class` / `HirParameter.slot_class` | `hir_passes::memory::slot_class::run` (`slot_class/mod.rs:45-52`) | `stmt/var_decl.rs:43-54`; `functions/bind_params.rs:50` | ✅ default `Alloca` (correct form) |
-| `HirAllocStrategy` (calloc/malloc/huge/…) | `HirAllocation.strategy` | `alloc_routing` (post-condition: every site has a non-default strategy, `hir_analyses/memory/alloc_routing/mod.rs:11-12`) | `tier_resolver.rs:60` (alloc/free symbols) | ✅ default `LibcMalloc` |
+| `HirAllocStrategy` (calloc/malloc/huge/…) | `HirAllocation.strategy` | `alloc_routing` (post-condition: every site has a non-default strategy, `hir_analyses/memory/alloc_routing/mod.rs:11-12`) | `tier_resolver.rs:60` (alloc/free symbols) | ✅ default `LibcUnzeroed` |
 
 **There is no tier to mirror in `EmitState`** (CONV-004 does not apply), since there is no per-local tier field.
 `hir_codegen/ctx/local_index.rs` / `hir_codegen/ctx/emit_state.rs` index the sema stamps (`slot_class`, `owns_ffi_string`, …) without duplicating them.
@@ -73,7 +73,7 @@ allocation expression variant is*. To be pinned and protected (ideally a single 
 `type_tier` overload reachable on this path).
 
 ### F2 — Completeness safe by default: the unresolved is Heap, not Stack (info, reassuring)
-`HirAllocStrategy::default() = LibcMalloc` (`crates/0-base/axle_hir/src/program/model/alloc_strategy.rs:68-73`, "the most conservative strategy — always correct, not
+`HirAllocStrategy::default() = LibcUnzeroed` (`crates/0-base/axle_hir/src/program/model/alloc_strategy.rs:68-73`, "the most conservative strategy — always correct, not
 always fastest") and the builder emits `HeapAlloc` by default. Promotion only **descends** what it proves non-escaping
 (`promoter.rs:128` `is_promotable`); it never ascends. `escape_promote` is a schedule toggle with default `true`
 (`crates/2-sema/axle_sema/src/hir_passes/pipeline.rs:31` field, enabled by the `all()` preset at `:130`, tested `:284-287`), scheduled in the pre-check phase well before codegen. Even when disabled, the Heap
@@ -109,7 +109,7 @@ No `panic!`/`unwrap`/`unreachable!`/`TypeId::new(0)` in `crates/3-codegen/axle_c
 | # | Channel | Mechanism | Severity | Mitigation |
 |---|---|---|---|---|
 | D1 | `alloc_tier(expr)` ↔ `type_tier(type)` on stack-promoted values | the promoter keeps `HeapOwned` but rewrites the expression to `StackAlloc` (`promoter.rs:151-158`) | S2 (content) | all current readers (codegen, free, drop_insertion) read the **kind**; the type is never consulted for the tier on this path |
-| D2 | Heap/LibcMalloc default ↔ escape pass not run | promotion only descends what is proven non-escaping | (safe) | default = Heap (over-allocation), never an escaping Stack |
+| D2 | Heap/LibcUnzeroed default ↔ escape pass not run | promotion only descends what is proven non-escaping | (safe) | default = Heap (over-allocation), never an escaping Stack |
 | D3 | sema `slot_class` ↔ codegen override for owned strings | codegen forces `Alloca` combining two sema stamps | S4 | reading stamps, not re-deriving; the rule is isolated at `var_decl.rs:54` |
 
 ---

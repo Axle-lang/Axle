@@ -180,7 +180,7 @@ pub const MAX_EXPRESSION_CHAIN: usize = 128;
 /// Size in bytes above which an array literal initializer is routed
 /// to a heap allocation rather than an entry-block alloca. Below the
 /// threshold sema picks `HirAllocStrategy::StackAlloca` ; above, it
-/// falls back to `LibcMalloc` / `LibcCalloc`.
+/// falls back to `LibcUnzeroed` / `LibcZeroed`.
 pub const STACK_ALLOC_BYTES_MAX: u64 = 32 * 1024;
 
 /// Size in bytes at or above which sema routes a constant-size

@@ -44,21 +44,21 @@ For the **array** allocation sites (`HeapAlloc` / `StackAlloc` /
 `HirAllocStrategy` so codegen reads the routing instead of recomputing
 it. The variants are :
 
-`StackAlloca`, `LibcMalloc`, `LibcCalloc`, `HugeAlloc`, `HugeCalloc`,
+`StackAlloca`, `LibcUnzeroed`, `LibcZeroed`, `HugeUnzeroed`, `HugeZeroed`,
 `SharedAlloc`, `ArenaBump`, `StdlibFfiHandle`.
 
 The classifier (`alloc_routing/strategy.rs`) decides on a constant
 element size × count and the shared thresholds
 `axle_common::limits::{STACK_ALLOC_BYTES_MAX, HUGE_PAGE_MIN_BYTES}`:
 a byte-replicable fill within `STACK_ALLOC_BYTES_MAX` → `StackAlloca` ; a zero fill →
-`LibcCalloc` / `HugeCalloc` ; otherwise `LibcMalloc` / `HugeAlloc`
+`LibcZeroed` / `HugeZeroed` ; otherwise `LibcUnzeroed` / `HugeUnzeroed`
 (huge at or above `HUGE_PAGE_MIN_BYTES`). A `NewArray` the escape stamp confined to its frame
 (`HirNewArray::confinement`) with a constant count of plain scalars within the
 same `STACK_ALLOC_BYTES_MAX` is `StackAlloca` too: codegen reserves an entry-block
 slot for its `[capacity|length]` header and data (`mem/frame_buffer.rs`) instead
 of calling an allocator, and `drop_insertion` asks the same classifier
 (`decide_new_array`) and files no release. Above the huge threshold a `NewArray`
-takes `HugeCalloc` while its `data_init` is `Zeroed` and `HugeAlloc` once
+takes `HugeZeroed` while its `data_init` is `Zeroed` and `HugeUnzeroed` once
 `unzeroed_alloc` stamped it `Unzeroed`; codegen clears the data region itself
 only when the tier does not (`HirAllocStrategy::zeroes_on_allocation`). For `NewArray` it also stamps a
 `ArrayCountCheck` (`None` for a count proven non-negative — a literal here, or an interval `hir_analyses::array_count_check_downgrade` reads later;
@@ -72,7 +72,7 @@ byte-replicable (via `strategy::byte_replicable_fill_byte`), `None` for a
 instead of re-deriving byte-replicability from the value — the array
 counterpart of the CONV-001 stamp discipline. The `ArrayRepeat` path is
 dispatched on the stamped strategy in `aggregates/array/repeat.rs`. The
-single-object class `*Alloc` variants default to `LibcMalloc` /
+single-object class `*Alloc` variants default to `LibcUnzeroed` /
 `SharedAlloc` / `ArenaBump` and lower through `lower_alloc` as
 described below.
 
@@ -214,5 +214,5 @@ from. See [`block-cache.md`](block-cache.md).
 | Item | State | Where it would plug in |
 |---|---|---|
 | Storage-only strategies on a heap-buffer site | Refused by `resolve_tier` with a typed internal error, not routed to libc. | Sema stamping the right tier at the site. |
-| Dynamic `T[]` literal tier | The router stamps `LibcMalloc` unconditionally, since a literal is always a header-bearing libc buffer. A spread or concatenation is stamped by `strategy::decide_array_concat`, and the libc-or-huge split of that buffer is chosen at run time. | the `HeapArrayInit` and `ArrayConcat` arms of `alloc_routing/router.rs` |
+| Dynamic `T[]` literal tier | The router stamps `LibcUnzeroed` unconditionally, since a literal is always a header-bearing libc buffer. A spread or concatenation is stamped by `strategy::decide_array_concat`, and the libc-or-huge split of that buffer is chosen at run time. | the `HeapArrayInit` and `ArrayConcat` arms of `alloc_routing/router.rs` |
 | Arena rewind per iteration | Only for a loop body that proves its arena values stay inside the iteration. | `loop_arena_scope`'s qualification rule in `hir_analyses`. |

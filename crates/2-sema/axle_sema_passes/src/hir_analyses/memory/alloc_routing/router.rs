@@ -36,7 +36,7 @@ impl HirVisitMut for AllocRouter {
                 // codegen before any malloc/calloc path, so the libc
                 // strategy is the correct default for every other
                 // heap/stack alloc.
-                a.set_strategy(HirAllocStrategy::LibcMalloc);
+                a.set_strategy(HirAllocStrategy::LibcUnzeroed);
             }
             HirExprKind::SharedAlloc(a) => {
                 a.set_strategy(HirAllocStrategy::SharedAlloc);
@@ -98,7 +98,7 @@ impl HirVisitMut for AllocRouter {
                 // `headered` `ArrayRepeat` tier decision.
                 let write = expr
                     .kind
-                    .set_array_form_strategy(HirAllocStrategy::LibcMalloc);
+                    .set_array_form_strategy(HirAllocStrategy::LibcUnzeroed);
                 debug_assert!(
                     write.was_written(),
                     "a HeapArrayInit arm reached a write door of another form"
@@ -118,7 +118,7 @@ impl HirVisitMut for AllocRouter {
             }
             // Non-allocation variants are enumerated, not folded into `_`:
             // a future allocating `HirExprKind` would otherwise fall through,
-            // keep the default `LibcMalloc` and be freed by `libc::free` — a
+            // keep the default `LibcUnzeroed` and be freed by `libc::free` — a
             // silent deallocator mismatch if it really allocated elsewhere.
             HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)

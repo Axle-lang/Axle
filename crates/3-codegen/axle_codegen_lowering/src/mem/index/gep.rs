@@ -480,7 +480,7 @@ mod tests {
             HirExprKind::NewArray(HirNewArray {
                 elem: HirType::I32,
                 count: Box::new(literal(i128::from(BUFFER_ELEMENTS))),
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
                 count_proof: Box::new(ArrayCountProof {
                     check: ArrayCountCheck::None,
                     ..Default::default()

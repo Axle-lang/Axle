@@ -477,7 +477,7 @@ src/
     result.rs                                 64
     shape.rs                                 314
     spelling.rs                               77
-  verdict/                                  4996  (76 files)
+  verdict/                                  5000  (76 files)
     mod.rs                                   108
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -533,11 +533,11 @@ src/
       local_role.rs                           35
       mod.rs                                  15
       reach.rs                                20
-    memory/                                 1871  (28 files)
+    memory/                                 1875  (28 files)
       mod.rs                                  48
-      allocation/                            473  (7 files)
+      allocation/                            477  (7 files)
         abandoned.rs                          55
-        alloc_strategy.rs                    191
+        alloc_strategy.rs                    195
         allocation_shape.rs                   18
         confinement.rs                        44
         escape.rs                            115

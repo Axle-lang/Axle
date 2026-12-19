@@ -150,4 +150,4 @@ path does not have.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Stack coloring of disjoint bindings | Not performed. Every lifetime marker spans the whole function. | Lexical `lifetime.start` / `end` placement in `alloc/stack.rs`, with a per-block cache rotation. |
-| Byte-replicable fill above 32 KiB | Goes to the heap (`LibcCalloc` / `HugeCalloc` / `LibcMalloc`), not the stack. | `STACK_ALLOC_BYTES_MAX` in `axle_common::limits`, read by `alloc_routing`. |
+| Byte-replicable fill above 32 KiB | Goes to the heap (`LibcZeroed` / `HugeZeroed` / `LibcUnzeroed`), not the stack. | `STACK_ALLOC_BYTES_MAX` in `axle_common::limits`, read by `alloc_routing`. |

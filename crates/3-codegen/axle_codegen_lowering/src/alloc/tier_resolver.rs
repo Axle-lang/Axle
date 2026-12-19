@@ -59,10 +59,10 @@ impl TierOps {
 /// An internal error when `strategy` is a storage-only tier.
 pub(crate) fn resolve_tier(strategy: HirAllocStrategy) -> Result<TierOps, CodegenError> {
     let (kind, allocator) = match strategy {
-        HirAllocStrategy::LibcMalloc => (TierKind::Libc, symbol::MALLOC),
-        HirAllocStrategy::LibcCalloc => (TierKind::Libc, symbol::CALLOC),
-        HirAllocStrategy::HugeAlloc => (TierKind::Huge, symbol::HUGE_ALLOC),
-        HirAllocStrategy::HugeCalloc => (TierKind::Huge, symbol::HUGE_CALLOC),
+        HirAllocStrategy::LibcUnzeroed => (TierKind::Libc, symbol::MALLOC),
+        HirAllocStrategy::LibcZeroed => (TierKind::Libc, symbol::CALLOC),
+        HirAllocStrategy::HugeUnzeroed => (TierKind::Huge, symbol::HUGE_ALLOC),
+        HirAllocStrategy::HugeZeroed => (TierKind::Huge, symbol::HUGE_CALLOC),
         HirAllocStrategy::SharedAlloc => (TierKind::Shared, symbol::SHARED_ALLOC),
         HirAllocStrategy::StackAlloca
         | HirAllocStrategy::ArenaBump

@@ -164,7 +164,7 @@ fn tier_of(program: &HirProgram, name: &str) -> HirAllocStrategy {
 fn is_libc(tier: HirAllocStrategy) -> bool {
     matches!(
         tier,
-        HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc
+        HirAllocStrategy::LibcUnzeroed | HirAllocStrategy::LibcZeroed
     )
 }
 

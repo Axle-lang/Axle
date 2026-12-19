@@ -574,7 +574,7 @@ fn test_tier_twisted_release_returned_buffer_is_not_freed_by_its_function() {
     assert!(
         matches!(
             tier,
-            HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc
+            HirAllocStrategy::LibcUnzeroed | HirAllocStrategy::LibcZeroed
         ),
         "a returned buffer takes the heap, not {tier:?}"
     );
@@ -616,7 +616,7 @@ fn test_tier_twisted_release_huge_zeroed_buffer_at_the_floor_frees_through_huge_
     );
     let lines = filed(&source).lines;
     assert!(
-        lines.iter().any(|line| line.detail.contains("HugeCalloc")),
+        lines.iter().any(|line| line.detail.contains("HugeZeroed")),
         "the zeroed floor takes the zeroed huge tier: {lines:?}"
     );
 }
@@ -631,7 +631,9 @@ fn test_tier_twisted_release_huge_nonzero_buffer_at_the_floor_frees_through_huge
     );
     let lines = filed(&source).lines;
     assert!(
-        lines.iter().any(|line| line.detail.contains("HugeAlloc")),
+        lines
+            .iter()
+            .any(|line| line.detail.contains("HugeUnzeroed")),
         "the non-zero floor takes the huge tier: {lines:?}"
     );
 }

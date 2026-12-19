@@ -61,7 +61,7 @@ fn non_replicable_small_zero_count_routes_libc_malloc_for_oversize() {
     let count = lit_int(4, HirType::I64);
     assert_eq!(
         decide_array_repeat(&value, &count, FillElision::Written, false),
-        HirAllocStrategy::LibcMalloc
+        HirAllocStrategy::LibcUnzeroed
     );
 }
 
@@ -74,7 +74,7 @@ fn zero_fill_above_stack_threshold_routes_libc_calloc() {
     const _: () = assert!(20_000_u64 * 4 > STACK_ALLOC_BYTES_MAX);
     assert_eq!(
         decide_array_repeat(&value, &count, FillElision::Written, false),
-        HirAllocStrategy::LibcCalloc
+        HirAllocStrategy::LibcZeroed
     );
 }
 
@@ -91,7 +91,7 @@ fn zero_fill_above_huge_threshold_routes_huge_calloc() {
     let count = lit_int(300_000, HirType::I64);
     assert_eq!(
         decide_array_repeat(&value, &count, FillElision::Written, false),
-        HirAllocStrategy::HugeCalloc
+        HirAllocStrategy::HugeZeroed
     );
 }
 
@@ -104,7 +104,7 @@ fn elided_fill_skips_calloc_tier() {
     // malloc.
     assert_eq!(
         decide_array_repeat(&value, &count, FillElision::Elided, false),
-        HirAllocStrategy::LibcMalloc
+        HirAllocStrategy::LibcUnzeroed
     );
 }
 
@@ -156,7 +156,7 @@ fn dynamic_count_routes_libc_malloc() {
     );
     assert_eq!(
         decide_array_repeat(&value, &count, FillElision::Written, false),
-        HirAllocStrategy::LibcMalloc
+        HirAllocStrategy::LibcUnzeroed
     );
 }
 
@@ -219,7 +219,7 @@ fn new_array_huge_total_routes_huge_alloc() {
         confinement: Default::default(),
     };
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::HugeAlloc);
+    assert_eq!(strat, HirAllocStrategy::HugeUnzeroed);
 }
 
 /// A zeroed buffer on the huge tier takes the calloc flavour: the kernel's fresh
@@ -236,7 +236,7 @@ fn test_decide_new_array_huge_zeroed_total_routes_huge_calloc() {
         confinement: Default::default(),
     };
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::HugeCalloc);
+    assert_eq!(strat, HirAllocStrategy::HugeZeroed);
 }
 
 fn confined_new_array(elem: HirType, count: HirExpr) -> HirNewArray {
@@ -293,17 +293,17 @@ fn test_new_array_escaping_dynamic_count_routes_libc_calloc() {
     let mut m = confined_new_array(HirType::I64, dynamic_count());
     m.set_confinement(FrameConfinement::Escapes);
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strat, HirAllocStrategy::LibcZeroed);
 }
 
 #[test]
 fn new_array_confined_owning_element_routes_libc_calloc() {
     let m = confined_new_array(HirType::String, lit_int(16, HirType::I64));
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strat, HirAllocStrategy::LibcZeroed);
     let dynamic = confined_new_array(HirType::String, dynamic_count());
     let (strat, _) = decide_new_array(&dynamic, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strat, HirAllocStrategy::LibcZeroed);
 }
 
 // --- Router-level tests: the `HirVisitMut` that *stamps* the strategy
@@ -347,7 +347,7 @@ mod router {
     fn test_router_heap_alloc_stamps_libc_malloc() {
         let e = route(HirExprKind::HeapAlloc(alloc_payload()));
         match e.kind {
-            HirExprKind::HeapAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::LibcMalloc),
+            HirExprKind::HeapAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::LibcUnzeroed),
             _ => panic!("expected HeapAlloc"),
         }
     }
@@ -356,7 +356,7 @@ mod router {
     fn test_router_stack_alloc_stamps_libc_malloc() {
         let e = route(HirExprKind::StackAlloc(alloc_payload()));
         match e.kind {
-            HirExprKind::StackAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::LibcMalloc),
+            HirExprKind::StackAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::LibcUnzeroed),
             _ => panic!("expected StackAlloc"),
         }
     }

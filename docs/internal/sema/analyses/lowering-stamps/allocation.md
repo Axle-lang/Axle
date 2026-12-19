@@ -62,7 +62,7 @@ the pass sets only a default strategy:
 
 | Variant | Strategy written |
 |---|---|
-| `HeapAlloc`, `StackAlloc` | `LibcMalloc` (the strategy field is not the stack decision; the variant is) |
+| `HeapAlloc`, `StackAlloc` | `LibcUnzeroed` (the strategy field is not the stack decision; the variant is) |
 | `SharedAlloc` | `SharedAlloc` |
 | `ArenaAlloc` | `ArenaBump` |
 
@@ -75,9 +75,9 @@ the classifier and the runtime huge-page allocator read the same constants.
   `Confined` and a constant count of plain scalars whose header-plus-data region
   fits `STACK_ALLOC_BYTES_MAX`, with no runtime guard; `ArenaBump` when
   `lives_in_arena` holds — stamped `Confined`, plain scalars, any other count,
-  never grown; otherwise, above the huge threshold, `HugeCalloc` while
-  `data_init` is `Zeroed` (the kernel's pages are the zeros) and `HugeAlloc` once
-  it is `Unzeroed`, and `LibcMalloc` / `LibcCalloc` below it or on a
+  never grown; otherwise, above the huge threshold, `HugeZeroed` while
+  `data_init` is `Zeroed` (the kernel's pages are the zeros) and `HugeUnzeroed` once
+  it is `Unzeroed`, and `LibcUnzeroed` / `LibcZeroed` below it or on a
   non-constant size.
   The escape pass confines the arena shape outside every loop, or in the body of
   a loop whose turn keeps its arena storage to itself. `loop_arena_scope` later
@@ -90,9 +90,9 @@ the classifier and the runtime huge-page allocator read the same constants.
   scope-exit release (`reclaimed_with_frame`, read by `drop_insertion`) both call
   it, so a buffer the frame or a rewind reclaims is never freed.
 - `ArrayRepeat` takes `StackAlloca` for a byte-replicable fill within the stack
-  threshold, `LibcCalloc` or `HugeCalloc` for a zero fill above it, and
-  `LibcMalloc` or `HugeAlloc` otherwise. An elided-fill buffer skips the fill and
-  is routed by size alone. A `headered` buffer is always `LibcMalloc`.
+  threshold, `LibcZeroed` or `HugeZeroed` for a zero fill above it, and
+  `LibcUnzeroed` or `HugeUnzeroed` otherwise. An elided-fill buffer skips the fill and
+  is routed by size alone. A `headered` buffer is always `LibcUnzeroed`.
 
 **`fill_byte`** is the one byte-replicability decision for an `ArrayRepeat`:
 

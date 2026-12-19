@@ -416,7 +416,7 @@ mod tests {
         expr(HirExprKind::NewArray(HirNewArray {
             elem: HirType::I8,
             count: Box::new(count),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()
@@ -438,7 +438,7 @@ mod tests {
         assert!(!is_huge_tier_alloc(&new_array(expr(
             HirExprKind::IntLiteral(16)
         ))));
-        // A dynamic count routes to LibcMalloc (freed by libc), never huge.
+        // A dynamic count routes to LibcUnzeroed (freed by libc), never huge.
         assert!(!is_huge_tier_alloc(&new_array(expr(HirExprKind::Local(
             LocalId::new(0)
         )))));
@@ -866,7 +866,7 @@ mod tests {
             HirExprKind::ArrayInit(vec![]),
             HirExprKind::ArrayConcat {
                 segments: Vec::new(),
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
                 copy_inc: None,
                 atomicity: Default::default(),
             },
@@ -1080,7 +1080,7 @@ mod tests {
     fn heap_literal_over(element: LocalId) -> HirExpr {
         expr(HirExprKind::HeapArrayInit {
             elements: vec![expr(HirExprKind::Local(element))],
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
         })
     }
 

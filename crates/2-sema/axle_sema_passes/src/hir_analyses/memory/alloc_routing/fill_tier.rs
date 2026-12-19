@@ -19,10 +19,10 @@ pub(super) fn zeroed_libc_buffer_takes_calloc(
     m: &HirNewArray,
 ) -> HirAllocStrategy {
     match strategy {
-        HirAllocStrategy::LibcMalloc
+        HirAllocStrategy::LibcUnzeroed
             if m.data_init == DataInit::Zeroed && m.supersedes.is_none() =>
         {
-            HirAllocStrategy::LibcCalloc
+            HirAllocStrategy::LibcZeroed
         }
         other => other,
     }

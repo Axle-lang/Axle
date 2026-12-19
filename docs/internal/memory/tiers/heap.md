@@ -23,8 +23,8 @@ buffer. Each row names the decider and the release that pairs with the allocator
 |---|---|---|---|
 | `new T(...)` (`HeapAlloc`) | sema default; escape analysis left it on the heap | `malloc` through `emit_struct_malloc` (never the huge tier) | `T::__dtor` if the class has one, then `free` |
 | stdlib handle class (`StdlibFfiHandle`) | sema | the class's native `_new`, an `i64` registry handle, no struct | depends on the class |
-| `T[N](v)` below 2 MiB, not stack-stamped | `alloc_routing` (`LibcMalloc` / `LibcCalloc`) | `malloc` / `calloc` | `free` (`DropArray` with `free_size: None`) |
-| `T[N](v)` at or above 2 MiB | `alloc_routing` (`HugeAlloc` / `HugeCalloc`) | `__axle_runtime_huge_alloc` / `_calloc` | `__axle_runtime_huge_free(base, size)` |
+| `T[N](v)` below 2 MiB, not stack-stamped | `alloc_routing` (`LibcUnzeroed` / `LibcZeroed`) | `malloc` / `calloc` | `free` (`DropArray` with `free_size: None`) |
+| `T[N](v)` at or above 2 MiB | `alloc_routing` (`HugeUnzeroed` / `HugeZeroed`) | `__axle_runtime_huge_alloc` / `_calloc` | `__axle_runtime_huge_free(base, size)` |
 | `new T[n]` on the heap | `alloc_routing::strategy::decide_new_array` plus `DataInit` | `malloc` / `calloc`, or the huge pair above 2 MiB; `[capacity \| length]` header | `free` or huge free; a dynamic `T[]` binding goes through `free_dynamic_array_buffer` |
 | string buffer | the string recycler, not `HirAllocStrategy` | `axle_string_pool_alloc` | `axle_string_free` → `axle_string_pool_free` |
 
@@ -110,7 +110,7 @@ The overflow guard is never elided on the strength of non-negativity: non-negati
 
 A constant count folds through `checked_mul` / `checked_add` ahead of all three: LLVM rejects `mul` / `add` constant *expressions* in bitcode, so a const-count allocation must not emit one.
 
-When the constant total byte size is >= 2 MiB, routing stamps `HirAllocStrategy::HugeAlloc`, or `HugeCalloc` while a `new T[n]` must start zeroed (see [`huge-alloc.md`](huge-alloc.md)).
+When the constant total byte size is >= 2 MiB, routing stamps `HirAllocStrategy::HugeUnzeroed`, or `HugeZeroed` while a `new T[n]` must start zeroed (see [`huge-alloc.md`](huge-alloc.md)).
 
 ## Free path
 

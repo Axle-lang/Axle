@@ -53,7 +53,7 @@ fn lane_load_ir(buffer_len: HirLenSource) -> String {
         HirExprKind::NewArray(HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(BUFFER_ELEMENTS.into())),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()

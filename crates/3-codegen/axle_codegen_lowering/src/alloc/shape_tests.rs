@@ -111,7 +111,7 @@ fn one_stmt_fn(name: &str, params: Vec<HirParameter>, stmt: HirStmt) -> HirFunct
 #[test]
 fn test_resolve_tier_libc_malloc_maps_to_malloc_on_the_libc_tier() {
     let ops =
-        resolve_tier(HirAllocStrategy::LibcMalloc).expect("a libc malloc strategy owns a buffer");
+        resolve_tier(HirAllocStrategy::LibcUnzeroed).expect("a libc malloc strategy owns a buffer");
     assert_eq!(ops.kind, TierKind::Libc);
     assert_eq!(ops.allocator, symbol::MALLOC);
 }
@@ -120,7 +120,7 @@ fn test_resolve_tier_libc_malloc_maps_to_malloc_on_the_libc_tier() {
 #[test]
 fn test_resolve_tier_libc_calloc_maps_to_calloc_on_the_libc_tier() {
     let ops =
-        resolve_tier(HirAllocStrategy::LibcCalloc).expect("a libc calloc strategy owns a buffer");
+        resolve_tier(HirAllocStrategy::LibcZeroed).expect("a libc calloc strategy owns a buffer");
     assert_eq!(ops.kind, TierKind::Libc);
     assert_eq!(ops.allocator, symbol::CALLOC);
 }
@@ -128,7 +128,7 @@ fn test_resolve_tier_libc_calloc_maps_to_calloc_on_the_libc_tier() {
 /// The huge tier allocates through the mapping allocator and releases by size.
 #[test]
 fn test_resolve_tier_huge_alloc_maps_to_the_huge_allocator() {
-    let ops = resolve_tier(HirAllocStrategy::HugeAlloc).expect("a huge strategy owns a buffer");
+    let ops = resolve_tier(HirAllocStrategy::HugeUnzeroed).expect("a huge strategy owns a buffer");
     assert_eq!(ops.kind, TierKind::Huge);
     assert_eq!(ops.allocator, symbol::HUGE_ALLOC);
     assert!(ops.is_huge());
@@ -136,7 +136,7 @@ fn test_resolve_tier_huge_alloc_maps_to_the_huge_allocator() {
 
 #[test]
 fn test_resolve_tier_huge_calloc_maps_to_the_zeroing_huge_allocator() {
-    let ops = resolve_tier(HirAllocStrategy::HugeCalloc).expect("a huge strategy owns a buffer");
+    let ops = resolve_tier(HirAllocStrategy::HugeZeroed).expect("a huge strategy owns a buffer");
     assert_eq!(ops.kind, TierKind::Huge);
     assert_eq!(ops.allocator, symbol::HUGE_CALLOC);
 }
@@ -169,13 +169,13 @@ fn test_resolve_tier_storage_only_strategies_own_no_runtime_buffer() {
 /// Every tier prefixes a dynamic array with the same header the length reads use.
 #[test]
 fn test_resolve_tier_header_size_is_the_array_header_size() {
-    let ops = resolve_tier(HirAllocStrategy::LibcMalloc).expect("a libc strategy owns a buffer");
+    let ops = resolve_tier(HirAllocStrategy::LibcUnzeroed).expect("a libc strategy owns a buffer");
     assert_eq!(ops.header_size, ARRAY_HEADER_SIZE);
 }
 
 #[test]
 fn test_tier_ops_is_huge_is_false_on_the_libc_tier() {
-    let ops = resolve_tier(HirAllocStrategy::LibcMalloc).expect("a libc strategy owns a buffer");
+    let ops = resolve_tier(HirAllocStrategy::LibcUnzeroed).expect("a libc strategy owns a buffer");
     assert!(!ops.is_huge());
 }
 

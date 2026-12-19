@@ -403,7 +403,7 @@ mod tests {
             array_ty.clone(),
             HirExprKind::ArrayConcat {
                 segments,
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
                 copy_inc,
                 atomicity,
             },

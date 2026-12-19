@@ -296,7 +296,7 @@ fn test_receiver_base_ptr_param_and_local_with_one_id_do_not_share_a_cached_load
         HirExprKind::NewArray(HirNewArray {
             elem: HirType::I32,
             count: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(FILL_LEN))),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()

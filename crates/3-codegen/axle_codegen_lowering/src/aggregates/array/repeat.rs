@@ -118,13 +118,13 @@ pub(crate) fn array_repeat<'ctx, 'hir>(
                 .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_FAILED))?;
             Ok(buffer.into())
         }
-        HirAllocStrategy::LibcCalloc | HirAllocStrategy::HugeCalloc => {
+        HirAllocStrategy::LibcZeroed | HirAllocStrategy::HugeZeroed => {
             // The stamped variant picks the allocator its paired free expects.
             let buffer = try_calloc_buffer(cg, elem, count_v, strategy)?
                 .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_CALLOC_FAILED))?;
             Ok(buffer.into())
         }
-        HirAllocStrategy::LibcMalloc | HirAllocStrategy::HugeAlloc => {
+        HirAllocStrategy::LibcUnzeroed | HirAllocStrategy::HugeUnzeroed => {
             let buffer = new_array_buffer(cg, elem, count_v, strategy)?;
             fill_heap_buffer_with(cg, buffer, elem, count_v, v, fill_byte_v)?;
             Ok(buffer.into())
@@ -141,7 +141,7 @@ pub(crate) fn array_repeat<'ctx, 'hir>(
 /// `T[N]` / `T[N](v)` flowing into a dynamic `T[]` slot: a header-bearing buffer
 /// from the shared `new T[n]` path (so the header and user-pointer offset
 /// are laid out in one place), filled as the plain heap `ArrayRepeat` would.
-/// `plan.strategy` is `LibcMalloc` (`decide_array_repeat` forces it for a
+/// `plan.strategy` is `LibcUnzeroed` (`decide_array_repeat` forces it for a
 /// headered buffer), so the paired `FreeArray` / `DropArray` releases it via
 /// `libc::free`.
 fn array_repeat_headered<'ctx, 'hir>(

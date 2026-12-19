@@ -15,7 +15,7 @@ transcribes it. Two dispatch keys carry the decision, one per kind of site:
 | Array buffers (`T[N](v)`, `new T[n]`, `ArrayRepeat`, `ArrayConcat`, …) | `HirAllocStrategy` on the node | `alloc/tier_resolver.rs` and `aggregates/array/` |
 | Object construction (`new T(args)`) | the HIR variant `HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc` | `alloc/heap.rs` (`AllocKind`) |
 
-An object's `strategy` field is not its tier. Sema sets `LibcMalloc` on every
+An object's `strategy` field is not its tier. Sema sets `LibcUnzeroed` on every
 `HeapAlloc` and `StackAlloc` object, as a neutral default, so the variant is the
 only fact that says where an object lives.
 
@@ -23,9 +23,9 @@ only fact that says where an object lives.
 
 ```
 array site ──► HirAllocStrategy ──┬─ StackAlloca ─────► alloca (entry block)
-                                  ├─ LibcMalloc ──────► malloc
-                                  ├─ LibcCalloc ──────► calloc
-                                  ├─ HugeAlloc/HugeCalloc ─► __axle_runtime_huge_*  (`new T[N]`: Calloc while zeroed)
+                                  ├─ LibcUnzeroed ──────► malloc
+                                  ├─ LibcZeroed ──────► calloc
+                                  ├─ HugeUnzeroed/HugeZeroed ─► __axle_runtime_huge_*  (`new T[N]`: Calloc while zeroed)
                                   ├─ ArenaBump ───────► inline bump, axle_arena_alloc_slow
                                   ├─ SharedAlloc ─────► axle_shared_alloc
                                   └─ StdlibFfiHandle ─► the class's native constructor
@@ -48,10 +48,10 @@ not from literals in codegen.
 | Strategy | Codegen emission | Header | Cleanup |
 |---|---|---|---|
 | `StackAlloca` | `alloca [N x T]` (+ optional memset) | none | frame reclaim |
-| `LibcCalloc` | `calloc(1, total)` — one member of the byte total | none | `free` |
-| `HugeCalloc` | `__axle_runtime_huge_calloc(1, total)` | none | `__axle_runtime_huge_free` |
-| `LibcMalloc` | `malloc(count * sizeof T)` (+ optional fill) | none | `free` |
-| `HugeAlloc` | `__axle_runtime_huge_alloc(size)` | none | `__axle_runtime_huge_free` |
+| `LibcZeroed` | `calloc(1, total)` — one member of the byte total | none | `free` |
+| `HugeZeroed` | `__axle_runtime_huge_calloc(1, total)` | none | `__axle_runtime_huge_free` |
+| `LibcUnzeroed` | `malloc(count * sizeof T)` (+ optional fill) | none | `free` |
+| `HugeUnzeroed` | `__axle_runtime_huge_alloc(size)` | none | `__axle_runtime_huge_free` |
 | `ArenaBump` | inline bump, `axle_arena_alloc_slow` on chunk exhaustion | none | frame reclaim |
 | `SharedAlloc` | `axle_shared_alloc` (16-byte refcount header) | yes | `axle_shared_free` |
 | `StdlibFfiHandle` | `__axle_stdlib_<Class>_new(args)` | depends on class | depends on class |
@@ -91,7 +91,7 @@ Object paths converge in `alloc/heap.rs`:
 The array-repeat path skips zero-init when sema stamped `fill_elision` as `Elided`. A `new T[n]`
 clears its data region only when `data_init` is `Zeroed` **and** the stamped tier
 does not hand over zeros itself (`HirAllocStrategy::zeroes_on_allocation`): a
-`HugeCalloc` buffer is allocated through `__axle_runtime_huge_calloc(1, total)`
+`HugeZeroed` buffer is allocated through `__axle_runtime_huge_calloc(1, total)`
 and left alone. A zeroed buffer on the libc tier is one `calloc(1, total)` for the same
 reason: one call to emit and to count, and the byte total stays the **last** operand,
 where it sits on a plain `malloc`, so a reader of the size operand sees the total and

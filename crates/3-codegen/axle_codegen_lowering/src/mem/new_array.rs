@@ -68,7 +68,7 @@ mod grow;
 /// checked size arithmetic unless the proof carries a ceiling that discharges it.
 ///
 /// `strategy` is the sema-stamped tier. A constant `new T[N]` whose total
-/// reaches `HUGE_PAGE_MIN_BYTES` is stamped [`HirAllocStrategy::HugeAlloc`] and
+/// reaches `HUGE_PAGE_MIN_BYTES` is stamped [`HirAllocStrategy::HugeUnzeroed`] and
 /// must come from `__axle_runtime_huge_alloc`, because the paired scope-exit
 /// `DropArray { free_size: Some(total) }` releases it via
 /// `__axle_runtime_huge_free` (an `munmap` on Linux); libc `malloc` there would
@@ -265,10 +265,10 @@ fn new_array_core_with<'ctx, 'hir>(
     }
     let handle = match strategy {
         HirAllocStrategy::SharedAlloc => base,
-        HirAllocStrategy::LibcMalloc
-        | HirAllocStrategy::LibcCalloc
-        | HirAllocStrategy::HugeAlloc
-        | HirAllocStrategy::HugeCalloc => elements,
+        HirAllocStrategy::LibcUnzeroed
+        | HirAllocStrategy::LibcZeroed
+        | HirAllocStrategy::HugeUnzeroed
+        | HirAllocStrategy::HugeZeroed => elements,
         HirAllocStrategy::StackAlloca
         | HirAllocStrategy::ArenaBump
         | HirAllocStrategy::StdlibFfiHandle => {
@@ -278,9 +278,9 @@ fn new_array_core_with<'ctx, 'hir>(
     Ok(handle.into())
 }
 
-/// The raw `[ header | data ]` buffer for the sema-stamped tier. `HugeAlloc` is
+/// The raw `[ header | data ]` buffer for the sema-stamped tier. `HugeUnzeroed` is
 /// `__axle_runtime_huge_alloc(i64)` (freed by `__axle_runtime_huge_free`);
-/// `LibcMalloc` goes through the shared `malloc` choke point so the module
+/// `LibcUnzeroed` goes through the shared `malloc` choke point so the module
 /// carries one `malloc` signature.
 ///
 /// `new T[count]` is uninitialised, so only the malloc-family tiers back it.
@@ -295,7 +295,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
     align: ProvenAlignment,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     match strategy {
-        HirAllocStrategy::HugeAlloc => {
+        HirAllocStrategy::HugeUnzeroed => {
             let huge = cg.declare_runtime(ops.allocator)?;
             // The huge tier is stamped only for a constant total, so the byte
             // count can be stated to LLVM.
@@ -310,7 +310,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
         // so one member of `total` bytes states the request without a second
         // multiply, and the byte total stays the last operand, where it sits on a
         // plain `malloc` call.
-        HirAllocStrategy::HugeCalloc | HirAllocStrategy::LibcCalloc => {
+        HirAllocStrategy::HugeZeroed | HirAllocStrategy::LibcZeroed => {
             let calloc = cg.declare_runtime(ops.allocator)?;
             let i64_ty = cg.types().int(IntBits::B64);
             let one_member = cg.ir().const_exact(i64_ty, 1)?;
@@ -321,7 +321,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
                 total.zero_extended(),
             )
         }
-        HirAllocStrategy::LibcMalloc => cg.emit_libc_malloc(total, align),
+        HirAllocStrategy::LibcUnzeroed => cg.emit_libc_malloc(total, align),
         // `share new T[n]`: aborts on OOM, and returns the payload
         // past the refcount header, where the array header is laid.
         HirAllocStrategy::SharedAlloc => {
@@ -489,7 +489,7 @@ mod tests {
             vec![param(0, "n", HirType::I32)],
             new_array(
                 count_param(),
-                HirAllocStrategy::LibcMalloc,
+                HirAllocStrategy::LibcUnzeroed,
                 ArrayCountCheck::RequireNonNegative,
                 DataInit::Unzeroed,
                 None,
@@ -508,7 +508,7 @@ mod tests {
             vec![param(0, "n", HirType::I32)],
             new_array(
                 count_param(),
-                HirAllocStrategy::LibcMalloc,
+                HirAllocStrategy::LibcUnzeroed,
                 ArrayCountCheck::None,
                 DataInit::Unzeroed,
                 None,
@@ -528,7 +528,7 @@ mod tests {
             vec![],
             new_array(
                 literal(FOUR_ELEMENTS),
-                HirAllocStrategy::LibcMalloc,
+                HirAllocStrategy::LibcUnzeroed,
                 ArrayCountCheck::None,
                 DataInit::Zeroed,
                 None,
@@ -552,7 +552,7 @@ mod tests {
             vec![],
             new_array(
                 literal(FOUR_ELEMENTS),
-                HirAllocStrategy::LibcCalloc,
+                HirAllocStrategy::LibcZeroed,
                 ArrayCountCheck::None,
                 DataInit::Zeroed,
                 None,
@@ -576,7 +576,7 @@ mod tests {
             vec![],
             new_array(
                 literal(FOUR_ELEMENTS),
-                HirAllocStrategy::LibcMalloc,
+                HirAllocStrategy::LibcUnzeroed,
                 ArrayCountCheck::None,
                 DataInit::Unzeroed,
                 None,
@@ -620,7 +620,7 @@ mod tests {
             vec![],
             new_array(
                 literal(NO_ELEMENTS),
-                HirAllocStrategy::LibcMalloc,
+                HirAllocStrategy::LibcUnzeroed,
                 ArrayCountCheck::None,
                 DataInit::Unzeroed,
                 None,
@@ -664,7 +664,7 @@ mod tests {
     #[test]
     fn test_new_array_superseding_zeroed_buffer_clears_only_the_grown_tail() {
         let ir = compile_ir(&superseding_program(
-            HirAllocStrategy::LibcMalloc,
+            HirAllocStrategy::LibcUnzeroed,
             DataInit::Zeroed,
         ));
         assert!(
@@ -689,7 +689,7 @@ mod tests {
     #[test]
     fn test_new_array_superseding_unzeroed_buffer_leaves_the_tail_alone() {
         let ir = compile_ir(&superseding_program(
-            HirAllocStrategy::LibcMalloc,
+            HirAllocStrategy::LibcUnzeroed,
             DataInit::Unzeroed,
         ));
         assert!(

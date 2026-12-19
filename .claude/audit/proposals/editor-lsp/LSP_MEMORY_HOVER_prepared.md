@@ -22,7 +22,7 @@
 > design decisions remain open except the two flagged in §9.
 >
 > **Pre-flight verified against the live tree:**
-> - `axle_hir::HirAllocStrategy` — 8 variants, `Default = LibcMalloc`, re-exported at crate root (`crates/0-base/axle_hir/src/program/model/alloc_strategy.rs:16`).
+> - `axle_hir::HirAllocStrategy` — 8 variants, `Default = LibcUnzeroed`, re-exported at crate root (`crates/0-base/axle_hir/src/program/model/alloc_strategy.rs:16`).
 > - `HirExprKind::IntLiteral(i128)` (`crates/0-base/axle_hir/src/expr/mod.rs:165`) — `IntLiteral(1)` compiles (used in §3 unit test).
 > - `HirVisit::visit_expr(&mut self, expr: &HirExpr)` + `axle_hir::walk_hir_expr(self, expr)` — both used today by `memory.rs::MutFinder`; root re-exports.
 > - `axle_lsp::analysis::analyze_once(&str, &str) -> AnalysisReport` (`analysis.rs:64`, pub) and `Document::new(&str, i32)` (`document.rs:79`) — exact harness used by `tests/hover_memory.rs`.
@@ -48,7 +48,7 @@ Corrections (these change the whole approach):
 
 ### The one subtlety that matters
 
-`alloc_routing::run` stamps `HirAllocation.strategy = LibcMalloc` for **both**
+`alloc_routing::run` stamps `HirAllocation.strategy = LibcUnzeroed` for **both**
 `HeapAlloc` *and* `StackAlloc` object allocations — the field is a misleading
 default on `StackAlloc`. The **escape decision is encoded in the variant kind**
 (`StackAlloc` vs `HeapAlloc`), not in the strategy field, for object `new`.
@@ -57,11 +57,11 @@ for the array forms (`NewArray`, `ArrayRepeat`). The `alloc_strategy_of`
 helper in §3 handles this: it hard-maps `StackAlloc(_) → StackAlloca`.
 
 Verified definitions:
-- `crates/0-base/axle_hir/src/program/model/alloc_strategy.rs:16` — `HirAllocStrategy` (8 variants: `StackAlloca, LibcCalloc, HugeCalloc, LibcMalloc, HugeAlloc, ArenaBump, SharedAlloc, StdlibFfiHandle`). `Default = LibcMalloc`. Re-exported as `axle_hir::HirAllocStrategy`.
+- `crates/0-base/axle_hir/src/program/model/alloc_strategy.rs:16` — `HirAllocStrategy` (8 variants: `StackAlloca, LibcZeroed, HugeZeroed, LibcUnzeroed, HugeUnzeroed, ArenaBump, SharedAlloc, StdlibFfiHandle`). `Default = LibcUnzeroed`. Re-exported as `axle_hir::HirAllocStrategy`.
 - `crates/0-base/axle_hir/src/expr/mod.rs:243-292` — the 6 alloc variants. `StackAlloc/HeapAlloc/SharedAlloc(HirAllocation)`, `ArenaAlloc(HirArenaAllocation)`, `NewArray(HirNewArray)`, `ArrayRepeat { value, count, uninit_ok, strategy }`.
 - `HirAllocation.strategy: HirAllocStrategy` and `HirArenaAllocation.strategy: HirAllocStrategy` (always `ArenaBump`). `HirNewArray.strategy`. (`crates/0-base/axle_hir/src/expr/payloads/alloc.rs:65,157,248`)
 - `alloc_routing::run` is a row of the analyses table: `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs:97`.
-- The `LibcMalloc`-on-`StackAlloc` subtlety above is at `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/router.rs:L29` (the arm), pinned by `alloc_routing/tests.rs:L351-L358`.
+- The `LibcUnzeroed`-on-`StackAlloc` subtlety above is at `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/router.rs:L29` (the arm), pinned by `alloc_routing/tests.rs:L351-L358`.
 
 ---
 
@@ -123,7 +123,7 @@ no unwrap/panic, no temporal markers). Copy verbatim.
 //! Entry: `alloc_strategy_of` maps an expression kind to its finalised
 //! strategy (or `None` for a non-allocation). For object allocations the
 //! escape decision lives in the *variant kind* — `alloc_routing` leaves
-//! `HirAllocation.strategy` at its `LibcMalloc` default on a `StackAlloc`
+//! `HirAllocation.strategy` at its `LibcUnzeroed` default on a `StackAlloc`
 //! — so `StackAlloc` is mapped to `StackAlloca` directly; only the array
 //! forms read the `strategy` field.
 
@@ -134,7 +134,7 @@ use axle_hir::{HirAllocStrategy, HirExprKind};
 pub fn alloc_strategy_of(kind: &HirExprKind) -> Option<HirAllocStrategy> {
     Some(match kind {
         // Escape analysis encodes the stack decision in the *variant*;
-        // the `strategy` field stays at its `LibcMalloc` default here.
+        // the `strategy` field stays at its `LibcUnzeroed` default here.
         HirExprKind::StackAlloc(_) => HirAllocStrategy::StackAlloca,
         // Object heap / shared allocations carry the real strategy.
         HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => a.strategy,
@@ -152,10 +152,10 @@ pub fn tier_word(s: HirAllocStrategy) -> &'static str {
     match s {
         HirAllocStrategy::StackAlloca => "stack",
         HirAllocStrategy::ArenaBump => "arena",
-        HirAllocStrategy::LibcMalloc => "heap",
-        HirAllocStrategy::LibcCalloc => "heap (calloc)",
-        HirAllocStrategy::HugeAlloc => "heap (huge)",
-        HirAllocStrategy::HugeCalloc => "heap (huge, calloc)",
+        HirAllocStrategy::LibcUnzeroed => "heap",
+        HirAllocStrategy::LibcZeroed => "heap (calloc)",
+        HirAllocStrategy::HugeUnzeroed => "heap (huge)",
+        HirAllocStrategy::HugeZeroed => "heap (huge, calloc)",
         HirAllocStrategy::SharedAlloc => "shared",
         HirAllocStrategy::StdlibFfiHandle => "handle",
     }
@@ -171,8 +171,8 @@ fn badge(s: HirAllocStrategy) -> &'static str {
     match s {
         HirAllocStrategy::StackAlloca => "🟢",
         HirAllocStrategy::ArenaBump => "🟡",
-        HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc => "⚪",
-        HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc => "🟠",
+        HirAllocStrategy::LibcUnzeroed | HirAllocStrategy::LibcZeroed => "⚪",
+        HirAllocStrategy::HugeUnzeroed | HirAllocStrategy::HugeZeroed => "🟠",
         HirAllocStrategy::SharedAlloc | HirAllocStrategy::StdlibFfiHandle => "🔵",
     }
 }
@@ -187,14 +187,14 @@ fn description(s: HirAllocStrategy) -> &'static str {
         HirAllocStrategy::ArenaBump => {
             "Bump-allocated in the function arena. Bulk-freed at scope exit; no individual destructor."
         }
-        HirAllocStrategy::LibcMalloc => {
+        HirAllocStrategy::LibcUnzeroed => {
             "Escapes the scope or carries a destructor. Single owner, freed when it leaves scope."
         }
-        HirAllocStrategy::LibcCalloc => "Zero-initialised heap allocation via `calloc`.",
-        HirAllocStrategy::HugeAlloc => {
+        HirAllocStrategy::LibcZeroed => "Zero-initialised heap allocation via `calloc`.",
+        HirAllocStrategy::HugeUnzeroed => {
             "Large allocation (≥ 2 MiB) via `mmap` + `MADV_HUGEPAGE`."
         }
-        HirAllocStrategy::HugeCalloc => {
+        HirAllocStrategy::HugeZeroed => {
             "Zero-initialised large allocation via `mmap` + `MADV_HUGEPAGE`."
         }
         HirAllocStrategy::SharedAlloc => {
@@ -228,10 +228,10 @@ mod tests {
         // Exhaustive: a new variant must force this list to update.
         for s in [
             HirAllocStrategy::StackAlloca,
-            HirAllocStrategy::LibcCalloc,
-            HirAllocStrategy::HugeCalloc,
-            HirAllocStrategy::LibcMalloc,
-            HirAllocStrategy::HugeAlloc,
+            HirAllocStrategy::LibcZeroed,
+            HirAllocStrategy::HugeZeroed,
+            HirAllocStrategy::LibcUnzeroed,
+            HirAllocStrategy::HugeUnzeroed,
             HirAllocStrategy::ArenaBump,
             HirAllocStrategy::SharedAlloc,
             HirAllocStrategy::StdlibFfiHandle,
@@ -533,13 +533,13 @@ code compiles:
 
 **Remaining (decide at implementation, both low-risk):**
 - **Q1 — error recovery:** `run_analyses()` runs only when `errors.is_empty()`.
-  On a sema error the strategy fields keep their `Default` (`LibcMalloc`), so
+  On a sema error the strategy fields keep their `Default` (`LibcUnzeroed`), so
   hover would read "heap" even for would-be-stack allocations. Acceptable for
   MVP (the file is broken anyway, and `hover_at` reads only the *current*
   report, never `last_good`). No action; just be aware the stack test needs a
   clean sample.
 - **Q2 — `StdlibFfiHandle` in practice:** `alloc_routing` never *assigns*
-  `StdlibFfiHandle` (it defaults stdlib-handle `new` to `LibcMalloc` and lets
+  `StdlibFfiHandle` (it defaults stdlib-handle `new` to `LibcUnzeroed` and lets
   codegen short-circuit). A stdlib `new File(...)` may therefore surface as
   `: heap`, or be a `Call(Constructor)` with no alloc node at all (→ no hint).
   The `tier_word`/`badge`/`description` arms cover `StdlibFfiHandle` for

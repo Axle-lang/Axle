@@ -34,9 +34,9 @@ pub fn next_enum_discriminant(previous: i128) -> i128 {
 ///
 /// One type for the whole pipeline: the parser records the form the program
 /// wrote (`new T[n]` or `new unzeroed T[n]`), sema stamps the same type on the
-/// `HirNewArray` and may relax it, and codegen reads it. Orthogonal to where the
-/// buffer lives (`HirAllocStrategy`): the strategy says *where*, this says *what
-/// its slots contain*.
+/// `HirNewArray` and may relax it, and codegen reads it. It is the
+/// program-level fact behind the `Zeroed` / `Unzeroed` flavour of the heap
+/// tiers of `HirAllocStrategy`, which `alloc_routing` derives from it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum DataInit {
     /// Every byte reads zero. A slot nobody wrote is a null, so the scope-exit

@@ -133,9 +133,9 @@ fn test_tier_journal_an_owning_element_names_what_it_owns() {
 fn test_tier_journal_a_repeat_files_the_tier_its_size_routes_to() {
     let cases = [
         (512, "0", "StackAlloca"),
-        (100_000, "0", "LibcCalloc"),
-        (300_000, "0", "HugeCalloc"),
-        (300_000, "5", "HugeAlloc"),
+        (100_000, "0", "LibcZeroed"),
+        (300_000, "0", "HugeZeroed"),
+        (300_000, "5", "HugeUnzeroed"),
     ];
     for (count, value, tier) in cases {
         let lines = tier_lines(&repeat_of(count, value));

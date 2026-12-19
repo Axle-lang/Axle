@@ -29,7 +29,7 @@ fn fresh_payload() -> HirStmt {
     let buffer = expr(HirExprKind::NewArray(HirNewArray {
         elem: HirType::I8,
         count: Box::new(expr(HirExprKind::IntLiteral(BUFFER_LENGTH))),
-        strategy: HirAllocStrategy::LibcMalloc,
+        strategy: HirAllocStrategy::LibcUnzeroed,
         count_proof: Box::new(ArrayCountProof {
             check: ArrayCountCheck::None,
             ..Default::default()

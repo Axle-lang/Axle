@@ -456,7 +456,7 @@ fn copy_statements(copy: HirStmt) -> Vec<HirStmt> {
 fn idiom(copy: HirStmt) -> HirBlock {
     let mut stmts = vec![
         decl_old(),
-        alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+        alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
     ];
     stmts.extend(copy_statements(copy));
     stmts.push(free_old(ArrayElementCleanup::None));
@@ -467,7 +467,7 @@ fn idiom(copy: HirStmt) -> HirBlock {
 /// release the old block, publish.
 fn published_idiom(copy: HirStmt) -> HirBlock {
     let mut stmts = vec![bind_alloc_stmt(
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
         DataInit::Unzeroed,
     )];
     stmts.extend(copy_statements(copy));
@@ -498,7 +498,7 @@ fn snapshot_field() -> HirStmt {
 /// snapshot.
 fn published_after_idiom(copy: HirStmt) -> HirBlock {
     let mut stmts = vec![bind_alloc_stmt(
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
         DataInit::Unzeroed,
     )];
     stmts.extend(copy_statements(copy));
@@ -890,7 +890,7 @@ fn test_realloc_idiom_element_cleanup_free_is_refused() {
     let mut block = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             bulk_copy(),
             free_old(ArrayElementCleanup::RefcountDec(
                 None,
@@ -909,7 +909,7 @@ fn test_realloc_idiom_non_libc_tier_is_refused() {
     let mut block = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::HugeAlloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::HugeUnzeroed, DataInit::Unzeroed),
             bulk_copy(),
             free_old(ArrayElementCleanup::None),
         ],
@@ -957,7 +957,7 @@ fn test_realloc_idiom_zeroed_scalar_allocation_is_stamped() {
     let mut block = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Zeroed),
+            alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Zeroed),
             bulk_copy(),
             free_old(ArrayElementCleanup::None),
         ],
@@ -978,7 +978,7 @@ fn test_realloc_idiom_zeroed_owning_allocation_is_refused() {
         vec![
             decl_old(),
             with_element(
-                alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Zeroed),
+                alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Zeroed),
                 HirType::String,
             ),
             bulk_copy(),
@@ -1077,7 +1077,7 @@ fn test_realloc_idiom_without_a_free_is_refused() {
     let mut block = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             bulk_copy(),
         ],
         sp(),
@@ -1094,7 +1094,7 @@ fn test_realloc_idiom_without_a_copy_is_refused() {
     let mut block = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             free_old(ArrayElementCleanup::None),
         ],
         sp(),
@@ -1171,7 +1171,7 @@ const PUBLISHED_LOCAL: u32 = 5;
 #[test]
 fn test_realloc_idiom_local_place_released_after_the_store_is_folded() {
     let mut stmts = vec![bind_alloc_stmt(
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
         DataInit::Unzeroed,
     )];
     stmts.extend(copy_statements(array_copy(
@@ -1237,7 +1237,7 @@ fn test_realloc_idiom_published_temp_tolerates_an_inert_binding_before_the_copy(
     // block — the three things the window forbids.
     let mut block = HirBlock::new(
         vec![
-            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            bind_alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             HirStmt::new(
                 HirStmtKind::VariableDecl(HirVariableDecl {
                     local: LocalId::new(1),
@@ -1265,7 +1265,7 @@ fn test_realloc_idiom_published_temp_with_a_call_before_the_copy_is_refused() {
     // place hangs off and read a buffer `realloc` has already moved.
     let mut block = HirBlock::new(
         vec![
-            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            bind_alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             HirStmt::new(
                 HirStmtKind::VariableDecl(HirVariableDecl {
                     local: LocalId::new(1),
@@ -1302,7 +1302,7 @@ fn test_realloc_idiom_published_temp_without_the_publication_is_refused() {
     // the replacement went.
     let mut block = HirBlock::new(
         vec![
-            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            bind_alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             bulk_copy_into_temp(),
             free_field(),
             free_field(),
@@ -1320,7 +1320,7 @@ fn test_realloc_idiom_published_temp_copy_from_another_buffer_is_refused() {
     // bytes and the copy could not be deleted.
     let mut block = HirBlock::new(
         vec![
-            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            bind_alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             array_copy(local(2), local(7)),
             free_field(),
             publish(),
@@ -1431,7 +1431,7 @@ fn test_realloc_idiom_copy_loop_counter_starting_above_zero_is_refused() {
             vec![
                 decl_old(),
                 counter_at(start),
-                alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Zeroed),
+                alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Zeroed),
                 copy_while(false),
                 free_old(ArrayElementCleanup::None),
             ],
@@ -1491,7 +1491,7 @@ fn test_realloc_idiom_copy_loop_counter_reset_to_zero_is_folded() {
         vec![
             decl_old(),
             counter_at(COUNTER_ABOVE_ZERO),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             set_counter(COUNTER_START),
             copy_while(false),
             free_old(ArrayElementCleanup::None),
@@ -1512,7 +1512,7 @@ fn test_realloc_idiom_copy_loop_counter_set_outside_the_block_is_refused() {
     let mut block = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             copy_while(false),
             free_old(ArrayElementCleanup::None),
         ],
@@ -1645,7 +1645,7 @@ fn test_realloc_idiom_publishing_a_buffer_over_itself_is_refused() {
     );
     let mut block = HirBlock::new(
         vec![
-            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            bind_alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             array_copy(local(2), local(2)),
             free_of(local(2), ArrayElementCleanup::None),
             self_publish,
@@ -1783,7 +1783,7 @@ fn test_journal_guarded_copy_says_one_comparison_stands_in_front() {
 fn test_journal_block_without_a_grow_shape_names_both_spellings() {
     let block = HirBlock::new(
         vec![
-            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            bind_alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             free_field(),
         ],
         sp(),
@@ -1796,7 +1796,7 @@ fn test_journal_release_that_tears_down_elements_names_the_cleanup() {
     let block = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             bulk_copy(),
             free_old(ArrayElementCleanup::RefcountDec(
                 None,
@@ -1813,7 +1813,7 @@ fn test_journal_overwritten_allocation_in_another_tier_names_the_tier() {
     let block = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::HugeAlloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::HugeUnzeroed, DataInit::Unzeroed),
             bulk_copy(),
             free_old(ArrayElementCleanup::None),
         ],
@@ -1826,7 +1826,7 @@ fn test_journal_overwritten_allocation_in_another_tier_names_the_tier() {
 fn test_journal_published_allocation_in_another_tier_names_the_tier() {
     let block = HirBlock::new(
         vec![
-            bind_alloc_stmt(HirAllocStrategy::HugeAlloc, DataInit::Unzeroed),
+            bind_alloc_stmt(HirAllocStrategy::HugeUnzeroed, DataInit::Unzeroed),
             bulk_copy_into_temp(),
             free_field(),
             publish(),
@@ -1847,7 +1847,7 @@ fn test_journal_grow_without_a_copy_names_the_prefix_premise() {
     let block = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             free_old(ArrayElementCleanup::None),
         ],
         sp(),
@@ -1860,7 +1860,7 @@ fn test_journal_copy_loop_with_an_unproven_counter_names_the_counter() {
     let block = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             copy_while(false),
             free_old(ArrayElementCleanup::None),
         ],
@@ -1891,7 +1891,7 @@ fn test_journal_call_between_allocation_and_copy_names_the_adjacency() {
     );
     let block = HirBlock::new(
         vec![
-            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            bind_alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             call,
             bulk_copy_into_temp(),
             free_field(),
@@ -1926,7 +1926,7 @@ fn test_journal_block_that_does_not_both_allocate_and_release_files_nothing() {
     let mut without_release = HirBlock::new(
         vec![
             decl_old(),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            alloc_stmt(HirAllocStrategy::LibcUnzeroed, DataInit::Unzeroed),
             bulk_copy(),
         ],
         sp(),

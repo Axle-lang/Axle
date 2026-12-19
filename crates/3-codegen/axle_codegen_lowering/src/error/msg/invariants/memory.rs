@@ -139,7 +139,7 @@ pub const ARRAY_REPEAT_STACK_ALLOCA_FAILED: &str =
     "array_repeat: sema picked StackAlloca but try_stack_alloc_buffer rejected the count/size";
 /// A calloc-tier repeat whose count or size the calloc door refused.
 pub const ARRAY_REPEAT_CALLOC_FAILED: &str =
-    "array_repeat: sema picked LibcCalloc/HugeCalloc but try_calloc_buffer rejected the count/size";
+    "array_repeat: sema picked LibcZeroed/HugeZeroed but try_calloc_buffer rejected the count/size";
 /// An `ArrayRepeat` stamped with a strategy it cannot take.
 pub const ARRAY_REPEAT_UNEXPECTED_STRATEGY: &str =
     "array_repeat: sema stamped a strategy variant that cannot occur on an ArrayRepeat node";
@@ -171,7 +171,7 @@ pub const NEW_ARRAY_FRAME_SLOT_NEEDS_HEAP: &str =
 /// The huge tier on a dynamic count, which sema stamps only for constants.
 pub const NEW_ARRAY_BUFFER_HUGE_DYNAMIC: &str =
     "new_array_buffer: the huge tier reached the dynamic-count fallback, but sema stamps \
-     HugeAlloc only for constant counts — freeing a libc-malloc'd buffer with munmap would corrupt \
+     HugeUnzeroed only for constant counts — freeing a libc-malloc'd buffer with munmap would corrupt \
      the heap, so the mismatch is refused instead of collapsed to libc";
 /// A realloc's superseded buffer that did not lower to a pointer.
 pub const NEW_ARRAY_SUPERSEDED_NOT_A_POINTER: &str =

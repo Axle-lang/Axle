@@ -39,7 +39,7 @@ impl NewArrayAccount {
             (ArrayHolder::Owned, HirAllocStrategy::StackAlloca | HirAllocStrategy::ArenaBump) => {
                 Outcome::Applied(Reason::FrameConfinedBuffer)
             }
-            (ArrayHolder::Owned, HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc) => {
+            (ArrayHolder::Owned, HirAllocStrategy::HugeUnzeroed | HirAllocStrategy::HugeZeroed) => {
                 Outcome::Applied(Reason::HugeTierExactSize)
             }
             (ArrayHolder::Owned, _) => match has_static_total(m) {
@@ -128,7 +128,7 @@ pub(super) fn record_array_repeat(
     let outcome = match (headered, static_total, strategy) {
         (true, _, _) => Outcome::Declined(Blocker::BufferStoredInDynamicSlot),
         (false, false, _) => Outcome::Declined(Blocker::SizeNotStatic),
-        (false, true, HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc) => {
+        (false, true, HirAllocStrategy::HugeUnzeroed | HirAllocStrategy::HugeZeroed) => {
             Outcome::Applied(Reason::HugeTierExactSize)
         }
         (false, true, _) => Outcome::Applied(Reason::DeclaringInitConstCount),

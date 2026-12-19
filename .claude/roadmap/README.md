@@ -155,7 +155,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§514` | Language rules the docs do not write down | [`docs.md`](docs.md) |
 | `§515` | A value type cannot be shared: `share a` on a struct is the intended door, and it is refused | [`bugs.md`](bugs.md) |
 | `§501` | Corpus sweeps redo the same compilations | [`tooling.md`](tooling.md) |
-| `§504` | `HirAllocStrategy` restates `DataInit` in libc vocabulary | [`refactor.md`](refactor.md) |
 | `§57` | On a unix without `futex`, waiting on the synchronisation primitives is a nap | [`tooling.md`](tooling.md) |
 | `§70` | `ptr<T>` is not a first-class type: neither auto-dereference nor `p + n` | [`features.md`](features.md) |
 | `§71` | No block carries a value, so `unsafe` is not an expression | [`features.md`](features.md) |

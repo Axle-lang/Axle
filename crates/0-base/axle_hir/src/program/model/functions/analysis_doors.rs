@@ -544,7 +544,7 @@ mod tests {
     fn test_array_form_doors_refuse_a_form_they_do_not_write() {
         let mut other = HirExprKind::IntLiteral(0);
         assert_eq!(
-            other.set_array_form_strategy(HirAllocStrategy::LibcMalloc),
+            other.set_array_form_strategy(HirAllocStrategy::LibcUnzeroed),
             ArrayFormWrite::NotThisForm
         );
         assert_eq!(

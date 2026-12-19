@@ -514,7 +514,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 ty: class,
                 args: vec![],
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
                 ctor: Default::default(),
                 escape: Default::default(),
                 unwind: Default::default(),

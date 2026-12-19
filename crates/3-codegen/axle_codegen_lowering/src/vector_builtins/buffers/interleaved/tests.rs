@@ -46,7 +46,7 @@ fn interleaved_program(stride: u8, member: u8) -> HirProgram {
         HirExprKind::NewArray(HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(elements.into())),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()

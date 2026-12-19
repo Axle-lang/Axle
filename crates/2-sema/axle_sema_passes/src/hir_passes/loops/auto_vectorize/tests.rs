@@ -1152,7 +1152,7 @@ fn fresh_buffer(id: u32) -> HirStmt {
         HirExprKind::NewArray(HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(RECORD_BUFFER_ELEMENTS)),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()

@@ -222,7 +222,7 @@ fn with_count(template: &str, count: u64) -> String {
 fn is_libc(tier: HirAllocStrategy) -> bool {
     matches!(
         tier,
-        HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc
+        HirAllocStrategy::LibcUnzeroed | HirAllocStrategy::LibcZeroed
     )
 }
 
@@ -296,7 +296,7 @@ fn test_tier_array_huge_constant_confined_is_arena_bumped() {
 #[test]
 fn test_tier_array_huge_constant_returned_is_huge_calloc() {
     let tier = tier_of(&with_count(RETURNED_CONSTANT_BUFFER, huge_count()));
-    assert_eq!(tier, HirAllocStrategy::HugeCalloc);
+    assert_eq!(tier, HirAllocStrategy::HugeZeroed);
 }
 
 /// An escaping buffer of a count only known at run time can never be proven

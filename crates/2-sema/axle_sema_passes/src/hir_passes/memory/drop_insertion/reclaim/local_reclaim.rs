@@ -278,7 +278,7 @@ mod tests {
             HirExprKind::NewArray(HirNewArray {
                 elem: HirType::I8,
                 count: Box::new(expr(HirExprKind::IntLiteral(3_000_000), HirType::I64)),
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
                 count_proof: Box::new(ArrayCountProof {
                     check: ArrayCountCheck::None,
                     ..Default::default()
@@ -633,7 +633,7 @@ mod tests {
                 ctor_fid: None,
                 ty: TypeId::new(1),
                 args: vec![local(0)],
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
                 unwind: Default::default(),
             }),
             arr_ty(),
@@ -1164,7 +1164,7 @@ fn resize(n : i64) : i64 {
                 ctor_fid: None,
                 ty: NODE_CLASS,
                 args: vec![],
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
                 unwind: Default::default(),
             }),
             owned_node_ty(),

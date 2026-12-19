@@ -234,7 +234,7 @@ fn test_new_array_runtime_count_is_checked_before_the_allocator_call() {
     let ir = new_array_ir(
         runtime_count(),
         ArrayCountCheck::RequireNonNegative,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
     );
     let guard = first_line_where(&ir, |l| {
         l.trim_start()
@@ -254,7 +254,7 @@ fn test_new_array_proven_count_emits_no_negative_count_guard() {
     let ir = new_array_ir(
         literal_count(),
         ArrayCountCheck::None,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
     );
     assert!(
         !ir.contains(labels::LL_ARR_SIZE_CMP),
@@ -273,7 +273,7 @@ fn test_new_array_allocation_is_null_checked_before_the_header_write() {
     let ir = new_array_ir(
         literal_count(),
         ArrayCountCheck::None,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
     );
     let allocation = first_line_where(&ir, |l| is_call_to(l, "@malloc"));
     let null_test = first_line_where(&ir, |l| {
@@ -295,7 +295,7 @@ fn test_new_array_refused_allocation_aborts_with_the_out_of_memory_message() {
     let ir = new_array_ir(
         literal_count(),
         ArrayCountCheck::None,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
     );
     assert!(
         ir.contains(abi::ARRAY_ALLOC_OUT_OF_MEMORY_MSG),
@@ -318,7 +318,7 @@ fn test_new_array_huge_tier_allocation_is_null_checked() {
     let ir = new_array_ir(
         literal_count(),
         ArrayCountCheck::None,
-        HirAllocStrategy::HugeAlloc,
+        HirAllocStrategy::HugeUnzeroed,
     );
     let allocation = first_line_where(&ir, |l| is_call_to(l, abi::symbol::HUGE_ALLOC));
     let null_test = first_line_where(&ir, |l| {
@@ -338,7 +338,7 @@ fn test_new_array_unproven_ceiling_keeps_the_size_overflow_trap() {
     let ir = new_array_ir_with_ceiling(
         runtime_count(),
         ArrayCountCheck::None,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
         CountCeiling::Unproven,
     );
     assert!(
@@ -355,7 +355,7 @@ fn test_new_array_proven_ceiling_drops_the_size_overflow_trap_but_not_the_sign_g
     let ir = new_array_ir_with_ceiling(
         runtime_count(),
         ArrayCountCheck::RequireNonNegative,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
         CountCeiling::AtMost(SMALL_CEILING),
     );
     assert!(

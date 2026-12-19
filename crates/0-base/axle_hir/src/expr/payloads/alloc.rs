@@ -62,7 +62,7 @@ pub struct HirAllocation {
     /// Routing strategy finalised by
     /// `axle_sema_passes::hir_analyses::alloc_routing`. Codegen
     /// dispatches on the variant; the default
-    /// [`HirAllocStrategy::LibcMalloc`] is overridden by sema for
+    /// [`HirAllocStrategy::LibcUnzeroed`] is overridden by sema for
     /// every reachable allocation site.
     pub strategy: HirAllocStrategy,
     /// Whether this site still owes a constructor call, or had the

@@ -9,7 +9,11 @@
 //! See `axle_sema_passes::hir_analyses::alloc_routing` for the
 //! classifier that fills these fields.
 
-/// Finalised allocation mode. Each variant maps 1:1 onto a precise
+/// Finalised allocation mode. The heap tiers come in a `Zeroed` and an
+/// `Unzeroed` flavour: the tier and what the buffer holds on return are one
+/// verdict, decided together by `alloc_routing` from the `DataInit` /
+/// `FillElision` stamps and the fill value, so codegen picks the call from the
+/// variant alone and the two cannot diverge. Each variant maps 1:1 onto a precise
 /// LLVM emission path — no codegen-side fallback, no post-hoc
 /// inference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -31,24 +35,24 @@ pub enum HirAllocStrategy {
     /// count on the libc tier (`calloc(1, total)`, header included). If
     /// `unzeroed_alloc` has proved that the immediately-following
     /// initialisation overwrites every element, sema downgrades to
-    /// [`Self::LibcMalloc`].
-    LibcCalloc,
+    /// [`Self::LibcUnzeroed`].
+    LibcZeroed,
 
     /// `__axle_runtime_huge_calloc(count, size)` — mmap +
     /// MADV_HUGEPAGE + zero-fill. Selected when
     /// `count * size >= axle_common::limits::HUGE_PAGE_MIN_BYTES`
     /// and both operands are constants.
-    HugeCalloc,
+    HugeZeroed,
 
     /// libc `malloc(N)`. Used for dynamic-count arrays, and for
     /// constant-count arrays above the stack threshold and below
     /// the huge-page threshold (when the zero-init can be skipped).
-    LibcMalloc,
+    LibcUnzeroed,
 
     /// `__axle_runtime_huge_alloc(size)` — allocation only, no
     /// zero-fill. Used when the allocation is above the huge-page
     /// threshold but `unzeroed_alloc` proved zero-init is unnecessary.
-    HugeAlloc,
+    HugeUnzeroed,
 
     /// Bump-allocation in the function's arena. Selected by
     /// `transforms::escape::arena` when the value never escapes the
@@ -66,11 +70,11 @@ pub enum HirAllocStrategy {
 }
 
 impl Default for HirAllocStrategy {
-    /// `LibcMalloc` — the most conservative strategy (always correct,
+    /// `LibcUnzeroed` — the most conservative strategy (always correct,
     /// not always fastest). `alloc_routing::run` overrides the
     /// default for every reachable allocation site.
     fn default() -> Self {
-        Self::LibcMalloc
+        Self::LibcUnzeroed
     }
 }
 
@@ -81,10 +85,10 @@ impl HirAllocStrategy {
     /// only fault in.
     pub fn zeroes_on_allocation(self) -> bool {
         match self {
-            Self::LibcCalloc | Self::HugeCalloc => true,
+            Self::LibcZeroed | Self::HugeZeroed => true,
             Self::StackAlloca
-            | Self::LibcMalloc
-            | Self::HugeAlloc
+            | Self::LibcUnzeroed
+            | Self::HugeUnzeroed
             | Self::ArenaBump
             | Self::SharedAlloc
             | Self::StdlibFfiHandle => false,
