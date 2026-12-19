@@ -67,7 +67,7 @@ negative count; a zero count is a valid empty buffer). For `ArrayRepeat` the pas
 the byte-replicable fill byte alongside the tier —
 `fill_byte : Option<u8>`, `Some(b)` when the lowered fill value is
 byte-replicable (via `strategy::byte_replicable_fill_byte`), `None` for a
-`uninit_ok` buffer that skips the fill entirely. Codegen reads that field
+`Elided` `fill_elision` buffer that skips the fill entirely. Codegen reads that field
 (`aggregates/array/{repeat,fill}.rs`) to pick the memset-vs-loop fill path
 instead of re-deriving byte-replicability from the value — the array
 counterpart of the CONV-001 stamp discipline. The `ArrayRepeat` path is
@@ -100,7 +100,7 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
    `HirProgram::requires_zero_init` map, keyed by the allocated `TypeId` and
    stamped by the `hir_analyses::zero_init` pass from each constructor's
    `HirFunction.ctor_inits_all`; an absent key reads as `true` (memset required). The array-allocation paths
-   use a separate `uninit_ok` flag (`ArrayRepeat`) or `data_init` stamp
+   use a separate `fill_elision` stamp (`ArrayRepeat`) or `data_init` stamp
    (`NewArray`) flipped by
    [`hir_passes::unzeroed_alloc`](../../sema/transforms/overview.md) when a
    following loop overwrites every element.

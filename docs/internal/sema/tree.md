@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52850  (393 files)
+  hir_analyses/                            52852  (393 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -783,7 +783,7 @@ src/
         plan.rs                              153
         tests.rs                             270  [test]
         tours.rs                             139
-    bounds/                                22857  (149 files)
+    bounds/                                22859  (149 files)
       adversarial_tests.rs                   776  [test]
       affine.rs                              112
       bounds_dom.rs                          406
@@ -804,7 +804,7 @@ src/
         spine.rs                             133
         scan/                                  0  (1 files)
           tests.rs                           177  [test]
-      range/                                4722  (31 files)
+      range/                                4724  (31 files)
         callees.rs                           229
         carry.rs                             316
         collect.rs                           195
@@ -829,12 +829,12 @@ src/
         try_catch.rs                          79
         window.rs                             37
         window_tests.rs                      358  [test]
-        sealed_tables/                       849  (7 files)
-          declared.rs                        272
+        sealed_tables/                       851  (7 files)
+          declared.rs                        274
           inductive.rs                        72
           mod.rs                              33
           ranges.rs                           65
-          tests.rs                           981  [test]
+          tests.rs                           983  [test]
           unbound.rs                          29
           uses.rs                            378
       relational/                          15777  (102 files)
@@ -1116,10 +1116,10 @@ src/
         router.rs                            187
         strategy.rs                          222
         tests.rs                             557  [test]
-        twisted_tests.rs                    1409  [test]
+        twisted_tests.rs                    1440  [test]
       array_count_check_downgrade/           135  (2 files)
         journal.rs                           135
-        tests.rs                             343  [test]
+        tests.rs                             345  [test]
       ffi_string_ownership/                  867  (5 files)
         candidates.rs                         99
         disqualify.rs                        385
@@ -1292,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              73586  (419 files)
+  hir_passes/                              73588  (419 files)
     config.rs                                286
     mod.rs                                    63
     temp_local.rs                            140
@@ -1344,14 +1344,14 @@ src/
         source_tests.rs                      375  [test]
         stamp.rs                             134
         uses.rs                              225
-    idioms/                                 4500  (27 files)
+    idioms/                                 4502  (27 files)
       gather_addresses.rs                     76
       gather_literal.rs                       80
       mod.rs                                   9
-      array_idioms/                         1610  (7 files)
+      array_idioms/                         1612  (7 files)
         alias.rs                             260
         array_move.rs                        185
-        calloc_elision.rs                    170
+        calloc_elision.rs                    172
         fission.rs                           179
         for_loop.rs                          124
         mod.rs                               301
@@ -1722,7 +1722,7 @@ src/
         single_loop.rs                       140
         store.rs                              95
         target.rs                            158
-        tests.rs                            1649  [test]
+        tests.rs                            1748  [test]
     nullability/                            1109  (9 files)
       body_reading.rs                        191
       local_nullability.rs                   113
@@ -1731,7 +1731,7 @@ src/
       param_nullability_tests.rs             258
       param_slots.rs                          71
       safe_field_narrow.rs                    72
-      test_support.rs                         85  [test]
+      test_support.rs                         86  [test]
       value_needs.rs                         215
     numeric/                                4729  (18 files)
       abs_idiom.rs                           304

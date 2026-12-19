@@ -25,7 +25,7 @@
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_common::DataInit;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ArrayCountCheck, HirAllocStrategy};
+use axle_hir_core::verdict::{ArrayCountCheck, FillElision, HirAllocStrategy};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 
@@ -87,7 +87,7 @@ pub(super) fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
     }
 }
 
-/// Decide the strategy for `HirExprKind::ArrayRepeat { value, count, uninit_ok, .. }`.
+/// Decide the strategy for `HirExprKind::ArrayRepeat { value, count, fill_elision, .. }`.
 ///
 /// `value.ty` is the element type *before* storage widening — the
 /// classifier uses [`HirType::storage_size_bytes`] which accounts for
@@ -95,7 +95,7 @@ pub(super) fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
 pub(super) fn decide_array_repeat(
     value: &HirExpr,
     count: &HirExpr,
-    uninit_ok: bool,
+    fill_elision: FillElision,
     headered: bool,
 ) -> HirAllocStrategy {
     // A `headered` store into a dynamic `T[]` slot takes the libc-heap-with-header path:
@@ -115,9 +115,9 @@ pub(super) fn decide_array_repeat(
         return HirAllocStrategy::LibcMalloc;
     };
 
-    // `uninit_ok` (set by `unzeroed_alloc`) skips the fill entirely.
+    // `fill_elision` (set by `unzeroed_alloc`) skips the fill entirely.
     // Routing becomes a plain malloc / huge_alloc decision.
-    if uninit_ok {
+    if fill_elision.is_elided() {
         if huge_tier::payload_routes_to_huge_tier(total) {
             return HirAllocStrategy::HugeAlloc;
         }
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn test_decide_array_repeat_small_zero_fill_is_stack_alloca() {
         // `i64[8](0)` — 64 bytes, byte-replicable fill → the stack tier.
-        let strat = decide_array_repeat(&int_lit(0), &int_lit(8), false, false);
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(8), FillElision::Written, false);
         assert_eq!(strat, HirAllocStrategy::StackAlloca);
     }
 
@@ -268,7 +268,7 @@ mod tests {
         // re-bound buffer local to `HirLenSource::Header`, so codegen reads the count
         // from the `[capacity | length]` prefix at `ptr - 8` — truthful only because a
         // re-bindable slot is a dynamic `T[]`, hence headered, hence routed here.
-        let strat = decide_array_repeat(&int_lit(0), &int_lit(8), false, true);
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(8), FillElision::Written, true);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
     }
 
@@ -282,7 +282,7 @@ mod tests {
             HirExprKind::ArrayRepeat {
                 value: Box::new(int_lit(0)),
                 count: Box::new(int_lit(8)),
-                uninit_ok: false,
+                fill_elision: FillElision::Written,
                 strategy: HirAllocStrategy::LibcMalloc,
                 fill_byte: None,
                 headered: true,
@@ -303,7 +303,7 @@ mod tests {
     fn test_decide_array_repeat_dynamic_count_is_libc_malloc() {
         // `i64[n](0)` — a dynamic count must never stack-alloca: the
         // frame size is fixed at compile time.
-        let strat = decide_array_repeat(&int_lit(0), &dynamic_count(), false, false);
+        let strat = decide_array_repeat(&int_lit(0), &dynamic_count(), FillElision::Written, false);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
     }
 
@@ -312,14 +312,14 @@ mod tests {
         // One element past the stack cap → the calloc tier (still below
         // the huge-page floor by the limits ordering invariant).
         let count = (STACK_ALLOC_BYTES_MAX / 8 + 1) as i128;
-        let strat = decide_array_repeat(&int_lit(0), &int_lit(count), false, false);
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(count), FillElision::Written, false);
         assert_eq!(strat, HirAllocStrategy::LibcCalloc);
     }
 
     #[test]
     fn test_decide_array_repeat_huge_zero_fill_is_huge_calloc() {
         let count = (HUGE_PAGE_MIN_BYTES / 8) as i128;
-        let strat = decide_array_repeat(&int_lit(0), &int_lit(count), false, false);
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(count), FillElision::Written, false);
         assert_eq!(strat, HirAllocStrategy::HugeCalloc);
     }
 
@@ -329,7 +329,7 @@ mod tests {
         // stamping StackAlloca here would desync from codegen's fill
         // check (which rejects the pattern).
         let value = expr(HirType::F64, HirExprKind::FloatLiteral(-0.0));
-        let strat = decide_array_repeat(&value, &int_lit(8), false, false);
+        let strat = decide_array_repeat(&value, &int_lit(8), FillElision::Written, false);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
     }
 
@@ -388,7 +388,7 @@ mod tests {
             HirExprKind::ArrayRepeat {
                 value: Box::new(value),
                 count: Box::new(count),
-                uninit_ok: false,
+                fill_elision: FillElision::Written,
                 strategy: HirAllocStrategy::LibcMalloc,
                 fill_byte: None,
                 headered: false,
@@ -609,7 +609,7 @@ mod tests {
     fn test_decide_new_array_files_no_journal_line() {
         let recording = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
         decide_new_array_owned(&confined_new_array(dynamic_count()));
-        decide_array_repeat(&int_lit(0), &int_lit(8), false, false);
+        decide_array_repeat(&int_lit(0), &int_lit(8), FillElision::Written, false);
         assert!(recording.take().is_empty());
     }
 

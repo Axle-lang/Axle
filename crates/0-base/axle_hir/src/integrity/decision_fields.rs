@@ -239,14 +239,17 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             strategy,
             fill_byte,
             headered,
-            uninit_ok,
+            fill_elision,
             count_proof,
             ..
         } => {
             f(Field::bare("alloc", format!("{strategy:?}")));
             f(Field::bare("fill", format!("{fill_byte:?}")));
             f(Field::bare("headered", format!("{headered}")));
-            f(Field::bare("uninit", format!("{uninit_ok}")));
+            f(Field::bare(
+                "uninit",
+                format!("{}", fill_elision.is_elided()),
+            ));
             f(Field::bare(
                 "count_check",
                 format!("{:?}", count_proof.check),

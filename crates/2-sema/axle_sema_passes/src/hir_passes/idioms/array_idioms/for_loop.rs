@@ -124,6 +124,7 @@ fn body_writes(induction: LocalId, body: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::verdict::FillElision;
     use std::collections::{HashMap, HashSet};
 
     use axle_common::Mutability;
@@ -410,7 +411,7 @@ mod tests {
                         HirExprKind::ArrayRepeat {
                             value: Box::new(e(HirExprKind::IntLiteral(0), HirType::I8)),
                             count: Box::new(int_lit(8)),
-                            uninit_ok: false,
+                            fill_elision: FillElision::Written,
                             strategy: HirAllocStrategy::default(),
                             fill_byte: None,
                             headered: false,
@@ -613,7 +614,7 @@ mod tests {
                             HirExprKind::ArrayRepeat {
                                 value: Box::new(e(HirExprKind::IntLiteral(0), HirType::I8)),
                                 count: Box::new(int_lit(8)),
-                                uninit_ok: false,
+                                fill_elision: FillElision::Written,
                                 strategy: axle_hir_core::verdict::HirAllocStrategy::default(),
                                 fill_byte: None,
                                 headered: false,

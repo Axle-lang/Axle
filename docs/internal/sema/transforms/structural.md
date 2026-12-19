@@ -86,14 +86,14 @@ breaks the `HirNodeId` to span mapping that the LSP uses for hover and go-to.
 ## `unzeroed_alloc` — skip zero-fill
 
 `hir_passes/memory/unzeroed_alloc/`. When a `let arr = T[N];` is **provably
-overwritten** by a following fill loop, `unzeroed_alloc` sets `uninit_ok` on the
+overwritten** by a following fill loop, `unzeroed_alloc` stamps `fill_elision` as `Elided` on the
 `HirExprKind::ArrayRepeat`. Codegen then skips the zero-fill and allocates plain
 memory. A buffer on a stack tier keeps its fill, because the free that makes
 the skip safe is only registered on a heap tier.
 
 A `let arr = new T[n];` is matched the same way and stamped
 `DataInit::Unzeroed` instead (through `HirNewArray::set_data_init`, behind
-`HirStmt::set_declared_array_uninit_ok`). Its count is a literal, or a local or
+`HirStmt::set_declared_array_unwritten`). Its count is a literal, or a local or
 parameter read bare: `FillCount::Binding`. Such a count is the buffer's length only
 while it keeps the value the allocation read, so the scan refuses a statement
 between the allocation and the loop that writes it, and a loop body that does.
@@ -173,17 +173,17 @@ declines whenever it cannot prove the form, and a declined fill keeps its zero.
 
 **Interaction with `array_idioms`.** The pre-check pass `array_idioms` rewrites a
 fill loop into an `ArrayFill` before this pass runs. It then settles the
-buffer's allocation itself: a non-zero fill over the whole buffer sets `uninit_ok`,
+buffer's allocation itself: a non-zero fill over the whole buffer stamps `fill_elision` as `Elided`,
 and a zero fill over a `calloc` is dropped as dead. This pass sees only the
 loops that stayed as loops.
 
-**Codegen effect.** `uninit_ok` on an `ArrayRepeat` routes the allocation to a
+**Codegen effect.** An `Elided` `fill_elision` on an `ArrayRepeat` routes the allocation to a
 plain `malloc`, or to the huge allocator above the huge threshold. The shape is
-read from `decide_array_repeat`, and the `uninit_ok` decision is checked against
+read from `decide_array_repeat`, and the `fill_elision` decision is checked against
 the free that drop insertion registers (`array_repeat_freed_when_uninit`).
 
 ## See also
 
 - [`overview.md`](overview.md)
 - [`arithmetic-folds.md`](arithmetic-folds.md): peephole and const_fold (pre-check)
-- [`../../memory/tiers/heap.md`](../../memory/tiers/heap.md): how codegen consumes `uninit_ok`
+- [`../../memory/tiers/heap.md`](../../memory/tiers/heap.md): how codegen consumes `fill_elision`

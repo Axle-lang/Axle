@@ -93,7 +93,7 @@ impl FillTarget {
         let HirExprKind::ArrayRepeat {
             value,
             count,
-            uninit_ok,
+            fill_elision,
             strategy: _,
             fill_byte: _,
             headered: _,
@@ -108,7 +108,7 @@ impl FillTarget {
         let zero_scalar_fill =
             value.is_all_zero_bits() && !matches!(value.kind, HirExprKind::NullLiteral);
         // Already flipped on a previous run — idempotent.
-        if *uninit_ok || !zero_scalar_fill {
+        if fill_elision.is_elided() || !zero_scalar_fill {
             return None;
         }
         let count_value = count.as_int_literal().filter(|n| *n >= 0)?;

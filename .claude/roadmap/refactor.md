@@ -1658,24 +1658,6 @@ test changes for sound programs.
 
 **Depends on** : §268 (the neighbour of constructor resolution).
 
-### §503 — `ArrayRepeat.uninit_ok` is a `bool` where `NewArray.data_init` is a `DataInit`
-
-`T[N](v)` carries `uninit_ok : bool`; `new T[n]` carries `data_init : DataInit`. Both
-say the same thing — may the buffer start unwritten? — with two types, two
-names and two write gates (CONV-015: a semantic flag is an enumeration).
-The reader who moves from one form to the other must know that `uninit_ok == true` is
-`DataInit::Unzeroed`.
-
-**Where** : `crates/0-base/axle_hir/src/expr/` (`ArrayRepeat`),
-`crates/2-sema/axle_sema_passes/src/hir_passes/memory/unzeroed_alloc/`,
-`crates/3-codegen/axle_codegen_lowering/src/aggregates/array/repeat.rs`.
-
-**Guard** : replace the field with `data_init: DataInit` behind a `set_data_init`
-(CONV-040); the field is serialised in the stdlib blob, so
-`CURRENT_SCHEMA_VERSION` goes up and `METADATA_VERSIONS.md` receives its entry.
-
-**Size** : M.
-
 ### §504 — `HirAllocStrategy` restates `DataInit` in libc vocabulary
 
 `HugeCalloc` and `LibcCalloc` are the tiers of a zeroed buffer, `HugeAlloc` and
@@ -1811,7 +1793,7 @@ as `labels/` does on the codegen side.
 `Unshare` `TryUnwrapShared`; the family of releases mixes `Free`, `Drop` and
 `Destroy` in two word orders (CONV-039). Ten expression or statement payloads and twenty-three
 fields of `HirFunction` / `HirLocal` / `HirParameter` are
-`bool` (CONV-015), which `§503` already notes for a single one of them.
+`bool` (CONV-015).
 
 **Where** : `crates/0-base/axle_ast/src/`, `crates/0-base/axle_hir/src/expr/`,
 `crates/0-base/axle_hir/src/stmt/`.

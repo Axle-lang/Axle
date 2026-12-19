@@ -3,14 +3,13 @@
 //! makes the tier decision (stack / calloc / malloc / huge-alloc); codegen
 //! transcribes it.
 //!
-//! Entry: an [`ArrayRepeatPlan`], every stamp the node carries, with its boolean
-//! stamps already named by [`InitialContent::from_uninit_ok`] and
-//! [`BufferLayout::from_headered`], the only two places in this folder that see
-//! them. Exit: the buffer pointer as an SSA value, allocated in the stamped tier
+//! Entry: an [`ArrayRepeatPlan`], every stamp the node carries, with its
+//! `headered` stamp already named by [`BufferLayout::from_headered`], the only
+//! place in this folder that sees it. Exit: the buffer pointer as an SSA value, allocated in the stamped tier
 //! and filled (or deliberately not) per the plan.
 
 use axle_common::DataInit;
-use axle_hir_core::verdict::{ArrayCountProof, HirAllocStrategy};
+use axle_hir_core::verdict::{ArrayCountProof, FillElision, HirAllocStrategy};
 
 use axle_hir::expr::HirExpr;
 
@@ -23,29 +22,6 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::mem::ObjectHeaders;
 use crate::{array_storage, mem, ProgramCodegen};
-
-/// Whether the fresh buffer's initial content is observable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InitialContent {
-    /// Some read can see it, so the fill is emitted.
-    Filled,
-    /// Sema's `unzeroed_alloc` pass proved the buffer is overwritten in full before
-    /// any read: no fill is emitted and the fill `value` is never lowered. The
-    /// pass concludes this only for a side-effect-free zero-byte literal, which
-    /// is what makes dropping its evaluation safe.
-    OverwrittenBeforeRead,
-}
-
-impl InitialContent {
-    /// The single door where sema's `uninit_ok` boolean becomes a name.
-    pub(crate) fn from_uninit_ok(uninit_ok: bool) -> Self {
-        if uninit_ok {
-            InitialContent::OverwrittenBeforeRead
-        } else {
-            InitialContent::Filled
-        }
-    }
-}
 
 /// How the fresh buffer is laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +62,7 @@ pub(crate) struct ArrayRepeatPlan {
     /// taken once.
     pub fill_byte: Option<u8>,
     /// Whether the fill is emitted at all.
-    pub content: InitialContent,
+    pub content: FillElision,
     /// Bare payload, or header-bearing.
     pub layout: BufferLayout,
     /// What sema proved about `count`: the guards the headered path emits.
@@ -122,7 +98,7 @@ pub(crate) fn array_repeat<'ctx, 'hir>(
     let count_v = cg.lower_int(count)?;
 
     // The user's loop is the real initialiser; the tier is the stamped one.
-    if content == InitialContent::OverwrittenBeforeRead {
+    if content.is_elided() {
         let buffer = new_array_buffer(cg, elem, count_v, strategy)?;
         return Ok(buffer.into());
     }
@@ -185,7 +161,7 @@ fn array_repeat_headered<'ctx, 'hir>(
     let buffer = mem::new_array(cg, &value.ty, count, strategy, count_proof, data_init, None)?;
     // A zeroed buffer already holds the zero fill; only a non-zero fill remains.
     let zero_filled = data_init == DataInit::Zeroed && fill_byte == Some(0);
-    if content == InitialContent::OverwrittenBeforeRead || zero_filled {
+    if content.is_elided() || zero_filled {
         return Ok(buffer);
     }
     let buffer_ptr = buffer.expect_pointer("array_repeat_headered")?;
@@ -205,21 +181,6 @@ fn array_repeat_headered<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// `true` is the *permissive* `uninit_ok` answer (it drops the fill), so
-    /// reading it backwards would leave an observed buffer as the allocator
-    /// left it.
-    #[test]
-    fn test_initial_content_reads_the_uninit_ok_stamp_in_both_directions() {
-        assert_eq!(
-            InitialContent::from_uninit_ok(true),
-            InitialContent::OverwrittenBeforeRead
-        );
-        assert_eq!(
-            InitialContent::from_uninit_ok(false),
-            InitialContent::Filled
-        );
-    }
 
     /// `true` lays the `[ capacity | length ]` prefix down; read backwards, the
     /// free would be handed an address 16 bytes into a block.

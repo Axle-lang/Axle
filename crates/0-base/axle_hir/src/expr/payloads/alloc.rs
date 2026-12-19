@@ -266,7 +266,7 @@ pub struct HirNewArray {
     /// fully written before any read or teardown. The builder states the written
     /// request in the literal; after it, [`Self::set_data_init`] has two callers,
     /// both run before `alloc_routing` derives the tier from it:
-    /// [`crate::stmt::HirStmt::set_declared_array_uninit_ok`], the door of the proofs
+    /// [`crate::stmt::HirStmt::set_declared_array_unwritten`], the door of the proofs
     /// (`unzeroed_alloc` and the calloc elision of `array_idioms`, which only move
     /// toward `Unzeroed`), and [`Self::settle_unzeroed_request`], which moves a
     /// request back to `Zeroed` for an element that owns something.

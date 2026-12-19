@@ -4,7 +4,7 @@
 //! Entry: a function body. Exit: for every local declared **exactly once** with
 //! an initializer whose contents are known, the cell window of its element type
 //! and either the join of the values the initializer puts in every cell or the
-//! fact that it puts none (an `uninit_ok` `T[n](v)` whose fill the transform
+//! fact that it puts none (an elided-fill `T[n](v)` whose fill the transform
 //! elided: a loop proved to write every cell before any read does the filling,
 //! so a cell holds only a stored value). A local declared twice, declared
 //! without an initializer, or initialised by anything whose cells this module
@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use axle_common::DataInit;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::FillElision;
 use axle_interval::Interval;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
@@ -186,18 +187,19 @@ fn fills_exactly(declared: &HirType, len: usize) -> bool {
 /// at is "unknown cells" and that has to be a choice rather than an omission.
 fn init_form(kind: &HirExprKind) -> InitForm<'_> {
     match kind {
-        // `uninit_ok` means the fill was elided: `unzeroed_alloc` proved a
+        // `fill_elision` means the fill was elided: `unzeroed_alloc` proved a
         // later loop writes every cell before any read, or
         // `array_idioms::calloc_elision` found an exhaustive non-zero fill
         // right after the allocation. The repeated value is never in a cell,
         // and neither is anything else but a stored value.
         HirExprKind::ArrayRepeat {
-            uninit_ok: false,
+            fill_elision: FillElision::Written,
             value,
             ..
         } => InitForm::Repeat(value),
         HirExprKind::ArrayRepeat {
-            uninit_ok: true, ..
+            fill_elision: FillElision::Elided,
+            ..
         } => InitForm::Unwritten,
         HirExprKind::NewArray(new_array) => new_array_form(new_array),
         HirExprKind::ArrayInit(elements) => InitForm::Elements(elements),

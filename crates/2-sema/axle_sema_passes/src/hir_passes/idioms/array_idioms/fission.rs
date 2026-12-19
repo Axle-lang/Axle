@@ -185,6 +185,7 @@ mod tests {
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::FillElision;
     use axle_hir_core::verdict::{
         AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
     };
@@ -359,7 +360,7 @@ mod tests {
                         HirExprKind::ArrayRepeat {
                             value: Box::new(int_lit(0)),
                             count: Box::new(int_lit(16)),
-                            uninit_ok: false,
+                            fill_elision: FillElision::Written,
                             strategy: HirAllocStrategy::default(),
                             fill_byte: None,
                             headered: false,
@@ -637,7 +638,7 @@ mod tests {
                     HirExprKind::ArrayRepeat {
                         value: Box::new(int_lit(0)),
                         count: Box::new(int_lit(4)),
-                        uninit_ok: false,
+                        fill_elision: FillElision::Written,
                         strategy: HirAllocStrategy::default(),
                         fill_byte: None,
                         headered: false,

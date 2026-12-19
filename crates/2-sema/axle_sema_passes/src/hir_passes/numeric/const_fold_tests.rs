@@ -6,7 +6,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LambdaId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CompoundOp, IncDecOp, UnaryOp};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
-use axle_hir_core::verdict::{HirFunctionKind, SlotClass};
+use axle_hir_core::verdict::{FillElision, HirFunctionKind, SlotClass};
 
 use axle_hir::expr::{
     HirArithBinary, HirAssignExpr, HirBitBinary, HirCastExpr, HirCompoundExpr, HirIncDecExpr,
@@ -456,7 +456,7 @@ fn program_with_array_repeat_of(value: HirExpr, count: HirExpr) -> HirProgram {
         HirExprKind::ArrayRepeat {
             value: Box::new(value),
             count: Box::new(count),
-            uninit_ok: false,
+            fill_elision: FillElision::Written,
             strategy: Default::default(),
             fill_byte: None,
             headered: false,

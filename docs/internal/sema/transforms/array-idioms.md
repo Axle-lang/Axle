@@ -83,8 +83,8 @@ that follows writes every byte again. One of the two is redundant, and
 which one depends on the fill byte (`calloc_elision::reconcile`):
 
 - a **zero** fill repeats what the calloc did → the `ArrayFill` is dropped;
-- a **non-zero exhaustive** fill overwrites all of it → `uninit_ok` is
-  flipped and codegen mallocs raw memory instead.
+- a **non-zero exhaustive** fill overwrites all of it → `fill_elision` is
+  flipped to `Elided` and codegen mallocs raw memory instead.
 
 The two cases are mutually exclusive by their fill byte. The flip needs
 three guards: the cover must be exhaustive (`0..count`, or `0..=count-1`)

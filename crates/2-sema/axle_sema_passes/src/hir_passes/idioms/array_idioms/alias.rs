@@ -265,6 +265,7 @@ mod tests {
     use axle_hir_core::ids::{GlobalId, HirNodeId};
     use axle_hir_core::ops::{CastKind, IncDecOp};
     use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+    use axle_hir_core::verdict::FillElision;
     use axle_hir_core::verdict::HirAllocStrategy;
 
     use axle_hir::expr::{HirAssignExpr, HirCastExpr, HirExpr, HirIncDecExpr};
@@ -294,7 +295,7 @@ mod tests {
             HirExprKind::ArrayRepeat {
                 value: Box::new(expr(HirExprKind::IntLiteral(0), HirType::I32)),
                 count: Box::new(expr(HirExprKind::IntLiteral(8), HirType::I64)),
-                uninit_ok: false,
+                fill_elision: FillElision::Written,
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,

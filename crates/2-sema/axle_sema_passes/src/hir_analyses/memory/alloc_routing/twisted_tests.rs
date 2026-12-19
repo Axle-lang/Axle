@@ -12,7 +12,9 @@ use axle_hir::visitor::HirVisitMut;
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{ArrayCountCheck, CopyBounds, FrameConfinement, HirAllocStrategy};
+use axle_hir_core::verdict::{
+    ArrayCountCheck, CopyBounds, FillElision, FrameConfinement, HirAllocStrategy,
+};
 use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::ownership::huge_tier;
 use axle_sema_facts::ownership::reclaim::is_huge_tier_alloc;
@@ -135,14 +137,19 @@ fn route(mut e: HirExpr) -> HirExpr {
     e
 }
 
-fn repeat_expr(fill: HirExpr, count: HirExpr, uninit_ok: bool, headered: bool) -> HirExpr {
+fn repeat_expr(
+    fill: HirExpr,
+    count: HirExpr,
+    fill_elision: FillElision,
+    headered: bool,
+) -> HirExpr {
     let elem = fill.ty.clone();
     value(
         HirType::HeapOwned(Box::new(elem)),
         HirExprKind::ArrayRepeat {
             value: Box::new(fill),
             count: Box::new(count),
-            uninit_ok,
+            fill_elision,
             strategy: HirAllocStrategy::default(),
             fill_byte: None,
             headered,
@@ -406,7 +413,7 @@ fn test_decide_array_repeat_total_exactly_stack_cap_zero_fill_is_stack_alloca() 
     let strategy = decide_array_repeat(
         &int(0, HirType::I64),
         &int(STACK_CAP_I64_REPEAT_ELEMS, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::StackAlloca);
@@ -417,7 +424,7 @@ fn test_decide_array_repeat_one_element_past_cap_zero_fill_is_libc_calloc() {
     let strategy = decide_array_repeat(
         &int(0, HirType::I64),
         &int(STACK_CAP_I64_REPEAT_ELEMS + 1, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::LibcCalloc);
@@ -428,7 +435,7 @@ fn test_decide_array_repeat_one_element_past_cap_replicable_fill_is_libc_malloc(
     let strategy = decide_array_repeat(
         &int(ALL_ONES_FILL_I64, HirType::I64),
         &int(STACK_CAP_I64_REPEAT_ELEMS + 1, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
@@ -439,7 +446,7 @@ fn test_decide_array_repeat_exact_cap_replicable_nonzero_fill_is_stack_alloca() 
     let strategy = decide_array_repeat(
         &int(ALL_ONES_FILL_I64, HirType::I64),
         &int(STACK_CAP_I64_REPEAT_ELEMS, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::StackAlloca);
@@ -447,8 +454,12 @@ fn test_decide_array_repeat_exact_cap_replicable_nonzero_fill_is_stack_alloca() 
 
 #[test]
 fn test_decide_array_repeat_non_replicable_small_fill_is_libc_malloc() {
-    let strategy =
-        decide_array_repeat(&int(1, HirType::I32), &int(100, HirType::I64), false, false);
+    let strategy = decide_array_repeat(
+        &int(1, HirType::I32),
+        &int(100, HirType::I64),
+        FillElision::Written,
+        false,
+    );
     assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
 }
 
@@ -457,7 +468,7 @@ fn test_decide_array_repeat_minus_one_i32_fill_is_stack_alloca() {
     let strategy = decide_array_repeat(
         &int(MINUS_ONE, HirType::I32),
         &int(8192, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::StackAlloca);
@@ -469,13 +480,13 @@ fn test_decide_array_repeat_bool_fill_counts_one_byte_per_element() {
     let at_cap = decide_array_repeat(
         &fill,
         &int(i128::from(STACK_ALLOC_BYTES_MAX), HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     let past_cap = decide_array_repeat(
         &fill,
         &int(i128::from(STACK_ALLOC_BYTES_MAX) + 1, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(at_cap, HirAllocStrategy::StackAlloca);
@@ -485,8 +496,9 @@ fn test_decide_array_repeat_bool_fill_counts_one_byte_per_element() {
 #[test]
 fn test_decide_array_repeat_char_fill_counts_four_bytes_per_element() {
     let fill = value(HirType::Char, HirExprKind::CharLiteral('\0'));
-    let at_cap = decide_array_repeat(&fill, &int(8192, HirType::I64), false, false);
-    let past_cap = decide_array_repeat(&fill, &int(8193, HirType::I64), false, false);
+    let at_cap = decide_array_repeat(&fill, &int(8192, HirType::I64), FillElision::Written, false);
+    let past_cap =
+        decide_array_repeat(&fill, &int(8193, HirType::I64), FillElision::Written, false);
     assert_eq!(at_cap, HirAllocStrategy::StackAlloca);
     assert_eq!(past_cap, HirAllocStrategy::LibcCalloc);
 }
@@ -494,15 +506,21 @@ fn test_decide_array_repeat_char_fill_counts_four_bytes_per_element() {
 #[test]
 fn test_decide_array_repeat_f32_zero_fill_counts_four_bytes_per_element() {
     let fill = value(HirType::F32, HirExprKind::FloatLiteral(0.0));
-    let at_cap = decide_array_repeat(&fill, &int(8192, HirType::I64), false, false);
-    let past_cap = decide_array_repeat(&fill, &int(8193, HirType::I64), false, false);
+    let at_cap = decide_array_repeat(&fill, &int(8192, HirType::I64), FillElision::Written, false);
+    let past_cap =
+        decide_array_repeat(&fill, &int(8193, HirType::I64), FillElision::Written, false);
     assert_eq!(at_cap, HirAllocStrategy::StackAlloca);
     assert_eq!(past_cap, HirAllocStrategy::LibcCalloc);
 }
 
 #[test]
 fn test_decide_array_repeat_uninit_under_cap_is_libc_malloc_never_stack() {
-    let strategy = decide_array_repeat(&int(0, HirType::I64), &int(8, HirType::I64), true, false);
+    let strategy = decide_array_repeat(
+        &int(0, HirType::I64),
+        &int(8, HirType::I64),
+        FillElision::Elided,
+        false,
+    );
     assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
 }
 
@@ -511,7 +529,7 @@ fn test_decide_array_repeat_uninit_huge_is_huge_alloc() {
     let strategy = decide_array_repeat(
         &int(0, HirType::I64),
         &int(HUGE_I64_ELEMS, HirType::I64),
-        true,
+        FillElision::Elided,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::HugeAlloc);
@@ -522,7 +540,7 @@ fn test_decide_array_repeat_headered_huge_zero_fill_is_libc_malloc() {
     let strategy = decide_array_repeat(
         &int(0, HirType::I64),
         &int(HUGE_I64_ELEMS, HirType::I64),
-        false,
+        FillElision::Written,
         true,
     );
     assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
@@ -533,7 +551,7 @@ fn test_decide_array_repeat_huge_exact_zero_fill_is_huge_calloc() {
     let strategy = decide_array_repeat(
         &int(0, HirType::I64),
         &int(HUGE_I64_ELEMS, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::HugeCalloc);
@@ -544,7 +562,7 @@ fn test_decide_array_repeat_one_below_huge_zero_fill_is_libc_calloc() {
     let strategy = decide_array_repeat(
         &int(0, HirType::I64),
         &int(HUGE_I64_ELEMS - 1, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::LibcCalloc);
@@ -555,7 +573,7 @@ fn test_decide_array_repeat_huge_exact_nonzero_fill_is_huge_alloc() {
     let strategy = decide_array_repeat(
         &int(ALL_ONES_FILL_I64, HirType::I64),
         &int(HUGE_I64_ELEMS, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::HugeAlloc);
@@ -566,7 +584,7 @@ fn test_decide_array_repeat_one_below_huge_nonzero_fill_is_libc_malloc() {
     let strategy = decide_array_repeat(
         &int(ALL_ONES_FILL_I64, HirType::I64),
         &int(HUGE_I64_ELEMS - 1, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
@@ -577,7 +595,7 @@ fn test_decide_array_repeat_negative_count_is_libc_malloc() {
     let strategy = decide_array_repeat(
         &int(0, HirType::I64),
         &int(MINUS_ONE, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
@@ -588,7 +606,7 @@ fn test_decide_array_repeat_overflowing_product_is_libc_malloc() {
     let strategy = decide_array_repeat(
         &int(0, HirType::I64),
         &int(i128::from(u64::MAX), HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
@@ -596,7 +614,12 @@ fn test_decide_array_repeat_overflowing_product_is_libc_malloc() {
 
 #[test]
 fn test_decide_array_repeat_dynamic_count_replicable_fill_is_libc_malloc() {
-    let strategy = decide_array_repeat(&int(0, HirType::I64), &count_of(None), false, false);
+    let strategy = decide_array_repeat(
+        &int(0, HirType::I64),
+        &count_of(None),
+        FillElision::Written,
+        false,
+    );
     assert_eq!(strategy, HirAllocStrategy::LibcMalloc);
 }
 
@@ -619,7 +642,7 @@ fn test_decide_array_repeat_count_above_u64_max_is_not_stack_alloca() {
     let strategy = decide_array_repeat(
         &int(0, HirType::I64),
         &int(ABOVE_U64, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_ne!(strategy, HirAllocStrategy::StackAlloca);
@@ -1147,7 +1170,7 @@ fn test_classify_array_buffer_init_huge_repeat_frees_exact_size_headerless() {
     let init = repeat_expr(
         int(0, HirType::I64),
         int(HUGE_I64_ELEMS, HirType::I64),
-        false,
+        FillElision::Written,
         false,
     );
     assert_eq!(
@@ -1332,13 +1355,14 @@ fn test_array_repeat_grid_router_release_and_fill_agree() {
     for (elem, literal, elem_bytes) in grid_fills() {
         let fill = || value(elem.clone(), fill_kind(literal));
         for n in repeat_counts() {
-            for uninit in [false, true] {
+            for fill_elision in [FillElision::Written, FillElision::Elided] {
                 for headered in [false, true] {
                     let cell =
-                        format!("elem {elem:?}, count {n:?}, uninit {uninit}, headered {headered}");
-                    let make = || repeat_expr(fill(), count_of(n), uninit, headered);
+                        format!("elem {elem:?}, count {n:?}, fill elision {fill_elision:?}, headered {headered}");
+                    let make = || repeat_expr(fill(), count_of(n), fill_elision, headered);
                     let routed = routed_repeat(make());
-                    let decided = decide_array_repeat(&fill(), &count_of(n), uninit, headered);
+                    let decided =
+                        decide_array_repeat(&fill(), &count_of(n), fill_elision, headered);
                     assert_eq!(routed.strategy, decided, "{cell}");
 
                     let payload = n
@@ -1348,7 +1372,10 @@ fn test_array_repeat_grid_router_release_and_fill_agree() {
                     let under_cap = payload.is_some_and(|p| p <= STACK_ALLOC_BYTES_MAX);
                     assert_eq!(
                         routed.strategy == HirAllocStrategy::StackAlloca,
-                        !uninit && !headered && routed.fill_byte.is_some() && under_cap,
+                        !fill_elision.is_elided()
+                            && !headered
+                            && routed.fill_byte.is_some()
+                            && under_cap,
                         "{cell}"
                     );
                     let expected_data_init = match routed.fill_byte {
@@ -1378,8 +1405,12 @@ fn test_array_repeat_grid_router_release_and_fill_agree() {
                         .expect("an ArrayRepeat has a tier the release reads");
                     assert_eq!(class_of(classified), class, "{cell}");
 
-                    let pre_flip =
-                        class_of(decide_array_repeat(&fill(), &count_of(n), false, false));
+                    let pre_flip = class_of(decide_array_repeat(
+                        &fill(),
+                        &count_of(n),
+                        FillElision::Written,
+                        false,
+                    ));
                     assert_eq!(
                         array_repeat_freed_when_uninit(&fill(), &count_of(n)),
                         pre_flip != TierClass::Frame,
@@ -1402,7 +1433,7 @@ fn test_is_huge_tier_alloc_agrees_with_router_for_headered_repeat() {
     let routed = route(repeat_expr(
         int(0, HirType::I64),
         int(HUGE_I64_ELEMS, HirType::I64),
-        false,
+        FillElision::Written,
         true,
     ));
     assert!(!is_huge_tier_alloc(&routed));

@@ -477,8 +477,8 @@ src/
     result.rs                                 64
     shape.rs                                 314
     spelling.rs                               77
-  verdict/                                  4953  (75 files)
-    mod.rs                                   107
+  verdict/                                  4996  (76 files)
+    mod.rs                                   108
     abi/                                     419  (8 files)
       mod.rs                                  17
       nullability.rs                          82
@@ -533,15 +533,16 @@ src/
       local_role.rs                           35
       mod.rs                                  15
       reach.rs                                20
-    memory/                                 1829  (27 files)
-      mod.rs                                  47
-      allocation/                            432  (6 files)
+    memory/                                 1871  (28 files)
+      mod.rs                                  48
+      allocation/                            473  (7 files)
         abandoned.rs                          55
         alloc_strategy.rs                    191
         allocation_shape.rs                   18
         confinement.rs                        44
         escape.rs                            115
-        mod.rs                                 9
+        fill_elision.rs                       40
+        mod.rs                                10
       handover/                              124  (5 files)
         body_keep.rs                          31
         caller_elements.rs                    25
@@ -646,8 +647,8 @@ src/
       runs_apart.rs                           93
       trivial_leaf.rs                        201
       value_children.rs                      211
-  integrity/                                 884  (5 files)
-    decision_fields.rs                       333
+  integrity/                                 887  (5 files)
+    decision_fields.rs                       336
     fingerprint.rs                           218
     invariants.rs                            240
     mod.rs                                    26
@@ -792,11 +793,11 @@ src/
       raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2039  (18 files)
+  stmt/                                     2041  (18 files)
     block.rs                                  91
     bulk_array.rs                             85
     kind.rs                                  333
-    mod.rs                                   127
+    mod.rs                                   129
     select_diamond.rs                        182
     effects/                                 329  (5 files)
       mod.rs                                   8

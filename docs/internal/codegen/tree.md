@@ -269,16 +269,16 @@ src/
   program.rs                                  85
   test_support.rs                            102
   units.rs                                   300
-  aggregates/                               1565  (16 files)
+  aggregates/                               1540  (16 files)
     enum_ctor.rs                             102
     enum_layout.rs                            64
     enum_tag.rs                               23
-    mod.rs                                    29
+    mod.rs                                    28
     scoped_path.rs                            49
     self_expr.rs                              32
-    tests.rs                                1198  [test]
+    tests.rs                                1200  [test]
     tuple.rs                                  55
-    array/                                  1211  (8 files)
+    array/                                  1187  (8 files)
       alloc.rs                               227
       concat.rs                              348
       fill.rs                                145
@@ -286,7 +286,7 @@ src/
       init.rs                                 78
       layout.rs                               62
       mod.rs                                  25
-      repeat.rs                              204
+      repeat.rs                              180
   alloc/                                    5839  (27 files)
     abandoned.rs                              75
     arena_alloc.rs                           369

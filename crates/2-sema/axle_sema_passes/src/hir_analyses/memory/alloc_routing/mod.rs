@@ -5,7 +5,7 @@
 //! strategy and dispatches to the matching emission path.
 //!
 //! Pre-condition : `transforms::unzeroed_alloc` has already flipped
-//! `ArrayRepeat.uninit_ok` where applicable so the classifier sees
+//! `ArrayRepeat.fill_elision` where applicable so the classifier sees
 //! the final shape.
 //!
 //! Post-condition : every reachable allocation site has a non-default

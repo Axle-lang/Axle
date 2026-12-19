@@ -139,18 +139,18 @@ pub enum HirExprKind {
     /// `HeapOwned<elem>` because sema heap-allocates these arrays
     /// rather than letting them inflate the caller's stack frame.
     ///
-    /// `uninit_ok` is set by the `unzeroed_alloc` sema transform when
+    /// `fill_elision` is set to [`FillElision::Elided`] by the `unzeroed_alloc` sema transform when
     /// the allocation is provably overwritten in full by an
     /// immediately-following `for (i of 0..count) arr[i] = …` loop
     /// before any read of `arr` — codegen can then skip the
     /// zero-fill and emit `malloc` instead of `calloc`/`memset`.
-    /// Default is `false` (conservative): every fresh ArrayRepeat
+    /// Default is [`FillElision::Written`] (conservative): every fresh ArrayRepeat
     /// keeps zero-init semantics until the transform proves it safe
     /// to drop.
     ArrayRepeat {
         value: Box<HirExpr>,
         count: Box<HirExpr>,
-        uninit_ok: bool,
+        fill_elision: axle_hir_core::verdict::FillElision,
         /// Routing strategy finalised by
         /// `axle_sema_passes::hir_analyses::alloc_routing::strategy::decide_array_repeat`.
         /// Codegen dispatches the alloc + fill emission on this variant.
@@ -159,7 +159,7 @@ pub enum HirExprKind {
         /// constant (`Some(b)` ⇒ the buffer is filled with a single
         /// `memset` of `b`), or `None` when the fill is not
         /// byte-replicable (codegen emits the open-coded element loop
-        /// over `value`) or is elided (`uninit_ok`).
+        /// over `value`) or is elided (`fill_elision`).
         ///
         /// Stamped by `alloc_routing` alongside `strategy` so codegen reads the
         /// byte instead of re-classifying the lowered value — one

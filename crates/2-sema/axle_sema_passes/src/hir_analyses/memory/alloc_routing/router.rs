@@ -59,24 +59,24 @@ impl HirVisitMut for AllocRouter {
             HirExprKind::ArrayRepeat {
                 value,
                 count,
-                uninit_ok,
+                fill_elision,
                 headered,
                 ..
             } => {
-                let strat = strategy::decide_array_repeat(value, count, *uninit_ok, *headered);
+                let strat = strategy::decide_array_repeat(value, count, *fill_elision, *headered);
                 journal::record_array_repeat(node, value, count, *headered, strat);
                 // Stamp the byte-replicable fill byte alongside the tier so
                 // codegen reads it instead of re-classifying the lowered
-                // value. A `uninit_ok` buffer skips the fill entirely, so its
+                // value. An elided-fill buffer skips the fill entirely, so its
                 // byte is irrelevant — leave it `None`.
-                let fill = if *uninit_ok {
+                let fill = if fill_elision.is_elided() {
                     None
                 } else {
                     strategy::byte_replicable_fill_byte(value)
                 };
                 // The allocation provides the zero fill itself when the fill is the
                 // zero byte; any other fill writes every slot after it, and no fill
-                // (`uninit_ok`) leaves the slots to the program.
+                // (`fill_elision`) leaves the slots to the program.
                 let data_init = match fill {
                     Some(0) => DataInit::Zeroed,
                     Some(_) | None => DataInit::Unzeroed,

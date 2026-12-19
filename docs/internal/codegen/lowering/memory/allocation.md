@@ -88,7 +88,7 @@ Object paths converge in `alloc/heap.rs`:
    (`concurrency/spawn.rs`) reads the same door, so the two lowerers cannot
    answer differently for one site.
 
-The array-repeat path skips zero-init when sema stamped `uninit_ok`. A `new T[n]`
+The array-repeat path skips zero-init when sema stamped `fill_elision` as `Elided`. A `new T[n]`
 clears its data region only when `data_init` is `Zeroed` **and** the stamped tier
 does not hand over zeros itself (`HirAllocStrategy::zeroes_on_allocation`): a
 `HugeCalloc` buffer is allocated through `__axle_runtime_huge_calloc(1, total)`

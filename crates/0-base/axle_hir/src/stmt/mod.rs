@@ -25,6 +25,8 @@ mod kind;
 mod payloads;
 mod select_diamond;
 
+use axle_hir_core::verdict::FillElision;
+
 use effects::side_effect;
 use iteration::{bounds_precheck, inclusive_step, loops};
 
@@ -101,12 +103,12 @@ impl HirStmt {
     }
 
     /// Stamp that the array a `let` statement allocates may start uninitialised —
-    /// `uninit_ok` on a `T[N]`, [`DataInit::Unzeroed`] on a `new T[n]` — the
+    /// [`FillElision::Elided`] on a `T[N]`, [`DataInit::Unzeroed`] on a `new T[n]` — the
     /// facts' one write door, shared by the two passes that prove the zero-fill
     /// dead (`unzeroed_alloc` and the calloc elision of `array_idioms`). A statement
     /// that declares no array carries no such fact and is left untouched, and so
     /// is a `new T[n]` whose element owns something a stale slot could release.
-    pub fn set_declared_array_uninit_ok(&mut self) {
+    pub fn set_declared_array_unwritten(&mut self) {
         let HirStmtKind::VariableDecl(decl) = &mut self.kind else {
             return;
         };
@@ -115,8 +117,8 @@ impl HirStmt {
             return;
         };
 
-        if let HirExprKind::ArrayRepeat { uninit_ok, .. } = &mut init.kind {
-            *uninit_ok = true;
+        if let HirExprKind::ArrayRepeat { fill_elision, .. } = &mut init.kind {
+            *fill_elision = FillElision::Elided;
         } else if let HirExprKind::NewArray(array) = &mut init.kind {
             if array.may_start_unzeroed() {
                 array.set_data_init(DataInit::Unzeroed);

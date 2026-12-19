@@ -7,3 +7,4 @@ pub mod alloc_strategy;
 pub mod allocation_shape;
 pub mod confinement;
 pub mod escape;
+pub mod fill_elision;

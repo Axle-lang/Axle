@@ -91,7 +91,7 @@ the classifier and the runtime huge-page allocator read the same constants.
   it, so a buffer the frame or a rewind reclaims is never freed.
 - `ArrayRepeat` takes `StackAlloca` for a byte-replicable fill within the stack
   threshold, `LibcCalloc` or `HugeCalloc` for a zero fill above it, and
-  `LibcMalloc` or `HugeAlloc` otherwise. An `uninit_ok` buffer skips the fill and
+  `LibcMalloc` or `HugeAlloc` otherwise. An elided-fill buffer skips the fill and
   is routed by size alone. A `headered` buffer is always `LibcMalloc`.
 
 **`fill_byte`** is the one byte-replicability decision for an `ArrayRepeat`:
@@ -114,7 +114,7 @@ without one is freed sixteen bytes past its start. See
 for the header routing.
 
 **Ordering.** `alloc_routing` runs after the `unzeroed_alloc` transform, so it sees
-the final `ArrayRepeat.uninit_ok` and `HirNewArray.data_init`: the huge flavour
+the final `ArrayRepeat.fill_elision` and `HirNewArray.data_init`: the huge flavour
 is picked from the second. The schedule
 ([`crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs`](/crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs))
 states the dependency.

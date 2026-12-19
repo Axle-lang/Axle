@@ -381,7 +381,7 @@ mod tests {
 
     /// `array_idioms` runs in the pre-check half and `unzeroed_alloc` in the
     /// post-check half — the ordering the array-idioms dead-zero-fill
-    /// peephole depends on (it inspects a buffer whose `uninit_ok` is
+    /// peephole depends on (it inspects a buffer whose `fill_elision` is
     /// still `false` because `unzeroed_alloc` has not run yet). Both are
     /// optional, so the pairing only has to hold in the one preset that runs
     /// either: this pins that [`TransformsToggle::all`] enables both. Their
