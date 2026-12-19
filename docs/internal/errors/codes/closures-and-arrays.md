@@ -36,9 +36,9 @@ fn main() : i32 {
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0730 | A lambda parameter's type cannot be inferred: it is untyped and the lambda is not in a position that supplies an expected function type (a call argument against a `(T, T) => …` slot, or a typed `let`) | `cannot infer the type of a lambda parameter` | `error/msg/unsupported.rs` (`lambda_param_type_unresolved`) | `compile_fail/unsupported/lambda_closure.axle` |
-| E0731 | A lambda captures an owning or non-scalar value by value | `a lambda cannot yet capture an owning or non-scalar value by value` | `error/msg/unsupported.rs` (`closure_capture_owning_value`) | `compile_fail/functions/closure_capture_owned.axle` |
-| E0733 | An assignment writes to a captured variable | `cannot assign to a captured variable — captures are by value` | `error/msg/unsupported.rs` (`closure_capture_written`) | `compile_fail/functions/closure_capture_write.axle` |
-| E0734 | A capturing closure flows into `spawn` or is held live across `await` | `a capturing closure cannot yet cross a `spawn` or `await`` | `hir_checks/concurrency/closure_capture.rs`, `error/msg/unsupported.rs` (`closure_in_concurrency`; the launch-operand form is `function_value_in_launch_operand`) | `compile_fail/functions/closure_capture_spawn.axle`, `compile_fail/concurrency/closure_in_a_struct_field_crosses_spawn_is_e0734.axle` |
+| E0731 | A lambda captures an owning or non-scalar value by value | `a lambda cannot capture an owning or non-scalar value by value` | `error/msg/unsupported.rs` (`closure_capture_owning_value`) | `compile_fail/functions/closure_capture_owned.axle` |
+| E0733 | An assignment writes to a captured variable | `cannot assign to a captured variable, because captures are by value` | `error/msg/unsupported.rs` (`closure_capture_written`) | `compile_fail/functions/closure_capture_write.axle` |
+| E0734 | A capturing closure flows into `spawn` or is held live across `await` | `a capturing closure cannot cross a `spawn` or `await`` | `hir_checks/concurrency/closure_capture.rs`, `error/msg/unsupported.rs` (`closure_in_concurrency`; the launch-operand form is `function_value_in_launch_operand`) | `compile_fail/functions/closure_capture_spawn.axle`, `compile_fail/concurrency/closure_in_a_struct_field_crosses_spawn_is_e0734.axle` |
 
 **E0730.** The check runs when no parameter type can be read from context. Two
 fixes: annotate the parameters, `(x : i32, y : i32) => …`, or pass the lambda

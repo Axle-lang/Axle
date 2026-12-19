@@ -43,25 +43,25 @@ fn main() : i32 {
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0001 | A type, shape or annotation does not fit its site; the generic code of the factories listed below | factory-specific, e.g. `Type mismatch: declared {declared}, initializer is {initializer}` | `error::msg::{types, arith, flow, access, exception, annotation}` | `arrays/dynamic_buffer_into_a_static_field.axle` |
+| E0001 | A type, shape or annotation does not fit its site; the generic code of the factories listed below | factory-specific, e.g. ``This initializer is `{initializer}`, but the variable is declared `{declared}` `` | `error::msg::{types, arith, flow, access, exception, annotation}` | `arrays/dynamic_buffer_into_a_static_field.axle` |
 | E0002 | A value-position name resolves to no binding, or a class member is imported as a free function | `Undefined variable: {name}` | `error::msg::name` (`undefined_variable`, `imported_name_is_method`) | unit test `test_call_undefined_function_reports_e0002` in `hir_builder/expr/dispatch/calls/path/free_function.rs` |
 | E0003 | A top-level name is declared twice, or a global collides with a function; a local takes the name of a parameter of its function | `Duplicate declaration: {name}`; `` `{name}` is a parameter of this function, and a local cannot take its name `` | `error::msg::name` (`duplicate_declaration`, `local_reuses_parameter_name`), raised by `is_name_taken` and `LowerCtx::refuse_parameter_name` | `duplicate_declaration.axle`, `variables/local_takes_a_parameter_name.axle` |
-| E0004 | An assignment or call that the declared assignability or visibility refuses: re-binding a `let` or a parameter (a `mut` struct parameter is stored whole, not re-bound), writing part of a value (struct, tuple, `T[N]`) a `let` keeps, a `readonly` field written outside its constructor, a member the rung hides | `Cannot assign to immutable variable '{name}'`; `Cannot reassign the parameter '{name}'`; `` `{name}` is a `let` holding a value, and this write changes it ``; `Cannot assign to readonly field '{field}' of '{class}' outside its constructor`; `Cannot access field ...`; `Cannot call ...` | `error::msg::name`, `error::msg::access`, `hir_builder/expr/access_grp/lvalue.rs` | `variables/let_is_not_reassigned.axle`, `variables/parameter_is_not_reassigned.axle`, `variables/mut_parameter_is_not_reassigned.axle`, `variables/let_struct_field_is_not_written.axle`, `variables/let_struct_mut_self_is_not_called.axle`, `variables/let_fixed_array_element_is_not_written.axle`, `classes/readonly_write_outside_ctor.axle`, `classes/method_not_visible_from_main.axle` |
-| E0005 | A call, throw or handle consumption raises an exception that is neither caught nor declared in the `!` set | `call to `{callee}` may raise `{exception}`, which is neither caught nor declared in this function's `!` error set` | `error::msg::exception` | `exceptions/finally_throws_unhandled.axle` |
-| E0006 | Call site with the wrong number of arguments | `Wrong number of arguments: expected {expected}, found {found}` | `error::msg::access` (`wrong_argument_count`) | `constructor_wrong_arity.axle` |
-| E0008 | `break` with no enclosing loop; a `break` in a loop's own test, update or `for` init counts against the loop around it | `break outside loop` | `hir_checks/flow/break_continue.rs` | `break_outside_loop.axle` |
-| E0009 | Bare `return;` in a function with a non-unit return type | `Missing return value` | `hir_checks/flow/bare_return.rs` | `functions/bare_return_in_typed_fn.axle` |
+| E0004 | An assignment or call that the declared assignability or visibility refuses: re-binding a `let` or a parameter (a `mut` struct parameter is stored whole, not re-bound), writing part of a value (struct, tuple, `T[N]`) a `let` keeps, a `readonly` field written outside its constructor, a member the rung hides | `Cannot assign to immutable variable `{name}``; `Cannot reassign the parameter `{name}``; `` `{name}` is a `let` holding a value, and this write changes it ``; `Cannot assign to readonly field `{field}` of `{class}` outside its constructor`; `Cannot access field ...`; `Cannot call ...` | `error::msg::name`, `error::msg::access`, `hir_builder/expr/access_grp/lvalue.rs` | `variables/let_is_not_reassigned.axle`, `variables/parameter_is_not_reassigned.axle`, `variables/mut_parameter_is_not_reassigned.axle`, `variables/let_struct_field_is_not_written.axle`, `variables/let_struct_mut_self_is_not_called.axle`, `variables/let_fixed_array_element_is_not_written.axle`, `classes/readonly_write_outside_ctor.axle`, `classes/method_not_visible_from_main.axle` |
+| E0005 | A call, throw or handle consumption raises an exception that is neither caught nor declared in the `!` set | `call to `{callee}` may raise `{exception}`, which this function neither catches nor declares` | `error::msg::exception` | `exceptions/finally_throws_unhandled.axle` |
+| E0006 | Call site with the wrong number of arguments | `Wrong number of arguments: expected {expected}, but the call passes {found}` | `error::msg::access` (`wrong_argument_count`) | `constructor_wrong_arity.axle` |
+| E0008 | `break` with no enclosing loop; a `break` in a loop's own test, update or `for` init counts against the loop around it | `` `break` is used outside a loop `` | `hir_checks/flow/break_continue.rs` | `break_outside_loop.axle` |
+| E0009 | Bare `return;` in a function with a non-unit return type | `` `return;` gives no value, but this function declares a return type `` | `hir_checks/flow/bare_return.rs` | `functions/bare_return_in_typed_fn.axle` |
 | E0010 | A local declared without an initialiser is read on a path where it was never assigned | `` `{name}` is read before it is assigned a value on every path `` | `hir_checks/flow/definite_assignment/` | `s08_use_before_init.axle`, `flow/match_arm_leaves_local_unassigned.axle` |
 | E0011 | An `@name` outside the closed annotation vocabulary, or an axis annotation with a missing or unknown word | `` `@{name}` is not a recognised annotation `` (hint names the closest known one) | `hir_builder/pre_passes/annotation_check.rs`, `error::msg::annotation` | `annotations/inline_unknown_word.axle` |
 | E0012 | A recognised annotation on a site it does not concern | `` `@{annotation}` does not apply to {site} `` | `error::msg::annotation` (`misplaced_annotation`) | `annotations/inline_on_a_struct.axle` |
-| E0013 | `continue` with no enclosing loop (the same scope rule as E0008) | `continue outside loop` | `hir_checks/flow/break_continue.rs` | `continue_outside_loop.axle` |
-| E0014 | A type name that is not registered | `Undefined type: {type_name}` | `hir_builder/ctx/diagnostics.rs` (`lookup_type_or_err`) | `classes/new_unknown_class.axle` |
+| E0013 | `continue` with no enclosing loop (the same scope rule as E0008) | `` `continue` is used outside a loop `` | `hir_checks/flow/break_continue.rs` | `continue_outside_loop.axle` |
+| E0014 | A type name that is not registered | ``Unknown type `{type_name}` `` | `hir_builder/ctx/diagnostics.rs` (`lookup_type_or_err`) | `classes/new_unknown_class.axle` |
 | E0015 | A method call on a type that declares no such method | `Method `{method}` not found on type `{type_name}`` | `error::msg::access` (`method_not_found`) | `classes/edge_call_undefined_method.axle` |
 | E0016 | A field read or write on a type that declares no such field | `Field `{field}` not found on type `{type_name}`` | `hir_builder/expr/access_grp/access.rs` (`resolve_field_or_error`) | `classes/edge_read_undefined_field.axle` |
 | E0017 | A `Namespace::name` path whose namespace resolves to nothing | ``Undefined namespace or type: `{ns}` `` | `hir_builder/expr/leaves/scoped_path.rs` | `undefined_namespace.axle` |
-| E0018 | A call whose callee is an expression that is not a function, method or builtin | `expression is not callable — only functions, methods, and builtins can be called` | `error::msg::access` (`callee_not_callable`) | `functions/call_non_callable.axle` |
+| E0018 | A call whose callee is an expression that is not a function, method or builtin | `This expression is not callable: only functions, methods and builtins can be called` | `error::msg::access` (`callee_not_callable`) | `functions/call_non_callable.axle` |
 | E0019 | Integer division or modulo by a literal zero; a float divisor never raises it (IEEE-754) | `Division or modulo by zero` | `hir_builder/expr/binary/arith.rs`, `hir_builder/expr/assignment/compound.rs` (through `arith::reject_zero_divisor`), `error::msg::arith` | `division_by_zero.axle`, `functions/int_divide_assign_by_zero.axle` |
-| E0021 | A statement after an unconditional `return`, `throw`, `break` or `continue` on the same path | `Unreachable code: this statement comes after a `return`, …` | `hir_builder/stmt/block.rs` (during lowering, not in `hir_checks/flow/`) | `functions/unreachable_after_return.axle` |
+| E0021 | A statement after an unconditional `return`, `throw`, `break` or `continue` on the same path | ``This statement can never run: it follows a `return`, `throw`, `break` or `continue` `` | `hir_builder/stmt/block.rs` (during lowering, not in `hir_checks/flow/`) | `functions/unreachable_after_return.axle` |
 
 ### Factories that carry E0001
 
@@ -263,7 +263,7 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0036 | The named item does not exist in the referenced dependency | `crate `{dep}` has no item named `{item}`` | `error::msg::name` (`crate_item_not_found`) | unit test `test_workspace_missing_cross_crate_item_is_rejected` in `crates/2-sema/axle_sema/tests/pipeline/workspace.rs` |
+| E0036 | The named item does not exist in the referenced dependency | `Crate `{dep}` has no item named `{item}`` | `error::msg::name` (`crate_item_not_found`) | unit test `test_workspace_missing_cross_crate_item_is_rejected` in `crates/2-sema/axle_sema/tests/pipeline/workspace.rs` |
 | E0028 | The item exists in the dependency but is not `pub` | `` `{item}` is private to crate `{dep}` `` | `error::msg::name` (`crate_item_not_public`) | unit test in `crates/2-sema/axle_sema/tests/pipeline/workspace.rs` (the `secret` case) |
 
 No compile-fail sample holds either code; the workspace tests do.
@@ -286,8 +286,8 @@ Two messages, because the two mistakes take different advice:
 
 | Factory | Message | Hint |
 |---|---|---|
-| `import_not_under_path` | `` `{written}` exports no `{name}` `` | names the real home of the symbol; re-checking the spelling would be wrong advice, the name was already right |
-| `import_names_nothing` | `no module exports `{name}`` | none can be suggested; the hint says it is a misspelling rather than a misplaced path |
+| `import_not_under_path` | `` `{written}` does not export `{name}` `` | names the real home of the symbol; re-checking the spelling would be wrong advice, the name was already right |
+| `import_names_nothing` | `No module exports `{name}`` | none can be suggested; the hint says it is a misspelling rather than a misplaced path |
 
 Three things are deliberately **not** rejected here:
 
@@ -383,11 +383,11 @@ it was handed.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0815 | A conversion's argument is not a number | `` `{target}::{call}` converts a number, found `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/from_of_a_string.axle` |
+| E0815 | A conversion's argument is not a number | `` `{target}::{call}` converts a number, but this argument is a `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/from_of_a_string.axle` |
 | E0816 | A member a primitive type does not have, or the type written as a value | `` `{target}` has no member `{member}` `` | `hir_builder/expr/primitive_members/mod.rs` | `types/primitive_type_has_no_such_member.axle` |
-| E0817 | A conversion called with other than one argument | `` `{target}::{call}` takes one argument, found {found} `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_with_two_arguments.axle` |
+| E0817 | A conversion called with other than one argument | `` `{target}::{call}` takes one argument, but got {found} `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_with_two_arguments.axle` |
 | E0818 | A conversion on a type that is not an integer (or `from` on a type that is neither an integer nor `char`) | `` `{target}::{call}` does not exist: the target is not an integer type `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_into_a_float.axle` |
-| E0819 | `T::exact` given a float | `` `{target}::exact` takes an integer, found `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/exact_of_a_float.axle` |
+| E0819 | `T::exact` given a float | `` `{target}::exact` takes an integer, but this argument is a `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/exact_of_a_float.axle` |
 
 ```axle
 let n : i8 | null = i8::from("12");   // E0815: a string is not a number
@@ -461,7 +461,7 @@ codegen.
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0027 | A static member reached with `.` instead of `::` | `static member `{method}` on `{receiver}` must be reached with `::`, not `.`` | `error::msg::oop` (`static_access_via_dot`) | `static_access_via_dot.axle` |
-| E0740 | A constructor may complete with a non-nullable heap field unassigned on some path | `constructor may leave `{class}.{field} : {ty}` unassigned on a path that completes construction`; for a class with no constructor: `` `{class}` declares no constructor, so `{class}.{field} : {ty}` is never assigned `` | `hir_checks/ctor_field_init/` (`zero_init_owner`) | `classes/ctor_shared_field_conditionally_unassigned.axle` |
+| E0740 | A constructor may complete with a non-nullable heap field unassigned on some path | ``Constructor may leave `{class}.{field} : {ty}` unassigned on a path that completes construction``; for a class with no constructor: `` `{class}` declares no constructor, so `{class}.{field} : {ty}` is never assigned `` | `hir_checks/ctor_field_init/` (`zero_init_owner`) | `classes/ctor_shared_field_conditionally_unassigned.axle` |
 | E0741 | `ClassName { field: … }` brace initialisation on a `class` or `exception` | `` `{name} { ... }` brace-initialisation is not allowed — `{name}` is a class, not a struct `` | `error::msg::oop` (`brace_init_on_class`) | `oop/brace_init_on_class.axle` |
 | E0743 | `Name { … }` omits one or more fields of a struct | `` `{name} { ... }` does not supply {missing} — a brace literal is the whole value `` | `hir_builder/expr/mem/struct_literal.rs` | `structs/partial_literal.axle` |
 | E0744 | `Name { f: a, f: b }` names the same field twice | `` `{name} { ... }` sets `{field}` twice — both writes reach the same slot `` | `hir_builder/expr/mem/struct_literal.rs` | `structs/duplicate_literal_field.axle` (raises E0744 and E0743 together) |
@@ -576,8 +576,8 @@ mistakes are refused where the call is lowered
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0810 | An operand that is not the receiver's own integer type | `` `{method}` needs an operand of the receiver's own type `{receiver}`, found `{operand}` `` | `error::msg::integer_intent` (`integer_intent_operand_mismatch`) | `operators/int_intent_operand_of_another_type_is_e0810.axle` |
-| E0811 | The wrong number of arguments: `wrappingNeg` takes none, the others one | `` `{method}` takes {expected} argument(s), found {found} `` | `error::msg::integer_intent` (`integer_intent_arity`) | `operators/int_intent_wrong_argument_count_is_e0811.axle` |
+| E0810 | An operand that is not the receiver's own integer type | `` `{method}` needs an operand of the receiver's own type `{receiver}`, but got `{operand}` `` | `error::msg::integer_intent` (`integer_intent_operand_mismatch`) | `operators/int_intent_operand_of_another_type_is_e0810.axle` |
+| E0811 | The wrong number of arguments: `wrappingNeg` takes none, the others one | `` `{method}` takes {expected} argument(s), but got {found} `` | `error::msg::integer_intent` (`integer_intent_arity`) | `operators/int_intent_wrong_argument_count_is_e0811.axle` |
 
 **Fix:** convert the operand to the receiver's type first (`x.wrappingAdd(y as i32)`),
 or convert the receiver; give each method the argument count it takes.
@@ -594,7 +594,7 @@ foreign-boundary check (E0822, `hir_checks/ffi/bounded_foreign.rs`).
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0805 | The window holds no value: `lo..hi` with `hi <= lo`, or `lo..=hi` with `hi < lo` | `` `{ty}` holds no value: its window is empty `` | `error::msg::bounded` (`empty_bounded_window`) | `types/bounded_window_is_empty.axle` |
+| E0805 | The window holds no value: `lo..hi` with `hi <= lo`, or `lo..=hi` with `hi < lo` | `` The window of `{ty}` is empty, so no value fits it `` | `error::msg::bounded` (`empty_bounded_window`) | `types/bounded_window_is_empty.axle` |
 | E0806 | A bound outside the base type's values, or a name that is no integer constant | `` the bound `{bound}` is outside the values of `{base}`, which holds `{lowest}` through `{highest}` ``; `` `{name}` is not an integer constant, so it cannot bound a type `` | `error::msg::bounded` (`bound_outside_base`, `bound_not_an_integer_constant`) | `types/bounded_bound_outside_the_base_type.axle` |
 | E0807 | A window on a type that is not an integer | `` only an integer type takes a window, and `{base}` is not one `` | `error::msg::bounded` (`window_on_non_integer`) | `types/bounded_window_on_a_float.axle` |
 | E0808 | A constant stored into a bounded slot outside its window | `` the value `{value}` is outside the window of `{ty}` `` | `error::msg::bounded` (`constant_outside_window`) | `types/bounded_constant_outside_its_window.axle` |
@@ -627,7 +627,7 @@ the constructor the call reaches.
 | E0001 | An `exception` whose first field is not a `string` (it declares `message` after another field) | `` `exception {name}` starts with a `{found}` field, but an exception's first field is its `message : string` `` | `error::msg::exception` (`exception_message_slot`) | `exceptions/exception_message_declared_after_another_field.axle` |
 | E0032 | An inheritance cycle: a class's base chain reaches itself | `class `{name}` is part of an inheritance cycle — following its base chain reaches `{name}` again` | `inheritance_check.rs` | `classes/inheritance_cycle_with_new_terminates.axle` |
 | E0033 | A class named in a `:` list, which holds the traits a type implements; a base class is written `extends` | `` `{base}` is a class, and the `:` list of `{name}` names the traits it implements `` | `hir_builder/type_def/class_inherit.rs` (`lower_class_inheritance`) | `oop/class_in_the_implemented_list.axle` |
-| E0040 | `super(...)` in a class that declares no base class | `` `super(...)` in `{class}`, which declares no base class `` | `hir_builder/stmt/super_call.rs` | `classes/super_in_class_without_base.axle` |
+| E0040 | `super(...)` in a class that declares no base class | `` `super(...)` in `{class}`, which declares no base class, has no class above it to call `` | `hir_builder/stmt/super_call.rs` | `classes/super_in_class_without_base.axle` |
 | E0041 | `super(...)` where no class from the base up the chain declares a constructor | `` `super(...)` calls a constructor of `{base}`, and no class from there up the base chain declares one `` | `hir_builder/stmt/super_call.rs` | `classes/super_base_declares_no_constructor.axle` |
 | E0777 | A derived constructor may complete without reaching any `super(...)`, and the nearest ancestor with constructors has no zero-argument entry | `` `{class}` may complete construction without ever calling a `{base}` constructor `` | `hir_checks/ctor_field_init/` (the E0740 dataflow) | `classes/derived_constructor_without_a_super_call.axle` |
 | E0778 | A second top-level `extern "C" fn` binding one uncatalogued C symbol. See [E0778](#e0778--one-c-symbol-one-binding). | see the detail section | `hir_builder/pre_passes/native_symbol_collision.rs` | `ffi/duplicate_native_symbol.axle` |
@@ -727,7 +727,7 @@ extern "C" fn len32(s : string) : i32;   // E0778: strlen is already bound
   provides. Pass 1 cannot tell which pairs marshal alike, so the rule refuses
   every second binding.
 - **Scope:** one crate's declarations per run.
-- **Message:** `` `{func}` binds the C symbol `{symbol}`, which `{first}` already binds ``.
+- **Message:** `` `{func}` binds the C symbol `{symbol}`, which `{first}` already binds ``; **label:** `` second binding of `{symbol}` ``.
 - **Raised by:** `hir_builder/pre_passes/native_symbol_collision.rs`.
 - **Held by:** `ffi/duplicate_native_symbol.axle`.
 
@@ -758,7 +758,7 @@ lowering and exhaustiveness (`hir_builder/expr/ctrl/match_expr/`).
 |---|---|---|---|---|
 | E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, an operator over constants, another constant; a call, an unknown name or a cycle is refused) | `Top-level global `{name}` must be initialised by a constant expression`; a name that is not a constant (a function, a local, a misspelt name or a file-scope `var`): `Constant `{reader}` reads `{name}`, which is not a constant` | `hir_builder/pre_passes/global_const_eval.rs`, `hir_builder/pre_passes/global_constants.rs`, `error/msg/globals.rs` | `globals/non_const_initializer.axle`, `globals/const_cycle.axle`, `globals/const_mutable_global.axle` |
 
-A type clash between the annotation and the constant (`Top-level global `{name}` is declared `{expected}` but its initializer is `{found}``), two operands with no common type (`Constant `{name}`: `{lhs}` and `{rhs}` cannot meet under `{op}``) and a result outside its type or a shift count outside the width are **E0001**; each is reported once.
+A type clash between the annotation and the constant (`` Top-level global `{name}` is declared `{expected}`, but its initialiser is `{found}` ``), two operands with no common type (`Constant `{name}`: `{lhs}` and `{rhs}` cannot meet under `{op}``) and a result outside its type or a shift count outside the width are **E0001**; each is reported once.
 
 ## See also
 

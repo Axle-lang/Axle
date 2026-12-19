@@ -210,7 +210,7 @@ fn main() : void {
     for (i of 0..limit) {
         print(i);
     }
-    // limit = 20      // ❌ E0004 — Cannot assign to immutable variable 'limit'
+    // limit = 20      // ❌ E0004 — Cannot assign to immutable variable `limit`
 }
 ```
 

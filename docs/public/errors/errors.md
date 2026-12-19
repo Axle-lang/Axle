@@ -34,15 +34,14 @@ reaching a `static fn` with `.` instead of `::` (line 1 of the file
 declares `class Temp { static fn boiling() : f64 { return 100.0; } }`):
 
 ```
-[E0027] Error: static member `boiling` on `Temp` must be reached with `::`, not `.`
+[E0027] Error: Static member `boiling` on `Temp` must be reached with `::`, not `.`
    ╭─[main.axle:2:33]
    │
  2 │ fn main() : i32 { let b : f64 = Temp.boiling(); return 0; }
    │                                 ───────┬──────
-   │                                        ╰──────── static member `boiling` on `Temp` must be reached with `::`, not `.`
+   │                                        ╰──────── static member reached with `.`
    │
-   │ Help: Write `Temp::boiling(...)`. The `.` operator is for instance
-   │       members; class / utility statics use the `::` path.
+   │ Help: Write `Temp::boiling(...)`. The `.` operator is for instance members; class / utility statics use the `::` path.
 ───╯
 ```
 
@@ -406,7 +405,7 @@ fn computeVector() : f32x4 {
 }
 
 fn main() : i32 {
-    let t = spawn computeVector();   // ✗ E0729 — a SIMD vector can't ride the handle
+    let t = spawn computeVector();   // ✗ E0729 — a SIMD vector cannot leave the task
     return 0;
 }
 ```
@@ -867,7 +866,7 @@ fn main() : i32 {
 ```
 
 ```
-✗ E0796 — this struct cannot be copied: its field `cell` is a `Cell*`, which has no duplicate
+✗ E0796 — This struct cannot be copied: its field `cell` is a `Cell*`, which has no duplicate
   Help: A class says how its objects are duplicated by declaring `clone()`. Otherwise build the new value field by field, hand the original over with `own`, or hold the field as a `Shared<T>` so both values can name it.
 ```
 
