@@ -30,8 +30,23 @@ pub(super) fn primitive_of_token(token: &Token) -> Option<PrimitiveTypeName> {
 }
 
 impl Parser {
+    /// Whether `token` is a numeric type or `char` with a `.` after it:
+    /// the head of a member path such as `i8.from(x)` or `u8.MAX`.
+    pub(super) fn at_primitive_member_head(&self, token: &Token) -> bool {
+        primitive_of_token(token).is_some() && matches!(self.peek_ahead(1), Token::Dot)
+    }
+
+    /// Whether `token` is a type keyword with a `[` after it: the typed array
+    /// constructor `T[count]`. `bool` and `string` take part here and not in a
+    /// member path, since they carry no members.
+    pub(super) fn at_typed_array_constructor(&self, token: &Token) -> bool {
+        let is_type_keyword = matches!(token, Token::TypeBoolean | Token::TypeString)
+            || primitive_of_token(token).is_some();
+        is_type_keyword && matches!(self.peek_ahead(1), Token::LBracket)
+    }
+
     /// Consume a primitive type token heading a member path; the caller saw
-    /// [`primitive_of_token`] answer it and a `.` follow.
+    /// [`Self::at_primitive_member_head`] accept it.
     pub(super) fn parse_primitive_type_head(
         &mut self,
         token: &Token,

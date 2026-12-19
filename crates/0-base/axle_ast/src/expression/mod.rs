@@ -271,7 +271,7 @@ pub enum ExpressionKind {
     Spawn(Box<Expression>),
 
     /// async { block } — creates a Future without explicit function.
-    /// Parsed by `expressions::prefix::parse_async_block_expr`; sema refuses
+    /// Parsed by `expressions::suspension::parse_async_block_expr`; sema refuses
     /// it at expression position with E0701 (`hir_checks::unsupported_features`).
     AsyncBlock(Block),
 
