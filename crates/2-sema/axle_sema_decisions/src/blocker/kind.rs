@@ -560,6 +560,18 @@ pub enum Blocker {
     /// iteration, so a rewind at the iteration's end would recycle it under its
     /// holder. The `detail` names the route.
     ArenaValueOutlivesIteration,
+
+    // ── the frame-placement family ────────────────────────────────────────
+    /// An element of the buffer owns something, and neither the frame's pop nor
+    /// the arena's rewind walks the slots, so the element would never be
+    /// released there.
+    ElementsOwnResources,
+    /// A `realloc` grows the buffer's block, and `realloc` knows no arena
+    /// chunk, so the block stays on the heap.
+    BufferGrownByRealloc,
+    /// The buffer is stored into a dynamic `T[]` slot, which must survive the
+    /// frame that built it, so no frame placement applies.
+    BufferStoredInDynamicSlot,
 }
 
 #[cfg(test)]

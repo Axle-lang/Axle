@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52761  (391 files)
+  hir_analyses/                            52850  (393 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -1091,7 +1091,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7478  (58 files)
+    memory/                                 7567  (60 files)
       abandoned_release.rs                    92
       address_taken.rs                       208
       array_count_check_downgrade.rs         180
@@ -1107,14 +1107,16 @@ src/
       string_accumulator.rs                  245
       thread_result_release.rs               121
       zero_init.rs                           104
-      alloc_routing/                         722  (7 files)
+      alloc_routing/                         811  (9 files)
         fill_tier.rs                          29
         frontend_tests.rs                    251  [test]
-        mod.rs                                27
+        journal.rs                           144
+        mod.rs                                30
         release_plan.rs                      199
-        router.rs                            184
-        strategy.rs                          283
+        router.rs                            187
+        strategy.rs                          222
         tests.rs                             557  [test]
+        twisted_tests.rs                    1409  [test]
       array_count_check_downgrade/           135  (2 files)
         journal.rs                           135
         tests.rs                             343  [test]
@@ -1290,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              73583  (419 files)
+  hir_passes/                              73586  (419 files)
     config.rs                                286
     mod.rs                                    63
     temp_local.rs                            140
@@ -1435,7 +1437,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                42775  (254 files)
+    memory/                                42778  (254 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           132
       exception_message.rs                   325
@@ -1628,10 +1630,10 @@ src/
           throw_exit.rs                       75
           walker.rs                          370
           walker_ops.rs                      397
-      escape/                               5936  (42 files)
+      escape/                               5939  (42 files)
         conditional_tests.rs                 240  [test]
         escaping_allocations.rs               53
-        frame_confinement.rs                 236
+        frame_confinement.rs                 239
         kept_aggregate_tests.rs              105  [test]
         mod.rs                               235
         origin.rs                            254
@@ -1881,10 +1883,10 @@ src/
     cursor.rs                                265
     mod.rs                                    31
     tests.rs                                 403  [test]
-  ownership/                                5037  (29 files)
-    huge_tier.rs                              43
+  ownership/                                5050  (29 files)
+    huge_tier.rs                              51
     mod.rs                                    60
-    reclaim.rs                               390
+    reclaim.rs                               395
     retention.rs                             396
     locals/                                  987  (5 files)
       clean_move_ins.rs                      328
@@ -1941,12 +1943,12 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      43
   recorder.rs                                 48
-  blocker/                                  1325  (5 files)
-    all.rs                                   154
-    classify.rs                              181
-    kind.rs                                  564
+  blocker/                                  1352  (5 files)
+    all.rs                                   157
+    classify.rs                              184
+    kind.rs                                  576
     mod.rs                                     9
-    repair.rs                                417
+    repair.rs                                426
   entry/                                     272  (4 files)
     decision.rs                               37
     mod.rs                                    10

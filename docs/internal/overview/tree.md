@@ -585,9 +585,9 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1172  [test]
-  expr/                                     7749  (55 files)
+  expr/                                     7797  (55 files)
     kind.rs                                  478
-    mod.rs                                    76
+    mod.rs                                    77
     node.rs                                   64
     predicates.rs                            419
     project.rs                               390
@@ -600,14 +600,14 @@ src/
       hand_off.rs                            117
       mod.rs                                  11
       unwind_edge.rs                         302
-    memory/                                  980  (10 files)
+    memory/                                 1027  (10 files)
       aggregate_flow.rs                      108
       allocation.rs                           66
       allocation_site.rs                     260
       arena_placement.rs                      27
       count_proof.rs                          76
       mod.rs                                  13
-      new_array.rs                           134
+      new_array.rs                           181
       realloc.rs                              70
       slot_fill.rs                            78
       storage_origin.rs                      148

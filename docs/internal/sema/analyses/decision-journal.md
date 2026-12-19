@@ -246,6 +246,38 @@ the frame-escape walk files its own, and an allocation keeps the first one met.
 One that escapes only through the reassignment seal or a container edge is
 filed as reassigned into an escaping name, or held by an escaping container.
 
+### The tier of an array buffer
+
+`alloc_routing` files the tier of every `new T[n]` and every `T[N](v)` it
+stamps, and no other pass files a line for the node. The classifiers
+(`decide_new_array`, `decide_array_repeat`) are pure: the scope-exit release asks
+them too, before the router runs, so a classifier that recorded would file one
+allocation once per question. The router calls
+`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/journal.rs`
+after each stamp, and the line's `detail` names the tier and the count guard.
+
+| allocation | verdict | when |
+|---|---|---|
+| `new T[n]` | `FrameConfinedBuffer` | the escape stamp confined it: `StackAlloca` for a literal count that fits a slot, `ArenaBump` otherwise |
+| `new T[n]` | `HugeTierExactSize` | a constant payload at or above the huge-page floor |
+| `new T[n]` | `DeclaringInitConstCount` | a constant total below the floor: the threshold answering |
+| `new T[n]` | `SharedHandleHoldsTheArray` | the buffer sits behind a `Shared<T[]>` |
+| `new T[n]` | `SizeNotStatic` | no constant total, so no size-routed tier applies |
+| `T[N](v)` | `HugeTierExactSize` or `DeclaringInitConstCount` | the tier its constant size routes to; the detail names it, `StackAlloca` included |
+| `T[N](v)` | `BufferStoredInDynamicSlot` | the store into a `T[]` slot must outlive the frame, so the libc heap |
+
+A `new T[n]` outside its frame files a second line, a refusal, naming the
+premise the frame placements lacked. The frame's own question is
+`HirNewArray::frame_placement` (`crates/0-base/axle_hir/src/expr/memory/new_array.rs`),
+read by every site that asks whether the frame can hold the buffer, so the
+reason and the placement cannot disagree.
+
+| refusal | missing premise |
+|---|---|
+| `EscapesFrame` | the shape fits a slot or the arena, but the escape stamp did not confine the buffer |
+| `ElementsOwnResources` | an element owns something, and neither the frame's pop nor the arena's rewind walks the slots |
+| `BufferGrownByRealloc` | a `realloc` grows the block, and `realloc` knows no arena chunk |
+
 ### The refcount decisions
 
 Three passes decide what a `Shared<T>` costs, and all three file what they

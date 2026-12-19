@@ -24,13 +24,11 @@
 
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_common::DataInit;
-use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, HirAllocStrategy};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 
-use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::ownership::huge_tier;
 
 use super::fill_tier;
@@ -190,94 +188,35 @@ pub(super) fn decide_new_array(
         false => ArrayCountCheck::RequireNonNegative,
     };
     if holder == ArrayHolder::Shared {
-        let node = m.count.id;
-        record(move || Decision {
-            pass: "alloc_routing",
-            function: None,
-            node: Some(node),
-            subject: Subject::AllocationTier,
-            outcome: Outcome::Applied(Reason::SharedHandleHoldsTheArray),
-            detail: format!("{:?}, {runtime_check:?}", HirAllocStrategy::SharedAlloc),
-        });
         return (HirAllocStrategy::SharedAlloc, runtime_check);
     }
     // The frame holds a buffer the escape stamp confined to it. The node's own
     // question, so the tier here and the release `drop_insertion` withholds read
     // one answer; a literal count is non-negative, so no runtime guard follows.
     if m.lives_in_frame() {
-        let node = m.count.id;
-        record(move || Decision {
-            pass: "alloc_routing",
-            function: None,
-            node: Some(node),
-            subject: Subject::AllocationTier,
-            outcome: Outcome::Applied(Reason::FrameConfinedBuffer),
-            detail: format!(
-                "{:?}, {:?}",
-                HirAllocStrategy::StackAlloca,
-                ArrayCountCheck::None
-            ),
-        });
         return (HirAllocStrategy::StackAlloca, ArrayCountCheck::None);
     }
     // A confined buffer the frame slot cannot take is bumped in the frame's
     // arena, asked of the same node verdict. Its count may be anything at run
     // time, so the guard stays whatever the count's own shape needs.
     if m.lives_in_arena() {
-        let node = m.count.id;
-        record(move || Decision {
-            pass: "alloc_routing",
-            function: None,
-            node: Some(node),
-            subject: Subject::AllocationTier,
-            outcome: Outcome::Applied(Reason::FrameConfinedBuffer),
-            detail: format!("{:?}, {runtime_check:?}", HirAllocStrategy::ArenaBump),
-        });
         return (HirAllocStrategy::ArenaBump, runtime_check);
     }
-    let strategy = match huge_tier::constant_payload_bytes(&m.count, m.elem.storage_size_bytes()) {
+    let strategy = match huge_tier::new_array_routes_to_huge_tier(m) {
         // A zeroed buffer takes the calloc flavour: fresh kernel pages are
         // already zero, so the tier clears nothing a `memset` would fault in.
-        Some(total) if huge_tier::payload_routes_to_huge_tier(total) => match m.data_init {
+        true => match m.data_init {
             DataInit::Zeroed => HirAllocStrategy::HugeCalloc,
             DataInit::Unzeroed => HirAllocStrategy::HugeAlloc,
         },
-        // Below the threshold, or no constant payload: a dynamic count, an
-        // unsized element, or a `count * elem_size` that overflows `u64`. The
+        // Below the threshold, a grown block, or no constant payload: a dynamic
+        // count, an unsized element, or a `count * elem_size` that overflows `u64`. The
         // overflow lands on libc deliberately: the huge tier's free needs the exact
         // original size an overflowed product lacks. Such a count never reaches an
         // allocator — `hir_checks::allocation_count` refuses a total the compiler cannot compute.
-        Some(_) | None => HirAllocStrategy::LibcMalloc,
+        false => HirAllocStrategy::LibcMalloc,
     };
     let strategy = fill_tier::zeroed_libc_buffer_takes_calloc(strategy, m);
-    // Recorded on every path. A buffer that stayed on libc when a reader
-    // expected the huge tier left nothing behind saying which half of the
-    // premise — a constant count, a sized element — was missing.
-    let is_huge = matches!(
-        strategy,
-        HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc
-    );
-    let static_total =
-        huge_tier::constant_count(&m.count).is_some() && m.elem.storage_size_bytes().is_some();
-    // The count expression anchors the verdict: it is the node the caller
-    // wrote and the one whose shape decided the tier.
-    let node = m.count.id;
-    record(move || Decision {
-        pass: "alloc_routing",
-        function: None,
-        node: Some(node),
-        subject: Subject::AllocationTier,
-        outcome: if is_huge {
-            Outcome::Applied(Reason::HugeTierExactSize)
-        } else if static_total {
-            // A known total that simply sits below the threshold is not a
-            // missing premise; it is the threshold answering.
-            Outcome::Applied(Reason::DeclaringInitConstCount)
-        } else {
-            Outcome::Declined(Blocker::SizeNotStatic)
-        },
-        detail: format!("{strategy:?}, {runtime_check:?}"),
-    });
     (strategy, runtime_check)
 }
 
@@ -663,5 +602,57 @@ mod tests {
             let init = new_array_init(m, HirType::HeapOwned(Box::new(HirType::I64)));
             assert_eq!(routed_huge, is_huge_tier_alloc(&init), "{:?}", init.kind);
         }
+    }
+    /// The classifiers are asked once by the router and again by every release
+    /// plan, so only the router may file a line.
+    #[test]
+    fn test_decide_new_array_files_no_journal_line() {
+        let recording = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
+        decide_new_array_owned(&confined_new_array(dynamic_count()));
+        decide_array_repeat(&int_lit(0), &int_lit(8), false, false);
+        assert!(recording.take().is_empty());
+    }
+
+    /// The refusal a grown buffer files names the growth, not the escape.
+    #[test]
+    fn test_account_of_a_grown_confined_buffer_names_the_realloc() {
+        let mut m = confined_new_array(dynamic_count());
+        m.supersedes = Some(Box::new(axle_hir::expr::HirReallocSource {
+            old: Box::new(dynamic_count()),
+            preserved: Box::new(dynamic_count()),
+            copy_bounds: axle_hir_core::verdict::CopyBounds::Proven,
+        }));
+        let (strategy, check) = decide_new_array_owned(&m);
+        let recording = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
+        crate::hir_analyses::alloc_routing::journal::NewArrayAccount::of(
+            &m,
+            ArrayHolder::Owned,
+            strategy,
+        )
+        .record(&m, strategy, check);
+        let refusals: Vec<_> = recording
+            .take()
+            .into_iter()
+            .filter_map(|line| match line.outcome {
+                axle_sema_decisions::Outcome::Declined(blocker) => Some(blocker),
+                _ => None,
+            })
+            .collect();
+        assert!(refusals.contains(&axle_sema_decisions::Blocker::BufferGrownByRealloc));
+    }
+
+    /// A shared handle's block is not a frame candidate, so no frame refusal
+    /// is filed for it.
+    #[test]
+    fn test_account_of_a_shared_array_files_no_frame_refusal() {
+        let m = new_array(dynamic_count());
+        let recording = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
+        crate::hir_analyses::alloc_routing::journal::NewArrayAccount::of(
+            &m,
+            ArrayHolder::Shared,
+            HirAllocStrategy::SharedAlloc,
+        )
+        .record(&m, HirAllocStrategy::SharedAlloc, ArrayCountCheck::None);
+        assert_eq!(recording.take().len(), 1);
     }
 }
