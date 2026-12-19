@@ -192,11 +192,11 @@ The catalogue is organised by concern, not by phase:
 | `E0809`         | A bounded integer written where no store checks it (a type argument, an array element, a pointee, a function type's parameter, a nullable's payload), or `++` / `--` on a bounded slot, or a compound assignment to one whose target is not a plain path. Write `x = x + 1` |
 | `E0810`         | An integer intent method (`wrappingAdd`, `saturatingMul`, `checkedSub`, …) given an operand that is not the receiver's own integer type. An intent states what an overflow means for one width, so it never widens an operand: convert the operand first |
 | `E0811`         | An integer intent method called with the wrong number of arguments: `wrappingNeg` takes none, the others take one |
-| `E0815`         | `T.from`, `T.clamp` or `T.exact` given an argument that is not a number (a `string`, a `bool`, a `char`, a nullable) |
-| `E0816`         | A member a primitive type does not have (`i32.WIDTH`, `f64.MAX`), or a primitive type written as a value |
-| `E0817`         | `T.from`, `T.clamp` or `T.exact` called with other than one argument |
-| `E0818`         | A conversion written on a type that is not an integer (`f64.clamp(n)`), or `from` on anything but an integer or `char` |
-| `E0819`         | `T.exact` given a float: a fraction is no integer, so the question is `T.from`'s |
+| `E0815`         | `T::from`, `T::clamp` or `T::exact` given an argument that is not a number (a `string`, a `bool`, a `char`, a nullable) |
+| `E0816`         | A member a primitive type does not have (`i32::WIDTH`, `f64::MAX`), or a primitive type written as a value |
+| `E0817`         | `T::from`, `T::clamp` or `T::exact` called with other than one argument |
+| `E0818`         | A conversion written on a type that is not an integer (`f64::clamp(n)`), or `from` on anything but an integer or `char` |
+| `E0819`         | `T::exact` given a float: a fraction is no integer, so the question is `T::from`'s |
 | `E0820`         | A value stored into a bounded integer (`i32<0..28>`) that no guard proves inside its window. A bounded type is a contract the compiler proves, never a check it runs: guard the value (`if (x >= 0 && x < 28) { … }`, or an early `return` on the opposite test) or bring it inside first (`x.min(27).max(0)`) |
 | `E0821`         | `as` written into a bounded integer type (`x as i32<0..28>`). A cast would skip the proof every store owes the window: cast to the base integer and guard the value before storing it |
 | `E0822`         | A bounded integer on an `extern` declaration or an `extern "C"` function. A caller outside Axle is not held to the window: write the base integer on the signature and prove the window inside Axle |
@@ -402,7 +402,7 @@ handle on the way.
 ```axle
 fn computeVector() : f32x4 {
     let one : f32 = 1.0;
-    return f32x4.splat(one);
+    return f32x4::splat(one);
 }
 
 fn main() : i32 {

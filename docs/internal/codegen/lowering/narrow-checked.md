@@ -23,7 +23,7 @@ Sema emits the kind only where a check can fail. A window that holds every sourc
 value reaching this lowerer is reported as an internal error, so a drift between
 the sema decision and the type windows is loud.
 
-The target is always a plain integer type: this is the explicit `T.exact(x)`. A
+The target is always a plain integer type: this is the explicit `T::exact(x)`. A
 bounded integer (`i32<0..28>`) is a contract sema proves, so a `CheckedIntNarrowing`
 whose target declares a window is refused here as an internal error — the window
 proof withdraws every store check it shows to hold, and `E0820` refuses the rest

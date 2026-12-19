@@ -49,7 +49,7 @@ Implemented in `axle_sema_lowering::hir_builder::expr::binary::arith::check`:
 
 Two consequences of the strict rule:
 
-- `f64x4 + 1.0` is rejected. The user writes `a + f64x4.splat(1.0)`
+- `f64x4 + 1.0` is rejected. The user writes `a + f64x4::splat(1.0)`
   explicitly — the broadcast cost is visible in the source.
 - `f64x4 + f64x2` is rejected. Cross-shape arith would need a
   scalarised loop or a shape-specific shuffle; both are deliberately
@@ -137,7 +137,7 @@ count is what almost every shift is. Sema materialises it: the literal first
 adopts the lane type (`u32x16 >> 3` means the `u32` 3), then
 `broadcast_count` (`expr/binary/bit_vector.rs`) wraps it in a
 `VectorBuiltin { shape: lhs, op: Splat }` built by the same `make_vec_call` the
-`Tx<L>.splat(v)` spelling reaches. Codegen therefore never meets a scalar beside
+`Tx<L>::splat(v)` spelling reaches. Codegen therefore never meets a scalar beside
 a vector and never chooses how to widen one. A non-literal count must already be
 the lane type — the rule every lane argument follows (`splat`, the literal
 constructor) — so an `i32` count on `u32` lanes is written `n as u32`.
@@ -195,14 +195,14 @@ family builds, and it is an operand, not the operator.
 ## Sample
 
 ```axle
-let a : f64x4 = f64x4.splat(2.0);
+let a : f64x4 = f64x4::splat(2.0);
 let b : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
 
 let sum  : f64x4 = a + b;          // fadd <4 x double>
 let quot : f64x4 = a / b;          // fdiv (IEEE-754: a zero lane gives ±Inf / NaN)
 let rem  : f64x4 = a % b;          // frem (IEEE remainder per lane)
 
-var v : u32x8 = u32x8.splat(4000000000);
+var v : u32x8 = u32x8::splat(4000000000);
 let hi : u32x8 = v >> 28;          // lshr <8 x i32>, count broadcast by sema
 let m  : u32x8 = (v & hi) ^ ~v;    // and / xor / xor-with-all-ones
 v >>= 1;                           // compound, same rule and same lshr

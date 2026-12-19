@@ -125,12 +125,12 @@ section covers it.
 
 | Operation | Surface form | Where |
 |---|---|---|
-| Broadcast scalar to all lanes | `Tx<L>.splat(v)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Broadcast scalar to all lanes | `Tx<L>::splat(v)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Literal-list constructor | `Tx<L>(v0, v1, …)` | [SIMD → Construction](../vectorisation/simd.md#construction) |
-| Typed load / store | `Tx<L>.load(buf, i)` (producer) / `v.store(buf, i)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Typed load / store | `Tx<L>::load(buf, i)` (producer) / `v.store(buf, i)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Fused multiply-add | `a.fma(b, c)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Horizontal reductions | `v.sum()` / `v.max()` / `v.min()` | [SIMD → Operations](../vectorisation/simd.md#operations) |
-| Masked blend | `Tx<L>.select(mask, a, b)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Masked blend | `Tx<L>::select(mask, a, b)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Lane permutation | `v.shuffle(indices)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Lane equality | `a.eq(b)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Lane ordering | `a.lt(b)` / `a.gt(b)` | [SIMD → Operations](../vectorisation/simd.md#operations) |

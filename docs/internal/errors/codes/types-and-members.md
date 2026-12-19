@@ -376,27 +376,27 @@ loud that it is one.
 
 ## Written numeric conversions (E0815–E0819)
 
-`T.from(x)`, `T.clamp(x)` and `T.exact(x)` convert a number into an integer type
-(`char.from(n)` into a character) and `T.MIN` / `T.MAX` name an integer type's
+`T::from(x)`, `T::clamp(x)` and `T::exact(x)` convert a number into an integer type
+(`char::from(n)` into a character) and `T::MIN` / `T::MAX` name an integer type's
 bounds; the head is a type, so every mistake is about what the type offers or what
 it was handed.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0815 | A conversion's argument is not a number | `` `{target}.{call}` converts a number, found `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/from_of_a_string.axle` |
+| E0815 | A conversion's argument is not a number | `` `{target}::{call}` converts a number, found `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/from_of_a_string.axle` |
 | E0816 | A member a primitive type does not have, or the type written as a value | `` `{target}` has no member `{member}` `` | `hir_builder/expr/primitive_members/mod.rs` | `types/primitive_type_has_no_such_member.axle` |
-| E0817 | A conversion called with other than one argument | `` `{target}.{call}` takes one argument, found {found} `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_with_two_arguments.axle` |
-| E0818 | A conversion on a type that is not an integer (or `from` on a type that is neither an integer nor `char`) | `` `{target}.{call}` does not exist: the target is not an integer type `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_into_a_float.axle` |
-| E0819 | `T.exact` given a float | `` `{target}.exact` takes an integer, found `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/exact_of_a_float.axle` |
+| E0817 | A conversion called with other than one argument | `` `{target}::{call}` takes one argument, found {found} `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_with_two_arguments.axle` |
+| E0818 | A conversion on a type that is not an integer (or `from` on a type that is neither an integer nor `char`) | `` `{target}::{call}` does not exist: the target is not an integer type `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_into_a_float.axle` |
+| E0819 | `T::exact` given a float | `` `{target}::exact` takes an integer, found `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/exact_of_a_float.axle` |
 
 ```axle
-let n : i8 | null = i8.from("12");   // E0815: a string is not a number
-let w : i32 = i32.WIDTH;             // E0816: no such member
-let k : i8 = i8.exact(2.5);          // E0819: a float names no exact integer
+let n : i8 | null = i8::from("12");   // E0815: a string is not a number
+let w : i32 = i32::WIDTH;            // E0816: no such member
+let k : i8 = i8::exact(2.5);          // E0819: a float names no exact integer
 ```
 
 **Fix:** pass an integer or a float, call the member the type has, and for a
-float use `T.from(x)` (`null` for a fraction) or round it first.
+float use `T::from(x)` (`null` for a fraction) or round it first.
 
 ## Shared allocation & construction (E0031, E0034, E0039, E0789)
 

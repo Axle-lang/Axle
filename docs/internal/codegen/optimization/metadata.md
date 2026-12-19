@@ -236,7 +236,7 @@ allocation call, and a static `T[N]` is naturally `alignof(T)`. The gcd is
 therefore the element alignment.
 
 - Claiming the *vector* alignment for an arbitrary `i` is unsound:
-  `f32x8.load(buf, 1)` is 4-aligned, not 32.
+  `f32x8::load(buf, 1)` is 4-aligned, not 32.
 - Claiming `1` is sound but false. It asserts the address may be odd, which a
   strict-align target must legalise against.
 

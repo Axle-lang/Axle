@@ -67,7 +67,7 @@ numeric here, so `char → i32` is an explicit `as` (or `c.code`), never implici
 A lossy conversion is refused in every context — `VariableInit`, `CallArgument`,
 `Return`, `TernaryBranch`, `MatchArm` — so `g(3.9)` into an `i32` parameter,
 `return big;` from an `i32` function and `f(someI64)` into an `i32` slot are all
-E0001, and the site writes `as`, `T.clamp`, `T.from` or `T.exact`
+E0001, and the site writes `as`, `T::clamp`, `T::from` or `T::exact`
 ([`../../language/types.md`](../../language/types.md#numeric-conversions-as)).
 
 An accepted conversion is materialised by `HirExpr::widen_into`, which asks

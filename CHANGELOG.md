@@ -15,6 +15,7 @@ under **Breaking**.
 
 ### Added
 
+- **A primitive or vector type reaches its statics with `::`.** `i8::from(x)`, `i32::MAX`, `char::from(n)` and `f32x8::splat(0.5)` are written like `Account::open(…)` and `Color::Red`: one path syntax for every static. Diagnostics quote the `::` form.
 - **Automatic vectorisation covers more loops**: a `while` that steps a counter by one, temporaries inside the body, a store under an `if`/`else`, and reductions into a scalar local. A vector built from a literal list of reads of one buffer is loaded as one gather.
 - `convert`, `laneMin` and `laneMax` accept float lanes.
 - **The automatic vectorisation covers shifts and float negation.** A loop that shifts every element by a literal, or by a count the loop never changes (`d[i] = s[i] >> 2`, a rotation by a parameter), and a loop that negates floats (`d[i] = -s[i]`, which keeps `-0.0` and `+0.0` apart) now run on whole vectors, including at `-O1`. A shift by a count read from a buffer stays scalar.

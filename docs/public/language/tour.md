@@ -725,12 +725,15 @@ Ranges (`0..n` exclusive, `0..=n` inclusive) are first-class values. `as`
 converts between numeric types (with one exception below). `is` / `!is`
 tests a runtime type.
 
-Static and namespace access uses **`::`**, never `.`. A `static fn`,
+Static and namespace access uses **`::`**. A `static fn`,
 a stdlib utility method, an `enum` variant, and a module-qualified
 name are all reached through `::` — `Account::open("alice")`,
 `Color::Red`, `share p`, `math::pi()`. The `.`
 operator is for **instance** members only (`account.deposit(5)`);
-spelling a static member with `.` is rejected (**E0027**).
+a static member spelled with `.` is rejected (**E0027**).
+
+Primitive and SIMD vector types follow the same rule for their statics:
+`i8::from(x)`, `i32::MAX`, `f32x8::splat(0.5)`.
 
 Two guard rails on the numeric operators:
 
@@ -762,25 +765,25 @@ When a value may not fit the type you want, say what should happen to the
 values that do not. The conversion is written on the **target** type:
 
 ```axle
-let a : i8 | null = i8.from(200);   // null: 200 is not an i8
-let b : i8 = i8.from(100) ?? 0;     // 100
-let c : i8 = i8.clamp(200);         // 127, the nearest i8
-let d : i8 = i8.clamp(-500);        // -128
-let e : i8 = i8.exact(n);           // n, or an abort naming the value
-let f : i32 | null = i32.from(1.5); // null: a fraction is no integer
+let a : i8 | null = i8::from(200);   // null: 200 is not an i8
+let b : i8 = i8::from(100) ?? 0;     // 100
+let c : i8 = i8::clamp(200);         // 127, the nearest i8
+let d : i8 = i8::clamp(-500);        // -128
+let e : i8 = i8::exact(n);           // n, or an abort naming the value
+let f : i32 | null = i32::from(1.5); // null: a fraction is no integer
 ```
 
 | Spelling | Result | A value that does not fit |
 |---|---|---|
-| `T.from(x)` | `T \| null`, always | `null` |
-| `T.clamp(x)` | `T` | the nearest bound of `T` |
-| `T.exact(x)` | `T` | aborts, naming the value and the range |
+| `T::from(x)` | `T \| null`, always | `null` |
+| `T::clamp(x)` | `T` | the nearest bound of `T` |
+| `T::exact(x)` | `T` | aborts, naming the value and the range |
 | `x as T` | `T` | wraps, truncates or saturates, and says nothing |
 
-`T.from` of a float is also `null` for a `NaN`, an infinity and a fraction.
-`T.exact` takes integers only. The bounds of an integer type are `i32.MIN` and
-`i32.MAX`. A character is a code point: `c.code` reads it as a `u32`, and
-`char.from(n)` builds one, `null` when `n` is no Unicode scalar value.
+`T::from` of a float is also `null` for a `NaN`, an infinity and a fraction.
+`T::exact` takes integers only. The bounds of an integer type are `i32::MIN` and
+`i32::MAX`. A character is a code point: `c.code` reads it as a `u32`, and
+`char::from(n)` builds one, `null` when `n` is no Unicode scalar value.
 
 A literal beside an unsigned integer takes that integer's type, so `u != 255` on a
 `u8` compares two `u8`. Beside a signed integer it does not: with `s : i8`,

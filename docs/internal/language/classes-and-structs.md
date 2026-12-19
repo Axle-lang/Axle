@@ -64,11 +64,9 @@ class MyClass : Parent, Iface1, Iface2 {
   `drop()` keep an implicit mutable receiver (their bodies use `self`
   and may write fields). A method with **no** `self` receiver is a
   **static** (class-level) member, called on the type with `::`.
-- **Static access uses `::`**, not
-  `.`: `Random::nextI32()`, `Async::sleep(ms)`, `MyClass::staticMethod(…)`.
-  A static member reached with `.` is **E0027** (the `.` operator is for
-  instance members). SIMD vector builtins (`f32x8.splat(…)`) keep the dot
-  form — they are type-constructor builtins, not class statics.
+- **Static access uses `::`**: `Random::nextI32()`, `Async::sleep(ms)`, `MyClass::staticMethod(…)`.
+  The `.` operator is for instance members, and a static member reached with it is **E0027**.
+  Primitive and SIMD vector types follow the same rule for their statics: `f32x8::splat(…)`, `i8::from(x)`, `i32::MAX`.
 - In a class or struct body, a **field** may end with `,` or `;`, and
   **methods**, **constructors** and **destructors** are juxtaposed with no
   separator.

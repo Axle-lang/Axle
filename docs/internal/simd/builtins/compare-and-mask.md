@@ -8,7 +8,7 @@
 
 ```text
 a.lt(b) ──► icmp / fcmp ──► <lanes x i1> ──► sext ──► integer mask (-1 / 0)
-                                                       ├──► Tx<L>.select(mask, a, b)   lane blend
+                                                       ├──► Tx<L>::select(mask, a, b)  lane blend
                                                        └──► mask.movemask()            mask word
 
 a.eq(b).movemask() ──► EqMovemask: icmp eq, pack directly (no sext, no widen)
@@ -19,7 +19,7 @@ a.eq(b).movemask() ──► EqMovemask: icmp eq, pack directly (no sext, no wid
 | `Eq` / `Lt` / `Gt` | `a.eq(b)` / `a.lt(b)` / `a.gt(b)` | instance | one vector of `a`'s exact shape | integer-mask shape |
 | `Movemask` | `v.movemask()` | instance | none | `i32` (up to 32 lanes), `i64` above |
 | `EqMovemask` | none: fused from `Eq` + `Movemask` | n/a | n/a | the mask word |
-| `Select` | `Tx<L>.select(mask, a, b)` | type name | mask, `a`, `b` | `Vec<elem, L>` |
+| `Select` | `Tx<L>::select(mask, a, b)` | type name | mask, `a`, `b` | `Vec<elem, L>` |
 | `Shuffle` | `v.shuffle(indices)` | instance | constant `i32` literal of `L` entries | `Vec<elem, L>` |
 | `Permute` | `a.shuffle(b, indices)` / `v.shuffle(indices)` of another length | instance | optional second vector, constant `i32` literal | `Vec<elem, n>` |
 
@@ -54,8 +54,8 @@ Lane-wise `<` and `>`, with `Eq`'s result: `-1` where the relation holds and
 `0` elsewhere, so the result feeds `select` and `movemask` directly.
 
 - **Args**: each `Vec<elem, lanes>` of the receiver's exact shape, signedness
-  included — `i32x8.gt(u32x8)` is **E0716**, because the two lane types order
-  the same bits differently. The type-name spelling `i32x4.lt(a, b)` is
+  included — `a.gt(b)` with `a : i32x8` and `b : u32x8` is **E0716**, because the two lane types order
+  the same bits differently. The type-name spelling `i32x4::lt(a, b)` is
   **E0714**.
 - **Sema**: `vector_builtins/instance.rs::build_compare`, in the same arm as
   `Eq`.
@@ -68,7 +68,7 @@ Lane-wise `<` and `>`, with `Eq`'s result: `-1` where the relation holds and
     for `smax` / `umax`;
   - float lanes: the **ordered** `fcmp olt` / `fcmp ogt`, carrying the
     function's fast-math flags as `Eq` does. A NaN on either side answers
-    false, so its mask lane is `0`: `f64x4.select(a.lt(b), a, b)` picks `b` on
+    false, so its mask lane is `0`: `f64x4::select(a.lt(b), a, b)` picks `b` on
     a NaN lane;
   - then `sext` to the integer-mask lane width. Labels `LL_VEC_LT` /
     `LL_VEC_GT`.
@@ -133,7 +133,7 @@ accepts any integer-lane vector, so it recovers a `<lanes x i1>` with
   surfaces `vector_op_has_no_method_form`, the diagnostic `LiteralConstruct`
   also uses.
 
-## `Select` — `Tx<L>.select(mask, a, b)`
+## `Select` — `Tx<L>::select(mask, a, b)`
 
 Masked blend: where a mask lane is non-zero the output lane comes from `a`,
 otherwise from `b`.
@@ -150,7 +150,7 @@ otherwise from `b`.
 - LLVM lowers to `blendv*` / `vpblendvb` on x86, masked moves on AVX-512,
   conditional select on NEON.
 
-`Select` keeps the **type-name receiver** (`f64x4.select(…)`) because its
+`Select` keeps the **type-name receiver** (`f64x4::select(…)`) because its
 conceptual receiver is the mask, whose shape is not the value's. It is routed
 by `try_vector_method`; a value receiver is **E0714**.
 

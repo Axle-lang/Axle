@@ -208,8 +208,8 @@ println("root = ${r.toString()}");
 **Vectors as primitive types**
 
 ```rs
-let a : f64x4 = f64x4.splat(2.0);
-let b : f64x4 = f64x4.load(buf, 0);
+let a : f64x4 = f64x4::splat(2.0);
+let b : f64x4 = f64x4::load(buf, 0);
 let c = a.fma(b, a);   // a*b + a, fused
 ```
 
