@@ -29,6 +29,17 @@ pub fn else_if_spelling(word: &str) -> String {
 }
 pub const HINT_ELSE_IF_SPELLING: &str = "chain a condition with `else if (condition) { … }`";
 
+/// A static of a primitive type written with `.`: the type's statics are
+/// reached with `::`.
+pub fn type_statics_spelling(type_name: &str, member: &str) -> String {
+    format!("`{type_name}.{member}` reaches a static of the type `{type_name}` with `.`")
+}
+
+/// The spelling that replaces [`type_statics_spelling`]'s `.`.
+pub fn hint_type_statics_spelling(type_name: &str, member: &str) -> String {
+    format!("write `{type_name}::{member}`; `.` is for the members of a value")
+}
+
 /// There is no negated `if`.
 pub const ERR_UNLESS_IS_NOT_A_STATEMENT: &str = "`unless` is not a statement in this language";
 pub const HINT_UNLESS_IS_NOT_A_STATEMENT: &str = "write `if (!condition) { … }`";

@@ -83,14 +83,11 @@ pub(crate) fn method_call(
         return primitive_members::call(ctx, *name, method, args, span);
     }
 
-    // A `.` on a bare-identifier receiver is static access only via a SIMD
-    // vector builtin (`f32x8::splat`); every other static receiver needs `::`,
-    // while a local / param instance binding falls through to value dispatch.
+    // A `.` on a bare-identifier receiver that names a type (a class, or a SIMD
+    // vector type) is a static reached the wrong way: statics need `::`, while
+    // a local / param instance binding falls through to value dispatch.
     if let ExpressionKind::Identifier(name) = &object.kind {
-        if let Some(call) = vector_builtins::try_vector_method(ctx, name, method, args, span) {
-            return call;
-        }
-        if is_static_receiver(ctx, name) {
+        if vector_builtins::is_vector_type_name(name) || is_static_receiver(ctx, name) {
             ctx.err(SemanticError::static_access_via_dot(name, method, span));
             ctx.walk_args_for_errors(args);
             return ctx.make_error(span, HirType::Unit);

@@ -83,6 +83,21 @@ fn simd_unknown_method_is_e0714() {
 }
 
 #[test]
+fn simd_static_reached_with_a_dot_is_refused() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(1.0); \
+               }";
+    let errors = analyze_code(src).expect_err("`f64x4.splat` must be rejected");
+    assert!(
+        errors.iter().any(|e| e
+            .hint
+            .as_deref()
+            .is_some_and(|h| h.contains("f64x4::splat"))),
+        "the refusal names the `::` spelling: {errors:?}"
+    );
+}
+
+#[test]
 fn simd_static_instance_op_form_is_e0714() {
     let src = "fn main() : void { \
                    let v : f64x4 = f64x4::splat(1.0); \

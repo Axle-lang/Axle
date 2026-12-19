@@ -56,8 +56,26 @@ impl Parser {
         let Some(name) = primitive_of_token(token) else {
             return Err(self.error(&messages::unexpected_in_expression(token)));
         };
+        if matches!(self.peek_ahead(1), Token::Dot) {
+            return Err(self.dotted_type_static(name));
+        }
         self.advance();
         Ok(self.make_expr(ExpressionKind::PrimitiveType(name), start))
+    }
+
+    /// The refusal of `i8.from(x)`: the statics of a type are reached with `::`.
+    /// The cursor is on the type keyword and the `.` follows it.
+    fn dotted_type_static(&self, name: PrimitiveTypeName) -> ParseError {
+        let member = match self.peek_ahead(2) {
+            Token::Identifier(member) => member,
+            _ => String::from("member"),
+        };
+        let type_name = name.spelling();
+        ParseError::with_hint(
+            messages::type_statics_spelling(type_name, &member),
+            self.current_span(),
+            messages::hint_type_statics_spelling(type_name, &member),
+        )
     }
 
     /// Parse a typed array constructor.
