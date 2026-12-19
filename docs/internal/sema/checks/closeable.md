@@ -158,7 +158,7 @@ check resolving nothing and reporting nothing, in silence. The test
 declaration against the two constants, so the rename fails the build instead.
 
 The trait's absence is not an error. If sema never had to synthesise it — no
-user class names it in `implements`, no stdlib class brought it in transitively
+user class names it after `:`, no stdlib class brought it in transitively
 — there is nothing to check and the pass returns.
 
 ## Scope

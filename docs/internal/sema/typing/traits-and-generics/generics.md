@@ -91,34 +91,28 @@ concrete one (`OptionalCell<i32>` → `Optional<i32>`), as for a user class.
 
 A type-parameter bound is verified **at instantiation**, not at the
 template. `stdlib_class/instantiate/bounds.rs::verify` checks each bound with
-`bounds::satisfies`, which accepts the argument by any of three paths:
+`bounds::satisfies`, which accepts the argument by one of three declarations:
 
 1. **`class_implements`** — the class declares the trait via `:`.
 2. **`trait_impl_targets`** — a primitive, `string`, `struct` or `enum`
    equipped by an **`impl` block** inside the trait, when the block answers
    every contract method.
-3. **structural conformance** — the class structurally has every method of
-   the trait (`HirProgram::class_satisfies_trait`, a query in `axle_hir`,
-   reusing the signature-matching used for trait conformance). A class that
-   satisfies the bound *only* structurally (no `:` clause) gets its
-   `trait_dispatch_rows` row grafted at the instantiation site
-   (`bounds::graft_structural_impl` records the implicit `: Trait` so the
-   dispatch-row build emits a `(bound, class)` row), so a bounded call lowered to
-   `HirCallTarget::TraitMethod` dispatches correctly off the receiver's
-   `__type_id` instead of hitting an empty row. The graft is restricted to a
-   class providing a real body for **every** contract method
-   (`class_provides_all_trait_methods`).
+3. **a value type's header** — a `struct` or `enum` that lists the trait in
+   its `:` clause.
+
+A type is granted a trait by a declaration, never by the shape of its methods:
+a class with every method of the trait but no `:` clause is refused. The
+`(bound, class)` dispatch row of a bounded call lowered to
+`HirCallTarget::TraitMethod` therefore always builds from the declared
+`traits` list.
 
 | Path | Accepted when | Recorded as | Refused with |
 |---|---|---|---|
 | `class_implements` | the class names the trait in its `:` clause | the declared `traits` list | E0601 |
 | `trait_impl_targets` | the type is equipped by an `impl` block that answers every method | the block's arms | E0601 |
-| structural | the class has every contract method with a matching signature | a `(bound, class)` dispatch row, grafted when every method has a body | E0606 if it leans on a default, else E0601 |
+| value type header | the `struct` or `enum` names the trait in its `:` clause | the value type's trait closure | E0601 |
 
-A bound the argument cannot satisfy is **E0601**. A structural class that omits a
-method the trait supplies only as a default is refused with **E0606**
-(`structural_default_reliance`): the default body is grafted only for a declared
-implementor. A bound's methods are
+A bound the argument cannot satisfy is **E0601**. A bound's methods are
 **callable through the type parameter**: `self.v.mark()` where `v : T`
 resolves against the bound contract via
 `expr::dispatch::calls::traits::trait_fallback::try_bound_param_method` and dispatches to the type
@@ -169,7 +163,7 @@ parameter inferable from no argument is `E0603`.
 ## See also
 
 - [`traits.md`](traits.md) — trait declaration and conformance checking
-- [`dispatch.md`](dispatch.md) — structural conformance and instantiation-time grafting
+- [`dispatch.md`](dispatch.md) — dispatch through a bound
 
 ## Limits / Uncabled
 

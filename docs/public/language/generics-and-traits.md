@@ -242,24 +242,21 @@ fn main() : i32 {
 `Marker`. The diagnostic points at the instantiation and names the
 missing bound.
 
-### Three ways to satisfy a bound
+### Ways to satisfy a bound
 
-A type argument satisfies a bound by any of three paths; the compiler
-accepts the first match:
+A type argument satisfies a bound only by a declaration; having the methods is
+not enough. The compiler accepts the first match:
 
 1. **Explicit `: TraitName`** in the class header — the class declares the
    trait.
 2. **`impl` block** inside the trait — a primitive, `string`, `struct` or
    `enum` equipped there satisfies the trait without a `: Trait` clause (how
    `i32` satisfies `Marker` above).
-3. **Structural conformance** — the class already has every method the trait
-   declares, even without naming the trait. The compiler checks the signatures
-   and accepts the match, and builds a real dispatch table for the class at the
-   instantiation site, so a call through the type parameter dispatches
-   correctly. The one exception is a method the class gets only from a trait
-   *default*: a structurally conforming class that relies on a default without
-   declaring the trait is refused with **E0606**. Declare the trait in the class
-   header (`: Trait`) to take the default.
+3. **A `struct` or `enum` header** — a value type that lists the trait after
+   its name.
+
+A class that has every method of the trait but never writes `: Trait` is refused
+with **E0601**; the hint shows the header to write.
 
 A bound also makes the trait's methods **callable through the type
 parameter**: inside the class body `item.mark()` (where `item : K` and
@@ -692,7 +689,6 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 | Owned class element with a destructor in a stdlib collection (`ArrayList<Owned>`, `HashMap<K, Owned>`, `HashSet<Owned>`) | Refused (**E0604**) | Use `Shared<T>` as the element type, which is supported |
 | A generic trait carrying an impl block | Refused (**E0780**) | Apply the trait at the type site, or drop the type parameter |
 | A class as an impl-block target | Refused (**E0784**) | Declare `: Trait` on the class |
-| Structural conformance that relies on a trait default, without declaring the trait | Refused (**E0606**) | Declare the trait in the class header (`: Trait`) |
 | Trait with no implementor used as a value type (parameter, field, return, local) | Refused (**E0605**) | Add an implementer, or drop the trait-typed slot |
 | `exception` declaration that names a trait after its base (`exception E extends Base : Trait`) | Refused (**E0609**) | Keep the exception a plain class of its own |
 | Stdlib handle class (a class whose instances are native registry handles) implementing a trait | Refused (**E0610**) | Wrap the handle in a plain class of your own |

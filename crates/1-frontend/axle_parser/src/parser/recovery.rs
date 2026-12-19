@@ -292,7 +292,7 @@ impl Parser {
     }
 
     /// Synchronise after a malformed member *inside a type body* (class /
-    /// struct / interface / enum): advance to the next token that can start
+    /// struct / enum): advance to the next token that can start
     /// a member, or to the body's `}` / end of input, without consuming
     /// that boundary so the enclosing body loop resumes on it.
     ///
@@ -316,7 +316,7 @@ impl Parser {
         }
     }
 
-    /// Whether the current token can begin a class / struct / interface /
+    /// Whether the current token can begin a class / struct /
     /// enum member — the resync target set for
     /// [`Self::synchronize_in_type_body`]. Covers the reserved member
     /// keywords (`constructor`, `drop`), the field/method modifiers, `fn`,

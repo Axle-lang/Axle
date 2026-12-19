@@ -1,6 +1,6 @@
 //! Trait-conformance enforcement — `E0026` and `E0029`.
 //!
-//! A `class C implements I` promises a body for every method `I` (and every
+//! A `class C : I` promises a body for every method `I` (and every
 //! trait `I` transitively `extends`) declares. A call through an `I`-typed
 //! receiver (`HirCallTarget::TraitMethod`) selects the class body by RTTI, so
 //! a missing or mis-typed body would dispatch to nothing.
@@ -627,7 +627,7 @@ mod tests {
             "Reader",
             vec![contract("read", vec![], HirType::I32)],
         ));
-        // Class implements Reader but provides no `read`.
+        // Class declares `: Reader` but provides no `read`.
         p.push_type(class("Mem", vec![reader], vec![]));
         let mut errors = Vec::new();
         check(&p, &mut errors);
@@ -1016,58 +1016,6 @@ mod tests {
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert_eq!(codes(&errors), vec![ErrorCode::E0026], "{:?}", errors);
-    }
-
-    /// The generic-bound predicate accepts a class that omits a defaulted method,
-    /// since lowering grafts the default into it.
-    #[test]
-    fn test_class_satisfies_accepts_an_omitted_defaulted_method() {
-        let mut p = HirProgram::new();
-        let mut describe = contract("describe", vec![], HirType::I32);
-        describe.has_default = true;
-        let area = p.push_type(iface("Area", vec![describe]));
-        let shape = p.push_type(class("Shape", vec![area], vec![]));
-        assert!(p.class_satisfies_trait(shape, area));
-    }
-
-    /// The complete predicate, used to build a vtable row, needs a real body for
-    /// every slot: the same omitted default is refused there.
-    #[test]
-    fn test_class_provides_all_refuses_an_omitted_defaulted_method() {
-        let mut p = HirProgram::new();
-        let mut describe = contract("describe", vec![], HirType::I32);
-        describe.has_default = true;
-        let area = p.push_type(iface("Area", vec![describe]));
-        let shape = p.push_type(class("Shape", vec![area], vec![]));
-        assert!(!p.class_provides_all_trait_methods(shape, area));
-    }
-
-    /// The structural predicate still reads the signature: a present method with a
-    /// wrong return type does not satisfy the trait.
-    #[test]
-    fn test_class_satisfies_refuses_a_wrong_signature() {
-        let mut p = HirProgram::new();
-        let reader = p.push_type(iface(
-            "Reader",
-            vec![contract("read", vec![], HirType::I32)],
-        ));
-        let read = p.push_function(method_fn("Mem", "read", vec![], HirType::I64));
-        let mem = p.push_type(class("Mem", vec![reader], vec![read]));
-        assert!(!p.class_satisfies_trait(mem, reader));
-    }
-
-    /// The control for the complete predicate: a class with a matching body for
-    /// every slot is accepted.
-    #[test]
-    fn test_class_provides_all_accepts_a_class_with_every_body() {
-        let mut p = HirProgram::new();
-        let reader = p.push_type(iface(
-            "Reader",
-            vec![contract("read", vec![], HirType::I32)],
-        ));
-        let read = p.push_function(method_fn("Mem", "read", vec![], HirType::I32));
-        let mem = p.push_type(class("Mem", vec![reader], vec![read]));
-        assert!(p.class_provides_all_trait_methods(mem, reader));
     }
 }
 

@@ -287,7 +287,7 @@ mod tests {
 
     /// Build a program with:
     ///   * an `trait Closeable { close() }` at index 0,
-    ///   * a `class File implements Closeable` with a `close` method
+    ///   * a `class File : Closeable` with a `close` method
     ///     (`File.close` at function index 0),
     ///   * a single user function `f` whose body is `body_stmts` and
     ///     whose locals are `locals`.

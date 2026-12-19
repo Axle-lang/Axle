@@ -54,14 +54,6 @@ impl SemanticError {
     }
 
     def_error!(
-        relies_on_structural_default(class: &str, trait_name: &str, method: &str) = E0606,
-        "Class `{class}` relies on trait `{trait_name}`'s default method \
-         `{method}` through structural conformance",
-        hint = "declare `: {trait_name}` on `{class}` to inherit the \
-                default — a default body is only grafted for an explicit implementor"
-    );
-
-    def_error!(
         generic_owned_element_unsupported(ty: &str) = E0604,
         "Generic collection element `{ty}` must be a value or primitive type",
         hint = "storing owned/heap-class elements in a generic collection is not yet \

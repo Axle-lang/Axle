@@ -193,9 +193,7 @@ service the contract:
   class method never satisfies an instance contract: `TraitBinding::signature_matches`
   (`axle_hir`) rejects a receiver-less method (trait dispatch prepends a receiver with no
   parameter slot to land in), so the contract method is reported missing
-  (**E0026**). `HirProgram::class_satisfies_trait` is the reusable structural predicate
-  the bound check also calls.
-
+  (**E0026**).
   A **struct** or **enum** satisfies a trait too:
   a value type carries no base chain, so conformance walks its
   `value_type_trait_closure` and resolves each contract slot through the
@@ -363,7 +361,6 @@ a `Closeable` is expected.
 - The trait's `TypeParam(i)` and the class's own `TypeParam(i)` are different scopes. So `class Pair<K, V> : Iterator<V>` with `next : K` is E0029 even though both are index `0`.
 - The verbatim match stays only for a slot naming no parameter, such as a genuine trait-typed parameter.
 - A slot naming a parameter the edge has no argument for is accepted without a comparison (see Limits).
-- The binding applies to the structural predicate `class_satisfies_trait` too.
 
 **The arity is checked by name.** The `trait_edge_arity` row (`edge_arity::check`) reports a count that differs from the trait's declared parameters (E0001, `trait_arity_mismatch`):
 
@@ -395,13 +392,13 @@ A `struct` or `enum` clause takes bare names, so type arguments on one are a par
 
 - [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
 - [`dispatch.md`](dispatch.md) — trait dispatch tables and box coercion at call sites
-- [`generics.md`](generics.md) — bounds checking and structural conformance
+- [`generics.md`](generics.md) — bounds checking
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A generic trait a class lists bare (`class C : Sub` over `trait Sub<T> : Source<T>`), or a class reaching a generic trait by structural conformance with no clause | The contract slot naming the parameter is accepted unexamined, so a wrong implementation goes unreported: no clause binds it, and deciding the slot by index would accept one class by coincidence and reject its correct twin. | take the arguments from the bound or the use site (`T : Source<i32>`), not from a clause the class never wrote |
+| A generic trait a class lists bare (`class C : Sub` over `trait Sub<T> : Source<T>`), or a bound `T : Sub` whose arguments the class never wrote | The contract slot naming the parameter is accepted unexamined, so a wrong implementation goes unreported: no clause binds it, and deciding the slot by index would accept one class by coincidence and reject its correct twin. | take the arguments from the bound or the use site (`T : Source<i32>`), not from a clause the class never wrote |
 | A trait application reaching a slot of its own supertrait (`Sub<i32>` into a `Source<i32>` slot) | Judged by the reference's own arguments only (see the paragraph above): the supertrait edges are not followed | follow the supertrait edges there as `closure_args_of` does |
 | A contract slot that names a generic class on the trait's parameter (`Wrapper<E>`) | Not bound: the parameter is rewritten only where it stands alone as a leaf | a class-argument substitution in `HirType::with_type_params_bound` |
 | Stdlib trait default body that is not a self-referential primitive body | not grafted cross-crate: `default_body_graftable` refuses it | a shared id remapper for the carried body (see the `//!` of `type_def/trait_default.rs`) |

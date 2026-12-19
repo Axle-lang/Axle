@@ -218,7 +218,7 @@ fn resolve_inherited_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Opti
             return Some(id);
         }
     }
-    // A stdlib *trait* named in the clause (`implements Eq`, pushed by
+    // A stdlib *trait* named in the clause (`: Eq`, pushed by
     // `@derive`, or a hand-written `class C : Closeable`) must also be
     // lazy-synthesised — otherwise the reference resolves to nothing and
     // E0014 fires even though the trait exists in the stdlib metadata.

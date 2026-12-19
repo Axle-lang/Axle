@@ -38,7 +38,7 @@ its full lowered `HirFunction` — body included — plus a name table:
   stdlib build vs. the user compilation), so the user side re-maps ids by name.
 - `HirTraitMethodExport::default_body` / `default_body_refs` — the same pair
   for a stdlib trait's **default method body**, so a user class that
-  `implements` the trait and omits the method can be grafted the stdlib body.
+  declares the trait and omits the method can be grafted the stdlib body.
   Same mechanism, same hazard: the blob carries a whole `HirFunction`, so the
   shape canary in `axle_stdlib/tests/ffi_symbols.rs` watches both carriers and
   the HIR node types they embed.

@@ -667,7 +667,7 @@ src/
       mod.rs                                 324
       ops.rs                                  45
       stmt.rs                                414
-  program/                                  7467  (61 files)
+  program/                                  7399  (61 files)
     analyses_run.rs                          150
     doors.rs                                 206
     fact_doors.rs                            274
@@ -714,7 +714,7 @@ src/
         mod.rs                                 6
         object_address.rs                    147
         value_type.rs                        426
-    query/                                  2050  (22 files)
+    query/                                  1984  (22 files)
       function_scan.rs                        40
       mod.rs                                  18
       queries.rs                             352
@@ -734,10 +734,10 @@ src/
         class_shape.rs                        69
         hierarchy.rs                         155
         mod.rs                                 6
-      traits/                                637  (6 files)
+      traits/                                573  (6 files)
         mod.rs                                 9
         trait_call_arms.rs                    95
-        trait_conformance.rs                 181
+        trait_conformance.rs                 113
         trait_edges.rs                       126
         trait_queries.rs                     113
         trait_slot.rs                        113

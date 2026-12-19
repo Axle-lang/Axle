@@ -90,7 +90,7 @@ pub fn walk_exception(visitor: &mut dyn AstVisitor, exception: &ExceptionDecl) {
 
 pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
     visitor.visit_class(class);
-    // The class header's type references — `class Foo : Base implements A, B`
+    // The class header's type references — `class Foo extends Base : A, B`
     // — are real type mentions any pass collecting every type reference (an
     // LSP hover / bound-verification walk) must see. Skipping them drops the
     // base-class and trait type subtrees from the walk entirely.
@@ -617,8 +617,8 @@ mod tests {
         );
     }
 
-    /// The class header carries real type references: `class Dog : Animal
-    /// implements Speaks, Runs`. This proves the walk descends into
+    /// The class header carries real type references: `class Dog extends
+    /// Animal : Speaks, Runs`. This proves the walk descends into
     /// `base_class` then each entry of `traits`, in order, before the
     /// members — deleting either descent in `walk_class` turns this red.
     #[test]

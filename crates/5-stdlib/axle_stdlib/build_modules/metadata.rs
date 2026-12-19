@@ -170,7 +170,7 @@ pub(crate) fn build_stdlib_metadata(
             .collect();
 
         // Trait declarations are surfaced so user-compilation
-        // sema can validate `class X implements Y` and type-check
+        // sema can validate `class X : Y` and type-check
         // arguments of stdlib functions taking trait receivers.
         let traits: Vec<HirTraitExport> = hir
             .types
@@ -629,7 +629,7 @@ fn synthesize_generic_body_spans(
 }
 
 /// Carry a defaulted stdlib trait method's lowered body so a user
-/// compilation can graft it onto a class that `implements` the trait and
+/// compilation can graft it onto a class that declares the trait and
 /// omits the method (the cross-crate mirror of the in-unit
 /// `type_def::trait_default` graft). The body source is the one the stdlib
 /// build itself already grafted onto an implementing stdlib class —

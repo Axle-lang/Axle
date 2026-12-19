@@ -161,7 +161,7 @@ mod tests {
         }
     }
 
-    /// `Base implements Reader`, `Derived extends Base`; `Derived` declares its
+    /// `Base : Reader`, `Derived extends Base`; `Derived` declares its
     /// own `read` when `overrides`.
     fn hierarchy(overrides: bool) -> (HirProgram, TypeId, TypeId, TypeId, FunctionId) {
         let mut p = HirProgram::new();

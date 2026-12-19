@@ -199,8 +199,7 @@ the receiver through the positional constructor, so it is a fresh object the cop
 Each synthesiser also posts the matching capability trait as a `:` supertype.
 The five traits (`Eq`, `Ord`, `Hashable`, `ToString`, `Clone`) are declared in
 the runtime's `lang.axle`, so a derived class is a real trait implementer and
-satisfies `<T : Trait>` through the `implements` path, not only by structural
-conformance.
+satisfies `<T : Trait>` through the declared-trait path.
 
 Rejected at parse time:
 
@@ -234,7 +233,7 @@ implementer set (`trait_impl_closure`).
 ## See also
 
 - [`traits.md`](traits.md) — trait declaration, default bodies, and conformance
-- [`generics.md`](generics.md) — bounds checking and structural conformance
+- [`generics.md`](generics.md) — bounds checking
 - [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
 
 ## Limits / Uncabled

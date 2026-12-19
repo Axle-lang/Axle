@@ -79,7 +79,7 @@ pub(crate) struct GenericsCtx {
     pub param_bounds: HashMap<TypeId, Vec<Vec<TypeId>>>,
 
     /// Exact types a trait's impl blocks equip — what lets a primitive
-    /// satisfy a `<K: Trait>` bound with no class `implements`.
+    /// satisfy a `<K: Trait>` bound with no class declaring it.
     pub trait_impl_targets: HashMap<TypeId, Vec<HirType>>,
 
     /// `try_instantiate` recursion depth, capped against runaway generics by

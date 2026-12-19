@@ -223,25 +223,21 @@ impl Source<i32> for i64 { … }             // generic trait
 geo::Shape::v(c)                           // module-qualified call
 ```
 
-**Today**: a generic trait is refused in an `impl` block (E0780); `@derive` generates the
-methods without adding the trait to the `:` list, and a bound still accepts a structural conformance; a trait is named by its bare name in `Trait::m(v)` (not `geo::Shape::m(v)`), and
+**Today**: a generic trait is refused in an `impl` block (E0780); a trait is named by its bare name in `Trait::m(v)` (not `geo::Shape::m(v)`), and
 `fn geo::Shape::v` is matched to the trait by its last segment, so two `Shape` traits from two
 crates implemented by one class are not told apart. A `fn Shape::v` member of
 a generic class instance is found only if the function name begins with that of the type
 (`trait_named_member`), which no sample checks.
 
 **Target, in batches**:
-1. `@derive` declares the conformance it implements; then removal of the structural conformance, **after measuring** what uses it (stdlib, the `for … of` protocol, collections,
-   ludax, smalt); E0601 gains the advice `: Trait`.
-2. Generic traits in `impl … for` (E0780 falls), and the full module path in
+1. Generic traits in `impl … for` (E0780 falls), and the full module path in
    `geo::Shape::m(v)` as in `fn geo::Shape::v`.
-3. Phase 2: a local trait for a class of another crate (dispatch table beside the vtable),
+2. Phase 2: a local trait for a class of another crate (dispatch table beside the vtable),
    E0784 falls for it.
-4. Migration by `axle fix` (§865).
+3. Migration by `axle fix` (§865).
 
 **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_impl.rs`,
-`crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/bounds.rs` (`satisfies`,
-`graft_structural_impl`), `crates/1-frontend/axle_parser/src/declarations/derive/`,
+`crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/bounds.rs` (`satisfies`), `crates/1-frontend/axle_parser/src/declarations/derive/`,
 `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`,
 `crates/0-base/axle_hir/src/program/query/traits/trait_slot.rs`.
 **Docs**: `docs/internal/language/traits-and-generics.md`, `classes-and-structs.md`, the tour.
@@ -294,7 +290,7 @@ A `Vec3` remains with named methods.
 
 **What blocks**: `§5.12` — overload resolution **detects no
 ambiguity**. Delivering overloading on top of it would give silently misresolved calls, which is strictly worse than its absence. Closing `§5.12` is the prerequisite, whatever the form retained (by trait, consistent with the
-structural conformance already in place; or an `operator +` member reserved for
+declared-trait conformance already in place; or an `operator +` member reserved for
 value `struct`, a minimal and opt-in scope).
 
 **Where**: `crates/1-frontend/axle_lexer` (no `operator` keyword),
@@ -831,12 +827,11 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
 6. **Blanket impls have no spelling.**
    An impl block names one concrete target type (a primitive, `string`, a
    `struct` or an `enum`); there is no `_` / `_ where …` form, so a type is
-   equipped only by being named. A structural-conformance path for primitives,
-   beside the one `satisfies` already runs for classes, would let a blanket
-   form cover an unbounded set later. Ergonomics, no soundness.
+   equipped only by being named. A blanket form would need a declaration-based
+   path for primitives to cover an unbounded set. Ergonomics, no soundness.
    - **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_def.rs` (`TraitImplLowering`), `instantiate/bounds.rs` (`satisfies`, under `crates/2-sema/axle_sema_lowering/src/hir_builder/`).
    - **Docs**: `docs/internal/sema/typing/traits-and-generics.md`, `docs/public/recipes/oop.md` ("impl blocks").
-   - **What blocks**: the exact membership table cannot represent an unbounded covered set; a structural-conformance path for primitives is needed.
+   - **What blocks**: the exact membership table cannot represent an unbounded covered set; a declaration-based path for primitives is needed.
    - **Guard**: a `compile_pass` of a bound `<T: Trait>` satisfied without naming the type.
    - **Size**: M.
    - **Depends on**: none.

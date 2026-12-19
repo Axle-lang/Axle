@@ -27,7 +27,7 @@ pub enum Token {
     #[token("struct")]
     Struct,
     /// `trait Name { … }` — the named, open capability contract
-    /// (structural by default; `: Trait` opts into a checked impl).
+    /// (a class meets it by declaring `: Trait`).
     #[token("trait")]
     Trait,
     #[token("enum")]

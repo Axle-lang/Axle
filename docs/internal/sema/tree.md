@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             51100  (299 files)
+  hir_builder/                             50983  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -600,7 +600,7 @@ src/
       target_filter.rs                       280
       use_tree.rs                            129
       xcrate.rs                               75
-    stdlib_class/                           8505  (40 files)
+    stdlib_class/                           8390  (40 files)
       abstract_instances.rs                   86
       body_remap.rs                          164
       ctor_shape.rs                          153
@@ -619,10 +619,10 @@ src/
       synthesize_tests.rs                    468
       synthesize_trait.rs                    209
       type_ref.rs                            200
-      instantiate/                          4817  (22 files)
+      instantiate/                          4702  (22 files)
         args.rs                              159
         body_subst.rs                        111
-        bounds.rs                            444
+        bounds.rs                            329
         build.rs                             380
         element_ownership.rs                 382
         element_reclaim.rs                   435
@@ -1801,12 +1801,12 @@ src/
   assignability/                             630  (2 files)
     mod.rs                                   324
     rules.rs                                 306
-  error/                                    5347  (31 files)
-    code.rs                                  490
+  error/                                    5336  (31 files)
+    code.rs                                  487
     code_wire.rs                              62
     diag.rs                                  193
     mod.rs                                    25
-    msg/                                    4577  (27 files)
+    msg/                                    4569  (27 files)
       access.rs                              264
       annotation.rs                          245
       arith.rs                               155
@@ -1825,7 +1825,7 @@ src/
       mod.rs                                  32
       name.rs                                257
       narrowing.rs                           156
-      oop.rs                                 410
+      oop.rs                                 402
       ownership.rs                           406
       pattern.rs                              83
       simd.rs                                172

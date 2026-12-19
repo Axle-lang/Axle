@@ -7,8 +7,7 @@
 //! unchanged (a purely syntactic expansion, like a macro). Each synthesiser
 //! injects its method(s) and posts the matching capability trait
 //! (`Eq` / `Ord` / `Hashable` / `ToString` / `Clone`, declared in
-//! `runtime/lang`), so a derived class is a real trait implementer rather
-//! than only a structural match.
+//! `runtime/lang`), so a derived class is a declared trait declarer.
 //!
 //! ## Adding a derivable trait
 //!

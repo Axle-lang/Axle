@@ -1,13 +1,12 @@
 // EXPECTED_EXIT: 0
-// Structural conformance: `Plain` has a `draw()` matching `Drawable`'s
-// contract but never declares `: Drawable`, yet it satisfies the
-// `<T: Drawable>` bound by shape. `Holder` only uses `T` for the bound
+// `Plain` declares `: Drawable`, so it satisfies the `<T: Drawable>` bound.
+// `Holder` only uses `T` for the bound
 // (no `T`-typed field), isolating the bound check from storage/ownership.
 trait Drawable {
     fn draw(self) : i32;
 }
 
-class Plain {
+class Plain : Drawable {
     n : i32;
 
     constructor(n : i32) {

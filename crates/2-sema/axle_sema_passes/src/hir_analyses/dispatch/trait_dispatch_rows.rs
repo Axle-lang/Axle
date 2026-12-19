@@ -121,7 +121,7 @@ mod tests {
     }
 
     /// A subclass that inherits its trait implementation from a base
-    /// (`B extends A`, `A implements Reader`) must still get its own
+    /// (`B extends A`, `A : Reader`) must still get its own
     /// `(trait, B)` dispatch row: an instance of `B` carries `B`'s
     /// runtime `__type_id`, and codegen's per-row `switch` would reach
     /// `default → unreachable` without it.

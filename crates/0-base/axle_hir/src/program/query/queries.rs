@@ -233,7 +233,7 @@ impl HirProgram {
 
     /// `true` iff `class_id` (or any of its base classes) implements
     /// `iface`, walking transitively through `trait … extends …`
-    /// chains. A `class Pattern implements Closeable { … }` returns
+    /// chains. A `class Pattern : Closeable { … }` returns
     /// `true` for `iface = Closeable`; a `class Foo extends Pattern`
     /// also returns `true` (inherits the implementation).
     ///

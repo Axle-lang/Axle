@@ -8,7 +8,7 @@
 //!
 //! # Why the refusal is on the dispatch, not the declaration
 //!
-//! `implements` on a handle class is load-bearing: `Socket` and its streams
+//! The `: Closeable` clause on a handle class is load-bearing: `Socket` and its streams
 //! declare `: Closeable`, which
 //! [`closeable_check`](crate::hir_checks::closeable_check) reads to know an
 //! unreleased local is a leak.
