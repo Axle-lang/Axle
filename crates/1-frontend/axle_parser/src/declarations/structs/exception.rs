@@ -43,7 +43,7 @@ impl Parser {
             }),
         };
 
-        // `when T : Bound` groups gate on a type parameter; an exception has
+        // `when T is Bound` groups gate on a type parameter; an exception has
         // none to gate on. Collected by the shared body parser, dropped here.
         let (members, _when_blocks) = self.parse_class_body()?;
 

@@ -479,7 +479,7 @@ matched by its last segment.
 See [OOP → impl blocks](../recipes/oop.md#impl-blocks-a-trait-for-a-type-declared-elsewhere)
 for the box path into a trait slot.
 
-## Conditional methods — `when T : Bound`
+## Conditional methods — `when T is Bound`
 
 A `when` block gates a group of methods on a generic so they exist on an
 instantiation **only when the bound holds**, letting a generic class expose
@@ -513,7 +513,7 @@ class Wrapper<T> {
         return self.value;
     }
 
-    when T : Printable {
+    when T is Printable {
         // present only on an instantiation whose T satisfies Printable
         pub fn tag(self) : i32 {
             return 1;
@@ -693,7 +693,7 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 | `exception` declaration that names a trait after its base (`exception E extends Base : Trait`) | Refused (**E0609**) | Keep the exception a plain class of its own |
 | Stdlib handle class (a class whose instances are native registry handles) implementing a trait | Refused (**E0610**) | Wrap the handle in a plain class of your own |
 | Trait-typed field whose trait has a class implementer | Refused (**E0709**) | Store the concrete class type in the field instead of the trait |
-| `when T : Bound` method called on an instantiation that does not satisfy the bound | Absent, call refused (**E0015**) | Check the bound, or instantiate with a satisfying type |
+| `when T is Bound` method called on an instantiation that does not satisfy the bound | Absent, call refused (**E0015**) | Check the bound, or instantiate with a satisfying type |
 | Type argument on a non-generic function (`f<i32>()`) | Refused (**E0608**) | Drop the turbofish |
 | Type parameter not inferable from the arguments | Refused (**E0603**) | Supply it with a turbofish: `make<i32>()` |
 | Generic function called with a value typed by a generic class applied to the enclosing class's `T` (`show(self.inner)` where `inner : Wrapper<T>`) | Refused (**E0001**) | Call a method of the value, or give the function a concrete parameter type |

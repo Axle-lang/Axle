@@ -44,7 +44,7 @@ names the pass for each row.
 | Generic stdlib class | `generic_body` in metadata | synthesise per use, monomorphise locally | local `define`, no external |
 | Bound satisfaction | 3-path check | `class_declares_trait` ∪ a value type's `:` closure ∪ `trait_impl_targets` | via dispatch row |
 | Primitive bound call | `HirCallTarget::TraitMethod` | `bound_dispatch` retargets to the impl-block body | static dispatch |
-| `when T: Bound` blocks | gated methods on `class_when_methods` | materialise at instantiation via `when_materialise` | method table only for satisfied bounds |
+| `when T is Bound` blocks | gated methods on `class_when_methods` | materialise at instantiation via `when_materialise` | method table only for satisfied bounds |
 | `match type` — concrete | folded at lowering | `fold_concrete` per arm, no node survives | N/A |
 | `match type` — abstract | `HirExprKind::MatchType`, typed by its first non-`unsupported` arm | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |
 | `match type` — abstract after substitution | `HirExprKind::MatchType` kept | deferred by `fold`; the generic-fn copy keeps `type_params`, `respecialise` cuts the concrete copy when the caller is instantiated | skipped like a template |

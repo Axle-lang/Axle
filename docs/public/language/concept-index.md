@@ -24,7 +24,7 @@ section covers it.
 | A trait as a type (`r : Reader`, `Reader[]`) | [OOP recipe → a trait name is a type](../recipes/oop.md#a-trait-name-is-a-type) |
 | Default trait method bodies | [OOP recipe → Default method bodies](../recipes/oop.md#default-method-bodies) |
 | `impl` blocks (a trait for a type declared elsewhere) | [OOP recipe → impl blocks](../recipes/oop.md#impl-blocks-a-trait-for-a-type-declared-elsewhere) |
-| `when T : Bound` (conditional method group) | [OOP recipe → when T : Bound](../recipes/oop.md#when-t--bound-conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods--when-t--bound) |
+| `when T is Bound` (conditional method group) | [OOP recipe → when T is Bound](../recipes/oop.md#when-t-is-bound-conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods--when-t-is-bound) |
 | `<T : A + B>` generic bounds | [Generics and traits → Generic bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `match` (value pattern match, exhaustive) | [Pattern matching](./pattern-matching.md) · [Language tour → Control flow](./tour.md#control-flow) |
 | Patterns (literal, binding, range, or, struct, enum, `null`, `_`, const, guard) | [Pattern matching → The pattern kinds](./pattern-matching.md#the-pattern-kinds) |

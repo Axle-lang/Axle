@@ -18,7 +18,7 @@ use crate::messages::{
 use crate::parser::Parser;
 
 /// One parsed class/exception body item: a regular member, or a
-/// `when T: Bound { … }` conditional-method group. Routed into the
+/// `when T is Bound { … }` conditional-method group. Routed into the
 /// matching collection by `parse_class_body`'s recovering loop.
 enum BodyItem {
     Member(ClassMember),
@@ -56,14 +56,14 @@ impl Parser {
         }))
     }
 
-    /// Parse a `when T: A + B { fn … }` conditional-method group. `when`
+    /// Parse a `when T is A + B { fn … }` conditional-method group. `when`
     /// is contextual: a field literally named `when` (`when : T`) is not
     /// a block — the caller only enters here when an identifier follows.
     fn parse_when_block(&mut self) -> Result<WhenBlock, ParseError> {
         let span = self.current_span();
         let _when = self.expect_identifier()?; // "when"
         let type_param = self.expect_identifier()?;
-        self.expect(Token::Colon)?;
+        self.expect(Token::Is)?;
         let bounds = self.parse_bound_list()?;
         self.expect(Token::LBrace)?;
         let mut methods = vec![];
@@ -125,7 +125,7 @@ impl Parser {
         Ok((members, when_blocks))
     }
 
-    /// Parse exactly one class/exception body item — a `when T: Bound { … }`
+    /// Parse exactly one class/exception body item — a `when T is Bound { … }`
     /// conditional-method group, or a member (constructor, destructor,
     /// method, or field). Leading doc comments are consumed; a method's or a
     /// field's annotations travel onto its own node, and one before any other
@@ -135,7 +135,7 @@ impl Parser {
         let start = self.current_span();
         let member_annotations = self.parse_annotations()?;
 
-        // `when T: Bound { … }` — contextual. Only a `when` followed by an
+        // `when T is Bound { … }` — contextual. Only a `when` followed by an
         // identifier (the gated type param) is a block; `when` followed by
         // `:` is an ordinary field named `when`.
         if matches!(self.peek(), Token::Identifier(s) if s == "when")
@@ -356,7 +356,7 @@ mod destructor_tests {
     #[test]
     fn test_parse_annotation_before_when_header_is_rejected() {
         let tokens = tokenize(
-            "class C<T> { constructor() {} @fastt when T: Ord { fn m() : i32 { return 1; } } }",
+            "class C<T> { constructor() {} @fastt when T is Ord { fn m() : i32 { return 1; } } }",
         )
         .expect("lex");
         assert!(crate::parse(tokens).is_err());
@@ -367,7 +367,7 @@ mod destructor_tests {
         let kind = parse_class(
             "class Vec<T> { \
                fn push(x : T) { return; } \
-               when T: Ord + Hashable { \
+               when T is Ord + Hashable { \
                  fn sort() { return; } \
                  fn max(self) : T { return self.get(0); } \
                } \
@@ -388,12 +388,25 @@ mod destructor_tests {
         assert_eq!(c.members.len(), 1);
     }
 
+    /// The condition is read with `is`: a `:` there would declare a bound, which
+    /// a `when` group only tests.
+    #[test]
+    fn test_parse_class_when_block_with_a_colon_is_refused() {
+        let tokens =
+            tokenize("class Vec<T> { when T : Ord { fn sort() { return; } } }").expect("lex");
+        let errors = crate::parse(tokens).expect_err("`when T : Ord` must not parse");
+        assert!(
+            errors.iter().any(|e| e.to_string().contains("`is`")),
+            "the refusal names the token to write: {errors:?}"
+        );
+    }
+
     /// A `when` bound keeps its type arguments beside its name, as a generic
     /// parameter's bound does.
     #[test]
     fn test_parse_class_when_bound_keeps_its_type_arguments() {
         let kind =
-            parse_class("class Vec<T> { when T: Iterable<i32> + Ord { fn sort() { return; } } }")
+            parse_class("class Vec<T> { when T is Iterable<i32> + Ord { fn sort() { return; } } }")
                 .expect("parse");
         let DeclarationKind::Class(c) = kind else {
             panic!("expected a class declaration");

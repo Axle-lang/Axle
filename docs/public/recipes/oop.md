@@ -479,7 +479,7 @@ its value, so `match self` in the default reads the variant tag.
 > would risk a double free on the box copy, so it is refused at the trait
 > boundary rather than boxed.
 
-### `when T : Bound`: conditional method groups
+### `when T is Bound`: conditional method groups
 
 A `when` block makes a group of methods exist only on instantiations where the
 named bound holds. A generic class can then expose richer behaviour for capable
@@ -494,9 +494,9 @@ class Holder<T> {
         self.count = c;
     }
 
-    when T : Printable {
+    when T is Printable {
         pub fn describeCount(self) : i32 {
-            return self.count;   // only present when T : Printable
+            return self.count;   // only present when T is Printable
         }
     }
 }
@@ -1016,7 +1016,7 @@ hand-written `equals(other : Point) : bool`) provides; a class without one has n
 ## See also
 
 - [Language tour: classes](../language/tour.md)
-- [Generics and traits](../language/generics-and-traits.md): bounds `<T : A + B>`, `match type`, the full `@derive` table, `when T : Bound`
+- [Generics and traits](../language/generics-and-traits.md): bounds `<T : A + B>`, `match type`, the full `@derive` table, `when T is Bound`
 - [`std/collections` reference](../stdlib/reference/collections.md): generic class examples
 - [Error handling](../errors/error-handling.md): exception subclasses
 - [Memory model](../memory/memory.md): heap or shared storage

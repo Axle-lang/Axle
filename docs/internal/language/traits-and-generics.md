@@ -68,7 +68,7 @@ fn use_reader(r : Reader) : i32 {
 - **A trait name is a type** — `fn f(r : Reader)`, `Reader[]`, a field of
   type `Reader` hold any value implementing it and dispatch through the RTTI
   path.
-- **`when T : Bound { … }`** gates a method group on a generic so the methods
+- **`when T is Bound { … }`** gates a method group on a generic so the methods
   exist on an instantiation only when the bound holds. The gated methods are
   lowered as templates (`type_def::when_methods` → `HirProgram::class_when_methods`)
   and materialised onto each satisfying instantiation

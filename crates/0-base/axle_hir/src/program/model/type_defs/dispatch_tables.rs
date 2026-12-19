@@ -63,7 +63,7 @@ pub struct TraitEdgeArgs {
     pub args: Vec<HirType>,
 }
 
-/// A `when T : Bound { fn … }` conditional-method template. See
+/// A `when T is Bound { fn … }` conditional-method template. See
 /// [`crate::program::HirProgram::class_when_methods`]. `class_id` is the generic
 /// template class; `function` is the lowered template method (kind
 /// `Method`, body still carrying `TypeParam`), never placed in the

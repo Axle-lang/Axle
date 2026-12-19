@@ -267,7 +267,7 @@ So the lowering must name every modifier the AST carries, and two tests hold it
 (`crates/6-tools/axle_fmt/tests/preserves_the_program.rs`):
 
 - **per construct** — `static`, a call's explicit type arguments, an
-  enum's methods, a class's `when T : Bound { … }` group, and the `extern`
+  enum's methods, a class's `when T is Bound { … }` group, and the `extern`
   marker each survive a round trip;
 - **per tree** (`crates/6-tools/axle_fmt/tests/declaration_identity.rs`) — what the parser understood of
   each declaration (types, generic bounds with their arguments, annotation

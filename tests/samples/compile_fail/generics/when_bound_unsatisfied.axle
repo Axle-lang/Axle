@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0015
-// A `when T : Printable { … }` gated method is materialised only on an
+// A `when T is Printable { … }` gated method is materialised only on an
 // instantiation whose `T` satisfies the bound. Here `Holder<i32>` is built
 // with `i32`, which does not implement `Printable` (no `:`, no
 // impl block), so the `boosted()` group is NOT
@@ -16,8 +16,8 @@ class Holder<T> {
     count : i32,
     constructor(c : i32) { self.count = c; }
 
-    when T : Printable {
-        fn boosted() : i32 {
+    when T is Printable {
+        fn boosted(self) : i32 {
             return self.count + 2;
         }
     }

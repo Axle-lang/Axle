@@ -92,7 +92,7 @@ fn test_when_bound_keeps_its_type_arguments() {
     let src = concat!(
         "class Box<T> {\n",
         "    item : T;\n",
-        "    when T : Iterable<i32> + Ord {\n",
+        "    when T is Iterable<i32> + Ord {\n",
         "        fn show(self) : void {\n",
         "            return;\n",
         "        }\n",
@@ -101,7 +101,7 @@ fn test_when_bound_keeps_its_type_arguments() {
     );
     let out = fmt(src);
     assert!(
-        out.contains("when T : Iterable<i32> + Ord {"),
+        out.contains("when T is Iterable<i32> + Ord {"),
         "the bound list changed\n{out}"
     );
 }

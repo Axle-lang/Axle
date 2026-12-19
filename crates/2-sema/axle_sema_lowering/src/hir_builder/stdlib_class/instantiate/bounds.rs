@@ -309,7 +309,7 @@ fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
 ///   block gives the trait; this is how a primitive (`i32`) satisfies a bound.
 ///
 /// Shared by the class-level bound check ([`verify`]) and the conditional
-/// `when T : Bound` materialisation gate so both decide bound satisfaction
+/// `when T is Bound` materialisation gate so both decide bound satisfaction
 /// identically.
 pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
     let arg_class = arg_class_id(arg);

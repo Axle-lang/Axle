@@ -141,7 +141,7 @@ codegen emit the mis-typed dispatch.
 
 ## `when` blocks
 
-`when T: Ord { … }` gates a method group: the methods exist on an
+`when T is Ord { … }` gates a method group: the methods exist on an
 instantiation only when the gated parameter satisfies the listed bounds.
 `type_def::when_methods` lowers each group to template methods recorded on
 `HirProgram::class_when_methods` (kept off the class's own method table, so an

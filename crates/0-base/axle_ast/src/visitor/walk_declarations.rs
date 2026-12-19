@@ -101,7 +101,7 @@ pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
         walk_type(visitor, trait_ref);
     }
     walk_class_members(visitor, &class.members);
-    // `when T: … { fn … }` conditional methods are real bodies gated on a
+    // `when T is … { fn … }` conditional methods are real bodies gated on a
     // bound; a walk that skipped them would silently miss their parameter
     // / return types and statements (e.g. an LSP or bound-verification
     // pass walking the AST).
@@ -576,7 +576,7 @@ mod tests {
         );
     }
 
-    /// The `when T: … { fn … }` conditional-method groups are real bodies
+    /// The `when T is … { fn … }` conditional-method groups are real bodies
     /// gated on a generic bound. This test proves the walk descends into
     /// them: it is the anti-regression check for the `for when_block in
     /// &class.when_blocks` loop in `walk_class` — deleting that loop turns

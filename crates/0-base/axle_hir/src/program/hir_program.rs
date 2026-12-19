@@ -398,7 +398,7 @@ pub struct HirProgram {
     /// the `:` clause and by generic instantiation. Trait conformance binds the
     /// contract's `TypeParam`s with it.
     pub trait_edge_args: Vec<TraitEdgeArgs>,
-    /// `when T : Bound { … }` conditional-method templates, one per gated method
+    /// `when T is Bound { … }` conditional-method templates, one per gated method
     /// on a generic class: the `TypeParam`-typed template `function` plus the
     /// gate (`param_idx`, `bound_trait_ids`). `stdlib_class::instantiate` clones
     /// the method into a `Class<Arg>` instance only when `Arg` satisfies every
