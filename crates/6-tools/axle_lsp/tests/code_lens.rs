@@ -86,7 +86,7 @@ fn test_code_lens_far_method_anchors_on_its_own_line() {
     // class line; it must anchor on its own line instead. The padding pushes
     // `far` well past 256 bytes from the class header.
     let pad = format!(
-        "fn pad() : i32 {{ return {}; }}",
+        "fn pad(self) : i32 {{ return {}; }}",
         vec!["1"; 120].join(" + ")
     );
     let src = format!(

@@ -1,0 +1,18 @@
+// EXPECT_ERROR: PARSE
+// A method of a class acts on an object, so it takes `self`. One that needs no
+// object is written `static fn`; spelled with neither it is refused.
+class Counter {
+    n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+
+    fn zero() : i32 {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

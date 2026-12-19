@@ -78,7 +78,7 @@ mod tests {
         let DeclarationKind::Exception(c) = parse_decl(
             "exception NotFound { code : i32, msg : string, \
              constructor(code : i32, msg : string) { self.code = code; self.msg = msg; } \
-             fn tag() : i32 { return 1; } }",
+             fn tag(self) : i32 { return 1; } }",
         ) else {
             panic!("expected an exception declaration");
         };

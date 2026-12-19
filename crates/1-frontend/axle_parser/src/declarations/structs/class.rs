@@ -2,7 +2,7 @@
 
 use axle_ast::declaration::{
     Annotation, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, DestructorDecl,
-    StructField, Visibility, WhenBlock,
+    FunctionDecl, ReceiverKind, StructField, Visibility, WhenBlock,
 };
 use axle_ast::Span;
 
@@ -12,7 +12,7 @@ use crate::declarations::annotations::refuse_orphan_annotations;
 use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
 use crate::messages::{
-    OrphanAnnotationSite, ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN,
+    self, OrphanAnnotationSite, ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN,
     ERR_FIELD_OWNERSHIP_QUALIFIER,
 };
 use crate::parser::Parser;
@@ -71,9 +71,11 @@ impl Parser {
             self.skip_doc_comments();
             let start = self.current_span();
             let member_annotations = self.parse_annotations()?;
+            let head = self.current_span();
             match self.try_parse_member(start)? {
                 MemberProbe::Method(boxed) => match *boxed {
                     DeclarationKind::Function(mut m) => {
+                        self.refuse_receiverless_method(&m, head)?;
                         m.annotations = member_annotations;
                         methods.push(m);
                     }
@@ -159,9 +161,11 @@ impl Parser {
             )));
         }
 
+        let head = self.current_span();
         match self.try_parse_member(start)? {
             MemberProbe::Method(boxed) => match *boxed {
                 DeclarationKind::Function(mut method) => {
+                    self.refuse_receiverless_method(&method, head)?;
                     method.annotations = member_annotations;
                     Ok(BodyItem::Member(ClassMember::Method(method)))
                 }
@@ -177,6 +181,28 @@ impl Parser {
             } => Ok(BodyItem::Member(ClassMember::Field(
                 self.parse_struct_field(member_annotations, is_static, visibility)?,
             ))),
+        }
+    }
+
+    /// A class method acts on an object, so it names `self`; one that needs no
+    /// object is a `static fn`. A struct or enum keeps its receiver-less
+    /// associated functions: only the class body asks this.
+    ///
+    /// `head` is the member's first token after its annotations: the refusal
+    /// underlines that token rather than the whole body.
+    fn refuse_receiverless_method(
+        &self,
+        method: &FunctionDecl,
+        head: Span,
+    ) -> Result<(), ParseError> {
+        match (method.receiver_kind(), method.is_static) {
+            (ReceiverKind::None, false) => Err(ParseError::with_hint(
+                messages::class_method_without_receiver(&method.name),
+                head,
+                messages::hint_class_method_without_receiver(&method.name),
+            )),
+            (ReceiverKind::None, true)
+            | (ReceiverKind::Borrowed | ReceiverKind::Mut | ReceiverKind::Own, _) => Ok(()),
         }
     }
 
@@ -356,7 +382,7 @@ mod destructor_tests {
     #[test]
     fn test_parse_annotation_before_when_header_is_rejected() {
         let tokens = tokenize(
-            "class C<T> { constructor() {} @fastt when T is Ord { fn m() : i32 { return 1; } } }",
+            "class C<T> { constructor() {} @fastt when T is Ord { fn m(self) : i32 { return 1; } } }",
         )
         .expect("lex");
         assert!(crate::parse(tokens).is_err());
@@ -366,9 +392,9 @@ mod destructor_tests {
     fn test_parse_class_when_block() {
         let kind = parse_class(
             "class Vec<T> { \
-               fn push(x : T) { return; } \
+               fn push(self, x : T) { return; } \
                when T is Ord + Hashable { \
-                 fn sort() { return; } \
+                 fn sort(self) { return; } \
                  fn max(self) : T { return self.get(0); } \
                } \
              }",
@@ -388,6 +414,42 @@ mod destructor_tests {
         assert_eq!(c.members.len(), 1);
     }
 
+    fn first_error(src: &str) -> crate::error::ParseError {
+        let tokens = tokenize(src).expect("lex");
+        crate::parse(tokens)
+            .expect_err("the source must not parse")
+            .remove(0)
+    }
+
+    #[test]
+    fn test_parse_class_method_without_receiver_is_refused_with_both_spellings() {
+        let error = first_error("class C { fn zero() : i32 { return 0; } }");
+        assert!(error.message.contains("`zero`"), "{error:?}");
+        let hint = error.hint.expect("the refusal carries a hint");
+        assert!(hint.contains("fn zero(self"), "{hint}");
+        assert!(hint.contains("static fn zero("), "{hint}");
+    }
+
+    #[test]
+    fn test_parse_class_static_and_instance_methods_are_accepted() {
+        let src =
+            "class C { static fn zero() : i32 { return 0; } fn one(self) : i32 { return 1; } }";
+        assert!(crate::parse(tokenize(src).expect("lex")).is_ok());
+    }
+
+    #[test]
+    fn test_parse_class_when_block_method_without_receiver_is_refused() {
+        let error = first_error("class C<T> { when T is Ord { fn zero() : i32 { return 0; } } }");
+        assert!(error.message.contains("`zero`"), "{error:?}");
+    }
+
+    #[test]
+    fn test_parse_struct_and_enum_keep_receiverless_associated_functions() {
+        let src = "struct S { x : i32; fn make() : S { return S { x : 1 }; } } \
+                   enum E { A, B, fn first() : E { return E::A; } }";
+        assert!(crate::parse(tokenize(src).expect("lex")).is_ok());
+    }
+
     /// The condition is read with `is`: a `:` there would declare a bound, which
     /// a `when` group only tests.
     #[test]
@@ -405,9 +467,10 @@ mod destructor_tests {
     /// parameter's bound does.
     #[test]
     fn test_parse_class_when_bound_keeps_its_type_arguments() {
-        let kind =
-            parse_class("class Vec<T> { when T is Iterable<i32> + Ord { fn sort() { return; } } }")
-                .expect("parse");
+        let kind = parse_class(
+            "class Vec<T> { when T is Iterable<i32> + Ord { fn sort(self) { return; } } }",
+        )
+        .expect("parse");
         let DeclarationKind::Class(c) = kind else {
             panic!("expected a class declaration");
         };

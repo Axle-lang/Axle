@@ -88,7 +88,8 @@ mod tests {
 
     #[test]
     fn test_derive_tostring_collision_is_error() {
-        let src = "@derive(ToString) class P { x : i32, fn toString() : string { return \"\"; } }";
+        let src =
+            "@derive(ToString) class P { x : i32, fn toString(self) : string { return \"\"; } }";
         assert!(parse(src).is_err(), "a hand-written `toString` must clash");
     }
 }

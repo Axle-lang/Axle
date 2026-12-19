@@ -109,7 +109,7 @@ fn test_check_refuses_an_unknown_when_block_method_annotation() {
         "class Vec<T> {\n\
              \x20   constructor() {}\n\
              \x20   when T is Ord {\n\
-             \x20     @fastt\n      fn sort() { return; }\n\
+             \x20     @fastt\n      fn sort(self) { return; }\n\
              \x20   }\n\
              }\n",
     );

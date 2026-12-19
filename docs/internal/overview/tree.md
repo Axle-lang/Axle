@@ -325,33 +325,33 @@ src/
 src/
   error.rs                                   142
   lib.rs                                      60
-  messages.rs                                381
+  messages.rs                                384
   operator.rs                                 99
   patterns.rs                                283
   types.rs                                   364
-  declarations/                             3343  (22 files)
+  declarations/                             3374  (22 files)
     annotations.rs                            79
     extern_marker.rs                         230
     functions.rs                             325
     mod.rs                                   286
     use_decl.rs                              160
-    derive/                                  987  (8 files)
-      build.rs                               273
+    derive/                                  985  (8 files)
+      build.rs                               272
       clone.rs                                54
       eq.rs                                   58
       hashable.rs                             67
-      mod.rs                                 158
+      mod.rs                                 157
       ord.rs                                  64
       tostring.rs                             56
       value.rs                               257
-    structs/                                1276  (9 files)
-      class.rs                               292
+    structs/                                1309  (9 files)
+      class.rs                               318
       enum_decl.rs                           184
       enum_from.rs                           156
       exception.rs                            60
       mod.rs                                 205
       struct_decl.rs                         105
-      trait_decl.rs                          125
+      trait_decl.rs                          132
       trait_impl.rs                          129
       type_alias.rs                           20
   expressions/                              1955  (19 files)
@@ -374,8 +374,9 @@ src/
     tests.rs                                 582  [test]
     unary.rs                                  57
     unzeroed_array_tests.rs                   68  [test]
-  messages/                                   87  (1 files)
+  messages/                                  112  (2 files)
     foreign_spellings.rs                      87
+    receivers.rs                              25
   parser/                                   1038  (5 files)
     cursor.rs                                337
     mod.rs                                   272

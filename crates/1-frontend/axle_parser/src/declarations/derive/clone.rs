@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn test_derive_clone_collision_is_error() {
-        let src = "@derive(Clone) class P { x : i32, fn clone() : P { return self; } }";
+        let src = "@derive(Clone) class P { x : i32, fn clone(self) : P { return self; } }";
         assert!(parse(src).is_err(), "a hand-written `clone` must clash");
     }
 }

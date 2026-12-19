@@ -119,7 +119,9 @@ is rejected with **E0001** — there is no unchecked downcast. An **upcast**
 A `struct` is a **value type**: an aggregate of named fields with no
 identity and no inheritance. It may declare **inherent methods** and
 associated functions in its body; dispatch is always static (a direct
-call — no vtable, no RTTI tag).
+call — no vtable, no RTTI tag). A `class` is stricter: every method spells
+`self` or `static`, and the parser refuses a bare `fn name()` there and in a
+`when` group or a trait contract (`messages/receivers.rs`).
 
 ```axle
 struct Point {

@@ -379,3 +379,6 @@ pub const HINT_CONST_LOCAL_IS_LET: &str =
 
 mod foreign_spellings;
 pub use foreign_spellings::*;
+
+mod receivers;
+pub use receivers::*;

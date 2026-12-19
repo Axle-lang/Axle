@@ -96,7 +96,8 @@ mod tests {
 
     #[test]
     fn test_derive_ord_collision_is_error() {
-        let src = "@derive(Ord) class P { x : i32, fn compareTo(other : P) : i32 { return 0; } }";
+        let src =
+            "@derive(Ord) class P { x : i32, fn compareTo(self, other : P) : i32 { return 0; } }";
         assert!(parse(src).is_err(), "a hand-written `compareTo` must clash");
     }
 }

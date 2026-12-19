@@ -1195,7 +1195,9 @@ variant is not storage.
 
 A write to a `readonly` field outside the owning class's constructor
 is rejected at compile time (**E0004** — the same error as reassigning
-a `let`). `static fn` members are called on the
+a `let`). A class method takes `self` or is `static`: `fn zero() : i32` with
+neither is refused, and a trait method names `self` the same way. `static fn`
+members are called on the
 class itself through `::`: `Account::open("alice")`. Reaching a
 static member with a `.` (`Account.open(…)`) is an error (**E0027**) —
 use `::`.

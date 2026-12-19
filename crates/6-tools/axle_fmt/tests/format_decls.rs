@@ -670,8 +670,8 @@ fn test_exception_implicit_base_stays_unwritten_alone() {
 /// as glued to the one above it.
 #[test]
 fn test_blank_line_above_a_modified_or_annotated_member_survives() {
-    let src = "class C {\n    fn a() : void {\n    }\n\n    static fn b() : void {\n    }\n\n    pub fn c() : void {\n    }\n\n    @inline\n    fn d() : void {\n    }\n}\n";
-    let expected = "class C {\n    fn a() : void {}\n\n    static fn b() : void {}\n\n    pub fn c() : void {}\n\n    @inline\n    fn d() : void {}\n}\n";
+    let src = "class C {\n    fn a(self) : void {\n    }\n\n    static fn b() : void {\n    }\n\n    pub fn c(self) : void {\n    }\n\n    @inline\n    fn d(self) : void {\n    }\n}\n";
+    let expected = "class C {\n    fn a(self) : void {}\n\n    static fn b() : void {}\n\n    pub fn c(self) : void {}\n\n    @inline\n    fn d(self) : void {}\n}\n";
     assert_formats(src, expected);
 }
 

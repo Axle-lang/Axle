@@ -90,7 +90,8 @@ mod tests {
 
     #[test]
     fn test_derive_eq_collision_with_manual_equals_is_error() {
-        let src = "@derive(Eq) class P { x : i32, fn equals(other : P) : bool { return true; } }";
+        let src =
+            "@derive(Eq) class P { x : i32, fn equals(self, other : P) : bool { return true; } }";
         assert!(
             parse(src).is_err(),
             "deriving `Eq` over a hand-written `equals` must be rejected"
