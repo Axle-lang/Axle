@@ -44,11 +44,16 @@ use crate::ownership::literal_block::fills_a_buffer_it_allocated;
 /// routes to libc and is correctly NOT flagged.
 pub fn is_huge_tier_alloc(expr: &HirExpr) -> bool {
     match &expr.kind {
-        HirExprKind::NewArray(m) => {
-            huge_tier::constant_payload_is_huge(&m.count, m.elem.storage_size_bytes())
-        }
-        HirExprKind::ArrayRepeat { value, count, .. } => {
-            huge_tier::constant_payload_is_huge(count, value.ty.storage_size_bytes())
+        HirExprKind::NewArray(m) => huge_tier::new_array_routes_to_huge_tier(m),
+        // A headered repeat is always the libc heap: the router never sends it
+        // to the huge tier, so the reclaim must not refuse its free.
+        HirExprKind::ArrayRepeat {
+            value,
+            count,
+            headered,
+            ..
+        } => {
+            !*headered && huge_tier::constant_payload_is_huge(count, value.ty.storage_size_bytes())
         }
         _ => false,
     }
