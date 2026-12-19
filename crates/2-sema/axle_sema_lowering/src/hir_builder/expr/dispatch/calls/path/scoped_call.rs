@@ -25,6 +25,7 @@ use super::free_function::build_function_call;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::primitive_members;
 use crate::hir_builder::expr::dispatch::calls::{static_call, CalledMethod};
 use crate::hir_builder::stdlib_class;
 
@@ -57,6 +58,12 @@ fn scoped_path_call(ctx: &mut LowerCtx, call: ScopedCall<'_>) -> HirExpr {
         args,
         span,
     } = call;
+
+    // `i8::from(x)`: the head is a type, so the member is looked up on the type
+    // and no namespace is resolved.
+    if let ExpressionKind::PrimitiveType(primitive) = &namespace.kind {
+        return primitive_members::call(ctx, *primitive, name, args, span);
+    }
 
     // `Box<i32>::kindName(…)` — the namespace names an **instantiation**, and
     // an instantiation is the only thing with bodies to call: a template's

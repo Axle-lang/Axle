@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             51085  (299 files)
+  hir_builder/                             51097  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -397,7 +397,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22171  (136 files)
+    expr/                                  22183  (136 files)
       layout_query.rs                        161
       mod.rs                                 404
       tests.rs                               328  [test]
@@ -454,10 +454,10 @@ src/
           pattern_lower.rs                   448
           pattern_variant.rs                 153
           tests.rs                           845  [test]
-      dispatch/                             7213  (57 files)
+      dispatch/                             7220  (57 files)
         concurrency.rs                       160
         mod.rs                                 6
-        calls/                              7047  (55 files)
+        calls/                              7054  (55 files)
           called_method.rs                    20
           method.rs                          441
           mod.rs                              47
@@ -504,11 +504,11 @@ src/
             shared_receiver.rs                88
             static_call.rs                   220
             struct_receiver.rs                38
-          path/                              727  (4 files)
+          path/                              734  (4 files)
             enum_ctor.rs                     149
             free_function.rs                 342
             mod.rs                            12
-            scoped_call.rs                   224
+            scoped_call.rs                   231
           tests/                             752  (4 files)  [test]
             function_calls.rs                 45
             handle_verbs.rs                  142
@@ -522,11 +522,11 @@ src/
             trait_box/                       643  (2 files)
               mod.rs                         295
               synth.rs                       348
-      leaves/                                783  (5 files)
+      leaves/                                788  (5 files)
         identifier.rs                        204
         literals.rs                          200
         mod.rs                                 8
-        scoped_path.rs                       312
+        scoped_path.rs                       317
         self_expr.rs                          59
       mem/                                  5020  (21 files)
         allocation.rs                        308
@@ -554,7 +554,7 @@ src/
       primitive_members/                     418  (3 files)
         convert.rs                           294
         mod.rs                               124
-        tests.rs                             135  [test]
+        tests.rs                             149  [test]
     function/                               1531  (10 files)
       builder.rs                             383
       declared.rs                             79

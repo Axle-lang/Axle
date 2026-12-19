@@ -354,21 +354,25 @@ src/
       trait_decl.rs                          125
       trait_impl.rs                          129
       type_alias.rs                           20
-  expressions/                              1903  (15 files)
+  expressions/                              1937  (19 files)
     alloc.rs                                 168
+    array_literal.rs                          45
     infix.rs                                 181
     lambda.rs                                149
     match_expr.rs                             70
-    mod.rs                                   276
-    ownership_verb.rs                         50
+    mod.rs                                   284
+    name.rs                                   99
+    ownership_verb.rs                         95
     ownership_verbs_tests.rs                 364  [test]
     postfix.rs                               223
-    prefix.rs                                394
-    primitive_type.rs                        114
-    primitive_type_tests.rs                   54  [test]
+    prefix.rs                                 92
+    primitive_type.rs                        130
+    primitive_type_tests.rs                   89  [test]
     strings.rs                               190
     struct_literal.rs                         88
+    suspension.rs                             66
     tests.rs                                 582  [test]
+    unary.rs                                  57
     unzeroed_array_tests.rs                   68  [test]
   messages/                                   76  (1 files)
     foreign_spellings.rs                      76

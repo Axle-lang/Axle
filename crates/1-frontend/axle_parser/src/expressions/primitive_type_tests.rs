@@ -52,3 +52,38 @@ fn test_parse_bool_type_with_a_member_is_still_refused() {
     let message = parse("bool.from(1)").expect_err("`bool` carries no members");
     assert!(message.contains("expression position"), "{message}");
 }
+
+#[test]
+fn test_parse_primitive_type_scoped_call_heads_a_function_call() {
+    let e = parse("i8::from(200)").expect("a `::` conversion call parses");
+    let ExpressionKind::FunctionCall { callee, .. } = &e.kind else {
+        panic!("expected a function call, got {:?}", e.kind);
+    };
+    let ExpressionKind::ScopedPath {
+        namespace, name, ..
+    } = &callee.kind
+    else {
+        panic!("expected a scoped path callee, got {:?}", callee.kind);
+    };
+    assert_eq!(name, "from");
+    assert!(matches!(
+        namespace.kind,
+        ExpressionKind::PrimitiveType(PrimitiveTypeName::I8)
+    ));
+}
+
+#[test]
+fn test_parse_primitive_type_scoped_bound_heads_a_scoped_path() {
+    let e = parse("u8::MAX").expect("a `::` bound parses");
+    let ExpressionKind::ScopedPath {
+        namespace, name, ..
+    } = &e.kind
+    else {
+        panic!("expected a scoped path, got {:?}", e.kind);
+    };
+    assert_eq!(name, "MAX");
+    assert!(matches!(
+        namespace.kind,
+        ExpressionKind::PrimitiveType(PrimitiveTypeName::U8)
+    ));
+}

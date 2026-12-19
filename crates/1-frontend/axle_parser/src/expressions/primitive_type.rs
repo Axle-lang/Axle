@@ -30,10 +30,11 @@ pub(super) fn primitive_of_token(token: &Token) -> Option<PrimitiveTypeName> {
 }
 
 impl Parser {
-    /// Whether `token` is a numeric type or `char` with a `.` after it:
-    /// the head of a member path such as `i8.from(x)` or `u8.MAX`.
+    /// Whether `token` is a numeric type or `char` with a `::` or `.` after it:
+    /// the head of a member path such as `i8::from(x)` or `u8::MAX`.
     pub(super) fn at_primitive_member_head(&self, token: &Token) -> bool {
-        primitive_of_token(token).is_some() && matches!(self.peek_ahead(1), Token::Dot)
+        primitive_of_token(token).is_some()
+            && matches!(self.peek_ahead(1), Token::Dot | Token::ColonColon)
     }
 
     /// Whether `token` is a type keyword with a `[` after it: the typed array

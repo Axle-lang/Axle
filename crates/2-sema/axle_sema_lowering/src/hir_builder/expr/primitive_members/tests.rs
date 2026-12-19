@@ -133,3 +133,17 @@ fn test_primitive_members_float_target_is_refused() {
     let found = codes("fn f(n : i32) : f64 { return f64.clamp(n); }");
     assert!(found.contains(&ErrorCode::E0818), "{found:?}");
 }
+
+#[test]
+fn test_primitive_members_scoped_spelling_lowers_like_the_dot_spelling() {
+    let dot = the_cast("fn f(x : i32) : i8 { return i8.exact(x); }");
+    let scoped = the_cast("fn f(x : i32) : i8 { return i8::exact(x); }");
+    assert_eq!(dot.to, scoped.to);
+    assert_eq!(dot.kind, scoped.kind);
+}
+
+#[test]
+fn test_primitive_members_scoped_unknown_member_is_refused() {
+    let found = codes("fn f() : i32 { return i32::NOPE; }");
+    assert!(!found.is_empty(), "an unknown member must be refused");
+}
