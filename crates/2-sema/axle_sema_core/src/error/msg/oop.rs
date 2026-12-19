@@ -9,8 +9,10 @@
 //! span'd, hinted diagnostic routed through the standard
 //! `SemanticError::*` surface (CONV-008).
 
+use axle_diagnostics::Span;
+
 use crate::error::diag::def_error;
-use crate::error::SemanticError;
+use crate::error::{ErrorCode, SemanticError};
 
 impl SemanticError {
     def_error!(
@@ -33,12 +35,23 @@ impl SemanticError {
                 `class {name} extends {base} : TraitA, TraitB`."
     );
 
-    def_error!(
-        trait_bound_not_satisfied(ty: &str, bound: &str) = E0601,
-        "`{ty}` does not satisfy the trait bound `{bound}`",
-        hint = "Make `{ty}` implement `{bound}` (e.g. `class {ty} : {bound} {{ ... }}`), \
-                or relax the bound on the type parameter."
-    );
+    /// E0601 — `ty` is not granted `bound`. A class (shown with its `*`) is
+    /// granted the trait in its header; any other type through an `impl` block.
+    pub fn trait_bound_not_satisfied(ty: &str, bound: &str, span: Span) -> Self {
+        let grant = match ty.strip_suffix('*') {
+            Some(class) => format!("Write `class {class} : {bound} {{ … }}`"),
+            None => format!("Write `impl {bound} for {ty} {{ … }}`"),
+        };
+        Self::new(
+            ErrorCode::E0601,
+            format!("`{ty}` does not satisfy the trait bound `{bound}`"),
+            span,
+        )
+        .with_primary_label(format!("`{ty}` is not granted `{bound}`"))
+        .with_hint(format!(
+            "{grant} to grant it, or relax the bound on the type parameter."
+        ))
+    }
 
     def_error!(
         relies_on_structural_default(class: &str, trait_name: &str, method: &str) = E0606,
