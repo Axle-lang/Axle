@@ -9,7 +9,7 @@ fn main() : i32 {
     if (v.movemask() != 1) { return 1; }
 
     // An all-zero vector packs to 0 regardless of shape.
-    let z : i8x16 = i8x16.splat(0 as i8);
+    let z : i8x16 = i8x16::splat(0 as i8);
     if (z.movemask() != 0) { return 2; }
 
     return 0;

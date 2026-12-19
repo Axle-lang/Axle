@@ -1,11 +1,11 @@
-//! `T.from(x)`, `T.clamp(x)` and `T.exact(x)`: the three ways to convert a number
+//! `T::from(x)`, `T::clamp(x)` and `T::exact(x)`: the three ways to convert a number
 //! into an integer type when the value may not fit.
 //!
 //! | spelling | a value that does not fit | type |
 //! |---|---|---|
-//! | `T.from(x)` | `null` | always `T \| null` |
-//! | `T.clamp(x)` | the nearest bound of `T` | `T` |
-//! | `T.exact(x)` | a trap | `T` |
+//! | `T::from(x)` | `null` | always `T \| null` |
+//! | `T::clamp(x)` | the nearest bound of `T` | `T` |
+//! | `T::exact(x)` | a trap | `T` |
 //!
 //! The result type of `from` never depends on a proof: a program that compiles
 //! with a value the compiler can show fits compiles the same when it cannot. A
@@ -33,11 +33,11 @@ use crate::hir_builder::expr::dispatch::calls::intrinsics::checked_narrow::check
 /// Which conversion a call names.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ConversionCall {
-    /// `T.from(x)` — `null` when `x` does not fit.
+    /// `T::from(x)` — `null` when `x` does not fit.
     From,
-    /// `T.clamp(x)` — the nearest bound when `x` does not fit.
+    /// `T::clamp(x)` — the nearest bound when `x` does not fit.
     Clamp,
-    /// `T.exact(x)` — a trap when `x` does not fit.
+    /// `T::exact(x)` — a trap when `x` does not fit.
     Exact,
 }
 
@@ -120,7 +120,7 @@ pub(super) fn lower(
     }
 }
 
-/// `char.from(n)`: the character `n` names, `null` when `n` is no code point.
+/// `char::from(n)`: the character `n` names, `null` when `n` is no code point.
 fn char_from(ctx: &mut LowerCtx, source: HirExpr, class: SourceClass, span: Span) -> HirExpr {
     if class != SourceClass::Integer {
         return not_a_number(ctx, "char", ConversionCall::From, &source, span);
@@ -169,7 +169,7 @@ fn into_integer(
     }
 }
 
-/// `T.from(x)` with a source the cast kind `kind` reads: `T | null`, the test
+/// `T::from(x)` with a source the cast kind `kind` reads: `T | null`, the test
 /// dropped when the kernel proves the operand inside `T`.
 fn fallible(
     ctx: &mut LowerCtx,
@@ -182,7 +182,7 @@ fn fallible(
     proven_cast(ctx, source, &target, nullable, kind, span)
 }
 
-/// `T.clamp(x)` for an integer `x`: a plain conversion when `T` holds every
+/// `T::clamp(x)` for an integer `x`: a plain conversion when `T` holds every
 /// value of the source, a saturating one otherwise.
 fn clamp_integer(ctx: &mut LowerCtx, source: HirExpr, target: HirType, span: Span) -> HirExpr {
     widen_or(ctx, source, target, span, |ctx, source, target, span| {
@@ -198,7 +198,7 @@ fn clamp_integer(ctx: &mut LowerCtx, source: HirExpr, target: HirType, span: Spa
     })
 }
 
-/// `T.exact(x)` for an integer `x`: a plain conversion when `T` holds every
+/// `T::exact(x)` for an integer `x`: a plain conversion when `T` holds every
 /// value of the source, the trapping narrowing otherwise.
 fn exact_integer(ctx: &mut LowerCtx, source: HirExpr, target: HirType, span: Span) -> HirExpr {
     widen_or(ctx, source, target, span, checked_narrowing)

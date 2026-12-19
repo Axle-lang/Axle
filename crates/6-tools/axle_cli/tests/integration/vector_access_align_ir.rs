@@ -1,11 +1,11 @@
 //! IR-text guard for the alignment a `<L x T>` access carries.
 //!
-//! `f32x8.load(buf, i)` takes a *free element* index, so the address is
+//! `f32x8::load(buf, i)` takes a *free element* index, so the address is
 //! `base + i·sizeof(elem)` and the alignment it is entitled to is
 //! `gcd(align(base), sizeof(elem))` — the element's, since every backing
 //! tier aligns the base to at least that. Both neighbouring answers are
 //! wrong, and they fail in opposite directions: the vector's own alignment
-//! is a claim `f32x8.load(buf, 1)` violates outright, while `1` is merely
+//! is a claim `f32x8::load(buf, 1)` violates outright, while `1` is merely
 //! false — no target can exploit it, and a strict-align one must legalise
 //! one `<8 x double>` access into per-byte traffic to honour it.
 //!

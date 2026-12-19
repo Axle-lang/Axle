@@ -331,14 +331,14 @@ fn pick(o : Wrap) : Node { return o.inner; }
     #[test]
     fn test_vector_store_through_a_readonly_parameter_is_e0283() {
         assert_refused_as_e0283(
-            "fn w(o : f32[]) : i32 { f32x8.splat(1.0 as f32).store(o, 0); return 0; }",
+            "fn w(o : f32[]) : i32 { f32x8::splat(1.0 as f32).store(o, 0); return 0; }",
         );
     }
 
     #[test]
     fn test_vector_store_through_a_local_naming_the_parameter_is_e0283() {
         assert_refused_as_e0283(
-            "fn w(o : i32[]) : i32 { let d = o; i32x4.splat(1).store(d, 0); return 0; }",
+            "fn w(o : i32[]) : i32 { let d = o; i32x4::splat(1).store(d, 0); return 0; }",
         );
     }
 
@@ -350,13 +350,15 @@ fn pick(o : Wrap) : Node { return o.inner; }
     #[test]
     fn test_vector_store_through_a_mut_parameter_is_accepted() {
         assert_accepted(
-            "fn w(mut o : f32[]) : i32 { f32x8.splat(1.0 as f32).store(o, 0); return 0; }",
+            "fn w(mut o : f32[]) : i32 { f32x8::splat(1.0 as f32).store(o, 0); return 0; }",
         );
     }
 
     #[test]
     fn test_vector_load_from_a_readonly_parameter_is_accepted() {
-        assert_accepted("fn w(o : f32[]) : f32 { let v : f32x8 = f32x8.load(o, 0); return v[0]; }");
+        assert_accepted(
+            "fn w(o : f32[]) : f32 { let v : f32x8 = f32x8::load(o, 0); return v[0]; }",
+        );
     }
 
     #[test]

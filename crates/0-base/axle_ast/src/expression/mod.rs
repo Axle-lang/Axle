@@ -95,8 +95,8 @@ pub enum ExpressionKind {
     /// `self` — the method/constructor receiver.
     SelfExpr,
 
-    /// A primitive type heading a member path: the `i8` of `i8.from(x)` or
-    /// `i8.MAX`. Never a value on its own; sema reads the member after it.
+    /// A primitive type heading a member path: the `i8` of `i8::from(x)` or
+    /// `i8::MAX`. Never a value on its own; sema reads the member after it.
     PrimitiveType(PrimitiveTypeName),
 
     // === Binary operators ===

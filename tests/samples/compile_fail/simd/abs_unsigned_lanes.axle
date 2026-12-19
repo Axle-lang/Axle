@@ -3,7 +3,7 @@
 // the call can only mean the vector has the wrong type.
 
 fn main() : i32 {
-    let a : u16x8 = u16x8.splat(1);
+    let a : u16x8 = u16x8::splat(1);
     let b : u16x8 = a.abs();
     return 0;
 }

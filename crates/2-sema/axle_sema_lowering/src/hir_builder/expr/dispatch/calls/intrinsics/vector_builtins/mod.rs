@@ -1,6 +1,6 @@
 //! SIMD vector method + literal-list dispatch.
 //!
-//! Entry points called from `method.rs` (for `f32x8.splat(0.0)` etc.)
+//! Entry points called from `method.rs` (for `f32x8::splat(0.0)` etc.)
 //! and `free_function.rs` (for the literal-list constructor
 //! `f32x8(1.0, …, 8.0)`).
 //!

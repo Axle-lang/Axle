@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// `++` on `i32.MAX` wraps to `i32.MIN`.
+// `++` on `i32::MAX` wraps to `i32::MIN`.
 fn main() : i32 {
     let xs : i32[] = [2147483647];
     var counter : i32 = xs[0];

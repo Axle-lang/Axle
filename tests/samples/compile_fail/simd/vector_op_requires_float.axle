@@ -3,7 +3,7 @@
 // integer-lane vector (`a : i32x4`) is rejected.
 
 fn main() : i32 {
-    let a : i32x4 = i32x4.splat(1);
+    let a : i32x4 = i32x4::splat(1);
     let r : i32x4 = a.fma(a, a);
     return 0;
 }

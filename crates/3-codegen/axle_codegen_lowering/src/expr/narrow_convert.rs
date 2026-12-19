@@ -1,4 +1,4 @@
-//! `T.from(x)` and `T.clamp(x)`: the conversions that meet a value the target
+//! `T::from(x)` and `T::clamp(x)`: the conversions that meet a value the target
 //! cannot hold without trapping and without wrapping.
 //!
 //! `from` answers `T | null` (`null` when the value does not fit), `clamp`
@@ -9,7 +9,7 @@
 //!
 //! Two sources are not integers: a float source (`fallible_float_to_int`) is
 //! `null` for a NaN, an infinity, a fraction or a value outside the target, and
-//! `char.from(n)` (`fallible_codepoint`) is `null` for a number that is no
+//! `char::from(n)` (`fallible_codepoint`) is `null` for a number that is no
 //! Unicode scalar value.
 //!
 //! Whether the test is wanted is the sema stamp: an operand proven inside the
@@ -126,7 +126,7 @@ fn at_target_width<'ctx, 'hir>(
         .int_resize(value, target, kinds.reading(), labels::LL_CONVERT_VALUE)?)
 }
 
-/// `T.from(x)` for an integer `x`: `{ fits, x as T }`.
+/// `T::from(x)` for an integer `x`: `{ fits, x as T }`.
 ///
 /// The flag is the negation of the two misses, so a source that cannot miss a
 /// bound pays for neither compare, and a source that cannot miss either (a
@@ -164,7 +164,7 @@ fn fits_window<'ctx, 'hir>(
     Ok(cg.ir().cond_not(missed, labels::LL_CONVERT_FITS)?)
 }
 
-/// `T.clamp(x)` for an integer `x`: the operand at the target's width, replaced
+/// `T::clamp(x)` for an integer `x`: the operand at the target's width, replaced
 /// by the floor when it is under it and by the ceiling when it is over it.
 pub(super) fn saturating_int_narrow<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -205,7 +205,7 @@ const SURROGATE_FIRST: i64 = 0xD800;
 /// The last of the surrogate block.
 const SURROGATE_LAST: i64 = 0xDFFF;
 
-/// `char.from(n)` for an integer `n`: present when `n` is a Unicode scalar value.
+/// `char::from(n)` for an integer `n`: present when `n` is a Unicode scalar value.
 ///
 /// The operand is read at 64 bits as its own type reads it, so a negative
 /// number becomes a huge unsigned one and fails the single upper-bound compare
@@ -274,7 +274,7 @@ pub(super) fn fallible_codepoint<'ctx, 'hir>(
     nullable::present_when(cg, &c.to, scalar, payload.into())
 }
 
-/// `T.from(f)` for a float `f`: present exactly when `f` names an integer the
+/// `T::from(f)` for a float `f`: present exactly when `f` names an integer the
 /// target holds — not a NaN, not an infinity, no fraction, inside the window.
 ///
 /// Every compare runs at double precision, where the target's floor and the

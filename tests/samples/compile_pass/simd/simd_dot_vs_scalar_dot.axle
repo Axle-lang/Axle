@@ -24,12 +24,12 @@ fn main() : i32 {
     let b : f64[8] = [2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0];
 
     // Two 4-lane chunks accumulated through chained fma, then one reduce.
-    let acc : f64x4 = f64x4.splat(0.0);
-    let a0 : f64x4 = f64x4.load(a, 0);
-    let b0 : f64x4 = f64x4.load(b, 0);
+    let acc : f64x4 = f64x4::splat(0.0);
+    let a0 : f64x4 = f64x4::load(a, 0);
+    let b0 : f64x4 = f64x4::load(b, 0);
     let acc1 : f64x4 = a0.fma(b0, acc);
-    let a1 : f64x4 = f64x4.load(a, 4);
-    let b1 : f64x4 = f64x4.load(b, 4);
+    let a1 : f64x4 = f64x4::load(a, 4);
+    let b1 : f64x4 = f64x4::load(b, 4);
     let acc2 : f64x4 = a1.fma(b1, acc1);
     let simd : f64 = acc2.sum();
 

@@ -19,20 +19,20 @@ use crate::analyze_code;
 #[test]
 fn simd_splat_f64x4_typechecks() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(0.0); \
+                   let v : f64x4 = f64x4::splat(0.0); \
                }";
     assert!(
         analyze_code(src).is_ok(),
-        "f64x4.splat(0.0) should typecheck"
+        "f64x4::splat(0.0) should typecheck"
     );
 }
 
 #[test]
 fn simd_fma_f64x4_typechecks() {
     let src = "fn main() : void { \
-                   var a : f64x4 = f64x4.splat(1.0); \
-                   var b : f64x4 = f64x4.splat(2.0); \
-                   var c : f64x4 = f64x4.splat(3.0); \
+                   var a : f64x4 = f64x4::splat(1.0); \
+                   var b : f64x4 = f64x4::splat(2.0); \
+                   var c : f64x4 = f64x4::splat(3.0); \
                    let r : f64x4 = a.fma(b, c); \
                }";
     assert!(analyze_code(src).is_ok(), "a.fma(b, c) should typecheck");
@@ -41,7 +41,7 @@ fn simd_fma_f64x4_typechecks() {
 #[test]
 fn simd_sum_f64x4_returns_scalar_f64() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(1.5); \
+                   let v : f64x4 = f64x4::splat(1.5); \
                    var s : f64 = v.sum(); \
                }";
     assert!(analyze_code(src).is_ok(), "v.sum() should reduce to f64");
@@ -61,9 +61,12 @@ fn simd_literal_construct_f64x4() {
 #[test]
 fn simd_splat_i32x4_integer_lane() {
     let src = "fn main() : void { \
-                   let v : i32x4 = i32x4.splat(7); \
+                   let v : i32x4 = i32x4::splat(7); \
                }";
-    assert!(analyze_code(src).is_ok(), "i32x4.splat(7) should typecheck");
+    assert!(
+        analyze_code(src).is_ok(),
+        "i32x4::splat(7) should typecheck"
+    );
 }
 
 // ============ Error paths ============
@@ -71,31 +74,31 @@ fn simd_splat_i32x4_integer_lane() {
 #[test]
 fn simd_unknown_method_is_e0714() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.frobnicate(0.0); \
+                   let v : f64x4 = f64x4::frobnicate(0.0); \
                }";
     assert!(
         analyze_code(src).is_err(),
-        "f64x4.frobnicate() must be rejected"
+        "f64x4::frobnicate() must be rejected"
     );
 }
 
 #[test]
 fn simd_static_instance_op_form_is_e0714() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(1.0); \
-                   var s : f64 = f64x4.sum(v); \
+                   let v : f64x4 = f64x4::splat(1.0); \
+                   var s : f64 = f64x4::sum(v); \
                }";
     assert!(
         analyze_code(src).is_err(),
-        "the static `f64x4.sum(v)` spelling must be rejected — use `v.sum()`"
+        "the static `f64x4::sum(v)` spelling must be rejected — use `v.sum()`"
     );
 }
 
 #[test]
 fn simd_fma_arity_is_e0715() {
     let src = "fn main() : void { \
-                   var a : f64x4 = f64x4.splat(1.0); \
-                   var b : f64x4 = f64x4.splat(2.0); \
+                   var a : f64x4 = f64x4::splat(1.0); \
+                   var b : f64x4 = f64x4::splat(2.0); \
                    let r : f64x4 = a.fma(b); \
                }";
     assert!(
@@ -118,9 +121,9 @@ fn simd_literal_lane_mismatch_is_e0717() {
 #[test]
 fn simd_fma_on_integer_vector_is_e0718() {
     let src = "fn main() : void { \
-                   var a : i32x4 = i32x4.splat(1); \
-                   var b : i32x4 = i32x4.splat(2); \
-                   var c : i32x4 = i32x4.splat(3); \
+                   var a : i32x4 = i32x4::splat(1); \
+                   var b : i32x4 = i32x4::splat(2); \
+                   var c : i32x4 = i32x4::splat(3); \
                    let r : i32x4 = a.fma(b, c); \
                }";
     assert!(
@@ -132,11 +135,11 @@ fn simd_fma_on_integer_vector_is_e0718() {
 #[test]
 fn simd_splat_wrong_scalar_type_is_e0716() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(\"oops\"); \
+                   let v : f64x4 = f64x4::splat(\"oops\"); \
                }";
     assert!(
         analyze_code(src).is_err(),
-        "f64x4.splat(string) must be rejected (E0716)"
+        "f64x4::splat(string) must be rejected (E0716)"
     );
 }
 
@@ -145,7 +148,7 @@ fn simd_splat_wrong_scalar_type_is_e0716() {
 #[test]
 fn simd_movemask_float_lanes_is_e0718() {
     let src = "fn main() : void { \
-                   let v : f32x8 = f32x8.splat(0.0); \
+                   let v : f32x8 = f32x8::splat(0.0); \
                    let m : i32 = v.movemask(); \
                }";
     assert!(
@@ -157,7 +160,7 @@ fn simd_movemask_float_lanes_is_e0718() {
 #[test]
 fn simd_movemask_integer_lanes_typechecks() {
     let src = "fn main() : void { \
-                   let v : i8x16 = i8x16.splat(0 as i8); \
+                   let v : i8x16 = i8x16::splat(0 as i8); \
                    let m : i32 = v.movemask(); \
                }";
     assert!(
@@ -172,11 +175,11 @@ fn simd_movemask_integer_lanes_typechecks() {
 fn simd_load_typechecks() {
     let src = "fn main() : void { \
                    let xs : f64[4] = [1.0, 2.0, 3.0, 4.0]; \
-                   let v : f64x4 = f64x4.load(xs, 0); \
+                   let v : f64x4 = f64x4::load(xs, 0); \
                }";
     assert!(
         analyze_code(src).is_ok(),
-        "f64x4.load(xs, 0) should typecheck"
+        "f64x4::load(xs, 0) should typecheck"
     );
 }
 
@@ -184,7 +187,7 @@ fn simd_load_typechecks() {
 fn simd_store_typechecks() {
     let src = "fn main() : void { \
                    let xs : f64[4] = [1.0, 2.0, 3.0, 4.0]; \
-                   let v : f64x4 = f64x4.splat(7.5); \
+                   let v : f64x4 = f64x4::splat(7.5); \
                    v.store(xs, 0); \
                }";
     assert!(analyze_code(src).is_ok(), "v.store(xs, 0) should typecheck");
@@ -193,8 +196,8 @@ fn simd_store_typechecks() {
 #[test]
 fn simd_vec_arith_typechecks() {
     let src = "fn main() : void { \
-                   var a : f64x4 = f64x4.splat(1.0); \
-                   var b : f64x4 = f64x4.splat(2.0); \
+                   var a : f64x4 = f64x4::splat(1.0); \
+                   var b : f64x4 = f64x4::splat(2.0); \
                    let sum : f64x4 = a + b; \
                    let prod : f64x4 = a * b; \
                }";
@@ -207,8 +210,8 @@ fn simd_vec_arith_typechecks() {
 #[test]
 fn simd_vec_arith_mismatched_lanes_rejected() {
     let src = "fn main() : void { \
-                   var a : f64x4 = f64x4.splat(1.0); \
-                   var b : f64x2 = f64x2.splat(2.0); \
+                   var a : f64x4 = f64x4::splat(1.0); \
+                   var b : f64x2 = f64x2::splat(2.0); \
                    let sum : f64x4 = a + b; \
                }";
     assert!(
@@ -220,14 +223,14 @@ fn simd_vec_arith_mismatched_lanes_rejected() {
 #[test]
 fn simd_vec_bitwise_and_shifts_typecheck() {
     let src = "fn main() : void { \
-                   var a : i32x8 = i32x8.splat(-1); \
-                   var b : i32x8 = i32x8.splat(3); \
+                   var a : i32x8 = i32x8::splat(-1); \
+                   var b : i32x8 = i32x8::splat(3); \
                    var c : i32x8 = (a & b) | (a ^ b); \
                    let d : i32x8 = a >> 31; \
                    let e : i32x8 = a >>> b; \
-                   var u : u32x16 = u32x16.splat(7); \
+                   var u : u32x16 = u32x16::splat(7); \
                    var f : u32x16 = u << 4; \
-                   var n : i16x16 = ~i16x16.splat(1); \
+                   var n : i16x16 = ~i16x16::splat(1); \
                }";
     let result = analyze_code(src);
     assert!(
@@ -239,12 +242,12 @@ fn simd_vec_bitwise_and_shifts_typecheck() {
 #[test]
 fn simd_vec_compound_bitwise_typechecks() {
     let src = "fn main() : void { \
-                   var a : i32x8 = i32x8.splat(-1); \
-                   var b : i32x8 = i32x8.splat(3); \
+                   var a : i32x8 = i32x8::splat(-1); \
+                   var b : i32x8 = i32x8::splat(3); \
                    a &= b; \
                    a >>= b; \
                    a <<= 2; \
-                   var u : u32x16 = u32x16.splat(7); \
+                   var u : u32x16 = u32x16::splat(7); \
                    u >>= 1; \
                }";
     let result = analyze_code(src);
@@ -257,8 +260,8 @@ fn simd_vec_compound_bitwise_typechecks() {
 #[test]
 fn simd_vec_compound_bitwise_shape_mismatch_rejected() {
     let src = "fn main() : void { \
-                   var a : i32x8 = i32x8.splat(-1); \
-                   var b : u32x8 = u32x8.splat(3); \
+                   var a : i32x8 = i32x8::splat(-1); \
+                   var b : u32x8 = u32x8::splat(3); \
                    a &= b; \
                }";
     assert!(
@@ -270,7 +273,7 @@ fn simd_vec_compound_bitwise_shape_mismatch_rejected() {
 #[test]
 fn simd_vec_shift_count_of_another_scalar_type_rejected() {
     let src = "fn main() : void { \
-                   var u : u32x16 = u32x16.splat(7); \
+                   var u : u32x16 = u32x16::splat(7); \
                    var n : i32 = 1; \
                    var f : u32x16 = u >> n; \
                }";
@@ -283,7 +286,7 @@ fn simd_vec_shift_count_of_another_scalar_type_rejected() {
 #[test]
 fn simd_vec_bitwise_float_lanes_rejected() {
     let src = "fn main() : void { \
-                   var a : f64x4 = f64x4.splat(1.0); \
+                   var a : f64x4 = f64x4::splat(1.0); \
                    var b : f64x4 = a >> 1; \
                }";
     assert!(
@@ -302,17 +305,17 @@ fn error_codes(src: &str) -> Vec<crate::error::ErrorCode> {
 #[test]
 fn simd_vec_ordered_compare_typechecks_into_the_integer_mask() {
     let src = "fn main() : void { \
-                   var a : i32x8 = i32x8.splat(-1); \
-                   var b : i32x8 = i32x8.splat(3); \
+                   var a : i32x8 = i32x8::splat(-1); \
+                   var b : i32x8 = i32x8::splat(3); \
                    let lt : i32x8 = a.lt(b); \
                    let gt : i32x8 = a.gt(b); \
-                   var u : u32x8 = u32x8.splat(7); \
+                   var u : u32x8 = u32x8::splat(7); \
                    let ult : i32x8 = u.lt(u); \
-                   var f : f64x4 = f64x4.splat(1.0); \
+                   var f : f64x4 = f64x4::splat(1.0); \
                    let flt : i64x4 = f.lt(f); \
                    let fgt : i64x4 = f.gt(f); \
                    let bits : i32 = a.lt(b).movemask(); \
-                   let lo : i32x8 = i32x8.select(a.lt(b), a, b); \
+                   let lo : i32x8 = i32x8::select(a.lt(b), a, b); \
                }";
     let result = analyze_code(src);
     assert!(
@@ -324,12 +327,12 @@ fn simd_vec_ordered_compare_typechecks_into_the_integer_mask() {
 #[test]
 fn simd_vec_lt_static_form_is_e0714() {
     let src = "fn main() : void { \
-                   var a : i32x4 = i32x4.splat(1); \
-                   let m : i32x4 = i32x4.lt(a, a); \
+                   var a : i32x4 = i32x4::splat(1); \
+                   let m : i32x4 = i32x4::lt(a, a); \
                }";
     assert!(
         error_codes(src).contains(&crate::error::ErrorCode::E0714),
-        "the static `i32x4.lt(a, b)` spelling must be E0714, got {:?}",
+        "the static `i32x4::lt(a, b)` spelling must be E0714, got {:?}",
         error_codes(src)
     );
 }
@@ -337,8 +340,8 @@ fn simd_vec_lt_static_form_is_e0714() {
 #[test]
 fn simd_vec_gt_shape_mismatch_is_e0716() {
     let src = "fn main() : void { \
-                   var a : i32x8 = i32x8.splat(1); \
-                   var b : u32x8 = u32x8.splat(1); \
+                   var a : i32x8 = i32x8::splat(1); \
+                   var b : u32x8 = u32x8::splat(1); \
                    let m : i32x8 = a.gt(b); \
                }";
     assert!(
@@ -351,7 +354,7 @@ fn simd_vec_gt_shape_mismatch_is_e0716() {
 #[test]
 fn simd_vec_lt_arity_is_e0715() {
     let src = "fn main() : void { \
-                   var a : f64x4 = f64x4.splat(1.0); \
+                   var a : f64x4 = f64x4::splat(1.0); \
                    let m : i64x4 = a.lt(); \
                }";
     assert!(
@@ -364,7 +367,7 @@ fn simd_vec_lt_arity_is_e0715() {
 #[test]
 fn simd_max_min_typecheck() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(2.0); \
+                   let v : f64x4 = f64x4::splat(2.0); \
                    let hi : f64 = v.max(); \
                    let lo : f64 = v.min(); \
                }";
@@ -379,7 +382,7 @@ fn simd_max_min_typecheck() {
 #[test]
 fn uses_simd_flag_set_when_program_calls_vector_builtins() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(1.0); \
+                   let v : f64x4 = f64x4::splat(1.0); \
                }";
     let program = analyze_code(src).expect("should typecheck");
     assert!(
@@ -394,11 +397,11 @@ fn uses_simd_flag_set_when_program_calls_vector_builtins() {
 fn simd_load_wrong_arity_rejected() {
     let src = "fn main() : void { \
                    let xs : f64[4] = [1.0, 2.0, 3.0, 4.0]; \
-                   let v : f64x4 = f64x4.load(xs); \
+                   let v : f64x4 = f64x4::load(xs); \
                }";
     assert!(
         analyze_code(src).is_err(),
-        "f64x4.load with 1 arg must be rejected (E0715)"
+        "f64x4::load with 1 arg must be rejected (E0715)"
     );
 }
 
@@ -406,11 +409,11 @@ fn simd_load_wrong_arity_rejected() {
 fn simd_load_non_array_buf_rejected() {
     let src = "fn main() : void { \
                    let x : i32 = 5; \
-                   let v : f64x4 = f64x4.load(x, 0); \
+                   let v : f64x4 = f64x4::load(x, 0); \
                }";
     assert!(
         analyze_code(src).is_err(),
-        "f64x4.load on non-array `buf` must be rejected (E0716)"
+        "f64x4::load on non-array `buf` must be rejected (E0716)"
     );
 }
 
@@ -418,7 +421,7 @@ fn simd_load_non_array_buf_rejected() {
 fn simd_store_wrong_buffer_elem_rejected() {
     let src = "fn main() : void { \
                    let is : i32[4] = [1, 2, 3, 4]; \
-                   let v : f64x4 = f64x4.splat(7.0); \
+                   let v : f64x4 = f64x4::splat(7.0); \
                    v.store(is, 0); \
                }";
     assert!(
@@ -430,33 +433,33 @@ fn simd_store_wrong_buffer_elem_rejected() {
 #[test]
 fn simd_max_static_form_rejected() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(1.0); \
-                   let hi : f64 = f64x4.max(v); \
+                   let v : f64x4 = f64x4::splat(1.0); \
+                   let hi : f64 = f64x4::max(v); \
                }";
     assert!(
         analyze_code(src).is_err(),
-        "the static `f64x4.max(v)` spelling must be rejected — use `v.max()`"
+        "the static `f64x4::max(v)` spelling must be rejected — use `v.max()`"
     );
 }
 
 #[test]
 fn simd_select_wrong_mask_type_rejected() {
     let src = "fn main() : void { \
-                   let mask : f64x4 = f64x4.splat(1.0); \
-                   var a : f64x4 = f64x4.splat(2.0); \
-                   var b : f64x4 = f64x4.splat(3.0); \
-                   let r : f64x4 = f64x4.select(mask, a, b); \
+                   let mask : f64x4 = f64x4::splat(1.0); \
+                   var a : f64x4 = f64x4::splat(2.0); \
+                   var b : f64x4 = f64x4::splat(3.0); \
+                   let r : f64x4 = f64x4::select(mask, a, b); \
                }";
     assert!(
         analyze_code(src).is_err(),
-        "f64x4.select with float mask must be rejected (expected i64x4)"
+        "f64x4::select with float mask must be rejected (expected i64x4)"
     );
 }
 
 #[test]
 fn simd_shuffle_wrong_indices_type_rejected() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(1.0); \
+                   let v : f64x4 = f64x4::splat(1.0); \
                    let r : f64x4 = v.shuffle(v); \
                }";
     assert!(
@@ -487,7 +490,7 @@ fn simd_shuffle_in_range_indices_accepted() {
     // Indices are the vector's own lanes `[0, lanes)` — `shuffle` is a
     // mono-vector permute (`shufflevector(v, poison, mask)`).
     let src = "fn main() : void { \
-                   let v : i32x4 = i32x4.splat(0); \
+                   let v : i32x4 = i32x4::splat(0); \
                    let r : i32x4 = v.shuffle([0, 1, 3, 2]); \
                }";
     assert!(
@@ -499,7 +502,7 @@ fn simd_shuffle_in_range_indices_accepted() {
 #[test]
 fn simd_shuffle_index_out_of_range_is_e0716() {
     let src = "fn main() : void { \
-                   let v : i32x4 = i32x4.splat(0); \
+                   let v : i32x4 = i32x4::splat(0); \
                    let r : i32x4 = v.shuffle([0, 99, 0, 0]); \
                }";
     let errs = analyze_code(src).err().unwrap_or_default();
@@ -516,7 +519,7 @@ fn simd_shuffle_index_out_of_range_is_e0716() {
 #[test]
 fn simd_shuffle_index_in_the_poison_half_is_e0716() {
     let src = "fn main() : void { \
-                   let v : i32x4 = i32x4.splat(0); \
+                   let v : i32x4 = i32x4::splat(0); \
                    let r : i32x4 = v.shuffle([0, 4, 0, 0]); \
                }";
     let errs = analyze_code(src).err().unwrap_or_default();
@@ -529,7 +532,7 @@ fn simd_shuffle_index_in_the_poison_half_is_e0716() {
 #[test]
 fn simd_shuffle_negative_index_is_e0716() {
     let src = "fn main() : void { \
-                   let v : i32x4 = i32x4.splat(0); \
+                   let v : i32x4 = i32x4::splat(0); \
                    let r : i32x4 = v.shuffle([0, -1, 0, 0]); \
                }";
     let errs = analyze_code(src).err().unwrap_or_default();
@@ -548,7 +551,7 @@ fn simd_withlane_non_integer_index_names_withlane_in_diagnostic() {
     // We can only assert the program is rejected (the message text is
     // not visible here), but the test locks the code path.
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(0.0); \
+                   let v : f64x4 = f64x4::splat(0.0); \
                    let r : f64x4 = v.withLane(0.5, 1.0); \
                }";
     assert!(
@@ -560,7 +563,7 @@ fn simd_withlane_non_integer_index_names_withlane_in_diagnostic() {
 #[test]
 fn simd_lane_non_integer_index_is_e0716() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(0.0); \
+                   let v : f64x4 = f64x4::splat(0.0); \
                    let x : f64 = v.lane(0.5); \
                }";
     assert!(
@@ -572,7 +575,7 @@ fn simd_lane_non_integer_index_is_e0716() {
 #[test]
 fn simd_withlane_happy_path_typechecks() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(1.0); \
+                   let v : f64x4 = f64x4::splat(1.0); \
                    let r : f64x4 = v.withLane(2, 99.0); \
                }";
     assert!(
@@ -584,7 +587,7 @@ fn simd_withlane_happy_path_typechecks() {
 #[test]
 fn simd_lane_happy_path_typechecks() {
     let src = "fn main() : void { \
-                   let v : f64x4 = f64x4.splat(7.0); \
+                   let v : f64x4 = f64x4::splat(7.0); \
                    let x : f64 = v.lane(1); \
                }";
     assert!(
@@ -600,8 +603,8 @@ fn simd_eq_returns_integer_mask() {
     // `a.eq(b)` on `i32x4` yields the integer-mask shape (`i32x4`) so
     // codegen's `sext`-of-`icmp` lands in the right destination type.
     let src = "fn main() : void { \
-                   var a : i32x4 = i32x4.splat(1); \
-                   var b : i32x4 = i32x4.splat(2); \
+                   var a : i32x4 = i32x4::splat(1); \
+                   var b : i32x4 = i32x4::splat(2); \
                    let m : i32x4 = a.eq(b); \
                }";
     assert!(
@@ -615,8 +618,8 @@ fn simd_eq_wrong_shape_operand_is_e0716() {
     // `a.eq(b)` where `b` is a different shape must be rejected (E0716):
     // the operand shape must match the receiver's.
     let src = "fn main() : void { \
-                   var a : i32x4 = i32x4.splat(1); \
-                   var b : i32x8 = i32x8.splat(2); \
+                   var a : i32x4 = i32x4::splat(1); \
+                   var b : i32x8 = i32x8::splat(2); \
                    let m : i32x4 = a.eq(b); \
                }";
     let errs = analyze_code(src).err().unwrap_or_default();
@@ -632,7 +635,7 @@ fn simd_eq_wrong_shape_operand_is_e0716() {
 fn simd_movemask_arity_is_e0715() {
     // `movemask` takes no argument; passing one is an arity error (E0715).
     let src = "fn main() : void { \
-                   let v : i8x16 = i8x16.splat(0 as i8); \
+                   let v : i8x16 = i8x16::splat(0 as i8); \
                    let m : i32 = v.movemask(3); \
                }";
     let errs = analyze_code(src).err().unwrap_or_default();

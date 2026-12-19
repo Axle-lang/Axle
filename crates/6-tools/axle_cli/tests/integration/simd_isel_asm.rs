@@ -56,8 +56,8 @@ fn test_simd_isel_avx512_selects_the_integer_kernel_instructions() {
             ("vpmaddwd", "`dotPairs`"),
             ("vpmulhw", "signed `mulHigh`"),
             ("vpmulhuw", "unsigned `mulHigh`"),
-            ("vpmovsdw", "`i16x8.saturate` of `i32x8`"),
-            ("vpmovzxbw", "`i16x32.convert` of `u8x32`"),
+            ("vpmovsdw", "`i16x8::saturate` of `i32x8`"),
+            ("vpmovzxbw", "`i16x32::convert` of `u8x32`"),
             ("vplzcntd", "`leadingZeros` on `i32x16`"),
             ("vpcompressw", "`storeCompressed` on `i16x32`"),
         ],
@@ -79,8 +79,8 @@ fn test_simd_isel_avx2_selects_the_integer_kernel_instructions_and_no_avx512() {
             ("vpmaddwd", "`dotPairs`"),
             ("vpmulhw", "signed `mulHigh`"),
             ("vpmulhuw", "unsigned `mulHigh`"),
-            ("vpackssdw", "`i16x8.saturate` of `i32x8`"),
-            ("vpmovzxbw", "`i16x32.convert` of `u8x32`"),
+            ("vpackssdw", "`i16x8::saturate` of `i32x8`"),
+            ("vpmovzxbw", "`i16x32::convert` of `u8x32`"),
         ],
     );
     for avx512 in [

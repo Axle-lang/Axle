@@ -89,13 +89,13 @@ impl SemanticError {
 
     def_error!(
         vector_saturate_not_narrowing(to: &str, from: &str) = E0716,
-        "`{to}.saturate` narrows lanes, but `{from}` lanes are no wider than `{to}` lanes",
-        hint = "Use `{to}.convert(v)` to widen lanes or change their signedness.",
+        "`{to}::saturate` narrows lanes, but `{from}` lanes are no wider than `{to}` lanes",
+        hint = "Use `{to}::convert(v)` to widen lanes or change their signedness.",
     );
 
     def_error!(
         vector_reinterpret_width(to: &str, from: &str, from_bits: u32, to_bits: u32) = E0716,
-        "`{to}.reinterpret` keeps every bit, but `{from}` is {from_bits} bits wide \
+        "`{to}::reinterpret` keeps every bit, but `{from}` is {from_bits} bits wide \
          and `{to}` is {to_bits}",
     );
 

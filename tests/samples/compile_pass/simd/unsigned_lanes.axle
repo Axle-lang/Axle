@@ -34,7 +34,7 @@ fn main() : i32 {
 
     // Narrow unsigned lanes still splat + movemask (integer-lane op). The
     // splat argument is a `u8` now, for the same reason.
-    let v : u8x16 = u8x16.splat(0 as u8);
+    let v : u8x16 = u8x16::splat(0 as u8);
     if (v.movemask() != 0) { return 7; }
     return 0;
 }

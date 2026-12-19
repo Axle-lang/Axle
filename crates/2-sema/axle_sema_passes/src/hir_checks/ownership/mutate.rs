@@ -347,7 +347,7 @@ mod source_tests {
 
     #[test]
     fn test_mutate_mut_param_written_by_a_vector_store_is_clean() {
-        let source = program("fn w(mut o : f32[]) { f32x8.splat(1.0 as f32).store(o, 0); }");
+        let source = program("fn w(mut o : f32[]) { f32x8::splat(1.0 as f32).store(o, 0); }");
         assert!(accepts(&source), "{:?}", refusals(&source));
     }
 
@@ -366,7 +366,7 @@ mod source_tests {
 
     #[test]
     fn test_mutate_mut_param_only_loaded_from_emits_e0281() {
-        let source = program("fn w(mut o : f32[]) : f32 { return f32x8.load(o, 0).sum(); }");
+        let source = program("fn w(mut o : f32[]) : f32 { return f32x8::load(o, 0).sum(); }");
         assert_eq!(refusals(&source), vec![ErrorCode::E0281]);
     }
 }

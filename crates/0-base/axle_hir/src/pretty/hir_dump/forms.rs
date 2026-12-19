@@ -106,7 +106,7 @@ fn call_target_str(program: &HirProgram, t: &HirCallTarget) -> String {
         HirCallTarget::Constructor(ty) => pretty_type_id(&program.types, *ty),
         HirCallTarget::VectorBuiltin { shape, op } => {
             // Render as `@vec.{shape}.{method}` — mirrors the
-            // user-visible surface `f32x8.splat` etc.
+            // user-visible surface `f32x8::splat` etc.
             format!("@vec.{}.{}", shape.name(), op.method_name())
         }
         // `HirCallTarget::Indirect` carries the callee function-value

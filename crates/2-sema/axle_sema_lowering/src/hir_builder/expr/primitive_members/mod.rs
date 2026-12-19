@@ -1,9 +1,9 @@
-//! Members written on a primitive type: `i8.MAX`, `i8.from(x)`, `char.from(n)`,
+//! Members written on a primitive type: `i8::MAX`, `i8::from(x)`, `char::from(n)`,
 //! and the `c.code` read of a character.
 //!
-//! The head of `i8.from(x)` is a type ([`ExpressionKind::PrimitiveType`]), so the
+//! The head of `i8::from(x)` is a type ([`ExpressionKind::PrimitiveType`]), so the
 //! member after it is looked up on the type, never on a value. A conversion is
-//! written on its **target** (`i8.from(x)` reads "an `i8` from `x`"), which is why
+//! written on its **target** (`i8::from(x)` reads "an `i8` from `x`"), which is why
 //! the fallible and saturating spellings live here and not as methods of the
 //! source: the target is the type whose window decides the answer.
 //!
@@ -49,7 +49,7 @@ pub(crate) fn bare_type(ctx: &mut LowerCtx, name: PrimitiveTypeName, span: Span)
     ctx.make_error(span, HirType::Error)
 }
 
-/// `T.MIN` / `T.MAX`: the bound of an integer type, an integer literal of that
+/// `T::MIN` / `T::MAX`: the bound of an integer type, an integer literal of that
 /// type so the bound meets every rule a literal meets.
 pub(crate) fn bound(
     ctx: &mut LowerCtx,

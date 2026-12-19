@@ -7,17 +7,17 @@
 use std::sys::process::argc;
 
 fn main() : i32 {
-    let marked : i8x64 = i8x64.splat(0).withLane(0, -1).withLane(40, -1).withLane(63, -1);
+    let marked : i8x64 = i8x64::splat(0).withLane(0, -1).withLane(40, -1).withLane(63, -1);
     let bits : i64 = marked.movemask();
     let expected : i64 = 1 | ((1 as i64) << 40) | ((1 as i64) << 63);
     if (bits != expected) { return 1; }
 
-    let narrow : i8x16 = i8x16.splat(0).withLane(3, -1);
+    let narrow : i8x16 = i8x16::splat(0).withLane(3, -1);
     let small : i32 = narrow.movemask();
     if (small != 8) { return 2; }
 
-    let data : i32x8 = i32x8(1, 2, 3, 4, 5, 6, 7, 8) * i32x8.splat(argc());
-    let odd : i32x8 = (data & i32x8.splat(1)).eq(i32x8.splat(1));
+    let data : i32x8 = i32x8(1, 2, 3, 4, 5, 6, 7, 8) * i32x8::splat(argc());
+    let odd : i32x8 = (data & i32x8::splat(1)).eq(i32x8::splat(1));
     let out : i32[10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     data.storeCompressed(out, 2, odd);
     if (out[1] != 0) { return 3; }

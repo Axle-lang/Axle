@@ -203,8 +203,8 @@ class HashSet<T> {
         let h1 : i64 = h >> H2_SHIFT;
         var pos : i64 = h1 & self.mask;
 
-        let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
+        let needle : i8x16 = i8x16::splat(h2);
+        let emptyNeedle : i8x16 = i8x16::splat(CTRL_EMPTY);
         // No in-band sentinel: a separate `claimed` flag says whether the slot
         // has been picked, so its value never leaves `[0, mask]`. With `-1`
         // standing for "unclaimed" would widen it to `[-1, mask]`, which proves
@@ -213,7 +213,7 @@ class HashSet<T> {
         var claimedSlot : i64 = 0;
 
         while (true) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
 
             var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
@@ -285,10 +285,10 @@ class HashSet<T> {
         let h1 : i64 = h >> H2_SHIFT;
         var pos : i64 = h1 & self.mask;
 
-        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
+        let emptyNeedle : i8x16 = i8x16::splat(CTRL_EMPTY);
 
         while (true) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
             let emptyMask : i32 = group.eq(emptyNeedle).movemask();
             if (emptyMask != 0) {
                 let lane : i64 = cttz_i32(emptyMask) as i64;
@@ -369,12 +369,12 @@ class HashSet<T> {
         let h1 : i64 = h >> H2_SHIFT;
         var pos : i64 = h1 & self.mask;
 
-        let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
+        let needle : i8x16 = i8x16::splat(h2);
+        let emptyNeedle : i8x16 = i8x16::splat(CTRL_EMPTY);
         var probed : i64 = 0;
 
         while (probed < self.cap) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
 
             var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
@@ -416,12 +416,12 @@ class HashSet<T> {
         let h1 : i64 = h >> H2_SHIFT;
         var pos : i64 = h1 & self.mask;
 
-        let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
+        let needle : i8x16 = i8x16::splat(h2);
+        let emptyNeedle : i8x16 = i8x16::splat(CTRL_EMPTY);
         var probed : i64 = 0;
 
         while (probed < self.cap) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
 
             var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {

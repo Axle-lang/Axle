@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// `+=` wraps like `+`: pushing an `i32` past `i32.MAX` lands on `i32.MIN`.
+// `+=` wraps like `+`: pushing an `i32` past `i32::MAX` lands on `i32::MIN`.
 fn main() : i32 {
     let xs : i32[] = [2147483647, 1];
     var total : i32 = xs[0];

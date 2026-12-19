@@ -4,7 +4,7 @@
 // than tripping a codegen invariant).
 
 fn main() : i32 {
-    let v : f32x8 = f32x8.splat(0.0);
+    let v : f32x8 = f32x8::splat(0.0);
     let m : i32 = v.movemask();
     return 0;
 }

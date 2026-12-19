@@ -8,9 +8,9 @@
 // build) and on the inline intrinsic (a target with FMA) alike.
 fn main() : i32 {
     let e : f64 = 7.450580596923828125e-9;
-    let a : f64x4 = f64x4.splat(1.0 + e);
-    let b : f64x4 = f64x4.splat(1.0 - e);
-    let c : f64x4 = f64x4.splat(0.0 - 1.0);
+    let a : f64x4 = f64x4::splat(1.0 + e);
+    let b : f64x4 = f64x4::splat(1.0 - e);
+    let c : f64x4 = f64x4::splat(0.0 - 1.0);
     let s : f64 = a.fma(b, c).sum();
     let want : f64 = 4.0 * (0.0 - e * e);
     if (s != want) {

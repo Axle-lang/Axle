@@ -77,14 +77,14 @@ pub(crate) fn method_call(
         span,
     } = call;
 
-    // `i8.from(x)`: the head is a type, so the member is looked up on the type
+    // `i8::from(x)`: the head is a type, so the member is looked up on the type
     // and no receiver is lowered.
     if let ExpressionKind::PrimitiveType(name) = &object.kind {
         return primitive_members::call(ctx, *name, method, args, span);
     }
 
     // A `.` on a bare-identifier receiver is static access only via a SIMD
-    // vector builtin (`f32x8.splat`); every other static receiver needs `::`,
+    // vector builtin (`f32x8::splat`); every other static receiver needs `::`,
     // while a local / param instance binding falls through to value dispatch.
     if let ExpressionKind::Identifier(name) = &object.kind {
         if let Some(call) = vector_builtins::try_vector_method(ctx, name, method, args, span) {

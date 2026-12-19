@@ -13,7 +13,7 @@ use std::lang::IllegalStateException;
 
 fn make_vec(seen : AtomicI32) : i32x4 {
     seen.set(7);
-    return i32x4.splat(1);
+    return i32x4::splat(1);
 }
 
 fn main() : i32 ! IllegalStateException {

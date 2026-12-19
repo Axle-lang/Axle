@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// The plain `+` wraps modulo 2^bits: `i32.MAX + 1` is `i32.MIN`. The operands
+// The plain `+` wraps modulo 2^bits: `i32::MAX + 1` is `i32::MIN`. The operands
 // are opaque array loads, so the sum is computed at run time, not folded.
 fn main() : i32 {
     let xs : i32[] = [2147483647, 1];

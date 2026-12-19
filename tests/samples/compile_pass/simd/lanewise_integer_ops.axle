@@ -11,7 +11,7 @@ use std::sys::process::argc;
 
 fn main() : i32 {
     let one : i16 = argc() as i16;
-    let k : i16x8 = i16x8.splat(one);
+    let k : i16x8 = i16x8::splat(one);
     let x : i16x8 = i16x8(5, -7, 32767, -32768, 100, -100, 0, 3) * k;
     let y : i16x8 = i16x8(3, -9, 1, -1, 200, -50, 0, -3) * k;
 
@@ -34,10 +34,10 @@ fn main() : i32 {
     if (difference[3] != -32767) { return 10; }
     if (difference[7] != 6) { return 11; }
 
-    let bytes : u8x16 = u8x16.splat(250) * u8x16.splat(one as u8);
-    let capped : u8x16 = bytes.addSaturating(u8x16.splat(10));
+    let bytes : u8x16 = u8x16::splat(250) * u8x16::splat(one as u8);
+    let capped : u8x16 = bytes.addSaturating(u8x16::splat(10));
     if (capped[0] != 255) { return 12; }
-    let floored : u8x16 = u8x16.splat(one as u8).subSaturating(u8x16.splat(9));
+    let floored : u8x16 = u8x16::splat(one as u8).subSaturating(u8x16::splat(9));
     if (floored[15] != 0) { return 13; }
 
     let m1 : i16x8 = i16x8(1000, -1000, 32767, -32768, 256, -256, 12345, 3) * k;
@@ -49,7 +49,7 @@ fn main() : i32 {
     if (top[3] != 16384) { return 17; }
     if (top[5] != -1) { return 18; }
     if (top[6] != -61) { return 19; }
-    let u1 : u16x8 = u16x8(65535, 40000, 1, 0, 2, 3, 4, 5) * u16x8.splat(one as u16);
+    let u1 : u16x8 = u16x8(65535, 40000, 1, 0, 2, 3, 4, 5) * u16x8::splat(one as u16);
     let u2 : u16x8 = u16x8(65535, 3, 1, 0, 2, 3, 4, 5);
     let utop : u16x8 = u1.mulHigh(u2);
     if (utop[0] != 65534) { return 20; }
@@ -63,7 +63,7 @@ fn main() : i32 {
     if (pairs[2] != -83) { return 24; }
     if (pairs[3] != -2147483647 - 1) { return 25; }
 
-    let words : i32x4 = i32x4(0, 1, -1, 65536) * i32x4.splat(argc());
+    let words : i32x4 = i32x4(0, 1, -1, 65536) * i32x4::splat(argc());
     let zeros : i32x4 = words.leadingZeros();
     if (zeros[0] != 32) { return 26; }
     if (zeros[1] != 31) { return 27; }

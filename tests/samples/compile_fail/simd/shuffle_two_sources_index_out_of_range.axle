@@ -3,7 +3,7 @@
 // `i32x4` sources selects nothing.
 
 fn main() : i32 {
-    let a : i32x4 = i32x4.splat(1);
+    let a : i32x4 = i32x4::splat(1);
     let b : i32x4 = a.shuffle(a, [0, 4, 8, 1]);
     return 0;
 }

@@ -5,7 +5,7 @@
 // never hands the malformed lane access to codegen.
 
 fn main() : i32 {
-    let v : f64x4 = f64x4.splat(1.0);
+    let v : f64x4 = f64x4::splat(1.0);
     let x : f64 = v.lane(9);
     return 0;
 }

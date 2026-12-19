@@ -12,7 +12,7 @@
 //     `axle_runtime::simd_dispatch::has_runtime_kernel`, so the
 //     reduction lowers inline as `llvm.vector.reduce.fmax.v8f64` —
 //     ~5 native AVX instructions per chunk, no indirect call.
-//   * Key pre-scaling via `f64x8.fma(v, 1000, 0.5)` → `llvm.fma.v8f64`
+//   * Key pre-scaling via `v.fma(1000, 0.5)` → `llvm.fma.v8f64`
 //     inline (single-rounded), stored back in place. This lifts the
 //     per-element float math out of the latency-bound histogram
 //     scatter so that loop only truncates + increments.
@@ -52,23 +52,23 @@ fn main() : void {
     }
 
     // ── Fused SIMD pass over 131_072 f64x8 chunks (no tail):       ──
-    // ──   1. max-scan — `f64x8.max` lowers to                      ──
+    // ──   1. max-scan — `v.max` lowers to                      ──
     // ──      `llvm.vector.reduce.fmax.v8f64` inline;               ──
     // ──   2. key pre-scale — `scaled = v*1000 + 0.5` via           ──
-    // ──      `f64x8.fma` (f64x8 ∉ has_runtime_kernel, so it        ──
+    // ──      `v.fma` (f64x8 ∉ has_runtime_kernel, so it        ──
     // ──      lowers inline as `llvm.fma.v8f64`, single-rounded),   ──
     // ──      stored back in place so the histogram only truncates. ──
     // ── Both reuse the one loaded vector `v`; the FMA store is the ──
     // ── only added traffic and it streams sequentially.            ──
     var max_val : f64 = -1000000000000000000000000000000.0;
     var chunk_hi : f64 = 0.0;
-    var v : f64x8 = f64x8.splat(0.0);
-    var scaled : f64x8 = f64x8.splat(0.0);
-    let scale : f64x8 = f64x8.splat(1000.0);
-    let half : f64x8 = f64x8.splat(0.5);
+    var v : f64x8 = f64x8::splat(0.0);
+    var scaled : f64x8 = f64x8::splat(0.0);
+    let scale : f64x8 = f64x8::splat(1000.0);
+    let half : f64x8 = f64x8::splat(0.5);
     var c : i32 = 0;
     while (c < 131072) {
-        v = f64x8.load(buf, c * 8);
+        v = f64x8::load(buf, c * 8);
         chunk_hi = v.max();
         if (chunk_hi > max_val) {
             max_val = chunk_hi;

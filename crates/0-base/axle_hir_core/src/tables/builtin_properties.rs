@@ -56,7 +56,7 @@ pub fn builtin_property(field: &str, ty: &HirType) -> Option<PropertyLowering> {
 }
 
 /// `code` — a `char`'s code point. `char` only: an integer has no code point,
-/// and the inverse (`char.from(n)`) is a conversion that can refuse.
+/// and the inverse (`char::from(n)`) is a conversion that can refuse.
 fn code_property(ty: &HirType) -> Option<PropertyLowering> {
     matches!(ty, HirType::Char).then_some(PropertyLowering::CodePoint)
 }

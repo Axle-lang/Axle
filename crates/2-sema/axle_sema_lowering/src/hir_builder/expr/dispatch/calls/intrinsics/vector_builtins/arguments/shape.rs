@@ -42,7 +42,7 @@ pub(in super::super) fn type_matches_scalar(ty: &HirType, elem: VectorElem) -> b
 /// silently truncated.
 ///
 /// A float literal takes an `f32` lane the way `let x : f32 = 1.5` takes its
-/// slot, so `f32x8.splat(1.0)` means eight `f32`s rather than an `f64`
+/// slot, so `f32x8::splat(1.0)` means eight `f32`s rather than an `f64`
 /// refused.
 pub(in super::super) fn adopt_lane_literal(arg: &mut HirExpr, elem: VectorElem) {
     let lane = elem.to_hir_type();

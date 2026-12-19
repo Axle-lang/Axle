@@ -26,17 +26,17 @@ enum Op {
 }
 
 fn addKernel(v : f64x4) : f64 {
-    let w : f64x4 = v + f64x4.splat(1.0);
+    let w : f64x4 = v + f64x4::splat(1.0);
     return w.sum();
 }
 
 fn scaleKernel(v : f64x4) : f64 {
-    let w : f64x4 = v * f64x4.splat(3.0);
+    let w : f64x4 = v * f64x4::splat(3.0);
     return w.sum();
 }
 
 fn zeroKernel() : f64 {
-    let w : f64x4 = f64x4.splat(0.0);
+    let w : f64x4 = f64x4::splat(0.0);
     return w.sum();
 }
 

@@ -3,7 +3,7 @@
 // bits, which no vector type holds.
 
 fn main() : i32 {
-    let a : i32x4 = i32x4.splat(1);
+    let a : i32x4 = i32x4::splat(1);
     let b : i32x4 = a.shuffle([0, 1, 2]);
     return 0;
 }

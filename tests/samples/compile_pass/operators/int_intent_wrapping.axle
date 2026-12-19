@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // The wrapping intent methods take the result modulo 2^bits: `250u8 + 10` is
-// 4, `0u8 - 1` is 255, `i32.MAX * 2` is -2 and `-i32.MIN` is `i32.MIN`.
+// 4, `0u8 - 1` is 255, `i32::MAX * 2` is -2 and `-i32::MIN` is `i32::MIN`.
 // The operands come out of an array so the operations are emitted, not folded.
 fn main() : i32 {
     let bytes : u8[] = [250, 10, 0, 1];

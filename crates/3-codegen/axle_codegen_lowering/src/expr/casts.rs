@@ -61,7 +61,7 @@ pub(crate) fn lower<'ctx, 'hir>(
             checked_narrow(cg, conversion, types)
         }
 
-        // `T.from(x)` and `T.clamp(x)`: the conversions that neither trap nor wrap.
+        // `T::from(x)` and `T::clamp(x)`: the conversions that neither trap nor wrap.
         CastKind::FallibleIntNarrowing => narrow_convert::fallible_int_narrow(cg, conversion, c),
         CastKind::SaturatingIntNarrowing => {
             narrow_convert::saturating_int_narrow(cg, conversion, c)

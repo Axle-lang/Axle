@@ -13,16 +13,16 @@ struct Planes {
 
 /** Doubles the first lanes of each buffer into the lanes after them. */
 fn declaredLanes(mut bytes : u8[], mut words : i16[]) : void {
-    let b : u8x32 = u8x32.load(bytes, 0);
+    let b : u8x32 = u8x32::load(bytes, 0);
     (b + b).store(bytes, 32);
-    let w : i16x16 = i16x16.load(words, 0);
+    let w : i16x16 = i16x16::load(words, 0);
     (w + w).store(words, 16);
 }
 
 /** The same byte lanes, the buffer reached through `p`. */
 fn lanesThroughPointer(p : ptr<Planes>) : void {
     unsafe {
-        let b : u8x32 = u8x32.load((*p).bytes, 0);
+        let b : u8x32 = u8x32::load((*p).bytes, 0);
         (b + b + b).store((*p).bytes, 32);
     }
 }

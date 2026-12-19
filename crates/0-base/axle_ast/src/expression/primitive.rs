@@ -1,6 +1,6 @@
 //! The primitive type names that stand in expression position.
 //!
-//! `i8.from(x)`, `u8.MAX` and `char.from(n)` name the **target** type before a
+//! `i8::from(x)`, `u8::MAX` and `char::from(n)` name the **target** type before a
 //! member. The head of such a path is a type, not a value, so it is its own node
 //! rather than an identifier that sema would have to recognise by spelling.
 //!

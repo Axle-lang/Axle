@@ -25,8 +25,8 @@ use super::free_function::build_function_call;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::primitive_members;
 use crate::hir_builder::expr::dispatch::calls::{static_call, CalledMethod};
+use crate::hir_builder::expr::primitive_members;
 use crate::hir_builder::stdlib_class;
 
 /// A `namespace::name<generic_args>(args)` call as written.

@@ -147,30 +147,30 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let fb : f64[8] = [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0];
 
     // splat + sum: 4 lanes of 2.5 sum to 10.0
-    let sp : f64x4 = f64x4.splat(2.5);
+    let sp : f64x4 = f64x4::splat(2.5);
     if (sp.sum() != 10.0) { return 10; }
     if (sp.lane(0) != 2.5) { return 11; }
     if (sp[3] != 2.5) { return 12; }
 
     // load + sum: fa[0..4) = 1+2+3+4 = 10, fa[4..8) = 5+6+7+8 = 26
-    let v0 : f64x4 = f64x4.load(fa, 0);
-    let v1 : f64x4 = f64x4.load(fa, 4);
+    let v0 : f64x4 = f64x4::load(fa, 0);
+    let v1 : f64x4 = f64x4::load(fa, 4);
     if (v0.sum() != 10.0) { return 13; }
     if (v1.sum() != 26.0) { return 14; }
 
     // fma: dot(fa, fb) = (1+2+3+4)*1 + (5+6+7+8)*2 = 10 + 52 = 62
-    let w0 : f64x4 = f64x4.load(fb, 0);
-    let w1 : f64x4 = f64x4.load(fb, 4);
-    let acc0 : f64x4 = f64x4.splat(0.0);
+    let w0 : f64x4 = f64x4::load(fb, 0);
+    let w1 : f64x4 = f64x4::load(fb, 4);
+    let acc0 : f64x4 = f64x4::splat(0.0);
     let acc1 : f64x4 = v0.fma(w0, acc0);
     let acc2 : f64x4 = v1.fma(w1, acc1);
     if (acc2.sum() != 62.0) { return 15; }
 
     // vector arithmetic: (v0 + splat(1)) sums to 10 + 4 = 14
-    let plus : f64x4 = v0 + f64x4.splat(1.0);
+    let plus : f64x4 = v0 + f64x4::splat(1.0);
     if (plus.sum() != 14.0) { return 16; }
     // (v0 * splat(3)) sums to 30
-    let times : f64x4 = v0 * f64x4.splat(3.0);
+    let times : f64x4 = v0 * f64x4::splat(3.0);
     if (times.sum() != 30.0) { return 17; }
     // (v1 - v0) is 4 in every lane, so sums to 16
     let diff : f64x4 = v1 - v0;
@@ -187,7 +187,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     let isum : i32x4 = ia + ib;          // 11, 22, 33, 44 -> 110
     if (isum.sum() != 110) { return 23; }
-    let iprod : i32x4 = ib * i32x4.splat(3); // 3, 6, 9, 12 -> 30
+    let iprod : i32x4 = ib * i32x4::splat(3); // 3, 6, 9, 12 -> 30
     if (iprod.sum() != 30) { return 24; }
 
     // shuffle: reverse then read lane 0 (was lane 3)

@@ -4,7 +4,7 @@
 // implicitly, and any other is written `as`.
 fn main() : i32 {
     let n : i32 = 3;
-    let f : f64 = f64.clamp(n);
+    let f : f64 = f64::clamp(n);
     if (f > 0.0) { return 0; }
     return 1;
 }

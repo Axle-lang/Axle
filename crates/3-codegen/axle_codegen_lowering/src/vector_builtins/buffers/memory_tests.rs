@@ -40,7 +40,7 @@ fn int(value: i128) -> HirExpr {
     )
 }
 
-/// `let arr = new i32[16]; i32x8.load(arr, 0);` with the call stamped
+/// `let arr = new i32[16]; i32x8::load(arr, 0);` with the call stamped
 /// `buffer_len`, and the declaring local carrying `static_buf_count` throughout,
 /// so the cases differ in the call's stamp alone.
 fn lane_load_ir(buffer_len: HirLenSource) -> String {
@@ -154,7 +154,7 @@ enum StoreTarget {
     InlineField,
 }
 
-/// `i32x8.store(<target>, 0, i32x8.splat(7))` over an inline buffer whose
+/// `i32x8.store(<target>, 0, i32x8::splat(7))` over an inline buffer whose
 /// length the call carries as a constant.
 fn lane_store_ir(target: StoreTarget) -> String {
     let arr_ty = HirType::Array {

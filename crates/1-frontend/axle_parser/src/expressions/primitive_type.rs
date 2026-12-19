@@ -1,6 +1,6 @@
 //! A primitive type keyword heading an expression: the typed array
 //! constructor `T[count]` / `T[count](value)`, and the head of a member path
-//! (`i8.from(x)`, `u8.MAX`), whose call or access the postfix loop builds.
+//! (`i8::from(x)`, `u8::MAX`), whose call or access the postfix loop builds.
 
 use axle_ast::expression::{Expression, ExpressionKind, PrimitiveTypeName};
 use axle_ast::Span;
@@ -30,8 +30,8 @@ pub(super) fn primitive_of_token(token: &Token) -> Option<PrimitiveTypeName> {
 }
 
 impl Parser {
-    /// Whether `token` is a numeric type or `char` with a `::` or `.` after it:
-    /// the head of a member path such as `i8::from(x)` or `u8::MAX`.
+    /// Whether `token` is a numeric type or `char` heading a member path such
+    /// as `i8::from(x)` or `u8::MAX`.
     pub(super) fn at_primitive_member_head(&self, token: &Token) -> bool {
         primitive_of_token(token).is_some()
             && matches!(self.peek_ahead(1), Token::Dot | Token::ColonColon)

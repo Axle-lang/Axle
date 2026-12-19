@@ -1198,10 +1198,10 @@ mod tests {
     fn test_div_guard_front_end_vector_division_by_a_literal_splat_is_proven() {
         let source = "\
             fn by_literal(v : i32x8) : i32x8 {\n\
-                return v / i32x8.splat(3);\n\
+                return v / i32x8::splat(3);\n\
             }\n\
             fn by_variable(v : i32x8, d : i32) : i32x8 {\n\
-                return v / i32x8.splat(d);\n\
+                return v / i32x8::splat(d);\n\
             }\n\
             fn main() : i32 {\n\
                 return 0;\n\

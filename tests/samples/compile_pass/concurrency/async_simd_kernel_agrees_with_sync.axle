@@ -21,7 +21,7 @@
 // The shared kernel: (2·x + 1) per lane, folded horizontally.
 fn simdWeighted(a : f64, b : f64, c : f64, d : f64) : f64 {
     let v : f64x4 = f64x4(a, b, c, d);
-    let w : f64x4 = v.fma(f64x4.splat(2.0), f64x4.splat(1.0));
+    let w : f64x4 = v.fma(f64x4::splat(2.0), f64x4::splat(1.0));
     return w.sum();
 }
 

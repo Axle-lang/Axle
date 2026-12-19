@@ -17,7 +17,7 @@ fn main() : i32 {
 
     let zero : f32 = 0.0;
     let negative_zero : f32 = -zero;
-    let zeros : f32x4 = f32x4.splat(negative_zero);
+    let zeros : f32x4 = f32x4::splat(negative_zero);
     let one : f32 = 1.0;
     // The sum of negative zeros is a negative zero: 1 / it is -infinity.
     if (one / zeros.sum() >= zero) { return 2; }

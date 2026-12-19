@@ -84,7 +84,7 @@ const CHAR_BITS: u32 = 32;
 /// same bits, `'a' as u8` keeps the low byte and `'a' as i64` extends it.
 ///
 /// `as` forces the conversion and checks nothing, so `n as char` may name no
-/// codepoint; `char.from(n)` is the spelling that refuses one.
+/// codepoint; `char::from(n)` is the spelling that refuses one.
 fn char_integer_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
     let ordering = match (from, to) {
         (HirType::Char, other) => CHAR_BITS.cmp(&other.int_kind()?.bits()),

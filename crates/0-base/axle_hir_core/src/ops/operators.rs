@@ -153,7 +153,7 @@ pub enum CastKind {
     /// a check can fail: a narrowing whose operand range it proved always
     /// fits lowers as a plain `IntTruncation`.
     CheckedIntNarrowing,
-    /// `i8.from(x)` — an integer narrowed into the target's own range, or
+    /// `i8::from(x)` — an integer narrowed into the target's own range, or
     /// `null` when the target cannot hold it. The cast's type is `T | null`
     /// and its operand an integer; codegen tests the operand against the
     /// target window and builds the nullable pair, with no trap.
@@ -162,15 +162,15 @@ pub enum CastKind {
     /// fail: the type of a conversion never depends on what the compiler
     /// happened to prove. A proven fit only drops the test.
     FallibleIntNarrowing,
-    /// `i8.clamp(x)` — an integer saturated to the target's own range:
+    /// `i8::clamp(x)` — an integer saturated to the target's own range:
     /// below the floor reads as the floor, above the ceiling as the ceiling.
     /// Never traps and never wraps.
     SaturatingIntNarrowing,
-    /// `i32.from(f)` — a float converted when it names an integer the target
+    /// `i32::from(f)` — a float converted when it names an integer the target
     /// holds, `null` for a NaN, an infinity, a fraction or a value past the
     /// range. The cast's type is `T | null` and its operand a float.
     FallibleFloatToInt,
-    /// `char.from(n)` — an integer read as a Unicode scalar value, or `null`
+    /// `char::from(n)` — an integer read as a Unicode scalar value, or `null`
     /// for a number that is no code point: negative, past `0x10FFFF`, or one of
     /// the surrogates. The cast's type is `char | null` and its operand an
     /// integer.

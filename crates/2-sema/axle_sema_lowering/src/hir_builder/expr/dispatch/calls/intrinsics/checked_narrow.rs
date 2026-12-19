@@ -80,10 +80,10 @@ pub(crate) fn try_checked_narrow(
 }
 
 /// The checked narrowing of an already-lowered `source` to the integer type
-/// `to`: what `narrowChecked<T>(x)` and `T.exact(x)` both build.
+/// `to`: what `narrowChecked<T>(x)` and `T::exact(x)` both build.
 ///
 /// A pair the target cannot fail to hold is refused here, and the caller that
-/// wants a plain conversion for it (`T.exact`) decides that before calling.
+/// wants a plain conversion for it (`T::exact`) decides that before calling.
 pub(crate) fn checked_narrowing(
     ctx: &mut LowerCtx,
     source: HirExpr,

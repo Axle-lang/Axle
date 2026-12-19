@@ -67,7 +67,7 @@ mod tests {
     #[test]
     fn test_movemask_float_lanes_rejected_e0718() {
         let src = "fn main() : void { \
-                       let v : f32x8 = f32x8.splat(0.0); \
+                       let v : f32x8 = f32x8::splat(0.0); \
                        let m : i32 = v.movemask(); \
                    }";
         let result = analyze_code(src);
@@ -83,7 +83,7 @@ mod tests {
     #[test]
     fn test_movemask_sixty_four_lanes_packs_into_i64() {
         let src = "fn main() : void { \
-                       let v : i8x64 = i8x64.splat(0); \
+                       let v : i8x64 = i8x64::splat(0); \
                        let m : i64 = v.movemask(); \
                    }";
         let result = analyze_code(src);

@@ -128,7 +128,7 @@ fn settle(expr: &Expression, spelled: &mut Vec<String>) -> bool {
         | ExpressionKind::SizeOf(_)
         | ExpressionKind::OffsetOf { .. } => true,
 
-        // The head of `i8.MAX` names a type, which no local binding shadows; the
+        // The head of `i8::MAX` names a type, which no local binding shadows; the
         // member after it is judged by its own node.
         ExpressionKind::PrimitiveType(_) => true,
 

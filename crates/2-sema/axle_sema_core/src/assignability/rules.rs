@@ -289,8 +289,8 @@ fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool
 
 /// A numeric value flows into a numeric slot exactly when the conversion loses
 /// nothing — in every context, so a call, a `return` and a branch join hold the
-/// rule a `let` does. A lossy conversion is never implicit: `as`, `T.from`,
-/// `T.clamp` or `T.exact` says which loss was meant. The matrix itself is
+/// rule a `let` does. A lossy conversion is never implicit: `as`, `T::from`,
+/// `T::clamp` or `T::exact` says which loss was meant. The matrix itself is
 /// [`HirType::conversion`].
 fn numeric_assignable(from: &HirType, to: &HirType) -> bool {
     from.conversion(to) == Conversion::Lossless

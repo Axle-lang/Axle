@@ -3,7 +3,7 @@
 // it with one is an arity error.
 
 fn main() : i32 {
-    let a : f64x4 = f64x4.splat(1.0);
+    let a : f64x4 = f64x4::splat(1.0);
     let r : f64x4 = a.fma(a);
     return 0;
 }

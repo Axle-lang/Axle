@@ -1,4 +1,4 @@
-//! Names of the values and compares `T.from(x)` and `T.clamp(x)` emit.
+//! Names of the values and compares `T::from(x)` and `T::clamp(x)` emit.
 
 /// The compare that finds a value under the target's floor.
 pub const LL_CONVERT_BELOW: &str = "convert.below";
