@@ -354,7 +354,7 @@ src/
       trait_decl.rs                          125
       trait_impl.rs                          129
       type_alias.rs                           20
-  expressions/                              1937  (19 files)
+  expressions/                              1955  (19 files)
     alloc.rs                                 168
     array_literal.rs                          45
     infix.rs                                 181
@@ -366,16 +366,16 @@ src/
     ownership_verbs_tests.rs                 364  [test]
     postfix.rs                               223
     prefix.rs                                 92
-    primitive_type.rs                        130
-    primitive_type_tests.rs                   89  [test]
+    primitive_type.rs                        148
+    primitive_type_tests.rs                   85  [test]
     strings.rs                               190
     struct_literal.rs                         88
     suspension.rs                             66
     tests.rs                                 582  [test]
     unary.rs                                  57
     unzeroed_array_tests.rs                   68  [test]
-  messages/                                   76  (1 files)
-    foreign_spellings.rs                      76
+  messages/                                   87  (1 files)
+    foreign_spellings.rs                      87
   parser/                                   1038  (5 files)
     cursor.rs                                337
     mod.rs                                   272
