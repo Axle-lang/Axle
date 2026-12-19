@@ -19,7 +19,9 @@ mod api;
 pub(crate) mod driver;
 
 pub use api::{declared_bindings, AnalyzeOptions, CrateInput};
-pub use axle_sema_core::error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
+pub use axle_sema_core::error::{
+    ErrorCode, NameKind, SemanticError, SemanticErrorData, DEFAULT_PRIMARY_LABEL,
+};
 pub use axle_sema_core::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
 pub use axle_sema_core::transform::Transform;
 pub use axle_sema_lowering::lowering::{DeclaredBinding, DeclaredBindings};

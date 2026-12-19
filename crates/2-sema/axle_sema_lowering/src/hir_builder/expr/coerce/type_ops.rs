@@ -26,7 +26,7 @@ use super::cast_classify::{
     classify_user_cast, nullable_value_cast, UserCastReject, UserCastVerdict,
 };
 use super::fn_ptr_cast;
-use crate::error::msg::types;
+use crate::error::msg::narrowing;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer::infer_range;
 use crate::hir_builder::ctx::LowerCtx;
@@ -214,7 +214,7 @@ fn report_provable_truncation(ctx: &mut LowerCtx, source: &HirExpr, to: &HirType
         return;
     }
     ctx.err(SemanticError::narrowing_cast_out_of_range(
-        &types::proven_range(lo, hi),
+        &narrowing::proven_range(lo, hi),
         to,
         kind.bits(),
         (wlo, whi),

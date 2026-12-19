@@ -10,17 +10,22 @@ use crate::error::{ErrorCode, SemanticError};
 impl SemanticError {
     def_error!(
         index_out_of_bounds(lo: i128, hi: i128, len: u64) = E0293,
-        "Index out of bounds: range [{lo}..{hi}[ exceeds array length {len}"
+        "Index range `{lo}..{hi}` is out of bounds for an array of length `{len}`",
+        label = "reaches past the end of the array",
+        hint = "Check the index against the array size before reading it, or keep \
+                the index below `{len}`."
     );
 
     /// Index proven negative.
     pub fn index_negative(span: Span) -> Self {
         Self::new(ErrorCode::E0294, "Array index is negative", span)
+            .with_primary_label("this index is below zero")
+            .with_hint("Start the index at 0, or guard it with `if (i >= 0)` before the access.")
     }
 
     def_error!(
         const_int_overflow(value: i128, ty_pretty: &str) = E0001,
-        "Constant expression evaluates to {value} which overflows type {ty_pretty}",
+        "Constant expression evaluates to {value}, which overflows `{ty_pretty}`",
         hint = "Widen the declared type, or split the expression so each \
                 intermediate value fits."
     );
@@ -30,8 +35,9 @@ impl SemanticError {
     // addresses the far end of the address space rather than an empty buffer.
     def_error!(
         allocation_count_negative(count: i128) = E0762,
-        "Allocation count is negative: a buffer of {count} elements cannot exist",
-        hint = "A count is an element count, so it is never below zero. Clamp \
+        "Allocation count is negative, so no buffer of {count} elements can exist",
+        label = "negative element count",
+        hint = "A count is a number of elements, so it cannot be below zero. Clamp \
                 it, or check the value before allocating."
     );
 
@@ -41,8 +47,9 @@ impl SemanticError {
     // run outside the allocation.
     def_error!(
         allocation_count_overflows(count: i128, elem_pretty: &str, elem_size: u64) = E0762,
-        "Allocation is too large: {count} elements of {elem_pretty} ({elem_size} bytes each) \
+        "Allocation is too large: {count} elements of `{elem_pretty}` ({elem_size} bytes each) \
          exceed the addressable size",
+        label = "too many bytes for this count",
         hint = "Allocate fewer elements, or split the buffer into several \
                 allocations."
     );

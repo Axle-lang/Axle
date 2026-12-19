@@ -15,8 +15,9 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         base_layout_unavailable(class: &str, base: &str) = E0742,
-        "the fields of base class `{base}` are not available here, so `{class}` \
+        "The fields of base class `{base}` are not available here, so `{class}` \
          cannot be laid out",
+        label = "extends `{base}` here",
         hint = "Declare or import `{base}` before `{class}` extends it, and check \
                 that the chain of base classes above `{class}` is neither circular \
                 nor deeper than the compiler's inheritance limit. Laying `{class}` \
@@ -27,6 +28,7 @@ impl SemanticError {
     def_error!(
         class_in_implemented_list(name: &str, base: &str) = E0033,
         "`{base}` is a class, and the `:` list of `{name}` names the traits it implements",
+        label = "a class, not a trait",
         hint = "A base class is written with `extends`, before the traits: \
                 `class {name} extends {base} : TraitA, TraitB`."
     );
@@ -40,7 +42,7 @@ impl SemanticError {
 
     def_error!(
         relies_on_structural_default(class: &str, trait_name: &str, method: &str) = E0606,
-        "class `{class}` relies on trait `{trait_name}`'s default method \
+        "Class `{class}` relies on trait `{trait_name}`'s default method \
          `{method}` through structural conformance",
         hint = "declare `: {trait_name}` on `{class}` to inherit the \
                 default — a default body is only grafted for an explicit implementor"
@@ -48,27 +50,28 @@ impl SemanticError {
 
     def_error!(
         generic_owned_element_unsupported(ty: &str) = E0604,
-        "generic collection element `{ty}` must be a value or primitive type",
+        "Generic collection element `{ty}` must be a value or primitive type",
         hint = "storing owned/heap-class elements in a generic collection is not yet \
                 supported — use a value/primitive element type."
     );
 
     def_error!(
         trait_no_implementors(name: &str) = E0605,
-        "trait `{name}` has no implementors and cannot be used as a value type",
+        "Trait `{name}` has no implementors and cannot be used as a value type",
+        label = "no class implements this trait",
         hint = "add a class that declares `: {name}`, or a primitive impl-block for it."
     );
 
     def_error!(
         match_type_unsupported(msg: &str) = E0602,
-        "this `match type` arm is marked unsupported: {msg}",
+        "This `match type` arm is marked unsupported: {msg}",
         hint = "The selected type has no valid lowering here. Pass a type the \
                 `match type` handles, or add a supported arm for it."
     );
 
     def_error!(
         cannot_infer_type_args(name: &str) = E0603,
-        "cannot infer the type argument(s) of generic function `{name}` from its \
+        "Cannot infer the type argument(s) of generic function `{name}` from its \
          arguments",
         hint = "Supply the type argument explicitly with a turbofish call \
                 `{name}<Type>(…)`, or make each type parameter appear in a \
@@ -77,23 +80,25 @@ impl SemanticError {
 
     def_error!(
         type_args_on_non_generic(name: &str) = E0608,
-        "function `{name}` is not generic but is called with type arguments",
+        "Function `{name}` is not generic but is called with type arguments",
         hint = "Remove the `<…>` type arguments — only a generic function \
                 `fn {name}<T>(…)` accepts them."
     );
 
     def_error!(
         static_access_via_dot(receiver: &str, method: &str) = E0027,
-        "static member `{method}` on `{receiver}` must be reached with `::`, \
+        "Static member `{method}` on `{receiver}` must be reached with `::`, \
          not `.`",
+        label = "static member reached with `.`",
         hint = "Write `{receiver}::{method}(...)`. The `.` operator is for \
                 instance members; class / utility statics use the `::` path."
     );
 
     def_error!(
         class_missing_trait_method(class: &str, trait_name: &str, method: &str) = E0026,
-        "class `{class}` claims to implement trait `{trait_name}` but does not \
+        "Class `{class}` claims to implement trait `{trait_name}` but does not \
          provide the method `{method}` that the trait requires",
+        label = "`{method}` is missing from this class",
         hint = "Add a concrete `fn {method}(...)` to `{class}` matching the \
                 signature declared in trait `{trait_name}`."
     );
@@ -122,15 +127,16 @@ impl SemanticError {
 
     def_error!(
         trait_method_signature_mismatch(class: &str, trait_name: &str, method: &str) = E0029,
-        "method `{method}` on class `{class}` does not match the signature \
+        "Method `{method}` on class `{class}` does not match the signature \
          declared by trait `{trait_name}`",
+        label = "signature differs from the trait",
         hint = "Make the parameter types and return type of `{method}` on \
                 `{class}` match the contract in trait `{trait_name}`."
     );
 
     def_error!(
         impl_throws_beyond_contract(class: &str, trait_name: &str, method: &str) = E0029,
-        "method `{method}` on class `{class}` throws a checked exception not \
+        "Method `{method}` on class `{class}` throws a checked exception not \
          declared by trait `{trait_name}`'s contract for `{method}`",
         hint = "An implementer may not throw more checked exceptions than the \
                 trait declares — catch it inside `{method}`, or widen the \
@@ -139,7 +145,7 @@ impl SemanticError {
 
     def_error!(
         throwable_implements_trait(class: &str, trait_name: &str) = E0609,
-        "throwable class `{class}` cannot implement trait `{trait_name}` — an \
+        "Throwable class `{class}` cannot implement trait `{trait_name}` — an \
          exception class carries its runtime type tag in a different slot than \
          trait dispatch reads, so a trait call on it would misread its fields",
         hint = "Split the behaviour out: put the trait methods on a plain \
@@ -148,7 +154,7 @@ impl SemanticError {
 
     def_error!(
         handle_class_implements_trait(class: &str, trait_name: &str) = E0610,
-        "trait `{trait_name}` is dispatched here and `{class}` implements it, \
+        "Trait `{trait_name}` is dispatched here and `{class}` implements it, \
          but `{class}` is a handle class — its instances are `i64` registry \
          indices owned by the native side, so they carry no runtime type tag \
          for the dispatch to read",
@@ -159,7 +165,7 @@ impl SemanticError {
 
     def_error!(
         trait_arity_mismatch(trait_name: &str, expected: usize, found: usize) = E0001,
-        "type arguments of trait `{trait_name}`: it declares {expected}, the \
+        "Type arguments of trait `{trait_name}`: it declares {expected}, the \
          class's `:` clause writes {found}",
         hint = "Write the trait with exactly the type arguments it declares — \
                 `class C : Iterator<i32>` for `trait Iterator<T>`."
@@ -167,8 +173,9 @@ impl SemanticError {
 
     def_error!(
         method_not_in_trait_contract(trait_name: &str, method: &str) = E0030,
-        "trait `{trait_name}` declares no method `{method}` — a value typed \
+        "Trait `{trait_name}` declares no method `{method}` — a value typed \
          as `{trait_name}` can only call methods in the trait contract",
+        label = "not part of the trait contract",
         hint = "Add `{method}` to trait `{trait_name}`, or call it on a \
                 value of the concrete class type instead."
     );
@@ -254,15 +261,16 @@ impl SemanticError {
 
     def_error!(
         inheritance_cycle(name: &str) = E0032,
-        "class `{name}` is part of an inheritance cycle — following its base \
+        "Class `{name}` is part of an inheritance cycle — following its base \
          chain reaches `{name}` again",
+        label = "the base chain loops back here",
         hint = "A class may not subclass itself, directly or transitively. Break the \
                 cycle so every base chain ends at a root class."
     );
 
     def_error!(
         inheritance_too_deep(name: &str, limit: usize) = E0032,
-        "class `{name}` has a base chain the compiler stopped following after \
+        "Class `{name}` has a base chain the compiler stopped following after \
          {limit} steps — past that point it can neither reach a root class nor \
          rule out a cycle",
         hint = "Flatten the hierarchy, or compose instead of extending. Every \
@@ -275,6 +283,7 @@ impl SemanticError {
         "`{name} {{ ... }}` brace-initialisation is not allowed — `{name}` is a \
          class, not a struct; a class carries a runtime type tag and (for a \
          subclass) an inherited layout that brace-init cannot populate",
+        label = "a class, so it cannot be brace-initialised",
         hint = "Build the class with `new {name}(...)` so its constructor runs \
                 and its type tag is set. Brace-init is only for plain `struct` \
                 value types."
@@ -293,7 +302,7 @@ impl SemanticError {
 
     def_error!(
         struct_field_default_not_constant(name: &str, field: &str) = E0760,
-        "the default for `{name}.{field}` is not a constant — a struct \
+        "The default for `{name}.{field}` is not a constant — a struct \
          default is evaluated at every literal that omits the field, in \
          that literal's scope, so one that reads a name or calls a \
          function means whatever it means *there* rather than what the \
@@ -312,6 +321,7 @@ impl SemanticError {
         "`{name} {{ ... }}` sets `{field}` twice — both writes reach the same \
          slot, so one value is discarded and which one survives is decided by \
          emission order, not by the source",
+        label = "second value for `{field}`",
         hint = "Keep the value you meant and delete the other."
     );
 
@@ -347,7 +357,7 @@ impl SemanticError {
 
     def_error!(
         trait_extends_non_trait(name: &str) = E0001,
-        "trait supertype `{name}` is not a trait — a `trait` may only extend \
+        "Trait supertype `{name}` is not a trait — a `trait` may only extend \
          other traits",
         hint = "Replace `{name}` with a trait, or model the relationship with \
                 a class (`class … : {name}`) instead."
@@ -357,6 +367,7 @@ impl SemanticError {
         ambiguous_constructor(class: &str, candidates: &str) = E0774,
         "`{class}(…)` is ambiguous — several constructors accept these \
          arguments: {candidates}",
+        label = "more than one constructor fits",
         hint = "An argument the compiler would widen is assignable to every \
                 candidate that accepts the wider type, even when it already \
                 has another candidate's exact type. Give the constructors \

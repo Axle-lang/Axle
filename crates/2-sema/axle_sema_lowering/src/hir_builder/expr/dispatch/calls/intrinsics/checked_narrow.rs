@@ -38,7 +38,7 @@ use axle_ast::expression::Expression as AstExpression;
 use axle_ast::types::AxleType;
 use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind};
 
-use crate::error::msg::types;
+use crate::error::msg::narrowing;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer::infer_range;
 use crate::hir_builder::ctx::LowerCtx;
@@ -129,7 +129,7 @@ pub(crate) fn checked_narrowing(
         // a program that cannot run — said now rather than at run time.
         Interval::Range { lo, hi } if proven.meet(target).is_empty() => {
             ctx.err(SemanticError::checked_narrow_always_traps(
-                &types::proven_range(lo, hi),
+                &narrowing::proven_range(lo, hi),
                 &to,
                 (dst.min(), dst.max()),
                 span,

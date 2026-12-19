@@ -10,29 +10,31 @@
 //! nowhere, and the program compiles with a function missing — so an
 //! unknown key is refused here rather than read as "never".
 
-use super::super::diag::def_error;
-use super::super::SemanticError;
+use crate::error::diag::def_error;
+use crate::error::SemanticError;
 
 impl SemanticError {
     def_error!(
         target_unknown_axis(key: &str, valid: &str) = E0757,
         "`@target` has no axis `{key}`",
-        hint = "The axes are {valid}. A key nothing recognises would make \
-                the declaration apply nowhere, which is why it is refused \
-                rather than read as `never`.",
+        label = "not an axis",
+        hint = "Use one of the axes: {valid}. An unknown key would make the \
+                declaration apply nowhere, so it is refused.",
     );
 
     def_error!(
         target_unknown_value(axis: &str, value: &str, valid: &str) = E0757,
         "`@target({axis} = {value})` names no {axis} this compiler has",
-        hint = "Valid values are {valid}.",
+        label = "not a {axis} value",
+        hint = "Use one of the values: {valid}.",
     );
 
     def_error!(
         target_arg_must_be_named() = E0757,
         "`@target` takes `axis = value` pairs",
-        hint = "Write `@target(os = linux)` — a bare value would leave \
-                which axis it constrains to the reader.",
+        label = "a bare value",
+        hint = "Write `@target(os = linux)`. A bare value does not say which axis \
+                it constrains.",
     );
 
     def_error!(
@@ -46,19 +48,17 @@ impl SemanticError {
     def_error!(
         target_axis_unknown(name: &str, valid: &str) = E0757,
         "`target` has no axis `{name}`",
-        hint = "The axes are {valid}. They are the same closed set \
-                `@target(…)` matches on, so a name nothing \
-                recognises is refused here rather than read as a \
-                value that is quietly nothing.",
+        label = "not an axis",
+        hint = "Use one of the axes: {valid}. A name that is not an axis would \
+                match nothing, so it is refused.",
     );
 
     def_error!(
         target_feature_unsupported(feature: &str) = E0757,
-        "`@target(feature = {feature})` is not supported yet",
-        hint = "A feature is declared in `axle.toml` and this compiler \
-                has no way to check that the name exists, so gating a \
-                declaration on one would make it silently apply nowhere. \
-                Gate a whole file through a `[port]` whose `when` names \
-                the feature instead.",
+        "`@target(feature = {feature})` is not supported",
+        label = "feature gates are not supported here",
+        hint = "Gate the whole file with a `[port]` in `axle.toml` whose `when` names \
+                the feature. This compiler cannot check that a feature name exists, \
+                so a declaration gated on one would apply nowhere.",
     );
 }

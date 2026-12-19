@@ -13,7 +13,9 @@ use crate::error::{ErrorCode, SemanticError};
 impl SemanticError {
     def_error!(
         vector_method_unknown(vec_type: &str, method: &str) = E0714,
-        "Vector type `{vec_type}` has no method `{method}`"
+        "Vector type `{vec_type}` has no method `{method}`",
+        label = "not a method of `{vec_type}`",
+        hint = "Call one of the methods the vector type declares, such as `sum()`, `max()` or `shuffle(...)`."
     );
 
     def_error!(
@@ -30,17 +32,23 @@ impl SemanticError {
 
     def_error!(
         vector_method_arity(vec_type: &str, method: &str, expected: usize, got: usize) = E0715,
-        "`{vec_type}.{method}` expects {expected} argument(s), got {got}"
+        "`{vec_type}.{method}` expects {expected} argument(s), but got {got}",
+        label = "called with {got} argument(s)",
+        hint = "Pass exactly {expected} argument(s) to `{vec_type}.{method}`."
     );
 
     def_error!(
         vector_method_arg_type(vec_type: &str, method: &str, expected: &str, got: &str) = E0716,
-        "`{vec_type}.{method}` expects {expected}, got {got}"
+        "`{vec_type}.{method}` expects {expected}, but this argument is {got}",
+        label = "this argument is {got}",
+        hint = "Pass a value of type {expected} to `{vec_type}.{method}`."
     );
 
     def_error!(
         vector_literal_lane_mismatch(vec_type: &str, expected: u32, got: usize) = E0717,
-        "Literal-list constructor for `{vec_type}` expects {expected} lane(s), got {got}"
+        "The list for `{vec_type}` has {got} values, but the type has {expected} lanes",
+        label = "{got} values here",
+        hint = "Write exactly {expected} values in the list, or use `{vec_type}::splat(x)` to repeat one value in every lane."
     );
 
     def_error!(
@@ -51,14 +59,16 @@ impl SemanticError {
 
     def_error!(
         vector_lane_index_not_const(vec_type: &str) = E0716,
-        "Lane index for `{vec_type}` must be a compile-time constant",
-        hint = "Write a literal like `v[2]` / `v.lane(2)`; dynamic lane access is not supported.",
+        "The lane index of `{vec_type}` must be a compile-time constant",
+        label = "not a constant",
+        hint = "Write the lane as a literal, such as `v[2]` or `v.lane(2)`. Lanes cannot be chosen at run time.",
     );
 
     def_error!(
         vector_shuffle_index_not_const(vec_type: &str) = E0716,
-        "Shuffle index array for `{vec_type}` must contain compile-time constants",
-        hint = "A `shufflevector` mask is fixed at compile time; every entry must be an integer literal.",
+        "Every shuffle index for `{vec_type}` must be a compile-time constant",
+        label = "not a constant",
+        hint = "Write each index as an integer literal. A shuffle mask is fixed at compile time.",
     );
 
     def_error!(
@@ -95,23 +105,25 @@ impl SemanticError {
 
     def_error!(
         vector_reinterpret_width(to: &str, from: &str, from_bits: u32, to_bits: u32) = E0716,
-        "`{to}::reinterpret` keeps every bit, but `{from}` is {from_bits} bits wide \
-         and `{to}` is {to_bits}",
+        "`{to}::reinterpret` keeps every bit, but `{from}` is {from_bits} bits wide and `{to}` is {to_bits}",
+        hint = "Reinterpret into a vector type of {from_bits} bits in total.",
     );
 
     def_error!(
         vector_lane_op_requires_integer(vec_type: &str, op: &str) = E0718,
-        "`{vec_type}.{op}` works on integer lanes (i8 … u64), not float lanes",
+        "`{vec_type}.{op}` works on integer lanes, not float lanes",
+        hint = "Use an integer vector type, such as `i32x8`, for `{op}`.",
     );
 
     def_error!(
         vector_op_requires_signed(vec_type: &str, op: &str) = E0718,
-        "`{vec_type}.{op}` requires signed integer lanes (i8 / i16 / i32 / i64)",
+        "`{vec_type}.{op}` works on signed integer lanes",
+        hint = "Use a vector of signed lanes, such as `i32x8`, for `{op}`.",
     );
 
     def_error!(
         vector_dot_pairs_lanes(vec_type: &str) = E0718,
-        "`{vec_type}.dotPairs` requires signed integer lanes of 8, 16 or 32 bits",
+        "`{vec_type}.dotPairs` works on signed integer lanes of 8, 16 or 32 bits",
         hint = "Each pair sum takes a lane twice as wide, and no lane is wider than 64 bits.",
     );
 
@@ -136,22 +148,24 @@ impl SemanticError {
 
     /// E0718 — FMA / float-only op invoked on an integer-lane vector.
     pub fn vector_op_requires_float(vec_type: &str, op: &str, span: Span) -> Self {
-        Self::with_hint(
+        Self::new(
             ErrorCode::E0718,
             format!("`{vec_type}.{op}` requires a floating-point lane type (f32 / f64)"),
             span,
-            "Use the matching scalar arithmetic on integer-lane vectors instead.",
         )
+        .with_hint("Use the matching scalar arithmetic on integer-lane vectors instead.")
     }
 
     /// E0718 — an integer-only op (`movemask`) invoked on a float-lane
     /// vector. A float lane carries no integer MSB to pack, so the sign
     /// bit has no direct representation for the mask.
     pub fn vector_op_requires_integer(vec_type: &str, op: &str, span: Span) -> Self {
-        Self::with_hint(
+        Self::new(
             ErrorCode::E0718,
             format!("`{vec_type}.{op}` requires an integer lane type (i8 / i16 / i32 / i64)"),
             span,
+        )
+        .with_hint(
             "Compare the float vector first (`a.eq(b)` yields an integer mask), then pack that.",
         )
     }

@@ -519,7 +519,7 @@ mod tests {
         let _ = throw(&mut ctx, &integer_one(), sp());
         assert_eq!(ctx.errors.len(), 1);
         assert!(
-            ctx.errors[0].message.contains("throwable"),
+            ctx.errors[0].message.contains("exception object"),
             "expected throwable-object error, got: {}",
             ctx.errors[0].message
         );

@@ -207,7 +207,7 @@ fn test_a_foreign_member_is_refused_against_the_declared_type() {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            rendered.contains("expected i64") && rendered.contains("found string"),
+            rendered.contains("the first is `i64`") && rendered.contains("this one is `string`"),
             "`{literal}` in an `i64[]` must name the declared type, got: {rendered}"
         );
     }

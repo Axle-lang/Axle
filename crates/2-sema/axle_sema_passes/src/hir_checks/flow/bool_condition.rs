@@ -389,7 +389,9 @@ mod tests {
         );
         let errs = check(HirBlock::new(vec![dw], sp()));
         assert!(
-            errs[0].message.contains("do-while condition must be bool"),
+            errs[0]
+                .message
+                .contains("condition of this do-while must be `bool`"),
             "{}",
             errs[0].message
         );

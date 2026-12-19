@@ -142,7 +142,7 @@ mod tests {
         check(&program, &mut errors);
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].code, ErrorCode::E0001);
-        assert!(errors[0].message.contains("no `main` function defined"));
+        assert!(errors[0].message.contains("has no `main` function"));
     }
 
     /// A program whose only `main` takes parameters has no entry, and the
@@ -161,7 +161,7 @@ mod tests {
             "{}",
             errors[0].message
         );
-        assert!(!errors[0].message.contains("no `main` function defined"));
+        assert!(!errors[0].message.contains("has no `main` function"));
     }
 
     /// A `main` returning `bool` is reported with its own shape, not as a missing
@@ -193,7 +193,7 @@ mod tests {
         check(&program, &mut errors);
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            errors[0].message.contains("no `main` function defined"),
+            errors[0].message.contains("has no `main` function"),
             "{}",
             errors[0].message
         );

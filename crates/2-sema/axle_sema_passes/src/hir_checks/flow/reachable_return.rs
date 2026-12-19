@@ -90,7 +90,8 @@ mod tests {
         );
         let errs = check(body);
         assert!(
-            errs.iter().any(|e| e.message.contains("missing a return")),
+            errs.iter()
+                .any(|e| e.message.contains("without a `return`")),
             "expected missing-return diag, got {:?}",
             errs
         );
@@ -109,7 +110,8 @@ mod tests {
         );
         let errs = check(body);
         assert!(
-            errs.iter().any(|e| e.message.contains("missing a return")),
+            errs.iter()
+                .any(|e| e.message.contains("without a `return`")),
             "expected missing-return diag, got {:?}",
             errs
         );
@@ -149,7 +151,8 @@ mod tests {
         let body = HirBlock::new(vec![if_stmt], sp());
         let errs = check(body);
         assert!(
-            errs.iter().any(|e| e.message.contains("missing a return")),
+            errs.iter()
+                .any(|e| e.message.contains("without a `return`")),
             "expected missing-return diag, got {:?}",
             errs
         );
@@ -214,7 +217,8 @@ mod tests {
         let outer = HirBlock::new(vec![while_stmt], sp());
         let errs = check(outer);
         assert!(
-            errs.iter().any(|e| e.message.contains("missing a return")),
+            errs.iter()
+                .any(|e| e.message.contains("without a `return`")),
             "expected missing-return diag (loop can break via nested \
              block expr), got {:?}",
             errs
@@ -244,7 +248,8 @@ mod tests {
         let outer = HirBlock::new(vec![while_stmt], sp());
         let errs = check(outer);
         assert!(
-            errs.iter().any(|e| e.message.contains("missing a return")),
+            errs.iter()
+                .any(|e| e.message.contains("without a `return`")),
             "expected missing-return diag, got {:?}",
             errs
         );
@@ -274,7 +279,8 @@ mod tests {
         let outer = HirBlock::new(vec![while_stmt], sp());
         let errs = check(outer);
         assert!(
-            errs.iter().any(|e| e.message.contains("missing a return")),
+            errs.iter()
+                .any(|e| e.message.contains("without a `return`")),
             "expected missing-return diag, got {:?}",
             errs
         );

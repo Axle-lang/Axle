@@ -36,159 +36,123 @@ impl SemanticError {
     def_error!(
         async_await_in_loop() = E0721,
         "`await` inside a loop is not supported in an `async fn`",
-        hint = "Hoist the awaited call out of the loop, or move the loop \
-                into a plain function and reach it through `spawn` — a \
-                spawned task owns its own frame, so the loop lives outside \
-                the machine, which is flat and cannot resume mid-body. \
-                Calling such a function directly is E0767 instead."
+        label = "awaited inside this loop",
+        hint = "Await the value before the loop, or move the loop into a plain \
+                function and reach it through `spawn`. Calling that function \
+                directly is E0767."
     );
 
     def_error!(
         async_await_in_protected(ctx: ProtectedScope) = E0722,
         "`await` inside a `{ctx}` block is not supported in an `async fn`",
-        hint = "A suspension exits the function, so the `{ctx}` scope \
-                would trigger at every await. Await before entering the \
-                block and pass the value in."
+        label = "awaited inside this block",
+        hint = "Await before entering the block, then pass the value in. A \
+                suspension leaves the function, so the `{ctx}` block would \
+                run at every `await`."
     );
 
     def_error!(
         async_main() = E0723,
         "`main` cannot be an `async fn`",
-        hint = "The process entry point runs eagerly. Keep `main` \
-                synchronous and await your async functions inside it."
+        hint = "Remove `async` from `main`, and call your async functions from \
+                it with a blocking wait."
     );
 
     def_error!(
         async_without_await() = E0726,
-        "`async fn` without a suspension point — the body never awaits",
-        hint = "Either await something inside (`await f(...)`, \
-                `t.timeout(ms)`, `await Async::sleep(ms)`) or drop the \
-                `async` keyword — a never-suspending machine is a plain \
-                function paying frame and handle overhead for nothing."
+        "`async fn` never suspends, because its body has no `await`",
+        hint = "Add an `await` (for example `await f(...)` or `await \
+                Async::sleep(ms)`), or drop `async` and make it a plain `fn`."
     );
 
     def_error!(
         async_direct_call_to_suspending(name: &str) = E0767,
-        "`{name}` suspends, and an `async fn` cannot call it directly",
-        hint = "Its frame can park — at an `await` of its own, or in a \
-                wait on a channel, a lock, a latch or a blocking call, \
-                which parks the caller's task. Under an `async fn` that \
-                frame and the machine would share one stack, with no \
-                suspend point between them. Reach `{name}` through `spawn`, \
-                use its `…Async` form where it has one and `await` it, or \
-                declare it `async fn` and `await` the call."
+        "`{name}` can suspend, so an `async fn` cannot call it directly",
+        label = "calls `{name}`, which can suspend",
+        hint = "Reach `{name}` through `spawn`, use its `...Async` form and \
+                `await` it, or declare `{name}` as `async fn` and `await` the call."
     );
 
     def_error!(
         async_direct_call_to_unnamed_suspending() = E0767,
-        "this call suspends, and an `async fn` cannot make it directly",
-        hint = "The callee's frame can park — at an `await` of its own, or \
-                in a wait on a channel, a lock, a latch or a blocking call. \
-                Under an `async fn` that frame and the machine would share \
-                one stack, with no suspend point between them. Move the call \
-                into a plain function and reach that function through `spawn`."
+        "This call can suspend, so an `async fn` cannot make it directly",
+        label = "this call can suspend",
+        hint = "Move the call into a plain function, and reach that function \
+                through `spawn`."
     );
 
     def_error!(
         async_synchronized_parks() = E0767,
-        "entering `synchronized` can park, and an `async fn` cannot do it directly",
-        hint = "The block waits for the monitor while another task holds it, \
-                which parks the task driving this machine — with the machine's \
-                frame on its stack and no suspend point between them. Move the \
-                block into a plain function and reach that function through \
-                `spawn`."
+        "Entering `synchronized` can park, so an `async fn` cannot enter it directly",
+        label = "the monitor is taken here",
+        hint = "Move the block into a plain function, and reach that function \
+                through `spawn`."
     );
 
     def_error!(
         synchronized_operand_not_a_reference(found: &str) = E0770,
-        "`synchronized` keys its monitor on the operand's address, and this \
-         operand — `{found}` — carries none",
-        hint = "The block guards an object by its identity, so the operand's \
-                value has to *be* an address. A primitive, a `string` or an \
-                array slot is a value with no address to name, and the block \
-                would take a monitor no other code can reach — exclusion that \
-                reads as real and is not. A `ReentrantLock`, a `ReadWriteLock` \
-                and a `Semaphore` are the same trap from the other side: they \
-                are handles, so `synchronized (myLock)` keys on the handle \
-                rather than on the lock `myLock.lock()` takes. Pass the object \
-                the section protects, or take a lock through its own `lock()`."
+        "`synchronized` needs an object, but this operand is `{found}`, which has no identity",
+        label = "a value with no identity",
+        hint = "Pass the object the section protects, such as `synchronized (account)`. \
+                A number, a `string` or an array slot has no identity to lock, and \
+                a `ReentrantLock`, `ReadWriteLock` or `Semaphore` is a handle: call \
+                its own `lock()` instead."
     );
 
     def_error!(
         async_constructor_suspends(name: &str) = E0767,
-        "the constructor of `{name}` suspends, and an `async fn` cannot \
-         run it directly",
-        hint = "A constructor whose body awaits drives the event loop from \
-                its own native frame; under an `async fn` that frame and the \
-                machine would share one stack, with no suspend point between \
-                them. Build `{name}` in a plain function and reach that \
-                function through `spawn`, or move the `await` out of the \
-                constructor."
+        "The constructor of `{name}` can suspend, so an `async fn` cannot run it directly",
+        label = "constructs `{name}`, which can suspend",
+        hint = "Build `{name}` in a plain function and reach that function through \
+                `spawn`, or remove the `await` from the constructor."
     );
 
     def_error!(
         async_destructor_suspends(name: &str) = E0767,
-        "dropping `{name}` runs a destructor that suspends, and an `async fn` \
-         cannot run it directly",
-        hint = "The compiler runs the destructor where `{name}` goes out of \
-                scope, on this machine's stack. One that parks — in a wait on a \
-                channel, a lock, a latch or a blocking call — would leave the \
-                machine's frame on that stack with no suspend point between \
-                them. Make the destructor non-parking, or build and drop \
-                `{name}` in a plain function and reach that function through \
-                `spawn`."
+        "Dropping `{name}` runs a destructor that can suspend, so an `async fn` cannot drop it directly",
+        hint = "The destructor runs where `{name}` leaves scope. Make it \
+                non-suspending, or build and drop `{name}` in a plain function \
+                and reach that function through `spawn`."
     );
 
     def_error!(
         async_call_through_an_unnameable_target() = E0767,
-        "this call's target is not a body the compiler can name, and an \
-         `async fn` cannot make it",
-        hint = "A call through a function value names no body this program \
-                can read, so whether the callee leaves the stack at an \
-                `await` cannot be decided — and a frame this machine shared \
-                with it would park with no suspend point between them. Call \
-                the function by name if it is a plain `fn` that does not \
-                await, or move the call into a plain function and reach that \
+        "This call's target is a function value, so the compiler cannot tell whether it suspends",
+        label = "calls a function value",
+        hint = "Call the function by its name if it is a plain `fn` that does not \
+                `await`, or move the call into a plain function and reach that \
                 function through `spawn`."
     );
 
     def_error!(
         async_call_to_a_frame_holding_an_unnameable_call(name: &str) = E0767,
-        "`{name}` runs a call the compiler cannot name, and an `async fn` \
-         cannot reach it directly",
-        hint = "A call through a function value inside `{name}` names no body \
-                this program can read, so whether that body leaves the stack \
-                at an `await` cannot be decided — and `{name}`'s frame shares \
-                this machine's stack. Reach `{name}` through `spawn`, or call \
-                the value's target by name."
+        "`{name}` calls a function value, so the compiler cannot tell whether it suspends",
+        hint = "Reach `{name}` through `spawn`, or call the function inside it \
+                by its name."
     );
 
     def_error!(
         task_borrows_a_value_its_frame_frees(name: &str) = E0769,
-        "the task borrows `{name}`, which this function keeps, and its handle \
-         leaves the function",
-        hint = "Whoever awaits the handle does so after `{name}`'s owner — this \
-                function — is gone, while the task may still read it. Hand \
-                `{name}` to the task — declare the parameter it fills `own` — or \
-                `await` the handle before returning."
+        "The task borrows `{name}`, and this function returns the task's handle",
+        label = "the handle leaves the function here",
+        hint = "Declare the parameter that `{name}` arrives through as `own`, so \
+                the task owns it, or `await` the handle before returning."
     );
 
     def_error!(
         task_handle_abandoned_while_borrowing(name: &str) = E0769,
-        "the task borrows `{name}`, which this function keeps, and its handle is \
-         never read on a path that leaves the function",
-        hint = "The frame releases `{name}` on its way out while the task may \
-                still read it, and a handle nothing awaits has no one to join \
-                the task. Hand `{name}` to the task — declare the parameter it \
-                fills `own` — or `await` the handle on every path out of the \
-                function, the early `return` and the `throw` included."
+        "The task borrows `{name}`, and its handle is not awaited on every exit",
+        label = "the handle is declared here",
+        hint = "Declare the parameter that `{name}` arrives through as `own`, so \
+                the task owns it, or `await` the handle on every path out of the \
+                function, including `return` and `throw`."
     );
 
     def_error!(
         async_arena_alloc() = E0725,
-        "arena allocation is not supported in an `async fn` body",
-        hint = "The arena resets at every function exit and a suspension \
-                IS an exit — the value would dangle across the `await`. \
-                Use `new` (owned heap) instead."
+        "Arena allocation is not supported in an `async fn` body",
+        label = "allocated in the arena here",
+        hint = "Allocate with `new` instead. The arena is released at every \
+                suspension, so a value in it would dangle after an `await`."
     );
 }

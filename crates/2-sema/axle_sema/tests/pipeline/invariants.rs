@@ -356,7 +356,8 @@ fn test_if_only_one_branch_returns_rejected() {
     );
     let errs = result.unwrap_err();
     assert!(
-        errs.iter().any(|e| e.message.contains("missing a return")),
+        errs.iter()
+            .any(|e| e.message.contains("without a `return`")),
         "expected missing-return diagnostic in {:?}",
         errs
     );

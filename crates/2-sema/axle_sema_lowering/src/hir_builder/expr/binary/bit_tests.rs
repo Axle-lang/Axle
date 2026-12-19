@@ -299,7 +299,7 @@ fn test_bit_shr_count_of_another_scalar_type_emits_e0001() {
     );
     assert_eq!(codes(&ctx), vec![ErrorCode::E0001]);
     assert!(
-        format!("{:?}", ctx.errors).contains("Shift count for u32x16"),
+        format!("{:?}", ctx.errors).contains("Shift count for `u32x16`"),
         "got {:?}",
         ctx.errors
     );

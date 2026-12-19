@@ -28,56 +28,51 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         spawn_borrows_caller_local(name: &str) = E0509,
-        "`spawn` argument borrows caller-local '{name}' — the spawned \
-         task runs on its own stack and can outlive this frame, leaving \
-         the pointer dangling",
-        hint = "Pass the value by ownership (clone or move onto the heap) \
-                instead of `&{name}`; a reference to a caller-local can't \
-                outlive the frame that owns it."
+        "`spawn` argument borrows the caller's local `{name}`, which the task may outlive",
+        label = "borrowed from this frame",
+        hint = "Pass `{name}` by ownership instead, cloning it or moving it to the \
+                heap. A reference to a local cannot outlive the frame that owns it."
     );
 
     def_error!(
         launch_argument_borrowed(name: &str) = E0509,
-        "`{name}` is only borrowed here, and a thread or task launched with it \
-         keeps reading it after the call that lent it has ended",
-        hint = "Hold '{name}' as a `Shared<T>` so the task keeps a count of its \
-                own, or take it as `own` and hand it over: the task then becomes \
-                its only owner and releases it when it ends."
+        "`{name}` is only borrowed here, but the thread or task launched with it keeps reading it",
+        label = "borrowed here, not handed over",
+        hint = "Hold `{name}` as a `Shared<T>`, so the task keeps its own count, or \
+                take it as `own` and hand it over. The task then owns it and \
+                releases it when it ends."
     );
 
     def_error!(
         await_consumed_future(name: &str) = E0510,
-        "'{name}' is consumed a second time — a `Future<T>` handle is one-shot",
-        hint = "Bind the result once: `let v = await {name};`, then reuse \
-                `v`. Re-consuming the same handle reads through a drained \
-                slot."
+        "`{name}` is awaited a second time, but a `Future<T>` can be awaited only once",
+        label = "consumed again here",
+        hint = "Await `{name}` once, with `let v = await {name};`, and use `v` \
+                for every later read."
     );
 
     def_error!(
         await_non_future(found: &str) = E0728,
-        "`await` on a `{found}` — `await` takes a `Future<T>`",
-        hint = "Only a call to an `async fn` or a `spawn` yields a \
-                `Future<T>`. If the value is already resolved (e.g. the \
-                result of `t.timeout(ms)`), drop the `await`."
+        "`await` needs a `Future<T>`, but this value is a `{found}`",
+        label = "not a future",
+        hint = "Only a call to an `async fn` or a `spawn` yields a `Future<T>`. A \
+                value that is already resolved, such as the result of \
+                `t.timeout(ms)`, needs no `await`."
     );
 
     def_error!(
         handle_type_not_portable(verb: &str, found: &str) = E0729,
-        "`{verb}` of a `{found}` — its result type can't ride the uniform \
-         `i64` handle ABI",
-        hint = "The spawn thunk widens the result to an `i64` and `await` \
-                narrows it back. Scalars, strings, raw `ptr`s, heap, shared, \
-                weak and borrowed pointers, class values and stdlib handles, \
-                tuples and arrays round-trip; a SIMD vector, a function \
-                value, a range, a nullable and a nested `Future` do not. \
-                Return one of the former — a class wrapping the value, \
-                built with `new`, carries any of the latter."
+        "`{verb}` of a `{found}` is not allowed, because its result cannot cross a task boundary",
+        hint = "Return a number, `bool`, `char`, `string`, pointer, class, tuple or \
+                array instead. A SIMD vector, a function value, a range, a nullable \
+                or a nested `Future` cannot leave a task, so wrap it in a class \
+                built with `new` and return that."
     );
 
     def_error!(
         future_handle_crosses_launch(verb: &str, found: &str) = E0729,
-        "`{verb}` hands a `{found}` to another task — a `Future<T>` handle does not \
-         leave the task, thread or loop that minted it",
+        "`{verb}` passes a `{found}` to another task, but a `Future<T>` cannot leave the task that created it",
+        label = "a future handed to another task",
         hint = "A handle is a key into its minter's own table, and the key does not \
                 migrate: on another carrier it names nothing. Consume it here \
                 (`let v = await f;`) and pass the value, or launch the work from the \
@@ -86,7 +81,7 @@ impl SemanticError {
 
     def_error!(
         timeout_arity(got: usize) = E0006,
-        "`timeout` takes exactly 1 argument (timeout in ms), got {got}",
+        "`timeout` takes one argument, the time in milliseconds, but got {got}",
         hint = "Write `t.timeout(500)` — it yields the handle's value, or \
                 throws `TimeoutException` on expiry (catch it with \
                 `try`/`catch`)."
@@ -94,57 +89,54 @@ impl SemanticError {
 
     def_error!(
         join_on_future() = E0719,
-        "`join()` is not a `Future<T>` verb — a future is consumed with `await`",
-        hint = "Write `let v = await t;`. `join()` blocks the calling thread \
-                and belongs to `Thread`, which owns a platform thread; a \
-                future parks cooperatively on the event loop and frees its \
-                thread while it waits."
+        "`join()` is not a method of `Future<T>`",
+        label = "`join` called on a future",
+        hint = "Write `let v = await t;` to consume a future. `join()` is for \
+                `Thread`: it blocks the calling thread until the thread ends."
     );
 
     def_error!(
         await_on_thread() = E0719,
-        "`await` is not a `Thread` verb — a thread is consumed with `join()`",
-        hint = "Write `t.join()`. A `Thread` owns a platform thread and is \
-                waited for by blocking; `await` parks cooperatively and \
-                belongs to `Future<T>`."
+        "`await` is not a method of `Thread`",
+        label = "`await` applied to a thread",
+        hint = "Write `t.join()` to wait for a thread. `await` is for `Future<T>`, \
+                which parks the task without blocking its thread."
     );
 
     def_error!(
         future_method_not_found(method: &str) = E0001,
-        "`Future<T>` has no method '{method}'",
-        hint = "A future is consumed with `await`; its methods are the \
-                non-consuming `.isAlive()` and the bounded `.timeout(ms)`. \
-                `.join()` belongs to `Thread`."
+        "`Future<T>` has no method `{method}`",
+        hint = "A future is consumed with `await`. Its other methods are the \
+                non-consuming `.isAlive()` and the bounded `.timeout(ms)`."
     );
 
     def_error!(
         is_alive_arity(got: usize) = E0006,
-        "`isAlive` takes no arguments, got {got}",
+        "`isAlive` takes no arguments, but got {got}",
         hint = "Write `t.isAlive()` — it is a non-consuming liveness peek."
     );
 
     def_error!(
         spawn_requires_call() = E0001,
-        "`spawn` requires a function, method, or constructor call",
-        hint = "Use `spawn f(args)`, `spawn obj.method(args)`, or `spawn new T(args)` — \
-                bare values can't be scheduled."
+        "`spawn` needs a function, method or constructor call",
+        label = "not a call",
+        hint = "Write `spawn f(args)`, `spawn obj.method(args)` or `spawn new T(args)`. \
+                A bare value cannot be scheduled."
     );
 
     def_error!(
         thread_run_requires_entry(verb: &str) = E0006,
-        "`{verb}` requires an entry function and its arguments",
-        hint = "Write `{verb}(f, args…)` — `f` names the function the new \
-                thread runs, and the values after it are what `f` is called \
-                with."
+        "`{verb}` needs an entry function and its arguments",
+        hint = "Write `{verb}(f, args…)`, where `f` is the function the new thread \
+                runs and the values after it are passed to `f`."
     );
 
     def_error!(
         thread_run_entry_not_named(verb: &str) = E0001,
-        "`{verb}` requires a named function or static method as its entry",
-        hint = "Write `{verb}(f, args…)` with `f` a function name. A \
-                closure or a function value carries an environment, and a \
-                thread's entry is one word of code called with the argument \
-                block — pass the values it should see as `{verb}` arguments \
-                instead."
+        "`{verb}` needs a named function or static method as its entry",
+        label = "not a named function",
+        hint = "Pass a function name as `f`, as in `{verb}(f, args…)`. A closure or \
+                a function value carries an environment a thread cannot receive, so \
+                pass the values it needs as arguments after `f`."
     );
 }

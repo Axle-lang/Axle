@@ -20,6 +20,6 @@ pub mod diag;
 pub mod msg;
 
 pub use code::ErrorCode;
-pub use diag::{NameKind, SemanticError, SemanticErrorData};
+pub use diag::{NameKind, SemanticError, SemanticErrorData, DEFAULT_PRIMARY_LABEL};
 
 pub use diag::program_start_span;

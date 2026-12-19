@@ -55,12 +55,36 @@ codegen
 
 | Phase | Where the wording lives | Shape |
 |---|---|---|
-| sema | `SemanticError::*` factories in `crates/2-sema/axle_sema_core/src/error/msg/<topic>.rs`, minted by the `def_error!` macro in `crates/2-sema/axle_sema_core/src/error/diag.rs` | `def_error!(name(args) = E0xxx, "message", hint = "hint")`; the span is appended as the last parameter |
+| sema | `SemanticError::*` factories in `crates/2-sema/axle_sema_core/src/error/msg/<topic>.rs`, minted by the `def_error!` macro in `crates/2-sema/axle_sema_core/src/error/diag.rs` | `def_error!(name(args) = E0xxx, "message", label = "note", hint = "hint")`; `label` and `hint` are each optional, the span is appended as the last parameter |
 | codegen | `axle_codegen_lowering::error::msg::*` constants and factories, next to the `CodegenError` enum | a `String` handed to `CodegenError::Internal` / `Unsupported` |
 
 A factory that needs prose built at run time (a pretty-printed type, a list) stays
-hand-written in its `msg/*.rs` module; `SemanticError::type_mismatch(message, span)`
-is one.
+hand-written in its `msg/*.rs` module, and is always one chain in the same order:
+
+```rust
+SemanticError::new(ErrorCode::E0011, message, span)
+    .with_primary_label("not a known annotation")
+    .with_hint(hint)
+```
+
+## What one report says
+
+```text
+[E0501] Error: Use of `buf` after it was consumed by an `own` argument earlier on this path
+   ╭─[ prog.axle:7:12 ]
+ 7 │     return buf[0] as i32;
+   │            ─┬─
+   │             ╰─── used here, after the call that took it
+   │ Help: Move the read above the consuming call, or clone the value before passing it.
+```
+
+| Part | Says | Written |
+|---|---|---|
+| message (header) | the problem, once | one sentence, sentence case, no final period, code and names in backticks |
+| label (under the span) | what that piece of source is or did, never the message again | 2 to 8 words, lower case, no final period; an error without one shows `here` |
+| help (hint) | what to do | an imperative sentence, with the fix spelled in code where there is one |
+
+The label is `SemanticError::primary_label`; the CLI reads it and prints the message only in the header.
 
 No multi-line `format!(` at a diagnostic site. Every message is a factory (CONV-008).
 
