@@ -348,6 +348,7 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::verdict::FillElision;
     use std::collections::HashSet;
 
     use axle_common::DataInit;
@@ -705,7 +706,7 @@ mod tests {
                     HirExprKind::ArrayRepeat {
                         value: Box::new(fresh_object()),
                         count: Box::new(int(8)),
-                        uninit_ok: false,
+                        fill_elision: FillElision::Written,
                         strategy: HirAllocStrategy::default(),
                         fill_byte: None,
                         headered: true,

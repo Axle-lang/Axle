@@ -177,9 +177,10 @@ mod tests {
             i64::MIN + 1,
             i64::MAX - 1,
         ] {
+            let canonical = strength_reduce::signed_magic_64(d);
             assert_eq!(
                 signed_magic_64(d),
-                strength_reduce::signed_magic_64(d),
+                (canonical.multiplier, canonical.shift),
                 "local magic pair diverged from axle_common for d={d}"
             );
         }

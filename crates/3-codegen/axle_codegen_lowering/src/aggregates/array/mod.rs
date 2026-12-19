@@ -18,7 +18,7 @@ mod repeat;
 pub(crate) use concat::array_concat;
 pub(crate) use heap_init::heap_array_init;
 pub(crate) use init::array_init;
-pub(crate) use repeat::{array_repeat, ArrayRepeatPlan, BufferLayout, InitialContent};
+pub(crate) use repeat::{array_repeat, ArrayRepeatPlan, BufferLayout};
 
 // Reused by `mem::new_array` and `loops::bulk` to fold a constant extent to
 // one literal (LLVM rejects `mul`/`add` constant expressions in bitcode).

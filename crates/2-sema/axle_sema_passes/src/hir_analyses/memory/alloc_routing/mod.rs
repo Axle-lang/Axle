@@ -5,7 +5,7 @@
 //! strategy and dispatches to the matching emission path.
 //!
 //! Pre-condition : `transforms::unzeroed_alloc` has already flipped
-//! `ArrayRepeat.uninit_ok` where applicable so the classifier sees
+//! `ArrayRepeat.fill_elision` where applicable so the classifier sees
 //! the final shape.
 //!
 //! Post-condition : every reachable allocation site has a non-default
@@ -14,11 +14,14 @@
 mod fill_tier;
 #[cfg(test)]
 mod frontend_tests;
+mod journal;
 mod release_plan;
 mod router;
 mod strategy;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod twisted_tests;
 
 pub(crate) use release_plan::{
     array_buffer_strategy, array_repeat_freed_when_uninit, classify_array_buffer_init,

@@ -179,7 +179,7 @@ fn finish_array(
             ty,
             HirExprKind::HeapArrayInit {
                 elements: hir_elems,
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
             },
         );
     }

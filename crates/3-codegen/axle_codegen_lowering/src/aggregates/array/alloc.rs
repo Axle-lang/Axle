@@ -76,9 +76,9 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
 /// constant and `elem` has a storage size; `None` otherwise (the caller falls
 /// back to the generic malloc path).
 ///
-/// `strategy` is the sema-stamped tier (`HugeCalloc` is
-/// `__axle_runtime_huge_calloc`, `LibcCalloc` is `calloc`). A `HugeCalloc`
-/// buffer is freed by `__axle_runtime_huge_free` and a `LibcCalloc` one by
+/// `strategy` is the sema-stamped tier (`HugeZeroed` is
+/// `__axle_runtime_huge_calloc`, `LibcZeroed` is `calloc`). A `HugeZeroed`
+/// buffer is freed by `__axle_runtime_huge_free` and a `LibcZeroed` one by
 /// `libc::free`, so the allocation must match the stamp.
 pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -119,8 +119,8 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
 /// survives into the binary at `-O0`. A dynamic count takes the checked
 /// `count * sizeof(elem)` product.
 ///
-/// `strategy` is the sema-stamped tier (`HugeAlloc` is
-/// `__axle_runtime_huge_alloc`, `LibcMalloc` is `malloc`), so the buffer is freed
+/// `strategy` is the sema-stamped tier (`HugeUnzeroed` is
+/// `__axle_runtime_huge_alloc`, `LibcUnzeroed` is `malloc`), so the buffer is freed
 /// by the allocator sema paired at scope exit.
 pub(super) fn new_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -136,7 +136,7 @@ pub(super) fn new_array_buffer<'ctx, 'hir>(
         return Ok(ptr);
     }
 
-    // Sema stamps `HugeAlloc` only for a positive-constant count, handled above;
+    // Sema stamps `HugeUnzeroed` only for a positive-constant count, handled above;
     // at a dynamic site it would malloc through libc and free through `munmap`.
     if ops.is_huge() {
         return Err(internal_err(msg::NEW_ARRAY_BUFFER_HUGE_DYNAMIC));

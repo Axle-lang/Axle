@@ -272,10 +272,10 @@ fn gcd(mut a: u32, mut b: u32) -> u32 {
 /// node.
 fn allocation_is_aligned(strategy: HirAllocStrategy) -> bool {
     match strategy {
-        HirAllocStrategy::LibcMalloc
-        | HirAllocStrategy::LibcCalloc
-        | HirAllocStrategy::HugeAlloc
-        | HirAllocStrategy::HugeCalloc => true,
+        HirAllocStrategy::LibcUnzeroed
+        | HirAllocStrategy::LibcZeroed
+        | HirAllocStrategy::HugeUnzeroed
+        | HirAllocStrategy::HugeZeroed => true,
         HirAllocStrategy::ArenaBump
         | HirAllocStrategy::StackAlloca
         | HirAllocStrategy::SharedAlloc
@@ -364,7 +364,7 @@ mod tests {
             0,
             bytes_array(),
             Mutability::Immutable,
-            malloc(HirAllocStrategy::LibcMalloc),
+            malloc(HirAllocStrategy::LibcUnzeroed),
         ));
         bases.record_decl(&decl(
             1,
@@ -429,7 +429,7 @@ mod tests {
                 1,
                 words_ty.clone(),
                 Mutability::Mutable,
-                reinterpret_as(words_ty.clone(), malloc(HirAllocStrategy::LibcMalloc)),
+                reinterpret_as(words_ty.clone(), malloc(HirAllocStrategy::LibcUnzeroed)),
             ));
             bases.index_alignment(&words(HirType::U32))
         };
@@ -507,10 +507,10 @@ mod tests {
     #[test]
     fn test_allocation_is_aligned_only_for_the_malloc_family() {
         for aligned in [
-            HirAllocStrategy::LibcMalloc,
-            HirAllocStrategy::LibcCalloc,
-            HirAllocStrategy::HugeAlloc,
-            HirAllocStrategy::HugeCalloc,
+            HirAllocStrategy::LibcUnzeroed,
+            HirAllocStrategy::LibcZeroed,
+            HirAllocStrategy::HugeUnzeroed,
+            HirAllocStrategy::HugeZeroed,
         ] {
             assert!(allocation_is_aligned(aligned), "{aligned:?}");
         }

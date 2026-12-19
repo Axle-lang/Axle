@@ -6,7 +6,9 @@ use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
+use axle_hir_core::verdict::{
+    ArrayCountCheck, ArrayCountProof, CountCeiling, FillElision, HirAllocStrategy,
+};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirEnumVariant, HirFunction, HirParameter, HirProgram, HirTypeDef};
@@ -218,7 +220,7 @@ fn compile_repeat_ir(
         HirExprKind::ArrayRepeat {
             value: Box::new(value_e),
             count: Box::new(count_e),
-            uninit_ok: false,
+            fill_elision: FillElision::Written,
             strategy,
             fill_byte,
             headered: false,
@@ -284,7 +286,7 @@ fn array_repeat_zero_init_large_uses_calloc() {
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         40_000,
-        HirAllocStrategy::LibcCalloc,
+        HirAllocStrategy::LibcZeroed,
         Some(0),
     );
     assert!(
@@ -304,14 +306,14 @@ fn array_repeat_zero_init_large_uses_calloc() {
     );
 }
 
-/// [`compile_repeat_ir`] with `uninit_ok` threaded, for the heap paths whose fill
+/// [`compile_repeat_ir`] with `fill_elision` threaded, for the heap paths whose fill
 /// is skipped.
 fn compile_repeat_ir_uninit(
     elem_ty: HirType,
     value: HirExprKind,
     count: i128,
     strategy: axle_hir_core::verdict::HirAllocStrategy,
-    uninit_ok: bool,
+    fill_elision: FillElision,
 ) -> String {
     let count_e = HirExpr::new(
         HirNodeId::new(0),
@@ -319,7 +321,7 @@ fn compile_repeat_ir_uninit(
         HirType::I32,
         HirExprKind::IntLiteral(count),
     );
-    // `uninit_ok` skips the fill entirely, so its byte is irrelevant.
+    // `fill_elision` skips the fill entirely, so its byte is irrelevant.
     let fill_byte = None;
     let value_e = HirExpr::new(HirNodeId::new(0), Span::dummy(), elem_ty.clone(), value);
     let repeat = HirExpr::new(
@@ -329,7 +331,7 @@ fn compile_repeat_ir_uninit(
         HirExprKind::ArrayRepeat {
             value: Box::new(value_e),
             count: Box::new(count_e),
-            uninit_ok,
+            fill_elision,
             strategy,
             fill_byte,
             headered: false,
@@ -358,7 +360,7 @@ fn compile_repeat_ir_uninit(
     module.ir_text()
 }
 
-/// A stamped `HugeCalloc` calls `__axle_runtime_huge_calloc`, never libc
+/// A stamped `HugeZeroed` calls `__axle_runtime_huge_calloc`, never libc
 /// `calloc`: allocating with libc while the scope-exit free munmaps would pair
 /// mismatched deallocators and corrupt the heap.
 #[test]
@@ -367,22 +369,22 @@ fn test_array_repeat_huge_calloc_uses_huge_allocator() {
         HirType::I32,
         HirExprKind::IntLiteral(0),
         1_000_000,
-        HirAllocStrategy::HugeCalloc,
+        HirAllocStrategy::HugeZeroed,
         Some(0),
     );
     assert!(
         ir.contains("@__axle_runtime_huge_calloc"),
-        "HugeCalloc must lower to __axle_runtime_huge_calloc — IR was:\n{}",
+        "HugeZeroed must lower to __axle_runtime_huge_calloc — IR was:\n{}",
         ir,
     );
     assert!(
         !ir.contains("@calloc("),
-        "HugeCalloc must NOT call libc calloc — IR was:\n{}",
+        "HugeZeroed must NOT call libc calloc — IR was:\n{}",
         ir,
     );
 }
 
-/// A stamped `HugeAlloc` with a non-zero fill calls
+/// A stamped `HugeUnzeroed` with a non-zero fill calls
 /// `__axle_runtime_huge_alloc`, never libc `malloc`, for the same pairing reason.
 #[test]
 fn test_array_repeat_huge_alloc_uses_huge_allocator() {
@@ -391,22 +393,22 @@ fn test_array_repeat_huge_alloc_uses_huge_allocator() {
         // 0x01020304 is not byte-replicable → malloc + fill path.
         HirExprKind::IntLiteral(0x0102_0304),
         1_000_000,
-        HirAllocStrategy::HugeAlloc,
+        HirAllocStrategy::HugeUnzeroed,
         None,
     );
     assert!(
         ir.contains("@__axle_runtime_huge_alloc"),
-        "HugeAlloc must lower to __axle_runtime_huge_alloc — IR was:\n{}",
+        "HugeUnzeroed must lower to __axle_runtime_huge_alloc — IR was:\n{}",
         ir,
     );
     assert!(
         !ir.contains("@malloc("),
-        "HugeAlloc must NOT call libc malloc — IR was:\n{}",
+        "HugeUnzeroed must NOT call libc malloc — IR was:\n{}",
         ir,
     );
 }
 
-/// A stamped `LibcMalloc` with a non-byte-replicable fill above the
+/// A stamped `LibcUnzeroed` with a non-byte-replicable fill above the
 /// stack threshold must allocate via libc `malloc` and fill through
 /// the open-coded `arr.fill.body` loop (memset cannot replicate a
 /// multi-byte pattern).
@@ -416,12 +418,12 @@ fn test_array_repeat_malloc_nonreplicable_uses_fill_loop() {
         HirType::I32,
         HirExprKind::IntLiteral(0x0102_0304),
         40_000,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
         None,
     );
     assert!(
         ir.contains("@malloc("),
-        "LibcMalloc must call libc malloc — IR was:\n{}",
+        "LibcUnzeroed must call libc malloc — IR was:\n{}",
         ir,
     );
     assert!(
@@ -431,12 +433,12 @@ fn test_array_repeat_malloc_nonreplicable_uses_fill_loop() {
     );
     assert!(
         !ir.contains("@__axle_runtime_huge_alloc"),
-        "LibcMalloc must NOT call the huge allocator — IR was:\n{}",
+        "LibcUnzeroed must NOT call the huge allocator — IR was:\n{}",
         ir,
     );
 }
 
-/// `uninit_ok` on a stamped `HugeAlloc` routes to the huge allocator (the
+/// `fill_elision` on a stamped `HugeUnzeroed` routes to the huge allocator (the
 /// tier comes from the strategy, not the fill) and emits no fill at all.
 #[test]
 fn test_array_repeat_uninit_huge_skips_fill() {
@@ -444,17 +446,17 @@ fn test_array_repeat_uninit_huge_skips_fill() {
         HirType::I32,
         HirExprKind::IntLiteral(0),
         1_000_000,
-        HirAllocStrategy::HugeAlloc,
-        true,
+        HirAllocStrategy::HugeUnzeroed,
+        FillElision::Elided,
     );
     assert!(
         ir.contains("@__axle_runtime_huge_alloc"),
-        "uninit HugeAlloc must lower to __axle_runtime_huge_alloc — IR was:\n{}",
+        "uninit HugeUnzeroed must lower to __axle_runtime_huge_alloc — IR was:\n{}",
         ir,
     );
     assert!(
         !ir.contains("arr.fill.body") && !ir.contains("llvm.memset"),
-        "uninit_ok must skip every fill — IR was:\n{}",
+        "an elided fill must skip every fill — IR was:\n{}",
         ir,
     );
 }
@@ -482,7 +484,7 @@ fn test_array_repeat_arena_strategy_is_internal_error() {
         HirExprKind::ArrayRepeat {
             value: Box::new(value_e),
             count: Box::new(count_e),
-            uninit_ok: false,
+            fill_elision: FillElision::Written,
             strategy: HirAllocStrategy::ArenaBump,
             // Rejected on the strategy before any fill is emitted.
             fill_byte: None,
@@ -696,7 +698,7 @@ fn test_tuple_init_allocas_and_stores_fields() {
 }
 
 /// `fn mk(n : i32) : owned<i32> { return i32[n](0x01020304); }`: a **dynamic**
-/// count with a non-byte-replicable fill on `LibcMalloc`. Stack and calloc both
+/// count with a non-byte-replicable fill on `LibcUnzeroed`. Stack and calloc both
 /// need a constant count, so this reaches `new_array_buffer`'s dynamic path,
 /// where the checked-overflow byte size makes a huge `n` trap instead of wrapping
 /// into an undersized allocation the fill loop writes past.
@@ -723,8 +725,8 @@ fn test_array_repeat_dynamic_count_uses_checked_size_and_fill_loop() {
         HirExprKind::ArrayRepeat {
             value: Box::new(value_e),
             count: Box::new(count_e),
-            uninit_ok: false,
-            strategy: HirAllocStrategy::LibcMalloc,
+            fill_elision: FillElision::Written,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             fill_byte: None,
             headered: false,
             count_proof: Default::default(),
@@ -783,7 +785,7 @@ fn test_array_repeat_memset_fill_at_threshold_uses_inline_memset() {
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         64,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
         Some(0),
     );
     assert!(
@@ -903,7 +905,7 @@ fn test_array_repeat_replicable_fill_byte_uses_memset_not_fill_loop() {
         HirType::I32,
         HirExprKind::IntLiteral(0x0101_0101),
         40_000,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
         Some(1),
     );
     assert!(
@@ -916,7 +918,7 @@ fn test_array_repeat_replicable_fill_byte_uses_memset_not_fill_loop() {
     );
 }
 
-/// `uninit_ok` on a `LibcMalloc` buffer skips the fill as it does on the huge tier:
+/// `fill_elision` on a `LibcUnzeroed` buffer skips the fill as it does on the huge tier:
 /// the allocation is returned as is, with neither a fill loop nor a memset.
 #[test]
 fn test_array_repeat_uninit_malloc_skips_the_fill_loop() {
@@ -924,16 +926,16 @@ fn test_array_repeat_uninit_malloc_skips_the_fill_loop() {
         HirType::I32,
         HirExprKind::IntLiteral(0x0102_0304),
         40_000,
-        HirAllocStrategy::LibcMalloc,
-        true,
+        HirAllocStrategy::LibcUnzeroed,
+        FillElision::Elided,
     );
     assert!(
         ir.contains("@malloc("),
-        "uninit LibcMalloc must still call libc malloc — IR was:\n{ir}",
+        "uninit LibcUnzeroed must still call libc malloc — IR was:\n{ir}",
     );
     assert!(
         !ir.contains("arr.fill.body") && !ir.contains("llvm.memset"),
-        "uninit_ok must skip every fill on the malloc tier — IR was:\n{ir}",
+        "an elided fill must skip every fill on the malloc tier — IR was:\n{ir}",
     );
 }
 
@@ -1052,7 +1054,7 @@ fn test_array_repeat_memset_fill_above_threshold_uses_regular_memset_not_inline(
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         20_000,
-        HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcUnzeroed,
         Some(0),
     );
     assert!(
@@ -1097,8 +1099,8 @@ fn compile_headered_fill_ir(count_proof: ArrayCountProof, fill: u8, data_init: D
         HirExprKind::ArrayRepeat {
             value: Box::new(value_e),
             count: Box::new(count_e),
-            uninit_ok: false,
-            strategy: HirAllocStrategy::LibcMalloc,
+            fill_elision: FillElision::Written,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             fill_byte,
             headered: true,
             count_proof: Box::new(count_proof),

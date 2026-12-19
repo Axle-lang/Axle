@@ -28,7 +28,7 @@ const WORKSPACE_APP_TEMPLATE: &str =
 
 /// Whether a crate is run (`src/main.axle`) or depended on (`src/lib.axle`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CrateKind {
+pub(crate) enum CrateKind {
     Binary,
     Library,
 }
@@ -171,17 +171,12 @@ fn with_fresh_tree(root: &Path, build: impl FnOnce() -> Result<(), String>) -> R
 
 /// Create `<name>/axle.toml` plus the crate's entry source: `src/main.axle`
 /// for a binary, or `src/lib.axle` (exporting a `pub fn`) for a library.
-pub(crate) fn new_command(name: &str, lib: bool) -> Result<(), String> {
+pub(crate) fn new_command(name: &str, kind: CrateKind) -> Result<(), String> {
     validate_package_name(name)?;
     let root = Path::new(name);
     if root.exists() {
         return Err(format!("`{}` already exists", name));
     }
-    let kind = if lib {
-        CrateKind::Library
-    } else {
-        CrateKind::Binary
-    };
     let spec = CrateSpec {
         name,
         kind,
@@ -191,12 +186,16 @@ pub(crate) fn new_command(name: &str, lib: bool) -> Result<(), String> {
     };
     with_fresh_tree(root, || scaffold_crate(root, &spec))?;
 
-    let noun = if lib { "library" } else { "project" };
+    let noun = match kind {
+        CrateKind::Library => "library",
+        CrateKind::Binary => "project",
+    };
     println!("{}", format!("Created {} `{}`", noun, name).green());
     println!("  {}", root.join("axle.toml").display());
     println!("  {}", root.join("src").join(kind.entry_file()).display());
-    if !lib {
-        println!("\nBuild & run:\n  cd {}\n  axle run", name);
+    match kind {
+        CrateKind::Binary => println!("\nBuild & run:\n  cd {}\n  axle run", name),
+        CrateKind::Library => {}
     }
     Ok(())
 }

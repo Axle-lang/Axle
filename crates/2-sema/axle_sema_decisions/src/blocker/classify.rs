@@ -32,6 +32,9 @@ impl Blocker {
             | Blocker::BodyNotAnalysable
             | Blocker::SplitOutOfItsCaller
             | Blocker::HandleClassHasNoStorage
+            | Blocker::ElementsOwnResources
+            | Blocker::BufferGrownByRealloc
+            | Blocker::BufferStoredInDynamicSlot
             | Blocker::NothingToDo
             | Blocker::ProvenButNothingWouldUseIt
             | Blocker::SiblingPointerParameter

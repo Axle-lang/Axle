@@ -8,7 +8,7 @@
 //!
 //! * a **zero** fill repeats what the calloc already did → drop the fill;
 //! * a **non-zero** exhaustive fill overwrites all of it → drop the calloc
-//!   (flip `uninit_ok`, so codegen mallocs raw memory).
+//!   (flip `fill_elision`, so codegen mallocs raw memory).
 //!
 //! The two cases are mutually exclusive by their fill byte, so a single
 //! forward scan settles both. Anything short of an exhaustive cover keeps
@@ -32,7 +32,7 @@ pub(super) fn reconcile(block: &mut HirBlock) {
     }
     for i in 1..block.stmts.len() {
         if fill_covers_whole_buffer(&block.stmts[i - 1], &block.stmts[i]) {
-            block.stmts[i - 1].set_declared_array_uninit_ok();
+            block.stmts[i - 1].set_declared_array_unwritten();
         }
     }
 }
@@ -70,26 +70,28 @@ fn is_dead_zero_fill_after_calloc(prev: &HirStmt, cur: &HirStmt) -> bool {
 
 /// `true` when `init` is a heap-array allocator that produces a
 /// fully zero-initialised buffer. Codegen lowers a `T[N](0)` with
-/// `uninit_ok == false` via `calloc(count, sizeof(elem))`, so the
+/// `fill_elision` `Written` via `calloc(count, sizeof(elem))`, so the
 /// initial bytes are guaranteed zero — see
 /// `array::alloc::try_calloc_buffer`.
 ///
-/// The `uninit_ok` guard makes the dead-fill peephole independent of
+/// The `fill_elision` guard makes the dead-fill peephole independent of
 /// pass order. Codegen's *only* path that leaves an `ArrayRepeat`
-/// buffer uninitialised is `if uninit_ok { malloc without fill }`
+/// buffer uninitialised is a `FillElision::Elided` stamp (malloc without fill)
 /// (`aggregates::array::repeat`). `unzeroed_alloc` runs in
-/// `run_post_check`, after this pre-check pass, so `uninit_ok` is still
-/// `false` here and the behaviour is unchanged. Reading the flag
+/// `run_post_check`, after this pre-check pass, so `fill_elision` is still
+/// `Written` here and the behaviour is unchanged. Reading the flag
 /// anyway keeps the elimination correct should that ordering ever move:
-/// dropping an `ArrayFill { 0 }` in front of an `uninit_ok` buffer
+/// dropping an `ArrayFill { 0 }` in front of an elided-fill buffer
 /// would expose raw heap memory to user code.
 fn is_zero_initialised_alloc(init: &HirExpr) -> bool {
     match &init.kind {
         // `T[N]` (no value) → calloc by default, unless the zero-fill was
-        // dropped (`uninit_ok`), in which case the buffer is raw malloc.
+        // dropped (`fill_elision`), in which case the buffer is raw malloc.
         HirExprKind::ArrayRepeat {
-            value, uninit_ok, ..
-        } => !*uninit_ok && value.is_all_zero_bits(),
+            value,
+            fill_elision,
+            ..
+        } => !fill_elision.is_elided() && value.is_all_zero_bits(),
         // `new T[N]` is zeroed by the allocation itself (a `calloc` or a clear),
         // and its fill is not an `ArrayFill` this peephole could drop; only the
         // explicit `T[N](0)` repeat carries one, so a `NewArray` is left alone.
@@ -139,13 +141,13 @@ fn fill_covers_whole_buffer(prev: &HirStmt, cur: &HirStmt) -> bool {
     let HirExprKind::ArrayRepeat {
         value,
         count,
-        uninit_ok,
+        fill_elision,
         ..
     } = &init.kind
     else {
         return false;
     };
-    if *uninit_ok {
+    if fill_elision.is_elided() {
         return false;
     }
     if !range_covers(&fill.range, count) {

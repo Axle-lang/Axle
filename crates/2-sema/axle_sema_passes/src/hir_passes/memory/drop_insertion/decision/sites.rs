@@ -193,10 +193,10 @@ impl SiteTier {
             HirAllocStrategy::StackAlloca => SiteTier::Frame,
             HirAllocStrategy::ArenaBump => SiteTier::Arena,
             HirAllocStrategy::SharedAlloc => SiteTier::Counted,
-            HirAllocStrategy::LibcCalloc
-            | HirAllocStrategy::HugeCalloc
-            | HirAllocStrategy::LibcMalloc
-            | HirAllocStrategy::HugeAlloc
+            HirAllocStrategy::LibcZeroed
+            | HirAllocStrategy::HugeZeroed
+            | HirAllocStrategy::LibcUnzeroed
+            | HirAllocStrategy::HugeUnzeroed
             | HirAllocStrategy::StdlibFfiHandle => SiteTier::HeapBuffer,
         })
     }

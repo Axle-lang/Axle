@@ -16,17 +16,17 @@ objects never do. The stamp chooses the tier and the release side reads the same
 
 | Buffer | Decided by | Allocator | Released by |
 |---|---|---|---|
-| `T[N](v)` with `N × sizeof(T)` ≥ 2 MiB, non-zero fill | `alloc_routing` → `HugeAlloc` | `__axle_runtime_huge_alloc` | `__axle_runtime_huge_free(base, n)` |
-| `T[N](0)` ≥ 2 MiB | `alloc_routing` → `HugeCalloc` | `__axle_runtime_huge_calloc` | `__axle_runtime_huge_free(base, n)` |
-| `new T[N]` ≥ 2 MiB, zeroed | `alloc_routing` plus `DataInit::Zeroed` → `HugeCalloc` | `__axle_runtime_huge_calloc` | `__axle_runtime_huge_free(base, n)` |
-| `new T[N]` ≥ 2 MiB, overwritten (`Unzeroed`) | `unzeroed_alloc` → `HugeAlloc` | `__axle_runtime_huge_alloc` | `__axle_runtime_huge_free(base, n)` |
+| `T[N](v)` with `N × sizeof(T)` ≥ 2 MiB, non-zero fill | `alloc_routing` → `HugeUnzeroed` | `__axle_runtime_huge_alloc` | `__axle_runtime_huge_free(base, n)` |
+| `T[N](0)` ≥ 2 MiB | `alloc_routing` → `HugeZeroed` | `__axle_runtime_huge_calloc` | `__axle_runtime_huge_free(base, n)` |
+| `new T[N]` ≥ 2 MiB, zeroed | `alloc_routing` plus `DataInit::Zeroed` → `HugeZeroed` | `__axle_runtime_huge_calloc` | `__axle_runtime_huge_free(base, n)` |
+| `new T[N]` ≥ 2 MiB, overwritten (`Unzeroed`) | `unzeroed_alloc` → `HugeUnzeroed` | `__axle_runtime_huge_alloc` | `__axle_runtime_huge_free(base, n)` |
 | dynamic `T[]` binding or field | no static stamp (tier depends on the last stored value) | libc or mapping, whichever served it | `free_dynamic_array_buffer` → mapping registry |
 
 A frame-confined plain-scalar `new T[N]` is decided first: it takes a frame slot or `ArenaBump`, so the huge tier is not reached for it.
 
 ```
  array site, constant total ≥ HUGE_PAGE_MIN_BYTES (2 MiB)
-      │ sema: alloc_routing stamps HugeAlloc / HugeCalloc
+      │ sema: alloc_routing stamps HugeUnzeroed / HugeZeroed
       ▼ codegen: tier_resolver::resolve_tier ──► __axle_runtime_huge_{alloc,calloc}
       │          (the runtime mmaps 2 MiB-aligned, hints THP, records the mapping)
       ▼ scope exit / hand drop: DropArray { free_size: Some(total) }
@@ -76,13 +76,13 @@ The huge allocator backs large **array** allocations, not single-object
 Criterion: constant total byte size **≥ 2 MiB** (`axle_common::limits::HUGE_PAGE_MIN_BYTES`).
 
 - **`T[N](v)` array repeats** — `hir_analyses::alloc_routing` stamps
-  `HirAllocStrategy::HugeAlloc` / `HugeCalloc` when the constant
+  `HirAllocStrategy::HugeUnzeroed` / `HugeZeroed` when the constant
   `N × sizeof(T)` is ≥ 2 MiB ; `aggregates/array/repeat.rs` reads the
   stamped strategy and emits the matching call.
 - **`new T[N]` arrays** — the same `alloc_routing` stamp decides the tier, and
-  the buffer's `DataInit` picks the flavour: `HugeCalloc` while the slots must
+  the buffer's `DataInit` picks the flavour: `HugeZeroed` while the slots must
   start zeroed (the kernel's fresh pages are the zeros, so no `memset` faults
-  them in), `HugeAlloc` once `unzeroed_alloc` proved them overwritten;
+  them in), `HugeUnzeroed` once `unzeroed_alloc` proved them overwritten;
   `mem/new_array.rs` and `aggregates/array/alloc.rs` resolve the allocator
   symbol from it through the single `alloc::tier_resolver::resolve_tier` table
   and never recompute the `count × sizeof` product to re-derive huge-vs-libc
@@ -96,7 +96,7 @@ stay on `malloc` / `calloc`.
 The deallocator is chosen statically: *sema decides, codegen transcribes*.
 
 The scope-exit `HirStmtKind::DropArray` carries a `free_size` that the free side reads:
-- `free_size: Some(byte_size)` for a huge-tier buffer (the `is_huge_tier_alloc` test in `axle_sema_facts::ownership::reclaim`)
+- `free_size: Some(byte_size)` for a huge-tier buffer (the `is_huge_tier_alloc` test in `axle_sema_facts::ownership::reclaim`, which asks the same `axle_sema_facts::ownership::huge_tier` condition the router stamps the tier with)
 - `free_size: None` for libc tier
 
 Drop insertion writes the field: `hir_passes::memory::drop_insertion` copies

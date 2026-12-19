@@ -77,7 +77,7 @@ pub enum Transform {
     /// Optional: it only refines a conservative default, so "did not run" and
     /// "found nothing" are the same state.
     SlotClass,
-    /// Flips `uninit_ok` / `data_init` toward uninitialised, never back.
+    /// Flips `fill_elision` / `data_init` toward uninitialised, never back.
     ///
     /// Optional, for the reason `SlotClass` is.
     UnzeroedAlloc,

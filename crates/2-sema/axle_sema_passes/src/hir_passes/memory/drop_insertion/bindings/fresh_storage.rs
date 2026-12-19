@@ -172,7 +172,7 @@ mod tests {
         let mut buffer = HirNewArray {
             elem: HirType::I64,
             count: Box::new(expr(HirExprKind::Local(LocalId::new(0)))),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::RequireNonNegative,
                 ..Default::default()

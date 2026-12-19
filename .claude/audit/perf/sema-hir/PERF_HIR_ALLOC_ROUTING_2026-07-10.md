@@ -50,7 +50,7 @@ The single classifier `for_each_branch` (`axle_hir/src/expr/project.rs:261` — 
 
 ## Refused
 
-**F5 — do NOT stamp `ArenaBump` on a `NewArray`.** Codegen has **no** array-arena tier: `aggregates/array/repeat.rs:155` hard-errors on `HirAllocStrategy::ArenaBump` (together with `SharedAlloc`), locked by a test. Routing a `NewArray` to the arena on the sema side would produce a miscompile and would violate "sema decides, codegen transcribes". `decide_new_array` (`hir_analyses/memory/alloc_routing/strategy.rs:190`) therefore routes `LibcMalloc` / `HugeAlloc` — never arena. Closed as long as no array-arena tier exists on the codegen side.
+**F5 — do NOT stamp `ArenaBump` on a `NewArray`.** Codegen has **no** array-arena tier: `aggregates/array/repeat.rs:155` hard-errors on `HirAllocStrategy::ArenaBump` (together with `SharedAlloc`), locked by a test. Routing a `NewArray` to the arena on the sema side would produce a miscompile and would violate "sema decides, codegen transcribes". `decide_new_array` (`hir_analyses/memory/alloc_routing/strategy.rs:190`) therefore routes `LibcUnzeroed` / `HugeUnzeroed` — never arena. Closed as long as no array-arena tier exists on the codegen side.
 
 **F9 — do NOT implement.** Escape is explicitly function-local. Downgrading a `shared` on a local view would break the refcount as soon as an alias outside the view exists (double-free / UAF). Classed not recommended.
 

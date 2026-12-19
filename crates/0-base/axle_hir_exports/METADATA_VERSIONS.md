@@ -1653,3 +1653,17 @@ identically. `Reason` rides `Stamped<T>`, which a carried stdlib body holds.
 **What the mis-decode would have cost:** nothing, and this entry keeps that true. The bump
 is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
 see it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 98 — `ArrayRepeat.uninit_ok: bool` becomes `fill_elision: FillElision`
+
+**What changed:** the `bool` field of `HirExprKind::ArrayRepeat` that said the fill was dropped
+is now the two-variant `FillElision` enum (`Written`, `Elided`), at the same position in the
+variant.
+
+**Why the bytes move:** a `bool` is written as one byte, and an enum is written as a variant index,
+which is wider, so every field that follows it in an `ArrayRepeat` shifts.
+
+**What the mis-decode would have cost:** a blob a 97 reader produced would read the first byte of
+`strategy` as the high bytes of the fill verdict and every later field one position out: a wrong
+allocation tier, a wrong `headered` stamp and a wrong count proof on every generic array in a
+carried stdlib body. `PINNED_SCHEMA_VERSION` moves with it.

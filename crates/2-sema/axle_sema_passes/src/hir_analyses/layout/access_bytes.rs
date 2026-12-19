@@ -625,7 +625,7 @@ mod tests {
             HirExprKind::NewArray(axle_hir::expr::HirNewArray {
                 elem: HirType::I8,
                 count: Box::new(leaf(HirType::I32)),
-                strategy: axle_hir_core::verdict::HirAllocStrategy::LibcMalloc,
+                strategy: axle_hir_core::verdict::HirAllocStrategy::LibcUnzeroed,
                 count_proof: Box::default(),
                 data_init: DataInit::default(),
                 supersedes: None,

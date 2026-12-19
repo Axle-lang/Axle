@@ -112,15 +112,14 @@ pub(super) fn is_match_exhaustive(
         return true;
     }
     if matches!(scrutinee_ty, HirType::Bool) {
-        let mut has_true = false;
-        let mut has_false = false;
+        let mut coverage = BoolCoverage::default();
         for arm in arms {
             if arm.guard.is_some() {
                 continue;
             }
-            collect_bool_literals(&arm.pattern, globals, &mut has_true, &mut has_false);
+            collect_bool_literals(&arm.pattern, globals, &mut coverage);
         }
-        return has_true && has_false;
+        return coverage.is_complete();
     }
     false
 }
@@ -211,6 +210,26 @@ pub(super) fn pattern_covers_null(pat: &HirPattern) -> bool {
     }
 }
 
+/// Which values of a `bool` the unguarded arms have pinned.
+#[derive(Default)]
+struct BoolCoverage {
+    true_covered: bool,
+    false_covered: bool,
+}
+
+impl BoolCoverage {
+    fn cover(&mut self, value: bool) {
+        match value {
+            true => self.true_covered = true,
+            false => self.false_covered = true,
+        }
+    }
+
+    fn is_complete(&self) -> bool {
+        self.true_covered && self.false_covered
+    }
+}
+
 /// Walk a pattern looking for `bool`-covering leaves (including those
 /// inside an or-pattern). A `BoolLiteral` covers its value directly; a
 /// `ConstEq` naming a file-scope `const bool` (`match b { YES => … }`) covers
@@ -218,31 +237,19 @@ pub(super) fn pattern_covers_null(pat: &HirPattern) -> bool {
 /// `HirGlobal::init`. Only a file-scope constant reaches a pattern as a
 /// comparison, so no other `ConstEq` carries a value to read. Used by
 /// [`is_match_exhaustive`].
-fn collect_bool_literals(
-    pat: &HirPattern,
-    globals: &[HirGlobal],
-    has_true: &mut bool,
-    has_false: &mut bool,
-) {
-    let mut cover = |value: bool| {
-        if value {
-            *has_true = true;
-        } else {
-            *has_false = true;
-        }
-    };
+fn collect_bool_literals(pat: &HirPattern, globals: &[HirGlobal], coverage: &mut BoolCoverage) {
     match pat {
-        HirPattern::BoolLiteral(b) => cover(*b),
+        HirPattern::BoolLiteral(b) => coverage.cover(*b),
         HirPattern::ConstEq { value, .. } => {
             if let HirExprKind::Global(gid) = &value.kind {
                 if let Some(HirConstValue::Bool(b)) = globals.get(gid.0 as usize).map(|g| &g.init) {
-                    cover(*b);
+                    coverage.cover(*b);
                 }
             }
         }
         HirPattern::Or(branches) => {
             for b in branches {
-                collect_bool_literals(b, globals, has_true, has_false);
+                collect_bool_literals(b, globals, coverage);
             }
         }
         // Enumerated for the same reason as `collect_covered_variants`: a

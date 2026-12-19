@@ -19,7 +19,7 @@ use axle_hir::expr::{HirExpr, HirFieldExpr};
 use axle_codegen_llvm_kernel::ir::{Pointer, Value};
 use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
 
-use super::{cached_struct_field_gep, place_base_ptr};
+use super::{cached_struct_field_gep, place_base_ptr, GepLabels};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::optimization::metadata::branch_weights::{self, BranchProfile};
@@ -66,9 +66,14 @@ fn field_read_base_ptr<'ctx, 'hir>(
     tmp_label: &str,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     match storage {
-        FieldReceiverStorage::InlineArrayElement => {
-            place_base_ptr(cg, receiver, tmp_label, labels::LL_INDEX_GEP)
-        }
+        FieldReceiverStorage::InlineArrayElement => place_base_ptr(
+            cg,
+            receiver,
+            GepLabels {
+                spill: tmp_label,
+                index_gep: labels::LL_INDEX_GEP,
+            },
+        ),
         FieldReceiverStorage::Value => {
             let value = cg.lower_expr(receiver)?;
             cg.as_ptr_or_spill(value, tmp_label)

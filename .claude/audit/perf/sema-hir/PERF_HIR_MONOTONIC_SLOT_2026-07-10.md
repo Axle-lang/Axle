@@ -26,7 +26,7 @@ Captured flags are tracked per local (`lambda_captured`, `monotonic_break/patter
 
 ## U1 — a phantom finding
 
-Removing the `memset` of a dynamic-count buffer (`let buf = i32[n]`) has no target: this case does not exist. Sema **rejects** `T[n]` with a non-literal count (`SemanticError::array_repeat_non_const`, `error/msg/types.rs:262`, raised at `hir_builder/expr/mem/array_repeat.rs:124`); the dynamic array is written `malloc<T>(n)` → `NewArray`, and `decide_new_array` (`hir_analyses/memory/alloc_routing/strategy.rs:190`) takes `LibcMalloc` for a dynamic count; a zeroed buffer narrows to `LibcCalloc` there (`strategy.rs:263`, `fill_tier.rs:14`), so a zero-fill of that shape is a `calloc`, not a `memset` to delete. No zero-fill to remove. (The real double write existed for literal counts — see `hir_passes/idioms/array_idioms/`.)
+Removing the `memset` of a dynamic-count buffer (`let buf = i32[n]`) has no target: this case does not exist. Sema **rejects** `T[n]` with a non-literal count (`SemanticError::array_repeat_non_const`, `error/msg/types.rs:262`, raised at `hir_builder/expr/mem/array_repeat.rs:124`); the dynamic array is written `malloc<T>(n)` → `NewArray`, and `decide_new_array` (`hir_analyses/memory/alloc_routing/strategy.rs:190`) takes `LibcUnzeroed` for a dynamic count; a zeroed buffer narrows to `LibcZeroed` there (`strategy.rs:263`, `fill_tier.rs:14`), so a zero-fill of that shape is a `calloc`, not a `memset` to delete. No zero-fill to remove. (The real double write existed for literal counts — see `hir_passes/idioms/array_idioms/`.)
 
 ---
 

@@ -63,10 +63,11 @@ pub(crate) struct ModuleCg<'ctx> {
     /// are addressed by symbol name or captured directly, so they shift no
     /// observed `FunctionId.0`.
     functions: Vec<Function<'ctx>>,
-    /// Set by [`Self::freeze`] between pass 2 and pass 3, mirroring sema's
-    /// `IdTable::frozen`: a later push would shift indices callers already
-    /// lowered observed, silent IR corruption. Enforced in release builds too.
-    frozen: bool,
+    /// Moved to [`FunctionTableWindow::Frozen`] by [`Self::freeze`] between pass 2
+    /// and pass 3, mirroring sema's `IdTable::frozen`: a later push would shift
+    /// indices callers already lowered observed, silent IR corruption. Enforced
+    /// in release builds too.
+    function_table: FunctionTableWindow,
     /// String-literal globals indexed by `StringId.0` (dense: sema interns them
     /// monotonically), `None` until
     /// [`crate::expr::leaves::string_literal::lower`] first
@@ -104,6 +105,15 @@ pub(crate) struct ModuleCg<'ctx> {
     pub(crate) tbaa: TbaaTree<'ctx>,
 }
 
+/// Whether [`ModuleCg::declare_function`] may still append.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FunctionTableWindow {
+    /// Pass 2 is declaring functions; ids are still being handed out.
+    Building,
+    /// Pass 3 has begun: every observed `FunctionId` index is final.
+    Frozen,
+}
+
 impl<'ctx> ModuleCg<'ctx> {
     /// A bundle with an empty, unfrozen function table.
     pub(crate) fn new(
@@ -117,7 +127,7 @@ impl<'ctx> ModuleCg<'ctx> {
             builder,
             type_mapper,
             functions: Vec::new(),
-            frozen: false,
+            function_table: FunctionTableWindow::Building,
             string_globals: Vec::new(),
             arena_globals: None,
             thunk_counter: 0,
@@ -141,7 +151,7 @@ impl<'ctx> ModuleCg<'ctx> {
     /// pass 3 must not call it.
     pub(crate) fn declare_function(&mut self, f: Function<'ctx>) {
         assert!(
-            !self.frozen,
+            self.function_table == FunctionTableWindow::Building,
             "ModuleCg::declare_function called after freeze \
              (function table is write-once between pass 2 and pass 3)"
         );
@@ -151,6 +161,6 @@ impl<'ctx> ModuleCg<'ctx> {
     /// Lock the function table at the pass 2 / pass 3 boundary; a later
     /// [`Self::declare_function`] panics.
     pub(crate) fn freeze(&mut self) {
-        self.frozen = true;
+        self.function_table = FunctionTableWindow::Frozen;
     }
 }

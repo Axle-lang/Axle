@@ -28,7 +28,7 @@ mod tests {
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
-    use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy, HirLenSource};
+    use axle_hir_core::verdict::{AccessBytes, FillElision, HirAllocStrategy, HirLenSource};
 
     use super::*;
     use crate::expr::{HirArithBinary, HirAwaitTimeout, HirExpr, HirExprKind, HirNullCoalesce};
@@ -218,7 +218,7 @@ mod tests {
             HirExprKind::ArrayRepeat {
                 value: Box::new(leaf(3)),
                 count: Box::new(leaf(4)),
-                uninit_ok: false,
+                fill_elision: FillElision::Written,
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
@@ -275,7 +275,7 @@ mod tests {
             HirExprKind::ArrayRepeat {
                 value: Box::new(leaf(1)),
                 count: Box::new(leaf(2)),
-                uninit_ok: false,
+                fill_elision: FillElision::Written,
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,

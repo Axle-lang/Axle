@@ -12,7 +12,8 @@
 //! [`super::magic_div`]. Called from
 //! [`crate::ops::arith::arith_int`].
 
-use axle_common::{strength_reduce, IntBits};
+use axle_common::strength_reduce::{self, SignedMagic};
+use axle_common::IntBits;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::ScalarSignedness;
 
@@ -34,16 +35,16 @@ struct ConstDivision<'ctx> {
 }
 
 /// Rewrites a constant-divisor `/` `%` into a multiply/shift sequence; `None`
-/// when `r` is not a constant this handles (the caller keeps the guarded
+/// when the divisor is not a constant this handles (the caller keeps the guarded
 /// `sdiv`/`srem`).
 ///
 /// - **Positive power of two** (`2^k`): shifts. Signed division rounds
 ///   toward zero, so it uses the sign-bias form
-///   `q = (l + ((l >>ₛ W−1) >>ᵤ W−k)) >>ₛ k` (exact for every input incl.
-///   `INT_MIN`); `%` is `l − (q << k)`. Unsigned is the plain `>>ᵤ` / `&`.
+///   `q = (n + ((n >>ₛ W−1) >>ᵤ W−k)) >>ₛ k`, `n` the dividend (exact for every input incl.
+///   `INT_MIN`); `%` is `n − (q << k)`. Unsigned is the plain `>>ᵤ` / `&`.
 /// - **Any other constant** (`|d| ≥ 2`, signed): a magic-multiply.
-///   `q = (mulhiₛ(l, M) [± l]) >>ₛ s` then `+ signbit`, with `(M, s)` the
-///   [`strength_reduce::signed_magic_64`] constants for `d`; `%` is `l − q·d`. Exact for
+///   `q = (mulhiₛ(n, M) [± n]) >>ₛ s` then `+ signbit`, with `(M, s)` the
+///   [`strength_reduce::signed_magic_64`] constants for `d`; `%` is `n − q·d`. Exact for
 ///   every input, `INT_MIN` and negative `d` included. The magic table is
 ///   64-bit; a narrow operand (`iN`, N < 64) is sign-extended to i64,
 ///   lowered by the same magic, and the i64 result truncated back to `iN`
@@ -59,30 +60,35 @@ pub(crate) fn const_int_div_strength_reduce<'ctx, 'hir>(
     operands: ArithOperands<Int<'ctx>>,
     signedness: ScalarSignedness,
 ) -> Result<Option<Int<'ctx>>, CodegenError> {
-    let ArithOperands { op, lhs: l, rhs: r } = operands;
+    let ArithOperands {
+        op,
+        lhs: dividend,
+        rhs: divisor_operand,
+    } = operands;
     let signed = signedness.is_signed();
-    let ty = l.repr();
-    let width = ty.bits();
+    let operand_ty = dividend.repr();
+    let width = operand_ty.bits();
 
     // Unsigned: only a power-of-two divisor reduces (to `lshr` / `and`). Read
     // the divisor *unsigned* — a high-bit-set power of two (`u8` 128, `u64` 2^63)
     // is a genuine `2^k`, but its sign-extended i64 would fail the `>= 2` test.
     if !signed {
-        let Some(u) = r.zero_extended() else {
+        let Some(unsigned_divisor) = divisor_operand.zero_extended() else {
             return Ok(None);
         };
-        if u < 2 || !u.is_power_of_two() {
+        if unsigned_divisor < 2 || !unsigned_divisor.is_power_of_two() {
             return Ok(None);
         }
-        let k = u.trailing_zeros();
-        let k_c = cg.ir().const_exact(ty, i128::from(k))?;
+        let log2_divisor = unsigned_divisor.trailing_zeros();
+        let log2_const = cg.ir().const_exact(operand_ty, i128::from(log2_divisor))?;
         let out = match op {
-            ArithOp::Div => cg
-                .ir()
-                .right_shift(l, k_c, Signedness::Unsigned, labels::LL_LSHR)?,
+            ArithOp::Div => {
+                cg.ir()
+                    .right_shift(dividend, log2_const, Signedness::Unsigned, labels::LL_LSHR)?
+            }
             ArithOp::Mod => {
-                let mask = ty.const_bits(u - 1, SignFill::Zeroed);
-                cg.ir().and(l, mask, labels::LL_AND)?
+                let mask = operand_ty.const_bits(unsigned_divisor - 1, SignFill::Zeroed);
+                cg.ir().and(dividend, mask, labels::LL_AND)?
             }
             ArithOp::Add | ArithOp::Sub | ArithOp::Mul => return Ok(None),
         };
@@ -91,41 +97,49 @@ pub(crate) fn const_int_div_strength_reduce<'ctx, 'hir>(
 
     // Signed from here: the divisor's signed value drives both the
     // power-of-two sign-bias form and the magic-multiply fallback.
-    let Some(c) = r.sign_extended() else {
+    let Some(divisor) = divisor_operand.sign_extended() else {
         return Ok(None);
     };
 
     // Positive power of two → sign-biased shift sequence.
-    if c >= 2 && (c as u64).is_power_of_two() {
-        let k = (c as u64).trailing_zeros();
-        let k_c = cg.ir().const_exact(ty, i128::from(k))?;
-        let wm1 = cg.ir().const_exact(ty, i128::from(width - 1))?;
-        let wmk = cg.ir().const_exact(ty, i128::from(width - k))?;
-        let sign = cg
+    if divisor >= 2 && (divisor as u64).is_power_of_two() {
+        let log2_divisor = (divisor as u64).trailing_zeros();
+        let log2_const = cg.ir().const_exact(operand_ty, i128::from(log2_divisor))?;
+        let sign_shift_const = cg.ir().const_exact(operand_ty, i128::from(width - 1))?;
+        let bias_shift_const = cg
             .ir()
-            .right_shift(l, wm1, Signedness::Signed, labels::LL_ASHR)?;
-        let bias = cg
-            .ir()
-            .right_shift(sign, wmk, Signedness::Unsigned, labels::LL_LSHR)?;
-        let biased = cg.ir().int_add(l, bias, labels::LL_ADD)?;
-        let q = cg
-            .ir()
-            .right_shift(biased, k_c, Signedness::Signed, labels::LL_ASHR)?;
+            .const_exact(operand_ty, i128::from(width - log2_divisor))?;
+        let sign_mask = cg.ir().right_shift(
+            dividend,
+            sign_shift_const,
+            Signedness::Signed,
+            labels::LL_ASHR,
+        )?;
+        let bias = cg.ir().right_shift(
+            sign_mask,
+            bias_shift_const,
+            Signedness::Unsigned,
+            labels::LL_LSHR,
+        )?;
+        let biased = cg.ir().int_add(dividend, bias, labels::LL_ADD)?;
+        let quotient =
+            cg.ir()
+                .right_shift(biased, log2_const, Signedness::Signed, labels::LL_ASHR)?;
         let out = match op {
-            ArithOp::Div => q,
+            ArithOp::Div => quotient,
             ArithOp::Mod => {
-                let q_shifted = cg.ir().left_shift(q, k_c, labels::LL_SHL)?;
-                cg.ir().int_sub(l, q_shifted, labels::LL_SUB)?
+                let rounded_down = cg.ir().left_shift(quotient, log2_const, labels::LL_SHL)?;
+                cg.ir().int_sub(dividend, rounded_down, labels::LL_SUB)?
             }
             ArithOp::Add | ArithOp::Sub | ArithOp::Mul => return Ok(None),
         };
         return Ok(Some(out));
     }
 
-    // Any other divisor → magic-multiply (`d ∉ {−1,0,1}`). Narrow widths reuse
-    // the proven 64-bit magic by value: `sext` to i64 preserves the value, and
-    // the quotient of an iN-range dividend fits back in iN.
-    if c == 0 || c == 1 || c == -1 {
+    // Any other divisor → magic-multiply. Narrow widths reuse the proven
+    // 64-bit magic by value: `sext` to i64 preserves the value, and the
+    // quotient of an iN-range dividend fits back in iN.
+    if has_dedicated_lowering(divisor) {
         return Ok(None);
     }
     if width == 64 {
@@ -133,8 +147,8 @@ pub(crate) fn const_int_div_strength_reduce<'ctx, 'hir>(
             cg,
             ConstDivision {
                 op,
-                dividend: l,
-                divisor: c,
+                dividend,
+                divisor,
             },
         );
     }
@@ -142,17 +156,25 @@ pub(crate) fn const_int_div_strength_reduce<'ctx, 'hir>(
         return Ok(None);
     }
     let i64_ty = cg.types().int(IntBits::B64);
-    let l64 = cg.ir().int_s_extend(l, i64_ty, labels::LL_SEXT)?;
+    let dividend_i64 = cg.ir().int_s_extend(dividend, i64_ty, labels::LL_SEXT)?;
     let division = ConstDivision {
         op,
-        dividend: l64,
-        divisor: c,
+        dividend: dividend_i64,
+        divisor,
     };
-    let Some(out64) = magic_div_i64(cg, division)? else {
+    let Some(quotient_i64) = magic_div_i64(cg, division)? else {
         return Ok(None);
     };
-    let out = cg.ir().int_truncate(out64, ty, labels::LL_TRUNC)?;
+    let out = cg
+        .ir()
+        .int_truncate(quotient_i64, operand_ty, labels::LL_TRUNC)?;
     Ok(Some(out))
+}
+
+/// Whether a signed divisor is one the magic multiply never sees: `0` traps, `1`
+/// is the identity and `-1` negates, each lowered on its own path.
+fn has_dedicated_lowering(divisor: i64) -> bool {
+    matches!(divisor, -1..=1)
 }
 
 /// The 64-bit magic-multiply core: lowers `l ⊘ c` for a signed **i64** `l` and
@@ -171,7 +193,10 @@ fn magic_div_i64<'ctx, 'hir>(
         divisor,
     } = division;
     let ty = dividend.repr();
-    let (magic, shift) = strength_reduce::signed_magic_64(divisor);
+    let SignedMagic {
+        multiplier: magic,
+        shift,
+    } = strength_reduce::signed_magic_64(divisor);
     let magic_const = ty.const_bits(magic as u64, SignFill::SignExtended);
     let mut high_product = cg
         .ir()

@@ -74,7 +74,7 @@ pub(super) fn scan_block(block: &mut HirBlock, addr_taken: &AddressTaken, quiet:
         })
         .collect();
     for at in filled {
-        block.stmts[at].set_declared_array_uninit_ok();
+        block.stmts[at].set_declared_array_unwritten();
     }
 }
 

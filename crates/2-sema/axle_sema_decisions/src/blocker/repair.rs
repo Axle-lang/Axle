@@ -411,6 +411,15 @@ impl Blocker {
             Blocker::ArenaValueOutlivesIteration => {
                 "keep the arena value in a local the body declares, or stop the route the detail names"
             }
+            Blocker::ElementsOwnResources => {
+                "nothing — an element that owns storage is released slot by slot, which neither a frame nor an arena does"
+            }
+            Blocker::BufferGrownByRealloc => {
+                "nothing — a block the compiler grows with `realloc` stays on the heap, which the arena cannot resize"
+            }
+            Blocker::BufferStoredInDynamicSlot => {
+                "nothing — a buffer stored into a `T[]` slot outlives the frame that built it"
+            }
         }
     }
 }
@@ -612,6 +621,9 @@ mod tests {
             Blocker::FunctionAddressTaken,
             Blocker::CalledThroughOtherLowerers,
             Blocker::ArenaValueOutlivesIteration,
+            Blocker::ElementsOwnResources,
+            Blocker::BufferGrownByRealloc,
+            Blocker::BufferStoredInDynamicSlot,
         ];
         let answers: HashSet<&str> = blockers
             .into_iter()

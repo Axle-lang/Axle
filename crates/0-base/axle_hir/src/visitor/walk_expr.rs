@@ -127,7 +127,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         HirExprKind::ArrayRepeat {
             value,
             count,
-            uninit_ok: _,
+            fill_elision: _,
             strategy: _,
             fill_byte: _,
             headered: _,

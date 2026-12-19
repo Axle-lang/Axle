@@ -22,6 +22,15 @@ use axle_hir::visitor::HirVisit;
 use super::{DoubleConsume, LoopExits};
 use crate::hir_analyses::shared::handle_flow::flow::{meet, Binding, Flow};
 
+/// The two states a walked loop body hands back.
+struct LoopBodyFlow {
+    /// What the back edge carries: the fall-through end joined with every
+    /// `continue`.
+    back_edge: Option<Flow>,
+    /// The join of every `break`.
+    breaks: Option<Flow>,
+}
+
 impl DoubleConsume<'_> {
     /// `b` is read: a handle it held that was waiting on a reading is settled.
     /// Any reading counts — an `await`, a hand-over to a call, a copy, a
@@ -50,12 +59,15 @@ impl DoubleConsume<'_> {
 
     /// Walk a loop body with its early exits collected; the state its back
     /// edge carries, and the join of its `break`s.
-    fn loop_body(&mut self, body: &HirBlock) -> (Option<Flow>, Option<Flow>) {
+    fn loop_body(&mut self, body: &HirBlock) -> LoopBodyFlow {
         self.loops.push(LoopExits::default());
         self.visit_block(body);
         let exits = self.loops.pop().unwrap_or_default();
         self.loop_read.extend(exits.read);
-        (meet(self.state.take(), exits.continues), exits.breaks)
+        LoopBodyFlow {
+            back_edge: meet(self.state.take(), exits.continues),
+            breaks: exits.breaks,
+        }
     }
 
     pub(super) fn walk_while(&mut self, w: &HirWhileStmt) {
@@ -63,9 +75,9 @@ impl DoubleConsume<'_> {
         for _ in 0..2 {
             self.visit_expr(&w.condition);
             out = meet(out, self.state.clone());
-            let (back, breaks) = self.loop_body(&w.body);
-            out = meet(out, breaks);
-            self.state = back;
+            let body = self.loop_body(&w.body);
+            out = meet(out, body.breaks);
+            self.state = body.back_edge;
         }
         self.state = out;
         self.settle_loop_reads();
@@ -74,9 +86,9 @@ impl DoubleConsume<'_> {
     pub(super) fn walk_do_while(&mut self, dw: &HirDoWhileStmt) {
         let mut out = None;
         for _ in 0..2 {
-            let (back, breaks) = self.loop_body(&dw.body);
-            out = meet(out, breaks);
-            self.state = back;
+            let body = self.loop_body(&dw.body);
+            out = meet(out, body.breaks);
+            self.state = body.back_edge;
             self.visit_expr(&dw.condition);
             out = meet(out, self.state.clone());
         }
@@ -95,9 +107,9 @@ impl DoubleConsume<'_> {
                 self.visit_expr(cond);
                 out = meet(out, self.state.clone());
             }
-            let (back, breaks) = self.loop_body(&fl.body);
-            out = meet(out, breaks);
-            self.state = back;
+            let body = self.loop_body(&fl.body);
+            out = meet(out, body.breaks);
+            self.state = body.back_edge;
             if let Some(update) = &fl.update {
                 self.visit_expr(update);
             }
@@ -114,9 +126,9 @@ impl DoubleConsume<'_> {
             for &id in pattern_locals(&fo.pattern) {
                 self.rebind(Binding::Local(id), None);
             }
-            let (back, breaks) = self.loop_body(&fo.body);
-            out = meet(out, meet(back.clone(), breaks));
-            self.state = back;
+            let body = self.loop_body(&fo.body);
+            out = meet(out, meet(body.back_edge.clone(), body.breaks));
+            self.state = body.back_edge;
         }
         self.state = out;
         self.settle_loop_reads();

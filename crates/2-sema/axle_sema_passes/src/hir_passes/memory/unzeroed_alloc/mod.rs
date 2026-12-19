@@ -1,5 +1,5 @@
 //! Drop the zero-fill from `let arr = T[N];` and `let arr = new T[n];` when sema
-//! proves a following fill loop overwrites every element: setting `uninit_ok` on
+//! proves a following fill loop overwrites every element: setting `fill_elision` on
 //! the `ArrayRepeat` lets codegen short-circuit `calloc` to plain `malloc`, and
 //! stamping `DataInit::Unzeroed` on the `NewArray` drops its clearing pass
 //! (or, on the huge tier, picks the allocation that promises no zeros), so the
@@ -44,8 +44,8 @@
 //! | [`quiet_callees`] | which callees a stored value may call |
 //! | [`scan`] | the pass: find the declaration, find its fill, stamp it |
 //!
-//! `uninit_ok` and `data_init` are stamps the allocator reads, written through
-//! `HirStmt::set_declared_array_uninit_ok` by this pass (and, for `uninit_ok`,
+//! `fill_elision` and `data_init` are stamps the allocator reads, written through
+//! `HirStmt::set_declared_array_unwritten` by this pass (and, for `fill_elision`,
 //! by the calloc elision of `array_idioms`), so codegen never re-derives the
 //! zero-fill decision.
 //!

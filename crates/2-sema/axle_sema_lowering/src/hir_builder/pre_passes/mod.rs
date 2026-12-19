@@ -200,7 +200,17 @@ pub(super) fn reg_type(
     }
 }
 
-/// Register an `(alias_in_scope, original_name)` pair produced by
+/// One name an `import` or a `use` directive brings into scope.
+pub(super) struct ImportBinding<'a> {
+    /// The name the directive makes visible.
+    pub(super) alias: &'a str,
+    /// The declaration the alias stands for.
+    pub(super) original_name: &'a str,
+    /// The directive's position, for a collision.
+    pub(super) span: Span,
+}
+
+/// Register an [`ImportBinding`] produced by
 /// either an `import` or a `use` directive. Shared alias-collision /
 /// dedup logic so the two front-ends stay in lockstep: stdlib-
 /// synthesised names skip the collision check (the directive is
@@ -211,11 +221,14 @@ pub(super) fn register_import_binding(
     ids: &mut IdTable,
     stdlib: &StdlibMetadata,
     errors: &mut Vec<SemanticError>,
-    alias: &str,
-    orig: &str,
-    span: Span,
+    binding: ImportBinding<'_>,
 ) {
-    let is_stdlib_synth = stdlib.declares_anywhere(orig);
+    let ImportBinding {
+        alias,
+        original_name,
+        span,
+    } = binding;
+    let is_stdlib_synth = stdlib.declares_anywhere(original_name);
     // Imports compete in the same namespace as functions, types,
     // globals, and existing imports. `is_name_taken` consolidates
     // the collision rule across all four maps.
@@ -227,7 +240,7 @@ pub(super) fn register_import_binding(
             // a real conflict.
             Some(tables::ConflictKind::Import) => {
                 if let Some(existing) = ids.lookup_import(alias) {
-                    if existing != orig {
+                    if existing != original_name {
                         errors.push(SemanticError::duplicate_declaration(alias, span));
                     }
                     return;
@@ -240,5 +253,5 @@ pub(super) fn register_import_binding(
             None => {}
         }
     }
-    ids.insert_import(alias.to_string(), orig.to_string());
+    ids.insert_import(alias.to_string(), original_name.to_string());
 }

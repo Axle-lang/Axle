@@ -497,7 +497,7 @@ initializer of one of three forms:
 |---|---|
 | `T[n](v)` | `v` in every cell |
 | a literal naming every cell | the literal's elements |
-| `T[n](v)` with `uninit_ok` | nothing: either `unzeroed_alloc` proved a later loop writes every cell before any read, or `array_idioms::calloc_elision` found an exhaustive non-zero `ArrayFill` right after the allocation, so a cell only ever holds a stored value |
+| `T[n](v)` with `fill_elision` | nothing: either `unzeroed_alloc` proved a later loop writes every cell before any read, or `array_idioms::calloc_elision` found an exhaustive non-zero `ArrayFill` right after the allocation, so a cell only ever holds a stored value |
 
 Every occurrence of the local anywhere in the body is one of four positions:
 
@@ -527,14 +527,14 @@ Three uses are not occurrences of the local and are named:
 
 A lambda that was never hoisted is code this pass cannot read, and unseals every table of its
 function. A `new T[n]` is a table when it starts from known contents: a zeroed one joins the
-constant `0` with its stores, an unzeroed one is the join of its stores alone (an `uninit_ok`
+constant `0` with its stores, an unzeroed one is the join of its stores alone (an elided-fill
 table), and one that supersedes a buffer is not a table, since its cells hold the replaced
 buffer's contents.
 
 ### The element interval
 
 **It is the kernel's join with the width discipline, over the initializer and every store**
-([domains](../../../overview/kernels/domains.md#storage-cells)). An `uninit_ok` table has no
+([domains](../../../overview/kernels/domains.md#storage-cells)). An elided-fill table has no
 initializer contribution: its interval is the join of its stores alone
 (`Interval::stored_contents`), and a table nothing writes has no entry. An entry equal to the
 element type's window says nothing and is not kept.

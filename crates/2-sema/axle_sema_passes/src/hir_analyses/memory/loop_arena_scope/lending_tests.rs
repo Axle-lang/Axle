@@ -510,7 +510,7 @@ fn test_array_on_another_tier_does_not_qualify() {
     let body = vec![while_loop(vec![decl(
         ARENA_LOCAL,
         array_ty(),
-        Some(new_array(HirAllocStrategy::LibcCalloc)),
+        Some(new_array(HirAllocStrategy::LibcZeroed)),
     )])];
     assert!(!per_iteration(body, vec![], 0));
 }

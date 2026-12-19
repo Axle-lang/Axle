@@ -14,7 +14,9 @@ use axle_hir_core::ids::{FunctionId, HirNodeId, LambdaId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CompoundOp, IncDecOp};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
-use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
+use axle_hir_core::verdict::{
+    AccessBytes, BoundsCheckPolicy, FillElision, HirLenSource, IndexSignedness,
+};
 use axle_interval::Interval;
 
 use axle_hir::expr::{
@@ -85,7 +87,7 @@ fn zeroed(elem: HirType) -> HirExpr {
         HirExprKind::ArrayRepeat {
             value: Box::new(lit(elem, 0)),
             count: Box::new(lit(HirType::I64, i128::from(LEN))),
-            uninit_ok: false,
+            fill_elision: FillElision::Written,
             strategy: Default::default(),
             fill_byte: None,
             headered: false,
@@ -111,7 +113,7 @@ fn uninit_filled(elem: HirType) -> HirExpr {
         HirExprKind::ArrayRepeat {
             value: Box::new(lit(elem, 0)),
             count: Box::new(lit(HirType::I64, i128::from(LEN))),
-            uninit_ok: true,
+            fill_elision: FillElision::Elided,
             strategy: Default::default(),
             fill_byte: None,
             headered: false,
@@ -766,7 +768,7 @@ fn test_element_ranges_negative_initial_cells_refuse_the_nonnegative_proposal() 
         HirExprKind::ArrayRepeat {
             value: Box::new(lit(HirType::I32, -1)),
             count: Box::new(lit(HirType::I64, i128::from(LEN))),
-            uninit_ok: false,
+            fill_elision: FillElision::Written,
             strategy: Default::default(),
             fill_byte: None,
             headered: false,

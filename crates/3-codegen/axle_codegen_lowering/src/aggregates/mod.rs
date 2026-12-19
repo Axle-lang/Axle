@@ -16,7 +16,6 @@ mod tuple;
 
 pub(super) use array::{
     array_concat, array_init, array_repeat, heap_array_init, ArrayRepeatPlan, BufferLayout,
-    InitialContent,
 };
 pub(super) use enum_ctor::enum_ctor;
 pub(crate) use enum_layout::{variant_payload_struct, VariantPayload, VariantSelector};

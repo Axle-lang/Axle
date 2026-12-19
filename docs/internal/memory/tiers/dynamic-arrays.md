@@ -268,7 +268,7 @@ zeros are paid for depends on the tier `alloc_routing` stamped:
 |---|---|---|
 | libc heap | `malloc` + `memset` | `malloc` |
 | frame slot | `alloca` + `memset` | `alloca` |
-| huge (constant total over the huge threshold) | `HugeCalloc`: the kernel's fresh pages are the zeros, no `memset` touches them | `HugeAlloc` |
+| huge (constant total over the huge threshold) | `HugeZeroed`: the kernel's fresh pages are the zeros, no `memset` touches them | `HugeUnzeroed` |
 | shared | `axle_shared_alloc` + `memset` | `axle_shared_alloc` |
 
 `DataInit` is orthogonal to the tier, and the two meet in exactly one place: the
@@ -1047,7 +1047,7 @@ constructor flows into a dynamic `T[]` slot
 `headered` `ArrayRepeat`:
 
 - skips stack promotion in `hir_builder` (always heap);
-- routes to `HirAllocStrategy::LibcMalloc` in `alloc_routing`
+- routes to `HirAllocStrategy::LibcUnzeroed` in `alloc_routing`
   (`decide_array_repeat`) — never stack / calloc (a headered constructor-flow
   repeat is a bounded libc buffer). `FreeArray` is tier-agnostic regardless: it
   reads the `[capacity|length]` header and dispatches the matching free (see

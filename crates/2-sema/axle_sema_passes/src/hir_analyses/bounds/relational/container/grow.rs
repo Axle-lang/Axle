@@ -39,7 +39,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use axle_sema_kernel::relational::{grown_edges, Dbc, DiffKey, MaxBound};
 
-use super::field_write::{for_each_self_field_write, FieldOwner};
+use super::field_write::{for_each_self_field_write, FieldOwner, WriteReceiver};
 use crate::hir_analyses::relational::domain::decompose::{is_self, self_field};
 use crate::hir_analyses::relational::domain::terms::Term;
 use crate::hir_analyses::relational::graph::cfg::Cfg;
@@ -241,12 +241,12 @@ pub(crate) fn grow_helpers(program: &HirProgram) -> HashMap<FunctionId, GrowHelp
             entry.0 += 1;
             // A clean `F' == arg` helper stores `self.F = <bare parameter>` on
             // the receiver itself. A write through a mere possible-self
-            // (`on_self` false) or a read-modify-write (`value` `None`) cannot
+            // (`MaybeSelf`) or a read-modify-write (`value` `None`) cannot
             // certify it, so the field stays param-less and the helper is refused
             // — the transfer would assert `F' == arg` on a value the body does
             // not store.
-            entry.1 = match (w.on_self, w.value) {
-                (true, Some(v)) => match &v.kind {
+            entry.1 = match (w.receiver, w.value) {
+                (WriteReceiver::SelfItself, Some(v)) => match &v.kind {
                     HirExprKind::Param(p) => Some(p.0),
                     _ => None,
                 },

@@ -269,7 +269,7 @@ pub(super) fn reallocatable(m: &HirNewArray) -> bool {
     let zeroed = m.data_init == DataInit::Zeroed;
     matches!(
         m.strategy,
-        HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc
+        HirAllocStrategy::LibcUnzeroed | HirAllocStrategy::LibcZeroed
     ) && (!zeroed || m.elem.is_value_primitive())
         && m.supersedes.is_none()
 }

@@ -7,6 +7,8 @@
 //! `Call(Builtin(abs), …)`, so this dispatcher stays a strict
 //! one-statement-in / one-shape-out transcriber.
 
+use axle_hir_core::verdict::PointerNullability;
+
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, NestedItemRef};
 
 use super::if_stmt;
@@ -15,6 +17,7 @@ use super::{
     return_stmt, super_call, synchronized, var_decl, ProgramCodegen,
 };
 use crate::alloc::array_free;
+use crate::alloc::free::ArrayHeader;
 use crate::closures;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::mem::reclaim_slot;
@@ -98,17 +101,27 @@ pub(crate) fn lower<'ctx, 'hir>(
             class_id,
             ptr,
             nullable,
-        } => free_stmt::lower_drop_owned_object(cg, *class_id, ptr, *nullable),
+        } => free_stmt::lower_drop_owned_object(
+            cg,
+            *class_id,
+            ptr,
+            PointerNullability::when_proven(!*nullable),
+        ),
         HirStmtKind::DropTraitObject {
             trait_id,
             ptr,
             nullable,
-        } => free_stmt::lower_drop_trait_object(cg, *trait_id, ptr, *nullable),
+        } => free_stmt::lower_drop_trait_object(
+            cg,
+            *trait_id,
+            ptr,
+            PointerNullability::when_proven(!*nullable),
+        ),
         HirStmtKind::DropArray {
             ptr,
             has_header,
             free_size,
-        } => free_stmt::lower_drop_array(cg, ptr, *has_header, *free_size),
+        } => free_stmt::lower_drop_array(cg, ptr, ArrayHeader::from_stamp(*has_header), *free_size),
         HirStmtKind::DropEnumPayload { local, enum_ty } => {
             drop_enum::lower_drop_enum_payload(cg, *local, *enum_ty)
         }

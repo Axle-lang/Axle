@@ -17,7 +17,7 @@ use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::ir::{Pointer, Value};
 
-use super::{cached_struct_field_gep, compute_index_gep, GepPlan};
+use super::{cached_struct_field_gep, compute_index_gep, GepLabels, GepPlan};
 use crate::ctx::resolve::ctx_hint;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -109,20 +109,19 @@ fn computed_base_ptr<'ctx, 'hir>(
 /// receivers (`self`, a heap-returning call, a global); sema rejects by-value
 /// temporaries upstream (`cannot_mutate_temporary_field`).
 ///
-/// `tmp_label` names the possible spill; `index_gep_label` names an indexed
+/// `labels.spill` names the possible spill; `labels.index_gep` names an indexed
 /// receiver's GEP, so a **read** routed here is labelled as a read, not as the
 /// write's `lv.idx`.
 pub(crate) fn place_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
-    tmp_label: &str,
-    index_gep_label: &str,
+    labels: GepLabels<'_>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     // `receiver_base_ptr` loads the pointer *and* caches it per block, which the
     // generic lowering below would forgo.
     let form = place::receiver_form(receiver);
     if matches!(form, ReceiverForm::Local(_) | ReceiverForm::Param(_)) {
-        return receiver_base_ptr(cg, receiver, tmp_label);
+        return receiver_base_ptr(cg, receiver, labels.spill);
     }
 
     // Load the address so `outer.inner.x = …` lands on what the slot points at.
@@ -131,17 +130,17 @@ pub(crate) fn place_base_ptr<'ctx, 'hir>(
     // type, so it is asked above the shape match.
     if receiver.ty.slot_holds_buffer_pointer() {
         let recv_val = cg.lower_expr(receiver)?;
-        return cg.as_ptr_or_spill(recv_val, tmp_label);
+        return cg.as_ptr_or_spill(recv_val, labels.spill);
     }
     match form {
         // Settled above, before the slot test.
         ReceiverForm::Local(_) | ReceiverForm::Param(_) => {
-            receiver_base_ptr(cg, receiver, tmp_label)
+            receiver_base_ptr(cg, receiver, labels.spill)
         }
         // An inline aggregate field is addressed inside its parent.
         ReceiverForm::Field(f) => {
             let st = cg.resolve_struct_type(f.origin)?;
-            let base = place_base_ptr(cg, &f.receiver, tmp_label, index_gep_label)?;
+            let base = place_base_ptr(cg, &f.receiver, labels)?;
             let idx = cg.phys_field_index(f.origin, f.index);
             Ok(cached_struct_field_gep(cg, st, base, idx, &labels::ll_field_gep(idx))?.ptr())
         }
@@ -157,13 +156,13 @@ pub(crate) fn place_base_ptr<'ctx, 'hir>(
                 check: i.check.value,
                 len_source: i.len_source,
             };
-            let plan = GepPlan::place(tmp_label, index_gep_label);
+            let plan = GepPlan::place(labels.spill, labels.index_gep);
             Ok(compute_index_gep(cg, access, plan)?.ptr())
         }
         ReceiverForm::Deref(inner) => Ok(cg.lower_ptr(inner)?),
         ReceiverForm::Computed => {
             let recv_val = cg.lower_expr(receiver)?;
-            cg.as_ptr_or_spill(recv_val, tmp_label)
+            cg.as_ptr_or_spill(recv_val, labels.spill)
         }
     }
 }

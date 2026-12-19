@@ -9,11 +9,13 @@
 //! deallocator that pairs with its allocator.
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
-use axle_hir_core::verdict::HirAllocStrategy;
+use axle_hir_core::verdict::{FillElision, HirAllocStrategy};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 
-use super::strategy::{const_count, decide_array_repeat, decide_new_array, ArrayHolder};
+use axle_sema_facts::ownership::huge_tier;
+
+use super::strategy::{decide_array_repeat, decide_new_array, ArrayHolder};
 
 /// Scope-exit drop plan for a heap **array buffer** local — the
 /// `drop_insertion` pass reads this (via [`classify_array_buffer_init`])
@@ -45,12 +47,12 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
         HirExprKind::ArrayRepeat {
             value,
             count,
-            uninit_ok,
+            fill_elision,
             headered,
             ..
         } => buffer_drop(
-            decide_array_repeat(value, count, *uninit_ok, *headered),
-            const_count(count),
+            decide_array_repeat(value, count, *fill_elision, *headered),
+            huge_tier::constant_count(count),
             value.ty.storage_size_bytes(),
             // A `headered` buffer carries the `[capacity|length]` prefix, so
             // its free base is `ptr - ARRAY_HEADER_SIZE` — exactly like a
@@ -62,7 +64,7 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
         HirExprKind::NewArray(_) if ArrayHolder::of(&init.ty) == ArrayHolder::Shared => None,
         HirExprKind::NewArray(m) => buffer_drop(
             decide_new_array(m, ArrayHolder::Owned).0,
-            const_count(&m.count),
+            huge_tier::constant_count(&m.count),
             m.elem.storage_size_bytes(),
             true,
         ),
@@ -98,7 +100,7 @@ pub(crate) fn classify_constant_libc_buffer(init: &HirExpr) -> Option<ArrayBuffe
     let HirExprKind::NewArray(m) = &init.kind else {
         return None;
     };
-    const_count(&m.count)
+    huge_tier::constant_count(&m.count)
         .and_then(|_| classify_array_buffer_init(init))
         .filter(|plan| plan.huge_size.is_none())
 }
@@ -131,10 +133,10 @@ pub(crate) fn array_buffer_strategy(init: &HirExpr) -> Option<HirAllocStrategy> 
         HirExprKind::ArrayRepeat {
             value,
             count,
-            uninit_ok,
+            fill_elision,
             headered,
             ..
-        } => Some(decide_array_repeat(value, count, *uninit_ok, *headered)),
+        } => Some(decide_array_repeat(value, count, *fill_elision, *headered)),
         HirExprKind::NewArray(m) => Some(decide_new_array(m, ArrayHolder::of(&init.ty)).0),
         HirExprKind::HeapArrayInit { strategy, .. } => Some(*strategy),
         _ => None,
@@ -154,11 +156,11 @@ fn buffer_drop(
         | HirAllocStrategy::ArenaBump
         | HirAllocStrategy::SharedAlloc
         | HirAllocStrategy::StdlibFfiHandle => None,
-        HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc => Some(ArrayBufferDrop {
+        HirAllocStrategy::LibcUnzeroed | HirAllocStrategy::LibcZeroed => Some(ArrayBufferDrop {
             has_header,
             huge_size: None,
         }),
-        HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc => {
+        HirAllocStrategy::HugeUnzeroed | HirAllocStrategy::HugeZeroed => {
             // Huge fires only on constant N, so the size is known. If it
             // somehow isn't, return `None` (leak) rather than risk a
             // `libc::free` on an mmap'd buffer (deallocator-mismatch UB).
@@ -172,24 +174,24 @@ fn buffer_drop(
     }
 }
 
-/// `true` when flipping `uninit_ok` on this `ArrayRepeat` still leaves the
+/// `true` when flipping `fill_elision` on this `ArrayRepeat` still leaves the
 /// buffer on a tier `drop_insertion` frees at scope exit
 /// ([`classify_array_buffer_init`] returns `Some` for the post-flip shape).
 ///
-/// `unzeroed_alloc` asks before setting `uninit_ok`: dropping the zero-fill is
+/// `unzeroed_alloc` asks before setting `fill_elision`: dropping the zero-fill is
 /// sound only for a heap buffer that is freed. A buffer staying on
 /// `StackAlloca` (or any tier `buffer_drop` answers `None` for) keeps its
 /// fill, since `drop_insertion` registered no free for it. The same tier
 /// classifiers keep this guard in step with the free-site decision.
 pub(crate) fn array_repeat_freed_when_uninit(value: &HirExpr, count: &HirExpr) -> bool {
-    // Evaluate the *pre-flip* tier (`uninit_ok = false`) — the exact shape
+    // Evaluate the *pre-flip* tier (`fill_elision = Written`) — the exact shape
     // `drop_insertion` classified when it decided whether to register a free. A
     // `StackAlloca` buffer there got no free, so a flip-then-malloc would leak; only a
     // tier `buffer_drop` frees is safe to flip.
-    let strat = decide_array_repeat(value, count, false, false);
+    let strat = decide_array_repeat(value, count, FillElision::Written, false);
     buffer_drop(
         strat,
-        const_count(count),
+        huge_tier::constant_count(count),
         value.ty.storage_size_bytes(),
         false,
     )

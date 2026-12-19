@@ -103,8 +103,8 @@ fn stamp_locals(f: &mut HirFunction) {
 struct LoadAbiAttrsPass {
     /// The function whose body is being walked, for the journal's lines.
     function: Option<FunctionId>,
-    /// Set while descending a statement whose field loads read the **slot as it
-    /// is** — including the zero a fresh instance carries.
+    /// [`SlotRead::Raw`] while descending a statement whose field loads read the
+    /// **slot as it is** — including the zero a fresh instance carries.
     ///
     /// The ownership guarantee `HirType::is_nonnull_pointer` states is about a
     /// *constructed* object. These statements read the field precisely because
@@ -123,7 +123,7 @@ struct LoadAbiAttrsPass {
     /// through GVN inside `default<O2>`, and by
     /// `memory/inherited_unset_reference_field_is_torn_down.axle` for the refcount
     /// shape, which folded `main` to a bare `unreachable` at every level.
-    reads_raw_slot: bool,
+    slot_read: SlotRead,
     /// The fields a `?.` read must not peel — see [`nullable_fields`].
     nullable_fields: HashSet<DeclaredField>,
 }
@@ -201,10 +201,12 @@ impl HirVisitMut for LoadAbiAttrsPass {
                 | HirStmtKind::DropArray { .. }
                 | HirStmtKind::DropEnumPayload { .. }
         ) || refcount_statement(stmt);
-        let outer = self.reads_raw_slot;
-        self.reads_raw_slot = outer || raw;
+        let outer = self.slot_read;
+        if raw {
+            self.slot_read = SlotRead::Raw;
+        }
         visitor::walk_hir_stmt_mut(self, stmt);
-        self.reads_raw_slot = outer;
+        self.slot_read = outer;
     }
 
     fn visit_function(&mut self, function: &mut HirFunction) {
@@ -231,18 +233,14 @@ impl LoadAbiAttrsPass {
             HirExprKind::SafeField(access) => self.safe_field_load_ty(access, &expr.ty),
             _ => return,
         };
-        let slot = match self.reads_raw_slot {
-            true => SlotRead::Raw,
-            false => SlotRead::Constructed,
-        };
-        let verdict = LoadVerdict::of(effective_ty, slot);
+        let verdict = LoadVerdict::of(effective_ty, self.slot_read);
         if let Some(verdict) = verdict {
             verdict.file(LoadSite {
                 function: self.function,
                 node: expr.id,
             });
         }
-        if self.reads_raw_slot {
+        if self.slot_read == SlotRead::Raw {
             return;
         }
         let nonnull = verdict.is_some_and(LoadVerdict::is_nonnull);

@@ -65,7 +65,7 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::FrameConfinement;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{FramePlacement, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirLoopMeta, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
@@ -129,9 +129,12 @@ impl FrameReach {
         else {
             return;
         };
-        let fits_a_slot = buffer.frame_region_bytes().is_some();
-        let fits_the_arena = buffer.fits_the_arena() && rewind == ArenaRewind::Covers;
-        if fits_a_slot || fits_the_arena {
+        let held = match buffer.frame_placement() {
+            FramePlacement::Slot => true,
+            FramePlacement::Arena => rewind == ArenaRewind::Covers,
+            FramePlacement::Refused(_) => false,
+        };
+        if held {
             buffer.set_confinement(FrameConfinement::Confined);
         }
     }

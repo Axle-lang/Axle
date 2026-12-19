@@ -212,7 +212,7 @@ and returns an error placeholder.
 ## Analyses — `strategy::decide_array_concat`
 
 `decide_array_concat` in `hir_analyses/memory/alloc_routing/strategy.rs` returns
-`HirAllocStrategy::LibcMalloc` unconditionally. A spread total is a runtime
+`HirAllocStrategy::LibcUnzeroed` unconditionally. A spread total is a runtime
 value, so the huge tier, which needs a constant total, can never apply. The
 libc-or-huge choice is made at run time inside `mem::new_array_core`, on the
 same runtime-count path `new T[n]` takes, and the matching free reads the

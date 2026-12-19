@@ -21,8 +21,26 @@ pub const SDIV_AUX_ADD_OFFSET_BITS: u32 = SDIV_AUX_FIELD_BITS;
 /// Bias stored with `add` so `add ∈ {−1, 0, 1}` survives as an unsigned field.
 pub const SDIV_AUX_ADD_BIAS: i128 = 1;
 
+/// Bits in the machine word the magic constants are computed for.
+const WORD_BITS: u32 = 64;
+
+/// The word's top bit, 2⁶³: the magnitude of `i64::MIN`, and the bound the
+/// recurrence keeps both quotients under.
+const SIGN_BIT: u64 = 1 << (WORD_BITS - 1);
+
+/// The magic multiplier and shift that turn a division by a constant into
+/// `(mulhiₛ(dividend, multiplier) [± dividend]) >>ₛ shift` plus a sign-bit add.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SignedMagic {
+    /// The constant the dividend is multiplied by (high half of the product).
+    pub multiplier: i64,
+    /// The arithmetic right shift applied to the corrected high product;
+    /// always below [`WORD_BITS`].
+    pub shift: u32,
+}
+
 /// Hacker's-Delight signed magic number + shift for division by `d`
-/// (`|d| ≥ 2`), 64-bit. `(M, s)` drive `l / d` as
+/// (`|d| ≥ 2`), 64-bit. The pair drives `l / d` as
 /// `(mulhiₛ(l, M) [± l]) >>ₛ s` plus a sign-bit add. Every intermediate is
 /// unsigned 64-bit (mod 2⁶⁴) — the reference algorithm's wrapping domain,
 /// so `wrapping_*` is used where a step relies on the modular truncation.
@@ -30,45 +48,53 @@ pub const SDIV_AUX_ADD_BIAS: i128 = 1;
 /// The caller guarantees `d ∉ {−1, 0, 1}`; those divisors have a
 /// dedicated lowering (identity / negate / shift) and are never passed
 /// here.
-pub fn signed_magic_64(d: i64) -> (i64, u32) {
-    let ad: u64 = d.unsigned_abs();
-    let two63: u64 = 1u64 << 63;
-    let t: u64 = two63 + u64::from(d < 0);
-    let anc: u64 = t - 1 - (t % ad);
-    let mut p: u32 = 63;
-    let mut q1: u64 = two63 / anc;
-    let mut r1: u64 = two63 - q1 * anc;
-    let mut q2: u64 = two63 / ad;
-    let mut r2: u64 = two63 - q2 * ad;
+pub fn signed_magic_64(d: i64) -> SignedMagic {
+    let abs_divisor: u64 = d.unsigned_abs();
+    let threshold: u64 = SIGN_BIT + u64::from(d < 0);
+    // The reference algorithm's `anc`: the largest magnitude whose quotient the
+    // multiplier must still get exactly right.
+    let abs_critical_numerator: u64 = threshold - 1 - (threshold % abs_divisor);
+    let mut exponent: u32 = WORD_BITS - 1;
+    // `critical_*` track 2^exponent divided by the critical numerator,
+    // `divisor_*` track it divided by the divisor, as quotient and remainder.
+    let mut critical_quotient: u64 = SIGN_BIT / abs_critical_numerator;
+    let mut critical_remainder: u64 = SIGN_BIT - critical_quotient * abs_critical_numerator;
+    let mut divisor_quotient: u64 = SIGN_BIT / abs_divisor;
+    let mut divisor_remainder: u64 = SIGN_BIT - divisor_quotient * abs_divisor;
     loop {
-        p += 1;
-        q1 = q1.wrapping_mul(2);
-        r1 = r1.wrapping_mul(2);
-        if r1 >= anc {
-            q1 = q1.wrapping_add(1);
-            r1 = r1.wrapping_sub(anc);
+        exponent += 1;
+        critical_quotient = critical_quotient.wrapping_mul(2);
+        critical_remainder = critical_remainder.wrapping_mul(2);
+        if critical_remainder >= abs_critical_numerator {
+            critical_quotient = critical_quotient.wrapping_add(1);
+            critical_remainder = critical_remainder.wrapping_sub(abs_critical_numerator);
         }
-        q2 = q2.wrapping_mul(2);
-        r2 = r2.wrapping_mul(2);
-        if r2 >= ad {
-            q2 = q2.wrapping_add(1);
-            r2 = r2.wrapping_sub(ad);
+        divisor_quotient = divisor_quotient.wrapping_mul(2);
+        divisor_remainder = divisor_remainder.wrapping_mul(2);
+        if divisor_remainder >= abs_divisor {
+            divisor_quotient = divisor_quotient.wrapping_add(1);
+            divisor_remainder = divisor_remainder.wrapping_sub(abs_divisor);
         }
-        let delta = ad - r2;
-        if q1 >= delta && (q1 != delta || r1 != 0) {
+        let remainder_gap = abs_divisor - divisor_remainder;
+        if critical_quotient >= remainder_gap
+            && (critical_quotient != remainder_gap || critical_remainder != 0)
+        {
             break;
         }
     }
-    let mut magic = q2.wrapping_add(1) as i64;
+    let mut multiplier = divisor_quotient.wrapping_add(1) as i64;
     if d < 0 {
-        magic = magic.wrapping_neg();
+        multiplier = multiplier.wrapping_neg();
     }
-    (magic, p - 64)
+    SignedMagic {
+        multiplier,
+        shift: exponent - WORD_BITS,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::strength_reduce::signed_magic_64;
+    use crate::strength_reduce::{signed_magic_64, SignedMagic};
 
     /// The magic pair reproduces exact truncating division for a spread
     /// of dividends, matching hardware `/` on every probe. Guards the
@@ -109,7 +135,10 @@ mod tests {
     /// overflows at the extremes and so cannot reach them at all. This takes
     /// the probe set as data instead, leaving the divisor free.
     fn check_divisor_with(d: i64, probes: &[i64]) {
-        let (magic, s) = signed_magic_64(d);
+        let SignedMagic {
+            multiplier: magic,
+            shift: s,
+        } = signed_magic_64(d);
         for &l in probes {
             let hi = ((l as i128 * magic as i128) >> 64) as i64;
             let mut q = hi;
@@ -170,7 +199,13 @@ mod tests {
         // positive i64, so every step runs on the `wrapping_*` modular path.
         // Pinning the exact pair means a regression there cannot hide behind a
         // probe set that happens to agree anyway.
-        assert_eq!(signed_magic_64(i64::MIN), (i64::MAX, 62));
+        assert_eq!(
+            signed_magic_64(i64::MIN),
+            SignedMagic {
+                multiplier: i64::MAX,
+                shift: 62,
+            }
+        );
     }
 
     #[test]
@@ -179,7 +214,7 @@ mod tests {
         // the back-end feeds `s` to a 64-bit `>>`, where a shift of ≥ 64 is
         // undefined — poison, silently, with no verifier to say so.
         for d in [2i64, 3, 7, -7, 1 << 40, i64::MIN, i64::MAX, -(1 << 62)] {
-            let (_, s) = signed_magic_64(d);
+            let s = signed_magic_64(d).shift;
             assert!(s < 64, "d={d} produced an out-of-range shift {s}");
         }
     }

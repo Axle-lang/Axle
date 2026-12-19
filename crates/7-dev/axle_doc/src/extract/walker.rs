@@ -1,7 +1,7 @@
 //! `Walker` declaration parsers — the top-level token-stream walk
 //! plus the six per-decl entry points (`parse_fn_decl`,
 //! `parse_class`, `parse_trait`, the two `_body` variants, and
-//! `parse_ctor_or_dtor`).
+//! `parse_constructor`).
 
 use std::mem;
 
@@ -327,7 +327,7 @@ impl<'a> Walker<'a> {
                 }
                 Token::Constructor => {
                     self.seed_block_doc(self.cur_start());
-                    if let Some(fun) = self.parse_ctor_or_dtor(false) {
+                    if let Some(fun) = self.parse_constructor() {
                         class.constructors.push(fun);
                     }
                 }
@@ -406,7 +406,7 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn parse_ctor_or_dtor(&mut self, _is_dtor: bool) -> Option<Function> {
+    fn parse_constructor(&mut self) -> Option<Function> {
         let name = match &self.tokens[self.idx].token {
             Token::Constructor => "constructor".to_string(),
             _ => return None,

@@ -6,6 +6,7 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::FillElision;
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
@@ -52,7 +53,7 @@ pub(super) fn fresh() -> HirExpr {
     expr(HirExprKind::ArrayRepeat {
         value: Box::new(expr(HirExprKind::IntLiteral(0))),
         count: Box::new(expr(HirExprKind::IntLiteral(REPEAT_COUNT))),
-        uninit_ok: false,
+        fill_elision: FillElision::Written,
         strategy: Default::default(),
         fill_byte: None,
         headered: false,

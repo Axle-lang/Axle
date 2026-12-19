@@ -21,15 +21,35 @@ use axle_hir_core::verdict::{FunctionAddress, ParamPassing};
 
 use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 
+/// Whether a function's windows are proven for every caller and every return it
+/// has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WindowAdmission {
+    /// Every caller and return was seen by the proof.
+    Kept,
+    /// A caller or a return the proof did not see: no window is stated.
+    Withheld,
+}
+
+impl WindowAdmission {
+    /// The admission [`HirFunction::windows_are_kept`] answers.
+    fn of(kept: bool) -> Self {
+        match kept {
+            true => WindowAdmission::Kept,
+            false => WindowAdmission::Withheld,
+        }
+    }
+}
+
 /// Stamp the entry window of every parameter and the result window of every
 /// function.
 pub(crate) fn run(program: &mut HirProgram) {
     let taken = &program.address_taken;
     for f in program.functions.iter_mut() {
-        let kept = f.windows_are_kept(FunctionAddress::of(f.id, taken));
-        f.set_result_window(result_window(f, kept));
+        let admission = WindowAdmission::of(f.windows_are_kept(FunctionAddress::of(f.id, taken)));
+        f.set_result_window(result_window(f, admission));
         for p in f.params.iter_mut() {
-            p.set_entry_window(entry_window(p, kept));
+            p.set_entry_window(entry_window(p, admission));
         }
     }
 }
@@ -37,19 +57,20 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// The window a parameter is promised, when its function's callers are all
 /// checked and the argument is the value itself rather than the address of the
 /// caller's storage.
-fn entry_window(p: &HirParameter, kept: bool) -> Option<SlotWindow> {
-    match kept && p.passing == ParamPassing::ByValue {
-        true => p.ty.slot_window(),
-        false => None,
+fn entry_window(p: &HirParameter, admission: WindowAdmission) -> Option<SlotWindow> {
+    match (admission, p.passing) {
+        (WindowAdmission::Kept, ParamPassing::ByValue) => p.ty.slot_window(),
+        (WindowAdmission::Kept, ParamPassing::ByAddress | ParamPassing::ByReadOnlyAddress)
+        | (WindowAdmission::Withheld, _) => None,
     }
 }
 
 /// The window a result is promised, when every return is checked and the
 /// function cannot leave by raising.
-fn result_window(f: &HirFunction, kept: bool) -> Option<SlotWindow> {
-    match kept && !f.may_throw() {
-        true => f.effective_return_type.slot_window(),
-        false => None,
+fn result_window(f: &HirFunction, admission: WindowAdmission) -> Option<SlotWindow> {
+    match (admission, f.may_throw()) {
+        (WindowAdmission::Kept, false) => f.effective_return_type.slot_window(),
+        (WindowAdmission::Kept, true) | (WindowAdmission::Withheld, _) => None,
     }
 }
 

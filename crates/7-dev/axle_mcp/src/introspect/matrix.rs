@@ -65,7 +65,7 @@ fn at_use_sites(ir: &str, needle: &str) -> usize {
 ///
 /// Counting `@malloc` alone read a *flavour* change as a *count* change, in the
 /// direction that inverts the answer: `unzeroed_alloc` decides between
-/// `LibcMalloc` and `LibcCalloc`, so running without it turned one `@malloc`
+/// `LibcUnzeroed` and `LibcZeroed`, so running without it turned one `@malloc`
 /// into one `@calloc` and the cell reported `allocations: 1 -> 0` — "disabling
 /// this pass removed an allocation", the opposite of what happened. A tool
 /// whose whole output is a difference cannot afford a metric that moves when

@@ -7,7 +7,9 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
+use axle_hir_core::verdict::{
+    ArrayCountCheck, ArrayCountProof, CountCeiling, FillElision, HirAllocStrategy,
+};
 use axle_interval::{Interval, POS_INF};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
@@ -57,7 +59,7 @@ fn array_repeat() -> HirExpr {
         HirExprKind::ArrayRepeat {
             value: Box::new(count()),
             count: Box::new(count()),
-            uninit_ok: false,
+            fill_elision: FillElision::Written,
             strategy: HirAllocStrategy::default(),
             fill_byte: None,
             headered: true,

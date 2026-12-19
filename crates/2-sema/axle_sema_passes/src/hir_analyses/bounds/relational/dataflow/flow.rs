@@ -22,7 +22,7 @@ use axle_sema_kernel::dataflow::{
 };
 use axle_sema_kernel::relational::{
     eliminate_key, forget_keys, lower_edges, meet_pinned, shifted_edges, shifted_wrapping_edges,
-    tighten_all, widen_pinned, Dbc, DiffKey, KeyClosure, MaxBound,
+    tighten_all, widen_pinned, Dbc, DiffKey, KeyClosure, MaxBound, SENTINEL_KEY,
 };
 
 use super::merge::MergePins;
@@ -64,7 +64,7 @@ pub(crate) fn node_kills(scan: &Cfg) -> Vec<Vec<u32>> {
             // Any call forgets every `ContainerSize` term (a container may be
             // mutated through an alias); the node's recorded `size_effects`
             // re-assert the refined per-arg ones in the transfer.
-            if p.cs_barrier {
+            if p.container_size_barrier {
                 ks.extend(cs_keys.iter().copied());
             }
             ks.sort_unstable();
@@ -205,7 +205,7 @@ impl StandingFacts {
 
 /// `key ≥ 0`, as the edge `κ0 − key ≤ 0`.
 fn at_least_zero(key: u32) -> (DiffKey, MaxBound) {
-    (DiffKey { hi: 0, lo: key }, MaxBound { limit: 0 })
+    (DiffKey::new(SENTINEL_KEY, key), MaxBound { limit: 0 })
 }
 
 /// The per-node transfer of one solve: the analysis policy, sequencing the

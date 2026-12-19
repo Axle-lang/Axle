@@ -23,6 +23,27 @@ use axle_hir_core::verdict::FrameConfinement;
 
 use crate::expr::HirNewArray;
 
+/// The frame-bounded placement a buffer's shape admits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FramePlacement {
+    /// A literal count of plain scalars whose region fits a frame slot.
+    Slot,
+    /// Any other count of plain scalars, never grown: the frame's arena.
+    Arena,
+    /// No frame placement takes this shape, whatever the buffer's reach.
+    Refused(FrameRefusal),
+}
+
+/// Why a buffer's shape fits neither frame placement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameRefusal {
+    /// An element owns something: neither reclaim walks the slots, so it would
+    /// never be released.
+    ElementsOwnResources,
+    /// A `realloc` grows the block, and `realloc` knows no arena chunk.
+    GrownByRealloc,
+}
+
 impl HirNewArray {
     /// The byte size of the `[capacity|length]` header plus data region this
     /// buffer would occupy in a frame, or `None` when its shape does not fit one.
@@ -46,7 +67,32 @@ impl HirNewArray {
     /// shape a frame slot holds. The one question `alloc_routing` (the tier) and
     /// `drop_insertion` (the release) both put to the node.
     pub fn lives_in_frame(&self) -> bool {
-        self.confinement.is_confined() && self.frame_region_bytes().is_some()
+        match self.frame_placement() {
+            FramePlacement::Slot => self.confinement.is_confined(),
+            FramePlacement::Arena | FramePlacement::Refused(_) => false,
+        }
+    }
+
+    /// Where the frame can hold this buffer, by its shape alone: the one answer
+    /// [`Self::lives_in_frame`], [`Self::lives_in_arena`] and the journal's
+    /// account of a buffer left on the heap all read.
+    ///
+    /// The order is the order a reader would have to change things in: a region
+    /// a slot holds is a slot; an element that owns something is refused before
+    /// the buffer's growth, since no edit to the program makes a string a
+    /// scalar. A grown block is never a slot either: `realloc` takes a heap
+    /// block, and a slot is not one.
+    pub fn frame_placement(&self) -> FramePlacement {
+        if self.frame_region_bytes().is_some() && self.supersedes.is_none() {
+            return FramePlacement::Slot;
+        }
+        if !self.elements_own_nothing() {
+            return FramePlacement::Refused(FrameRefusal::ElementsOwnResources);
+        }
+        if self.supersedes.is_some() {
+            return FramePlacement::Refused(FrameRefusal::GrownByRealloc);
+        }
+        FramePlacement::Arena
     }
 
     /// `true` when the buffer's shape is one the frame's arena holds and a frame
@@ -57,9 +103,10 @@ impl HirNewArray {
     /// element would never be released. The growth rule is the allocator's: a
     /// grown block is handed to `realloc`, which knows no arena chunk.
     pub fn fits_the_arena(&self) -> bool {
-        self.frame_region_bytes().is_none()
-            && self.elements_own_nothing()
-            && self.supersedes.is_none()
+        match self.frame_placement() {
+            FramePlacement::Arena => true,
+            FramePlacement::Slot | FramePlacement::Refused(_) => false,
+        }
     }
 
     /// `true` when the buffer lives in its frame's arena: proven confined to the
@@ -135,8 +182,8 @@ impl HirNewArray {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
@@ -146,6 +193,10 @@ mod tests {
     const SLOTS: u64 = 16;
     /// The byte width of an `i64` element.
     const ELEMENT_BYTES: u64 = 8;
+    /// Width of a `char` slot.
+    const CHAR_BYTES: u64 = 4;
+    /// A `bool` count well inside the frame slot cap.
+    const SMALL_BOOL_COUNT: u64 = 8188;
 
     fn slots() -> HirExprKind {
         HirExprKind::IntLiteral(i128::from(SLOTS))
@@ -319,5 +370,300 @@ mod tests {
             !oversize.lives_in_frame(),
             "the shape still gates a verdict"
         );
+    }
+
+    fn non_scalar_elements() -> Vec<HirType> {
+        vec![
+            HirType::String,
+            HirType::User(TypeId::new(1)),
+            HirType::HeapShared(Box::new(HirType::I64)),
+            HirType::TypeParam(0),
+            HirType::Nullable(Box::new(HirType::I64)),
+            HirType::Array {
+                elem: Box::new(HirType::I64),
+                size: ArraySize::Dynamic,
+            },
+            HirType::Ptr(None),
+            HirType::Unit,
+        ]
+    }
+
+    fn count_kind(n: Option<i128>) -> HirExprKind {
+        match n {
+            Some(literal) => HirExprKind::IntLiteral(literal),
+            None => dynamic_count(),
+        }
+    }
+
+    /// The largest `i64` slot: its header takes the cap's last eight bytes, so
+    /// `(cap - header) / 8` elements fill the cap exactly and one more leaves it.
+    #[test]
+    fn test_frame_region_bytes_header_share_sets_the_largest_i64_slot() {
+        let largest = (STACK_ALLOC_BYTES_MAX - ARRAY_HEADER_SIZE) / ELEMENT_BYTES;
+        let fits = buffer(HirType::I64, HirExprKind::IntLiteral(i128::from(largest)));
+        assert_eq!(fits.frame_region_bytes(), Some(STACK_ALLOC_BYTES_MAX));
+        let past = buffer(
+            HirType::I64,
+            HirExprKind::IntLiteral(i128::from(largest + 1)),
+        );
+        assert_eq!(past.frame_region_bytes(), None);
+        assert_eq!(past.frame_placement(), FramePlacement::Arena);
+    }
+
+    #[test]
+    fn test_frame_region_bytes_one_byte_elements_fill_the_cap_exactly() {
+        let region = STACK_ALLOC_BYTES_MAX - ARRAY_HEADER_SIZE;
+        let fits = buffer(HirType::I8, HirExprKind::IntLiteral(i128::from(region)));
+        let past = buffer(HirType::I8, HirExprKind::IntLiteral(i128::from(region + 1)));
+        assert_eq!(fits.frame_region_bytes(), Some(STACK_ALLOC_BYTES_MAX));
+        assert_eq!(past.frame_region_bytes(), None);
+    }
+
+    #[test]
+    fn test_frame_region_bytes_char_elements_count_four_bytes_and_bool_one() {
+        let region = STACK_ALLOC_BYTES_MAX - ARRAY_HEADER_SIZE;
+        let char_fits = buffer(
+            HirType::Char,
+            HirExprKind::IntLiteral(i128::from(region / CHAR_BYTES)),
+        );
+        let char_past = buffer(
+            HirType::Char,
+            HirExprKind::IntLiteral(i128::from(region / CHAR_BYTES + 1)),
+        );
+        let bool_small = buffer(
+            HirType::Bool,
+            HirExprKind::IntLiteral(i128::from(SMALL_BOOL_COUNT)),
+        );
+        assert_eq!(char_fits.frame_region_bytes(), Some(STACK_ALLOC_BYTES_MAX));
+        assert_eq!(char_past.frame_region_bytes(), None);
+        assert_eq!(
+            bool_small.frame_region_bytes(),
+            Some(SMALL_BOOL_COUNT + ARRAY_HEADER_SIZE)
+        );
+    }
+
+    #[test]
+    fn test_frame_region_bytes_zero_count_is_the_bare_header_and_a_zero_slot() {
+        let mut m = buffer(HirType::I64, HirExprKind::IntLiteral(0));
+        assert_eq!(m.frame_region_bytes(), Some(ARRAY_HEADER_SIZE));
+        m.set_confinement(FrameConfinement::Confined);
+        assert_eq!(m.frame_slots(), Some(0));
+    }
+
+    /// A count the `u64` cannot hold is no literal count at all: the frame
+    /// refuses it, and so does the slot count read back from the node.
+    #[test]
+    fn test_frame_region_bytes_count_above_u64_max_is_none() {
+        let above = i128::from(u64::MAX) + 1;
+        let mut m = buffer(HirType::I8, HirExprKind::IntLiteral(above));
+        assert_eq!(m.frame_region_bytes(), None);
+        m.set_confinement(FrameConfinement::Confined);
+        assert_eq!(m.frame_slots(), None);
+    }
+
+    #[test]
+    fn test_frame_region_bytes_overflowing_payload_is_none() {
+        let m = buffer(HirType::I64, HirExprKind::IntLiteral(i128::from(u64::MAX)));
+        assert_eq!(m.frame_region_bytes(), None);
+    }
+
+    #[test]
+    fn test_frame_region_bytes_non_scalar_elements_are_refused_as_owning() {
+        for elem in non_scalar_elements() {
+            let mut m = buffer(elem.clone(), HirExprKind::IntLiteral(4));
+            assert_eq!(m.frame_region_bytes(), None, "{elem:?}");
+            assert_eq!(
+                m.frame_placement(),
+                FramePlacement::Refused(FrameRefusal::ElementsOwnResources),
+                "{elem:?}"
+            );
+            m.set_confinement(FrameConfinement::Confined);
+            assert!(!m.lives_in_frame(), "{elem:?}");
+        }
+    }
+
+    #[test]
+    fn test_frame_placement_names_owning_elements_before_growth() {
+        let mut m = buffer(HirType::String, dynamic_count());
+        m.supersedes = Some(Box::new(crate::expr::HirReallocSource {
+            old: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                dynamic_count(),
+            )),
+            preserved: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                dynamic_count(),
+            )),
+            copy_bounds: axle_hir_core::verdict::CopyBounds::Proven,
+        }));
+        assert_eq!(
+            m.frame_placement(),
+            FramePlacement::Refused(FrameRefusal::ElementsOwnResources)
+        );
+    }
+
+    #[test]
+    fn test_frame_placement_names_growth_for_a_scalar_arena_shape() {
+        let mut m = buffer(HirType::I64, dynamic_count());
+        m.supersedes = Some(Box::new(crate::expr::HirReallocSource {
+            old: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                dynamic_count(),
+            )),
+            preserved: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                dynamic_count(),
+            )),
+            copy_bounds: axle_hir_core::verdict::CopyBounds::Proven,
+        }));
+        assert_eq!(
+            m.frame_placement(),
+            FramePlacement::Refused(FrameRefusal::GrownByRealloc)
+        );
+    }
+
+    #[test]
+    fn test_frame_slots_is_the_count_only_for_a_confined_slot() {
+        let mut slot = buffer(HirType::I64, HirExprKind::IntLiteral(16));
+        assert_eq!(slot.frame_slots(), None, "an unstamped slot is on the heap");
+        slot.set_confinement(FrameConfinement::Confined);
+        assert_eq!(slot.frame_slots(), Some(16));
+        let arena = confined(buffer(HirType::I64, dynamic_count()));
+        assert_eq!(arena.frame_slots(), None);
+    }
+
+    #[test]
+    fn test_may_start_unzeroed_follows_the_scalar_rule() {
+        for elem in [
+            HirType::Bool,
+            HirType::Char,
+            HirType::I8,
+            HirType::I64,
+            HirType::F32,
+            HirType::F64,
+        ] {
+            assert!(
+                buffer(elem.clone(), slots()).may_start_unzeroed(),
+                "{elem:?}"
+            );
+        }
+        for elem in non_scalar_elements() {
+            assert!(
+                !buffer(elem.clone(), slots()).may_start_unzeroed(),
+                "{elem:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_settle_unzeroed_request_zeroes_a_nullable_element() {
+        let mut m = unzeroed(HirType::Nullable(Box::new(HirType::I64)));
+        m.settle_unzeroed_request();
+        assert_eq!(m.data_init, DataInit::Zeroed);
+    }
+
+    /// SUSPECTED BUG (latent): `lives_in_frame` checks the shape and the verdict
+    /// but not `supersedes`, while `fits_the_arena` refuses a grown block. A grown
+    /// buffer the escape stamp confined to a literal slot would reach
+    /// `StackAlloca`, and codegen refuses a superseded stack slot. A grown block
+    /// is a `realloc` target, which a frame slot cannot be.
+    /// Roots: `frame_region_bytes` / `lives_in_frame` (this file) against
+    /// `mem/new_array.rs` `new_array_core_with` (`NEW_ARRAY_FRAME_SLOT_NEEDS_HEAP`).
+    #[test]
+    fn test_lives_in_frame_refuses_a_grown_buffer() {
+        let mut m = buffer(HirType::I64, HirExprKind::IntLiteral(16));
+        m.set_confinement(FrameConfinement::Confined);
+        m.supersedes = Some(Box::new(crate::expr::HirReallocSource {
+            old: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                dynamic_count(),
+            )),
+            preserved: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                dynamic_count(),
+            )),
+            copy_bounds: axle_hir_core::verdict::CopyBounds::Proven,
+        }));
+        assert!(!m.lives_in_frame());
+    }
+
+    /// Frame, arena and slot answers stay apart over every element, count and
+    /// verdict: the two placements are exclusive, the slot answer is the region
+    /// answer, and the arena fit is the arena placement.
+    #[test]
+    fn test_placement_grid_keeps_frame_and_arena_answers_apart() {
+        let mut elements = non_scalar_elements();
+        elements.extend([
+            HirType::Bool,
+            HirType::Char,
+            HirType::I8,
+            HirType::I64,
+            HirType::F64,
+        ]);
+        let counts = [
+            Some(0),
+            Some(1),
+            Some(-1),
+            Some(i128::from(u64::MAX) + 1),
+            Some(16),
+            Some(i128::from(STACK_ALLOC_BYTES_MAX)),
+            Some(i128::from(STACK_ALLOC_BYTES_MAX) / 8 - 2),
+            None,
+        ];
+        for elem in elements {
+            for n in counts {
+                for confined in [false, true] {
+                    for grown in [false, true] {
+                        let mut m = buffer(elem.clone(), count_kind(n));
+                        if confined {
+                            m.set_confinement(FrameConfinement::Confined);
+                        }
+                        if grown {
+                            m.supersedes = Some(Box::new(crate::expr::HirReallocSource {
+                                old: Box::new(HirExpr::new(
+                                    HirNodeId::new(0),
+                                    Span::dummy(),
+                                    HirType::I64,
+                                    dynamic_count(),
+                                )),
+                                preserved: Box::new(HirExpr::new(
+                                    HirNodeId::new(0),
+                                    Span::dummy(),
+                                    HirType::I64,
+                                    dynamic_count(),
+                                )),
+                                copy_bounds: axle_hir_core::verdict::CopyBounds::Proven,
+                            }));
+                        }
+                        let cell = format!(
+                            "elem {elem:?}, count {n:?}, confined {confined}, grown {grown}"
+                        );
+                        assert!(!(m.lives_in_frame() && m.lives_in_arena()), "{cell}");
+                        assert_eq!(
+                            m.frame_placement() == FramePlacement::Slot,
+                            m.frame_region_bytes().is_some() && m.supersedes.is_none(),
+                            "{cell}"
+                        );
+                        assert_eq!(
+                            m.fits_the_arena(),
+                            m.frame_placement() == FramePlacement::Arena,
+                            "{cell}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

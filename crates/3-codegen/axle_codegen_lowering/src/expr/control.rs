@@ -142,14 +142,14 @@ fn lower_arm<'ctx, 'hir>(
     expr: &HirExpr,
     result_ty: &HirType,
 ) -> Result<Option<Value<'ctx>>, CodegenError> {
-    let val = cg.lower_expr(expr)?;
+    let arm_value = cg.lower_expr(expr)?;
     if cg.current_block_is_terminated() {
         return Ok(None);
     }
 
-    let val = numeric::coerce_numeric(cg, val, &expr.ty, result_ty)?;
-    let val = nullable::lift_into_slot(cg, result_ty, &expr.ty, val)?;
-    Ok(Some(val))
+    let coerced = numeric::coerce_numeric(cg, arm_value, &expr.ty, result_ty)?;
+    let lifted = nullable::lift_into_slot(cg, result_ty, &expr.ty, coerced)?;
+    Ok(Some(lifted))
 }
 
 /// Two live arms must reach the φ at one type.

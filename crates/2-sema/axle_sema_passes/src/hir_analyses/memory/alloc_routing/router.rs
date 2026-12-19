@@ -8,7 +8,7 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
-use super::strategy;
+use super::{journal, strategy};
 
 /// Top-level entry point: visit every function body, stamping each
 /// allocation site with its finalised strategy.
@@ -28,6 +28,7 @@ impl HirVisitMut for AllocRouter {
         // reached — including those in lvalue targets and deep
         // expression positions a hand-rolled walk could miss.
         let holder = strategy::ArrayHolder::of(&expr.ty);
+        let node = expr.id;
         match &mut expr.kind {
             HirExprKind::Prefetch(_) => {}
             HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => {
@@ -35,7 +36,7 @@ impl HirVisitMut for AllocRouter {
                 // codegen before any malloc/calloc path, so the libc
                 // strategy is the correct default for every other
                 // heap/stack alloc.
-                a.set_strategy(HirAllocStrategy::LibcMalloc);
+                a.set_strategy(HirAllocStrategy::LibcUnzeroed);
             }
             HirExprKind::SharedAlloc(a) => {
                 a.set_strategy(HirAllocStrategy::SharedAlloc);
@@ -51,29 +52,31 @@ impl HirVisitMut for AllocRouter {
                 // where the form is written.
                 m.settle_unzeroed_request();
                 let (strat, check) = strategy::decide_new_array(m, holder);
+                journal::NewArrayAccount::of(m, holder, strat).record(m, strat, check);
                 m.set_strategy(strat);
                 m.set_count_check(check);
             }
             HirExprKind::ArrayRepeat {
                 value,
                 count,
-                uninit_ok,
+                fill_elision,
                 headered,
                 ..
             } => {
-                let strat = strategy::decide_array_repeat(value, count, *uninit_ok, *headered);
+                let strat = strategy::decide_array_repeat(value, count, *fill_elision, *headered);
+                journal::record_array_repeat(node, value, count, *headered, strat);
                 // Stamp the byte-replicable fill byte alongside the tier so
                 // codegen reads it instead of re-classifying the lowered
-                // value. A `uninit_ok` buffer skips the fill entirely, so its
+                // value. An elided-fill buffer skips the fill entirely, so its
                 // byte is irrelevant — leave it `None`.
-                let fill = if *uninit_ok {
+                let fill = if fill_elision.is_elided() {
                     None
                 } else {
                     strategy::byte_replicable_fill_byte(value)
                 };
                 // The allocation provides the zero fill itself when the fill is the
                 // zero byte; any other fill writes every slot after it, and no fill
-                // (`uninit_ok`) leaves the slots to the program.
+                // (`fill_elision`) leaves the slots to the program.
                 let data_init = match fill {
                     Some(0) => DataInit::Zeroed,
                     Some(_) | None => DataInit::Unzeroed,
@@ -95,7 +98,7 @@ impl HirVisitMut for AllocRouter {
                 // `headered` `ArrayRepeat` tier decision.
                 let write = expr
                     .kind
-                    .set_array_form_strategy(HirAllocStrategy::LibcMalloc);
+                    .set_array_form_strategy(HirAllocStrategy::LibcUnzeroed);
                 debug_assert!(
                     write.was_written(),
                     "a HeapArrayInit arm reached a write door of another form"
@@ -115,7 +118,7 @@ impl HirVisitMut for AllocRouter {
             }
             // Non-allocation variants are enumerated, not folded into `_`:
             // a future allocating `HirExprKind` would otherwise fall through,
-            // keep the default `LibcMalloc` and be freed by `libc::free` — a
+            // keep the default `LibcUnzeroed` and be freed by `libc::free` — a
             // silent deallocator mismatch if it really allocated elsewhere.
             HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)

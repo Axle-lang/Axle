@@ -103,7 +103,7 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::ArrayRepeat {
             value,
             count,
-            uninit_ok,
+            fill_elision,
             strategy,
             fill_byte,
             headered,
@@ -116,7 +116,7 @@ fn lower_kind<'ctx, 'hir>(
             aggregates::ArrayRepeatPlan {
                 strategy: *strategy,
                 fill_byte: *fill_byte,
-                content: aggregates::InitialContent::from_uninit_ok(*uninit_ok),
+                content: *fill_elision,
                 layout: aggregates::BufferLayout::from_headered(*headered),
                 count_proof: **count_proof,
                 data_init: *data_init,

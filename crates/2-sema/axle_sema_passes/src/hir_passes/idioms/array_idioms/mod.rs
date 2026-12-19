@@ -13,10 +13,10 @@
 //! ## Interaction with `unzeroed_alloc`
 //!
 //! `unzeroed_alloc` runs later, in `run_post_check`, and flips a zero-`ArrayRepeat`
-//! decl's `uninit_ok` when it recognises a following `for (i of 0..N) { dst[i] = …
+//! decl's `fill_elision` when it recognises a following `for (i of 0..N) { dst[i] = …
 //! }` that writes every element. Once this pass has canonicalised a fill loop into
 //! an `ArrayFill`, that statement is no longer a `ForOf` and `unzeroed_alloc` cannot
-//! see it — so this pass flips `uninit_ok` itself, in the same step, whenever the
+//! see it — so this pass flips `fill_elision` itself, in the same step, whenever the
 //! `ArrayFill` it emitted covers the whole buffer with a non-zero byte. Otherwise
 //! `let a = T[N]; for i { a[i] = nonzero }` would `memset(0)` the buffer and then
 //! `memset` it again — one wasted traversal.
@@ -307,6 +307,7 @@ mod tests {
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::FillElision;
     use axle_hir_core::verdict::{
         AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
         RangeSignedness,
@@ -350,7 +351,7 @@ mod tests {
         )
     }
 
-    fn arr_repeat(value: HirExpr, count: i128, uninit_ok: bool) -> HirExpr {
+    fn arr_repeat(value: HirExpr, count: i128, fill_elision: FillElision) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -358,7 +359,7 @@ mod tests {
             HirExprKind::ArrayRepeat {
                 value: Box::new(value),
                 count: Box::new(int_lit(count)),
-                uninit_ok,
+                fill_elision,
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
@@ -405,7 +406,7 @@ mod tests {
     fn test_dead_zero_fill_after_calloc_is_removed() {
         let mut block = HirBlock::new(
             vec![
-                decl_arr(0, arr_repeat(int_lit(0), 8, false)),
+                decl_arr(0, arr_repeat(int_lit(0), 8, FillElision::Written)),
                 zero_fill_stmt(0),
             ],
             sp(),
@@ -424,16 +425,16 @@ mod tests {
         );
     }
 
-    /// `let a = i32[8]` with `uninit_ok = true` is NOT calloc-zeroed —
+    /// `let a = i32[8]` with `fill_elision = Elided` is NOT calloc-zeroed —
     /// codegen `malloc`s it raw. Dropping the following `ArrayFill { 0 }`
     /// would expose uninitialised memory, so the peephole must NOT fire.
     /// This pins the order-independence guard (the peephole reads
-    /// `uninit_ok`).
+    /// `fill_elision`).
     #[test]
     fn test_zero_fill_after_unzeroed_alloc_is_kept() {
         let mut block = HirBlock::new(
             vec![
-                decl_arr(0, arr_repeat(int_lit(0), 8, true)),
+                decl_arr(0, arr_repeat(int_lit(0), 8, FillElision::Elided)),
                 zero_fill_stmt(0),
             ],
             sp(),
@@ -448,7 +449,7 @@ mod tests {
         assert_eq!(
             block.stmts.len(),
             2,
-            "an uninit_ok buffer is raw malloc — its zero-fill must be retained"
+            "an elided-fill buffer is raw malloc — its zero-fill must be retained"
         );
     }
 
@@ -645,7 +646,7 @@ mod tests {
                     HirExprKind::ArrayRepeat {
                         value: Box::new(int_lit(0)),
                         count: Box::new(int_lit(8)),
-                        uninit_ok: false,
+                        fill_elision: FillElision::Written,
                         strategy: HirAllocStrategy::default(),
                         fill_byte: None,
                         headered: false,
@@ -685,16 +686,17 @@ mod tests {
             2,
             "a runtime-byte fill after a calloc must keep both the calloc and the fill"
         );
-        // The calloc must not be flipped to a raw (uninit_ok) malloc.
+        // The calloc must not be flipped to a raw (elided-fill) malloc.
         let HirStmtKind::VariableDecl(decl) = &block.stmts[0].kind else {
             panic!("expected the array decl to survive");
         };
-        let Some(HirExprKind::ArrayRepeat { uninit_ok, .. }) = decl.init.as_ref().map(|e| &e.kind)
+        let Some(HirExprKind::ArrayRepeat { fill_elision, .. }) =
+            decl.init.as_ref().map(|e| &e.kind)
         else {
             panic!("expected an ArrayRepeat init");
         };
         assert!(
-            !uninit_ok,
+            !fill_elision.is_elided(),
             "a not-provably-non-zero runtime fill must not flip the calloc to raw malloc"
         );
     }

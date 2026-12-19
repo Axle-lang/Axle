@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17936  (126 files)
+  concurrency/                             17983  (126 files)
     frame_pool.rs                            196
     refusal.rs                               203
     result_drop.rs                           127
@@ -166,8 +166,8 @@ src/
       handoff.rs                             114
       mod.rs                                  59
       tests.rs                               595  [test]
-    carrier/                                1678  (11 files)
-      deference.rs                           258
+    carrier/                                1679  (11 files)
+      deference.rs                           259
       drain.rs                                92
       drive.rs                               179
       id.rs                                   23
@@ -184,7 +184,7 @@ src/
       send.rs                                 85
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4156  (23 files)
+    coro/                                   4180  (23 files)
       consume.rs                             259
       create.rs                              144
       idle_park.rs                           176
@@ -194,7 +194,7 @@ src/
       io_poller_contract_tests.rs            792
       join.rs                                340
       mod.rs                                  71
-      round.rs                               328
+      round.rs                               350
       scheduler.rs                            40
       task_wait_tests.rs                     245  [test]
       tests.rs                               951  [test]
@@ -204,17 +204,17 @@ src/
         mod.rs                               119
         outcome.rs                           157
         pool.rs                              380
-      scheduler/                             359  (5 files)
+      scheduler/                             361  (5 files)
         capture.rs                            88
         look_budget.rs                        50
         messages.rs                           24
-        reactor_advance.rs                   176
+        reactor_advance.rs                   178
         registration.rs                       21
-    distribute/                              853  (4 files)
+    distribute/                              862  (4 files)
       loan.rs                                221
       settle.rs                              113
-      injector/                              519  (2 files)
-        mod.rs                               230
+      injector/                              528  (2 files)
+        mod.rs                               239
         route.rs                             289
     inbox/                                   688  (6 files)
       mailbox.rs                             314
@@ -223,10 +223,10 @@ src/
       notifier_wait.rs                        70
       park.rs                                113
       slot.rs                                 57
-    stack/                                  3410  (22 files)
+    stack/                                  3423  (22 files)
       block.rs                               400
       block_sys_unix.rs                       82
-      block_sys_windows.rs                    90
+      block_sys_windows.rs                   103
       grow.rs                                295
       grow_sys_unix.rs                       421
       grow_sys_windows.rs                    153

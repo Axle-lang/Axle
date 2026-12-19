@@ -23,7 +23,8 @@ use cli_args::{Cli, Commands};
 use commands::{
     bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
     new_workspace_command, ports_command, profile_command, run_command, run_project_command,
-    toolchain_command, BuildCache, BuildIntent, FmtFlags, FmtMode, RunOptions, DEFAULT_OPT_LEVEL,
+    toolchain_command, BuildCache, BuildIntent, CrateKind, FmtFlags, FmtMode, RunOptions,
+    DEFAULT_OPT_LEVEL,
 };
 
 fn default_output_for(input: &Path, emit: EmitKind) -> String {
@@ -128,7 +129,11 @@ fn main() {
             let result = if workspace {
                 new_workspace_command(&name)
             } else {
-                new_command(&name, lib)
+                let kind = match lib {
+                    true => CrateKind::Library,
+                    false => CrateKind::Binary,
+                };
+                new_command(&name, kind)
             };
             if let Err(e) = result {
                 eprintln!("{}", format!("error: {}", e).red());

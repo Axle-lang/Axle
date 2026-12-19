@@ -73,10 +73,10 @@ mod tests {
     #[test]
     fn test_headered_buffer_align_header_keeps_base_claim_in_every_heap_tier() {
         for strategy in [
-            HirAllocStrategy::LibcMalloc,
-            HirAllocStrategy::LibcCalloc,
-            HirAllocStrategy::HugeAlloc,
-            HirAllocStrategy::HugeCalloc,
+            HirAllocStrategy::LibcUnzeroed,
+            HirAllocStrategy::LibcZeroed,
+            HirAllocStrategy::HugeUnzeroed,
+            HirAllocStrategy::HugeZeroed,
             HirAllocStrategy::SharedAlloc,
         ] {
             let ops = resolve_tier(strategy).expect("a heap tier resolves");

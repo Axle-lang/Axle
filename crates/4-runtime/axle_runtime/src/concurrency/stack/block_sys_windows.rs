@@ -73,18 +73,31 @@ pub(super) unsafe fn release(base: NonNull<u8>, _bytes: usize) {
     unsafe { VirtualFree(base.as_ptr().cast(), 0, MEM_RELEASE) };
 }
 
+/// Bytes of the buffer `GetSystemInfo` fills: larger than `SYSTEM_INFO` on every
+/// target, so the call cannot write past it.
+const SYSTEM_INFO_BUFFER_BYTES: usize = 64;
+
+/// Byte range of `SYSTEM_INFO::dwPageSize`, the `u32` right after the
+/// architecture union.
+const PAGE_SIZE_FIELD: core::ops::Range<usize> = 4..8;
+
+/// The page size assumed when the query reports none.
+const FALLBACK_PAGE_BYTES: usize = 4096;
+
 /// The platform page size, or a conservative 4 KiB when the query fails.
 pub(super) fn page_size() -> usize {
     // A fixed buffer rather than a transcribed `SYSTEM_INFO`: `GetSystemInfo`
     // fills the whole struct, so a shorter declaration would overflow inside
-    // the call. The page size is the `u32` right after the architecture union.
-    let mut info = [0u8; 64];
-    // SAFETY: `info` is a 64-byte buffer, larger than `SYSTEM_INFO` on
+    // the call.
+    let mut info = [0u8; SYSTEM_INFO_BUFFER_BYTES];
+    // SAFETY: `info` is `SYSTEM_INFO_BUFFER_BYTES` long, larger than `SYSTEM_INFO` on
     // every target, so the call writes inside it.
     unsafe { GetSystemInfo(info.as_mut_ptr()) };
-    let page = u32::from_ne_bytes([info[4], info[5], info[6], info[7]]) as usize;
+    let mut field = [0u8; 4];
+    field.copy_from_slice(&info[PAGE_SIZE_FIELD]);
+    let page = u32::from_ne_bytes(field) as usize;
     if page == 0 {
-        return 4096;
+        return FALLBACK_PAGE_BYTES;
     }
     page
 }

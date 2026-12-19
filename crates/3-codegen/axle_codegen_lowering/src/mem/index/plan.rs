@@ -22,6 +22,17 @@ pub(crate) enum Addressing {
     Hint,
 }
 
+/// The two names a place-addressed receiver emits, which would swap silently as
+/// bare `&str`s.
+#[derive(Clone, Copy)]
+pub(crate) struct GepLabels<'a> {
+    /// Name for the spilled receiver temporary, when one is needed.
+    pub spill: &'a str,
+    /// Name for an indexed receiver's `getelementptr`, so a read routed through
+    /// the place path is labelled as a read.
+    pub index_gep: &'a str,
+}
+
 /// The caller's choices for an emission: how the receiver is addressed and what
 /// the two emitted values are called. Grouped because they travel together and
 /// the two same-typed labels would swap silently.

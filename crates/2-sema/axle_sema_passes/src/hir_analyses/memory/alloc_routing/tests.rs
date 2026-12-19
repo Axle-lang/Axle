@@ -7,7 +7,7 @@ use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ArrayCountCheck, FrameConfinement, HirAllocStrategy};
+use axle_hir_core::verdict::{ArrayCountCheck, FillElision, FrameConfinement, HirAllocStrategy};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 
@@ -37,7 +37,7 @@ fn small_zero_fill_routes_stack_alloca() {
     let value = lit_int(0, HirType::I32);
     let count = lit_int(8, HirType::I64);
     assert_eq!(
-        decide_array_repeat(&value, &count, false, false),
+        decide_array_repeat(&value, &count, FillElision::Written, false),
         HirAllocStrategy::StackAlloca
     );
 }
@@ -48,7 +48,7 @@ fn small_byte_replicable_nonzero_routes_stack_alloca() {
     let value = lit_int(-1, HirType::I32);
     let count = lit_int(4, HirType::I64);
     assert_eq!(
-        decide_array_repeat(&value, &count, false, false),
+        decide_array_repeat(&value, &count, FillElision::Written, false),
         HirAllocStrategy::StackAlloca
     );
 }
@@ -60,8 +60,8 @@ fn non_replicable_small_zero_count_routes_libc_malloc_for_oversize() {
     let value = lit_int(0x12345678, HirType::I32);
     let count = lit_int(4, HirType::I64);
     assert_eq!(
-        decide_array_repeat(&value, &count, false, false),
-        HirAllocStrategy::LibcMalloc
+        decide_array_repeat(&value, &count, FillElision::Written, false),
+        HirAllocStrategy::LibcUnzeroed
     );
 }
 
@@ -73,8 +73,8 @@ fn zero_fill_above_stack_threshold_routes_libc_calloc() {
     let count = lit_int(20_000, HirType::I64);
     const _: () = assert!(20_000_u64 * 4 > STACK_ALLOC_BYTES_MAX);
     assert_eq!(
-        decide_array_repeat(&value, &count, false, false),
-        HirAllocStrategy::LibcCalloc
+        decide_array_repeat(&value, &count, FillElision::Written, false),
+        HirAllocStrategy::LibcZeroed
     );
 }
 
@@ -90,25 +90,25 @@ fn zero_fill_above_huge_threshold_routes_huge_calloc() {
     );
     let count = lit_int(300_000, HirType::I64);
     assert_eq!(
-        decide_array_repeat(&value, &count, false, false),
-        HirAllocStrategy::HugeCalloc
+        decide_array_repeat(&value, &count, FillElision::Written, false),
+        HirAllocStrategy::HugeZeroed
     );
 }
 
 #[test]
-fn uninit_ok_skips_calloc_tier() {
+fn elided_fill_skips_calloc_tier() {
     let value = lit_int(0, HirType::I32);
     let count = lit_int(20_000, HirType::I64);
-    // Same payload as the calloc test but `uninit_ok = true` so
+    // Same payload as the calloc test but `fill_elision = Elided` so
     // sema certified the zero-fill is wasted — drop to plain
     // malloc.
     assert_eq!(
-        decide_array_repeat(&value, &count, true, false),
-        HirAllocStrategy::LibcMalloc
+        decide_array_repeat(&value, &count, FillElision::Elided, false),
+        HirAllocStrategy::LibcUnzeroed
     );
 }
 
-// --- The safety invariant `unzeroed_alloc` relies on: it may only flip `uninit_ok`
+// --- The safety invariant `unzeroed_alloc` relies on: it may only flip `fill_elision`
 // when the post-flip buffer is still on a freed heap tier. A buffer staying on
 // `StackAlloca` registered no scope-exit free, so flipping it would make codegen
 // `malloc` a buffer nobody frees — a leak. Pinned by `array_repeat_freed_when_uninit`.
@@ -116,13 +116,13 @@ fn uninit_ok_skips_calloc_tier() {
 #[test]
 fn test_freed_when_uninit_stack_tier_buffer_returns_false() {
     // i32[1000] = 4000 bytes: > 512 (so it is an ArrayRepeat, not an
-    // inline ArrayInit) and ≤ 32 KiB → StackAlloca at uninit_ok=false.
+    // inline ArrayInit) and ≤ 32 KiB → StackAlloca at fill_elision=Written.
     // The fill must NOT be dropped: there is no scope-exit free for it.
     let value = lit_int(0, HirType::I32);
     let count = lit_int(1000, HirType::I64);
     const _: () = assert!(1000_u64 * 4 <= STACK_ALLOC_BYTES_MAX);
     assert_eq!(
-        decide_array_repeat(&value, &count, false, false),
+        decide_array_repeat(&value, &count, FillElision::Written, false),
         HirAllocStrategy::StackAlloca
     );
     assert!(
@@ -155,8 +155,8 @@ fn dynamic_count_routes_libc_malloc() {
         HirExprKind::Local(LocalId::new(0)),
     );
     assert_eq!(
-        decide_array_repeat(&value, &count, false, false),
-        HirAllocStrategy::LibcMalloc
+        decide_array_repeat(&value, &count, FillElision::Written, false),
+        HirAllocStrategy::LibcUnzeroed
     );
 }
 
@@ -166,7 +166,7 @@ fn bool_zero_fill_small_routes_stack_alloca() {
     let value = lit_bool(false);
     let count = lit_int(16, HirType::I64);
     assert_eq!(
-        decide_array_repeat(&value, &count, false, false),
+        decide_array_repeat(&value, &count, FillElision::Written, false),
         HirAllocStrategy::StackAlloca
     );
 }
@@ -219,7 +219,7 @@ fn new_array_huge_total_routes_huge_alloc() {
         confinement: Default::default(),
     };
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::HugeAlloc);
+    assert_eq!(strat, HirAllocStrategy::HugeUnzeroed);
 }
 
 /// A zeroed buffer on the huge tier takes the calloc flavour: the kernel's fresh
@@ -236,7 +236,7 @@ fn test_decide_new_array_huge_zeroed_total_routes_huge_calloc() {
         confinement: Default::default(),
     };
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::HugeCalloc);
+    assert_eq!(strat, HirAllocStrategy::HugeZeroed);
 }
 
 fn confined_new_array(elem: HirType, count: HirExpr) -> HirNewArray {
@@ -293,17 +293,17 @@ fn test_new_array_escaping_dynamic_count_routes_libc_calloc() {
     let mut m = confined_new_array(HirType::I64, dynamic_count());
     m.set_confinement(FrameConfinement::Escapes);
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strat, HirAllocStrategy::LibcZeroed);
 }
 
 #[test]
 fn new_array_confined_owning_element_routes_libc_calloc() {
     let m = confined_new_array(HirType::String, lit_int(16, HirType::I64));
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strat, HirAllocStrategy::LibcZeroed);
     let dynamic = confined_new_array(HirType::String, dynamic_count());
     let (strat, _) = decide_new_array(&dynamic, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strat, HirAllocStrategy::LibcZeroed);
 }
 
 // --- Router-level tests: the `HirVisitMut` that *stamps* the strategy
@@ -317,7 +317,7 @@ mod router {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{ArenaId, HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::HirAllocStrategy;
+    use axle_hir_core::verdict::{FillElision, HirAllocStrategy};
 
     use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
     use axle_hir::visitor::HirVisitMut;
@@ -347,7 +347,7 @@ mod router {
     fn test_router_heap_alloc_stamps_libc_malloc() {
         let e = route(HirExprKind::HeapAlloc(alloc_payload()));
         match e.kind {
-            HirExprKind::HeapAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::LibcMalloc),
+            HirExprKind::HeapAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::LibcUnzeroed),
             _ => panic!("expected HeapAlloc"),
         }
     }
@@ -356,7 +356,7 @@ mod router {
     fn test_router_stack_alloc_stamps_libc_malloc() {
         let e = route(HirExprKind::StackAlloc(alloc_payload()));
         match e.kind {
-            HirExprKind::StackAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::LibcMalloc),
+            HirExprKind::StackAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::LibcUnzeroed),
             _ => panic!("expected StackAlloc"),
         }
     }
@@ -447,7 +447,7 @@ mod router {
         HirExprKind::ArrayRepeat {
             value: Box::new(value),
             count: Box::new(count),
-            uninit_ok: false,
+            fill_elision: FillElision::Written,
             strategy: HirAllocStrategy::default(),
             fill_byte: None,
             headered: false,
@@ -528,7 +528,7 @@ mod router {
         let elided = HirExprKind::ArrayRepeat {
             value,
             count,
-            uninit_ok: true,
+            fill_elision: FillElision::Elided,
             strategy,
             fill_byte,
             headered,

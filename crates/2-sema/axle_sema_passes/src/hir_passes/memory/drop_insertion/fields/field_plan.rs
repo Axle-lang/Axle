@@ -1250,7 +1250,7 @@ mod tests {
                 ctor_fid: None,
                 ty: wrapper,
                 args: vec![field_read(class)],
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
                 unwind: Default::default(),
             }),
         );
@@ -1328,7 +1328,7 @@ mod tests {
                 ctor_fid: None,
                 ty: class,
                 args: Vec::new(),
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
                 unwind: Default::default(),
             }),
         );

@@ -127,16 +127,25 @@ pub(crate) fn build_command(
     // the expensive codegen + link. A miss always rebuilds.
     let cache_key =
         (cache == BuildCache::Reuse).then(|| build_cache::build_key(&files, output, emit, &opts));
-    let hit = cached_emit(cache_key.as_deref(), output, || {
+    let outcome = cached_emit(cache_key.as_deref(), output, || {
         pipeline::compile_emit_unit(&files, output, emit, opts).map_err(|_| String::new())
     })?;
 
-    report(hit);
+    report(outcome);
     Ok(())
 }
 
+/// Whether a build emitted its artefact or found it already current.
+#[derive(Clone, Copy)]
+enum EmitOutcome {
+    /// The emit ran.
+    Built,
+    /// The stamp beside the artefact named this exact build, so nothing ran.
+    Cached,
+}
+
 /// Skip when the stamp beside `output` names this exact `key`; otherwise run
-/// `emit` and stamp the result. Returns whether the build was skipped.
+/// `emit` and stamp the result. Returns which of the two happened.
 ///
 /// One place for the skip/stamp order, shared by all three build paths: the
 /// stamp is written **after** a successful emit, because a stamp recorded
@@ -148,10 +157,10 @@ fn cached_emit(
     key: Option<&str>,
     output: &str,
     emit: impl FnOnce() -> Result<(), String>,
-) -> Result<bool, String> {
+) -> Result<EmitOutcome, String> {
     if let Some(key) = key {
         if build_cache::up_to_date(output, key) {
-            return Ok(true);
+            return Ok(EmitOutcome::Cached);
         }
     }
     emit()?;
@@ -160,16 +169,15 @@ fn cached_emit(
             eprintln!("warning: could not write build cache stamp: {e}");
         }
     }
-    Ok(false)
+    Ok(EmitOutcome::Built)
 }
 
 /// The one line a finished build prints, in the two words that distinguish a
 /// skip from an emit — the only signal a caller has that the cache answered.
-fn report(cache_hit: bool) {
-    if cache_hit {
-        println!("{}", "✓ Up to date (cached)".green());
-    } else {
-        println!("{}", "✓ Build successful".green());
+fn report(outcome: EmitOutcome) {
+    match outcome {
+        EmitOutcome::Cached => println!("{}", "✓ Up to date (cached)".green()),
+        EmitOutcome::Built => println!("{}", "✓ Build successful".green()),
     }
 }
 
@@ -276,7 +284,7 @@ pub(crate) fn build_project_command(
     port_audit::declared_directories(&ws)?;
     port_audit::promised_coverage(&ws)?;
 
-    let hit = if ws.crates.len() == 1 {
+    let outcome = if ws.crates.len() == 1 {
         // Single crate, no dependencies — the local-merge path.
         let entry = manifest.entry_path(project_dir);
         let (files, seams) =
@@ -317,6 +325,6 @@ pub(crate) fn build_project_command(
         })?
     };
 
-    report(hit);
+    report(outcome);
     Ok(out)
 }

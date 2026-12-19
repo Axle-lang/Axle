@@ -24,6 +24,9 @@
 //! - [`literal_block`] — the block an array literal of pointers lowers to, and
 //!   the initialiser its tail yields, so a reader can tell storage obtained
 //!   right there from a name that merely points at some.
+//! - [`huge_tier`] — the one statement of when an array allocation reaches the
+//!   huge (mmap) tier, read by the tier router and by the local reclaim so the
+//!   buffer's release always matches its allocator.
 //! - [`index_only`] — the locals a body only indexes or measures, so a buffer
 //!   bound to one can live in its frame and its release is withheld by the same
 //!   answer that placed it there.
@@ -45,6 +48,7 @@
 //! wrong. The two are not symmetric, so anything unrecognised widens the
 //! retained set.
 
+pub mod huge_tier;
 mod locals;
 pub mod param;
 pub mod reclaim;

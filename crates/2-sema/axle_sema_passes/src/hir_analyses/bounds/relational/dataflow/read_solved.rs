@@ -24,7 +24,7 @@ use axle_hir_core::stamp::Reason;
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation, Stores, Verdict};
 use axle_sema_kernel::dataflow::lattice::Lifted;
-use axle_sema_kernel::relational::{row_bound, tighten, Dbc, DiffKey, Graph};
+use axle_sema_kernel::relational::{row_bound, tighten, Dbc, DiffKey, Graph, SENTINEL_KEY};
 
 use super::call_site_verdicts::{CallSiteVerdicts, CallVisit, FaultProof, IndexWidth};
 use super::flow;
@@ -299,6 +299,14 @@ pub(crate) struct SolveOutcome {
     pub(crate) call_sites: CallSiteVerdicts,
 }
 
+/// One interface term of a call site, named by the key the caller's state
+/// holds it under and by the callee's canonical key.
+#[derive(Clone, Copy)]
+struct InterfaceTerm {
+    caller_key: u32,
+    callee_key: u32,
+}
+
 /// The caller's proven relations among one call's actuals, stated over the
 /// callee's canonical interface keys.
 ///
@@ -310,19 +318,27 @@ pub(crate) struct SolveOutcome {
 /// distinguished relation. κ0 is included, so non-negativity crosses the
 /// boundary like anything else.
 fn interface_facts_at(fname: &str, cs: &cfg_types::CallSiteRec, d: &Dbc) -> Dbc {
-    // (caller-side key, callee-side canonical key) for every interface term this
-    // call site can name.
-    let mut pairs: Vec<(u32, u32)> = vec![(0, 0)]; // κ0 maps to itself
+    // Every interface term this call site can name. κ0 maps to itself.
+    let mut terms_named = vec![InterfaceTerm {
+        caller_key: SENTINEL_KEY,
+        callee_key: SENTINEL_KEY,
+    }];
     for (pos, arg) in cs.args.iter().enumerate() {
         let i = pos as u32;
 
         if let (Some(k), Some(c)) = (arg.own, interface::canonical_key(terms::Term::Param(i))) {
-            pairs.push((k, c));
+            terms_named.push(InterfaceTerm {
+                caller_key: k,
+                callee_key: c,
+            });
         }
 
         let size_term = terms::Term::ContainerSize(terms::Place::Param(i));
         if let (Some(k), Some(c)) = (arg.container_size, interface::canonical_key(size_term)) {
-            pairs.push((k, c));
+            terms_named.push(InterfaceTerm {
+                caller_key: k,
+                callee_key: c,
+            });
         }
     }
 
@@ -333,22 +349,22 @@ fn interface_facts_at(fname: &str, cs: &cfg_types::CallSiteRec, d: &Dbc) -> Dbc 
     let graph = Graph::of(d);
     let mut out = Dbc::new();
 
-    for &(lo_caller, lo_iface) in &pairs {
-        let (row, _) = graph.relax(lo_caller, limits::REL_MAX_HOPS);
-        for &(hi_caller, hi_iface) in &pairs {
-            if hi_iface == lo_iface {
+    for lo in &terms_named {
+        let (row, _) = graph.relax(lo.caller_key, limits::REL_MAX_HOPS);
+        for hi in &terms_named {
+            if hi.callee_key == lo.callee_key {
                 continue;
             }
 
-            let c = if hi_caller == lo_caller {
+            let c = if hi.caller_key == lo.caller_key {
                 0
             } else {
-                row_bound(&row, hi_caller)
+                row_bound(&row, hi.caller_key)
             };
 
             if c < axle_interval::POS_INF {
-                trace::interface_edge(fname, cs.hir_node, hi_iface, lo_iface, c);
-                tighten(&mut out, DiffKey::new(hi_iface, lo_iface), c);
+                trace::interface_edge(fname, cs.hir_node, hi.callee_key, lo.callee_key, c);
+                tighten(&mut out, DiffKey::new(hi.callee_key, lo.callee_key), c);
             }
         }
     }

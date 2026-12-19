@@ -237,7 +237,7 @@ fn new_array_lowers_to_heap_not_stack() {
         HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             // The stamp `alloc_routing` would give a positive literal count.
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
@@ -382,7 +382,7 @@ fn new_array_writes_capacity_length_header() {
         HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()
@@ -452,7 +452,7 @@ fn new_array_dynamic_count_emits_overflow_guard() {
         HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(count),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             // A runtime count: sema stamps `RequireNonNegative`.
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::RequireNonNegative,
@@ -500,14 +500,14 @@ fn new_array_dynamic_count_emits_overflow_guard() {
     );
 }
 
-/// A `new T[N]` stamped `HugeAlloc` allocates through
+/// A `new T[N]` stamped `HugeUnzeroed` allocates through
 /// `__axle_runtime_huge_alloc`, not libc `@malloc`: its scope-exit free is
 /// `__axle_runtime_huge_free` (`munmap` on Linux), which would unmap a malloc'd
 /// pointer.
 #[test]
 fn new_array_huge_strategy_uses_huge_allocator() {
     // Above `HUGE_PAGE_MIN_BYTES`, so `decide_new_array` would stamp
-    // `HugeAlloc`; set explicitly to isolate codegen.
+    // `HugeUnzeroed`; set explicitly to isolate codegen.
     let new_array = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -515,7 +515,7 @@ fn new_array_huge_strategy_uses_huge_allocator() {
         HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I64,
             count: Box::new(int(300_000)),
-            strategy: HirAllocStrategy::HugeAlloc,
+            strategy: HirAllocStrategy::HugeUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()
@@ -546,17 +546,17 @@ fn new_array_huge_strategy_uses_huge_allocator() {
     let ir = module.ir_text();
     assert!(
         ir.contains(symbol::HUGE_ALLOC),
-        "HugeAlloc new T[N] must call __axle_runtime_huge_alloc — IR was:\n{}",
+        "HugeUnzeroed new T[N] must call __axle_runtime_huge_alloc — IR was:\n{}",
         ir,
     );
     assert!(
         !ir.contains("@malloc("),
-        "HugeAlloc new T[N] must NOT route through libc @malloc — IR was:\n{}",
+        "HugeUnzeroed new T[N] must NOT route through libc @malloc — IR was:\n{}",
         ir,
     );
 }
 
-/// A small `new T[N]` stamped `LibcMalloc` keeps the libc path, so the huge
+/// A small `new T[N]` stamped `LibcUnzeroed` keeps the libc path, so the huge
 /// route cannot unmap a libc allocation.
 #[test]
 fn new_array_libc_strategy_uses_libc_malloc() {
@@ -567,7 +567,7 @@ fn new_array_libc_strategy_uses_libc_malloc() {
         HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(8)),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()
@@ -598,12 +598,12 @@ fn new_array_libc_strategy_uses_libc_malloc() {
     let ir = module.ir_text();
     assert!(
         ir.contains("@malloc"),
-        "LibcMalloc new T[N] must call libc @malloc — IR was:\n{}",
+        "LibcUnzeroed new T[N] must call libc @malloc — IR was:\n{}",
         ir,
     );
     assert!(
         !ir.contains(symbol::HUGE_ALLOC),
-        "LibcMalloc new T[N] must NOT route through the huge allocator — IR was:\n{}",
+        "LibcUnzeroed new T[N] must NOT route through the huge allocator — IR was:\n{}",
         ir,
     );
 }
@@ -783,7 +783,7 @@ fn heap_ptr_load_is_cached_within_block() {
         HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(2)),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()
@@ -1003,7 +1003,7 @@ fn const_count_buffer_ir(len_source: axle_hir_core::verdict::HirLenSource) -> St
         HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(8)),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()
@@ -1156,7 +1156,7 @@ fn reclaim_slot_ir(cleanup: axle_hir_core::verdict::ArrayElementCleanup) -> Stri
         HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::String,
             count: Box::new(int(2)),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()
@@ -1985,7 +1985,7 @@ fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
         HirExprKind::NewArray(HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(4)),
-            strategy: HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcUnzeroed,
             count_proof: Box::new(ArrayCountProof {
                 check: ArrayCountCheck::None,
                 ..Default::default()

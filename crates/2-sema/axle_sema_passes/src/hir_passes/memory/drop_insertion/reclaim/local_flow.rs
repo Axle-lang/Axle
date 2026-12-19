@@ -420,7 +420,7 @@ mod tests {
                 ctor_fid: None,
                 ty: TypeId::new(1),
                 args: vec![ex(12, HirExprKind::Local(LocalId::new(0)))],
-                strategy: HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcUnzeroed,
                 unwind: Default::default(),
             }),
         );

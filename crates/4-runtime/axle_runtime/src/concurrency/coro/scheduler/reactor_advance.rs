@@ -99,7 +99,7 @@ pub(crate) fn advance_io_round() -> bool {
         })
         .collect();
     settle_orphaned_io(orphaned);
-    progressed |= file_outcomes(outcomes);
+    progressed |= settle_unwatched_outcomes(outcomes);
     progressed
 }
 
@@ -107,7 +107,7 @@ pub(crate) fn advance_io_round() -> bool {
 /// the table and settle it `Done`, waking its awaiter.
 ///
 /// Only a key still filed as `Io` is settled: one also ready this round is in
-/// the round's outcomes, caught by [`file_outcomes`]' guard.
+/// the round's outcomes, caught by [`settle_unwatched_outcomes`]' guard.
 ///
 /// Each orphan gets **its own** raise, outside any table borrow:
 /// `capture_done` drains the slot on every call, so one shared raise would
@@ -152,9 +152,11 @@ type KeyedEntry = (i64, TaskEntry);
 /// with a raise of its own (see the module header). Asked of the queue at the
 /// reinsertion, so the round's key order does not matter.
 ///
-/// Answers whether any outcome was settled for want of a watch. One raise per
-/// key, outside the borrow, as in [`settle_orphaned_io`].
-fn file_outcomes(outcomes: Vec<KeyedEntry>) -> bool {
+/// Answers whether any outcome was settled for want of a watch, an orphaned
+/// registration. One raise per key, outside the borrow, as in
+/// [`settle_orphaned_io`].
+#[must_use = "an orphaned registration settled here is progress the round must report"]
+fn settle_unwatched_outcomes(outcomes: Vec<KeyedEntry>) -> bool {
     let (live, dropped): (Vec<KeyedEntry>, Vec<KeyedEntry>) = outcomes
         .into_iter()
         .partition(|(id, entry)| !matches!(entry, TaskEntry::Io(_)) || io_poller::is_armed(*id));
@@ -178,7 +180,7 @@ fn file_outcomes(outcomes: Vec<KeyedEntry>) -> bool {
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use super::{file_outcomes, settle_orphaned_io};
+    use super::{settle_orphaned_io, settle_unwatched_outcomes};
     use crate::coro::{IoPollable, PollInterest};
     use crate::task_table::TaskEntry;
     use crate::thread::with_tasks;
@@ -330,7 +332,8 @@ mod tests {
         const DROPPED: i64 = 0xE_0001;
 
         // Nothing arms this key on this thread's queue.
-        let progressed = file_outcomes(vec![(DROPPED, TaskEntry::Io(Box::new(Pending)))]);
+        let progressed =
+            settle_unwatched_outcomes(vec![(DROPPED, TaskEntry::Io(Box::new(Pending)))]);
 
         assert!(
             progressed,

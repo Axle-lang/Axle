@@ -112,10 +112,12 @@ pub(super) fn field_doc(cx: &mut LowerCtx, f: &StructField) -> Doc {
 /// `MAX_SPREAD` (`lower/layout/align.rs`), is left at natural width ("within
 /// reason").
 pub(super) fn populate_decl_field_cols_class(cx: &mut LowerCtx, members: &[ClassMember]) {
-    let mut group: Vec<(u32, usize)> = Vec::new();
+    let mut group: Vec<FieldNameWidth> = Vec::new();
     for m in members {
         match m {
-            ClassMember::Field(f) => group.push((f.span.start(), field_prefix(f).chars().count())),
+            ClassMember::Field(f) => {
+                group.push(FieldNameWidth::of(f.span.start(), field_prefix(f)))
+            }
             // Anything that is not a field closes the run: a new member kind
             // has to say here whether it does.
             ClassMember::Method(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => {
@@ -130,32 +132,49 @@ pub(super) fn populate_decl_field_cols_class(cx: &mut LowerCtx, members: &[Class
 /// As [`populate_decl_field_cols_class`], for a struct's field list (the struct
 /// grammar groups fields together, so they form a single contiguous group).
 pub(super) fn populate_decl_field_cols_struct(cx: &mut LowerCtx, fields: &[StructField]) {
-    let group: Vec<(u32, usize)> = fields
+    let group: Vec<FieldNameWidth> = fields
         .iter()
-        .map(|f| (f.span.start(), field_prefix(f).chars().count()))
+        .map(|f| FieldNameWidth::of(f.span.start(), field_prefix(f)))
         .collect();
     align_field_group(cx, &group);
 }
 
-/// Split a contiguous field group into runs and align each. Each entry is
-/// `(field source start, name-part width)`.
+/// One field of an alignment group: where it starts in the source and how wide
+/// its name part is.
+struct FieldNameWidth {
+    /// Offset of the field's first byte, the key into `decl_field_cols`.
+    start: u32,
+    /// Characters in the name part that precedes the `:`.
+    width: usize,
+}
+
+impl FieldNameWidth {
+    fn of(start: u32, name_part: String) -> Self {
+        Self {
+            start,
+            width: name_part.chars().count(),
+        }
+    }
+}
+
+/// Split a contiguous field group into runs and align each.
 ///
 /// A run ends at the first field the author separated — a blank line, or a
 /// leading comment / annotation block above it. The documented field is its
 /// own unit: the sequencer puts a blank line above its doc comment, so a run
 /// that crossed it would align the same file differently before and after
 /// that blank exists, and formatting would stop being a fixed point.
-fn align_field_group(cx: &mut LowerCtx, group: &[(u32, usize)]) {
+fn align_field_group(cx: &mut LowerCtx, group: &[FieldNameWidth]) {
     let mut i = 0;
     while i < group.len() {
         let mut j = i + 1;
-        while j < group.len() && !field_opens_a_run(cx, group[j].0) {
+        while j < group.len() && !field_opens_a_run(cx, group[j].start) {
             j += 1;
         }
-        let widths: Vec<usize> = group[i..j].iter().map(|&(_, w)| w).collect();
+        let widths: Vec<usize> = group[i..j].iter().map(|field| field.width).collect();
         if let Some(col) = run_column(&widths) {
-            for &(start, _) in &group[i..j] {
-                cx.decl_field_cols.insert(start, col);
+            for field in &group[i..j] {
+                cx.decl_field_cols.insert(field.start, col);
             }
         }
         i = j;

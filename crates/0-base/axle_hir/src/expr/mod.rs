@@ -42,7 +42,7 @@ mod project;
 mod values;
 
 use calls::{argument_reach, call_effect, call_target, closure, unwind_edge};
-use memory::{aggregate_flow, realloc, slot_fill, storage_origin};
+use memory::{aggregate_flow, new_array, realloc, slot_fill, storage_origin};
 use places::{buffer_scalar, field_write, place_root, writes};
 use values::{effect, roundtrip};
 
@@ -57,6 +57,7 @@ pub use closure::{
 pub use effect::NodeEffect;
 pub use field_write::FieldWrite;
 pub use kind::HirExprKind;
+pub use new_array::{FramePlacement, FrameRefusal};
 pub use node::HirExpr;
 pub use payloads::{
     ArgHandover, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment,

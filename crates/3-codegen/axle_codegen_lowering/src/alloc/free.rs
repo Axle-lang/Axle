@@ -58,19 +58,19 @@ pub(crate) fn lower_free<'ctx, 'hir>(
 /// scope-exit teardown of a `HeapOwned<T>` object, its destructor (if any) then
 /// `libc::free` of the object itself (no array header).
 ///
-/// When `nullable` the operand is a `Nullable<HeapOwned<T>>` (e.g. what
-/// `unshare` recovers) and the teardown runs under a `ptr != null`
+/// When `nullability` is `MaybeNull` the operand is a `Nullable<HeapOwned<T>>`
+/// (e.g. what `unshare` recovers) and the teardown runs under a `ptr != null`
 /// guard.
 pub(crate) fn lower_drop_owned_object<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class_id: Option<TypeId>,
     ptr_expr: &HirExpr,
-    nullable: bool,
+    nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
     read::place::refuse_inlined_release(cg, ptr_expr)?;
     let v = cg.lower_expr(ptr_expr)?;
     let ptr = v.expect_pointer("drop_owned_object")?;
-    if !nullable {
+    if !nullability.emits_null_guard() {
         return array_free::emit_dtor_then_free(cg, class_id, ptr, FreeDoor::Frame);
     }
     let guard = NullGuard::open(
@@ -89,13 +89,13 @@ pub(crate) fn lower_drop_owned_object<'ctx, 'hir>(
 
 /// `DropTraitObject { trait_id, ptr, nullable }`: the scope-exit teardown of a
 /// trait-typed owned value. The concrete class is a run-time fact, so the
-/// release is the tag dispatch in [`super::trait_drop`]; a `nullable` operand
+/// release is the tag dispatch in [`super::trait_drop`]; a `MaybeNull` operand
 /// (the `Nullable<Trait>` spelling) runs it under a null guard.
 pub(crate) fn lower_drop_trait_object<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     trait_id: TypeId,
     ptr_expr: &HirExpr,
-    nullable: bool,
+    nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
     read::place::refuse_inlined_release(cg, ptr_expr)?;
     let v = cg.lower_expr(ptr_expr)?;
@@ -105,32 +105,47 @@ pub(crate) fn lower_drop_trait_object<'ctx, 'hir>(
     let is_dispatcher = cg
         .current_fn()
         .is_some_and(read::function::is_trait_release_dispatcher);
-    let nullability = if nullable {
-        PointerNullability::MaybeNull
-    } else {
-        PointerNullability::NonNull
-    };
     if is_dispatcher {
         return trait_drop::emit_switch(cg, trait_id, ptr, nullability);
     }
     trait_drop::release(cg, trait_id, ptr, nullability)
 }
 
+/// Whether a heap array buffer is preceded by the `[ capacity | length ]` header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArrayHeader {
+    /// `T[N](v)`: the pointer is the allocation base.
+    Absent,
+    /// `new T[n]`: the allocation base is `ptr - ARRAY_HEADER_SIZE`.
+    Present,
+}
+
+impl ArrayHeader {
+    /// Reads the header stamp a `DropArray` carries.
+    pub(crate) fn from_stamp(has_header: bool) -> Self {
+        match has_header {
+            true => Self::Present,
+            false => Self::Absent,
+        }
+    }
+}
+
 /// `DropArray { ptr, has_header, free_size }`: the scope-exit release of a heap
 /// array buffer local (`T[N](v)` or `new T[n]`). The allocation base is
-/// `ptr - ARRAY_HEADER_SIZE` when `has_header` (`new T[n]`), else `ptr`.
+/// `ptr - ARRAY_HEADER_SIZE` when the buffer has a header (`new T[n]`), else
+/// `ptr`.
 ///
 /// `free_size = Some(n)` is the mmap'd huge tier
 /// (`__axle_runtime_huge_free(base, n)`); `None` is the libc tier.
 pub(crate) fn lower_drop_array<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr_expr: &HirExpr,
-    has_header: bool,
+    header: ArrayHeader,
     free_size: Option<u64>,
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(ptr_expr)?;
     let arr_ptr = v.expect_pointer("drop_array")?;
-    lower_drop_array_ptr(cg, arr_ptr, has_header, free_size)
+    lower_drop_array_ptr(cg, arr_ptr, header, free_size)
 }
 
 /// [`lower_drop_array`] over an already-materialised buffer pointer, the form a
@@ -139,7 +154,7 @@ pub(crate) fn lower_drop_array<'ctx, 'hir>(
 pub(crate) fn lower_drop_array_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arr_ptr: Pointer<'ctx>,
-    has_header: bool,
+    header: ArrayHeader,
     free_size: Option<u64>,
 ) -> Result<(), CodegenError> {
     // A null buffer is reachable (a released field cleared its slot, a never-set
@@ -148,10 +163,9 @@ pub(crate) fn lower_drop_array_ptr<'ctx, 'hir>(
     // slot-clearing contract: `explicit_free` clears a field it releases, which
     // only prevents a double release while every release skips a cleared slot.
     let guard = NullGuard::open(&cg.ir(), arr_ptr, array_free::null_guard_labels())?;
-    let base = if has_header {
-        dynamic_array_alloc_base(cg, arr_ptr)?
-    } else {
-        arr_ptr
+    let base = match header {
+        ArrayHeader::Present => dynamic_array_alloc_base(cg, arr_ptr)?,
+        ArrayHeader::Absent => arr_ptr,
     };
     emit_buffer_free(cg, base, free_size)?;
     guard.close(&cg.ir())?;

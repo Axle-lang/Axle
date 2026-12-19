@@ -8,7 +8,7 @@ use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, IncDecOp};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{
-    AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
+    AccessBytes, BoundsCheckPolicy, FillElision, HirAllocStrategy, HirLenSource, IndexSignedness,
     RangeSignedness,
 };
 
@@ -114,7 +114,7 @@ fn array_repeat_zero(count: i128) -> HirExpr {
         HirExprKind::ArrayRepeat {
             value: Box::new(lit_int(0)),
             count: Box::new(lit_int(count)),
-            uninit_ok: false,
+            fill_elision: FillElision::Written,
             strategy: HirAllocStrategy::default(),
             fill_byte: None,
             headered: false,
@@ -225,14 +225,14 @@ fn for_of_zero_to_n(idx_local: u32, count: i128, body: HirBlock) -> HirStmt {
     )
 }
 
-fn extract_uninit_ok(stmt: &HirStmt) -> Option<bool> {
+fn extract_fill_elision(stmt: &HirStmt) -> Option<FillElision> {
     let HirStmtKind::VariableDecl(d) = &stmt.kind else {
         return None;
     };
-    let HirExprKind::ArrayRepeat { uninit_ok, .. } = &d.init.as_ref()?.kind else {
+    let HirExprKind::ArrayRepeat { fill_elision, .. } = &d.init.as_ref()?.kind else {
         return None;
     };
-    Some(*uninit_ok)
+    Some(*fill_elision)
 }
 
 /// `let arr = i32[N]; for (idx of 0..N) arr[idx] = 0;` — every
@@ -248,7 +248,10 @@ fn fully_overwriting_loop_flips_flag() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Elided)
+    );
 }
 
 /// Range mismatch (`0..N+1` instead of `0..N`) — partial cover,
@@ -264,7 +267,10 @@ fn range_mismatch_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// `arr` read on the rhs of its own store — observes the
@@ -299,7 +305,10 @@ fn self_read_in_rhs_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// Body has additional non-touching statements — still safe.
@@ -339,7 +348,10 @@ fn extra_unrelated_stmts_still_match() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Elided)
+    );
 }
 
 /// `let acc = 0;` sits between the buffer decl and its fill loop. It
@@ -357,7 +369,10 @@ fn unrelated_stmt_between_decl_and_fill_still_matches() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Elided)
+    );
 }
 
 /// A statement between the decl and the fill that *reads* the buffer
@@ -390,7 +405,10 @@ fn stmt_reading_the_buffer_before_the_fill_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// An early `return` between the decl and the fill means the fill may
@@ -408,7 +426,10 @@ fn diverting_stmt_before_the_fill_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// `for (idx of 0..=N-1)` covers the same N elements as `0..N`.
@@ -423,7 +444,10 @@ fn inclusive_range_to_count_minus_one_flips_flag() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Elided)
+    );
 }
 
 /// `for (idx of 0..=N)` writes one element past the buffer's cover
@@ -440,7 +464,10 @@ fn inclusive_range_to_count_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// Two writes in the same iteration — not a clean exhaustive
@@ -462,7 +489,10 @@ fn double_write_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// `for (idx of 0..N) { if (c) { continue; } arr[idx] = v; }` — the
@@ -479,7 +509,10 @@ fn conditional_continue_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// Mutating the induction index (`idx++`) breaks the "each index
@@ -495,12 +528,15 @@ fn mutated_index_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A buffer whose `count * sizeof` stays within the stack tier
 /// (`i32[1000]` = 4000 bytes ≤ 32 KiB) registers no scope-exit free
-/// in `drop_insertion`. Flipping `uninit_ok` would make codegen
+/// in `drop_insertion`. Flipping `fill_elision` would make codegen
 /// `malloc` a buffer nobody frees — a leak. The guard must retain
 /// the fill even though the loop is an exhaustive cover.
 #[test]
@@ -515,7 +551,10 @@ fn stack_tier_buffer_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// The callee every call fixture names.
@@ -546,7 +585,7 @@ fn direct_call_on_index() -> HirExpr {
 
 /// `for (idx of 0..N) arr[idx] = <rhs>;` over a zero-filled buffer, scanned
 /// with `quiet` as the program's quiet callees.
-fn fill_through(rhs: HirExpr, quiet: &QuietCallees) -> Option<bool> {
+fn fill_through(rhs: HirExpr, quiet: &QuietCallees) -> Option<FillElision> {
     let body = HirBlock::new(vec![store_arr_idx(0, 1, rhs)], sp());
     let mut block = HirBlock::new(
         vec![
@@ -556,7 +595,7 @@ fn fill_through(rhs: HirExpr, quiet: &QuietCallees) -> Option<bool> {
         sp(),
     );
     scan_with(&mut block, quiet);
-    extract_uninit_ok(&block.stmts[0])
+    extract_fill_elision(&block.stmts[0])
 }
 
 /// `arr[idx] = f();` — a store whose RHS calls a function that may throw
@@ -569,7 +608,7 @@ fn impure_store_rhs_keeps_calloc() {
     let unvouched = QuietCallees::default();
     assert_eq!(
         fill_through(direct_call_on_index(), &unvouched),
-        Some(false)
+        Some(FillElision::Written)
     );
 }
 
@@ -578,7 +617,10 @@ fn impure_store_rhs_keeps_calloc() {
 #[test]
 fn test_unzeroed_alloc_store_through_quiet_call_flips_flag() {
     let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
-    assert_eq!(fill_through(direct_call_on_index(), &quiet), Some(true));
+    assert_eq!(
+        fill_through(direct_call_on_index(), &quiet),
+        Some(FillElision::Elided)
+    );
 }
 
 /// Calls nest: a quiet call over a quiet call is as quiet as either.
@@ -589,7 +631,7 @@ fn test_unzeroed_alloc_store_through_nested_quiet_calls_flips_flag() {
         HirCallTarget::Function(FunctionId::new(CALLEE)),
         vec![direct_call_on_index()],
     );
-    assert_eq!(fill_through(nested, &quiet), Some(true));
+    assert_eq!(fill_through(nested, &quiet), Some(FillElision::Elided));
 }
 
 /// One loud callee anywhere in the RHS spoils the proof, however quiet the
@@ -600,7 +642,7 @@ fn test_unzeroed_alloc_store_through_loud_call_inside_quiet_call_keeps_calloc() 
     let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
     let loud = call_of(HirCallTarget::Function(FunctionId::new(LOUD)), Vec::new());
     let nested = call_of(HirCallTarget::Function(FunctionId::new(CALLEE)), vec![loud]);
-    assert_eq!(fill_through(nested, &quiet), Some(false));
+    assert_eq!(fill_through(nested, &quiet), Some(FillElision::Written));
 }
 
 /// A call through a function value names no body, so the quiet set cannot
@@ -609,7 +651,7 @@ fn test_unzeroed_alloc_store_through_loud_call_inside_quiet_call_keeps_calloc() 
 fn test_unzeroed_alloc_store_through_indirect_call_keeps_calloc() {
     let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
     let indirect = call_of(HirCallTarget::Indirect(Box::new(local_expr(2))), Vec::new());
-    assert_eq!(fill_through(indirect, &quiet), Some(false));
+    assert_eq!(fill_through(indirect, &quiet), Some(FillElision::Written));
 }
 
 /// A method call may run an override the quiet set never saw.
@@ -623,7 +665,7 @@ fn test_unzeroed_alloc_store_through_method_call_keeps_calloc() {
         },
         vec![local_expr(2)],
     );
-    assert_eq!(fill_through(method, &quiet), Some(false));
+    assert_eq!(fill_through(method, &quiet), Some(FillElision::Written));
 }
 
 /// Passing the buffer to a quiet callee lets it read the raw bytes.
@@ -634,7 +676,10 @@ fn test_unzeroed_alloc_store_passing_the_buffer_to_a_quiet_call_keeps_calloc() {
         HirCallTarget::Function(FunctionId::new(CALLEE)),
         vec![local_expr(0)],
     );
-    assert_eq!(fill_through(passes_buffer, &quiet), Some(false));
+    assert_eq!(
+        fill_through(passes_buffer, &quiet),
+        Some(FillElision::Written)
+    );
 }
 
 /// The same proof through a counted `while`.
@@ -650,7 +695,10 @@ fn test_unzeroed_alloc_while_store_through_quiet_call_flips_flag() {
         sp(),
     );
     scan_with(&mut block, &quiet);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Elided)
+    );
 }
 
 /// `while (idx < count) { …prefix; idx++ }`.
@@ -690,7 +738,10 @@ fn test_unzeroed_alloc_while_fill_from_zero_flips_flag() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Elided)
+    );
 }
 
 /// A counter starting at 1 leaves element 0 unwritten.
@@ -705,7 +756,10 @@ fn test_unzeroed_alloc_while_fill_from_one_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A write to the counter between its `0` and the loop moves its start.
@@ -733,7 +787,10 @@ fn test_unzeroed_alloc_while_fill_after_counter_rewrite_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A bound other than the buffer's count.
@@ -748,7 +805,10 @@ fn test_unzeroed_alloc_while_fill_with_other_bound_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A `continue` ahead of the store skips it.
@@ -767,7 +827,10 @@ fn test_unzeroed_alloc_while_fill_with_conditional_continue_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 // ---- `new T[n]` ------------------------------------------------------
@@ -1032,7 +1095,7 @@ fn array_repeat_of(value: HirExpr, count: i128) -> HirExpr {
         HirExprKind::ArrayRepeat {
             value: Box::new(value),
             count: Box::new(lit_int(count)),
-            uninit_ok: false,
+            fill_elision: FillElision::Written,
             strategy: HirAllocStrategy::default(),
             fill_byte: None,
             headered: false,
@@ -1137,7 +1200,10 @@ fn test_unzeroed_alloc_exclusive_range_short_by_one_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// `1..N` never writes element 0, which the zero-fill must keep zeroed.
@@ -1151,7 +1217,10 @@ fn test_unzeroed_alloc_range_starting_above_zero_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A negative count names no buffer at all: the allocation keeps the
@@ -1181,7 +1250,10 @@ fn test_unzeroed_alloc_nonzero_repeat_fill_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A `break` in the fill body can skip the store on some iteration.
@@ -1202,7 +1274,10 @@ fn test_unzeroed_alloc_break_in_fill_body_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A `return` in the fill body leaves the loop before every index is stored.
@@ -1217,7 +1292,10 @@ fn test_unzeroed_alloc_return_in_fill_body_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// An early `return` nested inside an `if` between the decl and the fill
@@ -1233,7 +1311,10 @@ fn test_unzeroed_alloc_nested_return_before_fill_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A read of the buffer nested inside an `if` before the fill observes the
@@ -1250,7 +1331,10 @@ fn test_unzeroed_alloc_nested_read_before_fill_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A tail value that reads the buffer observes elements the fill has not
@@ -1267,7 +1351,10 @@ fn test_unzeroed_alloc_tail_reads_buffer_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// `idx++` as the body's tail expression rewrites the induction variable
@@ -1293,7 +1380,10 @@ fn test_unzeroed_alloc_tail_mutates_induction_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// `&idx` in the body lets a store move the index, so the `0..N` cover no
@@ -1318,7 +1408,10 @@ fn test_unzeroed_alloc_address_of_induction_in_body_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A fill whose body rewrites its own count parameter covers a different
@@ -1390,7 +1483,10 @@ fn test_unzeroed_alloc_fill_of_another_buffer_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 /// A second store through a literal index is a write the cover proof does
@@ -1407,7 +1503,10 @@ fn test_unzeroed_alloc_literal_store_beside_fill_keeps_calloc() {
         sp(),
     );
     scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    assert_eq!(
+        extract_fill_elision(&block.stmts[0]),
+        Some(FillElision::Written)
+    );
 }
 
 // ---- two-level nests -------------------------------------------------
@@ -1481,10 +1580,10 @@ fn alias_decl(init: HirExpr, mutability: Mutability) -> HirStmt {
 }
 
 /// The buffer decl followed by `nest`, scanned.
-fn flag_after_nest(nest: HirStmt) -> Option<bool> {
+fn flag_after_nest(nest: HirStmt) -> Option<FillElision> {
     let mut block = HirBlock::new(vec![decl(0, array_repeat_zero(HEAP_N)), nest], sp());
     scan(&mut block);
-    extract_uninit_ok(&block.stmts[0])
+    extract_fill_elision(&block.stmts[0])
 }
 
 /// `buf[row * COLUMNS + column] = 7` over every cell, once.
@@ -1492,7 +1591,7 @@ fn flag_after_nest(nest: HirStmt) -> Option<bool> {
 fn test_unzeroed_alloc_full_cover_nest_flips_flag() {
     let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
     let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![store]);
-    assert_eq!(flag_after_nest(nest), Some(true));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Elided));
 }
 
 /// `column + COLUMNS * row` names the same cells.
@@ -1516,7 +1615,7 @@ fn test_unzeroed_alloc_nest_swapped_operands_flips_flag() {
         Vec::new(),
         vec![store_arr_at(0, index, lit_int(7))],
     );
-    assert_eq!(flag_after_nest(nest), Some(true));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Elided));
 }
 
 /// `let alias = row * COLUMNS + column; buf[alias] = 7;` is the same store.
@@ -1527,7 +1626,7 @@ fn test_unzeroed_alloc_nest_through_immutable_alias_flips_flag() {
         store_arr_idx(0, ALIAS_LOCAL, lit_int(7)),
     ];
     let nest = nest_of(ROWS, COLUMNS, Vec::new(), inner);
-    assert_eq!(flag_after_nest(nest), Some(true));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Elided));
 }
 
 /// A mutable alias can be rewritten between its declaration and the store.
@@ -1538,7 +1637,7 @@ fn test_unzeroed_alloc_nest_through_mutable_alias_keeps_calloc() {
         store_arr_idx(0, ALIAS_LOCAL, lit_int(7)),
     ];
     let nest = nest_of(ROWS, COLUMNS, Vec::new(), inner);
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// An alias for a different expression is not the cell index.
@@ -1549,7 +1648,7 @@ fn test_unzeroed_alloc_nest_through_alias_of_another_index_keeps_calloc() {
         store_arr_idx(0, ALIAS_LOCAL, lit_int(7)),
     ];
     let nest = nest_of(ROWS, COLUMNS, Vec::new(), inner);
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// The nest covers `ROWS * (COLUMNS - 1)` cells, not the buffer's count.
@@ -1557,7 +1656,7 @@ fn test_unzeroed_alloc_nest_through_alias_of_another_index_keeps_calloc() {
 fn test_unzeroed_alloc_nest_with_wrong_count_keeps_calloc() {
     let store = store_arr_at(0, cell_index(COLUMNS - 1), lit_int(7));
     let nest = nest_of(ROWS, COLUMNS - 1, Vec::new(), vec![store]);
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// A stride other than the inner extent overlaps rows and skips cells.
@@ -1566,7 +1665,7 @@ fn test_unzeroed_alloc_nest_with_stride_below_extent_keeps_calloc() {
     const SHORT_STRIDE: i128 = 4;
     let store = store_arr_at(0, cell_index(SHORT_STRIDE), lit_int(7));
     let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![store]);
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// A store under a condition may not run on every iteration.
@@ -1574,7 +1673,7 @@ fn test_unzeroed_alloc_nest_with_stride_below_extent_keeps_calloc() {
 fn test_unzeroed_alloc_nest_with_conditional_store_keeps_calloc() {
     let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
     let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![if_true(store)]);
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// Rewriting the outer induction from the outer body breaks the bijection.
@@ -1582,7 +1681,7 @@ fn test_unzeroed_alloc_nest_with_conditional_store_keeps_calloc() {
 fn test_unzeroed_alloc_nest_with_mutated_outer_induction_keeps_calloc() {
     let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
     let nest = nest_of(ROWS, COLUMNS, vec![incr_idx(ROW_LOCAL)], vec![store]);
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// Rewriting the inner induction does the same one level down.
@@ -1595,7 +1694,7 @@ fn test_unzeroed_alloc_nest_with_mutated_inner_induction_keeps_calloc() {
         Vec::new(),
         vec![store, incr_idx(COLUMN_LOCAL)],
     );
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// A `break` in the inner body can skip the rest of a row.
@@ -1604,7 +1703,7 @@ fn test_unzeroed_alloc_nest_with_break_keeps_calloc() {
     let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
     let leave = HirStmt::new(HirStmtKind::Break, sp());
     let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![store, leave]);
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// A second statement of the outer body reading the buffer sees raw cells.
@@ -1613,7 +1712,7 @@ fn test_unzeroed_alloc_nest_with_outer_read_keeps_calloc() {
     let read = HirStmt::new(HirStmtKind::Expression(index_read_of(0)), sp());
     let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
     let nest = nest_of(ROWS, COLUMNS, vec![read], vec![store]);
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// An index type too narrow for the cell count wraps, so rows collide.
@@ -1621,7 +1720,7 @@ fn test_unzeroed_alloc_nest_with_outer_read_keeps_calloc() {
 fn test_unzeroed_alloc_nest_with_index_too_narrow_keeps_calloc() {
     let store = store_arr_at(0, cell_index_over(COLUMNS, HirType::I8), lit_int(7));
     let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![store]);
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// The stored value must still be read-only: a call outside the quiet set
@@ -1630,7 +1729,7 @@ fn test_unzeroed_alloc_nest_with_index_too_narrow_keeps_calloc() {
 fn test_unzeroed_alloc_nest_store_through_loud_call_keeps_calloc() {
     let store = store_arr_at(0, cell_index(COLUMNS), direct_call_on_index());
     let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![store]);
-    assert_eq!(flag_after_nest(nest), Some(false));
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
 }
 
 /// A `new T[A * B]` filled by the nest drops its clearing pass.

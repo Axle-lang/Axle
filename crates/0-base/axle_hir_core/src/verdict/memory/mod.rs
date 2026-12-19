@@ -23,6 +23,7 @@ pub use departure_kind::DepartureKind;
 pub use element_cleanup::ArrayElementCleanup;
 pub use element_ownership::{ElementOwnership, SlotOwnership};
 pub use escape::AllocEscape;
+pub use fill_elision::FillElision;
 pub use handed_release::{CountSource, HandedRelease};
 pub use last_drop::LastDrop;
 pub use refcount_atomicity::RefcountAtomicity;
@@ -33,7 +34,7 @@ pub use store_shape::StoreShape;
 pub use trait_release::TraitReleaseBody;
 pub use unwind_owner::{LeakReason, UnwindOwner};
 
-use allocation::{abandoned, alloc_strategy, allocation_shape, confinement, escape};
+use allocation::{abandoned, alloc_strategy, allocation_shape, confinement, escape, fill_elision};
 
 use release::{
     async_drop, departure_kind, element_cleanup, element_ownership, handed_release, last_drop,
