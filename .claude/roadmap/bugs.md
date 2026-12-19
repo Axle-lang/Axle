@@ -2132,3 +2132,12 @@ Same queue as §139, a different symptom: here the queue grows.
 **Size**: M
 **Source**: found while testing the cross-origin redirect change.
 
+### §1131 — A trait bound on a generic free function does not make the trait's methods callable 🟠
+
+`fn total<T : Sized>(x : T) : i32 { return x.size(); }` is refused with E0015 ("Method `size` not found on type `T0`"), even when the argument's class declares `: Sized`. The same bound on a generic **class** (`class Holder<T : Sized>`) is accepted and its methods dispatch, as `docs/internal/language/traits-and-generics.md` describes. The message also names the internal placeholder `T0` instead of `T`.
+
+**Repro**: `trait Sized { fn size(self) : i32; }`, `class Bag : Sized { … pub fn size(self) : i32 }`, `fn total<T : Sized>(x : T) : i32 { return x.size(); }`, `total(new Bag(4))`; `axle check` prints E0015.
+**Guard**: a `compile_pass` sample calling the bound's method through `x : T` in a free function, plus a `compile_fail` one for a method the bound does not name that spells `T`.
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/`, `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/bounds.rs`
+**Size**: M
+**Source**: found while checking how a trait bound reaches a method.
