@@ -193,6 +193,10 @@ mod tests {
     const SLOTS: u64 = 16;
     /// The byte width of an `i64` element.
     const ELEMENT_BYTES: u64 = 8;
+    /// Width of a `char` slot.
+    const CHAR_BYTES: u64 = 4;
+    /// A `bool` count well inside the frame slot cap.
+    const SMALL_BOOL_COUNT: u64 = 8188;
 
     fn slots() -> HirExprKind {
         HirExprKind::IntLiteral(i128::from(SLOTS))
@@ -420,18 +424,21 @@ mod tests {
         let region = STACK_ALLOC_BYTES_MAX - ARRAY_HEADER_SIZE;
         let char_fits = buffer(
             HirType::Char,
-            HirExprKind::IntLiteral(i128::from(region / 4)),
+            HirExprKind::IntLiteral(i128::from(region / CHAR_BYTES)),
         );
         let char_past = buffer(
             HirType::Char,
-            HirExprKind::IntLiteral(i128::from(region / 4 + 1)),
+            HirExprKind::IntLiteral(i128::from(region / CHAR_BYTES + 1)),
         );
-        let bool_small = buffer(HirType::Bool, HirExprKind::IntLiteral(8188));
+        let bool_small = buffer(
+            HirType::Bool,
+            HirExprKind::IntLiteral(i128::from(SMALL_BOOL_COUNT)),
+        );
         assert_eq!(char_fits.frame_region_bytes(), Some(STACK_ALLOC_BYTES_MAX));
         assert_eq!(char_past.frame_region_bytes(), None);
         assert_eq!(
             bool_small.frame_region_bytes(),
-            Some(8188 + ARRAY_HEADER_SIZE)
+            Some(SMALL_BOOL_COUNT + ARRAY_HEADER_SIZE)
         );
     }
 

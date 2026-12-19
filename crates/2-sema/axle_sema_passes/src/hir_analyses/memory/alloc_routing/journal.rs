@@ -42,7 +42,13 @@ impl NewArrayAccount {
             (ArrayHolder::Owned, HirAllocStrategy::HugeUnzeroed | HirAllocStrategy::HugeZeroed) => {
                 Outcome::Applied(Reason::HugeTierExactSize)
             }
-            (ArrayHolder::Owned, _) => match has_static_total(m) {
+            (
+                ArrayHolder::Owned,
+                HirAllocStrategy::LibcUnzeroed
+                | HirAllocStrategy::LibcZeroed
+                | HirAllocStrategy::SharedAlloc
+                | HirAllocStrategy::StdlibFfiHandle,
+            ) => match has_static_total(m) {
                 true => Outcome::Applied(Reason::DeclaringInitConstCount),
                 false => Outcome::Declined(Blocker::SizeNotStatic),
             },
@@ -131,7 +137,16 @@ pub(super) fn record_array_repeat(
         (false, true, HirAllocStrategy::HugeUnzeroed | HirAllocStrategy::HugeZeroed) => {
             Outcome::Applied(Reason::HugeTierExactSize)
         }
-        (false, true, _) => Outcome::Applied(Reason::DeclaringInitConstCount),
+        (
+            false,
+            true,
+            HirAllocStrategy::StackAlloca
+            | HirAllocStrategy::LibcUnzeroed
+            | HirAllocStrategy::LibcZeroed
+            | HirAllocStrategy::ArenaBump
+            | HirAllocStrategy::SharedAlloc
+            | HirAllocStrategy::StdlibFfiHandle,
+        ) => Outcome::Applied(Reason::DeclaringInitConstCount),
     };
     record(move || Decision {
         pass: PASS,
