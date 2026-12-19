@@ -23,7 +23,7 @@ The annexes of 14 October have been purged of their delivered findings (iteratio
 
 Each finding leaves through one door only (the path is described in [`../README.md`](../README.md)):
 
-- **the ledger**, for what is open: [`roadmap/features.md`](../../roadmap/features.md) `§70…§79`, `§292…§302` (first review), `§472` (the RFC), `§483…§488` (memory surface), `§497…§499` (assert and abort, `dyn Trait`, breaking-change policy), `§507…§513` (move into the store, non-local optimisations, leaking getter, low level, concurrency, stdlib coherence, type alias); [`roadmap/docs.md`](../../roadmap/docs.md) `§514`;
+- **the ledger**, for what is open: [`roadmap/features.md`](../../roadmap/features.md) `§70…§79`, `§292…§302` (first review), `§472` (the RFC), `§483…§488` (memory surface), `§497…§499` (assert and abort, trait-typed values, breaking-change policy), `§507…§513` (move into the store, non-local optimisations, leaking getter, low level, concurrency, stdlib coherence, type alias); [`roadmap/docs.md`](../../roadmap/docs.md) `§514`;
 - **[`../decisions/`](../decisions/)**, for what is settled and not reopened, including [`surface-refusals-2026-11.md`](../decisions/surface-refusals-2026-11.md) (the seven refused proposals);
 - **[`../proposals/`](../proposals/)**, for what is designed and not built;
 - **`git log`**, for what is delivered.

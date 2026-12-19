@@ -14,9 +14,7 @@
 ## Current state
 
 - A trait lowers to `HirTypeDef::Trait`; a trait-typed receiver is a **thin
-  `ptr`**, no fat pointer. `dyn Trait` is a clarity marker over the same
-  RTTI path. The `dyn` keyword is retired: the parser refuses it
-  (`crates/1-frontend/axle_parser/src/types.rs`, `parse_base_type`).
+  `ptr`**, no fat pointer, dispatched over the RTTI path.
 - Dispatch: `hir_codegen/expr/trait_dispatch.rs` loads the `__type_id`
   at offset 0 through `cg.ir().load(…)` and `cg.ir().switch(tag, default,
   &cases)`, keyed by `abi::rtti::tag_for_name` of each implementer's qualified
@@ -85,7 +83,7 @@ ABI change to every polymorphic class. Decide between them before Commit B.
 
 ## Not part of this plan
 
-- **A `dyn` fat pointer.** The problem it was for — dispatching on a
+- **A fat pointer for a trait-typed value.** The problem it was for — dispatching on a
   receiver with no RTTI header — is solved by `trait_box_synth`: a
   primitive / `struct` / `enum` is boxed into a synthesised class carrying
   the header, and a heterogeneous `Draw[]` mixing all three runs

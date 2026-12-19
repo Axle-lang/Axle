@@ -147,7 +147,7 @@ fn f(b : Biome) : i32 { return b.surface(); }   // → 0, even on a Dirt
 
 To regain polymorphism, one needs either a `trait` (RTTI dispatch) or an `is` test + narrowing. It is a claimed choice (« for a base that supplies shared state and a default body that subclasses override, a plain `class` suffices »), and it is consistent with performance. But **it head-on contradicts the expectation of a Kotlin/TS developer**, who will write `class Chien : Animal` + `override` and will have **no signal** that it does not dispatch dynamically — the code compiles, runs, and calls the wrong method.
 
-**Verdict: missing signal.** At least, a warning when a method overrides a base method **and** a receiver of base type receives the call. Better: `override` mandatory, or a word that marks non-virtuality. The `dyn Trait` which is only a « clarity marker » above the same RTTI does not help: it promises a distinction that does not exist yet.
+**Verdict: missing signal.** At least, a warning when a method overrides a base method **and** a receiver of base type receives the call. Better: `override` mandatory, or a word that marks non-virtuality.
 
 **`is` / `!is` + narrowing + `as`.** The narrowing is *flow-scoped* and correct (it falls if the binding is reassigned). The downcast `as` is refused without a prior `is` — « there is no unchecked downcast ». It is **better than Java and than TS** (`as` is always allowed there). Good design to keep.
 

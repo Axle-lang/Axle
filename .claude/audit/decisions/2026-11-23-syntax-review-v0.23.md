@@ -40,7 +40,6 @@ compile-time constant).
 | 3.2 untyped `:` list (class, trait, enum backing type + traits), E0033 | **confirmed** | `declarations/structs/{mod,trait_decl,enum_decl}.rs` ; `compile_fail/oop/multiple_base_classes.axle` |
 | 3.3 `impl T : Trait { arm => … }` in the trait body; E0780/E0783/E0784 | **confirmed** | `trait_decl.rs` (contextual `impl`) ; `hir_builder/type_def/trait_impl.rs` |
 | 3.3 structural conformance, E0606 on defaults | **confirmed** | `stdlib_class/instantiate/bounds.rs` (`graft_structural_impl`) |
-| 3.3 `r : Reader` ≡ `r : dyn Reader` | **partial** | same behaviour, but `dyn` is carried in the AST (`is_dyn`) |
 | **3.4 leak 1 — a bare class/array parameter silently writes the caller** | **FALSE** | E0283 already covers every `Borrowed` parameter: `hir_checks/ownership/receiver_mut.rs` ; `compile_fail/ownership/readonly_{class_param_field_write,array_param_element_write}.axle`. **D6 (first half) is already built**; the conclusion "if only one thing: D6" falls |
 | 3.5 `get`→`T \| null`, `set`→`bool`, `removeAt`→checked throw | **confirmed** | `collections/arraylist.axle` ; and also: the `List` trait declares other signatures (`!`, `set : T`) that `ArrayList` does not implement nominally |
 | 3.6 `===` (E0772), `==` that converts, E0761 on aggregates, `@derive` on a struct = E0012 | **confirmed** | `hir_builder/expr/binary/cmp.rs` ; `compile_fail/operators/*_has_no_lowering.axle` ; `compile_fail/annotations/derive_on_a_struct.axle` |
@@ -114,11 +113,11 @@ reading the tour:
 |---|-------|----------|-------------|
 | 1 | `mut` has 3 positions and 2 mutation channels that disagree | **P0** | `let`/`var` for bindings; `mut` means only one thing: "writes through" |
 | 2 | `:` has ~11 meanings, including an untyped inheritance list (1st entry = base, the rest = traits) | **P0** | `extends` / `implements`; `:` reserved for type ascription and bounds |
-| 3 | `impl Type : Trait { arm => expr }` written *inside* the trait + structural conformance + restricted box path | **P0** | top-level `impl Trait for Type { … }`, orphan rule, `dyn` mandatory for dispatch |
+| 3 | `impl Type : Trait { arm => expr }` written *inside* the trait + structural conformance + restricted box path | **P0** | top-level `impl Trait for Type { … }`, orphan rule |
 | 4 | Equality: `==` converts, `===` exists, `==` refused on any aggregate (E0761) | **P0** | One strict `==`; `@derive(Eq)` on struct/enum; `===` removed |
 | 5 | Ownership/borrow not always visible: a hole in the read-only check of class parameters, silent moves, invisible tiers | **P0/P1** | Close E0283, generalise `copy`, flow diagnostics + `--emit=ownership` |
 | 6 | Errors: 3 ways to signal in one collection (`get`→null, `set`→bool, `removeAt`→throw) | **P1** | One convention per kind of operation; exceptions reserved for I/O and parsing |
-| 7 | Iteration: 2 protocols, string not iterable, range not iterable from a variable, `dyn Iterator` not iterable | **P1** | One protocol `next() : T \| null`; strings and ranges iterable |
+| 7 | Iteration: 2 protocols, string not iterable, range not iterable from a variable, a trait-typed `Iterator` not iterable | **P1** | One protocol `next() : T \| null`; strings and ranges iterable |
 | 8 | `if` is not an expression | **P1** | `if` expression |
 | 9 | Two string literal syntaxes (« » and backticks) that lex to the same token | **P1** | One syntax + `"""` for multi-line |
 | 10 | Lambdas: capture of a `string` refused, no `self`, no async | **P1** | Capture everything that has a copy protocol (string = ref-bump) |
@@ -141,7 +140,7 @@ one coherent target syntax; sections 5 and 6 give the migration plan and the pri
 - `language/enums` (backing types, payloads, methods, traits)
 - `language/pattern-matching` (all patterns, exhaustiveness)
 - `language/generics-and-traits` (bounds, `match type`, `impl` blocks, `@derive`, `when T : Bound`)
-- `recipes/oop` (traits, defaults, `dyn Trait`, boxes, `super`)
+- `recipes/oop` (traits, defaults, boxes, `super`)
 - `errors/error-handling` (the `!` model, checked everywhere, hierarchy)
 - `language/conventions` (naming, layout, ownership idioms)
 - `concurrency/tasks-and-async` (spawn/async/Thread, futures)
@@ -487,16 +486,11 @@ a worse syntax and in the wrong place.
 3. **Remove structural conformance** (path 3): nominal only. There is exactly one answer to
    "does `T` satisfy `B`?" — read the declarations. For boilerplate, `@derive` and blanket
    impls (`impl<T> Printable for Wrapper<T> when T : Printable`) cover the need.
-4. **`dyn Trait` mandatory for every dynamic-dispatch slot** (parameter, field, return,
-   variable). Today `r : Reader` and `r : dyn Reader` are identical ("dyn Trait is another
-   spelling for a trait-typed receiver"); making the cost visible at each site answers your
-   visibility requirement directly. A bare `Reader` in a slot becomes an error with an
-   automatic fix.
 5. **Repair the box path**: a box is a `Shared` slot — so any *refcountable* value may enter
    it. A `string` is already refcounted: its box costs an `inc`, zero buffer copy. Allowing
    string and `Shared<T>` in trait slots removes the most surprising E0001 of the language.
-6. **Lift E0709 and E0605** (see 3.11): a `dyn Trait` field becomes a boxed `Shared` slot,
-   consistent with `dyn Trait[]`, which is already supported.
+6. **Lift E0709 and E0605** (see 3.11): a trait-typed field becomes a boxed `Shared` slot,
+   consistent with `Trait[]`, which is already supported.
 
 **Status (2026-11-29):** items 1 and 2 are built. An `impl` written inside a trait body is
 refused by name (`ERR_IMPL_INSIDE_TRAIT`, `crates/1-frontend/axle_parser/src/declarations/structs/trait_decl.rs:69-79`);
@@ -504,10 +498,7 @@ the top-level form `impl Trait for Type` is parsed in `declarations/structs/trai
 and gathered by trait in `crates/2-sema/axle_sema/src/hir_builder/passes/impl_index.rs`;
 the orphan check is in `hir_builder/passes/lower_decls.rs:175` (decisions record D4).
 Items 3 and 5 are open: structural conformance is still grafted
-(`hir_builder/stdlib_class/instantiate/bounds.rs:126-161`). Item 4 conflicts with ledger
-§498 (`dyn Trait` decided as a marker that changes no dispatch, `.claude/roadmap/features.md:1425-1443`):
-the review's "mandatory `dyn`" is not the decided spelling and is not recorded anywhere
-else. Item 6 is open (E0709 still emitted, §83).
+(`hir_builder/stdlib_class/instantiate/bounds.rs:126-161`). Item 6 is open (E0709 still emitted, §83).
 
 This change removes E0780, E0783, E0784, E0606, half of the rows of the *Limits /
 Uncabled* table of the Generics page, and the micro-language `arm => body`. E0780 is
@@ -824,7 +815,7 @@ problem of sparse slots (`nextSlot` is only an internal optimisation, not a surf
    **Status:** not built. E0517 is still emitted
    (`crates/2-sema/axle_sema/src/error/msg/flow.rs:370`).
 3. Delivered (ranges are values; `CHANGELOG.md:46`).
-4. **`dyn Iterator<T>` iterable** via the box path (consistent with 3.3.5) — returning a
+4. **A trait-typed `Iterator<T>` iterable** via the box path (consistent with 3.3.5) — returning a
    polymorphic iterator from a function becomes possible again.
    **Status:** not built; the refusal is sampled
    (`tests/samples/compile_fail/loops/for_of_trait_typed_iterator.axle`).
@@ -964,7 +955,7 @@ sample freezes the plain-struct case either way. The E0604 part of the finding s
 
 ---
 
-### 3.11 Holes in polymorphism: `dyn Trait[]` ok, `dyn` field refused, non-boxable primitive for a string
+### 3.11 Holes in polymorphism: `Trait[]` ok, a trait-typed field refused, non-boxable primitive for a string
 
 #### Finding
 
@@ -973,7 +964,7 @@ Four refusals that form an incoherent checkerboard:
 | Capability | State |
 |---|---|
 | Parameter typed by a trait (dynamic dispatch) | OK (boxed for value types) |
-| `dyn Trait[]` — heterogeneous array | OK |
+| `Trait[]` — heterogeneous array | OK |
 | **Field** typed by a trait | Refused E0709 — "Store the concrete class type in the field instead of the trait" |
 | Trait slot for a **trait with no implementer** | Refused E0605 |
 | **String** in a trait slot | Refused E0001 (box not release-safe) |
@@ -993,17 +984,17 @@ Four refusals that form an incoherent checkerboard:
 |---|---|---|
 | **C++** | Base pointer/reference everywhere: fields, arrays, before any impl (`virtual` afterwards) | Requires inheritance; no trait on a primitive |
 | **Rust** | `Box<dyn Trait>` in a field, a param, a return, before any impl; free `impl Trait for str`/`i32` | Fat pointers (memory cost) — Axle chose tag-in-object, a legitimate choice |
-| **Axle** | RTTI tag + on-the-fly box: the mechanism already exists (parameters and `dyn Trait[]` prove it) | The refusals E0709/E0605/E0001 (string) are conservative guards, not limits of the mechanism |
+| **Axle** | RTTI tag + on-the-fly box: the mechanism already exists (parameters and `Trait[]` prove it) | The refusals E0709/E0605/E0001 (string) are conservative guards, not limits of the mechanism |
 
 #### Remedy
 
 The box becomes a `Shared`-slot (see 3.3.5): any refcountable or movable type inside a `Shared`
-may float in a `dyn` slot. Then:
-- `dyn Trait` field allowed (stored as a boxed handle) — E0709 falls;
+may float in a trait-typed slot. Then:
+- a trait-typed field allowed (stored as a boxed handle) — E0709 falls;
 - E0605 falls (the slot no longer requires an implementer *already present*, only at the time of
   boxing);
 - string boxable by ref-bump — E0001(string) falls;
-- `for (x of it)` accepts `dyn Iterator<T>` — the last E0517 falls.
+- `for (x of it)` accepts a trait-typed `Iterator<T>` — the last E0517 falls.
 
 **Status (2026-11-29):** not built. E0709 is still emitted (`crates/2-sema/axle_sema/src/error/msg/unsupported.rs:111`),
 E0605 (`crates/2-sema/axle_sema/src/error/msg/oop.rs:57`); the trait-typed field is the ledger
@@ -1216,13 +1207,13 @@ anomaly it closes.
 | **D1** | `let` / `var` for bindings; `let mut` removed | 3.1 | `var` = reassignable, one point and that's all. Write-through mutability is no longer a matter of the binding |
 | **D2** | `mut` means only one thing: "the callee writes through" | 3.1 | One meaning for parameters and receiver; unified ABI (in-out always by address) → E0792/E0793 removed |
 | **D3** | `extends` / `implements` instead of the `:`-list; `@repr(i8)` for an enum's backing type | 3.2 | `:` reduced to "of type / bounded by" (ascription, generic bounds, labels) |
-| **D4** | `impl Trait for Type { methods }` at top level; orphan rule; structural conformance removed; `dyn` mandatory in a dispatch slot | 3.3 | One syntax, one nominal path, the cost of dispatch visible |
-| **D5** | Box path = Shared slot: string, `Shared<T>` and movable types boxable; `dyn Trait` fields allowed | 3.3, 3.11 | E0709, E0605, E0001(string) removed; polymorphism no longer has holes |
+| **D4** | `impl Trait for Type { methods }` at top level; orphan rule; structural conformance removed | 3.3 | One syntax, one nominal path |
+| **D5** | Box path = Shared slot: string, `Shared<T>` and movable types boxable; trait-typed fields allowed | 3.3, 3.11 | E0709, E0605, E0001(string) removed; polymorphism no longer has holes |
 | **D6** | Bare parameter = read-only *enforced* everywhere (generalisation of E0283); `Shared<readonly T>` for the read-only handle | 3.4 | The default contract becomes real again; the discipline lives at call boundaries |
 | **D7** | Primary constructor in the header: `class Point(pub x : i32, pub y : i32)` | 3.13 | Zero assignment boilerplate; `constructor` stays for secondary ones |
 | **D8** | One strict `==`, without conversion; `===` removed; `@derive(Eq, Ord, Hashable)` extended to structs and enums | 3.6 | Structural equality derivable everywhere; classes = identity by default |
 | **D9** | Collections over any copyable/movable element; `ArrayList<Point>` legal | 3.10 | End of E0604/E0761 for the legitimate cases |
-| **D10** | One iteration protocol: `fn next(self) : T \| null`; string, ranges and `dyn Iterator` iterable; pairs `(k, v)` over maps | 3.7 | The four E0517 fall; the "first-class range" contradiction disappears |
+| **D10** | One iteration protocol: `fn next(self) : T \| null`; string, ranges and a trait-typed `Iterator` iterable; pairs `(k, v)` over maps | 3.7 | The four E0517 fall; the "first-class range" contradiction disappears |
 | **D11** | `if` expression; blocks that yield their last expression; `?:` sugar being phased out | 3.8 | `let level = if (lum > 0.5) 7 else 3;` |
 | **D12** | One string-literal spelling + multi-line `"""…"""` | 3.9 | Backticks removed |
 | **D13** | Errors: one convention per kind (`get`/`removeAt` → `T \| null`, `set` → `bool`, exceptions = I/O/parse); `catch` without a type; `rethrow` | 3.5 | The stdlib stops mixing three modes |
@@ -1235,7 +1226,7 @@ anomaly it closes.
 | D1 | Done | commit `472710305`; `ERR_LET_MUT_IS_VAR` (`messages.rs:373-375`) |
 | D2 | Open: E0792/E0793 still emitted | ledger I-21 (`features.md:1503`); `error/msg/unsupported.rs:68-76` |
 | D3 | Partial: `extends` parsed; `:` now means "implements" (§866); `implements` keyword and `@repr` absent | `declarations/structs/mod.rs:33`; `features.md:166` |
-| D4 | Partial: top-level `impl` and orphan check built; structural conformance open; `dyn` decided as a no-op marker (§498) | `hir_builder/passes/lower_decls.rs:175`; `stdlib_class/instantiate/bounds.rs:126-161`; `features.md:1425` |
+| D4 | Partial: top-level `impl` and orphan check built; structural conformance open | `hir_builder/passes/lower_decls.rs:175`; `stdlib_class/instantiate/bounds.rs:126-161` |
 | D5 | Open: E0709 and E0605 still emitted | §83 (`features.md:570-630`) |
 | D6 | Partial: E0283 generalisation delivered (samples); `Shared<readonly T>` open | samples under `tests/samples/compile_fail/ownership/`; §909 |
 | D7 | Open: no parser support | §907 |
@@ -1481,12 +1472,12 @@ Points of vigilance:
 |-----|------------------|-----------------|-------------|----------|
 | D1+D2 (`var`, `mut` with one meaning) | Very high | Low–medium | Low (phase 1 alias) | **P0** |
 | D3 (`extends`/`implements`, `@repr`) | Very high | Low | Low | **P0** |
-| D4 (`impl Trait for Type`, orphan, mandatory dyn) | Very high | Medium | Medium | **P0** |
+| D4 (`impl Trait for Type`, orphan) | Very high | Medium | Medium | **P0** |
 | D8 (strict `==`, `===` removed, derive struct/enum) | Very high | Medium | Medium | **P0** |
 | D6 (generalised E0283, `Shared<readonly T>`) | High | Medium | Medium (code that cheated) | **P0** |
-| D5 (box path, `dyn` fields, E0605) | High | Medium | None | **P1** |
+| D5 (box path, trait-typed fields, E0605) | High | Medium | None | **P1** |
 | D9 (collections × structs) | Very high | Medium | None | **P1** |
-| D10 (single iteration + string/ranges/dyn) | High | Medium | Medium | **P1** |
+| D10 (single iteration + string/ranges/trait-typed iterator) | High | Medium | Medium | **P1** |
 | D13 (stdlib error convention) | High | Low (API) | Medium (SemVer) | **P1** |
 | D11 (if-expression, value blocks) | Medium | Low | None | **P1** |
 | D12 (strings) | Medium | Low | None | **P1** |
@@ -1527,7 +1518,7 @@ default contract, invisibility is no longer a convenience, it is a debt.
 | E0033 | second class in the `:` list | D3 (becomes syntactically impossible) |
 | E0283 | read-only enforced (self, struct) | D6 (generalised to classes/arrays) |
 | E0501/E0506/E0513 | use-after-move/drop, borrow that leaks | phase 0 (two-line diagnostics + `--emit=ownership`) |
-| E0517 | not iterable (string, range in a variable, `T \| null`, dyn iterator) | D10 |
+| E0517 | not iterable (string, range in a variable, `T \| null`, trait-typed iterator) | D10 |
 | E0601 | unsatisfied bound | kept |
 | E0604/E0761 | collection element refused | D8 + D9 |
 | E0605 | trait with no implementer in a slot | D5 |
@@ -1579,7 +1570,6 @@ State legend: **Uncabled** = no ledger entry and no code path; **Unwired** = cod
 | D2 — `mut` one meaning; E0792/E0793 and unified in-out ABI (3.1, 3.15.12) | Not finished | `crates/2-sema/axle_sema/src/hir_checks/ownership/mut_struct.rs`, `error/msg/unsupported.rs:68-76` | I-21 (`features.md:1503`) |
 | D3 — `implements` keyword and `@repr(i8)` on enums (3.2) | Not started | `crates/1-frontend/axle_parser/src/declarations/structs/mod.rs:33` (`extends` is built), enum declaration parser | §866 (`features.md:166`) covers `:` = implements only |
 | D4 — structural conformance removed (3.3 item 3) | Not finished | `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/bounds.rs:126-161` | §498 (`features.md:1425`, conflicting decision) |
-| D4 — mandatory `dyn` in a dispatch slot (3.3 item 4) | Uncabled | conflicts with the decided no-op marker; needs a decision | §498 (conflict) |
 | D5 — trait-typed fields, E0709/E0605, box path (3.3 item 5-6, 3.11) | Not started | `crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs` | §83 (`features.md:570-630`) |
 | D6 — `Shared<readonly T>` / `share readonly` (3.4 leak 4) | Not started | `crates/2-sema/axle_sema/src/hir_checks/ownership/receiver_mut.rs`, the handle type | §909 (staged) |
 | `--emit=ownership`, `strict-ownership` lint, two-line E0501 (3.4 remedy 2-3) | Not started | `crates/6-tools/axle_cli/src/commands/`, `crates/2-sema/axle_sema` flow labels | §910 (staged) |
@@ -1590,7 +1580,7 @@ State legend: **Uncabled** = no ledger entry and no code path; **Unwired** = cod
 | D8 — strict `==` on tuples and `T[N]` (3.6 remedy 2) | Not finished | `crates/2-sema/axle_sema/src/hir_builder/expr/binary/cmp.rs` | §582 (open part) |
 | D10 — single protocol, `hasNext`/`nextSlot` removed (3.7 remedy 1) | Not started | `crates/5-stdlib/axle_stdlib/axle/collections/collections.axle` | I-11 (`features.md:1495`) |
 | D10 — string iterable, E0517 removed (3.7 remedy 2) | Not started | `crates/2-sema/axle_sema/src/error/msg/flow.rs:370` | I-11 |
-| D10 — `dyn Iterator` iterable (3.7 remedy 4) | Not started | `tests/samples/compile_fail/loops/for_of_trait_typed_iterator.axle` | I-11 |
+| D10 — trait-typed `Iterator` iterable (3.7 remedy 4) | Not started | `tests/samples/compile_fail/loops/for_of_trait_typed_iterator.axle` | I-11 |
 | D10 — pairs over maps `for ((k, v) of map)` (3.7 remedy 5) | Uncabled | `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` | none (the ledger has no map-pairs entry) |
 | D11 — `if` expression, ternary retired (3.8) | Not started | `crates/1-frontend/axle_parser/src/expressions/infix.rs:45` | §869 (`features.md:208`, decided) |
 | D12 — one string spelling, `"""` (3.9) | Not started | `crates/1-frontend/axle_lexer/src/token.rs`, `crates/1-frontend/axle_lexer/tests/literals.rs:125-139` | I-13 (`features.md:1497`) |

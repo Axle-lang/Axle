@@ -63,7 +63,7 @@ Today an owned child (`a : Wrap`) of a container is forced onto the heap, becaus
 - **Strings**: they go through the `string_cache` recycler, and an arena string requires a production ABI towards the arena of the caller (concat, `toString`). To be designed separately.
 - **A fresh object returned then released by the caller** (`McWorld.update` → `McStreamReport`): this is not arena, it is a placement in the frame of the caller (return by value or `sret`). Entry `§674`.
 - **The bug of stack-slot reuse in a loop** (`compile_pass/memory/loop_object_escapes_to_outer_local.axle`): a tier bug, fixed since; phase 1 must not make it worse: the per-iteration arena scope refuses an object that leaves its iteration by an outer local.
-- **Prerequisites of phase 3**: `§663` (overwritten slot without `drop()`) and `§664` (`dyn Trait[]` without destruction); the finalizer copies their walk, which must first be right.
+- **Prerequisites of phase 3**: `§663` (overwritten slot without `drop()`) and `§664` (`Trait[]` without destruction); the finalizer copies their walk, which must first be right.
 
 ## Before writing: why blockland has no arena
 
