@@ -42,6 +42,7 @@ under **Breaking**.
 - A wide struct that a function only reads is handed over behind a pointer to a copy made for the call, instead of field by field, which removes the per-field work of every such call. Nothing changes in what a program computes; a narrow struct, a `mut` or `own` parameter and a function used as a value keep their convention.
 - **A vector reduction answers the same bits on every target.** `sum`, `min` and `max` over a vector are computed in lane order: a sum of `-0.0` stays `-0.0`, and a `NaN` result follows lane order rather than the target's.
 - **Compiler diagnostics read in plain words, and say each thing once.** A report prints its message in the header and a short note under the offending code (`used here, after the call that took it`) instead of repeating the message there. Messages name the problem in one sentence, and nearly every one now carries a `Help:` line saying what to write instead.
+- **`dyn` is an ordinary word.** It is no longer reserved: a trait name is the type of any value implementing it, so `dyn Shape` has nothing left to refuse, and `dyn` can name a variable or a function.
 
 ### Fixed
 

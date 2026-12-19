@@ -35,7 +35,7 @@ pub(super) fn declare_classes(program: &HirProgram) -> Ledger {
     ledger
 }
 
-/// Join a `dyn` slot's trait to the classes that implement it, once.
+/// Join a trait-typed slot's trait to the classes that implement it, once.
 ///
 /// The slot may hold any of them, so they are one family. A trait slot has no
 /// counted release, so the family is forbidden one.

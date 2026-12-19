@@ -58,7 +58,6 @@ impl Display for Token {
             Token::Extern => "extern",
             Token::SizeOf => "sizeof",
             Token::OffsetOf => "offsetof",
-            Token::Dyn => "dyn",
             Token::Pub => "pub",
             // OOP
             Token::New => kw::NEW,
@@ -212,7 +211,6 @@ mod tests {
         (Token::Extern, "`extern`"),
         (Token::SizeOf, "`sizeof`"),
         (Token::OffsetOf, "`offsetof`"),
-        (Token::Dyn, "`dyn`"),
         (Token::Pub, "`pub`"),
         // OOP
         (Token::New, "`new`"),

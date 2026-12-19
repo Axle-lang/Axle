@@ -10,8 +10,8 @@
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: `trait_id` names a trait with at least one implementer (a `dyn` value
-//! cannot exist otherwise), and `ptr` is the object's own allocation — the
+//! Entry: `trait_id` names a trait with at least one declarer (a trait-typed
+//! value cannot exist otherwise), and `ptr` is the object's own allocation — the
 //! release here is the sole one. Exit: exactly one arm ran, and control resumes
 //! in the merge block. A tag outside the closure aborts through `axle_panic_msg`
 //! rather than a bare `unreachable` (`ud2` / poisoned control flow), the same

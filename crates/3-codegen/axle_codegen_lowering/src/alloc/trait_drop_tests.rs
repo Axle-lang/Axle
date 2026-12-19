@@ -328,7 +328,7 @@ fn test_emit_dispatch_default_arm_aborts_with_the_drift_message() {
     );
 }
 
-/// A `dyn` value cannot exist without an implementer, so an empty closure is
+/// A trait-typed value cannot exist without a declarer, so an empty closure is
 /// a refusal naming the drift, not an empty `switch`.
 #[test]
 fn test_emit_dispatch_trait_without_implementers_is_refused_with_a_typed_error() {

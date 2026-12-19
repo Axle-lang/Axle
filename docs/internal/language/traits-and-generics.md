@@ -67,8 +67,7 @@ fn use_reader(r : Reader) : i32 {
   argument is `E0603`.
 - **A trait name is a type** — `fn f(r : Reader)`, `Reader[]`, a field of
   type `Reader` hold any value implementing it and dispatch through the RTTI
-  path. `dyn Reader` is refused at parse (`ERR_DYN_IS_RETIRED`), with the bare
-  name in the hint: the marker changed nothing.
+  path.
 - **`when T : Bound { … }`** gates a method group on a generic so the methods
   exist on an instantiation only when the bound holds. The gated methods are
   lowered as templates (`type_def::when_methods` → `HirProgram::class_when_methods`)

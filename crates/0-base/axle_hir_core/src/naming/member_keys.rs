@@ -88,7 +88,7 @@ pub fn dtor_of(class: &str) -> String {
     format!("{}{}", class, DTOR_SUFFIX)
 }
 
-/// Name of the function that releases a `dyn <trait>` value. `$` cannot appear
+/// Name of the function that releases a value typed by a trait. `$` cannot appear
 /// in a user identifier, so the name cannot collide with a source function.
 ///
 /// Example: `trait_destroy("Widget")` → `"__axle_trait_destroy$Widget"`.

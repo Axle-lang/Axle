@@ -27,7 +27,7 @@ const SAMPLE: &str =
     "tests/samples/compile_pass/memory/trait_producer_store_releases_the_displaced_child.axle";
 
 /// The reclaim statement as the HIR dump prints an element store whose value is
-/// a `dyn` object.
+/// a trait-typed object.
 const RECLAIM: &str = "reclaim_slot(self.field#1[0]) [trait_object];";
 
 /// The body of one function in the dump, by the name the dump prints.

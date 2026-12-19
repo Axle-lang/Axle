@@ -81,10 +81,6 @@ pub enum Token {
     /// follows is part of the grammar, not of this token.
     #[token("extern")]
     Extern,
-    /// `dyn`, kept reserved so a `Trait` written from habit is refused
-    /// with the bare trait name rather than read as a type named `dyn`.
-    #[token("dyn")]
-    Dyn,
 
     // === KEYWORDS: VISIBILITY ===
     /// The visibility keyword. On a top-level item it exports across the

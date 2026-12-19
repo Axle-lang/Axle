@@ -420,9 +420,6 @@ fn process(r : Reader) : i32 {
 }
 ```
 
-There is no `dyn` prefix: `dyn Reader` is a parse error whose hint writes
-`Reader`.
-
 ### Value types implementing traits: `struct` and `enum`
 
 A `struct` and an `enum` are value types. They have no type header and are not

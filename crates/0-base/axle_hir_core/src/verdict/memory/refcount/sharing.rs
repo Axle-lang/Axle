@@ -28,7 +28,7 @@ pub enum ClassSharing {
     /// it, so the class is represented like a `Shared<T>`.
     Counted,
     /// An instance needs several holders, and the class cannot carry a count —
-    /// its layout is frozen into the embedded stdlib, or a `dyn` slot has no
+    /// its layout is frozen into the embedded stdlib, or a trait-typed slot has no
     /// counted release. The program keeps today's behaviour for it, which leaks
     /// rather than corrupts, and the analysis says why.
     Unrepresentable,

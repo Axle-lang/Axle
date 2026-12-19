@@ -271,13 +271,6 @@ pub const ERR_DERIVE_CLONE_COLLISION: &str = "cannot derive `Clone`: `clone` is 
 // literal (`@derive("Eq")`) or a number (`@derive(1)`) is not a name.
 pub const ERR_DERIVE_ARG_NOT_TRAIT: &str = "a `@derive` argument must be a trait name";
 
-// === `dyn`: reserved to refuse a bare trait name ===
-/// `Trait`: the marker changed nothing, a trait name is already the type
-/// of any value implementing it.
-pub const ERR_DYN_IS_RETIRED: &str =
-    "`dyn` is not written: a trait name is the type of any value implementing it";
-pub const HINT_DYN_IS_RETIRED: &str = "write the trait name alone: `s : Shape`, `Shape[]`";
-
 // === Bounded integer types `i32<0..28>` ===
 /// A bound of a bounded integer type that is neither a literal nor a name.
 pub const ERR_TYPE_BOUND_EXPECTED: &str =

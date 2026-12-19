@@ -20,7 +20,7 @@ object AxleKeywords {
     val WORDS: Set<String> = setOf(
         "fn", "const", "let", "class", "struct", "trait", "enum", "type", "exception",
         "if", "else", "for", "while", "do", "match", "break", "continue", "return",
-        "static", "extern", "dyn", "pub",
+        "static", "extern", "pub",
         "new", "self", "super", "constructor",
         "sizeof", "offsetof", "defer", "ptr", "unsafe",
         "spawn", "async", "await", "readonly", "synchronized",

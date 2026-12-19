@@ -18,7 +18,7 @@ use super::support::{emit_ir_raw, workspace_root};
 
 const MAP_SAMPLE: &str =
     "tests/samples/compile_pass/stdlib/collections/hashmap_i64_accumulate.axle";
-const TRAIT_SAMPLE: &str = "tests/samples/compile_pass/generics/dyn_trait_array_param.axle";
+const TRAIT_SAMPLE: &str = "tests/samples/compile_pass/generics/trait_typed_array_param.axle";
 
 fn tag_stores(ir: &str) -> usize {
     ir.lines().filter(|l| l.contains("rtti_tag_ptr")).count()

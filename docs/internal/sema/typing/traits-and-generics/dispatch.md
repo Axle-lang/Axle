@@ -66,8 +66,7 @@ entirely by sema (`hir_builder/expr/ctrl/match_type.rs`):
 
 A trait-typed value dispatches dynamically: the trait *is* the contract, and
 the named trait type reuses the dispatch, assignability and conformance
-machinery with no HIR variant of its own. There is no `dyn` marker: the
-parser refuses `dyn Trait` (`ERR_DYN_IS_RETIRED`) because it changed nothing.
+machinery with no HIR variant of its own.
 (A trait written *with arguments* is `HirType::TraitObject`, the application's
 variant: see [`traits.md`](traits.md).) A
 `Trait` slot only accepts a value whose class satisfies the trait; the

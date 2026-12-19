@@ -196,8 +196,8 @@ fn blocking_checks(
             &["param_rc_convention", "local_nullability"],
             transforms::refcount_balance::run,
         ),
-        // One dispatcher per `(trait, method)` replaces the per-site `dyn`
-        // switch: after the ownership transforms settled which values a call
+        // One dispatcher per `(trait, method)` replaces the per-site
+        // dispatch switch: after the ownership transforms settled which values a call
         // takes, before `drop_insertion` reads the bodies and before the
         // analyses (which run after this phase) see the call graph. The stdlib
         // build is skipped — its exported generic bodies are re-instantiated in

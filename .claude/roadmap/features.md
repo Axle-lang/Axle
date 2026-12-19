@@ -215,8 +215,7 @@ generic body against its bounds at the declaration.
 Decided on 2026-11-26 (record `2026-11-23-syntax-review-v0.23.md`, section D2). Built:
 `extends` and `:` = implements, `enum E as T`, `impl Trait for X` at module level with the orphan rule
 (E0800) and ordinary methods, `E::from(raw) : E | null`, the qualified call
-`Trait::m(v)` and E0785 at the call site, `fn Trait::m` in a type body (E0801, E0802), `dyn`
-removed.
+`Trait::m(v)` and E0785 at the call site, `fn Trait::m` in a type body (E0801, E0802).
 
 ```axle
 impl Source<i32> for i64 { … }             // generic trait
@@ -629,9 +628,9 @@ that §5.11.5 defers), so the borrowed-view slice (leak accepted, memory-safe) g
 first and the owning slice follows.
 
 **The "array slot" face of the same hole, observed on a real program**
-(Voxel build `-O2`, 34.7 MB — the chain is `Game.backend : dyn RenderBackend[]` →
-`Renderer.backends : dyn GpuBackend[]` → `SoftBackend.meshes : Mesh[]`): a fresh value
-stored in a slot of a `dyn Trait[]` is **abandoned**. The classification of a trait
+(Voxel build `-O2`, 34.7 MB — the chain is `Game.backend : RenderBackend[]` →
+`Renderer.backends : GpuBackend[]` → `SoftBackend.meshes : Mesh[]`): a fresh value
+stored in a slot of a `Trait[]` is **abandoned**. The classification of a trait
 element goes through `peel_class_id`, obtains the id of the *trait*, finds no
 registered destructor and falls back to `ArrayElementCleanup::None`: the array's
 buffer is freed, its elements are not.
@@ -645,8 +644,8 @@ that does not exist.
 
 *Proposed guard*: an IR gate — "every class of `owns_heap` with at least one reachable
 construction site has a dtor definition or a call site". A `compile_pass` sample can
-reproduce the shape (`let xs : dyn Boxed[] =
-new dyn Boxed[1]; xs[0] = new Holder();`)
+reproduce the shape (`let xs : Boxed[] =
+new Boxed[1]; xs[0] = new Holder();`)
 but **cannot carry
 `// ALLOC_BALANCED` before the feature exists**: the gap is real,
 and a red marker would break the sweep. Its place is `tests/samples/pending_features/`,
@@ -667,10 +666,10 @@ A field whose trait has a class implementer → E0709; with no implementer → E
 **What blocks**: the three-valued ownership exists neither in the AST nor in
 `lower_field`; the owning slice requires a destructor dispatched by RTTI for
 `HeapOwned(User(trait))`, so the borrowed slice (leak accepted) goes first.
-On the `dyn Trait[]` array: the synthesised `__dtor` is dropped by DCE for lack of a
+On the `Trait[]` array: the synthesised `__dtor` is dropped by DCE for lack of a
 call; the proposed guard is the IR gate described above.
 **Guard**: `compile_pass/oop/primitive_to_trait_value_escaping.axle` (existing); the
-proposed IR gate for `owns_heap` classes; a `compile_pass` of `dyn Boxed[]` placed in
+proposed IR gate for `owns_heap` classes; a `compile_pass` of `Boxed[]` placed in
 `tests/samples/pending_features/`, without a `// ALLOC_BALANCED` marker.
 **Size**: L (AST, lowering, RTTI teardown).
 **Severity**: 🟡 (silent leak on a trait array; clean refusal elsewhere).
@@ -880,9 +879,6 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    - **Guard**: `tests/samples/compile_pass/trait_default_call_above_class.axle` for the fixed shape.
    - **Size**: S.
    - **Depends on**: none.
-
-Note: `dyn Trait` is a clarity marker over the RTTI path today (no real fat pointer); that is a deliberate impl note, not a bug — see
-`sema/typing/traits-and-generics.md`.
 
 ### 5.12 Overload resolution — no ambiguity detection 🟢
 

@@ -217,7 +217,7 @@ pub enum HirStmtKind {
     /// each class's destructor are facts sema already published. Inserted only
     /// for a binding the release ledger proved this scope solely owns — a fresh
     /// allocation, a call proven to hand its result over, or an `own`
-    /// parameter — never for a `dyn` value read out of a field or an array,
+    /// parameter — never for a trait-typed value read out of a field or an array,
     /// which is a second name for an object its container releases. The trait's
     /// one shared release function (`HirProgram::trait_destroy_fns`) carries one
     /// with `nullable: true`; every other release site calls it.

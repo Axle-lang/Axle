@@ -200,7 +200,7 @@ at scope exit.
 **Repro**: the 7 samples of `tests/samples/compile_pass/` that carry
 `// ALLOC_UNBALANCED: a value held behind a trait is not released`:
 `concurrency/thread_trait_dispatch_polymorphic_workers.axle`,
-`generics/dyn_trait_array_param.axle`,
+`generics/trait_typed_array_param.axle`,
 `memory/param_parked_through_a_trait_slot.axle`,
 `oop/primitive_to_trait_value_escaping.axle`,
 `oop/trait_application_in_array_and_extends.axle`, `oop/trait_is_narrowing.axle`,
@@ -556,7 +556,7 @@ the fix that releases `Rebuilt.kid` (the producer behind trait dispatch).
 **Repro** : `cargo build`, then run netaudit for a minute and sample
 `/proc/<pid>/status` (`VmRSS`); the HIR of `DataGrid.build` carries no `reclaim_slot`
 on `self.field#19`/`#22` (the two cell arrays), and an `LD_PRELOAD` interposer of
-`malloc`/`free` attributes the lost blocks to the `new dyn Widget[N]` arrays of the pool
+`malloc`/`free` attributes the lost blocks to the `new Widget[N]` arrays of the pool
 (it aborts under preloading — so the attribution rests on the HIR, not on the measurement).
 
 **What blocks** : the reuse protocol (« `kept` retires the slot it returns ») is a fact

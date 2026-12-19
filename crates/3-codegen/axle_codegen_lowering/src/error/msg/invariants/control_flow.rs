@@ -141,7 +141,7 @@ pub const TRAIT_DROP_NO_MATCH_PANIC: &str =
 /// A trait teardown reached codegen with no implementer at all: a `Trait`
 /// value can only exist through one, so the class set is empty on a drift.
 pub const TRAIT_DROP_NO_IMPLEMENTORS: &str =
-    "trait teardown has no implementer (a dyn value cannot exist without one)";
+    "trait teardown has no implementer (a trait-typed value cannot exist without one)";
 
 /// `Or`-pattern emitted with zero branches — sema bug, would
 /// otherwise compile to a match arm that never fires.

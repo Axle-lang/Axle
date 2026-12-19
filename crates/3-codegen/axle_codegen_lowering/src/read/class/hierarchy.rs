@@ -46,7 +46,7 @@ pub(crate) fn trait_implementers(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> Vec
     cg.hir.trait_impl_closure(id)
 }
 
-/// The one function releasing a `dyn id` value, when the program synthesized
+/// The one function releasing a value typed by the trait `id`, when the program synthesized
 /// one (`hir_passes::dispatch::shared_trait_destroy`). `None` on a compilation
 /// that skipped the transform — the stdlib build — which keeps the inline
 /// switch.

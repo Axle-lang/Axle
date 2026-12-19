@@ -121,7 +121,6 @@ fn keyword_kind(token: &Token) -> Option<(Tok, u32)> {
         | Token::Void
         | Token::Static
         | Token::Extern
-        | Token::Dyn
         | Token::Pub
         | Token::New
         | Token::Super

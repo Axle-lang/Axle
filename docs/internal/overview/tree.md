@@ -310,12 +310,12 @@ src/
   brackets.rs                                142
   doc_scan.rs                                225
   error.rs                                    60
-  keywords.rs                                115
+  keywords.rs                                114
   lexer.rs                                   240
   lib.rs                                      50
   literals.rs                                260
-  token.rs                                   437
-  token_display.rs                           171
+  token.rs                                   433
+  token_display.rs                           170
   trivia.rs                                  142
 ```
 
@@ -325,10 +325,10 @@ src/
 src/
   error.rs                                   142
   lib.rs                                      60
-  messages.rs                                388
+  messages.rs                                381
   operator.rs                                 99
   patterns.rs                                283
-  types.rs                                   369
+  types.rs                                   364
   declarations/                             3343  (22 files)
     annotations.rs                            79
     extern_marker.rs                         230
