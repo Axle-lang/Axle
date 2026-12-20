@@ -220,7 +220,6 @@ fn settle(expr: &Expression, spelled: &mut Vec<String>) -> bool {
         | ExpressionKind::PreIncrement(_)
         | ExpressionKind::PreDecrement(_)
         | ExpressionKind::Await(_)
-        | ExpressionKind::AwaitAll(_)
         | ExpressionKind::Match { .. }
         | ExpressionKind::MatchType { .. }
         | ExpressionKind::Error => false,

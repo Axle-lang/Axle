@@ -19,7 +19,7 @@ catalogue, never invented at a site.
 - @docs/internal/errors/codes/types-and-members.md — type and shape mismatches, trait conformance, cross-crate visibility, import paths, class construction/member access, the inheritance graph, enum factories, top-level constants.
 - @docs/internal/errors/codes/ownership-and-bounds.md — ownership declaration prefixes, index bounds, the consumption flow lattice, `own` / `Shared<T>` transitions, iteration protocol, aliasing.
 - @docs/internal/errors/codes/concurrency.md — what may be spawned, which verb consumes which handle, handle portability, and the structural gates on an `async fn` body.
-- @docs/internal/errors/codes/closures-and-arrays.md — lambda capture restrictions, array spread/concat element-ownership rules, the `await all` join surface.
+- @docs/internal/errors/codes/closures-and-arrays.md — lambda capture restrictions, array spread/concat element-ownership rules, the `Async::all` join surface.
 - @docs/internal/errors/codes/simd.md — vector builtin dispatch errors and the `@vectorize` width gate.
 - @docs/internal/errors/codes/internal-and-codegen.md — diagnostics that report a compiler bug rather than a user error, and the `CodegenError` surface.
 - @docs/internal/errors/codes/unimplemented.md — surface the parser accepts and sema rejects (E0700–E0709), naming the reserved shape and the blocking gap.

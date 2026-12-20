@@ -1,6 +1,6 @@
 ---
 title: "The async world — a state machine the loop drives"
-description: "An `async fn` becomes a coroutine the cooperative event loop drives, so thousands of waits share one thread. How a coroutine works, a thousand timers on one thread, `await all`, HTTP fan-in, DNS, timeouts, and where an exception surfaces."
+description: "An `async fn` becomes a coroutine the cooperative event loop drives, so thousands of waits share one thread. How a coroutine works, a thousand timers on one thread, `Async::all`, HTTP fan-in, DNS, timeouts, and where an exception surfaces."
 tags: ["concurrency", "async", "futures", "await", "reactor"]
 ---
 
@@ -105,11 +105,11 @@ When `await futures[0]` starts the loop, all 1000 machines reach
 `Async::sleep` within the first few rounds. The loop parks until the timer
 fires, and all 1000 complete together.
 
-## Joining a set of futures: `await all`
+## Joining a set of futures: `Async::all`
 
 Awaiting futures one by one already runs them concurrently. Often, though,
-you want the whole set as a single value. `await all` (sugar for
-`Async::all(...)`) joins a `Future<T>[]` into one `Future<T[]>`:
+you want the whole set as a single value. `Async::all(futures)` joins a
+`Future<T>[]` into one `Future<T[]>`:
 
 ```axle
 async fn fetch(id : i32) : i32 {
@@ -119,7 +119,7 @@ async fn fetch(id : i32) : i32 {
 
 fn main() : i32 {
     let futures : Future<i32>[] = [ fetch(1), fetch(2), fetch(3) ];
-    let results : i32[] = await all futures;
+    let results : i32[] = await Async::all(futures);
     return results[0] + results[1] + results[2] - 12;   // 2 + 4 + 6
 }
 ```
@@ -134,7 +134,7 @@ properties matter:
   even when another failed sooner. Every child is still driven to a terminal
   state so its resources are released. The losing outcomes are discarded.
 
-`await all` over an operand that is not a `Future<T>[]` (for example an
+`Async::all` over an operand that is not a `Future<T>[]` (for example an
 `i32[]`) is **E0738**. Calling `Async::all` with anything other than that
 single argument is **E0739**.
 
@@ -340,7 +340,7 @@ async fn fetchSafe(url : string) : string {
 ## Where a task's exception is checked
 
 A spawned function or an `async fn` raises where its handle is consumed: at
-the `await`, at `.timeout(ms)`, or in `await all`. It does not raise where it
+the `await`, at `.timeout(ms)`, or in `Async::all`. It does not raise where it
 was launched. The compiler checks the exception at the consuming site, and an
 unhandled one is **E0005**. A `try` around the `await` alone covers the
 task's throw. A `try` around the `spawn` covers nothing the task raises.
@@ -459,7 +459,7 @@ cases as a non-portable handle payload (**E0729**).
 | Cancelling a spawned task from outside | Not provided | A task is never stopped. `.timeout(ms)` only stops the wait. Make the task itself finish on a deadline |
 | Handing a `Future<T>` handle itself to another task | Refused (**E0729**) | Spawn a function that creates the future inside the task, or pass a value instead of the handle |
 | Awaiting the same handle twice | Refused (**E0510**) | Each handle is one-shot. Await it once and keep the value |
-| `await all` over a non-future array | Refused (**E0738**) | The operand must be a `Future<T>[]` |
+| `Async::all` over a non-future array | Refused (**E0738**) | The operand must be a `Future<T>[]` |
 
 ## See also
 

@@ -1993,12 +1993,6 @@ the LSP's or the front end's), §15.2.
 (which Salsa layer, which memoised queries) plus a rewrite of
 `analysis.rs`.
 
-**Known navigation gap.** `await all futures` (the sugar spelling) can never
-resolve to `JoinCreate`: sema stamps it with the exact same span as its
-wrapping `Await`. Not fixable inside `axle_lsp`; tracked with the root cause in
-[`lsp-roadmap.md`](lsp-roadmap.md) §"1. Navigation & symbols" for
-`@arch`/`@dev`.
-
 ### 7.1 Editor distributions
 
 Client-side editor packagings, distinct from the server-side LSP work

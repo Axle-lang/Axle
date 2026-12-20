@@ -1,6 +1,6 @@
 ---
 name: axle-docs-concurrency
-description: "Axle's concurrency — the stackful tasks behind `spawn` and the coroutines behind `async fn`, both minting the one handle type `Future<T>`; the `Thread` class and its `.join()`; the shared `i64` handle space and per-thread `TaskTable`; the carrier pool and the per-thread cooperative event loop; which waits park a task (`@wait(parks)`, E0767); the IO reactor and its offload workers; and `await all` / `Async::all` joining a set of futures into one storable handle. Load for any question about spawn vs async vs Thread, await/join semantics, handle portability, one-shot consumption, or the async runtime."
+description: "Axle's concurrency — the stackful tasks behind `spawn` and the coroutines behind `async fn`, both minting the one handle type `Future<T>`; the `Thread` class and its `.join()`; the shared `i64` handle space and per-thread `TaskTable`; the carrier pool and the per-thread cooperative event loop; which waits park a task (`@wait(parks)`, E0767); the IO reactor and its offload workers; and `Async::all` joining a set of futures into one storable handle. Load for any question about spawn vs async vs Thread, await/join semantics, handle portability, one-shot consumption, or the async runtime."
 ---
 
 # Axle — concurrency
@@ -19,7 +19,7 @@ stamps no runtime discriminant and codegen emits one consuming call,
 - @docs/internal/concurrency/async-world.md — calling an `async fn` runs nothing: coroutine registration, `await t`, `t.timeout(ms)`, and where the state machine lives.
 - @docs/internal/concurrency/handle-space.md — `TaskTable` and `TaskEntry`: one global monotonic counter, one table per thread, and what a handle used on the wrong thread means.
 - @docs/internal/concurrency/io-reactor.md — the two classes of IO operation that do not block the event-loop thread, and the offload workers.
-- @docs/internal/concurrency/join-all.md — `await all` / `Async::all`: joining a set of futures into one storable `Future<T[]>`.
+- @docs/internal/concurrency/join-all.md — `Async::all`: joining a set of futures into one storable `Future<T[]>`.
 
 ## Related
 

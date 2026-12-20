@@ -3703,7 +3703,7 @@ Repro: `class User { @Column("user_id") pub id : i64; }` compiles and the annota
 
 ### §970 — The concurrency join and channel surface is not built: `TaskGroup`, `Task` combinators, generic `Chan<T>` with sender counting 🟠
 
-The design's joining and channel surface is missing. `TaskGroup` does not exist in any crate; `Task::any`, `Task::race` and `Task::settled` do not exist; only `await all` / `Async::all` (a `Future<T[]>`) is shipped. The shipped channel is `Channel` with `UnboundedChannel` and `BoundedChannel`, and carries only `i32`; there is no sender count, so a channel never closes on its own and every producer must send a sentinel.
+The design's joining and channel surface is missing. `TaskGroup` does not exist in any crate; `Task::any`, `Task::race` and `Task::settled` do not exist; only `Async::all` (a `Future<T[]>`) is shipped. The shipped channel is `Channel` with `UnboundedChannel` and `BoundedChannel`, and carries only `i32`; there is no sender count, so a channel never closes on its own and every producer must send a sentinel.
 
 - **Repro (absent)**: `let g = new TaskGroup();` is an unknown class name. `new Chan<string>()` is an unknown class name.
 - **Repro (channel)**: `concurrent.axle` has `class UnboundedChannel : Channel` (line 183) and `class BoundedChannel : Channel` (line 224); `__axle_stdlib_concurrent_UnboundedChannel_send(handle: i64, value: i32, …)` (`native/concurrent/channels.rs:242-249`). A channel of strings cannot be written.

@@ -4,9 +4,8 @@
 //! Compiler-intrinsic dispatch, not a real native call: unlike
 //! `Async::sleep(ms)` (a genuine `extern "C" fn` dispatched with a synthesised
 //! `self`), `all` mints a stamped [`axle_hir::expr::HirExprKind::JoinCreate`]
-//! directly. `await all futures` (the language sugar) funnels through the same
-//! [`build_join_create`] helper, so both surfaces share one recognition
-//! site and one set of checks.
+//! directly, through [`build_join_create`], the one recognition site of the
+//! join and its checks.
 
 use axle_diagnostics::Span;
 use axle_hir_core::naming;
@@ -42,7 +41,7 @@ pub(crate) fn async_call(
     Some(build_join_create(ctx, &args[0], span))
 }
 
-/// Build the `JoinCreate` node shared by `Async::all(x)` and `await all x`.
+/// Build the `JoinCreate` node of `Async::all(x)`.
 ///
 /// 1. Lowers `futures_ast`; requires its type to be `Array { elem: Future<T>,
 ///    .. }` (**E0738** otherwise).

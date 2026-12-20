@@ -14,7 +14,6 @@ use axle_hir::expr::{HirAwait, HirExpr, HirExprKind, HirSpawn};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::async_call;
 
 /// Whether `id` is the stdlib `Thread` class — the class the compiler lowers
 /// `Thread::run` / `Thread::create` for and refuses `await` on (E0719).
@@ -54,29 +53,6 @@ pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span)
         ty,
         HirExprKind::Await(HirAwait {
             future: Box::new(handle),
-            unwind: Default::default(),
-        }),
-    )
-}
-
-/// `await all futures` — sugar for `await Async::all(futures)`; both
-/// surfaces funnel through the same
-/// [`crate::hir_builder::expr::dispatch::calls::async_call::build_join_create`]
-/// helper (one recognition site, one set of checks — E0738/E0729).
-pub(crate) fn await_all_expr(ctx: &mut LowerCtx, futures: &AstExpression, span: Span) -> HirExpr {
-    let joined = async_call::build_join_create(ctx, futures, span);
-    let ty = match &joined.ty {
-        HirType::Future(inner) => (**inner).clone(),
-        // A bad operand already produced an `Error`-typed placeholder
-        // (`build_join_create`'s own diagnostic) — carry it through rather
-        // than double-diagnosing a second mismatch here.
-        other => other.clone(),
-    };
-    ctx.make_expr(
-        span,
-        ty,
-        HirExprKind::Await(HirAwait {
-            future: Box::new(joined),
             unwind: Default::default(),
         }),
     )

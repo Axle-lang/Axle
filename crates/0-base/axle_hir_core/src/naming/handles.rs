@@ -91,7 +91,7 @@ pub const THREAD_RUN_METHOD: &str = "run";
 pub const THREAD_CREATE_METHOD: &str = "create";
 
 /// The static [`ASYNC_RECEIVER_NAME`] carries for joining an array of futures
-/// into one storable `Future<T[]>` — the spelling `await all` shares.
+/// into one storable `Future<T[]>`.
 pub const ASYNC_ALL_METHOD: &str = "all";
 
 /// A static the compiler lowers itself: no native and no Axle body stand behind

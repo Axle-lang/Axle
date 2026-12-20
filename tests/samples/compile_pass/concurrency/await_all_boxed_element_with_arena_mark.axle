@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// An `await all` over a struct-valued element, in a frame that also holds
+// An `await Async::all(..)` over a struct-valued element, in a frame that also holds
 // arena-tier objects.
 //
 // The join's resume function is a separate function the compiler synthesises in
@@ -51,7 +51,7 @@ fn main() : i32 {
         i = i + 1;
     }
 
-    let pairs : Pair[] = await all [ make(10), make(20), make(30) ];
+    let pairs : Pair[] = await Async::all([ make(10), make(20), make(30) ]);
     if (pairs[0].a + pairs[1].a + pairs[2].a != 60) { return 1; }
     if (pairs[0].b + pairs[1].b + pairs[2].b != 63) { return 2; }
     if (acc + prev.id != 6) { return 3; }

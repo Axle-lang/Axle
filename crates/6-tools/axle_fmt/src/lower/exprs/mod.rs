@@ -171,7 +171,6 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::Own(inner) => keyword_operand(cx, "own", inner),
         ExpressionKind::Mutable(inner) => keyword_operand(cx, "mut", inner),
         ExpressionKind::Await(inner) => keyword_operand(cx, "await", inner),
-        ExpressionKind::AwaitAll(futures) => keyword_operand(cx, "await all", futures),
         ExpressionKind::AsyncBlock(block) => {
             Doc::concat(vec![Doc::text("async "), lower_block(cx, block)])
         }
@@ -289,7 +288,7 @@ fn prefix_operator(cx: &mut LowerCtx, operator: &'static str, operand: &Expressi
     }
 }
 
-/// A word that prefixes its operand (`spawn x`, `await all xs`): the word, one
+/// A word that prefixes its operand (`spawn x`, `await x`): the word, one
 /// space, then the operand bound at the prefix precedence.
 fn keyword_operand(cx: &mut LowerCtx, keyword: &str, operand: &Expression) -> Doc {
     Doc::concat(vec![

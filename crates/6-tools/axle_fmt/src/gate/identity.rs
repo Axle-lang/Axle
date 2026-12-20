@@ -101,7 +101,7 @@ const TUPLE_COMMA_KEY: &str = "TupleComma";
 const USE_TOKEN_JOIN: &str = "\u{1f}";
 
 /// Words the lexer reads as identifiers but the language uses as prefix
-/// operators (`share x`, `copy x`, `await all xs`): the layout prints their
+/// operators (`share x`, `copy x`, `unshare x`): the layout prints their
 /// operand without the grouping parentheses an author may have written, so a
 /// `(` after one is a grouping, not a call.
 const PREFIX_WORDS: [&str; 6] = ["share", "unshare", "downgrade", "upgrade", "copy", "all"];

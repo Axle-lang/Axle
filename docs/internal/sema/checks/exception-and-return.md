@@ -62,7 +62,7 @@ trait or `async` callee keeps both checks.
 
 `spawn f()` and a call to an `async fn` hand back a `Future` handle, and
 the callee's throw is re-raised by the verb that drains the handle —
-`await`, `.timeout(ms)`, `await all` — not at the launch. So the callee's
+`await`, `.timeout(ms)`, `Async::all` — not at the launch. So the callee's
 `!` set travels with the handle (`handle_origins`), and the walk charges it
 where the handle goes:
 
