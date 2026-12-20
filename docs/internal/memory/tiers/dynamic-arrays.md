@@ -311,7 +311,7 @@ Index bounds enforcement is split by array kind:
 |---|---|---|
 | **Static `T[N]`** (e.g. `i32[5]`) | None (stack) | Sema-stamped `BoundsCheckPolicy`. If range proves `0 ≤ idx < N`, stamp `Elided` and emit a bare GEP. Else `Checked`: codegen emits `icmp uge idx, N` trapping through `axle_panic_oob` (`axle_common::abi::symbol::PANIC_OOB`) |
 | **`new T[N]` / dynamic `T[]`** | 16-byte `[ capacity \| length ]` at `ptr - ARRAY_HEADER_SIZE` (the user pointer is past it) | Constant `N`: guard against that `N` (LLVM SCEV can drop it in loops). Dynamic or variable length: load at `ptr - 8` and trap on `idx ≥ len`. **Which is used is stamped**, not re-derived: `hir_analyses::len_source` folds it into `HirLenSource` |
-| **SIMD `i8x16.load`** | — | Intentionally `Elided` (no guard) |
+| **SIMD `i8x16::load`** | — | Intentionally `Elided` (no guard) |
 
 The guard logic lives in:
 

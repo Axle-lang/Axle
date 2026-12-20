@@ -466,7 +466,7 @@ mod tests {
             .expect_err("empty program should error when the entry point is required");
         assert!(
             err.iter()
-                .any(|e| e.message.contains("no `main` function defined")),
+                .any(|e| e.message.contains("has no `main` function")),
             "expected NoMainFunction diagnostic, got {:?}",
             err
         );

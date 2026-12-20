@@ -18,12 +18,12 @@ fn main() : i32 {
                              3 as i8, 4 as i8, 5 as i8, 6 as i8,
                              8 as i8, 9 as i8, 10 as i8, 11 as i8,
                              12 as i8, 13 as i8, 14 as i8, 15 as i8);
-    let needle : i8x16 = i8x16.splat(7 as i8);
+    let needle : i8x16 = i8x16::splat(7 as i8);
     // bits 0 and 3 set -> 0b1001 == 9
     if (ctrl.eq(needle).movemask() != 9) { return 1; }
 
     // No lane matches -> 0.
-    let absent : i8x16 = i8x16.splat(99 as i8);
+    let absent : i8x16 = i8x16::splat(99 as i8);
     if (ctrl.eq(absent).movemask() != 0) { return 2; }
 
     // Every lane matches -> all 16 low bits set == 65535.
@@ -31,13 +31,13 @@ fn main() : i32 {
 
     // i32x4, a different lane count and width through the same fold.
     let a : i32x4 = i32x4(5, 6, 5, 8);
-    let b : i32x4 = i32x4.splat(5);
+    let b : i32x4 = i32x4::splat(5);
     // bits 0 and 2 -> 0b0101 == 5
     if (a.eq(b).movemask() != 5) { return 4; }
 
     // Float lanes: not fused, still correct. Lanes 1 and 2 match.
     let f : f32x4 = f32x4(1.0 as f32, 2.0 as f32, 2.0 as f32, 4.0 as f32);
-    let g : f32x4 = f32x4.splat(2.0 as f32);
+    let g : f32x4 = f32x4::splat(2.0 as f32);
     if (f.eq(g).movemask() != 6) { return 5; }
     if (f.eq(f).movemask() != 15) { return 6; }
 

@@ -1,5 +1,5 @@
-//! The type-name receiver form — `f32x8.splat(0.0)`, `f32x8.load(buf, i)`,
-//! `f32x4.select(mask, a, b)`, `i16x16.convert(v)`: the ops that fabricate a
+//! The type-name receiver form — `f32x8::splat(0.0)`, `f32x8::load(buf, i)`,
+//! `f32x4::select(mask, a, b)`, `i16x16::convert(v)`: the ops that fabricate a
 //! vector, or blend into one, name the shape they produce on the receiver.
 //!
 //! Every op that acts on an existing vector is refused here with E0714 and
@@ -41,12 +41,12 @@ pub(super) fn dispatch_method(
 
     match op {
         // Producers fabricate a vector, so the receiver is genuinely
-        // the type name (`f32x8.splat(0.0)`, `f32x8.load(buf, i)`).
+        // the type name (`f32x8::splat(0.0)`, `f32x8::load(buf, i)`).
         VectorOp::Splat => splat::build_splat(ctx, shape, args, span),
         VectorOp::Load => memory::build_load(ctx, shape, args, span),
         // `select`'s receiver is conceptually the mask (an integer
         // shape), not the value shape, so it keeps the type-name form
-        // (`f32x4.select(mask, a, b)`).
+        // (`f32x4::select(mask, a, b)`).
         VectorOp::Select => blend::build_select(ctx, shape, args, span),
         // Every op that acts on an existing vector is an instance method: `v.sum()`,
         // `a.fma(b, c)`, `a.eq(b)`, `v.movemask()`, `v.store(buf, i)`, … The type-name

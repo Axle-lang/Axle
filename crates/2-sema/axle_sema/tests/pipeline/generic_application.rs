@@ -537,7 +537,7 @@ class Box<T> {
     assert!(
         errors.iter().any(|e| e
             .message
-            .contains("generic function `show` cannot be called with a value")),
+            .contains("Generic function `show` cannot be called with a value")),
         "{errors:?}"
     );
 }

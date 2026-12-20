@@ -4,17 +4,20 @@
 //! frame / source-snippet / label layout:
 //!
 //! ```text
-//! error[E0001]: Type mismatch: declared i32, initializer is string
-//!   ┌─ hello.axle:3:9
-//!   │
-//! 3 │ let x : i32 = "ten";
-//!   │     ──        ^^^^^ this is a string literal
-//!   │     │
-//!   │     declared as i32 here
-//!   │
-//! help: convert the literal with `I32.parse("ten")?` or
-//!       change the declared type to `string`.
+//! [E0501] Error: Use of `buf` after it was consumed by an `own` argument
+//!    ╭─[ prog.axle:7:12 ]
+//!    │
+//!  7 │     return buf[0] as i32;
+//!    │            ─┬─
+//!    │             ╰─── used here
+//!    │
+//!    │ Help: Move the read above the consuming call, or clone the value.
+//! ───╯
 //! ```
+//!
+//! The header carries the message once. The note under the primary span says
+//! what that source is (`used here`), from the error's own `primary_label`;
+//! an error that names none gets a bare `here`, never the message again.
 //!
 //! Errors that carry secondary [`labels`] render every entry as an
 //! additional note pointing at the related span. Errors with only the
@@ -29,6 +32,7 @@ use std::path::Path;
 use ariadne::{Color, Label, Report, ReportKind, Source};
 
 use axle_diagnostics::{SourceId, Span};
+use axle_sema::DEFAULT_PRIMARY_LABEL;
 
 /// The source texts a diagnostic may point into, keyed by the
 /// [`SourceId`] its span carries.
@@ -173,6 +177,22 @@ fn byte_to_char(source: &str, byte_offset: usize) -> usize {
     count
 }
 
+/// The primary span of a diagnostic and the short note written under it.
+#[derive(Clone, Copy)]
+struct Primary<'a> {
+    span: Span,
+    label: &'a str,
+}
+
+impl<'a> Primary<'a> {
+    fn at(span: Span, label: Option<&'a str>) -> Self {
+        Self {
+            span,
+            label: label.unwrap_or(DEFAULT_PRIMARY_LABEL),
+        }
+    }
+}
+
 /// Render a single diagnostic via ariadne. The primary span carries
 /// the bright color; secondary labels render with a muted color so the
 /// eye lands on the offending expression first.
@@ -181,12 +201,12 @@ fn render(
     source: &str,
     code: &str,
     message: &str,
-    primary: Span,
+    primary: Primary<'_>,
     labels: &[(Span, String)],
     hint: Option<&str>,
 ) {
     let path_owned = path.to_string();
-    let primary_range = span_range(source, primary);
+    let primary_range = span_range(source, primary.span);
     let anchor = primary_range.start;
     let mut report = Report::build(ReportKind::Error, (path_owned.as_str(), anchor..anchor))
         .with_code(code)
@@ -194,7 +214,7 @@ fn render(
         .with_label(
             Label::new((path_owned.as_str(), primary_range))
                 .with_color(Color::Red)
-                .with_message(message),
+                .with_message(primary.label),
         );
     for (lspan, ltext) in labels {
         report = report.with_label(
@@ -218,7 +238,7 @@ pub fn print_lex_errors(path: &str, source: &str, errors: &[axle_lexer::LexError
             source,
             "LEX",
             &error.message,
-            error.span,
+            Primary::at(error.span, None),
             &error.labels,
             None,
         );
@@ -232,7 +252,7 @@ pub fn print_parse_errors(path: &str, source: &str, errors: &[axle_parser::Parse
             source,
             "PARSE",
             &error.message,
-            error.span,
+            Primary::at(error.span, None),
             &error.labels,
             error.hint.as_deref(),
         );
@@ -250,7 +270,7 @@ pub fn print_semantic_errors(sources: &SourceIndex, errors: &[axle_sema::Semanti
             source,
             &code,
             &error.message,
-            error.span,
+            Primary::at(error.span, error.primary_label.as_deref()),
             &error.labels,
             error.hint.as_deref(),
         );
@@ -268,7 +288,7 @@ pub fn print_codegen_errors(sources: &SourceIndex, errors: &[axle_codegen::Codeg
                     source,
                     "CODEGEN",
                     &message,
-                    span,
+                    Primary::at(span, None),
                     &[],
                     error.hint().as_deref(),
                 );

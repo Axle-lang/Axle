@@ -197,7 +197,7 @@ mod tests {
             "each swapped position is refused: {errors:?}"
         );
         assert!(
-            refused[0].message.contains("argument 1 is named `b`"),
+            refused[0].message.contains("Argument 1 is named `b`"),
             "{}",
             refused[0].message
         );

@@ -121,7 +121,7 @@ pub const VECTOR_SHUFFLE_MASK_NOT_VECTOR: &str =
 
 /// A vector load / store's element alignment was rejected by LLVM — it takes
 /// one only on an instruction that carries a memory operand. The override is
-/// required because `f32x8.load(buf, i)` takes a free element index, so
+/// required because `f32x8::load(buf, i)` takes a free element index, so
 /// `&buf[i]` carries the element's alignment and not the vector's; leaving
 /// LLVM's default vector alignment on it risks a SIGSEGV.
 pub const VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED: &str =

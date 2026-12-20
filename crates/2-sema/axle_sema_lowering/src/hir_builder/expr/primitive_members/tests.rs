@@ -58,32 +58,32 @@ fn codes(src: &str) -> Vec<ErrorCode> {
 
 #[test]
 fn test_primitive_members_from_is_nullable_whatever_the_operand() {
-    let cast = the_cast("fn f(n : i32) : i8 | null { return i8.from(n); }");
+    let cast = the_cast("fn f(n : i32) : i8 | null { return i8::from(n); }");
     assert_eq!(cast.kind, CastKind::FallibleIntNarrowing);
     assert_eq!(cast.to, HirType::Nullable(Box::new(HirType::I8)));
 }
 
 #[test]
 fn test_primitive_members_from_a_float_is_the_float_conversion() {
-    let cast = the_cast("fn f(x : f64) : i32 | null { return i32.from(x); }");
+    let cast = the_cast("fn f(x : f64) : i32 | null { return i32::from(x); }");
     assert_eq!(cast.kind, CastKind::FallibleFloatToInt);
 }
 
 #[test]
 fn test_primitive_members_clamp_of_a_wider_integer_saturates() {
-    let cast = the_cast("fn f(n : i64) : i8 { return i8.clamp(n); }");
+    let cast = the_cast("fn f(n : i64) : i8 { return i8::clamp(n); }");
     assert_eq!(cast.kind, CastKind::SaturatingIntNarrowing);
 }
 
 #[test]
 fn test_primitive_members_exact_of_a_wider_integer_keeps_its_check() {
-    let cast = the_cast("fn f(n : i64) : i8 { return i8.exact(n); }");
+    let cast = the_cast("fn f(n : i64) : i8 { return i8::exact(n); }");
     assert_eq!(cast.kind, CastKind::CheckedIntNarrowing);
 }
 
 #[test]
 fn test_primitive_members_char_from_reads_a_code_point() {
-    let cast = the_cast("fn f(n : i32) : char | null { return char.from(n); }");
+    let cast = the_cast("fn f(n : i32) : char | null { return char::from(n); }");
     assert_eq!(cast.kind, CastKind::FallibleCodepoint);
 }
 
@@ -91,7 +91,7 @@ fn test_primitive_members_char_from_reads_a_code_point() {
 fn test_primitive_members_bounds_are_literals_of_their_type() {
     use axle_hir::visitor::HirVisit;
     let program =
-        analyze_code("fn f() : u8 { return u8.MAX; }").expect("the bound is a u8 literal");
+        analyze_code("fn f() : u8 { return u8::MAX; }").expect("the bound is a u8 literal");
     let f = program
         .functions
         .iter()
@@ -104,32 +104,38 @@ fn test_primitive_members_bounds_are_literals_of_their_type() {
 
 #[test]
 fn test_primitive_members_non_numeric_argument_is_refused() {
-    let found = codes("fn f(s : string) : i8 | null { return i8.from(s); }");
+    let found = codes("fn f(s : string) : i8 | null { return i8::from(s); }");
     assert!(found.contains(&ErrorCode::E0815), "{found:?}");
 }
 
 #[test]
 fn test_primitive_members_wrong_argument_count_is_refused() {
-    let found = codes("fn f(n : i32) : i8 | null { return i8.from(n, n); }");
+    let found = codes("fn f(n : i32) : i8 | null { return i8::from(n, n); }");
     assert!(found.contains(&ErrorCode::E0817), "{found:?}");
 }
 
 #[test]
 fn test_primitive_members_unknown_member_is_refused() {
-    let unknown = codes("fn f() : i32 { return i32.WIDTH; }");
+    let unknown = codes("fn f() : i32 { return i32::WIDTH; }");
     assert!(unknown.contains(&ErrorCode::E0816), "{unknown:?}");
-    let method = codes("fn f(n : i32) : i32 { return i32.abs(n); }");
+    let method = codes("fn f(n : i32) : i32 { return i32::abs(n); }");
     assert!(method.contains(&ErrorCode::E0816), "{method:?}");
 }
 
 #[test]
 fn test_primitive_members_exact_of_a_float_is_refused() {
-    let found = codes("fn f(x : f64) : i32 { return i32.exact(x); }");
+    let found = codes("fn f(x : f64) : i32 { return i32::exact(x); }");
     assert!(found.contains(&ErrorCode::E0819), "{found:?}");
 }
 
 #[test]
 fn test_primitive_members_float_target_is_refused() {
-    let found = codes("fn f(n : i32) : f64 { return f64.clamp(n); }");
+    let found = codes("fn f(n : i32) : f64 { return f64::clamp(n); }");
     assert!(found.contains(&ErrorCode::E0818), "{found:?}");
+}
+
+#[test]
+fn test_primitive_members_scoped_unknown_member_is_refused() {
+    let found = codes("fn f() : i32 { return i32::NOPE; }");
+    assert!(!found.is_empty(), "an unknown member must be refused");
 }

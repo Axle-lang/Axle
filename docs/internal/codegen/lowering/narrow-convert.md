@@ -1,6 +1,6 @@
-# `T.from(x)`, `T.clamp(x)`, `char.from(n)` — conversions that neither trap nor wrap
+# `T::from(x)`, `T::clamp(x)`, `char::from(n)` — conversions that neither trap nor wrap
 
-**What.** The three written conversions that answer a value the target cannot hold without aborting: `T.from(x)` builds `T | null`, `T.clamp(x)` saturates, and `char.from(n)` builds `char | null`.
+**What.** The three written conversions that answer a value the target cannot hold without aborting: `T::from(x)` builds `T | null`, `T::clamp(x)` saturates, and `char::from(n)` builds `char | null`.
 
 **Why.** The trapping spelling is a control-flow shape (`narrow-checked.md`). These are not: the answer for every operand is a value, so the lowering is straight-line compares and `select`s and splits no block. That keeps them cheap enough to sit in a hot loop and leaves nothing for the optimiser to hoist around a trap.
 
@@ -15,7 +15,7 @@
 | `FallibleFloatToInt` | `f32` / `f64` | the saturating float→int conversion | the float is in `[floor, past-ceiling)` and converts back to itself |
 | `FallibleCodepoint` | integer | the operand as a 32-bit word | the operand, read at 64 bits, is at most `0x10FFFF` and outside the surrogate block |
 
-The integer compares run in the **source's** width and reading against the target's bounds, as the trapping guard does: a negative `i32` is below a `u8`'s zero, which an unsigned compare would miss. A bound no source value can reach has no compare, so `i8.from(u8)` pays for the ceiling only.
+The integer compares run in the **source's** width and reading against the target's bounds, as the trapping guard does: a negative `i32` is below a `u8`'s zero, which an unsigned compare would miss. A bound no source value can reach has no compare, so `i8::from(u8)` pays for the ceiling only.
 
 The float test runs at double precision. The target's floor and the first value past its ceiling are both exact there (the second is a power of two), so the window test is exact, and a NaN fails both ordered compares. The round trip (`float → integer → float == float`) rejects a fraction; it needs the window test first, because the saturating conversion would otherwise turn `2^63` into the largest `i64`, which reads back as `2^63`.
 
@@ -34,7 +34,7 @@ An operand the interval analysis shows inside the target's window leaves nothing
 
 ## See also
 
-- [`narrow-checked.md`](narrow-checked.md) — the trapping conversion, `T.exact`
+- [`narrow-checked.md`](narrow-checked.md) — the trapping conversion, `T::exact`
 - [`../../language/types.md`](../../language/types.md#numeric-conversions-as) — the surface rules
 
 ## Limits / Uncabled

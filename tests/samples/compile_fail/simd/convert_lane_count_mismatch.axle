@@ -3,7 +3,7 @@
 // four, so there is no lane-for-lane conversion between them.
 
 fn main() : i32 {
-    let a : i16x8 = i16x8.splat(1);
-    let b : i32x4 = i32x4.convert(a);
+    let a : i16x8 = i16x8::splat(1);
+    let b : i32x4 = i32x4::convert(a);
     return 0;
 }

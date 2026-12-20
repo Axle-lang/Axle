@@ -5,8 +5,12 @@
 //!
 //! - [`infix`] — infix operators (binary, assignment, ternary, cast,
 //!   type-check)
-//! - [`prefix`] — `parse_prefix` dispatcher + atoms (literals, ident,
-//!   unary, array, struct-init, async primitives)
+//! - [`prefix`] — `parse_prefix` dispatcher + the leaves it builds itself
+//! - [`name`] — a name: variable, struct literal, generic path head
+//! - [`unary`] — sign- or word-led forms: `-x`, `*p`, `++i`, `...a`, `spawn f()`
+//! - [`array_literal`] — `[a, ...b]`
+//! - [`ownership_verb`] — `share`, `copy`, `own`, `mut` and their operand
+//! - [`suspension`] — `await`, `await all` and `async { }`
 //! - [`postfix`] — postfix (call, `.`, `?.`, `[]`, `++`/`--`) + call
 //!   argument lists
 //! - [`alloc`] — `new`
@@ -15,15 +19,19 @@
 //! - [`match_expr`] — `match` as an expression
 
 mod alloc;
+mod array_literal;
 mod infix;
 mod lambda;
 mod match_expr;
+mod name;
 mod ownership_verb;
 mod postfix;
 mod prefix;
 mod primitive_type;
 mod strings;
 mod struct_literal;
+mod suspension;
+mod unary;
 
 #[cfg(test)]
 mod ownership_verbs_tests;

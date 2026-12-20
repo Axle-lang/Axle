@@ -8,7 +8,7 @@
 // "shuffle-via-variable" gap, still open.
 
 fn main() : i32 {
-    let v : i32x4 = i32x4.splat(0);
+    let v : i32x4 = i32x4::splat(0);
     let idx : i32[4] = [3, 2, 1, 0];
     let r : i32x4 = v.shuffle(idx);
     return 0;

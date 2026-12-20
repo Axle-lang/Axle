@@ -162,7 +162,7 @@ would answer two rules wrongly for anything declared below its use:
 
 - `b as i32` on an `enum`: `HirProgram::is_enum_type` would answer "not an
   enum", the `EnumToInt` arm would be skipped, and the program would be refused
-  with `invalid cast: cannot cast Btn to i32`.
+  with ``Cannot cast `Btn` to `i32` ``.
 - `Box { x: 7 }` on a `class`: the refusal that keeps a class from being
   brace-initialised (E0741 — a class carries a runtime type tag brace-init
   cannot populate) asks whether the type is a class, so it would not fire. The
@@ -192,7 +192,7 @@ decide whether to synthesise one — so leaving it at the `Free` default
 until pass 3 makes every `static fn` read as an instance method for as
 long as it is undeclared. A call written above the declaration is then
 lowered with a receiver in front of the user arguments, and the mismatch
-surfaces as `E0006 Wrong number of arguments: expected N, found N+1`
+surfaces as `E0006 Wrong number of arguments: expected N, but the call passes N+1`
 against the callee, whose count is the one correct number in sight.
 
 So pass 2 stamps the kind from the same descriptor the arity comes from

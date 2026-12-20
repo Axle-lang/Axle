@@ -190,9 +190,9 @@ way to construct or interpret one:
 ```text
 [E0753] exported `takes_string` names `string` in its parameters,
         which has no C representation
-   Help: the symbol is called from outside this program, and that caller has
-   no way to build or read an Axle-managed value. Cross the boundary with
-   primitives, `ptr`, and `extern "C"` records; marshal on the Axle side.
+   Help: Pass primitives, `ptr` values and `extern "C"` records across the
+   boundary, and convert Axle-managed values to them on the Axle side. The
+   foreign caller cannot build or read those values.
 ```
 
 **By value is refused** — and this is the one worth reading twice, because
@@ -200,11 +200,10 @@ the type *is* representable:
 
 ```text
 [E0753] exported `by_value` passes `Vec3` by value in its parameters,
-        which does not follow the C convention
-   Help: Axle hands a record to a function through a pointer to the caller's
-   storage; C classifies its fields into registers. The two disagree, so the
-   callee would read the wrong bytes with no diagnostic. Take a `ptr<Vec3>`
-   instead, and dereference it inside an `unsafe` block.
+        which C does not accept
+   Help: Take a `ptr<Vec3>` instead, and read its fields inside an `unsafe`
+   block. Axle passes records through a pointer, and C passes them in
+   registers, so a by-value record would be read from the wrong bytes.
 ```
 
 A `Vec3` is a perfectly good C struct. The disagreement is about *how it is

@@ -4,7 +4,7 @@
 // so the spawn site fires E0729 rather than codegen an internal error.
 
 fn make_vec() : i32x4 {
-    return i32x4.splat(1);
+    return i32x4::splat(1);
 }
 
 fn main() : i32 {

@@ -101,7 +101,7 @@ shapes give a loop-carried value one:
 | Shape | Why the interval is bounded | Stamped |
 |---|---|---|
 | a `for v of lo..hi` body steps a local by a literal in one statement of its own and writes it nowhere else | at most one step per iteration, at most `hi - lo` iterations: the local holds `[c0, c0 + step * trips]` at every loop head and after the loop (`hir_analyses::range::counter`) | `c += 1`, `c++`, `c = c + 1` |
-| `while (i < n) { …; i++ }` over an integer `n` | the guard narrows `i` below `n`, and `n` is met with the window of its type: `i < i32.MAX` | the `i++` |
+| `while (i < n) { …; i++ }` over an integer `n` | the guard narrows `i` below `n`, and `n` is met with the window of its type: `i < i32::MAX` | the `i++` |
 | `if (x > -100 && x < 100) { -x }` | the guard narrows `x` above the type's minimum | the `-x` |
 
 Which way it errs: a counter whose range is unbounded (`0..n` for an unknown `n`),

@@ -4,7 +4,7 @@
 // scalar `i32`.
 
 fn main() : i32 {
-    let v : i32x8 = i32x8.splat(1);
+    let v : i32x8 = i32x8::splat(1);
     let w : i32x8 = v << 32;
     return 0;
 }

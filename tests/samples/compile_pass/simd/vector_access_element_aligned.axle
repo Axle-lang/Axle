@@ -11,11 +11,11 @@
 // may be odd, which a strict-align target has to legalise against.
 
 fn scaleF64(mut buf : f64[64], blocks : i64) : void {
-    let two : f64x8 = f64x8.splat(2.0);
-    let zero : f64x8 = f64x8.splat(0.0);
+    let two : f64x8 = f64x8::splat(2.0);
+    let zero : f64x8 = f64x8::splat(0.0);
     var b : i64 = 0;
     while (b < blocks) {
-        let v : f64x8 = f64x8.load(buf, b * 8);
+        let v : f64x8 = f64x8::load(buf, b * 8);
         let scaled : f64x8 = v.fma(two, zero);
         scaled.store(buf, b * 8);
         b = b + 1;
@@ -25,7 +25,7 @@ fn scaleF64(mut buf : f64[64], blocks : i64) : void {
 fn copyBytes(mut ctrl : i8[64], blocks : i64) : void {
     var b : i64 = 0;
     while (b < blocks) {
-        let v : i8x16 = i8x16.load(ctrl, b * 16);
+        let v : i8x16 = i8x16::load(ctrl, b * 16);
         v.store(ctrl, b * 16);
         b = b + 1;
     }

@@ -3,7 +3,7 @@
 //!
 //! One table answers for every reader. Assignability reads it to decide which
 //! conversions are implicit, the `as` classifier reads it to name the cast it
-//! builds, and the checked conversions (`T.from`, `T.exact`, `T.clamp`) read it to
+//! builds, and the checked conversions (`T::from`, `T::exact`, `T::clamp`) read it to
 //! tell a conversion that cannot fail from one that can. Two answers to "does
 //! `u32` fit `i64`" are two languages.
 //!

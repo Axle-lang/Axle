@@ -168,7 +168,7 @@ address is taken reads as ⊤, and a store inside a `defer` is proven against no
 (it is interpreted dry, as the elision pass does), so each of those keeps its marker
 and is refused with the hint to guard it.
 
-Codegen reads no window off a type: `checked_narrow` lowers `T.exact(x)` only, into the
+Codegen reads no window off a type: `checked_narrow` lowers `T::exact(x)` only, into the
 kind's own window, and a `CheckedIntNarrowing` whose target is bounded is an internal
 error. `HirFunction::window_checks` lists the markers a body holds. The one window
 codegen does read is a *stamp*: the `window_claims` row (optional, after `address_taken`)

@@ -4,11 +4,11 @@
 // writes land in the caller's buffer.
 
 fn fill(mut out : f32[], v : f32) : void {
-    f32x8.splat(v).store(out, 0);
+    f32x8::splat(v).store(out, 0);
 }
 
 fn pack(mut out : i32[], v : i32x4) : void {
-    v.storeCompressed(out, 0, v.gt(i32x4.splat(1)));
+    v.storeCompressed(out, 0, v.gt(i32x4::splat(1)));
 }
 
 fn put(mut bytes : i8[], value : u32) : void {

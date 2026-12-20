@@ -15,6 +15,7 @@ under **Breaking**.
 
 ### Added
 
+- **A primitive or vector type reaches its statics with `::`.** `i8::from(x)`, `i32::MAX`, `char::from(n)` and `f32x8::splat(0.5)` are written like `Account::open(…)` and `Color::Red`: one path syntax for every static. Diagnostics quote the `::` form.
 - **Automatic vectorisation covers more loops**: a `while` that steps a counter by one, temporaries inside the body, a store under an `if`/`else`, and reductions into a scalar local. A vector built from a literal list of reads of one buffer is loaded as one gather.
 - `convert`, `laneMin` and `laneMax` accept float lanes.
 - **The automatic vectorisation covers shifts and float negation.** A loop that shifts every element by a literal, or by a count the loop never changes (`d[i] = s[i] >> 2`, a rotation by a parameter), and a loop that negates floats (`d[i] = -s[i]`, which keeps `-0.0` and `+0.0` apart) now run on whole vectors, including at `-O1`. A shift by a count read from a buffer stays scalar.
@@ -26,6 +27,7 @@ under **Breaking**.
 
 ### Breaking
 
+- **A primitive or vector type no longer reaches its statics with `.`.** `i8.from(x)`, `u8.MAX`, `char.from(n)` and `f32x8.splat(0.5)` are refused, and the diagnostic names the spelling to write. Migration: replace the `.` after the type with `::`, as in `i8::from(x)`, `u8::MAX` and `f32x8::splat(0.5)`. Instance members keep `.` (`v.sum()`, `n.abs()`).
 - **A store into a buffer parameter needs `mut`.** A vector `store` / `storeCompressed` and a word store such as `setU32BE` write the buffer they are handed, as `buf[i] = x` does: a parameter they write is declared `mut`, or the function is refused with **E0283**. Migration: add `mut` to the parameter and to the argument at each call.
 - **`--target-features` refuses an entry that LLVM used to skip with a warning.** An entry with no sign (`avx2`), with a name the target does not define (`avx512`, `AVX2`), with whitespace around it (`+avx2, +fma`), a doubled sign, an empty entry or an empty value stops the build. Migration: write each entry as `+name` or `-name` in the target's lowercase spelling, separated by a single comma, and drop the entries the target has no feature for. The diagnostic offers the features an entry may have meant (`+avx512` offers `+avx512f`, `+avx512bw`, …) and tells an entry without its sign (`avx2`) to write `+avx2`.
 - **`--target-cpu` takes a processor, not a feature.** A CPU feature (`avx512`, `+avx2`), an empty value, or a value holding spaces or commas is refused with a diagnostic. Migration: pass features to `--target-features`.
@@ -39,6 +41,7 @@ under **Breaking**.
 - An index into a field filled from a local array literal (`let table : f64[] = [1.0, 2.0]; self.grad = table;`) is checked against the literal's length, as it already was for `new T[N]`.
 - A wide struct that a function only reads is handed over behind a pointer to a copy made for the call, instead of field by field, which removes the per-field work of every such call. Nothing changes in what a program computes; a narrow struct, a `mut` or `own` parameter and a function used as a value keep their convention.
 - **A vector reduction answers the same bits on every target.** `sum`, `min` and `max` over a vector are computed in lane order: a sum of `-0.0` stays `-0.0`, and a `NaN` result follows lane order rather than the target's.
+- **Compiler diagnostics read in plain words, and say each thing once.** A report prints its message in the header and a short note under the offending code (`used here, after the call that took it`) instead of repeating the message there. Messages name the problem in one sentence, and nearly every one now carries a `Help:` line saying what to write instead.
 
 ### Fixed
 

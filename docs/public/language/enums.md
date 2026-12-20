@@ -308,7 +308,7 @@ method does.
 
 A `mut self` receiver is accepted, but there is nothing to write through. An enum
 carries no named field, and assigning `self` itself is rejected (**E0001**,
-invalid assignment target).
+cannot assign to this expression).
 
 The idiomatic "mutating" operation therefore **returns a new value**:
 

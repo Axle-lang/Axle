@@ -3,7 +3,7 @@
 // `out[i] = x` writes one element: an output buffer filled by `store` is
 // declared `mut`, or the signature claims a read-only buffer the body overwrites.
 fn fill(out : f32[], v : f32) : void {
-    f32x8.splat(v).store(out, 0);   // E0283: declare `mut out`
+    f32x8::splat(v).store(out, 0);   // E0283: declare `mut out`
 }
 
 fn main() : i32 {

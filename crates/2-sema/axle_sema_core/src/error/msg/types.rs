@@ -1,9 +1,6 @@
 //! Type-mismatch family — the bulk of E0001 diagnostics.
 
 use axle_diagnostics::Span;
-use axle_hir_core::ty::HirType;
-
-use axle_hir::pretty;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
@@ -21,9 +18,11 @@ impl SemanticError {
     pub fn class_base_not_named(span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
-            "class base must be a named type (traits or classes)",
+            "The base of this class must be a named trait or class",
             span,
         )
+        .with_primary_label("not a named trait or class")
+        .with_hint("Name the class to extend, for example `class Dog extends Animal`.")
     }
 
     /// E0001 — a SIMD vector lane type is not a numeric primitive.
@@ -31,16 +30,30 @@ impl SemanticError {
     pub fn simd_lane_not_numeric(span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
-            "SIMD vector lane must be a numeric primitive (i8..i64 / f32 / f64)",
+            "A SIMD vector lane must be a numeric type: `i8` to `i64`, `f32` or `f64`",
             span,
         )
+        .with_primary_label("not a numeric type")
+        .with_hint("Write the lane as one of those, for example `Vec<f32, 8>`.")
     }
 
-    def_error!(undefined_type(type_name: &str) = E0014, "Undefined type: {type_name}");
-    def_error!(deref_non_pointer(found: &str) = E0001, "Cannot dereference non-pointer type {found}");
+    def_error!(
+        undefined_type(type_name: &str) = E0014,
+        "Unknown type `{type_name}`",
+        label = "no type of this name is in scope",
+        hint = "Declare `{type_name}` with `class` or `struct`, or import the module that defines it."
+    );
+    def_error!(
+        deref_non_pointer(found: &str) = E0001,
+        "Cannot dereference `{found}`: only a pointer can be dereferenced",
+        label = "`{found}` is not a pointer",
+        hint = "Remove the `*`, or dereference a value whose type is a pointer."
+    );
     def_error!(
         var_decl_type_mismatch(declared: &str, initializer: &str) = E0001,
-        "Type mismatch: declared {declared}, initializer is {initializer}"
+        "This initializer is `{initializer}`, but the variable is declared `{declared}`",
+        label = "value written here",
+        hint = "Declare the variable as `{initializer}`, or write a value of type `{declared}`."
     );
 
     def_error!(
@@ -53,7 +66,9 @@ impl SemanticError {
     );
     def_error!(
         return_expr_type_mismatch(expected: &str, found: &str) = E0001,
-        "Return type mismatch: expected {expected}, found {found}"
+        "`return` gives `{found}`, but the function is declared to return `{expected}`",
+        label = "returned here",
+        hint = "Return a value of type `{expected}`, or change the declared return type to `{found}`."
     );
     def_error!(
         return_value_in_void_function(found: &str) = E0001,
@@ -67,65 +82,91 @@ impl SemanticError {
             expected: &str,
             found: &str,
         ) = E0001,
-        "field `{field}` of `{type_name}` holds `{expected}`, and this value is \
+        "Field `{field}` of `{type_name}` holds `{expected}`, and this value is \
          `{found}`"
     );
 
     def_error!(
         assignment_type_mismatch(rhs: &str, lv_ty: &str) = E0001,
-        "Cannot assign {rhs} to a slot of type {lv_ty}"
+        "Cannot assign `{rhs}` to a place of type `{lv_ty}`",
+        label = "assigned here",
+        hint = "Assign a value of type `{lv_ty}`, or change the declared type of the place."
     );
     def_error!(
         ternary_branch_mismatch(then_ty: &str, else_ty: &str) = E0001,
-        "Ternary branches have incompatible types: {then_ty} vs {else_ty}"
+        "The two branches of this ternary have different types: `{then_ty}` and `{else_ty}`",
+        label = "branches disagree here",
+        hint = "Make both branches produce the same type."
     );
     def_error!(
         ternary_cond_not_bool(found: &str) = E0001,
-        "Ternary condition must be bool, got {found}"
+        "The condition of this ternary must be `bool`, but it is `{found}`",
+        label = "not a `bool`",
+        hint = "Compare the value explicitly, for example `x != 0`."
     );
     def_error!(
         range_bound_not_numeric_lo(found: &str) = E0001,
-        "Range bound must be numeric, got {found} on the lower side"
+        "The lower bound of a range must be a number, but it is `{found}`",
+        label = "not a number",
+        hint = "Use an integer bound, for example `0..10`."
     );
     def_error!(
         range_bound_not_numeric_hi(found: &str) = E0001,
-        "Range bound must be numeric, got {found} on the upper side"
+        "The upper bound of a range must be a number, but it is `{found}`",
+        label = "not a number",
+        hint = "Use an integer bound, for example `0..10`."
     );
     def_error!(
         range_bounds_type_mismatch(lo: &str, hi: &str) = E0001,
-        "Range bounds must share a numeric type: lower is {lo}, upper is {hi}"
+        "Range bounds have different types: lower is `{lo}`, upper is `{hi}`",
+        label = "this bound differs from the lower one",
+        hint = "Write both bounds with one numeric type, for example `0..n` with `n` an `i32`."
     );
     def_error!(
         match_arm_mismatch(first: &str, this: &str) = E0001,
-        "Match arms must share a type: first is {first}, this arm is {this}"
+        "This arm yields `{this}`, but the first arm yields `{first}`",
+        label = "this arm's value",
+        hint = "Give every arm a value of type `{first}`."
     );
-    def_error!(array_count_not_integer(found: &str) = E0001, "array count must be an integer, got {found}");
+    def_error!(
+        array_count_not_integer(found: &str) = E0001,
+        "The size of an array must be an integer, but it is `{found}`",
+        label = "not an integer",
+        hint = "Give the size as an integer literal, for example `new i32[8]`."
+    );
     def_error!(
         array_element_unsized() = E0001,
-        "array element type has no storage representation",
+        "Array element type has no storage representation",
         hint = "allocate an array of a sized type: a primitive \
                 (i32/i64/f64/bool) or a class type."
     );
-    def_error!(array_index_not_integer(found: &str) = E0001, "Array index must be an integer, got {found}");
+    def_error!(
+        array_index_not_integer(found: &str) = E0001,
+        "An array index must be an integer, but it is `{found}`",
+        label = "not an integer",
+        hint = "Index with an integer value; convert a float index with `x as i32`."
+    );
     def_error!(
         array_heterogeneous(expected: &str, found: &str) = E0001,
-        "Array elements must be homogeneous: expected {expected}, found {found}"
+        "Array elements must share one type: the first is `{expected}`, this one is `{found}`",
+        label = "a different type",
+        hint = "Give every element the type `{expected}`, or split the values into separate arrays."
     );
     def_error!(
         spread_outside_array_literal() = E0735,
-        "a `...` spread is only allowed inside an array literal `[ … ]`",
+        "A `...` spread is only allowed inside an array literal `[ … ]`",
         hint = "wrap the spread in an array literal, e.g. `[ ...arr ]`, or \
                 drop the `...` to use the value directly."
     );
     def_error!(
         spread_operand_not_array(found: &str) = E0736,
-        "a spread / `+` / `.concat` needs an array; `{found}` is not `T[]`",
+        "A spread / `+` / `.concat` needs an array; `{found}` is not `T[]`",
         hint = "spread and array concatenation apply only to arrays. \
                 Check the operand's type."
     );
     def_error!(
         array_copy_owned_element(elem: &str) = E0737,
-        "cannot copy `{elem}[]`: its elements own a resource, so a copy \
+        "Cannot copy `{elem}[]`: its elements own a resource, so a copy \
          would create two owners and double-free at scope exit",
         hint = "wrap the elements in `Shared<…>` so a copy co-owns the \
                 referent (refcounted) instead of duplicating ownership."
@@ -142,33 +183,42 @@ impl SemanticError {
     );
     def_error!(
         argument_type_mismatch(expected: &str, found: &str) = E0001,
-        "Argument type mismatch: expected {expected}, found {found}"
+        "This argument is `{found}`, but the parameter expects `{expected}`",
+        label = "passed here",
+        hint = "Pass a value of type `{expected}`, or change the parameter's type."
     );
     def_error!(
         fixed_array_into_buffer_slot(expected: &str, found: &str) = E0001,
-        "a `{found}` is laid out where it is declared and cannot fill a `{expected}`, \
+        "A `{found}` is laid out where it is declared and cannot fill a `{expected}`, \
          which holds a buffer of its own",
         hint = "Write `[...value]` to copy the elements into a new buffer."
     );
-    def_error!(invalid_cast(from: &str, to: &str) = E0001, "invalid cast: cannot cast {from} to {to}");
+    def_error!(
+        invalid_cast(from: &str, to: &str) = E0001,
+        "Cannot cast `{from}` to `{to}`",
+        label = "cast applied to this value",
+        hint = "Cast between numbers, between pointers, or between classes related by inheritance."
+    );
 
     def_error!(
         cast_void_operand(to: &str) = E0001,
-        "the operand of this cast has type `void` — it produces no value to cast to `{to}`",
-        hint = "this is usually a call to a function with no return type; \
-                give that function a `: T` return annotation so it returns a value"
+        "The operand of this cast has type `void`, so there is no value to cast to `{to}`",
+        label = "produces no value",
+        hint = "This is usually a call to a function with no return type. Give that \
+                function a `: T` return annotation so it returns a value."
     );
 
     def_error!(
         cast_void_call_operand(callee: &str, to: &str) = E0001,
-        "`{callee}(...)` returns `void` — there is no value to cast to `{to}`",
-        hint = "`{callee}` is declared with no return type (it defaults to \
-                `void`); add one, e.g. `fn {callee}(...) : {to}`"
+        "`{callee}(...)` returns `void`, so there is no value to cast to `{to}`",
+        label = "returns `void`",
+        hint = "`{callee}` is declared with no return type, which defaults to \
+                `void`. Add one, for example `fn {callee}(...) : {to}`."
     );
 
     def_error!(
         implicit_float_to_int_forbidden(from: &str, to: &str) = E0001,
-        "cannot use `{from}` where `{to}` is expected: an implicit \
+        "Cannot use `{from}` where `{to}` is expected: an implicit \
          float-to-int conversion is lossy, and the rounding it would take \
          has to be named at the site",
         hint = "Write the conversion: `x as {to}` truncates toward zero and \
@@ -187,7 +237,7 @@ impl SemanticError {
 
     def_error!(
         downcast_without_is_proof(from: &str, to: &str) = E0001,
-        "downcast `{from} as {to}` is only allowed where an `is` test has \
+        "Downcast `{from} as {to}` is only allowed where an `is` test has \
          already proven the type",
         hint = "Guard the cast with an `is` test: `if (x is T) {{ … }}`. Inside \
                 that block the value is seen as the subclass, so the downcast \
@@ -196,45 +246,50 @@ impl SemanticError {
 
     def_error!(
         cast_unrelated_classes(from: &str, to: &str) = E0001,
-        "cast `{from} as {to}` is impossible — the two classes are not related \
+        "Cast `{from} as {to}` is impossible — the two classes are not related \
          by inheritance, so the conversion can never succeed at runtime",
         hint = "Check the class hierarchy: only upcasts (subclass to ancestor) \
                 are permitted. If you actually need a sibling reinterpret, route \
                 through a common base class."
     );
-    def_error!(refcount_non_shared(found: &str) = E0001,
-        "Refcount operations require a `shared<T>` (HeapShared) operand, got {found}");
+    def_error!(
+        refcount_non_shared(found: &str) = E0001,
+        "This operation needs a `Shared<T>` value, but the operand is `{found}`",
+        label = "not a `Shared` value",
+        hint = "Share the value first with `share`, or pass a `Shared<T>` handle."
+    );
 
     // ── Generic-class instantiation (try_instantiate) ─────────────
 
     def_error!(
         non_generic_class_with_type_args(name: &str) = E0001,
-        "class `{name}` is not generic; remove the `<...>` type arguments",
-        hint = "remove the type-argument list"
+        "Class `{name}` is not generic, so it takes no `<...>` type arguments",
+        label = "type arguments given here",
+        hint = "Remove the `<...>` list, for example `new {name}(...)`."
     );
 
     def_error!(
         generic_struct_forwarded_params(name: &str) = E0001,
-        "struct `{name}` cannot be instantiated with another generic's type \
+        "Struct `{name}` cannot be instantiated with another generic's type \
          parameters — a value type needs its concrete layout here",
         hint = "instantiate it with concrete types, or hold it behind a class"
     );
 
     def_error!(
         generic_arity_mismatch(name: &str, expected: usize, found: usize) = E0001,
-        "class `{name}` expects {expected} type argument(s), got {found}",
+        "Class `{name}` expects {expected} type argument(s), got {found}",
         hint = "supply {expected} type argument(s) inside `<...>`"
     );
 
     def_error!(
         generic_arg_no_flat_abi(name: &str, position: usize) = E0001,
-        "type argument #{position} of `{name}` has no flat ABI representation",
+        "Type argument #{position} of `{name}` has no flat ABI representation",
         hint = "use a primitive (i32/i64/f64/string) or a class type"
     );
 
     def_error!(
         generic_arg_future_handle(name: &str, position: usize) = E0001,
-        "type argument #{position} of `{name}` is a `Future<T>` handle, which a \
+        "Type argument #{position} of `{name}` is a `Future<T>` handle, which a \
          generic container cannot hold",
         hint = "Collect the handles in a `Future<T>[]` array: `await all fs` consumes \
                 them together, `await fs[i]` one at a time."
@@ -242,7 +297,7 @@ impl SemanticError {
 
     def_error!(
         generic_call_on_open_class_argument(name: &str) = E0001,
-        "generic function `{name}` cannot be called with a value whose type is a \
+        "Generic function `{name}` cannot be called with a value whose type is a \
          generic class applied to the enclosing class's type parameter",
         hint = "call a method of that value instead, or give `{name}` a concrete \
                 parameter type"
@@ -250,7 +305,7 @@ impl SemanticError {
 
     def_error!(
         generic_instantiation_too_deep(name: &str, max_depth: u32) = E0001,
-        "generic instantiation of `{name}` exceeds the maximum nesting \
+        "Generic instantiation of `{name}` exceeds the maximum nesting \
          depth ({max_depth} levels) — likely a self-referential generic",
         hint = "break the recursion by introducing a non-generic wrapper \
                 class or using a boxed indirection \
@@ -270,163 +325,13 @@ impl SemanticError {
 
     def_error!(
         inline_array_place_needs_constant_fill(count: u64, elem: &str) = E0773,
-        "an inline `{elem}[{count}]` place can only be initialised from a constant, \
+        "An inline `{elem}[{count}]` place can only be initialised from a constant, \
          and this fill is not one",
-        hint = "The place holds its {count} elements itself, so the initialiser \
+        hint = "The place holds its {count} elements itself, so the initializer \
                 becomes {count} copies of the fill — a fill that reads or calls \
                 would run that many times. Store the fill in a local and write \
                 the elements with an index loop instead."
     );
-
-    /// `narrowChecked` written with anything but one type argument and one value.
-    pub fn checked_narrow_shape(span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0001,
-            "`narrowChecked` takes one target type and one value: `narrowChecked<i8>(x)`"
-                .to_string(),
-            span,
-            "The target type is what the check is against, so it is written \
-             rather than inferred.",
-        )
-    }
-
-    /// `narrowChecked<T>(x)` where either side is not an integer. The check is a
-    /// comparison against `T`'s range, which only an integer has.
-    pub fn checked_narrow_not_integer(from: &str, to: &str, span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0001,
-            format!("`narrowChecked` converts between integers, not `{from}` to `{to}`"),
-            span,
-            "Use `as` for a float or a pointer conversion; a checked narrowing \
-             compares against the target's integer range.",
-        )
-    }
-
-    /// `narrowChecked<T>(x)` where `T` holds every value of `x`'s type. The trap
-    /// could not fire, so the reader's belief that one is checked is wrong.
-    pub fn checked_narrow_is_lossless(from: &str, to: &str, span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0001,
-            format!("`narrowChecked<{to}>` checks nothing here: `{to}` holds every `{from}`"),
-            span,
-            "Drop the `narrowChecked` — the conversion is lossless — or narrow to a \
-             type that cannot hold every value of the source.",
-        )
-    }
-
-    /// `narrowChecked<T>(x)` whose operand sema proved is never a `T`: the trap
-    /// fires on every execution, so the program cannot run.
-    pub fn checked_narrow_always_traps(
-        proven: &str,
-        ty: &HirType,
-        range: (i128, i128),
-        span: Span,
-    ) -> Self {
-        let ty_name = pretty::pretty_type(&[], ty);
-        Self::with_hint(
-            ErrorCode::E0001,
-            format!(
-                "`narrowChecked<{}>` always traps here: the operand is {}, and `{}` \
-                 holds {}..={}",
-                ty_name, proven, ty_name, range.0, range.1
-            ),
-            span,
-            "The check would fail on every execution — the belief this asserts \
-             is wrong, not merely unproven.",
-        )
-    }
-
-    /// A narrowing `as` whose operand sema proved no reading of the target's
-    /// width can represent — the cast loses information on every execution,
-    /// not merely on some.
-    ///
-    /// The window is the target's **width**, not its signedness: `0xFF as i8`
-    /// names the byte `0xFF` and is the ordinary way to write one, so an
-    /// operand that fits the width read either way is a bit pattern and is
-    /// accepted. `300 as i8` is no byte at all, and is the same defect as
-    /// `let y : i8 = 300`, which is rejected one line higher.
-    ///
-    /// Only a *provable* miss is reported. An operand whose range sema cannot
-    /// bound, or one that fits on some path, truncates as `as` says it does —
-    /// refusing those would reject the bounded counters and the masks that
-    /// make a narrowing correct.
-    pub fn narrowing_cast_out_of_range(
-        proven: &str,
-        ty: &HirType,
-        bits: u32,
-        window: (i128, i128),
-        span: Span,
-    ) -> Self {
-        let ty_name = pretty::pretty_type(&[], ty);
-        Self::with_hint(
-            ErrorCode::E0001,
-            format!(
-                "Cast to `{}` cannot represent the operand: it is {}, and no \
-                 {}-bit value is in that range (`{}..={}`, read signed or \
-                 unsigned)",
-                ty_name, proven, bits, window.0, window.1
-            ),
-            span,
-            "Widen the target type, or mask the operand first (`(x & 0xff) as i8`) \
-             when a truncation is what you mean.",
-        )
-    }
-
-    /// `a == b` on an aggregate operand — a `struct`, a tuple, a fixed-size
-    /// array, a SIMD vector, a function value, or a `T | null` over one against anything but
-    /// `null`. There is no structural comparison to lower it to, and no
-    /// derivation could supply one: which fields are part of a value's
-    /// identity is a decision its author makes.
-    pub fn equality_on_aggregate(ty: &str, span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0761,
-            format!("`{ty}` has no equality: `==` compares content, and only numbers, strings, payload-free enums and types with an `equals` have one"),
-            span,
-            "Add `@derive(Eq)` to the type to compare it field by field, or write \
-             `equals`. To ask whether two names hold the same object, use `===`. \
-             A `T | null` may still be compared against `null`.",
-        )
-    }
-
-    /// Integer literal value doesn't fit the declared sized integer type
-    /// (e.g. `let x : i8 = 1000;`). Sema rejects so the user sees a span'd
-    /// diagnostic instead of a silent codegen-time truncation.
-    pub fn int_literal_out_of_range(
-        value: i128,
-        ty: &HirType,
-        range: (i128, i128),
-        span: Span,
-    ) -> Self {
-        // Rendered by `pretty_type`, the one place a type is spelled for a user.
-        // An enumeration here would be a second list that falls behind: this site
-        // answered `<sized int>` for every type it had not been taught, naming
-        // neither the type the user wrote nor why the range is what it is.
-        let ty_name = pretty::pretty_type(&[], ty);
-        Self::with_hint(
-            ErrorCode::E0001,
-            format!(
-                "Integer literal `{}` is out of range for `{}` (valid: {}..={})",
-                value, ty_name, range.0, range.1
-            ),
-            span,
-            "Use a wider integer type or pick a value within range.",
-        )
-    }
-}
-
-/// How a proven operand range reads in a diagnostic: `` `7` `` for a
-/// singleton, ``in `0..=9` `` for a window.
-///
-/// Both narrowing refusals — [`SemanticError::narrowing_cast_out_of_range`]
-/// and [`SemanticError::checked_narrow_always_traps`] — say the same thing
-/// about the same fact, so they say it in the same words from one place. Two
-/// `format!`s of one sentence at two diagnostic sites is the duplication
-/// CONV-008 names, and it drifts on the first reword.
-pub fn proven_range(lo: i128, hi: i128) -> String {
-    match lo == hi {
-        true => format!("`{lo}`"),
-        false => format!("in `{lo}..={hi}`"),
-    }
 }
 
 /// Secondary-label text builders for the type-mismatch family — keep

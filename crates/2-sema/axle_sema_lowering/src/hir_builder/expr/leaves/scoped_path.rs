@@ -17,6 +17,7 @@ use axle_hir::program::HirTypeDef;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::primitive_members;
 use crate::hir_builder::stdlib_class;
 
 /// The reserved namespace a target axis is read through.
@@ -32,6 +33,10 @@ pub(crate) fn check(
     name: &str,
     span: Span,
 ) -> HirExpr {
+    // `u8::MAX`: the head is a type, so the member is read off the type.
+    if let ExpressionKind::PrimitiveType(primitive) = &namespace.kind {
+        return primitive_members::bound(ctx, *primitive, name, span);
+    }
     // The namespace and the name to build from. `target::os` answers with
     // a stdlib enum and a variant; everything else is the typical shape
     // `Color::Red` — a bare `Identifier` holding the enum / class name,

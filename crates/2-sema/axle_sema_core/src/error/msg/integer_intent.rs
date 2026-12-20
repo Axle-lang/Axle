@@ -8,17 +8,18 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         integer_intent_operand_mismatch(method: &str, receiver: &str, operand: &str) = E0810,
-        "`{method}` needs an operand of the receiver's own type `{receiver}`, found `{operand}`",
-        hint = "An intent method states what an overflow means for one integer width, so \
-                it never widens an operand on the way in. Convert the operand with an \
-                explicit cast first, or convert the receiver."
+        "`{method}` needs an operand of the receiver's own type `{receiver}`, but got `{operand}`",
+        label = "a `{operand}`, not a `{receiver}`",
+        hint = "Convert the operand with `as {receiver}` first. The method never widens \
+                an operand, so both sides must have the same integer width."
     );
 
     def_error!(
         integer_intent_arity(method: &str, expected: usize, found: usize) = E0811,
-        "`{method}` takes {expected} argument(s), found {found}",
-        hint = "`wrappingAdd`, `saturatingMul`, `checkedSub` and their kin take the one \
-                other operand; `wrappingNeg` takes none."
+        "`{method}` takes {expected} argument(s), but got {found}",
+        label = "{found} argument(s) given",
+        hint = "Pass {expected} argument(s). `wrappingAdd`, `saturatingMul`, `checkedSub` \
+                and similar methods take one other operand, and `wrappingNeg` takes none."
     );
 }
 

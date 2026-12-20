@@ -20,6 +20,7 @@ pub mod internal;
 pub mod layout;
 mod memory;
 mod name;
+pub mod narrowing;
 pub mod oop;
 pub mod ownership;
 pub mod pattern;

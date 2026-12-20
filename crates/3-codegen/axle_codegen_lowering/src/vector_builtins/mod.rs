@@ -1,7 +1,7 @@
 //! Lowering for [`axle_hir::expr::HirCallTarget::VectorBuiltin`].
 //!
 //! Sema's `vector_builtins` dispatch resolves the surface forms
-//! (`f32x8.splat(0.0)`, `v.fma(a, b, c)`, `v.sum()`, `f64x4.load(buf, i)`, …)
+//! (`f32x8::splat(0.0)`, `v.fma(a, b, c)`, `v.sum()`, `f64x4::load(buf, i)`, …)
 //! into one HIR call carrying a [`axle_hir_core::vector::VectorShape`] and a
 //! [`axle_hir_core::vector::VectorOp`]; this module emits the matching LLVM vector IR
 //! through the kernel's SIMD doors, one file per op family so a new op lands in

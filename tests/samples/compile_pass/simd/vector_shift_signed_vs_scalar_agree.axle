@@ -24,8 +24,8 @@ fn firstMismatch(got : i32[8], want : i32[8], base : i32) : i32 {
 fn main() : i32 {
     let xs : i32[8] = [-2147483648, -1, 0, 2147483647, -123456789, 123456789, -8, 8];
     let counts : i32[8] = [0, 31, 1, 30, 7, 15, 3, 31];
-    let v : i32x8 = i32x8.load(xs, 0);
-    let c : i32x8 = i32x8.load(counts, 0);
+    let v : i32x8 = i32x8::load(xs, 0);
+    let c : i32x8 = i32x8::load(counts, 0);
     let got : i32[8] = i32[8];
     var want : i32[8] = i32[8];
 

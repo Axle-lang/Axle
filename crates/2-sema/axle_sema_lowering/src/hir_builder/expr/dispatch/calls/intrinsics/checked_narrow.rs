@@ -38,7 +38,7 @@ use axle_ast::expression::Expression as AstExpression;
 use axle_ast::types::AxleType;
 use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind};
 
-use crate::error::msg::types;
+use crate::error::msg::narrowing;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer::infer_range;
 use crate::hir_builder::ctx::LowerCtx;
@@ -80,10 +80,10 @@ pub(crate) fn try_checked_narrow(
 }
 
 /// The checked narrowing of an already-lowered `source` to the integer type
-/// `to`: what `narrowChecked<T>(x)` and `T.exact(x)` both build.
+/// `to`: what `narrowChecked<T>(x)` and `T::exact(x)` both build.
 ///
 /// A pair the target cannot fail to hold is refused here, and the caller that
-/// wants a plain conversion for it (`T.exact`) decides that before calling.
+/// wants a plain conversion for it (`T::exact`) decides that before calling.
 pub(crate) fn checked_narrowing(
     ctx: &mut LowerCtx,
     source: HirExpr,
@@ -129,7 +129,7 @@ pub(crate) fn checked_narrowing(
         // a program that cannot run — said now rather than at run time.
         Interval::Range { lo, hi } if proven.meet(target).is_empty() => {
             ctx.err(SemanticError::checked_narrow_always_traps(
-                &types::proven_range(lo, hi),
+                &narrowing::proven_range(lo, hi),
                 &to,
                 (dst.min(), dst.max()),
                 span,

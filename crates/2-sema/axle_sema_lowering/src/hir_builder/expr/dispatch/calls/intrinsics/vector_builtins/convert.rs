@@ -1,4 +1,4 @@
-//! Lane conversions — `T.convert(v)`, `T.saturate(v)`, `T.reinterpret(v)`.
+//! Lane conversions — `T::convert(v)`, `T::saturate(v)`, `T::reinterpret(v)`.
 //!
 //! The receiver is the **destination** type name and the argument the vector
 //! converted, so the three are type-name forms like `splat`. The HIR call is

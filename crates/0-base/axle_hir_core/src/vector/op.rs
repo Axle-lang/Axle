@@ -14,7 +14,7 @@
 use super::shape::{VectorElem, VectorShape};
 
 /// The argument position of the buffer a buffer-addressing op reads or writes
-/// (`T.load(buf, i)`, `v.store(buf, i)`, `v.storeCompressed(buf, i, mask)`):
+/// (`T::load(buf, i)`, `v.store(buf, i)`, `v.storeCompressed(buf, i, mask)`):
 /// sema assembles every one of them buffer first.
 pub const BUFFER_ARGUMENT: usize = 0;
 
@@ -124,15 +124,15 @@ pub enum VectorOp {
     Lt,
     /// `a.gt(b)` — lane-wise `>`, on the rules of [`Self::Lt`].
     Gt,
-    /// `T.convert(v)` — each lane to `to`, lane count kept. A wider lane
+    /// `T::convert(v)` — each lane to `to`, lane count kept. A wider lane
     /// extends by the source's signedness, a narrower one keeps the low bits,
     /// an equal width reads the same bits under the other signedness.
     /// Integer lanes only.
     Convert { to: VectorElem },
-    /// `T.saturate(v)` — each lane to the narrower `to`, clamped to `to`'s
+    /// `T::saturate(v)` — each lane to the narrower `to`, clamped to `to`'s
     /// range instead of wrapped: the packing step of an integer kernel.
     Saturate { to: VectorElem },
-    /// `T.reinterpret(v)` — the same bits read as `to`, whose whole width
+    /// `T::reinterpret(v)` — the same bits read as `to`, whose whole width
     /// equals the operand's.
     Reinterpret { to: VectorShape },
     /// `a.shuffle(b, indices)`, or `a.shuffle(indices)` with a count other

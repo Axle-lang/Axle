@@ -51,8 +51,8 @@ fn firstMismatch64(got : i64[4], want : i64[4], base : i32) : i32 {
 fn signedLanes() : i32 {
     let xs : i32[8] = [-2147483648, -1, 0, 2147483647, 5, -7, 1, 2147483647];
     let ys : i32[8] = [2147483647, 1, 0, -2147483648, 5, -8, -1, 2147483647];
-    let a : i32x8 = i32x8.load(xs, 0);
-    let b : i32x8 = i32x8.load(ys, 0);
+    let a : i32x8 = i32x8::load(xs, 0);
+    let b : i32x8 = i32x8::load(ys, 0);
     let got : i32[8] = i32[8];
     var want : i32[8] = i32[8];
 
@@ -68,7 +68,7 @@ fn signedLanes() : i32 {
     bad = firstMismatch(got, want, 20);
     if (bad != 0) { return bad; }
 
-    let lo : i32x8 = i32x8.select(a.lt(b), a, b);
+    let lo : i32x8 = i32x8::select(a.lt(b), a, b);
     lo.store(got, 0);
     for (k of 0..8) {
         if (xs[k] < ys[k]) { want[k] = xs[k]; } else { want[k] = ys[k]; }
@@ -110,7 +110,7 @@ fn unsignedLanes() : i32 {
     bad = firstMismatch(got, want, 40);
     if (bad != 0) { return bad; }
 
-    let hi : u32x8 = u32x8.select(a.gt(b), a, b);
+    let hi : u32x8 = u32x8::select(a.gt(b), a, b);
     let gotU : u32[8] = u32[8];
     var wantU : u32[8] = u32[8];
     hi.store(gotU, 0);
@@ -155,7 +155,7 @@ fn floatLanes() : i32 {
     if (bad != 0) { return bad; }
 
     // A NaN lane selects `b`: the mask lane is 0.
-    let picked : f64x4 = f64x4.select(a.lt(b), a, b);
+    let picked : f64x4 = f64x4::select(a.lt(b), a, b);
     let gotF : f64[4] = f64[4];
     picked.store(gotF, 0);
     for (k of 0..4) {

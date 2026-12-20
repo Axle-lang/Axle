@@ -192,7 +192,7 @@ mod tests {
         )
     }
 
-    /// `f32x4.select(mask, a, b)` — the mask is the integer-mask shape
+    /// `f32x4::select(mask, a, b)` — the mask is the integer-mask shape
     /// (`i32x4`), collapsed to `<4 x i1>` via `icmp ne 0` then fed to
     /// LLVM's `select`. The result must be the `f32x4` shape and the
     /// module must verify (a mask lane-count drift would trip the

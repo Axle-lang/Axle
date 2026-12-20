@@ -18,8 +18,8 @@ fn check_f64(xs : f64[], ys : f64[]) : i32 {
     var lanes : f64[] = new f64[4];
     var i : i32 = 0;
     while (i + 4 <= 16) {
-        let x : f64x4 = f64x4.load(xs, i);
-        let y : f64x4 = f64x4.load(ys, i);
+        let x : f64x4 = f64x4::load(xs, i);
+        let y : f64x4 = f64x4::load(ys, i);
         x.sqrt().store(lanes, 0);
         for (k of 0..4) { if (!same(lanes[k], xs[i + k].sqrt())) { return 1; } }
         x.floor().store(lanes, 0);
@@ -85,7 +85,7 @@ fn main() : i32 {
     if (one / out[0] < 0.0 || out[2] != 1.5) { return 23; }
     (-a).store(out, 0);
     if (one / out[0] < 0.0 || out[3] != -9.0) { return 24; }
-    a.laneMax(f32x4.splat(0.0)).store(out, 0);
+    a.laneMax(f32x4::splat(0.0)).store(out, 0);
     if (out[2] != 0.0 || out[3] != 9.0) { return 25; }
     return 0;
 }

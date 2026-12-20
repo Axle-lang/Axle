@@ -16,9 +16,9 @@ builds it, codegen's `vector_builtins::lower` consumes it).
 
 | Op | Surface form | Arity | Sema check | LLVM / Runtime | Result | Errors |
 |---|---|---|---|---|---|---|
-| **Splat** | `Tx<L>.splat(v)` | 1 | `type_matches_scalar` → E0716 | `insertelement` + `shufflevector` → broadcast | `Vec<elem,L>` | E0716 |
+| **Splat** | `Tx<L>::splat(v)` | 1 | `type_matches_scalar` → E0716 | `insertelement` + `shufflevector` → broadcast | `Vec<elem,L>` | E0716 |
 | **LiteralConstruct** | `Tx<L>(v₀,…,v_{L-1})` | L | exact arity E0717, per-arg E0716 | chained `insertelement` | `Vec<elem,L>` | E0716, E0717 |
-| **Load** | `Tx<L>.load(buf, i)` | 2 | `check_array_buf_arg` E0716, `check_integer_index_arg` | `compute_index_gep` + `load <L x elem>` + alignment | `Vec<elem,L>` | E0716 |
+| **Load** | `Tx<L>::load(buf, i)` | 2 | `check_array_buf_arg` E0716, `check_integer_index_arg` | `compute_index_gep` + `load <L x elem>` + alignment | `Vec<elem,L>` | E0716 |
 | **Store** | `v.store(buf, i)` | 3 | buf/idx as Load, `shape.matches_vec` E0716 | `compute_index_gep` + `store <L x elem>` + alignment | `Unit` | E0716 |
 | **Fma** | `a.fma(b, c)` | 3 | float-only E0718, per-arg shape E0716 | `llvm.fma.v<L>f<bits>`, or the runtime kernel on a target without FMA | `Vec<elem,L>` | E0716, E0718 |
 | **Sum** | `v.sum()` | 1 | receiver shape only | float: the halving tree of `fadd`; integer: `llvm.vector.reduce.add` | `elem` | none |
@@ -28,15 +28,15 @@ builds it, codegen's `vector_builtins::lower` consumes it).
 | **Lt** / **Gt** | `a.lt(b)` / `a.gt(b)` | 2 | per-arg shape E0716 (signedness included) | `icmp {s,u}lt` / `{s,u}gt` by lane signedness, or ordered `fcmp olt` / `ogt`, + `sext` to integer-mask | `Vec<int_elem,L>` | E0714, E0715, E0716 |
 | **Movemask** | `v.movemask()` | 0 | integer-only E0718 | `icmp slt` + `bitcast` + `zext` to the mask word | `i32`, `i64` above 32 lanes | E0718 |
 | **EqMovemask** | fusion of `a.eq(b).movemask()` | 2 | integer-only (fusion) | `icmp eq` + `bitcast` + `zext` | the mask word | none |
-| **Select** | `Tx<L>.select(mask,a,b)` | 3 | mask shape E0716, per-arg shape E0716 | `icmp ne` + `select <Nxi1>` | `Vec<elem,L>` | E0716 |
+| **Select** | `Tx<L>::select(mask,a,b)` | 3 | mask shape E0716, per-arg shape E0716 | `icmp ne` + `select <Nxi1>` | `Vec<elem,L>` | E0716 |
 | **Shuffle** | `v.shuffle([i₀,…,i_{L-1}])` | 2 | indices literal-only E0716, in-range E0716 | indices → `LiteralConstruct`, `shufflevector` | `Vec<elem,L>` | E0716 |
 | **Extract** | `v[k]` / `v.lane(k)` | 1 | const-folding E0716, in-range E0716 | `extractelement <L x elem>` | `elem` | E0716 |
 | **Insert** | `v.withLane(k, x)` | 2 | Extract's `k` checks, `type_matches_scalar` E0716 | `insertelement <L x elem>` | `Vec<elem,L>` | E0716 |
 | **Permute** | `a.shuffle(b, idx)` / `v.shuffle(idx)` of another length | 2–3 | indices literal-only, below `lanes` or `2·lanes` E0716, result shape nameable E0716 | two-source `shufflevector` | `Vec<elem,n>` | E0715, E0716 |
 | **StoreCompressed** | `v.storeCompressed(buf, i, mask)` | 4 | buf/idx as Store, mask = integer-mask shape E0716 | `llvm.masked.compressstore` | `Unit` | E0716 |
-| **Convert** | `T.convert(v)` | 1 | same lanes E0716 | integers: `sext` / `zext` / `trunc`; with floats, the scalar `as`: `sitofp` / `uitofp`, `fptosi.sat` / `fptoui.sat`, `fpext` / `fptrunc` | `Vec<to,L>` | E0714–E0716 |
-| **Saturate** | `T.saturate(v)` | 1 | as Convert, integer lanes E0718, and narrowing E0716 | `{s,u}max` + `{s,u}min` + `trunc` | `Vec<to,L>` | E0714–E0718 |
-| **Reinterpret** | `T.reinterpret(v)` | 1 | same whole width E0716 | `bitcast` | `T` | E0714–E0716 |
+| **Convert** | `T::convert(v)` | 1 | same lanes E0716 | integers: `sext` / `zext` / `trunc`; with floats, the scalar `as`: `sitofp` / `uitofp`, `fptosi.sat` / `fptoui.sat`, `fpext` / `fptrunc` | `Vec<to,L>` | E0714–E0716 |
+| **Saturate** | `T::saturate(v)` | 1 | as Convert, integer lanes E0718, and narrowing E0716 | `{s,u}max` + `{s,u}min` + `trunc` | `Vec<to,L>` | E0714–E0718 |
+| **Reinterpret** | `T::reinterpret(v)` | 1 | same whole width E0716 | `bitcast` | `T` | E0714–E0716 |
 | **LaneMin** / **LaneMax** | `a.laneMin(b)` / `a.laneMax(b)` | 2 | shape E0716 | integers: `llvm.{s,u}{min,max}`; floats: `fcmp olt` / `ogt` + `select` (`combine_lanes`) | `Vec<elem,L>` | E0715, E0716 |
 | **Abs** | `v.abs()` | 1 | signed or float lanes E0718 | integers: `llvm.abs`; floats: `llvm.fabs` | `Vec<elem,L>` | E0715, E0718 |
 | **AddSaturating** / **SubSaturating** | `a.addSaturating(b)` / `a.subSaturating(b)` | 2 | integer lanes E0718, shape E0716 | `llvm.{s,u}{add,sub}.sat` | `Vec<elem,L>` | E0715, E0716, E0718 |
@@ -71,7 +71,7 @@ Detection at the call site:
 
 | Source | Sema entry |
 |---|---|
-| `Tx<L>.method(args)` (producers + `select` + literal) | `vector_builtins::try_vector_method` (off `dispatch::calls::method_call`) |
+| `Tx<L>::method(args)` (producers + `select` + literal) | `vector_builtins::try_vector_method` (off `dispatch::calls::method_call`) |
 | `v.method(args)` (value receiver) | `vector_builtins::dispatch_vec_instance` (off `method_call`'s `Vec` branch, via `vec_shape`) |
 | `v[k]` (lane index sugar) | `vector_builtins::build_lane_extract` (off `mem::collections::index_access`) |
 | `Tx<L>(args…)` (literal-list) | `vector_builtins::try_vector_construct` (off `dispatch::calls::function_call`) |
@@ -101,7 +101,7 @@ Shared validators live in `shape.rs`
 
 ```text
  surface form                  sema entry                          HIR                              codegen
- Tx<L>.splat(v), Tx<L>(…) ──►  try_vector_method / try_vector_construct ─────┐
+ Tx<L>::splat(v), Tx<L>(…) ──►  try_vector_method / try_vector_construct ────┐
  v.sum(), a.fma(b, c) ─────►   dispatch_vec_instance ──► route (one match) ──┤
  v[k] ─────────────────────►   build_lane_extract ───────────────────────────┤
                                                                              ▼
@@ -118,9 +118,9 @@ one match arm per `VectorOp` calling into the matching file.
 
 Operations follow two receiver patterns:
 
-- **Type-name receiver** — `Tx<L>.method(args)`: `Splat`, `Load`, `LiteralConstruct`, `Select`, `Convert`, `Saturate`, `Reinterpret` — the receiver names the shape produced. The type name (`Identifier("f32x8")`) is keyed on by `try_vector_method` / `try_vector_construct`. An instance spelling of a type-name op (e.g. `v.splat(x)`) is rejected with **E0714**.
+- **Type-name receiver** — `Tx<L>::method(args)`: `Splat`, `Load`, `LiteralConstruct`, `Select`, `Convert`, `Saturate`, `Reinterpret` — the receiver names the shape produced. The type name (`Identifier("f32x8")`) is keyed on by `try_vector_method` / `try_vector_construct`. An instance spelling of a type-name op (e.g. `v.splat(x)`) is rejected with **E0714**.
 
-- **Instance receiver** — `v.method(args)`: `Store`, `StoreCompressed`, `Fma`, `Sum`, `Max`, `Min`, `Eq`, `Lt`, `Gt`, `Movemask`, `Shuffle`, `Permute`, `Extract`, `Insert`, and the lane-wise integer ops. The vector value is the receiver, routed through `dispatch_vec_instance`. A type-name spelling (e.g. `f32x8.sum(v)`) is rejected with **E0714**.
+- **Instance receiver** — `v.method(args)`: `Store`, `StoreCompressed`, `Fma`, `Sum`, `Max`, `Min`, `Eq`, `Lt`, `Gt`, `Movemask`, `Shuffle`, `Permute`, `Extract`, `Insert`, and the lane-wise integer ops. The vector value is the receiver, routed through `dispatch_vec_instance`. A type-name spelling (e.g. `f32x8::sum(v)`) is rejected with **E0714**.
 
 - **Index sugar** — `v[k]`: a type-safe spelling of `v.lane(k)`, intercepted before the array index path.
 
@@ -130,8 +130,8 @@ Error codes **E0714**–**E0718** cover (E0727 is not used: `movemask` above 32 
 
 | Code | Factory | Trigger |
 |---|---|---|
-| **E0714** | `vector_method_unknown(vec_type, method)` | `f32x8.frobnicate()` — method name not in the table |
-| **E0714** | `vector_op_needs_instance_receiver(vec_type, method)` | `f32x8.sum(v)` — type-name spelling of an instance op |
+| **E0714** | `vector_method_unknown(vec_type, method)` | `f32x8::frobnicate()` — method name not in the table |
+| **E0714** | `vector_op_needs_instance_receiver(vec_type, method)` | `f32x8::sum(v)` — type-name spelling of an instance op |
 | **E0715** | `vector_method_arity(vec_type, method, expected, got)` | `a.fma(b)` — wrong number of arguments |
 | **E0716** | `vector_method_arg_type(vec_type, method, expected, got)` | `a.fma(b, 7)` — arg type mismatch |
 | **E0716** | `vector_lane_index_out_of_range(vec_type, idx, lanes)` | `v[4]` on `f64x4` — lane index outside `[0, lanes)` |
@@ -139,13 +139,13 @@ Error codes **E0714**–**E0718** cover (E0727 is not used: `movemask` above 32 
 | **E0716** | `vector_shuffle_index_out_of_range(vec_type, idx, lanes)` | `v.shuffle([4, …])` with out-of-range literal |
 | **E0716** | `vector_shuffle_index_not_const(vec_type)` | `v.shuffle(idx)` with variable or non-const-foldable mask |
 | **E0716** | `vector_shuffle_result_shape(vec_type, count, result)` | `v.shuffle([0, 1, 2])` on `i32x4` — 96 bits is no vector |
-| **E0716** | `vector_convert_lane_count(to, method, from, from_lanes, to_lanes)` | `i32x4.convert(i16x8)` |
-| **E0716** | `vector_saturate_not_narrowing(to, from)` | `i32x8.saturate(i16x8)` |
-| **E0716** | `vector_reinterpret_width(to, from, from_bits, to_bits)` | `i32x8.reinterpret(i16x8)` |
+| **E0716** | `vector_convert_lane_count(to, method, from, from_lanes, to_lanes)` | `i32x4::convert(i16x8)` |
+| **E0716** | `vector_saturate_not_narrowing(to, from)` | `i32x8::saturate(i16x8)` |
+| **E0716** | `vector_reinterpret_width(to, from, from_bits, to_bits)` | `i32x8::reinterpret(i16x8)` |
 | **E0717** | `vector_literal_lane_mismatch(vec_type, expected, got)` | `f32x8(1.0, 2.0)` — literal-list arity ≠ `lanes` |
 | **E0718** | `vector_op_requires_float(vec_type, op)` | `a.fma(b, c)` on `i32x4` |
 | **E0718** | `vector_op_requires_integer(vec_type, op)` | `v.movemask()` on float lanes |
-| **E0718** | `vector_lane_op_requires_integer(vec_type, op)` | `i32x4.convert(f32x4)`, `f32x4.laneMin(…)` |
+| **E0718** | `vector_lane_op_requires_integer(vec_type, op)` | `i32x4::convert(f32x4)`, `a.laneMin(…)` on an `f32x4` |
 | **E0718** | `vector_op_requires_signed(vec_type, op)` | `v.abs()` on `u16x8` |
 | **E0718** | `vector_dot_pairs_lanes(vec_type)` | `a.dotPairs(b)` on `u16x8` or `i64x4` |
 

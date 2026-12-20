@@ -11,19 +11,23 @@ use crate::error::{ErrorCode, SemanticError};
 impl SemanticError {
     def_error!(
         method_not_found(type_name: &str, method: &str) = E0015,
-        "Method `{method}` not found on type `{type_name}`"
+        "Method `{method}` not found on type `{type_name}`",
+        label = "method called here",
+        hint = "Check the spelling of `{method}`, or declare it on `{type_name}`."
     );
 
     def_error!(
         field_not_found(type_name: &str, field: &str) = E0016,
-        "Field `{field}` not found on type `{type_name}`"
+        "Field `{field}` not found on type `{type_name}`",
+        label = "field used here",
+        hint = "Check the spelling of `{field}`, or declare it on `{type_name}`."
     );
 
     def_error!(
         field_on_nullable_receiver(field: &str, ty: &str) = E0001,
-        "cannot access field `{field}` on possibly-null receiver of \
-         type `{ty}` — the binding is not proven non-null in this scope",
-        hint = "Use the safe-navigation operator `?.field` to short-\
+        "Cannot access field `{field}` of a value of type `{ty}` that may be `null` here",
+        label = "may be `null` at this point",
+        hint = "Use the safe-navigation operator `?.{field}` to short-\
                 circuit on null, narrow first with `if (x != null) \
                 {{ x.{field} }}`, or coalesce a fallback with \
                 `(x ?? fallback).{field}`."
@@ -31,7 +35,8 @@ impl SemanticError {
 
     def_error!(
         index_on_non_indexable(ty: &str) = E0001,
-        "a value of type `{ty}` cannot be indexed",
+        "Cannot index a value of type `{ty}`",
+        label = "indexed here",
         hint = "`x[i]` reads an element of an array (`T[]`, `T[N]`), of a `ptr<T>` \
                 inside `unsafe`, or a lane of a SIMD vector. For a `string`, read a \
                 byte with `s.byteAt(i)`."
@@ -39,16 +44,16 @@ impl SemanticError {
 
     def_error!(
         index_on_nullable_receiver(ty: &str) = E0001,
-        "cannot index a possibly-null receiver of type `{ty}` — the binding is \
-         not proven non-null in this scope",
-        hint = "Narrow first with `if (x != null) {{ x[i] }}`, or coalesce a \
-                fallback with `(x ?? fallback)[i]`."
+        "Cannot index a value of type `{ty}` that may be `null` here",
+        label = "may be `null` at this point",
+        hint = "Check it first with `if (x != null) {{ x[i] }}`, or give a fallback \
+                with `(x ?? fallback)[i]`."
     );
 
     def_error!(
         method_on_nullable_receiver(method: &str, ty: &str) = E0001,
-        "cannot call method `{method}` on possibly-null receiver of \
-         type `{ty}` — the binding is not proven non-null in this scope",
+        "Cannot call method `{method}` on a value of type `{ty}` that may be `null` here",
+        label = "may be `null` at this point",
         hint = "Use the safe-navigation operator `?.{method}()` to short-\
                 circuit on null, narrow first with `if (x != null) \
                 {{ x.{method}() }}`, or coalesce a fallback with \
@@ -57,20 +62,24 @@ impl SemanticError {
 
     def_error!(
         undefined_namespace(ns: &str) = E0017,
-        "Undefined namespace or type: `{ns}`"
+        "Undefined namespace or type: `{ns}`",
+        label = "not a namespace or type in scope",
+        hint = "Check the spelling of `{ns}`, or `use` the module that declares it."
     );
 
     def_error!(
         ambiguous_stdlib_enum(name: &str) = E0017,
-        "ambiguous enum `{name}` — more than one stdlib module declares an \
+        "Enum `{name}` is ambiguous: more than one stdlib module declares an \
          enum with this name, so a bare `{name}::…` reference cannot pick one",
+        label = "ambiguous reference here",
         hint = "This is a stdlib-internal name collision; report it. Enum \
                 names are expected to be unique across stdlib modules."
     );
 
     def_error!(
         qualified_path_unsupported(path: &str) = E0017,
-        "module-qualified paths are not supported here: `{path}`",
+        "Module-qualified path `{path}` is not supported here",
+        label = "module qualifier used here",
         hint = "Reference the enum or type by its own name (`Color::Red`), \
                 not through a module qualifier (`module::Color::Red`) — \
                 stdlib and sibling-module names resolve without the module \
@@ -79,14 +88,16 @@ impl SemanticError {
 
     def_error!(
         tuple_access_on_non_tuple(found: &str) = E0001,
-        "`.N` element access requires a tuple value, but the receiver \
-         has type `{found}`"
+        "A numbered element such as `.0` needs a tuple, but this value has type `{found}`",
+        label = "numbered element read here",
+        hint = "Read a named field with `value.name`, or use a tuple value here."
     );
 
     def_error!(
         tuple_index_out_of_bounds(index: u32, arity: usize) = E0016,
-        "tuple element index `{index}` is out of bounds — the tuple \
-         has {arity} element(s)"
+        "Tuple index `{index}` is out of range: this tuple has {arity} element(s)",
+        label = "index out of range here",
+        hint = "Use an index below {arity}, the number of elements in the tuple."
     );
 
     /// E0004 - visibility violation on a field access: the marker on the
@@ -113,25 +124,22 @@ impl SemanticError {
             Visibility::Derived | Visibility::File => "`pub(crate)` or `pub`",
             Visibility::Crate | Visibility::Public => "`pub`",
         };
-        Self::with_hint(
+        Self::new(
             ErrorCode::E0004,
-            format!(
-                "Cannot access field `{field}` of `{owner}` - it is {visibility}, so {admits}."
-            ),
+            format!("Cannot access field `{field}` of `{owner}`: it is {visibility}, so {admits}."),
             span,
-            format!("Mark it {wider} on its declaration to widen it."),
         )
+        .with_primary_label("field accessed here")
+        .with_hint(format!("Mark it {wider} on its declaration to widen it."))
     }
 
     def_error!(
         visibility_on_internal_method(method: &str) = E0004,
-        "`{method}` cannot carry a visibility marker — a `__` prefix names \
-         the reserved internal namespace, and a widening marker says the \
-         opposite of the name",
-        hint = "Drop the `__` prefix to publish the method, or drop the \
-                marker to keep it internal. `__` is reserved for three other \
-                jobs besides privacy (collision refusal, builtin dispatch \
-                key, ABI symbol name), so a name in it is not a rung to widen."
+        "`{method}` cannot carry a visibility marker, because a `__` prefix is reserved for the compiler's own names",
+        label = "visibility marker on a `__` name",
+        hint = "Drop the `__` prefix to publish the method, or drop the marker to keep \
+                it internal. The `__` prefix is reserved for names the compiler generates, \
+                so a marker cannot widen it."
     );
 
     /// E0004 — visibility violation on a method call: the rung on the
@@ -162,33 +170,32 @@ impl SemanticError {
             Visibility::Derived | Visibility::File => "`pub(crate)` or `pub`",
             Visibility::Crate | Visibility::Public => "`pub`",
         };
-        Self::with_hint(
+        Self::new(
             ErrorCode::E0004,
-            format!("Cannot call `{method}` on `{owner}` - it is {visibility}, so {admits}."),
+            format!("Cannot call `{method}` on `{owner}`: it is {visibility}, so {admits}."),
             span,
-            format!("Mark it {wider} on its declaration to widen it."),
         )
+        .with_primary_label("method called here")
+        .with_hint(format!("Mark it {wider} on its declaration to widen it."))
     }
 
     /// Callee expression is not callable (not a function, method,
     /// or builtin).
     pub fn callee_not_callable(span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0018,
-            "expression is not callable — only functions, methods, and builtins can be called",
-            span,
-            "Did you mean to call a function? Make sure the callee is a function identifier.",
-        )
+        Self::new(ErrorCode::E0018, "This expression is not callable: only functions, methods and builtins can be called", span)
+            .with_primary_label("value called here")
+            .with_hint("Call a function, a method or a builtin here, such as `name(…)`, or remove the parentheses.")
     }
 
     /// `self` outside a class method body.
     pub fn self_outside_class(span: Span) -> Self {
-        Self::with_hint(
+        Self::new(
             ErrorCode::E0001,
-            "`self` used outside of a class method",
+            "`self` is used outside a class method",
             span,
-            "`self` names the receiver of a method. Move this code into a class method.",
         )
+        .with_primary_label("`self` used here")
+        .with_hint("`self` names the receiver of a method. Move this code into a class method.")
     }
 
     /// `self` in the body of a class function that declared no receiver.
@@ -197,28 +204,34 @@ impl SemanticError {
     /// Written `fn area()`, it is an associated function called through the
     /// class, with no object to bind `self` to.
     pub fn self_in_receiverless_method(span: Span) -> Self {
-        Self::with_hint(
+        Self::new(
             ErrorCode::E0001,
-            "`self` used in a method that declares no receiver",
+            "`self` is used in a method that takes no receiver",
             span,
-            "Add the receiver to the signature: `fn name(self, ...)`.",
         )
+        .with_primary_label("`self` used here")
+        .with_hint("Add the receiver to the signature: `fn name(self, ...)`.")
     }
 
     def_error!(
         is_op_non_user_type(found: &str) = E0001,
-        "`is` / `!is` can only test against a class or struct type, got {found}"
+        "`is` and `!is` can only test against a class or struct type, but this is `{found}`",
+        label = "not a class or struct",
+        hint = "Name a class or struct after `is`, such as `value is Point`."
     );
 
     // E0006 — user-facing call-site arity mismatch.
     def_error!(
         wrong_argument_count(expected: usize, found: usize) = E0006,
-        "Wrong number of arguments: expected {expected}, found {found}"
+        "Wrong number of arguments: expected {expected}, but the call passes {found}",
+        label = "called with {found} argument(s)",
+        hint = "Pass exactly {expected} argument(s), or change the parameter list of the function."
     );
 
     def_error!(
         print_unrenderable_type(ty: &str) = E0775,
         "`print` cannot render a value of type `{ty}`",
+        label = "value printed here",
         hint = "A value-type `struct` / `enum`, a fixed-size array, a tuple \
                 and a function all have no text form. Print the fields \
                 (`p.x`), or print the result of a `toString()` method you define."
@@ -226,8 +239,8 @@ impl SemanticError {
 
     def_error!(
         argument_name_mismatch(position: usize, written: &str, declared: &str) = E0745,
-        "argument {position} is named `{written}`, but parameter {position} is \
-         `{declared}`",
+        "Argument {position} is named `{written}`, but parameter {position} is `{declared}`",
+        label = "named here",
         hint = "An argument name labels the parameter it is written in front \
                 of; it does not move the value to a different one. Reorder the \
                 arguments so each sits at its parameter's position, or drop \
@@ -237,14 +250,15 @@ impl SemanticError {
     def_error!(
         argument_name_unknown(written: &str, callee: &str) = E0745,
         "`{callee}` has no parameter named `{written}`",
+        label = "no parameter has this name",
         hint = "Check the name against the declaration; a label that matches \
                 nothing is the mistake the name was written to catch."
     );
 
     def_error!(
         argument_name_not_accepted(written: &str) = E0745,
-        "`{written}:` — this call form does not take argument names",
-        hint = "A name is checked against the callee's declared parameters, \
-                and they are not reachable here. Pass the value positionally."
+        "This call form does not take argument names, but `{written}:` names one",
+        label = "argument name written here",
+        hint = "Remove `{written}:` and pass the value by its position in the call."
     );
 }

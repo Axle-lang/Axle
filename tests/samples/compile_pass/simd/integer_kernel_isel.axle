@@ -44,25 +44,25 @@ fn main() : i32 {
     let interleaved : i16[] = new i16[32 * blocks];
     let kept : i16[] = new i16[32 * blocks];
     for (block of 0..blocks) {
-        let a : i16x16 = i16x16.load(words, 64 * block);
-        let b : i16x16 = i16x16.load(words, 64 * block + 16);
-        let c : i16x16 = i16x16.load(words, 64 * block + 32);
-        let d : i16x16 = i16x16.load(words, 64 * block + 48);
+        let a : i16x16 = i16x16::load(words, 64 * block);
+        let b : i16x16 = i16x16::load(words, 64 * block + 16);
+        let c : i16x16 = i16x16::load(words, 64 * block + 32);
+        let d : i16x16 = i16x16::load(words, 64 * block + 48);
         let sums : i32x8 = a.dotPairs(b);
         sums.store(pairs, 8 * block);
         c.mulHigh(d).store(high, 16 * block);
-        u16x16.reinterpret(c).mulHigh(u16x16.reinterpret(d)).store(unsigned_high, 16 * block);
-        i16x8.saturate(sums).store(packed, 8 * block);
-        i16x32.convert(u8x32.load(bytes, 32 * block)).store(widened, 32 * block);
-        i32x16.load(longs, 16 * block).leadingZeros().store(lengths, 16 * block);
-        let lo : i16x32 = i16x32.load(words, 64 * block);
-        let hi : i16x32 = i16x32.load(words, 64 * block + 32);
+        u16x16::reinterpret(c).mulHigh(u16x16::reinterpret(d)).store(unsigned_high, 16 * block);
+        i16x8::saturate(sums).store(packed, 8 * block);
+        i16x32::convert(u8x32::load(bytes, 32 * block)).store(widened, 32 * block);
+        i32x16::load(longs, 16 * block).leadingZeros().store(lengths, 16 * block);
+        let lo : i16x32 = i16x32::load(words, 64 * block);
+        let hi : i16x32 = i16x32::load(words, 64 * block + 32);
         let mixed : i16x32 = lo.shuffle(hi, [
             0, 32, 1, 33, 2, 34, 3, 35, 4, 36, 5, 37, 6, 38, 7, 39,
             8, 40, 9, 41, 10, 42, 11, 43, 12, 44, 13, 45, 14, 46, 15, 47,
         ]);
         mixed.store(interleaved, 32 * block);
-        mixed.storeCompressed(kept, 32 * block, mixed.gt(i16x32.splat(0)));
+        mixed.storeCompressed(kept, 32 * block, mixed.gt(i16x32::splat(0)));
     }
 
     var live : i32 = 0;

@@ -19,7 +19,7 @@ fn test_drop_of_a_static_array_is_refused_as_not_releasable() {
     assert!(
         errors
             .iter()
-            .any(|e| e.message.contains("`drop` expects a pointer-like operand")),
+            .any(|e| e.message.contains("`drop` needs an owned object")),
         "{errors:?}"
     );
 }

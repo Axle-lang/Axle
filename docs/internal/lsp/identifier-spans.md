@@ -34,7 +34,7 @@ Sema-synthesised call nodes have no source identifier. They are the reference-co
 
 Their `callee_span` falls back to the enclosing expression span, and their span carries `SourceId::ANONYMOUS`. The LSP's cross-source guard drops every span with that source, so these nodes never reach the editor.
 
-An author-written vector builtin (`f32x4.splat(0.0)`) is a user call and keeps its source span.
+An author-written vector builtin (`f32x4::splat(0.0)`) is a user call and keeps its source span.
 
 ## AST extensions
 
@@ -54,7 +54,7 @@ Every sema site that builds a `HirCallExpr` fills `callee_span` explicitly. The 
 - `hir_builder/expr/dispatch/calls/path/free_function.rs` uses the callee's span.
 - `hir_builder/expr/dispatch/calls/method.rs` threads `method_span` through the method, static-method, string-method and numeric-method paths.
 - `hir_builder/expr/dispatch/calls/intrinsics/primitives.rs` receives `callee_span` from `method.rs`.
-- `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs` falls back to the whole call span. The source shape `f32x4.splat(0.0)` does not recover the boundary between the type and the operation at lowering time.
+- `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs` falls back to the whole call span. The source shape `f32x4::splat(0.0)` does not recover the boundary between the type and the operation at lowering time.
 - `hir_builder/expr/coerce/string_concat.rs` and `hir_passes/numeric/abs_idiom.rs` are sema-synthesised and use the enclosing span.
 
 `HirStructInit.name_span` is filled by `struct_init` in `hir_builder/expr/mem/struct_literal.rs`, from the AST `name_span`.
@@ -111,7 +111,7 @@ Sema already sees these spans at lowering time, so recording them there costs a 
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Vector builtins (`f32x4.splat(0.0)`) | `callee_span` is the whole call span, so the type and the operation are not coloured apart. | `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs`, when the identifier boundary is recorded at lowering. |
+| Vector builtins (`f32x4::splat(0.0)`) | `callee_span` is the whole call span, so the type and the operation are not coloured apart. | `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs`, when the identifier boundary is recorded at lowering. |
 | Type aliases in the outline and workspace symbols | Omitted by design, not a gap. | Not planned. |
 
 ## Uncabled / Unwired

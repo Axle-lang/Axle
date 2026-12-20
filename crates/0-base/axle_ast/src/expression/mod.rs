@@ -95,8 +95,8 @@ pub enum ExpressionKind {
     /// `self` — the method/constructor receiver.
     SelfExpr,
 
-    /// A primitive type heading a member path: the `i8` of `i8.from(x)` or
-    /// `i8.MAX`. Never a value on its own; sema reads the member after it.
+    /// A primitive type heading a member path: the `i8` of `i8::from(x)` or
+    /// `i8::MAX`. Never a value on its own; sema reads the member after it.
     PrimitiveType(PrimitiveTypeName),
 
     // === Binary operators ===
@@ -271,7 +271,7 @@ pub enum ExpressionKind {
     Spawn(Box<Expression>),
 
     /// async { block } — creates a Future without explicit function.
-    /// Parsed by `expressions::prefix::parse_async_block_expr`; sema refuses
+    /// Parsed by `expressions::suspension::parse_async_block_expr`; sema refuses
     /// it at expression position with E0701 (`hir_checks::unsupported_features`).
     AsyncBlock(Block),
 

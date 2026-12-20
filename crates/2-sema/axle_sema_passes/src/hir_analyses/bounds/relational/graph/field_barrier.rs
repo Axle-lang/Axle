@@ -120,7 +120,7 @@ impl<'a> WriteFacts<'a> {
 /// (`extract::lvalue_overwrite`).
 ///
 /// A *scalar* binding is excluded — a value cannot alias an object — exactly as
-/// a call handed only *field values* (`i8x16.load(self.meta, pos)` — both a
+/// a call handed only *field values* (`i8x16::load(self.meta, pos)` — both a
 /// pointer field and an `i64` index) cannot rebind a scalar field or resize a
 /// buffer, so it is **not** a field barrier: this is what lets a read-only
 /// probe loop (`get`, `containsKey`) keep its `probed < cap` guard across its
@@ -364,7 +364,7 @@ mod tests {
     /// A scalar binding passed to a call cannot rebind a field, so it stays a
     /// non-barrier: the gate is the argument's *type*, not the binding's kind.
     /// This is what keeps a SIMD probe's `probed < cap` guard across its
-    /// `i8x16.load(self.meta, pos)` call (`pos` an `i64`).
+    /// `i8x16::load(self.meta, pos)` call (`pos` an `i64`).
     #[test]
     fn test_a_call_passing_a_scalar_binding_is_not_a_field_barrier() {
         assert!(

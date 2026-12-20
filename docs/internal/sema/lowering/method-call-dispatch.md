@@ -12,12 +12,12 @@ The code is `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/call
 
 | # | Receiver | Lowering | Why it sits here | Without it |
 |---|---|---|---|---|
-| 1 | Bare identifier | A SIMD vector builtin (`f32x8.splat`); any other static receiver is refused, a local or param falls through | A `.` is static access only for vector builtins; every other static receiver needs `::` | `Class.method()` would resolve as a value call |
+| 1 | Bare identifier | A bare type name is refused (a static member reached with `.`, E0027); a local or param falls through | Statics are reached with `::`, so a `.` on a type name is never a static call | `Class.method()` would resolve as a value call |
 | 2 | Already `HirType::Error` | Walk the arguments for errors, return an error node | The failure is already reported | A second "method not found on `<type error>`" about a type no source wrote buries the real diagnostic |
 | 3 | `Nullable`, not proven non-null | Refuse with the nullable-receiver diagnostic | Every later dispatch reaches through the receiver, so the question is asked once above them; `?.` needs no exemption | One dispatch kind would be covered and the others would load through null |
 | 4 | Array, `.concat(other)` | Sugar for `[...arr, ...other]`, through the single concat lowering | Before the primitive and class paths | An array's `.concat` would fall through to "method not found" |
 | 5 | `Future<T>` | The task methods | A `Future` has no class | The class path would find no method table |
-| 6 | `Vec` value | SIMD instance methods (`sum`, `lane`, `withLane`, `fma`) | The static `f64x4.op(v, ..)` form keys off a type name upstream; producers are refused here | Lane operations on a value would not resolve |
+| 6 | `Vec` value | SIMD instance methods (`sum`, `lane`, `withLane`, `fma`) | The static `f64x4::op(v, ..)` form keys off a type name upstream; producers are refused here | Lane operations on a value would not resolve |
 | 7 | Primitive | An impl-block method first, then the built-in primitive table | A user-declared trait method on a primitive wins over the built-in one. Whether a receiver is offered to this surface is the tables' own question, shared with LSP completion | A primitive would fall through to "method not found" |
 | 8 | Type parameter | The bound trait's contract | The template must type-check before any instantiation; the instantiation later dispatches to the type argument's method | A bounded generic body would not compile |
 | 9 | Trait-typed | An RTTI-backed `HirCallTarget::TraitMethod` | A trait has no class method table | The class path's empty overload table would call a contract method not found |

@@ -4,7 +4,7 @@
 // to. `laneMin`, `laneMax` and `abs` are defined on float lanes too.
 
 fn main() : i32 {
-    let a : f32x4 = f32x4.splat(1.0);
+    let a : f32x4 = f32x4::splat(1.0);
     let b : f32x4 = a.addSaturating(a);
     return 0;
 }

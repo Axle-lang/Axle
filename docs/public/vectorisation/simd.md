@@ -81,7 +81,7 @@ Two conditions limit where SIMD applies:
 
 | You want to | Use |
 |---|---|
-| write a specific kernel (dot product, FFT butterfly, FIR tap) | manual SIMD: `f64x4.fma`, `v.sum()` |
+| write a specific kernel (dot product, FFT butterfly, FIR tap) | manual SIMD: `a.fma(b, c)`, `v.sum()` |
 | run an ordinary `for` loop faster | write it plainly; the rewrite covers the common shapes |
 | ask LLVM to try a loop the rewrite skipped | `@vectorize` |
 | keep a loop scalar | `@vectorize(disable)` |
@@ -132,7 +132,7 @@ let lo : i32 = s.max();          // 1
 
 Operations that do not depend on signedness (`+`, `-`, `*`, `&`, `|`, `^`, `~`,
 `<<`, `eq`, `movemask`, `splat`, lane access) behave the same on both. An
-unsigned lane's scalar is the unsigned scalar of its width: `u8x16.splat(x)`
+unsigned lane's scalar is the unsigned scalar of its width: `u8x16::splat(x)`
 takes a `u8`, and `v.lane(k)` on a `u32x4` returns a `u32`. Signed and unsigned
 shapes never mix implicitly. `u32x4 + i32x4` is rejected with **E0001**.
 
@@ -141,7 +141,7 @@ shapes never mix implicitly. `u32x4 + i32x4` is rejected with **E0001**.
 Broadcast a single value across every lane:
 
 ```axle
-let zero : f64x4 = f64x4.splat(0.0);
+let zero : f64x4 = f64x4::splat(0.0);
 ```
 
 Or list every lane explicitly:
@@ -154,13 +154,13 @@ The literal-list constructor takes exactly `lanes` arguments, each of the lane's
 scalar type. A different count is **E0717**.
 
 **Feeding an `f32` shape.** A bare float literal in a lane takes the lane's
-type, as it does in `let x : f32 = 0.5`: `f32x8.splat(0.5)`, `f32x4(1.0, 2.0,
+type, as it does in `let x : f32 = 0.5`: `f32x8::splat(0.5)`, `f32x4(1.0, 2.0,
 3.0, 4.0)` and `v.withLane(2, 30.0)` are eight, four and one `f32`. A value
 computed as an `f64` is still refused with **E0716** (`expects f32, got f64`):
 convert it with `as f32`.
 
 ```axle
-let zero : f32x8 = f32x8.splat(0.0);
+let zero : f32x8 = f32x8::splat(0.0);
 ```
 
 ### Operations
@@ -172,17 +172,17 @@ Two call shapes exist, depending on whether the operation *produces* a vector or
 
 | Method | Signature | Description |
 |---|---|---|
-| `Tx<L>.splat(v)` | `(elem) → Tx<L>` | broadcast a scalar to every lane |
-| `Tx<L>.load(buf, i)` | `(elem[] \| elem[N], int) → Tx<L>` | typed load at `&buf[i]`, alignment 1; the index is any integer width |
+| `Tx<L>::splat(v)` | `(elem) → Tx<L>` | broadcast a scalar to every lane |
+| `Tx<L>::load(buf, i)` | `(elem[] \| elem[N], int) → Tx<L>` | typed load at `&buf[i]`, alignment 1; the index is any integer width |
 | `Tx<L>(v0, …)` | `(elem × L) → Tx<L>` | literal-list constructor: exactly `lanes` arguments |
-| `Tx<L>.select(mask, a, b)` | `(iWxL, Tx<L>, Tx<L>) → Tx<L>` | masked blend; the mask is the matching integer shape (`f32xN` takes `i32xN`, `f64xN` takes `i64xN`); an integer-lane vector is its own mask |
-| `Tx<L>.convert(v)` | `(UxL) → Tx<L>` | each lane converted to `T` as the scalar `as` converts it, lane count kept. |
-| `Tx<L>.saturate(v)` | `(UxL) → Tx<L>` | each lane narrowed to `T` and clamped to `T`'s range instead of wrapped: the pack back to 8 or 16 bits; integer lanes only |
-| `Tx<L>.reinterpret(v)` | `(any shape of the same width) → Tx<L>` | the same bits read as `Tx<L>`, as in `u16x8.reinterpret(i16x8)` |
+| `Tx<L>::select(mask, a, b)` | `(iWxL, Tx<L>, Tx<L>) → Tx<L>` | masked blend; the mask is the matching integer shape (`f32xN` takes `i32xN`, `f64xN` takes `i64xN`); an integer-lane vector is its own mask |
+| `Tx<L>::convert(v)` | `(UxL) → Tx<L>` | each lane converted to `T` as the scalar `as` converts it, lane count kept. |
+| `Tx<L>::saturate(v)` | `(UxL) → Tx<L>` | each lane narrowed to `T` and clamped to `T`'s range instead of wrapped: the pack back to 8 or 16 bits; integer lanes only |
+| `Tx<L>::reinterpret(v)` | `(any shape of the same width) → Tx<L>` | the same bits read as `Tx<L>`, as in `u16x8::reinterpret(i16x8)` |
 
 More on the rows above:
 
-- `Tx<L>.convert(v)`: Between integers, a wider lane extends by `v`'s signedness and a narrower one
+- `Tx<L>::convert(v)`: Between integers, a wider lane extends by `v`'s signedness and a narrower one
   keeps the low bits. An integer becomes the nearest float; a float becomes an integer toward zero,
   clamped to the range, with a NaN giving `0`; `f32` and `f64` widen and narrow
 
@@ -224,7 +224,7 @@ More on the rows above:
 
 The split is deliberate. An operation that acts on an existing vector is only
 the value-receiver form. The type-name spelling of an instance operation, such
-as `f32x8.sum(v)` or `f32x8.store(buf, i, v)`, is rejected with **E0714**. Call
+as `f32x8::sum(v)` or `f32x8::store(buf, i, v)`, is rejected with **E0714**. Call
 it on the value instead.
 
 > **`shuffle` takes its mask inline.** LLVM's `shufflevector` needs the
@@ -246,12 +246,12 @@ branch-free lane-wise choice, and `movemask` for a bit set:
 
 ```axle
 fn lanewiseMin(a : i32x8, b : i32x8) : i32x8 {
-    return i32x8.select(a.lt(b), a, b);   // the smaller lane of each pair
+    return i32x8::select(a.lt(b), a, b);   // the smaller lane of each pair
 }
 
 fn lanesAbove(v : u32x8, limit : u32) : i32 {
     // bit k is set when lane k is greater than `limit`
-    return v.gt(u32x8.splat(limit)).movemask();
+    return v.gt(u32x8::splat(limit)).movemask();
 }
 ```
 
@@ -262,8 +262,8 @@ colour transform takes for each pixel pair:
 ```axle
 fn weighted(samples : i16x16, weights : i16x16) : u8x8 {
     let sums : i32x8 = samples.dotPairs(weights);       // one multiply-add per pair
-    let rounded : i32x8 = (sums + i32x8.splat(1 << 13)) >> 14;
-    return u8x8.saturate(rounded);                      // clamp to 0..255, no wrap
+    let rounded : i32x8 = (sums + i32x8::splat(1 << 13)) >> 14;
+    return u8x8::saturate(rounded);                      // clamp to 0..255, no wrap
 }
 ```
 
@@ -276,8 +276,8 @@ The `eq` and `movemask` pair is the canonical probe of a hash table group:
 ```axle
 // Locate any matching key in a 4-lane group with one branch.
 fn probe(keys : i32[], base : i32, target : i32) : i32 {
-    let group : i32x4 = i32x4.load(keys, base);
-    let bits  : i32   = group.eq(i32x4.splat(target)).movemask();
+    let group : i32x4 = i32x4::load(keys, base);
+    let bits  : i32   = group.eq(i32x4::splat(target)).movemask();
     // bits is a 4-bit set of matching lanes; a trailing-zero scan finds the slot.
     return bits;
 }
@@ -333,7 +333,7 @@ fn mix(a : i32x8, b : i32x8, u : u32x8) {
 ```
 
 - The two operands of `&`, `|` and `^` must have the same shape and signedness,
-  as for arithmetic. `a & 1` is rejected, so write `a & i32x8.splat(1)`.
+  as for arithmetic. `a & 1` is rejected, so write `a & i32x8::splat(1)`.
 - A **shift count** is either a vector of the same shape (one count per lane) or
   a single scalar applied to every lane. A scalar count has the lane's own type.
   A literal adopts it, as in `u >> 28` on a `u32x8`. A variable of another type
@@ -353,14 +353,14 @@ followed by one horizontal sum:
 
 ```axle
 fn dot(a : f64[8], b : f64[8]) : f64 {
-    let acc : f64x4 = f64x4.splat(0.0);
+    let acc : f64x4 = f64x4::splat(0.0);
 
-    let va0 : f64x4 = f64x4.load(a, 0);
-    let vb0 : f64x4 = f64x4.load(b, 0);
+    let va0 : f64x4 = f64x4::load(a, 0);
+    let vb0 : f64x4 = f64x4::load(b, 0);
     let acc1 : f64x4 = va0.fma(vb0, acc);
 
-    let va1 : f64x4 = f64x4.load(a, 4);
-    let vb1 : f64x4 = f64x4.load(b, 4);
+    let va1 : f64x4 = f64x4::load(a, 4);
+    let vb1 : f64x4 = f64x4::load(b, 4);
     let acc2 : f64x4 = va1.fma(vb1, acc1);
 
     return acc2.sum();
@@ -407,9 +407,9 @@ let w : f64x4 = v.withLane(2, 99.0);       // <10, 20, 99, 40>; v unchanged
 | Code | Trigger |
 |---|---|
 | **E0001** | An operator on mismatched vector shapes (`u32x4 + i32x4`, `a & b` across lane counts). |
-| **E0714** | An unknown method on a vector type (`f32x8.frobnicate()`), or the type-name spelling of an instance operation (`f32x8.sum(v)` instead of `v.sum()`, `i32x4.lt(a, b)` instead of `a.lt(b)`). |
+| **E0714** | An unknown method on a vector type (`f32x8::frobnicate()`), or the type-name spelling of an instance operation (`f32x8::sum(v)`, `i32x4::lt(a, b)`; the value form is `v.sum()`, `a.lt(b)`). |
 | **E0715** | Wrong number of arguments, as in `a.fma(b)`: `fma` takes two operands. |
-| **E0716** | An argument of the wrong type. This includes `a.lt(b)` or `a.eq(b)` on two different shapes, such as `i32x8.gt(u32x8)`. |
+| **E0716** | An argument of the wrong type. This includes `a.lt(b)` or `a.eq(b)` on two different shapes, such as `a.gt(b)` with `a : i32x8` and `b : u32x8`. |
 | **E0717** | A literal-list constructor with the wrong lane count, as in `f32x8(1.0, 2.0)`. |
 | **E0718** | A float-only operation (`fma`, `sqrt`, `floor`, `ceil`, `trunc`, `round`) on integer lanes. |
 | **E0292** | `@vectorize(width: N)` asks for more lanes than the build's target CPU can execute. See [annotations](./annotations.md#vectorizewidth-n). |
@@ -420,13 +420,13 @@ More on the rows above:
 - **E0716** Also a lane index (`v[k]`, `lane`, `withLane`) that is not a constant or is outside
   `[0, lanes)`, a shuffle index that is out of range or whose count makes no vector type (`i32x4` with
   three indices), a shuffle mask held in a binding, and a conversion that breaks its width rule
-  (`i32x4.convert(i16x8)`, `i32x8.saturate(i16x8)`, `i32x8.reinterpret(i16x8)`).
+  (`i32x4::convert(i16x8)`, `i32x8::saturate(i16x8)`, `i32x8::reinterpret(i16x8)`).
 - **E0718** also: an integer-only operation (`movemask`, `saturate`, `addSaturating`, `mulHigh`, …) on float lanes, `abs` on unsigned lanes, or `dotPairs` on lanes with no signed pair sum.
 
 ### Constraints
 
 - **No implicit broadcasting.** `f64x4 + 1.0` is rejected. Write
-  `f64x4.splat(1.0)` explicitly. The one exception is a shift count, which may be
+  `f64x4::splat(1.0)` explicitly. The one exception is a shift count, which may be
   a scalar of the lane type.
 - **No implicit lane-shape conversion.** `f64x4 + f64x2` is rejected. Change a
   lane type with `convert`, `saturate` or `reinterpret`, and a lane count with
@@ -767,9 +767,9 @@ Sets the unroll factor to `N`. `N` must be a positive integer literal.
 
 | Limit | Why it holds |
 |---|---|
-| No implicit broadcasting: `f64x4 + 1.0` is rejected | use `f64x4.splat(1.0)`. The one exception is a shift count, which may be a scalar of the lane type. |
+| No implicit broadcasting: `f64x4 + 1.0` is rejected | use `f64x4::splat(1.0)`. The one exception is a shift count, which may be a scalar of the lane type. |
 | No implicit lane-shape conversion | change a lane type with `convert`, `saturate` or `reinterpret`, and a lane count with `shuffle` |
-| A float literal is an `f32` only where an `f32` is expected | `f32x8.splat(0.5)`, `f32x4(1.0, 2.0, 3.0, 4.0)`, `v.withLane(k, 0.5)` and `let x : f32 = 0.5` take the lane's type. |
+| A float literal is an `f32` only where an `f32` is expected | `f32x8::splat(0.5)`, `f32x4(1.0, 2.0, 3.0, 4.0)`, `v.withLane(k, 0.5)` and `let x : f32 = 0.5` take the lane's type. |
 | A `shuffle` index array must sit inline at the call | LLVM's `shufflevector` needs the permutation as a constant operand |
 | The automatic rewrite is deliberately partial | `while` loops that are not counted by a step of one, `match` arms, `%` by a variable, shifts by a per-element count. |
 | Float reductions need `@float(fast)` | splitting a float sum into lane partials changes its rounding |
@@ -790,7 +790,7 @@ behind each row.
 
 | You want to | Use |
 |---|---|
-| Express a specific SIMD kernel (dot product, FFT butterfly, FIR tap) | **manual SIMD** (`f64x4.fma` and friends) |
+| Express a specific SIMD kernel (dot product, FFT butterfly, FIR tap) | **manual SIMD** (`a.fma(b, c)` and friends) |
 | Run a plain `for` faster, and trust the compiler | write the loop; the rewrite covers its common shapes |
 | Ask LLVM to vectorise a loop the rewrite skipped | **`@vectorize`** |
 | Keep a loop scalar that you proved is scalar | **`@vectorize(disable)`** |

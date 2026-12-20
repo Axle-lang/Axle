@@ -145,7 +145,7 @@ who that rung admits; the hint names the markers that widen it. Built by
 ([`error/msg/access.rs`](/crates/2-sema/axle_sema_core/src/error/msg/access.rs)).
 
 ```
-Cannot access field `value` of `Counter` - it is unmarked, so only
+Cannot access field `value` of `Counter`: it is unmarked, so only
 `Counter` itself reaches it.
 Help: Mark it `pub(derived)`, `pub(file)`, `pub(crate)` or `pub` on its
 declaration to widen it.

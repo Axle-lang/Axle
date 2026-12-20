@@ -10,28 +10,42 @@ use crate::error::{ErrorCode, SemanticError};
 impl SemanticError {
     /// `break` outside any loop frame.
     pub fn break_outside_loop(span: Span) -> Self {
-        Self::new(ErrorCode::E0008, "break outside loop", span)
+        Self::new(ErrorCode::E0008, "`break` is used outside a loop", span)
+            .with_primary_label("no loop encloses this `break`")
+            .with_hint("Move the `break` inside a `while`, `do` or `for` loop, or remove it.")
     }
 
     /// `continue` outside any loop frame.
     pub fn continue_outside_loop(span: Span) -> Self {
-        Self::new(ErrorCode::E0013, "continue outside loop", span)
+        Self::new(ErrorCode::E0013, "`continue` is used outside a loop", span)
+            .with_primary_label("no loop encloses this `continue`")
+            .with_hint("Move the `continue` inside a `while`, `do` or `for` loop, or remove it.")
     }
 
     /// Bare `return;` in a function whose declared return type is
     /// non-Unit.
     pub fn missing_return_value(span: Span) -> Self {
-        Self::new(ErrorCode::E0009, "Missing return value", span)
+        Self::new(
+            ErrorCode::E0009,
+            "`return;` gives no value, but this function declares a return type",
+            span,
+        )
+        .with_primary_label("this `return` has no value")
+        .with_hint("Return a value of the declared type, for example `return 0;`.")
     }
 
     def_error!(
         missing_return(fn_name: &str, return_ty: &str) = E0009,
-        "Function '{fn_name}' with return type '{return_ty}' is missing a return statement"
+        "Function `{fn_name}` returns `{return_ty}`, but a path reaches its end without a `return`",
+        label = "the body can end here",
+        hint = "Add `return <value>;` of type `{return_ty}` before the closing brace, \
+                on every path that can reach it."
     );
 
     def_error!(
         use_of_uninitialized_local(name: &str) = E0010,
         "`{name}` is read before it is assigned a value on every path",
+        label = "read while still unassigned",
         hint = "Give it an initial value at the declaration \
                 (`let {name} = …;`) or assign it on all branches before \
                 this read."
@@ -39,31 +53,35 @@ impl SemanticError {
 
     def_error!(
         non_bool_condition(context: &str, found: &str) = E0001,
-        "{context} condition must be bool, got {found}"
+        "The condition of this {context} must be `bool`, but it is `{found}`",
+        label = "not a `bool`",
+        hint = "Compare the value explicitly, for example `x != 0`."
     );
 
     /// Statement appears after an unconditional terminator on the
     /// same path — it can never execute.
     pub fn unreachable_code(span: Span) -> Self {
-        Self::with_hint(
+        Self::new(
             ErrorCode::E0021,
-            "Unreachable code: this statement comes after a `return`, \
-             `throw`, `break`, or `continue` on the same path",
+            "This statement can never run: it follows a `return`, `throw`, `break` or `continue`",
             span,
-            "Remove the dead statements, or move the terminator below them.",
         )
+        .with_primary_label("never reached")
+        .with_hint("Remove the dead statements, or move the terminator below them.")
     }
 
     def_error!(
         throw_not_throwable(found: &str) = E0001,
-        "`throw` expects a throwable object (heap reference), got {found}",
+        "`throw` needs an exception object, but this value is `{found}`",
+        label = "not an exception object",
         hint = "Use `throw SomeException(...)` — exceptions must be \
                 heap-allocated class instances."
     );
 
     def_error!(
         drop_not_pointer(found: &str) = E0001,
-        "`drop` expects a pointer-like operand, got {found}",
+        "`drop` needs an owned object, but this value is `{found}`",
+        label = "not an owned object",
         hint = "drop releases a heap allocation you own — the value of a \
                 `new T()` / `new T[n]` expression. A `Shared<T>` / `Weak<T>` is \
                 released by its refcount when the last reference leaves scope; \
@@ -89,18 +107,20 @@ impl SemanticError {
 
     def_error!(
         super_call_outside_method(found: &str) = E0001,
-        "`super(...)` is only valid inside a derived-class method or \
-         constructor; current scope: {found}",
-        hint = "Move the super-call into a class method body, or remove it \
-                from a free function / non-class context."
+        "`super(...)` is only valid inside a derived-class method or constructor, \
+         but it is used in {found}",
+        label = "not inside a derived-class constructor",
+        hint = "Move the `super(...)` call into a constructor of a class that extends \
+                another, or remove it."
     );
 
     def_error!(
         super_in_class_without_base(class: &str) = E0040,
-        "`super(...)` in `{class}`, which declares no base class — there is no \
-         class above it for the call to reach",
+        "`super(...)` in `{class}`, which declares no base class, has no class above \
+         it to call",
+        label = "no base class to call",
         hint = "Remove the `super(...)` call, or give the class a base: \
-                `class {class} : Base`."
+                `class {class} extends Base`."
     );
 
     def_error!(
@@ -115,7 +135,7 @@ impl SemanticError {
 
     def_error!(
         match_guard_not_bool(found: &str) = E0001,
-        "match-arm guard must evaluate to `bool`, got `{found}`",
+        "Match-arm guard must evaluate to `bool`, got `{found}`",
         hint = "Wrap the guard in an explicit comparison (`x > 0` etc.) \
                 so it produces a bool."
     );
@@ -131,7 +151,7 @@ impl SemanticError {
 
     def_error!(
         string_pattern_on_non_string(scrutinee_ty: &str) = E0001,
-        "a string literal pattern cannot match a value of type \
+        "A string literal pattern cannot match a value of type \
          `{scrutinee_ty}` — the arm compares string content",
         hint = "Match a `string` scrutinee, or use the literal form the \
                 scrutinee's own type takes (an integer, a `char` in \
@@ -156,7 +176,7 @@ impl SemanticError {
 
     def_error!(
         range_pattern_on_non_integer(scrutinee_ty: &str) = E0001,
-        "a range pattern cannot match a value of type `{scrutinee_ty}` — an \
+        "A range pattern cannot match a value of type `{scrutinee_ty}` — an \
          arm range is two integer comparisons against the scrutinee",
         hint = "Match an integer or `char` scrutinee, or use the literal \
                 form the scrutinee's own type takes."
@@ -164,7 +184,7 @@ impl SemanticError {
 
     def_error!(
         range_pattern_bound_not_integer(bound_ty: &str) = E0001,
-        "a range pattern bound of type `{bound_ty}` is not an integer — an \
+        "A range pattern bound of type `{bound_ty}` is not an integer — an \
          arm range is two integer comparisons",
         hint = "Use an integer or `char` bound. A floating-point range has \
                 no exact comparison an arm can test."
@@ -172,7 +192,7 @@ impl SemanticError {
 
     def_error!(
         range_pattern_bound_mismatch(lo_ty: &str, hi_ty: &str) = E0001,
-        "range pattern bounds disagree: lower bound is `{lo_ty}`, upper \
+        "Range pattern bounds disagree: lower bound is `{lo_ty}`, upper \
          bound is `{hi_ty}`",
         hint = "Write both bounds in the same form — two character \
                 literals (`'a'..='z'`) or two numbers (`0..=9`)."
@@ -213,7 +233,7 @@ impl SemanticError {
 
     def_error!(
         variant_pattern_on_non_enum(ty: &str) = E0001,
-        "a variant pattern (`Name::Variant`) matches an enum, but the \
+        "A variant pattern (`Name::Variant`) matches an enum, but the \
          scrutinee has type `{ty}`",
         hint = "Match a variant only against an enum value; use a literal \
                 or struct pattern for other types."
@@ -221,7 +241,8 @@ impl SemanticError {
 
     def_error!(
         unknown_enum_variant(enum_name: &str, variant: &str) = E0001,
-        "enum `{enum_name}` has no variant `{variant}`",
+        "Enum `{enum_name}` has no variant `{variant}`",
+        label = "no such variant",
         hint = "Check the spelling against the enum declaration; variant \
                 names are case-sensitive."
     );
@@ -252,21 +273,21 @@ impl SemanticError {
 
     def_error!(
         variant_pattern_arity(enum_name: &str, variant: &str, expected: usize, got: usize) = E0001,
-        "pattern `{enum_name}::{variant}` binds {got} value(s), but the variant \
+        "Pattern `{enum_name}::{variant}` binds {got} value(s), but the variant \
          has {expected} field(s)",
         hint = "Bind exactly one name per field, or none to ignore the payload."
     );
 
     def_error!(
         struct_pattern_unknown_type(name: &str) = E0014,
-        "unknown type `{name}` in struct pattern",
+        "Unknown type `{name}` in struct pattern",
         hint = "Struct patterns destructure a known class — declare the \
                 type or import it before matching on `Name {{ … }}`."
     );
 
     def_error!(
         struct_pattern_type_mismatch(pattern_ty: &str, actual_ty: &str) = E0001,
-        "struct pattern `{pattern_ty} {{ … }}` cannot match a value of \
+        "Struct pattern `{pattern_ty} {{ … }}` cannot match a value of \
          type `{actual_ty}`",
         hint = "The scrutinee's static type must match the pattern's \
                 class — there is no runtime downcast."
@@ -274,7 +295,7 @@ impl SemanticError {
 
     def_error!(
         struct_pattern_scrutinee_is_a_value(actual_ty: &str) = E0776,
-        "a struct pattern cannot destructure `{actual_ty}` — a value-type \
+        "A struct pattern cannot destructure `{actual_ty}` — a value-type \
          `struct` scrutinee has no pointer for the pattern to read through",
         hint = "Read the fields directly (`v.x`), or match on the `struct`'s \
                 fields with an `if` chain."
@@ -282,7 +303,7 @@ impl SemanticError {
 
     def_error!(
         or_pattern_binding() = E0001,
-        "an or-pattern branch cannot bind a value — a binding here \
+        "An or-pattern branch cannot bind a value — a binding here \
          (including one nested in a variant or struct sub-pattern, e.g. \
          `Some(x) | None`) leaves the local uninitialised on the branches \
          that don't match it",
@@ -292,8 +313,8 @@ impl SemanticError {
 
     def_error!(
         match_not_exhaustive(scrutinee_ty: &str) = E0001,
-        "match on `{scrutinee_ty}` is not exhaustive — at least one \
-         value can fall through every arm",
+        "This `match` on `{scrutinee_ty}` does not cover every value",
+        label = "arms do not cover every value",
         hint = "Add a wildcard arm `_ => …` or, for `bool`, list both \
                 `true` and `false`. Sema can only prove exhaustiveness \
                 for `bool`; other types always require an irrefutable \
@@ -302,34 +323,34 @@ impl SemanticError {
 
     def_error!(
         match_not_exhaustive_enum(scrutinee_ty: &str, missing: &str) = E0001,
-        "match on `{scrutinee_ty}` is not exhaustive — unmatched \
-         variant(s): {missing}",
+        "This `match` on `{scrutinee_ty}` does not cover every variant; missing: {missing}",
+        label = "arms do not cover every variant",
         hint = "Add an arm for each listed variant, or a wildcard `_ => …` \
                 to catch the rest."
     );
 
     def_error!(
         match_not_exhaustive_nullable(scrutinee_ty: &str) = E0001,
-        "match on `{scrutinee_ty}` is not exhaustive — the `null` case is \
-         unmatched",
+        "This `match` on `{scrutinee_ty}` does not cover the `null` case",
+        label = "no arm for `null`",
         hint = "Add a `null => …` arm, or a wildcard `_ => …` to catch the \
                 remaining values."
     );
 
     def_error!(
         duplicate_match_arm() = E0001,
-        "match arm is unreachable — every value it names is already \
-         matched by an earlier arm",
+        "This `match` arm can never run: an earlier arm already matches every value it names",
+        label = "already matched above",
         hint = "Remove the duplicate arm, or merge its body into the \
                 earlier one that already claims the value."
     );
 
     def_error!(
         unreachable_match_arm() = E0001,
-        "match arm is unreachable — a previous unguarded irrefutable \
-         arm (`_` or bare binding) already covers every value",
-        hint = "Reorder so the catch-all arm is last, or drop this \
-                arm if the prior wildcard was intentional."
+        "This `match` arm can never run: an earlier unguarded `_` or name arm matches every value",
+        label = "covered by the arm above",
+        hint = "Move the catch-all arm `_ => …` to the end, or remove this \
+                arm if the earlier catch-all is intended."
     );
 
     def_error!(
@@ -349,12 +370,10 @@ impl SemanticError {
 
     def_error!(
         no_main_function() = E0001,
-        "no `main` function defined — every Axle program must declare \
+        "This program has no `main` function; every program declares \
          a top-level `fn main(): i32` or `fn main(): void`",
         hint = "Add `fn main(): i32 {{ return 0; }}` at the top level. \
-                Library / multi-file compilation isn't supported yet — \
-                each source must be self-contained and provide its own \
-                entry point."
+                The entry file of a program is the one that holds `main`."
     );
 
     def_error!(
@@ -381,12 +400,13 @@ impl SemanticError {
 
     def_error!(
         ctor_field_maybe_uninitialized(class: &str, field: &str, ty: &str) = E0740,
-        "constructor may leave `{class}.{field} : {ty}` unassigned on a path \
-         that completes construction — a non-nullable heap field left unset is \
-         zero-initialised to null, and its teardown dereferences that null",
-        hint = "Assign `self.{field} = …` on every branch before the \
-                constructor returns (or declare the field `T | null` if it is \
-                genuinely optional)."
+        "Constructor may leave `{class}.{field} : {ty}` unassigned on a path \
+         that completes construction",
+        label = "this path ends without assigning `{field}`",
+        hint = "A heap field that is never assigned stays null, and releasing it \
+                when the object is destroyed would crash. Assign `self.{field} = …` \
+                on every branch before the constructor returns, or declare the \
+                field `T | null` if it is genuinely optional."
     );
 
     def_error!(

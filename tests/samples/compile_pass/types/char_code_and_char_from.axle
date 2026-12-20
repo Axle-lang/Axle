@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// A character is a code point. `c.code` reads it (a `u32`), `char.from(n)`
+// A character is a code point. `c.code` reads it (a `u32`), `char::from(n)`
 // builds one and answers `null` for a number that names none: negative, past
 // U+10FFFF, or inside the surrogate block. `'a' as i32` is the forced reading,
 // the same bits, with nothing checked.
@@ -10,13 +10,13 @@ fn main() : i32 {
     let a : char = 'a';
     if (a.code != 97) { return 1; }
 
-    let b : char = char.from(98) ?? 'z';
+    let b : char = char::from(98) ?? 'z';
     if (b.code != 98) { return 2; }
 
-    if (char.from(55296) != null) { return 3; }
-    if (char.from(1114112) != null) { return 4; }
-    if (char.from(-1) != null) { return 5; }
+    if (char::from(55296) != null) { return 3; }
+    if (char::from(1114112) != null) { return 4; }
+    if (char::from(-1) != null) { return 5; }
     if (('a' as i32) != 97) { return 6; }
-    if (char.from(1114111) == null) { return 7; }
+    if (char::from(1114111) == null) { return 7; }
     return 0;
 }

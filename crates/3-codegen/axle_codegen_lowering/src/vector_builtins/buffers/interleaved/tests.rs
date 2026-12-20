@@ -34,7 +34,7 @@ fn int(value: i128) -> HirExpr {
     )
 }
 
-/// `let buf = new i32[24]; i32x8.loadInterleaved<stride, member>(buf, 0);`.
+/// `let buf = new i32[24]; i32x8::loadInterleaved<stride, member>(buf, 0);`.
 fn interleaved_program(stride: u8, member: u8) -> HirProgram {
     let buf_ty = HirType::HeapOwned(Box::new(HirType::I32));
     let buf_local = LocalId::new(0);

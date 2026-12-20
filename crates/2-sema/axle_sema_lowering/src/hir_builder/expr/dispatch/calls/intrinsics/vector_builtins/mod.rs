@@ -1,6 +1,6 @@
 //! SIMD vector method + literal-list dispatch.
 //!
-//! Entry points called from `method.rs` (for `f32x8.splat(0.0)` etc.)
+//! Entry points called from `method.rs` (for `f32x8::splat(0.0)` etc.)
 //! and `free_function.rs` (for the literal-list constructor
 //! `f32x8(1.0, …, 8.0)`).
 //!
@@ -95,6 +95,12 @@ pub(crate) fn try_vector_construct(
 ) -> Option<HirExpr> {
     let shape = parse_vec_recv(callee_name)?;
     Some(splat::build_literal_construct(ctx, shape, args, span))
+}
+
+/// `true` for the name of a SIMD vector type (`f32x8`, `i32x4`, …), whose
+/// statics are reached with `::`.
+pub(crate) fn is_vector_type_name(name: &str) -> bool {
+    parse_vec_recv(name).is_some()
 }
 
 /// `true` for a name the literal-list constructor intercepts ahead of every

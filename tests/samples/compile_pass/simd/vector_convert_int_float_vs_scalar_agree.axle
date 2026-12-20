@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// `T.convert(v)` between integer and float lanes, and between `f32` and `f64`
+// `T::convert(v)` between integer and float lanes, and between `f32` and `f64`
 // lanes, answers lane by lane what the scalar `as` answers:
 // - an integer to a float rounds to nearest (2^24 + 1 is not an `f32`);
 // - a float to an integer truncates toward zero and saturates: past the range
@@ -18,14 +18,14 @@ fn main() : i32 {
     floats.store(fs, 0);
 
     var ints : i32[] = new i32[4];
-    i32x4.convert(floats).store(ints, 0);
+    i32x4::convert(floats).store(ints, 0);
     for (k of 0..4) {
         if (ints[k] != fs[k] as i32) { return 1; }
     }
     if (ints[0] != 0 || ints[3] != -2) { return 2; }
 
     var unsigned : u32[] = new u32[4];
-    u32x4.convert(floats).store(unsigned, 0);
+    u32x4::convert(floats).store(unsigned, 0);
     for (k of 0..4) {
         if (unsigned[k] != fs[k] as u32) { return 3; }
     }
@@ -33,7 +33,7 @@ fn main() : i32 {
     let odd : i32 = 16777217;
     let whole : i32x4 = i32x4(odd, -7, 0, 2147483647);
     var back : f32[] = new f32[4];
-    f32x4.convert(whole).store(back, 0);
+    f32x4::convert(whole).store(back, 0);
     var whole_lanes : i32[] = new i32[4];
     whole.store(whole_lanes, 0);
     for (k of 0..4) {
@@ -41,12 +41,12 @@ fn main() : i32 {
     }
 
     let tenth : f64 = 0.1;
-    let doubles : f64x4 = f64x4.splat(tenth);
+    let doubles : f64x4 = f64x4::splat(tenth);
     var narrowed : f32[] = new f32[4];
-    f32x4.convert(doubles).store(narrowed, 0);
+    f32x4::convert(doubles).store(narrowed, 0);
     if (narrowed[0] != tenth as f32) { return 5; }
     var widened : f64[] = new f64[4];
-    f64x4.convert(f32x4.convert(doubles)).store(widened, 0);
+    f64x4::convert(f32x4::convert(doubles)).store(widened, 0);
     if (widened[2] != (tenth as f32) as f64) { return 6; }
     return 0;
 }

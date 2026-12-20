@@ -7,7 +7,7 @@
 // answer has to be recorded just as early. A placeholder left at the
 // `Free` default reads as "instance method", so the call is lowered with
 // a synthesised receiver in front of the user arguments and the arity no
-// longer matches: `E0006 Wrong number of arguments: expected 1, found 2`,
+// longer matches: `E0006 Wrong number of arguments: expected 1, but the call passes 2`,
 // pointing at the call, blaming the count, and naming neither the
 // receiver nor the declaration order that produced it.
 //

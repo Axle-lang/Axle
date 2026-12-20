@@ -230,8 +230,8 @@ class HashMap<K, V> {
         let h1 : i64 = h >> 7;
         var pos : i64 = h1 & self.mask;
 
-        let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
+        let needle : i8x16 = i8x16::splat(h2);
+        let emptyNeedle : i8x16 = i8x16::splat(ctrlEmpty);
         // No in-band sentinel: a separate `claimed` flag says whether the slot
         // has been picked, so its value never leaves `[0, mask]`. With `-1`
         // standing for "unclaimed" would widen it to `[-1, mask]`, which proves
@@ -240,7 +240,7 @@ class HashMap<K, V> {
         var claimedSlot : i64 = 0;
 
         while (true) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
 
             // Existing-key path: any lane matching h2 is a candidate;
             // walk them all, the real K equality settles ties.
@@ -327,9 +327,9 @@ class HashMap<K, V> {
         let h1 : i64 = h >> 7;
         var pos : i64 = h1 & self.mask;
 
-        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
+        let emptyNeedle : i8x16 = i8x16::splat(ctrlEmpty);
         while (true) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
             let emptyMask : i32 = group.eq(emptyNeedle).movemask();
             if (emptyMask != 0) {
                 let lane : i64 = cttz_i32(emptyMask) as i64;
@@ -420,12 +420,12 @@ class HashMap<K, V> {
         let h1 : i64 = h >> 7;
         var pos : i64 = h1 & self.mask;
 
-        let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
+        let needle : i8x16 = i8x16::splat(h2);
+        let emptyNeedle : i8x16 = i8x16::splat(ctrlEmpty);
         var probed : i64 = 0;
 
         while (probed < self.cap) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
             var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
@@ -463,12 +463,12 @@ class HashMap<K, V> {
         let h1 : i64 = h >> 7;
         var pos : i64 = h1 & self.mask;
 
-        let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
+        let needle : i8x16 = i8x16::splat(h2);
+        let emptyNeedle : i8x16 = i8x16::splat(ctrlEmpty);
         var probed : i64 = 0;
 
         while (probed < self.cap) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
             var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
@@ -526,12 +526,12 @@ class HashMap<K, V> {
         let h1 : i64 = h >> 7;
         var pos : i64 = h1 & self.mask;
 
-        let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
+        let needle : i8x16 = i8x16::splat(h2);
+        let emptyNeedle : i8x16 = i8x16::splat(ctrlEmpty);
         var probed : i64 = 0;
 
         while (probed < self.cap) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
             var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
@@ -577,12 +577,12 @@ class HashMap<K, V> {
         let h1 : i64 = h >> 7;
         var pos : i64 = h1 & self.mask;
 
-        let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
+        let needle : i8x16 = i8x16::splat(h2);
+        let emptyNeedle : i8x16 = i8x16::splat(ctrlEmpty);
         var probed : i64 = 0;
 
         while (probed < self.cap) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
             var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
@@ -669,11 +669,11 @@ class HashMap<K, V> {
         let lanes : i32 = 16;
         // A bit just past the lane mask, so an all-occupied group counts `lanes`.
         let beyondLanes : i32 = 1 << lanes;
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16::splat(-128 as i8);
 
-        let emptyBefore : i32 = i8x16.load(self.meta, (slot - groupWidth) & self.mask)
+        let emptyBefore : i32 = i8x16::load(self.meta, (slot - groupWidth) & self.mask)
             .eq(emptyNeedle).movemask();
-        let emptyFrom : i32 = i8x16.load(self.meta, slot).eq(emptyNeedle).movemask();
+        let emptyFrom : i32 = i8x16::load(self.meta, slot).eq(emptyNeedle).movemask();
         // The mask is `lanes` wide inside an i32: its leading zeros past that
         // width are the occupied bytes just before `slot`, its trailing zeros
         // the occupied bytes from `slot` on.
@@ -705,12 +705,12 @@ class HashMap<K, V> {
         let h1 : i64 = h >> 7;
         var pos : i64 = h1 & self.mask;
 
-        let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
+        let needle : i8x16 = i8x16::splat(h2);
+        let emptyNeedle : i8x16 = i8x16::splat(ctrlEmpty);
         var probed : i64 = 0;
 
         while (probed < self.cap) {
-            let group : i8x16 = i8x16.load(self.meta, pos);
+            let group : i8x16 = i8x16::load(self.meta, pos);
             var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;

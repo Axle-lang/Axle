@@ -184,7 +184,7 @@ The check is gated by `AnalyzeOptions::entry_point` (default `EntryPoint::Requir
 
 ```axle
 // no fn main, no fn at all
-class Foo {}                     // E0001: no `main` function defined
+class Foo {}                     // E0001: this program has no `main` function
 ```
 
 ## See also

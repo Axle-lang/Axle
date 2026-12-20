@@ -10,84 +10,81 @@ impl SemanticError {
     def_error!(
         impl_trait_not_in_this_crate(named: &str) = E0800,
         "`{named}` names no trait declared in this crate, so an `impl` block cannot give it",
-        hint = "an `impl` block gives a trait of this crate to a type declared elsewhere. \
-                Declare the trait here, or let the crate that declares it implement it."
+        hint = "Declare the trait in this crate, or ask the crate that declares it to \
+                implement it for this type."
     );
 
     def_error!(
         trait_qualified_member_serves_nothing(target: &str, path: &str, method: &str) = E0801,
         "`{target}` names `{path}::{method}`, but serves no trait `{path}` that declares `{method}`",
-        hint = "a method names a trait the type implements, after `:` in its header, and a \
-                method that trait declares. Add the trait to the header, or drop `{path}::`."
+        hint = "Add `{path}` to the trait list in the header of `{target}`, or drop the \
+                `{path}::` prefix."
     );
 
     def_error!(
         trait_shared_method_unqualified(target: &str, method: &str, first: &str, second: &str) = E0802,
         "`{target}` answers `{method}` of both `{first}` and `{second}` with one method",
-        hint = "two traits that each declare `{method}` get one body each: write \
-                `fn {first}::{method}(…)` and `fn {second}::{method}(…)`."
+        hint = "Write each body with its trait, as `fn {first}::{method}(…)` and \
+                `fn {second}::{method}(…)`."
     );
 
     def_error!(
         trait_redeclaration_changes_signature(trait_name: &str, method: &str, declared_by: &str) = E0803,
-        "trait `{trait_name}` redeclares `{method}` of `{declared_by}` with another signature",
-        hint = "a redeclaration restates the contract `{declared_by}` gives `{method}`: the same \
-                receiver, parameters, return type and `!` set. Copy that signature, or drop the \
-                redeclaration."
+        "Trait `{trait_name}` redeclares `{method}` of `{declared_by}` with another signature",
+        hint = "Copy the signature `{declared_by}` gives `{method}`, with the same receiver, \
+                parameters, return type and `!` set, or remove the redeclaration."
     );
 
     def_error!(
         impl_generic_trait_unsupported(trait_name: &str) = E0780,
-        "trait `{trait_name}` declares type parameters, so an impl block cannot give it yet",
-        hint = "a generic trait's contract is written over its parameters, and a generic \
-                bound does not bind its arguments yet. Apply the trait at the type site, \
-                or drop the type parameter."
+        "Trait `{trait_name}` declares type parameters, so an impl block cannot give it yet",
+        hint = "Apply `{trait_name}` in the header of the type instead, or remove its type \
+                parameters."
     );
 
     def_error!(
         impl_method_unknown(method: &str, target: &str, trait_name: &str) = E0781,
         "`{target}` names `{method}`, which trait `{trait_name}` does not declare",
-        hint = "a method of an impl block answers a method the trait declares"
+        hint = "Rename the method to one that `{trait_name}` declares, or remove it from the block."
     );
 
     def_error!(
         impl_method_missing(method: &str, target: &str, trait_name: &str) = E0782,
         "`{target}` does not answer `{method}`, a required method of `{trait_name}`",
-        hint = "write `{method}` in the block, or give it a default body in the trait"
+        hint = "Write `{method}` in the block, or give it a default body in `{trait_name}`."
     );
 
     def_error!(
         impl_duplicate(target: &str, trait_name: &str) = E0783,
         "`{target}` implements `{trait_name}` more than once",
-        hint = "a type is equipped once: remove the extra impl block, or the \
-                `: {trait_name}` clause it duplicates"
+        hint = "Remove the extra impl block, or the `: {trait_name}` clause that repeats it."
     );
 
     def_error!(
         impl_target_not_concrete(target: &str) = E0784,
         "`{target}` cannot carry an impl block",
-        hint = "name a primitive, string, struct or enum — a class carries its own \
-                `: Trait` clause"
+        hint = "Put the impl block on a primitive, `string`, struct or enum. A class \
+                declares its traits with a `: Trait` clause in its header."
     );
 
     def_error!(
         impl_target_declared_here(target: &str, trait_name: &str) = E0784,
         "`{target}` is declared in this crate, so it names its traits in its own header",
-        hint = "write `{trait_name}` in the `:` list of `{target}` and its methods in its \
-                body; an `impl` block is for a type declared elsewhere"
+        hint = "Write `{trait_name}` in the `:` list of `{target}`, and its methods in its \
+                body. An impl block is for a type declared in another crate."
     );
 
     def_error!(
         impl_method_ambiguous(target: &str, method: &str, first: &str, second: &str) = E0785,
         "`{first}` and `{second}` both give `{target}` a method `{method}`, and this call \
          names neither",
-        hint = "name the trait the call means: `{first}::{method}(value)`, or call through a \
-                value typed by the trait"
+        hint = "Name the trait the call means, as `{first}::{method}(value)`, or call the \
+                method through a value typed by that trait."
     );
 
     def_error!(
         impl_method_duplicate(method: &str, target: &str, trait_name: &str) = E0786,
         "`{target}` answers `{method}` twice in the impl block of `{trait_name}`",
-        hint = "keep one method per name"
+        hint = "Keep one `{method}` in the block, and remove the other."
     );
 }

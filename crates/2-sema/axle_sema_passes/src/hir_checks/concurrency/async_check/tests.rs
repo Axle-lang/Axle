@@ -501,9 +501,8 @@ fn test_async_check_call_through_a_function_value_emits_e0767() {
     assert!(
         refused[0]
             .message
-            .contains("not a body the compiler can name"),
-        "the refusal says the target cannot be named, not that it \
-         suspends: {}",
+            .contains("the compiler cannot tell whether it suspends"),
+        "the refusal says the compiler cannot tell whether the call suspends: {}",
         refused[0].message
     );
 }
@@ -544,7 +543,7 @@ fn test_async_check_call_to_a_frame_holding_a_function_value_emits_e0767() {
     assert!(
         refused[0]
             .message
-            .contains("`apply` runs a call the compiler cannot name"),
+            .contains("`apply` calls a function value"),
         "the refusal names the callee, not the site behind it: {}",
         refused[0].message
     );

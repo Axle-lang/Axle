@@ -96,7 +96,7 @@ fn int_to_bool_cast_is_rejected() {
     assert!(matches!(e.kind, HirExprKind::Error));
     assert_eq!(ctx.errors.len(), 1);
     assert!(
-        ctx.errors[0].message.contains("invalid cast"),
+        ctx.errors[0].message.contains("Cannot cast"),
         "expected invalid-cast diagnostic, got: {}",
         ctx.errors[0].message,
     );

@@ -9,7 +9,7 @@ use std::lang::IllegalStateException;
 
 async fn makeVec() : i32x4 {
     await Async::sleep(1);
-    return i32x4.splat(1);
+    return i32x4::splat(1);
 }
 
 fn main() : i32 ! IllegalStateException {

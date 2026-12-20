@@ -43,6 +43,10 @@ pub enum SemanticErrorData {
     StdlibTypeNeedsUse { name: String, module_path: String },
 }
 
+/// The note under a primary span whose error names none: a pointer, not a
+/// sentence, so the header message is never printed twice.
+pub const DEFAULT_PRIMARY_LABEL: &str = "here";
+
 /// Semantic error with optional hint and additional labeled spans.
 #[derive(Debug, Clone)]
 pub struct SemanticError {
@@ -52,6 +56,11 @@ pub struct SemanticError {
     /// reporting.
     pub span: Span,
     pub hint: Option<String>,
+    /// The short note written under the primary span's underline. It says what
+    /// that piece of source *is* (`moved here`, `used here`), never the message
+    /// again, which the report header already carries. `None` renders as
+    /// [`DEFAULT_PRIMARY_LABEL`].
+    pub primary_label: Option<String>,
     /// Additional labeled spans rendered alongside `span`. Used to point at
     /// related source locations — e.g. "declared as i32 here" on the type
     /// annotation while the primary span underlines the offending expression.
@@ -79,27 +88,23 @@ impl SemanticError {
             message: message.into(),
             span,
             hint: None,
+            primary_label: None,
             labels: Vec::new(),
             data: SemanticErrorData::None,
         }
     }
 
-    /// Build an error with an additional `help: …` hint shown after
-    /// the main message.
-    pub fn with_hint(
-        code: ErrorCode,
-        message: impl Into<String>,
-        span: Span,
-        hint: impl Into<String>,
-    ) -> Self {
-        Self {
-            code,
-            message: message.into(),
-            span,
-            hint: Some(hint.into()),
-            labels: Vec::new(),
-            data: SemanticErrorData::None,
-        }
+    /// Set the `help: …` line shown after the report.
+    pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// Set the short note written under the primary span (see
+    /// [`SemanticError::primary_label`]).
+    pub fn with_primary_label(mut self, label: impl Into<String>) -> Self {
+        self.primary_label = Some(label.into());
+        self
     }
 
     /// Attach a secondary labeled span (e.g. "declared as i32 here").
@@ -132,14 +137,16 @@ impl std::error::Error for SemanticError {}
 
 /// Generate a `SemanticError::*` factory.
 ///
-/// Two shapes:
+/// Four shapes:
 ///
 /// ```text
 /// def_error!(name(arg: ty, …) = E0001, "format {arg}");
 /// def_error!(name(arg: ty, …) = E0001, "msg", hint = "hint");
+/// def_error!(name(arg: ty, …) = E0001, "msg", label = "note under the span");
+/// def_error!(name(arg: ty, …) = E0001, "msg", label = "note", hint = "hint");
 /// ```
 ///
-/// In both shapes the format string captures the function arguments
+/// In every shape the format string captures the function arguments
 /// directly (Rust 2021 implicit format-arg capture); `span: Span`
 /// is appended automatically as the trailing positional parameter.
 macro_rules! def_error {
@@ -154,12 +161,30 @@ macro_rules! def_error {
         hint = $hint:literal $(,)?
     ) => {
         pub fn $name($($arg: $ty,)* span: ::axle_diagnostics::Span) -> Self {
-            Self::with_hint(
-                $crate::error::ErrorCode::$code,
-                format!($fmt),
-                span,
-                format!($hint),
-            )
+            Self::new($crate::error::ErrorCode::$code, format!($fmt), span)
+                .with_hint(format!($hint))
+        }
+    };
+    (
+        $name:ident($($arg:ident : $ty:ty),* $(,)?) = $code:ident,
+        $fmt:literal,
+        label = $label:literal $(,)?
+    ) => {
+        pub fn $name($($arg: $ty,)* span: ::axle_diagnostics::Span) -> Self {
+            Self::new($crate::error::ErrorCode::$code, format!($fmt), span)
+                .with_primary_label(format!($label))
+        }
+    };
+    (
+        $name:ident($($arg:ident : $ty:ty),* $(,)?) = $code:ident,
+        $fmt:literal,
+        label = $label:literal,
+        hint = $hint:literal $(,)?
+    ) => {
+        pub fn $name($($arg: $ty,)* span: ::axle_diagnostics::Span) -> Self {
+            Self::new($crate::error::ErrorCode::$code, format!($fmt), span)
+                .with_primary_label(format!($label))
+                .with_hint(format!($hint))
         }
     };
 }
@@ -186,10 +211,10 @@ mod tests {
 
     #[test]
     fn test_display_without_hint_has_no_help_line() {
-        // `break_outside_loop` (E0008) has no hint → single line.
-        let e = SemanticError::break_outside_loop(Span::dummy());
+        // `type_mismatch` carries no hint → single line.
+        let e = SemanticError::type_mismatch("plain message", Span::dummy());
         let s = e.to_string();
-        assert_eq!(s, "error[E0008]: break outside loop");
+        assert_eq!(s, "error[E0001]: plain message");
         assert!(!s.contains("help:"));
     }
 
@@ -227,7 +252,7 @@ mod tests {
     #[test]
     fn test_def_error_plain_form_sets_none_hint() {
         // A factory with no `hint =` clause leaves `hint` as `None`.
-        let e = SemanticError::break_outside_loop(Span::dummy());
+        let e = SemanticError::drop_insertion_without_escape_verdict(Span::dummy());
         assert!(e.hint.is_none());
     }
 
@@ -251,7 +276,7 @@ mod tests {
     fn test_argument_name_mismatch_message_states_both_names_at_one_position() {
         let e = SemanticError::argument_name_mismatch(2, "b", "a", Span::dummy());
         assert_eq!(e.code, ErrorCode::E0745);
-        assert_eq!(e.message, "argument 2 is named `b`, but parameter 2 is `a`");
+        assert_eq!(e.message, "Argument 2 is named `b`, but parameter 2 is `a`");
     }
 
     #[test]
@@ -260,7 +285,7 @@ mod tests {
         assert_eq!(e.code, ErrorCode::E0001);
         assert_eq!(
             e.message,
-            "Shift count 32 is out of range for type i32 (must be 0..32)"
+            "Shift count 32 is out of range for `i32`, which accepts counts below 32"
         );
     }
 
@@ -270,7 +295,7 @@ mod tests {
         assert_eq!(e.code, ErrorCode::E0752);
         assert_eq!(
             e.message,
-            "`sizeof` needs a promised layout, and `Point` does not have one"
+            "`sizeof` needs a promised layout, but `Point` does not have one"
         );
     }
 

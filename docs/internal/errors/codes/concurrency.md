@@ -30,9 +30,9 @@ Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0710 | `spawn` of a `#[axle_native]` function, whose Rust-side ABI does not match the thunk's argument unpack | `` `spawn` cannot schedule a native function `` | `error/msg/unsupported.rs` (`spawn_native_fn`) | `tests/samples/compile_fail/concurrency/spawn_native_fn.axle` |
-| E0711 | `spawn obj.method(...)` on a stdlib handle class: the receiver is the class's `i64` registry handle, not an object pointer | `` `spawn` cannot schedule a method on a stdlib handle class `` | `error/msg/unsupported.rs` (`spawn_handle_class_method`) | none (no compile-fail sample holds this code; the handle-class constructor form is held by E0712's sample) |
+| E0711 | `spawn obj.method(...)` on a stdlib handle class: the receiver is the class's `i64` registry handle, not an object pointer | `` `spawn` cannot run a method of a stdlib handle class `` | `error/msg/unsupported.rs` (`spawn_handle_class_method`) | none (no compile-fail sample holds this code; the handle-class constructor form is held by E0712's sample) |
 | E0712 | `spawn new HandleClass(...)`: a handle class's constructor answers an `i64` registry handle, which the thunk's constructor sequence does not build | `` `spawn new T(...)` is not supported when `T` is a stdlib handle class `` | `error/msg/unsupported.rs` (`spawn_handle_class_ctor`) | `tests/samples/compile_fail/concurrency/spawn_handle_ctor.axle` |
-| E0713 | `spawn target` where `target` is not a direct function, method, or `new ClassName(...)` (constructor, builtin, lambda and import callees are not lowered) | `` `spawn` requires a direct function / method call or `new ClassName(...)` `` | `error/msg/unsupported.rs` (`spawn_target_not_direct`) | `tests/samples/compile_fail/concurrency/spawn_non_direct.axle` |
+| E0713 | `spawn target` where `target` is not a direct function, method, or `new ClassName(...)` (constructor, builtin, lambda and import callees are not lowered) | `` `spawn` needs a direct call to a function or method, or `new ClassName(...)` `` | `error/msg/unsupported.rs` (`spawn_target_not_direct`) | `tests/samples/compile_fail/concurrency/spawn_non_direct.axle` |
 
 **Fix:** wrap the work in an Axle function and `spawn fn(args)`; for a handle
 class, construct the value on the calling task and pass it in, or consume the
@@ -44,9 +44,9 @@ Each handle has one consumption verb. `await` consumes a `Future<T>`, `join()` c
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0719 | The wrong verb across the two concurrency worlds: `await` on a `Thread`, or `join()` on a `Future<T>` | `` `await` is not a `Thread` verb — a thread is consumed with `join()` `` (and `` `join()` is not a `Future<T>` verb — a future is consumed with `await` ``) | `error/msg/concurrency.rs` (`await_on_thread`, `join_on_future`) | `tests/samples/compile_fail/concurrency/await_on_thread.axle`, `tests/samples/compile_fail/concurrency/join_on_future.axle` |
-| E0728 | `await` on a non-`Future` operand, such as the already-resolved result of `t.timeout(ms)` | `` `await` on a `{found}` — `await` takes a `Future<T>` `` | `error/msg/concurrency.rs` (`await_non_future`), `hir_builder/expr/dispatch/concurrency.rs` | `tests/samples/compile_fail/concurrency/await_non_future.axle` |
-| E0729 | A result type that cannot ride the uniform `i64` handle slot, or a `Future<T>` handed into a launch | `` `{verb}` of a `{found}` — its result type can't ride the uniform `i64` handle ABI ``; `` `{verb}` hands a `{found}` to another task — a `Future<T>` handle does not leave the task, thread or loop that minted it `` | `error/msg/concurrency.rs` (`handle_type_not_portable`, `future_handle_crosses_launch`) | `tests/samples/compile_fail/concurrency/spawn_non_portable_return.axle`, `tests/samples/compile_fail/concurrency/future_handed_to_spawn_is_e0729.axle` |
+| E0719 | The wrong verb across the two concurrency worlds: `await` on a `Thread`, or `join()` on a `Future<T>` | `` `await` is not a method of `Thread` `` (and `` `join()` is not a method of `Future<T>` ``) | `error/msg/concurrency.rs` (`await_on_thread`, `join_on_future`) | `tests/samples/compile_fail/concurrency/await_on_thread.axle`, `tests/samples/compile_fail/concurrency/join_on_future.axle` |
+| E0728 | `await` on a non-`Future` operand, such as the already-resolved result of `t.timeout(ms)` | `` `await` needs a `Future<T>`, but this value is a `{found}` `` | `error/msg/concurrency.rs` (`await_non_future`), `hir_builder/expr/dispatch/concurrency.rs` | `tests/samples/compile_fail/concurrency/await_non_future.axle` |
+| E0729 | A result type that cannot ride the uniform `i64` handle slot, or a `Future<T>` handed into a launch | `` `{verb}` of a `{found}` is not allowed, because its result cannot cross a task boundary ``; `` `{verb}` passes a `{found}` to another task, but a `Future<T>` cannot leave the task that created it `` | `error/msg/concurrency.rs` (`handle_type_not_portable`, `future_handle_crosses_launch`) | `tests/samples/compile_fail/concurrency/spawn_non_portable_return.axle`, `tests/samples/compile_fail/concurrency/future_handed_to_spawn_is_e0729.axle` |
 
 A second `await` of a handle that an earlier `await` consumed is a separate gate,
 the double-await check in `hir_checks/concurrency/double_await.rs`, with its own
@@ -116,8 +116,8 @@ E0769 refuses the handle that **leaves** the function instead:
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0769 | A handle that leaves the function for a task that borrows one of its locals | `the task borrows `{name}`, which this function keeps, and its handle leaves the function` | `error/msg/async_rules.rs` (`task_borrows_a_value_its_frame_frees`) | `tests/samples/compile_fail/concurrency/task_borrowing_a_freed_local_returned_is_e0769.axle` |
-| E0769 | A handle that dies with the function unread: some path out reaches the end without the binding read since | `the task borrows `{name}`, which this function keeps, and its handle is never read on a path that leaves the function` | `error/msg/async_rules.rs` (`task_handle_abandoned_while_borrowing`) | `tests/samples/compile_fail/concurrency/abandoned_task_handle_borrowing_a_local_is_e0769.axle` |
+| E0769 | A handle that leaves the function for a task that borrows one of its locals | `the task borrows `{name}`, and this function returns the task's handle` | `error/msg/async_rules.rs` (`task_borrows_a_value_its_frame_frees`) | `tests/samples/compile_fail/concurrency/task_borrowing_a_freed_local_returned_is_e0769.axle` |
+| E0769 | A handle that dies with the function unread: some path out reaches the end without the binding read since | `the task borrows `{name}`, and its handle is not awaited on every exit` | `error/msg/async_rules.rs` (`task_handle_abandoned_while_borrowing`) | `tests/samples/compile_fail/concurrency/abandoned_task_handle_borrowing_a_local_is_e0769.axle` |
 
 The check reads the launch's handover stamp, not a release statement:
 `drop_insertion` withholds a lent argument's release while a handle that may
@@ -183,7 +183,7 @@ the body. Each of these fires **only inside an `async fn` body**
 | E0722 | `await` (or `.timeout(ms)`) inside `defer`, `synchronized`, or a `try` carrying a `finally`: the per-invocation cleanup would fire at every suspension | `` `await` inside a `{ctx}` block is not supported in an `async fn` `` | `error/msg/async_rules.rs` (`async_await_in_protected`) | `tests/samples/compile_fail/concurrency/async_await_in_try_finally.axle`, `tests/samples/compile_fail/concurrency/async_timeout_in_finally.axle` |
 | E0723 | `async fn main`: the entry point cannot be a lazily-pumped coroutine | `` `main` cannot be an `async fn` `` | `error/msg/async_rules.rs` (`async_main`) | `tests/samples/compile_fail/concurrency/async_main.axle` |
 | E0725 | Arena allocation in an `async fn` body: the arena resets at every exit, and a suspension is an exit | `arena allocation is not supported in an `async fn` body` | `error/msg/async_rules.rs` (`async_arena_alloc`) | none (a plain frame that allocates in the arena and awaits is E0767, shown by `tests/samples/compile_fail/concurrency/arena_plus_await_transitively_is_e0767.axle`); the unit test `test_async_check_arena_alloc_in_async_emits_e0725` holds this code |
-| E0726 | `async fn` without a suspension point: a one-state machine is a plain function paying coroutine overhead | `` `async fn` without a suspension point — the body never awaits `` | `error/msg/async_rules.rs` (`async_without_await`) | `tests/samples/compile_fail/concurrency/async_no_suspension.axle` |
+| E0726 | `async fn` without a suspension point: a one-state machine is a plain function paying coroutine overhead | `` `async fn` never suspends, because its body has no `await` `` | `error/msg/async_rules.rs` (`async_without_await`) | `tests/samples/compile_fail/concurrency/async_no_suspension.axle` |
 | E0767 | An `async fn` body reaches a frame that parks (see the next section) | see the seven factories below | `error/msg/async_rules.rs` | `tests/samples/compile_fail/concurrency/async_direct_call_to_suspending_fn.axle`, `tests/samples/compile_fail/concurrency/async_fn_enters_synchronized_is_e0767.axle` |
 
 **Fix** for the loop, protected-scope and arena codes: hoist the awaited call
@@ -201,13 +201,13 @@ Seven factories carry E0767, one per way a body reaches a parking frame:
 
 | Factory | Message |
 |---|---|
-| `async_direct_call_to_suspending` | `` `{name}` suspends, and an `async fn` cannot call it directly `` |
-| `async_direct_call_to_unnamed_suspending` | `this call suspends, and an `async fn` cannot make it directly` |
-| `async_synchronized_parks` | `entering `synchronized` can park, and an `async fn` cannot do it directly` |
-| `async_constructor_suspends` | `the constructor of `{name}` suspends, and an `async fn` cannot run it directly` |
-| `async_destructor_suspends` | `dropping `{name}` runs a destructor that suspends, and an `async fn` cannot run it directly` |
-| `async_call_through_an_unnameable_target` | `this call's target is not a body the compiler can name, and an `async fn` cannot make it` |
-| `async_call_to_a_frame_holding_an_unnameable_call` | `` `{name}` runs a call the compiler cannot name, and an `async fn` cannot reach it directly `` |
+| `async_direct_call_to_suspending` | `` `{name}` can suspend, so an `async fn` cannot call it directly `` |
+| `async_direct_call_to_unnamed_suspending` | `this call can suspend, so an `async fn` cannot make it directly` |
+| `async_synchronized_parks` | `entering `synchronized` can park, so an `async fn` cannot enter it directly` |
+| `async_constructor_suspends` | `The constructor of `{name}` can suspend, so an `async fn` cannot run it directly` |
+| `async_destructor_suspends` | `dropping `{name}` runs a destructor that can suspend, so an `async fn` cannot drop it directly` |
+| `async_call_through_an_unnameable_target` | `this call's target is a function value, so the compiler cannot tell whether it suspends` |
+| `async_call_to_a_frame_holding_an_unnameable_call` | `` `{name}` calls a function value, so the compiler cannot tell whether it suspends `` |
 
 #### What parks a plain frame — the seeds
 

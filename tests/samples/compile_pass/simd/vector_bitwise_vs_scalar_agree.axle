@@ -37,8 +37,8 @@ fn firstMismatchU8(got : u8[16], want : u8[16], base : i32) : i32 {
 fn signedLanes() : i32 {
     let xs : i32[8] = [-2147483648, -1, 0, 2147483647, -123456789, 123456789, 21845, -21846];
     let ys : i32[8] = [-1, -2147483648, -1, 0, 65535, -65536, 43690, 255];
-    let a : i32x8 = i32x8.load(xs, 0);
-    let b : i32x8 = i32x8.load(ys, 0);
+    let a : i32x8 = i32x8::load(xs, 0);
+    let b : i32x8 = i32x8::load(ys, 0);
     let got : i32[8] = i32[8];
     var want : i32[8] = i32[8];
 

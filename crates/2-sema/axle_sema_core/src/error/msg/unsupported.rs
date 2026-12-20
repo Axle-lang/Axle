@@ -21,7 +21,7 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         lambda_not_implemented() = E0700,
-        "capturing `self` or a nested capturing closure is not yet supported",
+        "Capturing `self` or a nested capturing closure is not supported",
         hint = "A lambda may capture an enclosing local or parameter by value \
                 (a scalar), but it cannot capture `self`, and a capturing \
                 lambda cannot be nested inside another lambda. Pass the value \
@@ -30,17 +30,18 @@ impl SemanticError {
 
     def_error!(
         closure_capture_owning_value() = E0731,
-        "a lambda cannot yet capture an owning or non-scalar value by value",
-        hint = "A lambda captures only by-value scalars (`i32`, `f64`, \
-                `bool`, …) and `Shared<T>` handles. Capturing a `string`, an \
-                array, a class instance, or another owning value is not \
-                supported. Pass it as a parameter, or capture a scalar derived \
+        "A lambda cannot capture an owning or non-scalar value by value",
+        label = "captures a value that is not a scalar",
+        hint = "A lambda captures only scalars such as `i32`, `f64` or `bool`, and \
+                `Shared<T>` handles. Pass a `string`, an array, a class instance or \
+                another owning value as a parameter, or capture a scalar derived \
                 from it."
     );
 
     def_error!(
         closure_capture_written() = E0733,
-        "cannot assign to a captured variable — captures are by value",
+        "Cannot assign to a captured variable, because captures are by value",
+        label = "assigned inside the lambda",
         hint = "A lambda captures an enclosing binding by copying its value, so \
                 a write inside the lambda would not be visible outside it. \
                 Return the new value from the lambda, or operate on a \
@@ -49,7 +50,7 @@ impl SemanticError {
 
     def_error!(
         closure_in_concurrency() = E0734,
-        "a capturing closure cannot yet cross a `spawn` or `await`",
+        "A capturing closure cannot cross a `spawn` or `await`",
         hint = "A closure's captured environment is owned by the creating \
                 frame, so passing it to `spawn` or holding it live across \
                 `await` could outlive that frame. Pass the captured values as \
@@ -77,7 +78,7 @@ impl SemanticError {
 
     def_error!(
         lambda_param_type_unresolved() = E0730,
-        "cannot infer the type of a lambda parameter",
+        "Cannot infer the type of a lambda parameter",
         hint = "Annotate the parameters (`(x : i32, y : i32) => …`), or pass \
                 the lambda where its function type is known (a call argument \
                 against a `(T, T) => …` parameter, or a typed `let`)."
@@ -85,23 +86,23 @@ impl SemanticError {
 
     def_error!(
         async_block_not_implemented() = E0701,
-        "`async {{ ... }}` blocks are not yet implemented at expression position",
-        hint = "Use `spawn fn(args)` to schedule work on a worker thread \
-                and `await` the resulting `Future<T>` to retrieve the result. \
-                Inline `async` blocks require coroutine state-machine \
-                lowering, which does not exist yet."
+        "`async {{ ... }}` blocks are not supported in an expression",
+        label = "`async` block used as a value",
+        hint = "Put the work in a named `async fn`, and `await` its call. To run \
+                work on a worker thread, `spawn fn(args)` it and `await` the \
+                resulting `Future<T>`."
     );
 
     def_error!(
         nested_type_not_implemented(kind: &str) = E0705,
-        "a {kind} cannot be declared inside a function body",
+        "A {kind} cannot be declared inside a function body",
         hint = "Move the type to module scope. Only a nested `fn` is \
                 lifted to a top-level item."
     );
 
     def_error!(
         declaration_not_allowed_here(kind: &str) = E0705,
-        "a {kind} is not allowed here",
+        "A {kind} is not allowed here",
         hint = "A function body binds names with `let` and `let (a, b) = …`; \
                 `use` and type declarations belong at module scope, and a \
                 destructuring binding needs a statement list to expand into."
@@ -109,8 +110,8 @@ impl SemanticError {
 
     def_error!(
         trait_typed_field_unlowered(field: &str, trait_name: &str) = E0709,
-        "field `{field}` has trait type `{trait_name}`, and a class stored in a \
-         trait-typed field is not fully lowered yet",
+        "Field `{field}` has trait type `{trait_name}`, and a class stored in a \
+         trait-typed field is not supported",
         hint = "A trait-typed field drops its `own` / `shared` qualifier during \
                 lowering, so a class object stored in it would leak (an `own` \
                 field is never freed, a `shared` one never refcounted). Give \
@@ -123,41 +124,37 @@ impl SemanticError {
     def_error!(
         spawn_native_fn() = E0710,
         "`spawn` cannot schedule a native function",
-        hint = "Native (`#[axle_native]`) functions use a Rust-side ABI \
-                that doesn't match the spawn thunk's argument unpack. \
-                Wrap the call in an Axle function and `spawn` that wrapper."
+        hint = "Wrap the native function in an Axle function, and `spawn` that \
+                wrapper instead."
     );
 
     def_error!(
         spawn_handle_class_method() = E0711,
-        "`spawn` cannot schedule a method on a stdlib handle class",
-        hint = "A stdlib handle class's value is an `i64` registry handle, \
-                not the object pointer the spawn thunk's receiver expects. Wrap \
-                the method call in an Axle function and `spawn` that wrapper."
+        "`spawn` cannot run a method of a stdlib handle class",
+        hint = "Wrap the method call in an Axle function, and `spawn` that function \
+                instead."
     );
 
     def_error!(
         spawn_handle_class_ctor() = E0712,
         "`spawn new T(...)` is not supported when `T` is a stdlib handle class",
-        hint = "A stdlib handle class's constructor answers an `i64` registry \
-                handle, not an object. Construct the value on the calling \
-                thread, then `spawn` an Axle function that uses it."
+        hint = "Create the value on the calling task, and `spawn` an Axle function \
+                that uses it."
     );
 
     def_error!(
         spawn_target_not_direct() = E0713,
-        "`spawn` requires a direct function / method call or `new ClassName(...)`",
-        hint = "Wrap the expression in an Axle function and `spawn fn(args)`. \
-                Constructor / lambda / import targets are not \
-                currently lowered by the spawn thunk generator."
+        "`spawn` needs a direct call to a function or method, or `new ClassName(...)`",
+        label = "not a direct call",
+        hint = "Wrap the expression in a named Axle function, and `spawn` that function \
+                with its arguments, as in `spawn fn(args)`. A lambda or an imported \
+                name cannot be spawned directly."
     );
 
     def_error!(
         spawn_builtin() = E0713,
-        "builtin functions cannot be spawned",
-        hint = "Wrap the builtin in a named Axle function and spawn that: \
-                `fn task() : void {{ Console::println(...); }}` then \
-                `spawn task()`. Builtins have no thunk-compatible symbol \
-                to schedule as a task."
+        "Builtin functions cannot be spawned",
+        hint = "Wrap the builtin in a named Axle function, as in `fn task() : void {{ \
+                Console::println(...); }}`, and `spawn task()` instead."
     );
 }

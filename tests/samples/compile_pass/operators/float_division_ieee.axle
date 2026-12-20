@@ -30,9 +30,9 @@ fn main() : i32 {
     acc /= z;
     if (!(acc > 1.0e308)) { return 9; }
 
-    let q : f64x4 = f64x4(1.0, 1.0, 1.0, 1.0) / f64x4.splat(z);
+    let q : f64x4 = f64x4(1.0, 1.0, 1.0, 1.0) / f64x4::splat(z);
     if (!(q.sum() > 1.0e308)) { return 10; }
-    let vr : f64x4 = f64x4(1.0, 1.0, 1.0, 1.0) % f64x4.splat(z);
+    let vr : f64x4 = f64x4(1.0, 1.0, 1.0, 1.0) % f64x4::splat(z);
     if (vr.sum() == vr.sum()) { return 11; }
     return 0;
 }

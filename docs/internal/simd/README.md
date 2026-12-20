@@ -6,7 +6,7 @@
 
 **How.** Vector calls lower to LLVM vector IR. The one runtime kernel family, the exact `fma` of a target without FMA, is chosen at process start from the CPU's features.
 
-Axle exposes a fully-typed SIMD surface (`f32x8.splat(0.0)`,
+Axle exposes a fully-typed SIMD surface (`f32x8::splat(0.0)`,
 `a.fma(b, c)`, `v.sum()`, `v[k]`, `v.withLane(k, x)`, `f32x8(1.0, …)`,
 vector arithmetic `a + b`) lowered through one HIR variant
 ([`HirCallTarget::VectorBuiltin`]) to inline LLVM vector IR or, for the
@@ -52,9 +52,9 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 | Capability | Pipeline reach | Status |
 |---|---|---|
 | Type-level `Vec<elem, lanes>` (`HirType::Vec`) — ten lane elem kinds: eight integer (`i8`/`i16`/`i32`/`i64` × signed/unsigned) + two float (`f32`/`f64`) | `parse_simd_vec_name` → `HirType::Vec` → LLVM `<lanes x elem>` via `HirTypeMapper` | Shipped |
-| Method dispatch — value form `v.method(args)` (`dispatch_vec_instance`), index form `v[k]`, static form `Tx<L>.method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/` → codegen `axle_codegen_lowering/src/vector_builtins/` | Shipped |
+| Method dispatch — value form `v.method(args)` (`dispatch_vec_instance`), index form `v[k]`, static form `Tx<L>::method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/` → codegen `axle_codegen_lowering/src/vector_builtins/` | Shipped |
 | Surface ops | `splat`, `load`, `store`, `storeCompressed`, `fma`, `sum`, `max`, `min`, `select`, `shuffle` (one or two sources, any result width), `eq`, `lt`, `gt`, `movemask` (up to 64 lanes), `lane` (`v[k]`), `withLane` + the bare `f32x8(…)` literal constructor | Shipped |
-| Lane conversions | `T.convert(v)` / `T.saturate(v)` / `T.reinterpret(v)` — widen, narrow, saturating pack, same-bits view — [`builtins/convert.md`](builtins/convert.md) | Shipped |
+| Lane conversions | `T::convert(v)` / `T::saturate(v)` / `T::reinterpret(v)` — widen, narrow, saturating pack, same-bits view — [`builtins/convert.md`](builtins/convert.md) | Shipped |
 | Lane-wise integer arithmetic | `laneMin`, `laneMax`, `abs`, `addSaturating`, `subSaturating`, `mulHigh`, `dotPairs`, `leadingZeros`, `popcount` — target-free patterns x86 selects as one instruction each — [`builtins/lanewise.md`](builtins/lanewise.md) | Shipped |
 | Lane-wise ordered comparisons | `a.lt(b)` / `a.gt(b)` → integer mask (`-1` / `0`); `icmp {s,u}lt` / `{s,u}gt` by lane signedness, ordered `fcmp olt` / `ogt` on float lanes (NaN → `0`) — `vector_builtins/cmp.rs::lower_compare`, shared with `eq` | Shipped |
 | Vector arithmetic | `+` / `-` / `*` / `/` / `%` on matching `(elem, lanes)` shapes (no broadcasting, no cross-shape arith) — lowers through `ops::arith_vector`, which reads the lane's stamped `ScalarSignedness` and reaches the same kernel opcode doors the scalar path does; `/` and `%` carry the lane-wise divisor guard | Shipped |

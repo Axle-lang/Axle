@@ -8,9 +8,9 @@
 
 | Op | Surface | Receiver | Arguments | Result | Lowers to |
 |---|---|---|---|---|---|
-| `Splat` | `Tx<L>.splat(v)` | type name | `v : elem` | `Tx<L>` | `insertelement` + zero-mask `shufflevector` |
+| `Splat` | `Tx<L>::splat(v)` | type name | `v : elem` | `Tx<L>` | `insertelement` + zero-mask `shufflevector` |
 | `LiteralConstruct` | `Tx<L>(v0, …)` | none (bare constructor) | exactly `L` of `elem` | `Tx<L>` | `insertelement` chain |
-| `Load` | `Tx<L>.load(buf, i)` | type name | `buf : elem[] \| elem[N]`, `i : integer` | `Tx<L>` | `load <L x elem>` |
+| `Load` | `Tx<L>::load(buf, i)` | type name | `buf : elem[] \| elem[N]`, `i : integer` | `Tx<L>` | `load <L x elem>` |
 | `Store` | `v.store(buf, i)` | instance | `buf`, `i` as `Load` | `Unit` | `store <L x elem>` |
 | `StoreCompressed` | `v.storeCompressed(buf, i, mask)` | instance | `buf`, `i`, `mask` | `Unit` | `llvm.masked.compressstore` |
 | `Gather` | none: built by `gather_literal` | none | `buf`, one index per lane | `Tx<L>` | `llvm.masked.gather`, or a load and `insertelement` per lane |
@@ -19,7 +19,7 @@
 Every argument mismatch is **E0716**; a wrong argument count is **E0715**
 (`vector_method_arity`), except `LiteralConstruct`'s **E0717**.
 
-## `Splat` — `Tx<L>.splat(v)`
+## `Splat` — `Tx<L>::splat(v)`
 
 Broadcast one scalar to every lane.
 
@@ -28,7 +28,7 @@ Broadcast one scalar to every lane.
   (`adopt_lane_literal`); one that does not fit is reported against the lane
   type, not truncated. A bare float literal adopts an `f32` lane the way an
   `f32` binding adopts it (`literals::adopt_float_literal_width`), so
-  `f32x8.splat(0.5)` needs no cast; a value computed as an `f64` is still
+  `f32x8::splat(0.5)` needs no cast; a value computed as an `f64` is still
   refused. The literal constructor and `withLane` share the rule.
 - **Sema**: `vector_builtins/splat.rs::build_splat`.
 - **Codegen**: `vector_builtins/splat.rs::lower_splat`:
@@ -147,14 +147,14 @@ to rewrite, and codegen reads only the op.
 Sample: `tests/samples/compile_pass/simd/gather_addresses_agrees.axle` (lanes out
 of order against the scalar loop, the last lane on the table's final word).
 
-## `Load` — `Tx<L>.load(buf, i)`
+## `Load` — `Tx<L>::load(buf, i)`
 
 A typed `<L x elem>` load at `&buf[i]`, aligned to the **element**.
 
 ```text
 buf : elem[]   [ e0 ][ e1 ][ e2 ][ e3 ][ e4 ][ e5 ][ e6 ][ e7 ] ...
                       ^ i
-Tx<L>.load(buf, i)  reads e_i .. e_(i+L-1) as one <L x elem>
+Tx<L>::load(buf, i)  reads e_i .. e_(i+L-1) as one <L x elem>
 ```
 
 The index is free, so the lanes can start at any element, and the alignment

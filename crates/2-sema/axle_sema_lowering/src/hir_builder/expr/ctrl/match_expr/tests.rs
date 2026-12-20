@@ -310,7 +310,7 @@ fn test_match_unreachable_arm_after_wildcard_errors() {
         1,
         "exactly the reachability diagnostic, got {errs:?}"
     );
-    assert!(errs[0].message.contains("unreachable"));
+    assert!(errs[0].message.contains("can never run"));
 }
 
 /// Arms yielding `i32` then `bool` cannot collapse into the match's
@@ -342,7 +342,7 @@ fn test_match_arm_type_mismatch_errors() {
         1,
         "exactly the arm-type diagnostic, got {errs:?}"
     );
-    assert!(errs[0].message.contains("Match arms must share a type"));
+    assert!(errs[0].message.contains("This arm yields"));
 }
 
 /// A one-arm match on a three-variant enum is non-exhaustive; the

@@ -61,7 +61,9 @@ mod tests {
             "drop of a non-pointer operand must emit a diagnostic"
         );
         assert!(
-            ctx.errors.iter().any(|e| e.message.contains("pointer")),
+            ctx.errors
+                .iter()
+                .any(|e| e.message.contains("owned object")),
             "the diagnostic must mention the pointer-like requirement, got {:?}",
             ctx.errors
         );

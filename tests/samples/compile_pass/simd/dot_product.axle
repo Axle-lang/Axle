@@ -7,15 +7,15 @@ fn main() : i32 {
     let a : f64[8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
     let b : f64[8] = [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0];
 
-    let acc : f64x4 = f64x4.splat(0.0);
+    let acc : f64x4 = f64x4::splat(0.0);
 
     // Two chunks of 4 lanes each.
-    let va0 : f64x4 = f64x4.load(a, 0);
-    let vb0 : f64x4 = f64x4.load(b, 0);
+    let va0 : f64x4 = f64x4::load(a, 0);
+    let vb0 : f64x4 = f64x4::load(b, 0);
     let acc1 : f64x4 = va0.fma(vb0, acc);
 
-    let va1 : f64x4 = f64x4.load(a, 4);
-    let vb1 : f64x4 = f64x4.load(b, 4);
+    let va1 : f64x4 = f64x4::load(a, 4);
+    let vb1 : f64x4 = f64x4::load(b, 4);
     let acc2 : f64x4 = va1.fma(vb1, acc1);
 
     let s : f64 = acc2.sum();

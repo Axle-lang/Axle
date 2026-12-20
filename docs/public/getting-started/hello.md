@@ -40,7 +40,8 @@ is already on your `PATH`. Drop the prefix and run `axle build hello.axle -o hel
   calls your function.
 - **`::`** reaches a namespace member: a static method on a class
   (`Random::seed(42)`), a module function (`math::pi()`, after
-  `use std::numeric::math;`), or an enum variant (`Color::Red`). `.` is for
+  `use std::numeric::math;`), an enum variant (`Color::Red`), or a static of a
+  primitive or vector type (`i32::MAX`, `f32x8::splat(0.5)`). `.` is for
   instance members. The [language tour](../language/tour.md) covers both in more
   depth.
 - **No `free`, no garbage collector.** The compiler decides where each value lives,

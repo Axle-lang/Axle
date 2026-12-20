@@ -212,13 +212,13 @@ storage guarantees, whatever the lane's width asks for; see
 [`../memory/tiers/overview.md`](../memory/tiers/overview.md#alignment). What
 follows is the narrower question below that ceiling.
 
-A `Tx<L>.load(buf, i)` carries the alignment of the **element**, not of the
+A `Tx<L>::load(buf, i)` carries the alignment of the **element**, not of the
 vector: the index is free, so the address is `base + i·sizeof(elem)` and the
 only guaranteed alignment is `gcd(align(base), sizeof(elem))`. For `f64x8` that
 is `align 8`.
 
 `align 64` — the real alignment when the index is a multiple of the lane count
-(`f64x8.load(buf, c * 8)`, and the one
+(`f64x8::load(buf, c * 8)`, and the one
 `auto_vectorize` produces by construction) — would need:
 
 - an `index_divisibility` analysis: a congruence lattice

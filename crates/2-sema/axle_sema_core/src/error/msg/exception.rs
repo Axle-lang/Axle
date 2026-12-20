@@ -8,25 +8,26 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         unhandled_exception_from_call(callee: &str, exception: &str) = E0005,
-        "call to `{callee}` may raise `{exception}`, which is neither caught \
-         nor declared in this function's `!` error set",
-        hint = "Catch it with `try {{ … }} catch e : {exception} {{ … }}`, or add \
+        "Call to `{callee}` may raise `{exception}`, which this function neither catches nor declares",
+        label = "this call can throw `{exception}`",
+        hint = "Wrap the call in `try {{ … }} catch e : {exception} {{ … }}`, or add \
                 `! {exception}` to the enclosing function's return type."
     );
 
     def_error!(
         unhandled_exception_from_await(callee: &str, exception: &str) = E0005,
-        "consuming this handle may raise `{exception}`, thrown by `{callee}`, which \
-         is neither caught here nor declared in this function's `!` error set",
-        hint = "A task or an `async fn` raises where its handle is consumed, not where \
-                it was launched. Wrap the `await` (or `.timeout(ms)`) in \
+        "Consuming this handle may raise `{exception}`, thrown by `{callee}`, which \
+         this function neither catches nor declares",
+        label = "the handle is consumed here",
+        hint = "The exception is raised where the handle is consumed, not where the \
+                task was launched. Wrap the `await` (or `.timeout(ms)`) in \
                 `try {{ … }} catch e : {exception} {{ … }}`, or add `! {exception}` to \
                 the enclosing function's return type."
     );
 
     def_error!(
         handle_exception_escapes(callee: &str, exception: &str) = E0005,
-        "a handle that may raise `{exception}`, thrown by `{callee}`, leaves this \
+        "A handle that may raise `{exception}`, thrown by `{callee}`, leaves this \
          function, which does not declare `{exception}` in its `!` error set",
         hint = "The exception surfaces wherever the handle is consumed, out of this \
                 function's sight, so no `catch` here covers it. Add `! {exception}` to \
@@ -36,27 +37,26 @@ impl SemanticError {
 
     def_error!(
         unhandled_thrown_checked(exception: &str) = E0005,
-        "`throw {exception}(...)` raises an exception that is neither caught \
-         nor declared in this function's `!` error set",
+        "`throw {exception}(...)` raises an exception that this function neither catches nor declares",
+        label = "thrown here",
         hint = "Wrap the `throw` in a `try {{ … }} catch e : {exception} {{ … }}` \
                 block, or add `! {exception}` to the enclosing function's return type."
     );
 
     def_error!(
         throw_non_exception(name: &str) = E0001,
-        "`throw {name}(...)` targets a class that does not derive from `Exception`",
-        hint = "Only classes whose base chain reaches `Exception` (or one of its \
-                subclasses — `IOException`, `RuntimeException`, …) are valid throw \
-                payloads. Declare it with `exception {name} {{ … constructor(...) {{ … }} }}` \
-                (an `exception` declares its fields and constructor in its body), \
-                or extend a more specific exception."
+        "`throw {name}(...)` throws a class that is not an exception",
+        label = "`{name}` is not an exception",
+        hint = "Only a class that extends `Exception`, or one of its subclasses such \
+                as `IOException`, can be thrown. Declare `{name}` with `exception \
+                {name} {{ … }}`, or extend a more specific exception."
     );
 
     def_error!(
         throw_new_redundant(name: &str) = E0001,
-        "redundant `new` in throw position — write `throw {name}(...)`",
-        hint = "In throw position a call to an exception class constructs and \
-                throws it, so `new` is redundant and not accepted here."
+        "`new` is not written in a `throw`, because `throw {name}(...)` already builds the exception",
+        label = "`new` is redundant here",
+        hint = "Write `throw {name}(...)`. A `throw` builds the exception class it names."
     );
 
     def_error!(
@@ -99,15 +99,14 @@ impl SemanticError {
 
     def_error!(
         catch_non_throwable(name: &str) = E0001,
-        "`catch e : {name}` targets a type that does not derive from `Exception`",
-        hint = "Only classes whose base chain reaches `Exception` can be \
-                caught. Replace the catch type with `Exception` (or a \
-                checked subclass like `IOException`)."
+        "`catch e : {name}` catches a type that is not an exception",
+        label = "`{name}` is not an exception",
+        hint = "Catch `Exception`, or a subclass such as `IOException`, in its place."
     );
 
     def_error!(
         catch_expr_type_mismatch(expected: &str, actual: &str) = E0001,
-        "the `catch` handler yields `{actual}` but the expression it guards \
+        "The `catch` handler yields `{actual}` but the expression it guards \
          produces `{expected}` — both arms of a `catch` expression must agree",
         hint = "Make the handler's final expression a `{expected}`, or exit the \
                 handler with `return` / `throw`."
@@ -115,14 +114,14 @@ impl SemanticError {
 
     def_error!(
         catch_expr_no_value() = E0001,
-        "the `catch` handler neither produces a value nor exits",
-        hint = "End the handler block with an expression of the guarded type \
-                (its value replaces the failed call), or exit with `return` / `throw`."
+        "The `catch` handler neither produces a value nor exits",
+        hint = "End the handler with a value of the guarded type, which replaces the \
+                failed call, or exit with `return` or `throw`."
     );
 
     def_error!(
         stdlib_method_missing_metadata(method: &str, class: &str, module: &str) = E0015,
-        "stdlib method `{method}` declared by class `{class}` is missing \
-         from module `{module}`'s metadata — method will not be registered"
+        "Stdlib method `{method}` of class `{class}` is missing from the metadata of module `{module}`, so it is not registered",
+        hint = "This is a compiler bug, not a mistake in your program: report it with the program that triggered it."
     );
 }

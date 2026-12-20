@@ -124,11 +124,11 @@ and keeps no variant.
 | `E0711` | `spawn` cannot schedule a method on a stdlib handle class (the receiver is the class's `i64` registry handle, not an object pointer). | live | `error/msg/unsupported.rs` |
 | `E0712` | `spawn new T(...)` is not supported when `T` is a stdlib handle class — its constructor answers an `i64` registry handle, which the spawn thunk's constructor sequence does not build. | live | `error/msg/unsupported.rs` |
 | `E0713` | `spawn` requires a direct function / method call or `new ClassName(...)`. Constructor / builtin / lambda / import targets are not lowered. | live | `error/msg/unsupported.rs` |
-| `E0714` | `f32x8.frobnicate()` — method name not in the SIMD builtin table for the given vector type. | live | `error/msg/simd.rs` |
-| `E0715` | `f32x8.fma(a, b)` — wrong number of arguments for a SIMD vector builtin. | live | `error/msg/simd.rs` |
-| `E0716` | `f32x8.fma(i32, f32x8, f32x8)` — argument type doesn't match the SIMD builtin's expected signature. | live | `error/msg/simd.rs` |
+| `E0714` | `f32x8::frobnicate()` — method name not in the SIMD builtin table for the given vector type. | live | `error/msg/simd.rs` |
+| `E0715` | `a.fma(b)` — wrong number of arguments for a SIMD vector builtin. | live | `error/msg/simd.rs` |
+| `E0716` | `a.fma(i32, f32x8, f32x8)` — argument type doesn't match the SIMD builtin's expected signature. | live | `error/msg/simd.rs` |
 | `E0717` | `f32x8(1.0, 2.0)` — literal-list constructor lane count doesn't match the vector type's `lanes`. | live | `error/msg/simd.rs` |
-| `E0718` | `i32x4.fma(a, b, c)` — FMA / float-only op invoked on an integer-lane vector. (Promotes the codegen-side `SIMD_FMA_INTEGER_VECTOR` `internal_err` to a sema-time diagnostic.) | live | `error/msg/simd.rs` |
+| `E0718` | `a.fma(b, c)` on an `i32x4` — FMA / float-only op invoked on an integer-lane vector. (Promotes the codegen-side `SIMD_FMA_INTEGER_VECTOR` `internal_err` to a sema-time diagnostic.) | live | `error/msg/simd.rs` |
 | `E0719` | Wrong consumption verb across the two concurrency worlds: `await` on a `Thread` (a thread is joined, not awaited) or `.join()` on a `Future<T>` (a future is awaited, not joined). | live | `error/msg/concurrency.rs` |
 | `E0720` | A top-level global (`const` / `let`) lacks a constant initializer, or its initializer is not a constant expression. Top-level constants fold from literals, operators over constants and other constants; a call, a non-constant name (the message names the constant that read it; a file-scope `var` is one) or a cycle is refused… | live | `error/msg/globals.rs` |
 | `E0721` | `await` inside a loop in an `async fn` body — the flat loop+dispatch machine cannot re-enter a structured loop. | live | `error/msg/async_rules.rs` |
@@ -220,11 +220,11 @@ and keeps no variant.
 | `E0809` | A bounded integer written where no store checks it (a type argument, an element, a pointee, a function type's parameter, a nullable's payload), or a `++` / `--` / path-less compound assignment into a bounded slot | live | `error/msg/bounded.rs` |
 | `E0810` | An integer intent method (`wrappingAdd`, `saturatingMul`, `checkedSub`, …) given an operand that is not the receiver's own integer type: an intent states what an overflow means for one width, so it never widens an operand | live | `error/msg/integer_intent.rs` |
 | `E0811` | An integer intent method called with the wrong number of arguments (`wrappingNeg` takes none, the others one) | live | `error/msg/integer_intent.rs` |
-| `E0815` | `T.from`, `T.clamp` or `T.exact` given an argument that is not a number (a `string`, a `bool`, a `char`, a nullable) | live | `error/msg/conversion.rs` |
-| `E0816` | A member a primitive type does not have (`i32.WIDTH`, `f64.MAX`), or a primitive type written as a value | live | `error/msg/conversion.rs` |
-| `E0817` | `T.from`, `T.clamp` or `T.exact` called with other than one argument | live | `error/msg/conversion.rs` |
-| `E0818` | A conversion written on a type that is not an integer (`f64.clamp(n)`), or `from` on anything but an integer or `char` | live | `error/msg/conversion.rs` |
-| `E0819` | `T.exact` given a float: a fraction is no integer, so the question is `T.from`'s | live | `error/msg/conversion.rs` |
+| `E0815` | `T::from`, `T::clamp` or `T::exact` given an argument that is not a number (a `string`, a `bool`, a `char`, a nullable) | live | `error/msg/conversion.rs` |
+| `E0816` | A member a primitive type does not have (`i32::WIDTH`, `f64::MAX`), or a primitive type written as a value | live | `error/msg/conversion.rs` |
+| `E0817` | `T::from`, `T::clamp` or `T::exact` called with other than one argument | live | `error/msg/conversion.rs` |
+| `E0818` | A conversion written on a type that is not an integer (`f64::clamp(n)`), or `from` on anything but an integer or `char` | live | `error/msg/conversion.rs` |
+| `E0819` | `T::exact` given a float: a fraction is no integer, so the question is `T::from`'s | live | `error/msg/conversion.rs` |
 | `E0820` | A value stored into a bounded integer slot that no guard proves inside its window: the contract is proven at compile time, never checked at run time | live | `error/msg/bounded.rs` |
 | `E0821` | `as` written into a bounded integer type, which would skip the proof every store owes the window | live | `error/msg/bounded.rs` |
 | `E0822` | A bounded integer on an `extern` declaration or an `extern "C"` function: a foreign caller is not held to the window | live | `error/msg/bounded.rs` |

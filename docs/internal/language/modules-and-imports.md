@@ -69,8 +69,8 @@ use std::collections::HashMap;    // names the group; the class is in std/collec
 and *exact-or-below together* are what make a wrong path an error:
 
 ```axle
-use std::io::libc_malloc;         // E0756 — `std::io` exports no `libc_malloc`
-use std::totally::bogus::thing;   // E0756 — no module exports `thing`
+use std::io::libc_malloc;         // E0756 — `std::io` does not export `libc_malloc`
+use std::totally::bogus::thing;   // E0756 — No module exports `thing`
 ```
 
 The two spellings of [E0756](../errors/codes/types-and-members.md#stdlib-import-paths-e0756)

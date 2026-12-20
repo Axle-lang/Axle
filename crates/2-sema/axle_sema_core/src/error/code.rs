@@ -467,16 +467,16 @@ pub enum ErrorCode {
     E0811,
     // E0812–E0814 are skipped, not slots: the primitive-member family below keeps
     // its numbers.
-    /// `T.from`, `T.clamp` or `T.exact` given an argument that is not a number.
+    /// `T::from`, `T::clamp` or `T::exact` given an argument that is not a number.
     E0815,
     /// A member a primitive type does not have, or a primitive type written as a value.
     E0816,
-    /// `T.from`, `T.clamp` or `T.exact` called with other than one argument.
+    /// `T::from`, `T::clamp` or `T::exact` called with other than one argument.
     E0817,
-    /// `T.from`, `T.clamp` or `T.exact` written on a type that is not an integer (or, for
+    /// `T::from`, `T::clamp` or `T::exact` written on a type that is not an integer (or, for
     /// `from`, `char`).
     E0818,
-    /// `T.exact` given a float.
+    /// `T::exact` given a float.
     E0819,
     /// A value stored into a bounded slot that no guard proves inside its window.
     E0820,

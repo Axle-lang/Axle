@@ -4,8 +4,8 @@
 // on it, so it is refused.
 
 fn main() : i32 {
-    let a : i32x8 = i32x8.splat(1);
-    let b : u32x8 = u32x8.splat(1);
+    let a : i32x8 = i32x8::splat(1);
+    let b : u32x8 = u32x8::splat(1);
     let m : i32x8 = a.gt(b);
     return 0;
 }
