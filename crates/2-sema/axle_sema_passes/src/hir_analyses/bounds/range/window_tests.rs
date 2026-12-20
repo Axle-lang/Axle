@@ -291,7 +291,7 @@ fn checks_left_reading_a_field(field_ty: HirType) -> usize {
             span: Span::dummy(),
             visibility: Visibility::Public,
         }],
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         type_params: Vec::new(),
         type_args: Vec::new(),

@@ -532,7 +532,7 @@ mod tests {
                     span: sp(),
                 },
             ],
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             span: sp(),
         }

@@ -40,7 +40,7 @@ impl Parser {
         // list is not a base: sema, which alone knows a class from a trait,
         // refuses it and points at `extends`.
         let base_class = self.parse_extends()?;
-        let traits = self.parse_implemented_traits()?;
+        let traits = self.parse_declared_traits()?;
 
         let (members, when_blocks) = self.parse_class_body()?;
 

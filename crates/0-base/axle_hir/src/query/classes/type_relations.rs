@@ -54,7 +54,7 @@ impl HirProgram {
     /// A box is minted for every declared `(trait, value)` pair, not only where
     /// a coercion site asks, so the pair's row exists whatever the coercion's
     /// reachability.
-    pub fn trait_has_implementor(&self, trait_id: TypeId) -> bool {
+    pub fn trait_has_declarer(&self, trait_id: TypeId) -> bool {
         self.trait_dispatch_rows.keys().any(|(t, _)| *t == trait_id)
             || self.impl_methods.iter().any(|m| m.trait_id == trait_id)
             || self.trait_box_rows.iter().any(|r| r.trait_id == trait_id)
@@ -119,7 +119,7 @@ impl HirProgram {
             return Vec::new();
         };
         let name = naming::short_method_name(&f.name);
-        self.implemented_trait_closure(class)
+        self.declared_trait_closure(class)
             .into_iter()
             .filter_map(|trait_id| self.trait_method(trait_id, name))
             .collect()

@@ -64,7 +64,7 @@ fn use_g(g : Greeter) : void { g.handle(); }
         .expect("implementation resolves");
     assert!(
         !impls.is_empty(),
-        "expected `Bot` (extends Greeter) among implementors, got none"
+        "expected `Bot` (extends Greeter) among declarers, got none"
     );
 }
 

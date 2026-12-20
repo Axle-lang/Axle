@@ -754,10 +754,10 @@ fn dispatch_through_trait() -> HirStmt {
 
 /// `funcs` with one dispatch row of the trait per entry of `implementers`,
 /// each naming that function as its only slot; reads back function 0.
-fn info_with_rows(funcs: Vec<HirFunction>, implementers: &[u32]) -> TerminationInfo {
+fn info_with_rows(funcs: Vec<HirFunction>, declarers: &[u32]) -> TerminationInfo {
     let mut p = HirProgram::default();
     p.functions = funcs;
-    for (class, body) in implementers.iter().enumerate() {
+    for (class, body) in declarers.iter().enumerate() {
         p.trait_box_rows.push(TraitBoxRow {
             trait_id: DISPATCHED_TRAIT,
             value_ty: HirType::I32,
@@ -774,7 +774,7 @@ fn info_with_rows(funcs: Vec<HirFunction>, implementers: &[u32]) -> TerminationI
 
 /// A trait call returns when every body its dispatch can run does.
 #[test]
-fn test_classify_trait_call_returns_when_every_implementer_does() {
+fn test_classify_trait_call_returns_when_every_declarer_does() {
     let info = info_with_rows(
         vec![
             func_id(0, vec![dispatch_through_trait()]),
@@ -788,7 +788,7 @@ fn test_classify_trait_call_returns_when_every_implementer_does() {
 
 /// One implementer that spins keeps the whole call from being proven.
 #[test]
-fn test_classify_trait_call_is_refused_when_one_implementer_spins() {
+fn test_classify_trait_call_is_refused_when_one_declarer_spins() {
     let info = info_with_rows(
         vec![
             func_id(0, vec![dispatch_through_trait()]),

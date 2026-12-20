@@ -253,7 +253,7 @@ fn cast_enum_to_int_is_enum_to_int() {
     let enum_id = ctx.program.push_type(HirTypeDef::Enum {
         name: "Color".into(),
         backing: HirType::I32,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         variants: vec![],
         span: sp(),

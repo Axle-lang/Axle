@@ -74,10 +74,10 @@ impl Template {
                 type_params,
                 fields,
                 methods,
-                implements,
+                traits,
                 ..
             } if !type_params.is_empty() => Candidate::Generic(Self {
-                shape: TemplateShape::Struct { implements },
+                shape: TemplateShape::Struct { traits },
                 arity: type_params.len(),
                 fields,
                 methods,

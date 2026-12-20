@@ -62,7 +62,7 @@ pub(in crate::hir_builder) use synthesize::synthesize;
 pub(in crate::hir_builder) use synthesize_const::synthesize_const;
 pub(in crate::hir_builder) use synthesize_struct::synthesize_value_type;
 pub(in crate::hir_builder) use synthesize_trait::{
-    synthesize_enum, synthesize_implementors, synthesize_trait,
+    synthesize_declarers, synthesize_enum, synthesize_trait,
 };
 
 use axle_diagnostics::Span;

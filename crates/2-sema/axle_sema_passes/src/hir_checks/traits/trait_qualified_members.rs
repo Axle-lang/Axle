@@ -28,7 +28,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         let (name, methods, traits) = match def {
             HirTypeDef::Class { name, methods, .. }
             | HirTypeDef::Exception { name, methods, .. } => {
-                (name, methods, program.implemented_trait_closure(*id))
+                (name, methods, program.declared_trait_closure(*id))
             }
             HirTypeDef::Struct { name, methods, .. } | HirTypeDef::Enum { name, methods, .. } => {
                 (name, methods, program.value_type_trait_closure(*id))

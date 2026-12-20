@@ -58,7 +58,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // the leading one: a trait call would misread the first user field as the tag.
         if !traits.is_empty() && program.class_is_throwable(*id) {
             for &i in traits {
-                errors.push(SemanticError::throwable_implements_trait(
+                errors.push(SemanticError::throwable_declares_trait(
                     class_name,
                     program.type_def(i).name(),
                     *class_span,
@@ -70,15 +70,15 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // The closure spans the base chain: `trait_dispatch_rows` keys a row on the
         // subclass's own `__type_id`, so an override with an incompatible signature
         // must be re-verified here. Shared with the vtable build.
-        let implementer = TraitImplementer {
+        let declarer = TraitImplementer {
             program,
             mismatched: &mismatched,
             id: *id,
             name: class_name,
             span: *class_span,
         };
-        for iface in program.implemented_trait_closure(*id) {
-            implementer.check_against(iface, errors);
+        for iface in program.declared_trait_closure(*id) {
+            declarer.check_against(iface, errors);
         }
     }
 
@@ -94,7 +94,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             | HirTypeDef::Trait { .. }
             | HirTypeDef::Alias { .. } => continue,
         };
-        let implementer = TraitImplementer {
+        let declarer = TraitImplementer {
             program,
             mismatched: &mismatched,
             id: *id,
@@ -102,7 +102,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             span,
         };
         for iface in program.value_type_trait_closure(*id) {
-            implementer.check_against(iface, errors);
+            declarer.check_against(iface, errors);
         }
     }
 }
@@ -839,7 +839,7 @@ mod tests {
         check(&p, &mut errors);
         assert!(
             errors.is_empty(),
-            "a `Self`-returning contract must match the implementer's own \
+            "a `Self`-returning contract must match the declarer's own \
              reference type: {:?}",
             errors
         );

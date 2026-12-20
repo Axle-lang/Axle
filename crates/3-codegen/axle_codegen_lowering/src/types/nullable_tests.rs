@@ -35,7 +35,7 @@ fn struct_def(name: &str) -> HirTypeDef {
     HirTypeDef::Struct {
         name: name.into(),
         fields: vec![],
-        implements: vec![],
+        traits: vec![],
         methods: vec![],
         type_params: vec![],
         type_args: vec![],

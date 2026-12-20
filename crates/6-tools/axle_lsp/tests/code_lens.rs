@@ -38,7 +38,7 @@ fn test_code_lens_counts_function_references() {
 }
 
 #[test]
-fn test_code_lens_counts_implementors() {
+fn test_code_lens_counts_declarers() {
     let src =
         "class Animal { n : i32 }\nclass Dog extends Animal { a : i32 }\nfn main() : i32 { return 0; }\n";
     let doc = doc_with(src);
@@ -50,11 +50,11 @@ fn test_code_lens_counts_implementors() {
         .cloned()
         .find_map(|l| {
             let r = code_lens::resolve(&doc, &uri(), l);
-            r.command.filter(|c| c.title.contains("implementor"))
+            r.command.filter(|c| c.title.contains("declarer"))
         })
-        .expect("an implementor lens on Animal");
+        .expect("a declarer lens on Animal");
     assert_eq!(
-        animal_lens.title, "1 implementor",
+        animal_lens.title, "1 declarer",
         "got {:?}",
         animal_lens.title
     );

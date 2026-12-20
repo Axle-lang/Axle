@@ -56,7 +56,7 @@ fn trait_producer_store_releases_the_displaced_child() {
         let body = body_of(&hir, name);
         assert!(
             body.contains(RECLAIM),
-            "`{name}` stores the result of a trait call whose every implementer \
+            "`{name}` stores the result of a trait call whose every declarer \
              returns a fresh object, so the displaced child must be released — \
              without it every rebuild leaks a widget:\n{body}"
         );
@@ -66,14 +66,14 @@ fn trait_producer_store_releases_the_displaced_child() {
 /// One implementer hands back a cell it still owns, so the whole trait call is
 /// unproven and the store must release nothing.
 #[test]
-fn aliasing_trait_implementer_keeps_the_store_from_releasing() {
+fn aliasing_trait_declarer_keeps_the_store_from_releasing() {
     let hir =
         emit_hir(&workspace_root().join(SAMPLE)).expect("HIR emit for the trait producer sample");
     for name in ["Aliased::__ctor", "Aliased.sync"] {
         let body = body_of(&hir, name);
         assert!(
             !body.contains("reclaim_slot"),
-            "`{name}` stores the result of a trait call one implementer answers \
+            "`{name}` stores the result of a trait call one declarer answers \
              with a cell it still owns; releasing the displaced child would \
              free what that owner releases too:\n{body}"
         );

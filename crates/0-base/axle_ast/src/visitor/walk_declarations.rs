@@ -783,7 +783,7 @@ mod tests {
             ],
             methods: vec![empty_function("norm")],
             generic_params: vec![],
-            implements: vec![],
+            traits: vec![],
             extern_abi: None,
             annotations: vec![],
         };
@@ -967,7 +967,7 @@ mod tests {
                 },
             ],
             methods: vec![],
-            implements: vec![],
+            traits: vec![],
             raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
@@ -995,7 +995,7 @@ mod tests {
             backing: None,
             variants: vec![],
             methods: vec![empty_function("opposite")],
-            implements: vec![],
+            traits: vec![],
             raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
@@ -1036,7 +1036,7 @@ mod tests {
                 },
             ],
             methods: vec![],
-            implements: vec![],
+            traits: vec![],
             raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
@@ -1058,7 +1058,7 @@ mod tests {
             backing: None,
             variants: vec![],
             methods: vec![],
-            implements: vec![],
+            traits: vec![],
             raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();

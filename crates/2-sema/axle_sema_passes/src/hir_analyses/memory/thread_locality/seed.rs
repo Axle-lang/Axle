@@ -59,8 +59,8 @@ impl DynamicTypes {
                 instances.record(*declared, [*id]);
             }
         }
-        for (iface, implementer) in program.trait_dispatch_rows.keys() {
-            instances.record(*iface, [*implementer]);
+        for (iface, declarer) in program.trait_dispatch_rows.keys() {
+            instances.record(*iface, [*declarer]);
         }
         Self { instances }
     }
@@ -76,7 +76,7 @@ impl DynamicTypes {
 fn declared_above(def: &HirTypeDef) -> &[TypeId] {
     match def {
         HirTypeDef::Class { traits, .. } | HirTypeDef::Exception { traits, .. } => traits,
-        HirTypeDef::Struct { implements, .. } | HirTypeDef::Enum { implements, .. } => implements,
+        HirTypeDef::Struct { traits, .. } | HirTypeDef::Enum { traits, .. } => traits,
         HirTypeDef::Trait { extends, .. } => extends,
         HirTypeDef::Alias { .. } => &[],
     }

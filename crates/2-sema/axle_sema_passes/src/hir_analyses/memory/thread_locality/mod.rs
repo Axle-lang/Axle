@@ -545,7 +545,7 @@ mod tests {
                     span: sp(),
                 },
             ],
-            implements: vec![],
+            traits: vec![],
             methods: vec![],
             span: sp(),
         };
@@ -842,7 +842,7 @@ mod tests {
     /// `Shared<Table>`, which both threads then count: `Table` must stay
     /// atomic, though it appears in no type that crosses the launch.
     #[test]
-    fn test_thread_locality_shared_held_by_an_implementer_of_a_launched_trait_is_escaping() {
+    fn test_thread_locality_shared_held_by_a_declarer_of_a_launched_trait_is_escaping() {
         let mut p = HirProgram::new();
         let table = p.push_type(class_def("Table", vec![]));
         let job = p.push_type(trait_def("Job", Vec::new()));
@@ -857,7 +857,7 @@ mod tests {
         run(&mut p);
         assert!(
             !p.thread_local_shared_classes.contains(&table),
-            "an implementer of the launched trait holds `Table` through a shared handle"
+            "a declarer of the launched trait holds `Table` through a shared handle"
         );
     }
 
@@ -947,13 +947,13 @@ mod tests {
         run(&mut p);
         assert!(
             p.thread_local_shared_classes.contains(&table),
-            "no implementer of the launched trait reaches `Table`"
+            "no declarer of the launched trait reaches `Table`"
         );
     }
 
     /// The refusal says which declared type the class stands behind.
     #[test]
-    fn test_thread_locality_refusal_names_the_declared_type_an_implementer_stands_behind() {
+    fn test_thread_locality_refusal_names_the_declared_type_a_declarer_stands_behind() {
         let mut p = HirProgram::new();
         let job = p.push_type(trait_def("Job", Vec::new()));
         let work = p.push_type(class_under("Work", None, vec![job], Vec::new()));
@@ -1117,7 +1117,7 @@ mod tests {
                 discriminant: 0,
                 span: sp(),
             }],
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             span: sp(),
         });
@@ -1139,7 +1139,7 @@ mod tests {
         let pair = p.push_type(HirTypeDef::Struct {
             name: "Pair".into(),
             fields: vec![heap_shared_field("table", table)],
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
             type_args: Vec::new(),
@@ -1279,7 +1279,7 @@ mod tests {
     /// A spawn through a trait method runs the implementer's body, so the
     /// body's parameters escape. The launch names only the trait.
     #[test]
-    fn test_thread_locality_trait_method_spawn_seeds_the_implementer_signature() {
+    fn test_thread_locality_trait_method_spawn_seeds_the_declarer_signature() {
         let mut p = HirProgram::new();
         let table = p.push_type(class_def("Table", vec![]));
         let job = p.push_type(trait_def("Job", Vec::new()));
@@ -1306,7 +1306,7 @@ mod tests {
         run(&mut p);
         assert!(
             !p.thread_local_shared_classes.contains(&table),
-            "the implementer's parameter is a `Shared<Table>` on another thread"
+            "the declarer's parameter is a `Shared<Table>` on another thread"
         );
     }
 

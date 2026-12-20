@@ -13,8 +13,8 @@ mod policy;
 mod registry;
 
 pub(crate) use hierarchy::{
-    catch_accepts, descendants, exception_registrations, has_subclass, trait_destroy_fn,
-    trait_dispatch_rows, trait_implementers,
+    catch_accepts, descendants, exception_registrations, has_subclass, trait_declarers,
+    trait_destroy_fn, trait_dispatch_rows,
 };
 pub(crate) use layout::{
     field_count, field_slot, field_slots, field_type, has_inlined_children, inlined_child,

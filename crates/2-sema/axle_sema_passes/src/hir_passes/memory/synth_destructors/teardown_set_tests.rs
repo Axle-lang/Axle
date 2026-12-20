@@ -70,7 +70,7 @@ fn push_struct(program: &mut HirProgram, name: &str, fields: Vec<HirField>) -> T
     program.push_type(HirTypeDef::Struct {
         name: name.to_string(),
         fields,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         type_params: Vec::new(),
         type_args: Vec::new(),
@@ -163,7 +163,7 @@ fn push_enum(program: &mut HirProgram, payload: HirType) -> TypeId {
             discriminant: 0,
             span: span(),
         }],
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         span: span(),
     })

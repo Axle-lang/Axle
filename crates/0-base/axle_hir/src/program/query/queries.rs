@@ -11,7 +11,7 @@ use axle_hir_core::naming;
 
 use crate::program::{HirFunction, HirLambda, HirProgram, HirTypeDef, TraitDefaultImpl};
 
-use super::trait_queries::{class_implements, collect_trait_closure};
+use super::trait_queries::{class_declares_trait, collect_trait_closure};
 
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
@@ -241,8 +241,8 @@ impl HirProgram {
     /// late sema checkers (which hold only a `&[(TypeId, HirTypeDef)]`,
     /// not a `&HirProgram`) and this method share one algorithm — a
     /// single SSOT, a single depth cap.
-    pub fn class_implements(&self, class_id: TypeId, iface: TypeId) -> bool {
-        class_implements(&self.types, class_id, iface)
+    pub fn class_declares_trait(&self, class_id: TypeId, iface: TypeId) -> bool {
+        class_declares_trait(&self.types, class_id, iface)
     }
 
     /// Every trait in `class_id`'s implements closure: each trait the class
@@ -254,7 +254,7 @@ impl HirProgram {
     /// contract a class must satisfy and the `(trait, class)` dispatch rows
     /// emitted for it are taken over identical trait sets and can never
     /// diverge.
-    pub fn implemented_trait_closure(&self, class_id: TypeId) -> Vec<TypeId> {
+    pub fn declared_trait_closure(&self, class_id: TypeId) -> Vec<TypeId> {
         let mut out: Vec<TypeId> = Vec::new();
         for cls in self.base_chain(class_id) {
             if let HirTypeDef::Class { traits, .. } | HirTypeDef::Exception { traits, .. } =
@@ -604,7 +604,7 @@ mod tests {
     }
 
     #[test]
-    fn test_class_implements_transitive_through_base_chain() {
+    fn test_class_declares_trait_transitive_through_base_chain() {
         let mut p = HirProgram::new();
         let iface = p.push_type(HirTypeDef::Trait {
             name: "Closeable".into(),
@@ -637,9 +637,12 @@ mod tests {
             span: Span::dummy(),
             facts: Default::default(),
         });
-        assert!(p.class_implements(base, iface), "base implements directly");
         assert!(
-            p.class_implements(derived, iface),
+            p.class_declares_trait(base, iface),
+            "base declares directly"
+        );
+        assert!(
+            p.class_declares_trait(derived, iface),
             "derived inherits the implementation through its base chain"
         );
     }
@@ -648,7 +651,7 @@ mod tests {
     /// a class declaring only the derived trait still implements every
     /// trait that derived trait extends.
     #[test]
-    fn test_class_implements_transitive_through_trait_extends() {
+    fn test_class_declares_trait_transitive_through_trait_extends() {
         let mut p = HirProgram::new();
         let root = p.push_type(trait_def("Closeable", Vec::new()));
         let derived = p.push_type(trait_def("Resource", vec![root]));
@@ -665,15 +668,15 @@ mod tests {
             facts: Default::default(),
         });
         assert!(
-            p.class_implements(class, derived),
+            p.class_declares_trait(class, derived),
             "the directly declared trait is implemented"
         );
         assert!(
-            p.class_implements(class, root),
-            "Resource extends Closeable, so the class implements Closeable transitively"
+            p.class_declares_trait(class, root),
+            "Resource extends Closeable, so the class declares Closeable transitively"
         );
         assert!(
-            !p.class_implements(class, TypeId::new(999)),
+            !p.class_declares_trait(class, TypeId::new(999)),
             "an unrelated trait id is not implemented"
         );
     }

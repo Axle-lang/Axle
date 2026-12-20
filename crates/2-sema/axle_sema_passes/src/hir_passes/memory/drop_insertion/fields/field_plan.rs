@@ -747,7 +747,7 @@ mod tests {
                 span: sp(),
                 visibility: Visibility::Public,
             }],
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
             type_args: Vec::new(),

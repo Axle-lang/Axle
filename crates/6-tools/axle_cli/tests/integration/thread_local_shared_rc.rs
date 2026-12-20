@@ -94,7 +94,7 @@ fn test_class_held_behind_a_launched_trait_keeps_the_atomic_strong_count() {
         let ir = emit_ir(&sample, opt).expect("emit IR");
         assert!(
             has_strong_count_atomicrmw(&ir),
-            "{opt:?}: a class an implementer of a launched trait holds through a \
+            "{opt:?}: a class a declarer of a launched trait holds through a \
              shared handle must keep the atomic strong-count path"
         );
     }

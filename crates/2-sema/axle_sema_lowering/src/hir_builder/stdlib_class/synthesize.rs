@@ -138,7 +138,7 @@ impl ClassSite<'_> {
         // declares.
         let traits: Vec<TypeId> = self
             .export
-            .implements
+            .traits
             .iter()
             .filter_map(|trait_name| {
                 ctx.naming

@@ -85,7 +85,7 @@ pub struct OwnershipFacts {
     trait_rows: TraitRows,
     /// Whether `trait_rows` is every implementer the value will ever meet
     /// ([`OwnershipFacts::lends_arg`]).
-    implementers: ImplementerSet,
+    declarers: ImplementerSet,
     /// What each function does with its receiver, indexed by `FunctionId.0`:
     /// the stamp `hir_passes::memory::retention` wrote
     /// ([`HirFunction::receiver_retention`]),
@@ -183,7 +183,7 @@ impl OwnershipFacts {
             value_types,
             inert_value_types,
             trait_rows,
-            implementers: ImplementerSet::of(program),
+            declarers: ImplementerSet::of(program),
             receivers,
             results,
         }

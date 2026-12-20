@@ -122,7 +122,7 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
         HirTypeDef::Struct {
             name,
             fields,
-            implements,
+            traits,
             ..
         } => {
             let _ = write!(out, "Struct {{ name: {:?}, fields: [", name);
@@ -132,7 +132,7 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
                 }
                 let _ = write!(out, "{}: {}", f.name, pretty_type(&program.types, &f.ty));
             }
-            let _ = write!(out, "], implements: {} ifaces }}", implements.len());
+            let _ = write!(out, "], traits: {} traits }}", traits.len());
         }
         HirTypeDef::Class {
             name,

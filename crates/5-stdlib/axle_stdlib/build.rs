@@ -1050,7 +1050,7 @@ fn prediscover_stdlib_classes(
                 Some(AxleType::Named { name, .. }) => vec![name.clone()],
                 _ => Vec::new(),
             };
-            let implements: Vec<String> = c
+            let traits: Vec<String> = c
                 .traits
                 .iter()
                 .filter_map(|iface| match iface {
@@ -1063,7 +1063,7 @@ fn prediscover_stdlib_classes(
                 fields,
                 methods,
                 extends,
-                implements,
+                traits,
                 ctor_params,
                 ctor_param_names,
                 ctor_throws,

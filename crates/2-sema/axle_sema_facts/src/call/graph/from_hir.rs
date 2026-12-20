@@ -632,7 +632,7 @@ fn ask(s : Speaker) : i64 {
             .functions
             .iter()
             .position(|f| f.name.contains("speak"))
-            .expect("the implementor's `speak` body");
+            .expect("the declarer's `speak` body");
 
         // The rows are this test's *premise*, not its subject: what is under
         // test is that `Expand` turns a slot into the edges a row names. Built

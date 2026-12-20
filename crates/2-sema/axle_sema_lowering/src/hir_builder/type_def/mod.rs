@@ -183,7 +183,7 @@ mod tests {
             fields: vec![field("x", AxleType::I32), field("y", AxleType::I32)],
             methods: vec![],
             generic_params: vec![],
-            implements: vec![],
+            traits: vec![],
             extern_abi: None,
             annotations: vec![],
         };
@@ -208,7 +208,7 @@ mod tests {
         let decl = EnumDecl {
             name: "Color".into(),
             backing: None,
-            implements: vec![],
+            traits: vec![],
             variants: vec![
                 EnumVariant {
                     name: "Red".into(),
@@ -257,7 +257,7 @@ mod tests {
             fields: vec![field("x", AxleType::I32), field("x", AxleType::F64)],
             methods: vec![],
             generic_params: vec![],
-            implements: vec![],
+            traits: vec![],
             extern_abi: None,
             annotations: vec![],
         };
@@ -275,7 +275,7 @@ mod tests {
         let decl = EnumDecl {
             name: "Bad".into(),
             backing: None,
-            implements: vec![],
+            traits: vec![],
             variants: vec![
                 EnumVariant {
                     name: "A".into(),

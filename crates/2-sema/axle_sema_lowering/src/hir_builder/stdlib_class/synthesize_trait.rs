@@ -142,20 +142,20 @@ pub(in crate::hir_builder) fn synthesize_trait(
 /// pulls the implementors in. Called from the dispatch call site to stay
 /// scoped to this trait (no cascade into parents); already-registered
 /// classes are a no-op via `synthesize`.
-pub(in crate::hir_builder) fn synthesize_implementors(
+pub(in crate::hir_builder) fn synthesize_declarers(
     ctx: &mut LowerCtx,
     iface_name: &str,
     span: Span,
 ) {
-    let implementors: Vec<String> = ctx
+    let declarers: Vec<String> = ctx
         .stdlib_meta
         .modules
         .iter()
         .flat_map(|m| m.hir.classes.iter())
-        .filter(|c| c.implements.iter().any(|i| i == iface_name))
+        .filter(|c| c.traits.iter().any(|i| i == iface_name))
         .map(|c| c.name.clone())
         .collect();
-    for name in implementors {
+    for name in declarers {
         let _ = super::synthesize(ctx, &name, span);
     }
 }
@@ -200,7 +200,7 @@ pub(in crate::hir_builder) fn synthesize_enum(
         name: enum_name.to_string(),
         backing,
         variants,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         span,
     });

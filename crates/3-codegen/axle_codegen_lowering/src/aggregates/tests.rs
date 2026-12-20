@@ -89,7 +89,7 @@ fn scoped_path_carries_the_stamped_discriminant() {
     let color_id = hir.add_type(HirTypeDef::Enum {
         name: "Color".into(),
         backing: HirType::I32,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         variants: vec![
             HirEnumVariant {
@@ -129,7 +129,7 @@ fn scoped_path_variants_carry_distinct_discriminants() {
     let status_id = hir.add_type(HirTypeDef::Enum {
         name: "Status".into(),
         backing: HirType::I32,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         variants: vec![
             HirEnumVariant {
@@ -946,7 +946,7 @@ fn enum_target_ctor_ir(fields: Vec<HirType>, payload: Vec<HirExpr>) -> String {
     let enum_id = hir.add_type(HirTypeDef::Enum {
         name: "E".into(),
         backing: HirType::I32,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         variants: vec![
             HirEnumVariant {

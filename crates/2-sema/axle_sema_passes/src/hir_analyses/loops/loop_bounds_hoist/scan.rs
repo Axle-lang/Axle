@@ -474,7 +474,7 @@ mod tests {
         assert_eq!(
             scanned(&one_unstable, 0).relocator,
             Some(CALL_MAY_MOVE_AN_ARRAY),
-            "one implementer with no stable verdict keeps the guard"
+            "one declarer with no stable verdict keeps the guard"
         );
         assert_eq!(
             scanned(&all_stable, 1).relocator,
@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(
             scanned(&program_with(StableCallees::default(), vec![]), 0).relocator,
             Some(CALL_MAY_MOVE_AN_ARRAY),
-            "a trait nobody implements names no body"
+            "a trait nobody declares names no body"
         );
     }
 

@@ -405,7 +405,7 @@ fn class_export(
         fields: export_fields(hir, fields),
         methods: method_names,
         extends: transitive_extends(hir, *base),
-        implements: traits
+        traits: traits
             .iter()
             .filter_map(|i| type_name_of(hir, *i))
             .collect(),

@@ -174,7 +174,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
     let type_id = program.push_type(HirTypeDef::Struct {
         name,
         fields,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         // A coroutine frame is synthesised per concrete function, so it is
         // never generic: the resume machine addresses its fields by index.

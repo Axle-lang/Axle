@@ -78,7 +78,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // An unresolved name is a table inconsistency, not a user error; report what is known.
         let class_name = type_name(&program.types, class_id).unwrap_or("<class>");
         let trait_name = type_name(&program.types, trait_id).unwrap_or("<trait>");
-        errors.push(SemanticError::handle_class_implements_trait(
+        errors.push(SemanticError::handle_class_declares_trait(
             class_name, trait_name, span,
         ));
     }
@@ -203,7 +203,7 @@ mod tests {
     /// The rejected shape: a call dispatches through the trait, and the
     /// implementor is a handle.
     #[test]
-    fn test_dispatched_trait_with_a_handle_implementor_is_rejected() {
+    fn test_dispatched_trait_with_a_handle_declarer_is_rejected() {
         let mut errors = Vec::new();
         check(&program_with(true), &mut errors);
         assert_eq!(errors.len(), 1, "expected one E0610, got: {errors:?}");
@@ -217,7 +217,7 @@ mod tests {
     /// the declaration would take that check away to prevent a call nobody
     /// makes.
     #[test]
-    fn test_undispatched_trait_with_a_handle_implementor_is_accepted() {
+    fn test_undispatched_trait_with_a_handle_declarer_is_accepted() {
         let mut errors = Vec::new();
         check(&program_with(false), &mut errors);
         assert!(
@@ -247,7 +247,7 @@ mod tests {
 
     /// A second handle class implementing `trait_id`, registered as a stdlib
     /// handle and given the dispatch row the vtable build would have written.
-    fn register_handle_implementor(p: &mut HirProgram, trait_id: TypeId) -> TypeId {
+    fn register_handle_declarer(p: &mut HirProgram, trait_id: TypeId) -> TypeId {
         let class_id = p.push_type(HirTypeDef::Class {
             name: "NativeSource".into(),
             base: None,
@@ -269,7 +269,7 @@ mod tests {
     /// The verdict is on the pair: a handle set that does not name the class
     /// holding the dispatched trait's row leaves that row alone.
     #[test]
-    fn test_dispatched_trait_with_a_non_handle_implementor_is_accepted() {
+    fn test_dispatched_trait_with_a_non_handle_declarer_is_accepted() {
         const UNRELATED_CLASS: u32 = 99;
         let mut p = program_with(true);
         p.stdlib_handle_classes.clear();
@@ -309,10 +309,10 @@ mod tests {
     /// One E0610 per offending pair: two handle implementors of a dispatched trait
     /// are two conflicts, not one report folded over the trait.
     #[test]
-    fn test_dispatched_trait_with_two_handle_implementors_emits_two_e0610() {
+    fn test_dispatched_trait_with_two_handle_declarers_emits_two_e0610() {
         let mut p = program_with(true);
         let sink = TypeId::new(0);
-        register_handle_implementor(&mut p, sink);
+        register_handle_declarer(&mut p, sink);
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert_eq!(errors.len(), 2, "{errors:?}");

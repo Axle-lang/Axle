@@ -16,7 +16,7 @@ pub struct StructDecl {
     pub methods: Vec<FunctionDecl>,
     pub generic_params: Vec<GenericParam>,
     /// The traits the `:` list names (`struct Rect : Area { … }`).
-    pub implements: Vec<String>,
+    pub traits: Vec<String>,
     /// `extern "C" struct Name { … }` — the layout is that ABI's, so nothing
     /// may reorder its fields or fold a child into it. What the marker is to a
     /// call, it is here to a layout: a declaration that the shape belongs to

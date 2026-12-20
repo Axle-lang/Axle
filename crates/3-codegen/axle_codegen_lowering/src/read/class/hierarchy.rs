@@ -42,7 +42,7 @@ pub(crate) fn base_chain<'cg>(
 /// The concrete implementers of trait `id`, the tag set an `x is id` test
 /// accepts (`hir_analyses::trait_impl_closure`). An empty closure folds the
 /// check to a constant `false`.
-pub(crate) fn trait_implementers(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> Vec<TypeId> {
+pub(crate) fn trait_declarers(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> Vec<TypeId> {
     cg.hir.trait_impl_closure(id)
 }
 

@@ -281,7 +281,7 @@ impl OwnershipFacts {
 
     /// A trait slot whose implementers this program does not hold whole.
     fn is_open_trait_slot(&self, target: &HirCallTarget) -> bool {
-        self.implementers == ImplementerSet::Open
+        self.declarers == ImplementerSet::Open
             && matches!(target, HirCallTarget::TraitMethod { .. })
     }
 }
@@ -366,7 +366,7 @@ fn main() : i32 { return 0; }
     }
 
     #[test]
-    fn test_holders_of_a_slot_with_only_reading_implementers_is_nobody() {
+    fn test_holders_of_a_slot_with_only_reading_declarers_is_nobody() {
         let (program, facts) = facts_of(SLOT);
         assert!(facts.slot_bodies(&tap_slot(&program)).is_some());
         assert_eq!(
@@ -378,7 +378,7 @@ fn main() : i32 { return 0; }
     /// One implementer that is `async` moves its arguments into a coroutine
     /// frame, whichever body the slot runs.
     #[test]
-    fn test_retains_arg_async_joins_a_slot_over_an_async_implementer() {
+    fn test_retains_arg_async_joins_a_slot_over_an_async_declarer() {
         let (program, mut facts) = facts_of(SLOT);
         let body = function_index(&program, "tap");
         facts.is_async[body] = true;
@@ -394,7 +394,7 @@ fn main() : i32 { return 0; }
     /// One implementer that moves the argument into a container slot keeps it
     /// alive in that container.
     #[test]
-    fn test_moves_into_container_joins_a_slot_over_a_consuming_implementer() {
+    fn test_moves_into_container_joins_a_slot_over_a_consuming_declarer() {
         let (program, mut facts) = facts_of(SLOT);
         let body = function_index(&program, "tap");
         facts.container_move[body][1] = ContainerMove::Consumes;
@@ -407,7 +407,7 @@ fn main() : i32 { return 0; }
     /// The controls: the same slot with every implementer reading lends, in a
     /// build that holds the whole program.
     #[test]
-    fn test_lends_arg_a_slot_with_only_reading_implementers_lends_in_a_closed_build() {
+    fn test_lends_arg_a_slot_with_only_reading_declarers_lends_in_a_closed_build() {
         let (program, facts) = facts_of(SLOT);
         assert!(facts.lends_arg(&tap_slot(&program), 1, &HirType::I32));
     }

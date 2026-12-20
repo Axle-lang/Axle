@@ -37,10 +37,10 @@ pub(super) fn class_traits<'a>(c: &ClassDecl, scope: &TraitScope<'a, '_>) -> Vec
 /// `supertraits`. A value type carries no base chain, so the names are already
 /// the seeds.
 pub(super) fn value_traits<'a>(
-    implements: &[String],
+    traits: &[String],
     scope: &TraitScope<'a, '_>,
 ) -> Vec<VisibleTrait<'a>> {
-    reachable(implements.iter().cloned(), scope)
+    reachable(traits.iter().cloned(), scope)
 }
 
 /// The traits reachable from `seeds` through `supertraits`, resolved by `scope`.

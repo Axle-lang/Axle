@@ -365,7 +365,7 @@ fn test_match_enum_missing_variant_named() {
     let enum_id = ctx.program.push_type(HirTypeDef::Enum {
         name: "Color".into(),
         backing: HirType::I32,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         variants: vec![variant("Red", 0), variant("Green", 1), variant("Blue", 2)],
         span: sp(),
@@ -427,7 +427,7 @@ fn nullable_enum_scrutinee(ctx: &mut LowerCtx) -> Expression {
     let enum_id = ctx.program.push_type(HirTypeDef::Enum {
         name: "Color".into(),
         backing: HirType::I32,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         variants: vec![variant("Red", 0), variant("Green", 1), variant("Blue", 2)],
         span: sp(),

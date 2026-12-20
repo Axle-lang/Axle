@@ -52,7 +52,7 @@ pub enum ErrorCode {
     E0019, // Integer division by zero (literal RHS)
     E0021, // Unreachable code after a terminator
     E0022, // retired: instantiate abstract class
-    E0026, // Class implements a trait but is missing one of its methods
+    E0026, // Class declares a trait but is missing one of its methods
     E0027, // Static member reached with `.` instead of `::`
     E0028, // Cross-crate item exists but is not `pub`
     E0029, // Class method signature does not match the trait contract

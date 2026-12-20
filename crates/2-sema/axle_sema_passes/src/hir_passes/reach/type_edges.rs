@@ -102,12 +102,12 @@ impl TypeEdges {
     fn note_trait_dispatch(&mut self, program: &HirProgram) {
         let rows = TraitRows::of(program);
         for trait_id in rows.traits() {
-            let implementer_rows = rows.rows_of(trait_id).unwrap_or_default();
-            for function in implementer_rows.iter().flatten() {
+            let declarer_rows = rows.rows_of(trait_id).unwrap_or_default();
+            for function in declarer_rows.iter().flatten() {
                 self.keep_function(trait_id, *function);
             }
-            for implementer in program.trait_impl_closure(trait_id) {
-                self.name_type(trait_id, implementer);
+            for declarer in program.trait_impl_closure(trait_id) {
+                self.name_type(trait_id, declarer);
             }
         }
         for method in &program.impl_methods {

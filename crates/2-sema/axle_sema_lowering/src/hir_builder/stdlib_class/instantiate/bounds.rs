@@ -314,7 +314,7 @@ fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
 pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
     let arg_class = arg_class_id(arg);
     let by_impl = arg_class
-        .map(|c| program::class_implements(&ctx.program.types, c, bound))
+        .map(|c| program::class_declares_trait(&ctx.program.types, c, bound))
         .unwrap_or(false);
     let by_header = match arg {
         HirType::User(id) => ctx.program.value_type_trait_closure(*id).contains(&bound),

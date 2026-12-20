@@ -469,7 +469,7 @@ mod tests {
         ctx.program.push_type(HirTypeDef::Enum {
             name: "Opt".into(),
             backing: HirType::I32,
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             variants: vec![HirEnumVariant {
                 name: "Some".into(),

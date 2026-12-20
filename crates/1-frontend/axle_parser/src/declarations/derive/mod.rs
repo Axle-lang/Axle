@@ -259,7 +259,7 @@ mod tests {
     fn test_derive_on_exception_is_error() {
         assert!(
             parse("@derive(Eq) exception Boom { code : i32, }").is_err(),
-            "an exception implements no trait, so its @derive must be refused"
+            "an exception declares no trait, so its @derive must be refused"
         );
     }
 }

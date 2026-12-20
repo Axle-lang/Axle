@@ -476,7 +476,7 @@ mod tests {
                 name: "Ev".into(),
                 backing: HirType::I32,
                 variants: Vec::new(),
-                implements: Vec::new(),
+                traits: Vec::new(),
                 methods: Vec::new(),
                 span: Span::dummy(),
             },
@@ -567,7 +567,7 @@ mod tests {
         HirTypeDef::Struct {
             name: name.to_string(),
             fields,
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
             type_args: Vec::new(),
@@ -581,7 +581,7 @@ mod tests {
             name: "E".to_string(),
             backing: HirType::I32,
             variants,
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             span: Span::dummy(),
         }

@@ -99,9 +99,7 @@ pub(in crate::hir_builder) fn lower_class_inheritance(
             SupertypeKind::Trait => traits.push(supertype.id),
             SupertypeKind::Class => {
                 let named = ctx.pretty_type_id(supertype.id);
-                ctx.err(SemanticError::class_in_implemented_list(
-                    decl.name, &named, span,
-                ));
+                ctx.err(SemanticError::class_in_trait_list(decl.name, &named, span));
             }
         }
     }

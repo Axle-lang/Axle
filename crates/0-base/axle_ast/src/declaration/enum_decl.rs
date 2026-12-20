@@ -21,7 +21,7 @@ pub struct EnumDecl {
     /// name — resolved to `TypeId`s at lowering. Mirrors the struct-body
     /// `:` list; the enum value is boxed into a tagged class-box
     /// when it flows into a trait-typed slot.
-    pub implements: Vec<String>,
+    pub traits: Vec<String>,
     /// Whether the parser added the `from(raw)` conversion to `methods`.
     pub raw_conversion: RawConversion,
 }

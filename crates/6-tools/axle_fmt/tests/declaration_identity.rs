@@ -293,7 +293,7 @@ fn declaration_line(decl: &Declaration) -> String {
                 .iter()
                 .map(|g| (&g.name, &g.constraints, &g.constraint_args))
                 .collect::<Vec<_>>(),
-            s.implements,
+            s.traits,
             s.extern_abi,
             s.fields
                 .iter()
@@ -352,7 +352,7 @@ fn declaration_line(decl: &Declaration) -> String {
             "enum {} {:?} {:?} variants=[{}] methods=[{}]",
             e.name,
             e.backing,
-            e.implements,
+            e.traits,
             e.variants
                 .iter()
                 .map(|v| format!("{} {:?} d={}", v.name, v.fields, v.discriminant.is_some()))

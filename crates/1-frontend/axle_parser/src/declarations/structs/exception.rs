@@ -33,7 +33,7 @@ impl Parser {
         // root is the one declaration that cannot — a type never derives
         // itself — so it is base-less (`HirTypeDef::Exception { base: None }`).
         let written_base = self.parse_extends()?;
-        let traits = self.parse_implemented_traits()?;
+        let traits = self.parse_declared_traits()?;
         let base = match written_base {
             Some(base) => Some(base),
             None if name == exception_name::BASE => None,

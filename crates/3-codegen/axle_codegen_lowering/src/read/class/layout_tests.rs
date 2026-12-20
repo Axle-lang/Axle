@@ -86,7 +86,7 @@ fn fixture() -> HirProgram {
     hir.add_type(HirTypeDef::Struct {
         name: "Record".into(),
         fields: vec![field("a", HirType::I32), field("b", HirType::I64)],
-        implements: vec![],
+        traits: vec![],
         methods: vec![],
         type_params: vec![],
         type_args: vec![],

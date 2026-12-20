@@ -53,7 +53,7 @@ fn test_declaration_struct() {
         fields: vec![field],
         methods: vec![],
         generic_params: vec![],
-        implements: vec![],
+        traits: vec![],
         extern_abi: None,
         annotations: vec![],
     };
@@ -101,7 +101,7 @@ fn test_declaration_enum() {
         backing: None,
         variants: vec![variant],
         methods: vec![],
-        implements: vec![],
+        traits: vec![],
         raw_conversion: RawConversion::NotOffered,
     };
 

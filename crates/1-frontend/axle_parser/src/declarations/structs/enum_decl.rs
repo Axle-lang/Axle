@@ -30,7 +30,7 @@ impl Parser {
         // `enum E as i32 : Area, Serialize` — the representation after `as`,
         // the traits after `:`.
         let backing = self.parse_enum_backing()?;
-        let implements = self.parse_enum_traits()?;
+        let traits = self.parse_enum_traits()?;
 
         self.expect(Token::LBrace)?;
         let mut variants = vec![];
@@ -60,7 +60,7 @@ impl Parser {
             backing,
             variants,
             methods,
-            implements,
+            traits,
             raw_conversion: RawConversion::NotOffered,
         };
         self.offer_raw_conversion(&mut decl, decl_span)?;
@@ -82,9 +82,9 @@ impl Parser {
     /// primitive written after `:` is the representation in the place it used
     /// to take, refused by name with the `as` spelling.
     fn parse_enum_traits(&mut self) -> Result<Vec<String>, ParseError> {
-        let mut implements = vec![];
+        let mut traits = vec![];
         if !self.match_token(&Token::Colon) {
-            return Ok(implements);
+            return Ok(traits);
         }
         loop {
             if Self::is_type_token(&self.peek()) {
@@ -93,12 +93,12 @@ impl Parser {
                     messages::HINT_ENUM_BACKING_AFTER_COLON,
                 ));
             }
-            implements.push(self.expect_identifier()?);
+            traits.push(self.expect_identifier()?);
             if !self.match_token(&Token::Comma) {
                 break;
             }
         }
-        Ok(implements)
+        Ok(traits)
     }
 
     /// Parse one enum-body member — a method (`fn` shape) or a variant.

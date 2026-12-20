@@ -22,7 +22,11 @@ use crate::program::{HirProgram, HirTypeDef};
 /// against a malformed cyclic HIR; the trait `extends` graph terminates
 /// by visited-set in [`trait_chain_reaches`], matching
 /// [`collect_trait_closure`] so the two never disagree on trait reachability.
-pub fn class_implements(types: &[(TypeId, HirTypeDef)], class_id: TypeId, iface: TypeId) -> bool {
+pub fn class_declares_trait(
+    types: &[(TypeId, HirTypeDef)],
+    class_id: TypeId,
+    iface: TypeId,
+) -> bool {
     let def = |id: TypeId| types.get(id.0 as usize).map(|(_, d)| d);
     let mut cur = Some(class_id);
     for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {

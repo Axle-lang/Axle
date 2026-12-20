@@ -200,10 +200,8 @@ impl HirProgram {
     /// [`Self::implemented_trait_closure`]) or other kinds. Both value-type
     /// conformance and value→trait boxing iterate this one set.
     pub fn value_type_trait_closure(&self, id: TypeId) -> Vec<TypeId> {
-        let implements = match self.type_def(id) {
-            HirTypeDef::Struct { implements, .. } | HirTypeDef::Enum { implements, .. } => {
-                implements
-            }
+        let traits = match self.type_def(id) {
+            HirTypeDef::Struct { traits, .. } | HirTypeDef::Enum { traits, .. } => traits,
             HirTypeDef::Class { .. }
             | HirTypeDef::Exception { .. }
             | HirTypeDef::Trait { .. }
@@ -211,7 +209,7 @@ impl HirProgram {
         };
 
         let mut out: Vec<TypeId> = Vec::new();
-        for &i in implements {
+        for &i in traits {
             program::collect_trait_closure(self, i, &mut out);
         }
         out
@@ -299,11 +297,11 @@ mod tests {
         }
     }
 
-    fn struct_def(name: &str, implements: Vec<TypeId>, methods: Vec<FunctionId>) -> HirTypeDef {
+    fn struct_def(name: &str, traits: Vec<TypeId>, methods: Vec<FunctionId>) -> HirTypeDef {
         HirTypeDef::Struct {
             name: name.to_string(),
             fields: Vec::new(),
-            implements,
+            traits,
             methods,
             type_params: Vec::new(),
             type_args: Vec::new(),

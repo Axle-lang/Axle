@@ -84,7 +84,7 @@ pub(crate) fn trait_method_call(
     // `extends`. This call site may be the only mention of them.
     if let HirTypeDef::Trait { name, .. } = ctx.program.type_def(iface_id) {
         let iface_name = name.clone();
-        stdlib_class::synthesize_implementors(ctx, &iface_name, method_span);
+        stdlib_class::synthesize_declarers(ctx, &iface_name, method_span);
     }
 
     let mut user_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();

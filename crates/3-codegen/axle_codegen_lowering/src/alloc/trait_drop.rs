@@ -100,8 +100,8 @@ fn emit_dispatch<'ctx, 'hir>(
     trait_id: TypeId,
     ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
-    let implementers = read::class::trait_implementers(cg, trait_id);
-    if implementers.is_empty() {
+    let declarers = read::class::trait_declarers(cg, trait_id);
+    if declarers.is_empty() {
         return Err(internal_err(msg::TRAIT_DROP_NO_IMPLEMENTORS));
     }
 
@@ -118,7 +118,7 @@ fn emit_dispatch<'ctx, 'hir>(
     let default_bb = cg.ir().append(labels::LL_TRAIT_DROP_DEFAULT)?;
     let merge_bb = switch.cont();
 
-    for class in implementers {
+    for class in declarers {
         // Keyed by the implementing class's runtime tag, the value its
         // allocation stamped. A value box has a class of its own and is freed
         // the same way: its destructor runs when one is registered, then the

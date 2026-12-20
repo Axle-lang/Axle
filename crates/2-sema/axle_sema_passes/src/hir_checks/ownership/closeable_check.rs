@@ -94,7 +94,7 @@ impl ProgramCheck<'_> {
         // The compiler already emits the release of a handle class with a
         // registered teardown; see the module doc.
         self.program.stdlib_handle_teardown(class).is_none()
-            && self.program.class_implements(class, self.closeable_id)
+            && self.program.class_declares_trait(class, self.closeable_id)
     }
 
     /// The bindings of `f` that owe a release, in declaration order: locals

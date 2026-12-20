@@ -208,7 +208,7 @@ mod tests {
             name: "Colour".into(),
             backing: HirType::I32,
             variants: Vec::new(),
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             span: Span::dummy(),
         });
@@ -368,7 +368,7 @@ mod tests {
         let point = p.push_type(HirTypeDef::Struct {
             name: "Point".into(),
             fields: vec![bounded_field("x", window)],
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
             type_args: Vec::new(),
@@ -423,7 +423,7 @@ mod tests {
         let point = p.push_type(HirTypeDef::Struct {
             name: "Point".into(),
             fields: Vec::new(),
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
             type_args: Vec::new(),
@@ -451,7 +451,7 @@ mod tests {
         let point = p.push_type(HirTypeDef::Struct {
             name: "Point".into(),
             fields: Vec::new(),
-            implements: vec![shape],
+            traits: vec![shape],
             methods: Vec::new(),
             type_params: Vec::new(),
             type_args: Vec::new(),

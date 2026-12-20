@@ -148,7 +148,7 @@ fn honours_a_trait_contract(ctx: &LowerCtx, method: &str, owner: Option<TypeId>)
         return false;
     };
     ctx.program
-        .implemented_trait_closure(owner)
+        .declared_trait_closure(owner)
         .into_iter()
         .any(|t| match ctx.program.type_def(t) {
             HirTypeDef::Trait { methods, .. } => methods.iter().any(|m| m.name == method),

@@ -671,7 +671,7 @@ mod tests {
                     discriminant: 0,
                     span,
                 }],
-                implements: Vec::new(),
+                traits: Vec::new(),
                 methods: Vec::new(),
                 span,
             },

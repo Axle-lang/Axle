@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0609
-// An `exception` may not implement a trait. An exception stores its
+// An `exception` may not declare a trait. An exception stores its
 // `__type_id` RTTI tag in a trailing slot (the fixed runtime
 // `ExceptionPayload` ABI), whereas trait dispatch reads the tag from the
 // leading header slot — so a trait call on an exception implementor would

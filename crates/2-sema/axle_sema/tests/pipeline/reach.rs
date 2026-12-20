@@ -89,7 +89,7 @@ fn test_reach_program_without_an_entry_point_drops_nothing() {
 /// nothing constructs here is kept with the one that is, because the dispatch
 /// names both. A trait nothing mentions keeps nothing.
 #[test]
-fn test_reach_trait_call_keeps_every_implementer_and_an_unmentioned_trait_none() {
+fn test_reach_trait_call_keeps_every_declarer_and_an_unmentioned_trait_none() {
     let program = analyze_for_a_binary(
         "trait Shape { fn area(self) : i64; }
          trait Idle { fn rest(self) : i64; }

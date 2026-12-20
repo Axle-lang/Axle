@@ -104,9 +104,9 @@ fn returned_int(f: &HirFunction) -> Option<i128> {
         .or_else(|| f.body.result.as_deref().and_then(|e| literal(&e.kind)))
 }
 
-fn row(hir: &HirProgram, trait_id: TypeId, implementer: TypeId) -> Vec<FunctionId> {
+fn row(hir: &HirProgram, trait_id: TypeId, declarer: TypeId) -> Vec<FunctionId> {
     hir.trait_dispatch_rows
-        .get(&(trait_id, implementer))
+        .get(&(trait_id, declarer))
         .cloned()
         .unwrap_or_else(|| panic!("no dispatch row for the pair"))
 }
@@ -199,7 +199,7 @@ class Second : Widget { pub fn measure(self) : i32 { return 3; } }
             graft
         })
         .collect();
-    assert_ne!(grafts[0], grafts[1], "a graft is per implementer");
+    assert_ne!(grafts[0], grafts[1], "a graft is per declarer");
 }
 
 /// A subclass of a dependent class reaches the base's graft through its chain.

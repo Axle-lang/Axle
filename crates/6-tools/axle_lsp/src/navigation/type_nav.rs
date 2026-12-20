@@ -48,7 +48,7 @@ pub fn implementation_at(doc: &Document, uri: &Url, position: Position) -> Optio
         .named_type_id()
         .or_else(|| expr.ty.peel_class_id_through_future())?;
 
-    let out: Vec<Location> = implementors(unit.hir, target)
+    let out: Vec<Location> = declarers(unit.hir, target)
         .into_iter()
         .filter_map(|tid| unit.location_of(unit.hir.type_def_span(tid)?, uri))
         .collect();
@@ -63,7 +63,7 @@ pub fn implementation_at(doc: &Document, uri: &Url, position: Position) -> Optio
 /// it is not listed: the template already answers, and the instance would
 /// repeat the template's declaration site as a second location (and a second
 /// count on the code lens).
-pub fn implementors(hir: &HirProgram, target: TypeId) -> Vec<TypeId> {
+pub fn declarers(hir: &HirProgram, target: TypeId) -> Vec<TypeId> {
     hir.types
         .iter()
         .filter(|(_, def)| def.instantiated_from().is_none() && lists(def, target))
@@ -79,8 +79,8 @@ fn lists(def: &HirTypeDef, target: TypeId) -> bool {
             *base == Some(target) || traits.contains(&target)
         }
         HirTypeDef::Trait { extends, .. } => extends.contains(&target),
-        HirTypeDef::Struct { implements, .. } | HirTypeDef::Enum { implements, .. } => {
-            implements.contains(&target)
+        HirTypeDef::Struct { traits, .. } | HirTypeDef::Enum { traits, .. } => {
+            traits.contains(&target)
         }
         HirTypeDef::Alias { .. } => false,
     }

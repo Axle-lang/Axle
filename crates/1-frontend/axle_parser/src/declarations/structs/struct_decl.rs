@@ -29,7 +29,7 @@ impl Parser {
         let name = self.expect_identifier()?;
 
         let generic_params = self.maybe_parse_generic_params()?;
-        let implements = self.parse_supertype_names()?;
+        let traits = self.parse_supertype_names()?;
 
         self.expect(Token::LBrace)?;
         let mut fields = vec![];
@@ -60,7 +60,7 @@ impl Parser {
             fields,
             methods,
             generic_params,
-            implements,
+            traits,
             extern_abi,
             annotations: Vec::new(),
         }))

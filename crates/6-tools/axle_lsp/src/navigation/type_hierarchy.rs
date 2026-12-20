@@ -55,7 +55,7 @@ pub fn supertypes(doc: &Document, item: &TypeHierarchyItem) -> Vec<TypeHierarchy
 /// The direct subtypes of the item's type — every class/trait that
 /// extends or implements it.
 pub fn subtypes(doc: &Document, item: &TypeHierarchyItem) -> Vec<TypeHierarchyItem> {
-    doc.type_relatives(item, type_nav::implementors)
+    doc.type_relatives(item, type_nav::declarers)
 }
 
 impl Document {

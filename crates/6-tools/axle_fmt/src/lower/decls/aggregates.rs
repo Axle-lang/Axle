@@ -148,7 +148,7 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
         generics: &s.generic_params,
         representation: None,
         extends: None,
-        implemented: &s.implements,
+        implemented: &s.traits,
     }
     .render();
     let inner = cx.indented(|cx| {
@@ -182,7 +182,7 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
         generics: &[],
         representation: e.backing.as_ref(),
         extends: None,
-        implemented: &e.implements,
+        implemented: &e.traits,
     }
     .render();
     let mut items: Vec<EnumItem> = e.variants.iter().map(EnumItem::Variant).collect();

@@ -61,7 +61,7 @@ mod tests {
 
     /// Two classes implementing one trait yield both, sorted by id.
     #[test]
-    fn test_trait_impl_closure_collects_sorted_implementers() {
+    fn test_trait_impl_closure_collects_sorted_declarers() {
         let mut p = HirProgram::new();
         let iface = TypeId::new(0);
         let a = TypeId::new(5);

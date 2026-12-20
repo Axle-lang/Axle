@@ -247,7 +247,7 @@ impl SemanticError {
 
     def_error!(
         closeable_not_closed(name: &str) = E0511,
-        "Resource `{name}` implements `Closeable`, but no `close()` call is visible on this path",
+        "Resource `{name}` declares `Closeable`, but no `close()` call is visible on this path",
         label = "opened here, never closed on this path",
         hint = "Close `{name}` on every path that ends its life: declare it with `try ({name} : T = …) {{ … }}`, \
                 or write `defer {name}.close();` right after the declaration. \

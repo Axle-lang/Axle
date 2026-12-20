@@ -118,7 +118,7 @@ impl SemanticError {
                 the field a concrete class type (`{field} : FileInputStream`), \
                 or a shared handle (`{field} : Shared<SomeClass>`). Boxing a \
                 primitive / value type into a trait field is supported; a class \
-                implementer is not."
+                declarer is not."
     );
 
     def_error!(

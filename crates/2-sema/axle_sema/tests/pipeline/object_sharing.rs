@@ -285,7 +285,7 @@ class Holder {{
 /// One implementer that hands out an object it keeps is enough: the call's
 /// answer is the weakest over the bodies dispatch may reach.
 #[test]
-fn test_object_sharing_trait_call_with_one_aliasing_implementer_counts_the_class() {
+fn test_object_sharing_trait_call_with_one_aliasing_declarer_counts_the_class() {
     let source = format!(
         "{ITEM}{MAKERS}
 class Keeper : Maker {{

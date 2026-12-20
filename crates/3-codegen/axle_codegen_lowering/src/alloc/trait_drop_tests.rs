@@ -232,18 +232,15 @@ fn test_emit_dispatch_reads_the_tag_from_the_start_of_the_object() {
 /// One arm per implementer of the trait's closure: a missing arm would send
 /// a live class to the abort.
 #[test]
-fn test_emit_dispatch_switch_has_one_case_per_implementer() {
+fn test_emit_dispatch_switch_has_one_case_per_declarer() {
     let body = function_body(&inline_release_ir(), RELEASE);
     let cases = lines_holding(&body, &format!("label %{}", labels::LL_TRAIT_DROP_CASE));
-    assert_eq!(
-        cases, IMPLEMENTERS,
-        "one case per implementer — body:\n{body}"
-    );
+    assert_eq!(cases, IMPLEMENTERS, "one case per declarer — body:\n{body}");
 }
 
 /// Each case is keyed by the runtime tag its class stamped on allocation.
 #[test]
-fn test_emit_dispatch_cases_are_keyed_by_the_implementers_rtti_tags() {
+fn test_emit_dispatch_cases_are_keyed_by_the_declarers_rtti_tags() {
     let body = function_body(&inline_release_ir(), RELEASE);
     for class in [CELL, PLAIN] {
         let tag = rtti::tag_for_name(class) as i32;
@@ -331,7 +328,7 @@ fn test_emit_dispatch_default_arm_aborts_with_the_drift_message() {
 /// A trait-typed value cannot exist without a declarer, so an empty closure is
 /// a refusal naming the drift, not an empty `switch`.
 #[test]
-fn test_emit_dispatch_trait_without_implementers_is_refused_with_a_typed_error() {
+fn test_emit_dispatch_trait_without_declarers_is_refused_with_a_typed_error() {
     let ShapeProgram { mut hir, shape, .. } = shape_program(false);
     hir.trait_impl_closure.remove(&shape);
     hir.push_function(trait_release_function(RELEASE, shape, false));

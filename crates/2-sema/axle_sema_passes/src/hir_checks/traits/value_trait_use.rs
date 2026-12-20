@@ -81,12 +81,12 @@ fn consider(
     if !matches!(program.type_def(id), HirTypeDef::Trait { .. }) {
         return;
     }
-    if program.trait_has_implementor(id) {
+    if program.trait_has_declarer(id) {
         return;
     }
     if !flagged.insert(id) {
         return;
     }
     let name = program.type_def(id).name().to_owned();
-    errors.push(SemanticError::trait_no_implementors(&name, span));
+    errors.push(SemanticError::trait_no_declaring_class(&name, span));
 }

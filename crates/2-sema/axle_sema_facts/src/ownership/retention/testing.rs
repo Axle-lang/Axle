@@ -56,7 +56,7 @@ impl OwnershipFacts {
             value_types: Vec::new(),
             inert_value_types: Vec::new(),
             trait_rows: Default::default(),
-            implementers: ImplementerSet::Closed,
+            declarers: ImplementerSet::Closed,
             receivers: Vec::new(),
             results: Vec::new(),
         }

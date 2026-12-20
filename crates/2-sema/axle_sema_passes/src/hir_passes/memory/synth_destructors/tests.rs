@@ -659,7 +659,7 @@ fn struct_with_fields(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {
                 visibility: Visibility::Public,
             })
             .collect(),
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         type_params: Vec::new(),
         type_args: Vec::new(),
@@ -849,7 +849,7 @@ fn test_plan_for_class_writes_every_owning_enum_field_as_a_candidate() {
                     discriminant: 0,
                     span: Span::dummy(),
                 }],
-                implements: Vec::new(),
+                traits: Vec::new(),
                 methods: Vec::new(),
                 span: Span::dummy(),
             },

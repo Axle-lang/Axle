@@ -168,7 +168,7 @@ fn test_create_struct() {
         fields: vec![field1, field2],
         methods: vec![],
         generic_params: vec![],
-        implements: vec![],
+        traits: vec![],
         extern_abi: None,
         annotations: vec![],
     };

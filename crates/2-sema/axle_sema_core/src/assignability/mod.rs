@@ -39,7 +39,7 @@ pub fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option<TypeId
 
 /// The canonical trait-implements walker from `axle_hir`, so `assignability` and
 /// `HirProgram` share one implementation and one depth cap.
-pub use axle_hir::program::class_implements;
+pub use axle_hir::program::class_declares_trait;
 use axle_hir::program::{base_chain_of, trait_chain_reaches};
 
 /// Whether `from` reaches a slot of type `to` as far as the **arguments of a
@@ -119,7 +119,7 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
         ) {
             return trait_chain_reaches(types, sub, sup);
         }
-        return class_implements(types, sub, sup);
+        return class_declares_trait(types, sub, sup);
     }
     // `skip(1)` because the chain starts at `sub`, and `sub == sup` was
     // answered above: what remains is whether an *ancestor* is `sup`.

@@ -135,8 +135,8 @@ pub fn resolve(doc: &Document, uri: &Url, mut lens: CodeLens) -> CodeLens {
                 (count_title(locs.len(), "reference"), locs)
             }
             KIND_IMPLS => {
-                let locs = view.implementor_locations(TypeId::new(id), uri);
-                (count_title(locs.len(), "implementor"), locs)
+                let locs = view.declarer_locations(TypeId::new(id), uri);
+                (count_title(locs.len(), "declarer"), locs)
             }
             _ => return None,
         };
@@ -214,8 +214,8 @@ impl UnitView<'_> {
         RefTarget::Function(FunctionId::new(fid))
     }
 
-    fn implementor_locations(&self, tid: TypeId, fallback: &Url) -> Vec<Location> {
-        let spans = type_nav::implementors(self.hir, tid)
+    fn declarer_locations(&self, tid: TypeId, fallback: &Url) -> Vec<Location> {
+        let spans = type_nav::declarers(self.hir, tid)
             .into_iter()
             .filter_map(|t| self.hir.type_def_span(t))
             .collect::<Vec<_>>();

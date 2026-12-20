@@ -154,7 +154,7 @@ impl TraitImplLowering<'_> {
             HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. } if bare => Some(target),
             HirTypeDef::Exception { name, .. } => {
                 let name = name.clone();
-                self.ctx.err(SemanticError::throwable_implements_trait(
+                self.ctx.err(SemanticError::throwable_declares_trait(
                     &name,
                     &self.decl.name,
                     span,

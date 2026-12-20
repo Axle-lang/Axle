@@ -167,7 +167,7 @@ mod tests {
         HirTypeDef::Struct {
             name: name.to_string(),
             fields,
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
             type_args: Vec::new(),
@@ -186,7 +186,7 @@ mod tests {
                 discriminant: 0,
                 span: Span::dummy(),
             }],
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             span: Span::dummy(),
         }

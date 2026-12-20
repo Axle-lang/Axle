@@ -48,6 +48,6 @@ fn test_trait_dispatched_class_still_stores_its_rtti_tag() {
 
     assert!(
         tag_stores(&ir) > 0,
-        "trait dispatch reads the tag, so the implementers must still stamp it — IR:\n{ir}"
+        "trait dispatch reads the tag, so the declarers must still stamp it — IR:\n{ir}"
     );
 }

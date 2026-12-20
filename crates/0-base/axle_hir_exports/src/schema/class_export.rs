@@ -30,8 +30,8 @@ pub struct HirClassExport {
     /// Classes this one extends (transitively — first entry is
     /// the immediate parent).
     pub extends: Vec<String>,
-    /// Traits it implements.
-    pub implements: Vec<String>,
+    /// Traits it declares.
+    pub traits: Vec<String>,
     /// Parameter types of the explicit `constructor(args) { … }`
     /// declared on the class, in source order. Empty for classes
     /// without an explicit constructor — the user-compilation sema

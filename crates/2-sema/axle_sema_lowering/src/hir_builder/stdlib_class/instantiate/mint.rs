@@ -27,7 +27,7 @@ pub(super) enum TemplateShape {
         traits: Vec<TypeId>,
     },
     Struct {
-        implements: Vec<TypeId>,
+        traits: Vec<TypeId>,
     },
 }
 
@@ -126,10 +126,10 @@ pub(super) fn instance(ctx: &mut LowerCtx, plan: MintPlan<'_>) -> TypeId {
     // that first named the substitution.
     let template_module = ctx.program.type_module(template_id).map(str::to_string);
     let id = match shape {
-        TemplateShape::Struct { implements } => ctx.program.push_type(HirTypeDef::Struct {
+        TemplateShape::Struct { traits } => ctx.program.push_type(HirTypeDef::Struct {
             name: pretty_name,
             fields: substituted_fields,
-            implements,
+            traits,
             methods: Vec::new(),
             type_params: Vec::new(),
             type_args: resolved_args.to_vec(),
@@ -176,9 +176,7 @@ mod tests {
             base: None,
             traits: Vec::new(),
         };
-        let value = TemplateShape::Struct {
-            implements: Vec::new(),
-        };
+        let value = TemplateShape::Struct { traits: Vec::new() };
         assert_eq!(class.kind(), TemplateKind::Class);
         assert_eq!(value.kind(), TemplateKind::Struct);
     }

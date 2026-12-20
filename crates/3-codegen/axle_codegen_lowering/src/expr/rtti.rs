@@ -111,7 +111,7 @@ fn tag_pointer<'ctx>(
 /// put back, both stamped by sema for exactly this question.
 fn accept_set(cg: &ProgramCodegen, against: TypeId) -> Vec<TypeId> {
     match cg.type_def(against) {
-        Some(HirTypeDef::Trait { .. }) => read::class::trait_implementers(cg, against),
+        Some(HirTypeDef::Trait { .. }) => read::class::trait_declarers(cg, against),
         Some(
             HirTypeDef::Class { .. }
             | HirTypeDef::Exception { .. }
