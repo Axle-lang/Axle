@@ -333,7 +333,7 @@ mod ctor_arg_tests {
     pub(file) data : i64[];
     n : i64;
 
-    constructor(xs : i64[], k : i64) {
+    Holder(xs : i64[], k : i64) {
         if (k > 0) {
             self.data = xs;
             self.n = k;
@@ -454,7 +454,7 @@ fn main() : i32 {
     pub(file) data : i64[];
     n : i64;
 
-    constructor(xs : i64[], k : i64) {
+    Holder(xs : i64[], k : i64) {
         if (k > 0) {
             self.data = xs;
             self.n = k;
@@ -575,7 +575,7 @@ fn probe(own xs : i64[]) : i64 {
             "{OWN_SINK}class Keeper {{
     pub(file) data : i64[] | null;
 
-    constructor() {{}}
+    Keeper() {{}}
 }}
 fn park(mut s : Keeper) : i64 {{
     var a : i64[] = new i64[4];
@@ -609,7 +609,7 @@ fn park(mut s : Keeper) : i64 {{
         let keeper = "class Keeper {
     pub(file) data : i64[] | null;
 
-    constructor() {}
+    Keeper() {}
 }
 ";
         let parked = format!(
@@ -716,7 +716,7 @@ fn caller() : i64 {
             "class Keeper {
     pub(file) data : i64[] | null;
 
-    constructor() {}
+    Keeper() {}
 }
 fn park(mut s : Keeper) : i64 {
     var a : i64[] = new i64[4];
@@ -755,7 +755,7 @@ fn park(mut s : Keeper) : i64 {
             "class Peeker {
     pub(file) n : i64;
 
-    constructor(xs : i64[]) {
+    Peeker(xs : i64[]) {
         self.n = xs[0];
     }
 }

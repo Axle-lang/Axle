@@ -2416,7 +2416,7 @@ fn test_vestigial_handle_a_class_with_no_operation_is_rejected() {
 fn test_vestigial_handle_a_class_with_an_operation_is_accepted() {
     let t = axle_tree(&[(
         "io.axle",
-        "class Socket {\n    handle : i64;\n\n    constructor(fd : i64) {\n        self.handle = fd;\n    }\n}\n\n\
+        "class Socket {\n    handle : i64;\n\n    Socket(fd : i64) {\n        self.handle = fd;\n    }\n}\n\n\
          class Timer {\n    handle : i64;\n\n    pub fn close(self) : void {\n    }\n}\n",
     )]);
     assert!(axle_findings(&t, Rule::VestigialHandle).is_empty());

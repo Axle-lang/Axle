@@ -151,7 +151,7 @@ wait together and not one after the other. The `await` in the second loop finds 
 class Config {
     pub width : i32;
 
-    constructor(width : i32) {
+    Config(width : i32) {
         self.width = width;
     }
 }
@@ -180,7 +180,7 @@ read; a field that two tasks write needs a lock or an atomic.
 class Job {
     pub id : i32;
 
-    constructor(id : i32) {
+    Job(id : i32) {
         self.id = id;
     }
 }

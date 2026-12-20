@@ -269,7 +269,7 @@ class File : Closeable {
      * Wrap a path; opens no handle until a method is called.
      * @param path  filesystem path the file operations target
      */
-    constructor(path : string) {
+    File(path : string) {
         self.path = path;
     }
 
@@ -369,7 +369,7 @@ class FileInputStream : InputStream {
      *         for the wrong thing. The kind is asked only when the open
      *         failed.
      */
-    constructor(path : string) ! FileNotFoundException {
+    FileInputStream(path : string) ! FileNotFoundException {
         let stream : ptr = fileOpen(path, OPEN_READ);
         self.handle = streamHandle(stream);
         if (self.handle == 0) {
@@ -506,7 +506,7 @@ class FileOutputStream : OutputStream {
      * @throws IOException if the path cannot be opened or `mode` is `READ`,
      *         which opens read-only and could never write.
      */
-    constructor(path : string, mode : FileOpenMode) ! IOException {
+    FileOutputStream(path : string, mode : FileOpenMode) ! IOException {
         let openMode : i32 = match mode {
             FileOpenMode::READ => OPEN_NOT_WRITABLE,
             FileOpenMode::WRITE => OPEN_WRITE,
@@ -634,7 +634,7 @@ class ByteArrayInputStream : InputStream {
      *              buffer end is clamped to it, so a miscount reads short
      *              rather than out of bounds
      */
-    constructor(data : i8[], len : i64) {
+    ByteArrayInputStream(data : i8[], len : i64) {
         self.data = data;
         self.cursor = 0;
         self.len = clampedTo(len, data.length);
@@ -749,7 +749,7 @@ class ByteArrayOutputStream : OutputStream {
     cap : i64;
 
     /** Start with a 16-byte initial capacity; the buffer grows on demand. */
-    constructor() {
+    ByteArrayOutputStream() {
         let INITIAL_CAPACITY : i64 = 16;
         self.buf = new i8[INITIAL_CAPACITY];
         self.len = 0;
@@ -901,7 +901,7 @@ class BufferedReader : Closeable {
      * must not be used afterwards.
      * @param input  source stream whose open handle is taken over
      */
-    constructor(input : FileInputStream) {
+    BufferedReader(input : FileInputStream) {
         self.handle = input.handle;
         self.mayWait = input.mayWait;
         input.handle = 0;
@@ -1047,7 +1047,7 @@ class BufferedWriter : Closeable {
      * and must not be used afterwards.
      * @param output  source stream whose open handle is taken over
      */
-    constructor(output : FileOutputStream) {
+    BufferedWriter(output : FileOutputStream) {
         self.handle = output.handle;
         self.mayWait = output.mayWait;
         output.handle = 0;
@@ -1130,7 +1130,7 @@ class PrintWriter : Closeable {
      * and must not be used afterwards.
      * @param output  source stream whose open handle is taken over
      */
-    constructor(output : FileOutputStream) {
+    PrintWriter(output : FileOutputStream) {
         self.handle = output.handle;
         self.mayWait = output.mayWait;
         output.handle = 0;
@@ -1229,7 +1229,7 @@ class Scanner : Closeable {
     filled : i64;
 
     /** Bind to the process-wide stdin handle, with nothing read yet. */
-    constructor() {
+    Scanner() {
         self.handle = streamHandle(axle_libc_stdin());
         self.mayWait = __stdioMayWait(self.handle);
         self.buf = new i8[READ_BLOCK_BYTES];

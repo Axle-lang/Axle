@@ -218,7 +218,7 @@ All exception classes live in `std/lang` and are auto-imported — no
 ## Declaring an exception
 
 Declare your own with the `exception` keyword. The body uses the **same
-syntax as a class** — fields, a `constructor`, and methods — and it
+syntax as a class** — fields, constructors named after the exception, and methods — and it
 implicitly derives `Exception`, so it is throwable and catchable like any
 built-in:
 
@@ -226,7 +226,7 @@ built-in:
 exception NotFound {
     code: i32;
     path: string;
-    constructor(message: string, code: i32, path: string) {
+    NotFound(message: string, code: i32, path: string) {
         super(message);          // forward to Exception (carries `message`)
         self.code = code;
         self.path = path;
@@ -240,14 +240,14 @@ of the body — then sets its own fields:
 
 ```axle
 exception AppError {
-    constructor(message: string) {
+    AppError(message: string) {
         super(message);          // forward to Exception (carries `message`)
     }
 }
 
 exception ConfigError extends AppError {
     line: i32;
-    constructor(line: i32, message: string) {
+    ConfigError(line: i32, message: string) {
         super(message);          // forward to AppError's constructor
         self.line = line;        // then set our own field
     }
@@ -279,7 +279,7 @@ first, then any snippet below drops in beside it:
 class Config {
     name : string,
 
-    constructor(name : string) {
+    Config(name : string) {
         self.name = name;
     }
 
@@ -568,14 +568,14 @@ in one block and still closes them in LIFO order at function exit.
 
 ## Failing constructors
 
-A constructor declares its error set the same way — `constructor(...) ! E`
+A constructor declares its error set the same way — `Name(...) ! E`
 — and a `new X(...)` that fails propagates `E` to its caller like any
 call:
 
 ```axle
 exception ConfigParseException extends ParseException {
     line: i32;
-    constructor(line: i32, message: string) {
+    ConfigParseException(line: i32, message: string) {
         super(message);              // `message` lives on `Exception`, the root
         self.line = line;
     }
@@ -761,7 +761,7 @@ state I expected":
 ```axle
 class Pipeline {
     started : bool;
-    constructor() {
+    Pipeline() {
         self.started = false;
     }
 

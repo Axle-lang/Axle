@@ -21,7 +21,7 @@ use super::arena_matrix_support::{assert_drop_count_off_the_heap, assert_guarded
 const HOLDER_CLASS: &str = "
 class Holder {
     pub n : i32;
-    constructor(t : Tag) { self.n = t.v; }
+    Holder(t : Tag) { self.n = t.v; }
 }
 ";
 

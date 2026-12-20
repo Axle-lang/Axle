@@ -698,9 +698,9 @@ fn f(mut c : Counter, mut a : i32[], mut h : Holder) : i32 {
     }
 
     const CLASSES: &str =
-        "exception Alpha extends RuntimeException { constructor(m : string) { super(m); } }
-exception Beta extends RuntimeException { constructor(m : string) { super(m); } }
-exception Child extends Alpha { constructor(m : string) { super(m); } }
+        "exception Alpha extends RuntimeException { Alpha(m : string) { super(m); } }
+exception Beta extends RuntimeException { Beta(m : string) { super(m); } }
+exception Child extends Alpha { Child(m : string) { super(m); } }
 fn raise_alpha() : i32 ! Alpha { throw Alpha(\"a\"); }
 fn raise_both() : i32 ! Alpha, Beta { throw Beta(\"b\"); }
 fn raise_child() : i32 ! Child { throw Child(\"c\"); }
@@ -799,11 +799,11 @@ fn quiet() : i32 { return 1; }
 
     #[test]
     fn test_rethrow_a_construction_with_a_raising_constructor_counts() {
-        let src = "exception Bad extends RuntimeException { constructor(m : string) { super(m); } }
-exception Other extends RuntimeException { constructor(m : string) { super(m); } }
+        let src = "exception Bad extends RuntimeException { Bad(m : string) { super(m); } }
+exception Other extends RuntimeException { Other(m : string) { super(m); } }
 class Risky {
     pub v : i32;
-    constructor(n : i32) ! Bad { if (n < 0) { throw Bad(\"n\"); } self.v = n; }
+    Risky(n : i32) ! Bad { if (n < 0) { throw Bad(\"n\"); } self.v = n; }
 }
 fn f() : i32 ! Bad {
     try { let r : Risky = new Risky(1); return r.v; } catch e : Other { return 0; }
@@ -828,7 +828,7 @@ fn f(s : Socket) : i32 {
     #[test]
     fn test_rethrow_a_native_method_declaring_another_class_keeps_the_tail() {
         let src = "use std::net::Socket;
-exception Mine extends RuntimeException { constructor(m : string) { super(m); } }
+exception Mine extends RuntimeException { Mine(m : string) { super(m); } }
 fn f(s : Socket) : i32 ! IOException {
     try { s.connect(); return 0; } catch e : Mine { return 1; }
 }
@@ -841,11 +841,11 @@ fn f(s : Socket) : i32 ! IOException {
     /// raising ancestor constructor counts at the allocation of the subclass.
     #[test]
     fn test_rethrow_a_subclass_runs_the_constructor_it_inherits() {
-        let src = "exception Bad extends RuntimeException { constructor(m : string) { super(m); } }
-exception Other extends RuntimeException { constructor(m : string) { super(m); } }
+        let src = "exception Bad extends RuntimeException { Bad(m : string) { super(m); } }
+exception Other extends RuntimeException { Other(m : string) { super(m); } }
 class Base {
     pub v : i32;
-    constructor(n : i32) ! Bad { if (n < 0) { throw Bad(\"n\"); } self.v = n; }
+    Base(n : i32) ! Bad { if (n < 0) { throw Bad(\"n\"); } self.v = n; }
 }
 class Derived extends Base { }
 fn f() : i32 ! Bad {
@@ -859,11 +859,10 @@ fn f() : i32 ! Bad {
     /// The control: the same shape over a constructor that raises nothing.
     #[test]
     fn test_rethrow_a_subclass_over_a_quiet_constructor_raises_nothing() {
-        let src =
-            "exception Other extends RuntimeException { constructor(m : string) { super(m); } }
+        let src = "exception Other extends RuntimeException { Other(m : string) { super(m); } }
 class Base {
     pub v : i32;
-    constructor(n : i32) { self.v = n; }
+    Base(n : i32) { self.v = n; }
 }
 class Derived extends Base { }
 fn f() : i32 {

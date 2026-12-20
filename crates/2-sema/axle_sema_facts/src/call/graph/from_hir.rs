@@ -484,7 +484,7 @@ mod tests {
         let src = "class Holder {
     n : i64;
 
-    constructor(k : i64) {
+    Holder(k : i64) {
         self.n = k;
     }
 }
@@ -510,14 +510,14 @@ fn make() : void {
         let src = "class Base {
     n : i64;
 
-    constructor(k : i64) {
+    Base(k : i64) {
         self.n = k;
     }
 }
 class Derived extends Base {
     m : i64;
 
-    constructor(k : i64) {
+    Derived(k : i64) {
         super(k);
         self.m = k;
     }
@@ -544,14 +544,14 @@ class Derived extends Base {
         let src = "class Base {
     n : i64;
 
-    constructor(k : i64) {
+    Base(k : i64) {
         self.n = k;
     }
 }
 class Derived extends Base {
     m : i64;
 
-    constructor(k : i64) {
+    Derived(k : i64) {
         super(k);
         self.m = k;
     }
@@ -675,7 +675,7 @@ fn ask(s : Speaker) : i64 {
         let src = "class Guard {
     pub(file) n : i64;
 
-    constructor() {
+    Guard() {
         self.n = 0;
     }
 

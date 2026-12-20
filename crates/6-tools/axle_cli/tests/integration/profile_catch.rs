@@ -20,7 +20,7 @@ use axle_common::abi::profile_format;
 use crate::support::workspace_root;
 
 const PROGRAM: &str = "exception Boom {\n\
-    \x20   constructor(message : string) { super(message); }\n\
+    \x20   Boom(message : string) { super(message); }\n\
     }\n\
     fn thrower(n : i32) : i32 ! Boom { if (n > 0) { throw Boom(\"x\"); } return 1; }\n\
     fn afterwards(n : i32) : i32 {\n\

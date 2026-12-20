@@ -318,13 +318,12 @@ impl Parser {
     /// Whether the current token can begin a class / struct /
     /// enum member — the resync target set for
     /// [`Self::synchronize_in_type_body`]. Covers the reserved member
-    /// keywords (`constructor`, `drop`), the field/method modifiers, `fn`,
+    /// keyword (`drop`), the field/method modifiers, `fn`,
     /// an `@` annotation, and a bare identifier (a field or method name).
     fn starts_type_member(&self) -> bool {
         matches!(
             self.peek(),
-            Token::Constructor
-                | Token::Drop
+            Token::Drop
                 | Token::Fn
                 | Token::Pub
                 | Token::Static

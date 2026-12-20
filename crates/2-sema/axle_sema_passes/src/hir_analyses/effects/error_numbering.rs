@@ -43,17 +43,17 @@ mod tests {
     /// A three-level chain over the stdlib root, with a `main` so the fixture is
     /// a whole program.
     const EXCEPTIONS: &str =
-        "exception Base extends RuntimeException { constructor(m : string) { super(m); } }\n\
-         exception Middle extends Base { constructor(m : string) { super(m); } }\n\
-         exception Leaf extends Middle { constructor(m : string) { super(m); } }\n\
+        "exception Base extends RuntimeException { Base(m : string) { super(m); } }\n\
+         exception Middle extends Base { Middle(m : string) { super(m); } }\n\
+         exception Leaf extends Middle { Leaf(m : string) { super(m); } }\n\
          fn main() : i32 { return 0; }\n";
 
     #[test]
     fn ranks_are_assigned_most_derived_first() {
         let program = analyze_code(
-            "exception Base extends RuntimeException { constructor(m : string) { super(m); } }\n\
-             exception Middle extends Base { constructor(m : string) { super(m); } }\n\
-             exception Leaf extends Middle { constructor(m : string) { super(m); } }\n\
+            "exception Base extends RuntimeException { Base(m : string) { super(m); } }\n\
+             exception Middle extends Base { Middle(m : string) { super(m); } }\n\
+             exception Leaf extends Middle { Leaf(m : string) { super(m); } }\n\
              fn main() : i32 { return 0; }\n",
         )
         .expect("the fixture compiles");

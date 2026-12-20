@@ -79,7 +79,7 @@ fn test_shared_field_replaced_in_a_loop_drops_each_displaced_pointee() {
         r#"
 class Holder {
     pub cur : Shared<Node>;
-    constructor(log : Shared<Log>) { self.cur = share new Node(0, log); }
+    Holder(log : Shared<Log>) { self.cur = share new Node(0, log); }
 }
 fn scenario(log : Shared<Log>) : i32 {
     var h : Holder = new Holder(log);
@@ -157,7 +157,7 @@ fn test_shared_node_kept_alive_by_the_second_holder_after_the_first_dies() {
         r#"
 class Holder {
     pub n : Shared<Node>;
-    constructor(n : Shared<Node>) { self.n = n; }
+    Holder(n : Shared<Node>) { self.n = n; }
 }
 fn scenario(log : Shared<Log>) : i32 {
     let node : Shared<Node> = share new Node(7, log);

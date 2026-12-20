@@ -455,7 +455,7 @@ fn test_own_move_into_a_callee_that_raises_then_caught() {
         "own_move_into_a_callee_that_raises_then_caught",
         1,
         r#"
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 fn eatThenFail(own n : Node) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
@@ -473,7 +473,7 @@ fn test_own_move_skipped_before_a_try_releases_at_exit() {
         "own_move_skipped_before_a_try_releases_at_exit",
         1,
         r#"
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 fn eatThenFail(own n : Node) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
@@ -652,7 +652,7 @@ fn test_constructor_stores_a_fresh_object() {
         r#"
 class Pair {
     a : Node; b : Node;
-    constructor(own a : Node, own b : Node) { self.a = a; self.b = b; }
+    Pair(own a : Node, own b : Node) { self.a = a; self.b = b; }
 }
 fn scenario(log : Shared<Log>) : void {
     let p : Pair = new Pair(new Node(1, log), new Node(2, log));
@@ -669,7 +669,7 @@ fn test_constructor_stores_a_local_object() {
         r#"
 class Pair {
     a : Node; b : Node;
-    constructor(own a : Node, own b : Node) { self.a = a; self.b = b; }
+    Pair(own a : Node, own b : Node) { self.a = a; self.b = b; }
 }
 fn scenario(log : Shared<Log>) : void {
     let x : Node = new Node(1, log);
@@ -688,7 +688,7 @@ fn test_method_replacing_a_field_drops_the_old_value() {
         r#"
 class Slot {
     cur : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.cur = new Node(0, log); self.log = log; }
+    Slot(log : Shared<Log>) { self.cur = new Node(0, log); self.log = log; }
     pub fn replace(mut self, v : i32) : void { self.cur = new Node(v, self.log); }
 }
 fn scenario(log : Shared<Log>) : void {
@@ -707,7 +707,7 @@ fn test_nullable_field_never_set() {
         r#"
 class Maybe {
     pub cur : Node | null = null;
-    constructor() {}
+    Maybe() {}
 }
 fn scenario(log : Shared<Log>) : void { let m : Maybe = new Maybe(); }
 "#,
@@ -722,7 +722,7 @@ fn test_nullable_field_set_then_cleared() {
         r#"
 class Maybe {
     pub cur : Node | null = null;
-    constructor() {}
+    Maybe() {}
 }
 fn scenario(log : Shared<Log>) : void {
     var m : Maybe = new Maybe();
@@ -741,7 +741,7 @@ fn test_nullable_field_set_and_kept() {
         r#"
 class Maybe {
     pub cur : Node | null = null;
-    constructor() {}
+    Maybe() {}
 }
 fn scenario(log : Shared<Log>) : void {
     var m : Maybe = new Maybe();
@@ -757,7 +757,7 @@ fn test_exception_after_a_local_is_built() {
         "exception_after_a_local_is_built",
         1,
         r#"
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 fn risky(log : Shared<Log>) : void ! Boom {
     let a : Node = new Node(1, log);
     throw Boom("x");
@@ -775,7 +775,7 @@ fn test_exception_between_two_locals() {
         "exception_between_two_locals",
         1,
         r#"
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 fn fail(n : i32) : i32 ! Boom { if (n > 0) { throw Boom("x"); } return n; }
 fn risky(log : Shared<Log>) : void ! Boom {
     let a : Node = new Node(1, log);
@@ -926,7 +926,7 @@ fn test_trait_typed_local_runs_the_class_drop() {
 trait Shape { fn area(self) : i32; }
 class Square : Shape {
     side : i32; log : Shared<Log>;
-    constructor(s : i32, log : Shared<Log>) { self.side = s; self.log = log; }
+    Square(s : i32, log : Shared<Log>) { self.side = s; self.log = log; }
     fn area(self) : i32 { return self.side * self.side; }
     drop() { self.log.n = self.log.n + 1; }
 }
@@ -961,7 +961,7 @@ fn test_generic_box_of_an_object() {
         r#"
 class Box<T> {
     item : T;
-    constructor(own item : T) { self.item = item; }
+    Box(own item : T) { self.item = item; }
 }
 fn scenario(log : Shared<Log>) : void { let b : Box<Node> = new Box<Node>(new Node(1, log)); }
 "#,
@@ -1010,13 +1010,13 @@ fn test_shared_cycle_broken_by_a_weak_edge() {
 class Parent {
     pub child : Shared<Child> | null = null;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Parent(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 class Child {
     pub parent : Weak<Parent> | null = null;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Child(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
@@ -1075,7 +1075,7 @@ fn test_method_factory_on_self() {
         r#"
 class Maker {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Maker(log : Shared<Log>) { self.log = log; }
     pub fn make(self, v : i32) : Node { return new Node(v, self.log); }
 }
 fn scenario(log : Shared<Log>) : void {
@@ -1250,7 +1250,7 @@ fn test_caught_exception_in_a_loop_with_scratch_array_and_object() {
         "caught_exception_in_a_loop_with_scratch_array_and_object",
         12,
         r#"
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 fn check(k : i64) : i64 ! Boom { if (k % 2 == 0) { throw Boom("x"); } return k; }
 fn scenario(log : Shared<Log>) : void {
     for (i of 0..12) {
@@ -1283,7 +1283,7 @@ fn work(done : CountDownLatch, mut k : Kernel) : void {
 
 class Pool {
     done : CountDownLatch;
-    constructor(own k : Kernel) {
+    Pool(own k : Kernel) {
         self.done = new CountDownLatch(1);
         try { Thread::run(work, self.done, mut k); } catch e : IllegalStateException {}
     }
@@ -1357,13 +1357,13 @@ const SHAPES: &str = r#"
 trait Shape { fn area(self) : i32; }
 class Sq : Shape {
     side : i32; log : Shared<Log>;
-    constructor(s : i32, log : Shared<Log>) { self.side = s; self.log = log; }
+    Sq(s : i32, log : Shared<Log>) { self.side = s; self.log = log; }
     fn area(self) : i32 { return self.side * self.side; }
     drop() { self.log.n = self.log.n + 1; }
 }
 class Tri : Shape {
     base : i32; log : Shared<Log>;
-    constructor(b : i32, log : Shared<Log>) { self.base = b; self.log = log; }
+    Tri(b : i32, log : Shared<Log>) { self.base = b; self.log = log; }
     fn area(self) : i32 { return self.base; }
     drop() { self.log.n = self.log.n + 1; }
 }
@@ -1417,7 +1417,7 @@ fn test_field_returned_by_an_accessor_is_released_when_reassigned() {
 class Hold {
     kept : Node;
     out : Node;
-    constructor(v : i32, log : Shared<Log>) {
+    Hold(v : i32, log : Shared<Log>) {
         self.kept = new Node(v, log);
         self.out = new Node(v + 1, log);
     }
@@ -1701,7 +1701,7 @@ fn test_own_move_through_a_constructor_on_one_path_releases_on_the_other() {
         r#"
 class Box {
     pub inner : Node;
-    constructor(own inner : Node) { self.inner = inner; }
+    Box(own inner : Node) { self.inner = inner; }
 }
 fn keep(own b : Box) : i32 { return b.inner.v; }
 fn once(log : Shared<Log>, take : bool) : i32 {
@@ -1839,7 +1839,7 @@ fn test_object_returned_out_of_a_field_of_a_local_holder_releases_once() {
         r#"
 class Branch {
     pub leaf : Node;
-    constructor(own l : Node) { self.leaf = l; }
+    Branch(own l : Node) { self.leaf = l; }
 }
 fn viaName(log : Shared<Log>) : Node {
     let b : Branch = new Branch(new Node(1, log));

@@ -10,7 +10,7 @@
 class MyClass : Parent, Iface1, Iface2 {
     field : i32;
 
-    constructor(x : i32) {
+    MyClass(x : i32) {
         super(0);
         self.field = x;
     }
@@ -26,8 +26,10 @@ class MyClass : Parent, Iface1, Iface2 {
 ```
 
 - Single inheritance + multiple traits
-- Constructors are declared with the `constructor` keyword (`new` is
-  only the instantiation expression). A class may declare **several**;
+- A constructor is named after its class — `class Box { Box(n : i32) { … } }`
+  — and `new Box(n)` runs it (`new` is only the instantiation expression).
+  The word `constructor` does not exist, and the class header takes no
+  parameter list. A class may declare **several**;
   `new C(args)` selects one by **arity first, then argument type** — the
   candidate whose every parameter accepts the corresponding argument.
   A class with no explicit constructor is still instantiable: `new Box()`
@@ -314,6 +316,9 @@ independence, nested field writes, whole-field replacement) plus
 |---|---|---|---|
 | `new C(n)` where two constructors accept `n` | several candidates fit | E0774 | `classes/ambiguous_constructor_call.axle` |
 | `new C(…)` with no candidate of that arity | wrong argument count | E0006 | `constructor_wrong_arity.axle` |
+| a member `Other(…) { … }` in `class C` | a name followed by `(` is a constructor only when it is the class's own; otherwise it is a method that lost its `fn` | parse error | `classes/constructor_named_after_another_class.axle` |
+| `constructor(…) { … }` | the word names no member; the constructor carries the class's name | parse error | `classes/constructor_word_is_not_a_member.axle` |
+| `Point(…) { … }` in a `struct` | a struct has no constructor, it is built by a literal | parse error | `classes/struct_has_no_constructor.axle` |
 | `Temp.boiling()` for a `static fn` | static member reached with `.` | E0027 | `static_access_via_dot.axle` |
 | `S { a: 1 }` omitting a field | brace literal is the whole value | E0743 | `structs/partial_literal.axle` |
 | `S { a: 1, a: 2 }` | one slot written twice | E0744 | `structs/duplicate_literal_field.axle` |

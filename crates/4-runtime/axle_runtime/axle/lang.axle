@@ -32,7 +32,7 @@ class Object {
 exception Exception {
     message : string;
 
-    constructor(m : string) {
+    Exception(m : string) {
         self.message = m;
     }
     fn getMessage(self) : string {

@@ -187,7 +187,7 @@ mod tests {
             }
         }
         let source = format!(
-            "class G {{ v : i32; constructor(v : i32) {{ self.v = v; }} }}
+            "class G {{ v : i32; G(v : i32) {{ self.v = v; }} }}
 fn main() : i32 {{
 {body}
     return 0;

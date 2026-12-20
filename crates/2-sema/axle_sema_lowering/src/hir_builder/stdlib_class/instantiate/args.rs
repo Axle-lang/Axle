@@ -189,15 +189,15 @@ mod tests {
             .count()
     }
 
-    const HOLDER_TWICE: &str = "class Holder<T> {\n    pub(file) v : T;\n    constructor(x : T) { self.v = x; }\n}\n\nfn main() : i32 {\n    let a : Holder<i32> = new Holder<i32>(1);\n    let b : Holder<i32> = new Holder<i32>(2);\n    return a.v + b.v;\n}\n";
-    const HOLDER_TWICE_AND_WIDER: &str = "class Holder<T> {\n    pub(file) v : T;\n    constructor(x : T) { self.v = x; }\n}\n\nfn main() : i32 {\n    let a : Holder<i32> = new Holder<i32>(1);\n    let b : Holder<i32> = new Holder<i32>(2);\n    let c : Holder<i64> = new Holder<i64>(3);\n    return a.v + b.v;\n}\n";
+    const HOLDER_TWICE: &str = "class Holder<T> {\n    pub(file) v : T;\n    Holder(x : T) { self.v = x; }\n}\n\nfn main() : i32 {\n    let a : Holder<i32> = new Holder<i32>(1);\n    let b : Holder<i32> = new Holder<i32>(2);\n    return a.v + b.v;\n}\n";
+    const HOLDER_TWICE_AND_WIDER: &str = "class Holder<T> {\n    pub(file) v : T;\n    Holder(x : T) { self.v = x; }\n}\n\nfn main() : i32 {\n    let a : Holder<i32> = new Holder<i32>(1);\n    let b : Holder<i32> = new Holder<i32>(2);\n    let c : Holder<i64> = new Holder<i64>(3);\n    return a.v + b.v;\n}\n";
 
     /// A generic struct cannot be instantiated with another generic's parameters: a
     /// struct's layout is the instantiation, so forwarding would read the wrong bytes.
     #[test]
     fn test_generic_struct_forwarding_a_class_parameter_is_refused_e0001() {
         let (_, errors) = analyze_code_recovering(
-            "struct Slot<A, B> { k : A; v : B; }\n\nclass Box<A, B> {\n    e : Slot<A, B>[];\n    constructor() { self.e = new Slot<A, B>[4]; }\n}\n\nfn main() : i32 {\n    let b : Box<i64, f64> = new Box<i64, f64>();\n    return 0;\n}\n",
+            "struct Slot<A, B> { k : A; v : B; }\n\nclass Box<A, B> {\n    e : Slot<A, B>[];\n    Box() { self.e = new Slot<A, B>[4]; }\n}\n\nfn main() : i32 {\n    let b : Box<i64, f64> = new Box<i64, f64>();\n    return 0;\n}\n",
         );
         assert!(
             errors.iter().any(|e| e.code == ErrorCode::E0001),

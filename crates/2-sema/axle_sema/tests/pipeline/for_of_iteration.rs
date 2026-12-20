@@ -24,7 +24,7 @@ const COUNTER: &str = "\
 class Counter {
     i : i32;
     n : i32;
-    constructor(n : i32) { self.i = 0; self.n = n; }
+    Counter(n : i32) { self.i = 0; self.n = n; }
     pub fn hasNext(self) : bool { return self.i < self.n; }
     pub fn next(mut self) : i32 { self.i = self.i + 1; return self.i; }
 }
@@ -117,7 +117,7 @@ fn test_for_of_iterator_destructures_a_tuple_element() {
     let src = "
         class Pairs {
             i : i32;
-            constructor() { self.i = 0; }
+            Pairs() { self.i = 0; }
             pub fn hasNext(self) : bool { return self.i < 2; }
             pub fn next(mut self) : (i32, i32) { self.i = self.i + 1; return (self.i, self.i); }
         }
@@ -138,7 +138,7 @@ fn test_iterator_clause_with_matching_argument_conforms() {
         use std::collections::Iterator;
         class Counter : Iterator<i32> {
             i : i32;
-            constructor() { self.i = 0; }
+            Counter() { self.i = 0; }
             pub fn hasNext(self) : bool { return self.i < 3; }
             pub fn next(mut self) : i32 { self.i = self.i + 1; return self.i; }
         }
@@ -166,7 +166,7 @@ fn test_iterator_clause_with_mismatching_argument_is_refused() {
         use std::collections::Iterator;
         class Counter : Iterator<string> {
             i : i32;
-            constructor() { self.i = 0; }
+            Counter() { self.i = 0; }
             pub fn hasNext(self) : bool { return self.i < 3; }
             pub fn next(mut self) : i32 { self.i = self.i + 1; return self.i; }
         }";
@@ -219,7 +219,7 @@ fn test_for_of_hash_containers_are_accepted() {
 fn test_for_of_half_a_protocol_is_refused() {
     let src = "
         class Guard {
-            constructor() { }
+            Guard() { }
             pub fn hasNext(self) : bool { return false; }
         }
         fn main() : void {
@@ -273,7 +273,7 @@ fn test_for_of_method_of_the_wrong_shape_is_not_a_protocol() {
     ] {
         let src = format!(
             "class Odd {{
-                 constructor() {{ }}
+                 Odd() {{ }}
                  pub fn {guard} {{ {guard_body} }}
                  pub fn {step} {{ {step_body} }}
              }}

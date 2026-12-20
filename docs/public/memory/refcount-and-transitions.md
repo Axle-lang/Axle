@@ -154,7 +154,7 @@ overflow it aborts the process too.
 ```axle
 class Cache {
     hits : i32;
-    constructor() { self.hits = 0; }
+    Cache() { self.hits = 0; }
 }
 
 fn promote() : Shared<Cache> {
@@ -181,7 +181,7 @@ exactly; no constructor is re-invoked.
 ```axle
 class Cache {
     pub hits : i32;
-    constructor() { self.hits = 0; }
+    Cache() { self.hits = 0; }
 }
 
 fn recover(s : Shared<Cache>) : i32 {

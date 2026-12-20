@@ -30,7 +30,7 @@ stdlib coherence**.
 
 ## Conventions
 
-- **Construction**: `new Foo()` direct — no `xxxNew` factory. An explicit `constructor(...)` is required **only** when
+- **Construction**: `new Foo()` direct — no `xxxNew` factory. An explicit constructor (`Foo(...)`) is required **only** when
   the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then
   routes to the native `_new` directly). Exception classes carry zero fields.
 - **Handle field**: every handle class has a single `handle : i64` field (the root `Object` in `runtime/lang`, a

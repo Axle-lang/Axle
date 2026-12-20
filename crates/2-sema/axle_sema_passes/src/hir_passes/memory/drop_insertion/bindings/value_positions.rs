@@ -402,7 +402,7 @@ mod tests {
 
     const NODE: &str = "class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 ";
 
@@ -480,7 +480,7 @@ mod tests {
         let positions = allocation_positions(
             "class Holder {
     pub n : Node | null;
-    constructor() {}
+    Holder() {}
 }
 fn fill(mut h : Holder) : void {
     h.n = new Node(3);

@@ -33,7 +33,7 @@ fn label_text(label: &InlayHintLabel) -> String {
 const SRC: &str = "\
 class Game {
   x : i32,
-  constructor() { self.x = 0; }
+  Game() { self.x = 0; }
   fn moveBy(mut self, dx : i32, dy : i32) : void { self.x = dx; }
 }
 fn run() : void {

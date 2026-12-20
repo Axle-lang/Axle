@@ -114,7 +114,7 @@ fn test_spawn_task_that_throws_releases_its_object_and_reraises_at_the_await() {
         "sm_conc_spawn_throws",
         Expect { drops: 1, value: 1 },
         r#"
-exception Boom { constructor(m : string) { super(m); } }
+exception Boom { Boom(m : string) { super(m); } }
 fn work(log : Shared<Log>) : i32 ! Boom {
     let n : Node = new Node(1, log);
     throw Boom("task");
@@ -172,7 +172,7 @@ fn test_waiting_fn_local_object_released_on_both_the_return_and_the_throw_path()
         "sm_conc_waiting_throw_owned_local",
         Expect { drops: 2, value: 1 },
         r#"
-exception Boom { constructor(m : string) { super(m); } }
+exception Boom { Boom(m : string) { super(m); } }
 fn af(log : Shared<Log>, fail : bool) : i32 ! Boom {
     let n : Node = new Node(1, log);
     sleep(0);

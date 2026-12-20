@@ -493,7 +493,7 @@ return x + y;
 const PROBE_CLASS_HEAD: &str = r#"
 class Probe {
 buf : i64[];
-constructor() {
+Probe() {
     self.buf = new i64[16];
 }
 "#;

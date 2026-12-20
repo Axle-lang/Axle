@@ -311,12 +311,12 @@ src/
   brackets.rs                                142
   doc_scan.rs                                225
   error.rs                                    60
-  keywords.rs                                113
+  keywords.rs                                112
   lexer.rs                                   240
   lib.rs                                      50
   literals.rs                                260
-  token.rs                                   431
-  token_display.rs                           169
+  token.rs                                   428
+  token_display.rs                           168
   trivia.rs                                  142
 ```
 
@@ -326,11 +326,11 @@ src/
 src/
   error.rs                                   142
   lib.rs                                      60
-  messages.rs                                386
+  messages.rs                                389
   operator.rs                                 99
   patterns.rs                                283
   types.rs                                   362
-  declarations/                             3348  (23 files)
+  declarations/                             3384  (23 files)
     annotations.rs                            79
     extern_marker.rs                         205
     functions.rs                             318
@@ -346,8 +346,8 @@ src/
       ord.rs                                  64
       tostring.rs                             56
       value.rs                               257
-    structs/                                1286  (9 files)
-      class.rs                               318
+    structs/                                1322  (9 files)
+      class.rs                               354
       enum_decl.rs                           184
       enum_from.rs                           155
       exception.rs                            60
@@ -376,14 +376,15 @@ src/
     tests.rs                                 644  [test]
     unary.rs                                  57
     unzeroed_array_tests.rs                   68  [test]
-  messages/                                  112  (2 files)
+  messages/                                  138  (3 files)
+    constructors.rs                           26
     foreign_spellings.rs                      87
     receivers.rs                              25
-  parser/                                   1036  (5 files)
+  parser/                                   1035  (5 files)
     cursor.rs                                337
     mod.rs                                   272
     nesting_tests.rs                         381  [test]
-    recovery.rs                              427
+    recovery.rs                              426
     tests.rs                                 644  [test]
   statements/                               1294  (10 files)
     foreign.rs                               232

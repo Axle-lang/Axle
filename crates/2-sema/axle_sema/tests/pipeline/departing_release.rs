@@ -23,7 +23,7 @@ fn object_releases(program: &HirProgram, function: &str) -> usize {
 
 const LEAF: &str = "class Leaf {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Leaf(v : i32) { self.v = v; }
     drop() { self.v = 0; }
 }
 ";
@@ -69,11 +69,11 @@ fn main() : i32 {{ let a = make(1); return a.v; }}
 fn test_departing_returned_child_keeps_its_parent_unreleased() {
     let source = "class Child {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Child(v : i32) { self.v = v; }
 }
 class Node {
     pub child : Child;
-    constructor(v : i32) { self.child = new Child(v); }
+    Node(v : i32) { self.child = new Child(v); }
 }
 fn child_of(v : i32) : Child {
     let t = new Node(v);

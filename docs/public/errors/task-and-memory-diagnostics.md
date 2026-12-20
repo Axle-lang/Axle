@@ -99,7 +99,7 @@ the value:
 ```axle
 class Holder {
     pub n : i32[];
-    constructor(n : i32[]) { self.n = n; }
+    Holder(n : i32[]) { self.n = n; }
 }
 
 fn child(h : Holder) : i32[] { return h.n; }
@@ -127,7 +127,7 @@ early needs its own:
 ```axle
 class Holder {
     pub n : i32[];
-    constructor(n : i32[]) { self.n = n; }
+    Holder(n : i32[]) { self.n = n; }
 }
 
 fn child(h : Holder) : i32[] { return h.n; }
@@ -224,7 +224,7 @@ otherwise). When the class declares a `drop()` — or inherits one — that tear
 ```axle
 class Handle {
     pub(file) buf : i32[];
-    constructor() { self.buf = new i32[2]; }
+    Handle() { self.buf = new i32[2]; }
     drop() { println("closing"); }
     pub fn take(own self) : i32[] {
         return self.buf;   // ✗ E0788
@@ -325,7 +325,7 @@ struct, and by `own` on a struct's field or an array element — only a variable
 ```axle
 class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
 }
 
 struct Holder { pub cell : Cell; pub n : i32; }

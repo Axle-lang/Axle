@@ -21,7 +21,7 @@ object AxleKeywords {
         "fn", "const", "let", "class", "struct", "trait", "enum", "type", "exception",
         "if", "else", "for", "while", "do", "match", "break", "continue", "return",
         "static", "extern", "pub",
-        "new", "self", "super", "constructor",
+        "new", "self", "super",
         "sizeof", "offsetof", "defer", "ptr", "unsafe",
         "spawn", "await", "readonly", "synchronized",
         "try", "catch", "throw", "finally", "use", "as", "is", "of",

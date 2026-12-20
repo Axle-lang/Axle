@@ -357,7 +357,7 @@ mod tests {
     fn test_apply_filters_a_class_method_by_its_own_target() {
         let ast = parse(
             "class Window {\n\
-             \x20   constructor() {}\n\
+             \x20   Window() {}\n\
              \x20   @target(os = windows)\n\
              \x20   fn setDarkTitleBar(self, on : bool) : void {}\n\
              \x20   fn show(self) : void {}\n\
@@ -502,7 +502,7 @@ mod tests {
     fn test_apply_filters_a_when_block_method_by_its_own_target() {
         let ast = parse(
             "class Box<T> {\n\
-             \x20   constructor() {}\n\
+             \x20   Box() {}\n\
              \x20   when T is Ord {\n\
              \x20     @target(os = windows)\n      fn pick(self) : i32 { return 1; }\n\
              \x20     @target(os = linux)\n      fn pick(self) : i32 { return 2; }\n\

@@ -295,7 +295,7 @@ const CALLEES: &str = "fn total(xs : i64[]) : i64 {
 fn keep(own xs : i64[]) : i64 { return xs[0]; }
 class Holder {
     pub(file) data : i64[];
-    constructor(xs : i64[]) { self.data = xs; }
+    Holder(xs : i64[]) { self.data = xs; }
 }
 ";
 

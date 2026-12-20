@@ -21,7 +21,7 @@ use super::{analyze_code_recovering, analyze_code_uninlined, user_fn};
 const WRAPPER: &str = "\
 class Wrapper<T> {
     value : T;
-    constructor(value : T) {
+    Wrapper(value : T) {
         self.value = value;
     }
     pub fn get(self) : T {
@@ -172,7 +172,7 @@ fn test_instantiate_generic_class_naming_another_on_its_parameter_rebinds_the_fi
         "\
 class Box<T> {
     inner : Wrapper<T>;
-    constructor(value : T) {
+    Box(value : T) {
         self.inner = new Wrapper<T>(value);
     }
     pub fn get(self) : T {
@@ -196,7 +196,7 @@ fn test_instantiate_generic_class_allocation_of_the_inner_class_names_the_concre
         "\
 class Box<T> {
     inner : Wrapper<T>;
-    constructor(value : T) {
+    Box(value : T) {
         self.inner = new Wrapper<T>(value);
     }
 }
@@ -218,7 +218,7 @@ fn test_instantiate_generic_class_call_through_the_inner_instance_targets_its_me
         "\
 class Box<T> {
     inner : Wrapper<T>;
-    constructor(value : T) {
+    Box(value : T) {
         self.inner = new Wrapper<T>(value);
     }
     pub fn get(self) : T {
@@ -242,7 +242,7 @@ fn test_instantiate_generic_class_method_returning_the_inner_class_is_rebound() 
         "\
 class Box<T> {
     inner : Wrapper<T>;
-    constructor(value : T) {
+    Box(value : T) {
         self.inner = new Wrapper<T>(value);
     }
     pub fn cell(self) : Wrapper<T> {
@@ -271,7 +271,7 @@ fn test_instantiate_generic_class_two_parameters_bind_the_inner_class_to_its_own
 class Pair<K, V> {
     pub(file) key : K;
     cell : Wrapper<V>;
-    constructor(key : K, value : V) {
+    Pair(key : K, value : V) {
         self.key = key;
         self.cell = new Wrapper<V>(value);
     }
@@ -303,7 +303,7 @@ fn test_instantiate_generic_class_three_levels_resolve_to_one_instance_each() {
         "\
 class Leaf<T> {
     value : T;
-    constructor(value : T) {
+    Leaf(value : T) {
         self.value = value;
     }
     pub fn get(self) : T {
@@ -312,7 +312,7 @@ class Leaf<T> {
 }
 class Mid<T> {
     leaf : Leaf<T>;
-    constructor(value : T) {
+    Mid(value : T) {
         self.leaf = new Leaf<T>(value);
     }
     pub fn get(self) : T {
@@ -321,7 +321,7 @@ class Mid<T> {
 }
 class Outer<T> {
     mid : Mid<T>;
-    constructor(value : T) {
+    Outer(value : T) {
         self.mid = new Mid<T>(value);
     }
     pub fn get(self) : T {
@@ -347,7 +347,7 @@ fn test_instantiate_generic_class_each_argument_gets_its_own_inner_instance() {
         "\
 class Box<T> {
     inner : Wrapper<T>;
-    constructor(value : T) {
+    Box(value : T) {
         self.inner = new Wrapper<T>(value);
     }
     pub fn get(self) : T {
@@ -375,7 +375,7 @@ fn test_instantiate_generic_class_second_user_of_an_abstract_instance_rebinds_it
         "\
 class Other<T> {
     w : Wrapper<T>;
-    constructor(value : T) {
+    Other(value : T) {
         self.w = new Wrapper<T>(value);
     }
     pub fn cell(self) : Wrapper<T> {
@@ -384,7 +384,7 @@ class Other<T> {
 }
 class First<T> {
     o : Other<T>;
-    constructor(value : T) {
+    First(value : T) {
         self.o = new Other<T>(value);
     }
     pub fn get(self) : T {
@@ -393,7 +393,7 @@ class First<T> {
 }
 class Second<T> {
     o : Other<T>;
-    constructor(value : T) {
+    Second(value : T) {
         self.o = new Other<T>(value);
     }
     pub fn get(self) : T {
@@ -423,7 +423,7 @@ fn test_instantiate_generic_class_reuses_the_instance_the_program_names_directly
         "\
 class Box<T> {
     inner : Wrapper<T>;
-    constructor(value : T) {
+    Box(value : T) {
         self.inner = new Wrapper<T>(value);
     }
 }
@@ -450,7 +450,7 @@ fn test_instantiate_generic_class_never_instantiated_leaves_only_template_bodies
         "\
 class Box<T> {
     inner : Wrapper<T>;
-    constructor(value : T) {
+    Box(value : T) {
         self.inner = new Wrapper<T>(value);
     }
     pub fn get(self) : T {
@@ -480,7 +480,7 @@ fn test_instantiate_generic_class_applied_from_the_outside_keeps_working() {
         "\
 class Box<T> {
     value : T;
-    constructor(own value : T) {
+    Box(own value : T) {
         self.value = value;
     }
     pub fn get(self) : T {
@@ -525,7 +525,7 @@ fn show<U>(x : U) : i32 {
 }
 class Box<T> {
     inner : Wrapper<T>;
-    constructor(value : T) {
+    Box(value : T) {
         self.inner = new Wrapper<T>(value);
     }
     pub fn probe(self) : i32 {

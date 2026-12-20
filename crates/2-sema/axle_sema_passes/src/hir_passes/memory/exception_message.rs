@@ -341,7 +341,7 @@ mod tests {
     pub(file) message : string;
     pub(file) code : i32;
 
-    constructor(m : string, c : i32) {
+    Stored(m : string, c : i32) {
         self.message = m;
         self.code = c;
     }
@@ -349,7 +349,7 @@ mod tests {
 exception Described {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Described(m : string) {
         self.message = \"d: \" + m;
     }
 }
@@ -379,17 +379,17 @@ fn main() : i32 { return 0; }
             "exception Base {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Base(m : string) {
         self.message = m;
     }
 }
 exception Middle extends Base {
-    constructor(m : string) {
+    Middle(m : string) {
         super(m);
     }
 }
 exception Leaf extends Middle {
-    constructor(prefix : string, m : string) {
+    Leaf(prefix : string, m : string) {
         super(m);
     }
 }

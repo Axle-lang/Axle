@@ -13,14 +13,14 @@ use super::tier_probe::{released_arena_locals, Placements};
 
 const LEAF: &str = "class W {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    W(v : i32) { self.v = v; }
 }
 ";
 
 const CONTAINER: &str = "class P {
     pub a : W;
     pub n : i32;
-    constructor(n : i32) {
+    P(n : i32) {
         self.a = new W(n);
         self.n = n;
     }
@@ -64,13 +64,13 @@ const RETURNED: &str = "fn build(n : i32) : P {
 /// A child whose class has a destructor of its own.
 const TRACKED_CONTAINER: &str = "class T {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    T(v : i32) { self.v = v; }
     drop() { println(self.v); }
 }
 class H {
     pub a : T;
     pub n : i32;
-    constructor(n : i32) {
+    H(n : i32) {
         self.a = new T(n);
         self.n = n;
     }
@@ -91,7 +91,7 @@ fn pick(k : i32) : i32 {
 const STRING_CONTAINER: &str = "class S {
     pub a : W;
     pub tag : string;
-    constructor(n : i32) {
+    S(n : i32) {
         self.a = new W(n);
         self.tag = \"x\";
     }

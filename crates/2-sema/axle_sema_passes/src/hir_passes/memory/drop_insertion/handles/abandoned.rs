@@ -357,7 +357,7 @@ mod tests {
     const PRELUDE: &str = "fn work() : i32 { return 41; }
 class Box {
     pub(file) f : Future<i32>;
-    constructor() {}
+    Box() {}
 }
 ";
 

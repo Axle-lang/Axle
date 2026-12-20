@@ -24,7 +24,7 @@ use super::alloc_stats::{build_source_and_run_at, AllocCounter};
 const PRELUDE: &str = r#"class Bag {
     pub data : i64[];
     pub len : i64;
-    constructor(n : i64) {
+    Bag(n : i64) {
         self.data = new i64[n];
         self.len = n;
         for (k of 0..n) { self.data[k] = 100 + k; }
@@ -54,14 +54,14 @@ const PRELUDE: &str = r#"class Bag {
 
 class Holder {
     pub bag : Bag;
-    constructor(own b : Bag) { self.bag = b; }
+    Holder(own b : Bag) { self.bag = b; }
 }
 
 class Ring {
     buf : i64[];
     cap : i64;
     mask : i64;
-    constructor() {
+    Ring() {
         self.cap = 16;
         self.mask = 15;
         self.buf = new i64[16];
@@ -89,7 +89,7 @@ class Ring {
 
 class RingHolder {
     pub ring : Ring;
-    constructor(own r : Ring) { self.ring = r; }
+    RingHolder(own r : Ring) { self.ring = r; }
 }
 "#;
 

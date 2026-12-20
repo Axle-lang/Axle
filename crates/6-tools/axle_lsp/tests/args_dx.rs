@@ -69,7 +69,7 @@ fn test_signature_at_incomplete_method_call_shows_method_params() {
     // surface the method signature with the receiver excluded.
     let src = "class Mover {\n\
                \x20 x : i32,\n\
-               \x20 constructor() { self.x = 0; }\n\
+               \x20 Mover() { self.x = 0; }\n\
                \x20 fn move(mut self, dx : i32, dy : i32) : void { self.x = dx + dy; }\n\
                }\n\
                fn main() : void {\n\
@@ -82,7 +82,7 @@ fn test_signature_at_incomplete_method_call_shows_method_params() {
     // on the broken buffer dropped them.
     let clean = "class Mover {\n\
                  \x20 x : i32,\n\
-                 \x20 constructor() { self.x = 0; }\n\
+                 \x20 Mover() { self.x = 0; }\n\
                  \x20 fn move(mut self, dx : i32, dy : i32) : void { self.x = dx + dy; }\n\
                  }\n\
                  fn main() : void { let m : Mover = new Mover(); m.move(1, 2); }\n";
@@ -245,7 +245,7 @@ fn test_hints_in_range_instance_method_skips_receiver_and_names_args() {
     // get `dx:` / `dy:` hints and the receiver is never mislabelled.
     let src = "class Box {\n\
                \x20 v : i32,\n\
-               \x20 constructor() { self.v = 0; }\n\
+               \x20 Box() { self.v = 0; }\n\
                \x20 pub fn put(mut self, dx : i32, dy : i32) : void { self.v = dx + dy; }\n\
                }\n\
                fn main() : void {\n\

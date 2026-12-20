@@ -120,7 +120,7 @@ Whether the thing at the path can be *read* is
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(path : string)` | `(string)` | — |
+| `File(path : string)` | `(string)` | — |
 | `exists` | `() : bool` | — |
 | `length` | `() : i64` | — |
 | `delete` | `() : void` | `IOException` |
@@ -135,7 +135,7 @@ Whether the thing at the path can be *read* is
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(path)` | `(string)` — opens through `axle_rt_file_open`; a null answer throws | `FileNotFoundException` |
+| `FileInputStream(path)` | `(string)` — opens through `axle_rt_file_open`; a null answer throws | `FileNotFoundException` |
 | `static fromFile(file)` | `(File) : FileInputStream` | `FileNotFoundException` |
 | `read` / `readBytes` / `skip` / `available` / `close` | (the `InputStream` contract) | `IOException` |
 
@@ -145,7 +145,7 @@ Whether the thing at the path can be *read* is
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(path, mode)` | `(string, FileOpenMode)` — the variant selects the open code | `IOException` |
+| `FileOutputStream(path, mode)` | `(string, FileOpenMode)` — the variant selects the open code | `IOException` |
 | `static fromFile(file)` | `(File) : FileOutputStream` (truncate) | `IOException` |
 | `write` / `writeBytes` / `flush` / `close` | (the `OutputStream` contract) | `IOException` |
 
@@ -173,7 +173,7 @@ short rather than reaching past the buffer.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(data, len)` | `(i8[], i64)` — takes `data` without copying it: the stream owns the buffer from then on and releases it, and the caller's binding is consumed; `len` clamped to `data.length` | — |
+| `ByteArrayInputStream(data, len)` | `(i8[], i64)` — takes `data` without copying it: the stream owns the buffer from then on and releases it, and the caller's binding is consumed; `len` clamped to `data.length` | — |
 | `static fromString(s)` | `(string) : ByteArrayInputStream` — copies the bytes | — |
 | `read` / `skip` / `available` | (the `InputStream` contract) | — |
 | `readBytes` | (the `InputStream` contract) | `IOException` if the window reaches past `buf` |
@@ -186,7 +186,7 @@ Growable in-memory `i8[]` sink.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor()` | `()` — 16-byte initial capacity, grows on demand | — |
+| `ByteArrayOutputStream()` | `()` — 16-byte initial capacity, grows on demand | — |
 | `write(b)` | (the `OutputStream` contract) | — |
 | `writeBytes(buf, offset, len)` | (the `OutputStream` contract) | `IOException` if the window reaches past `buf` |
 | `toByteArray` / `toString` | `() : i8[]` / `() : string` | — |
@@ -272,7 +272,7 @@ calls them, as for any object.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor()` | `()`, binds the stdin handle; takes no argument | — |
+| `Scanner()` | `()`, binds the stdin handle; takes no argument | — |
 | `nextLine` | `() : string` | `IOException` |
 | `nextI32` / `nextI64` / `nextF64` | `() : i32` / `() : i64` / `() : f64` | `IOException`, `ParseException` |
 | `hasNextLine` | `() : bool` | — |

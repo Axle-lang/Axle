@@ -446,8 +446,8 @@ mod tests {
     /// The fixture `lends_arg` is asked of: a callee that only reads its
     /// argument, one that keeps it (`own`), one that parks it in a field, and
     /// one whose value is a view of the argument.
-    const LENDING: &str = "class Box { pub v : i32; constructor(v : i32) { self.v = v; } }
-class Holder { pub b : Box; constructor(own b : Box) { self.b = b; } }
+    const LENDING: &str = "class Box { pub v : i32; Box(v : i32) { self.v = v; } }
+class Holder { pub b : Box; Holder(own b : Box) { self.b = b; } }
 fn read(b : Box) : i32 { return b.v; }
 fn touch(b : Box) : void { let k : i32 = b.v; }
 fn take(own b : Box) : i32 { return b.v; }
@@ -458,8 +458,7 @@ fn main() : i32 { return 0; }
     /// A struct with one reading method and one that keeps its argument: a
     /// value type whose methods a call names as a `(type, slot)` pair, as it
     /// names a class's.
-    const VALUE_TYPE_METHODS: &str =
-        "class Box { pub v : i32; constructor(v : i32) { self.v = v; } }
+    const VALUE_TYPE_METHODS: &str = "class Box { pub v : i32; Box(v : i32) { self.v = v; } }
 struct Spot {
     pub n : i32 = 0;
     pub fn read(self, b : Box) : i32 { return b.v + self.n; }
@@ -560,7 +559,7 @@ fn main() : i32 { return 0; }
         let src = "class Holder {
     pub(file) data : i64[];
 
-    constructor(xs : i64[]) {
+    Holder(xs : i64[]) {
         self.data = xs;
     }
 }
@@ -586,7 +585,7 @@ fn main() : void {
         let src = "class Counter {
     n : i64;
 
-    constructor(start : i64) {
+    Counter(start : i64) {
         self.n = start + 1;
     }
 }
@@ -611,14 +610,14 @@ fn main() : void {
         let src = "class Holder {
     pub(file) data : i64[];
 
-    constructor(xs : i64[]) {
+    Holder(xs : i64[]) {
         self.data = xs;
     }
 }
 class Node {
     pub(file) next : Shared<Node>;
 
-    constructor(n : Shared<Node>) {
+    Node(n : Shared<Node>) {
         self.next = n;
     }
 }
@@ -644,14 +643,14 @@ class Node {
         let src = "class Taker {
     n : i64;
 
-    constructor(own start : i64) {
+    Taker(own start : i64) {
         self.n = start;
     }
 }
 class Counter {
     n : i64;
 
-    constructor(start : i64) {
+    Counter(start : i64) {
         self.n = start + 1;
     }
 }
@@ -680,10 +679,10 @@ class Counter {
         let src = "class Holder {
     pub(file) data : i64[];
 
-    constructor(xs : i64[]) {
+    Holder(xs : i64[]) {
         self.data = xs;
     }
-    constructor(seed : i64) {
+    Holder(seed : i64) {
         self.data = new i64[1];
         self.data[0] = seed;
     }
@@ -781,7 +780,7 @@ fn peek(xs : i64[]) : i64 {
         analyze_code(
             "struct Point { pub x : i32; pub y : i32; }
 struct Label { pub text : string; pub weight : i32; }
-class Box { pub(file) n : i64; constructor(v : i64) { self.n = v; } }
+class Box { pub(file) n : i64; Box(v : i64) { self.n = v; } }
 ",
         )
         .expect("the guard program must compile")

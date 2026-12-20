@@ -31,7 +31,7 @@ non-atomic · destructors, the owned ↔ shared transitions · cycles and
 ```axle
 class Cell {
     pub n : i32;
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.n = v;
     }
 }
@@ -188,7 +188,7 @@ object is used through the handle exactly as it is used directly:
 ```axle
 class Cache {
     hits : i32;
-    constructor() { self.hits = 0; }
+    Cache() { self.hits = 0; }
 
     pub fn record(mut self) : void { self.hits = self.hits + 1; }
     pub fn count(self) : i32 { return self.hits; }
@@ -252,7 +252,7 @@ use case is one object with several long-lived owners:
 ```axle
 class Cache {
     pub hits : i32;
-    constructor() {
+    Cache() {
         self.hits = 0;
     }
 }
@@ -260,7 +260,7 @@ class Cache {
 class Service {
     pub cache : Shared<Cache>;
 
-    constructor(own c : Shared<Cache>) {
+    Service(own c : Shared<Cache>) {
         self.cache = c;
     }
 
@@ -328,12 +328,12 @@ lock, never injected automatically:
 ```axle
 class Cache {
     pub hits : i32;
-    constructor() { self.hits = 0; }
+    Cache() { self.hits = 0; }
 }
 
 class Guard {
     pub tag : i32;
-    constructor() { self.tag = 0; }
+    Guard() { self.tag = 0; }
 }
 
 fn record_hit_locked(mut c : Shared<Cache>, lock : Shared<Guard>) : void {
@@ -346,7 +346,7 @@ fn record_hit_locked(mut c : Shared<Cache>, lock : Shared<Guard>) : void {
 ```axle
 class Cache {
     pub hits : i32;
-    constructor() { self.hits = 0; }
+    Cache() { self.hits = 0; }
 }
 
 // Read-only sharing: every participant only reads `cache.hits`, so no
@@ -388,7 +388,7 @@ inherits the existing count.
 ```axle
 class Cache {
     pub hits : i32;
-    constructor() { self.hits = 0; }
+    Cache() { self.hits = 0; }
 }
 
 fn build_cache() : Shared<Cache> {
@@ -431,7 +431,7 @@ field. You never write the cleanup, and you cannot forget it:
 class Holder {
     pub data : i32[],                   // owned heap buffer
 
-    constructor(n : i32) {
+    Holder(n : i32) {
         self.data = new i32[n];
     }
 }
@@ -502,7 +502,7 @@ ownership back.
 ```axle
 class Cache {
     pub hits : i32;
-    constructor() {
+    Cache() {
         self.hits = 0;
     }
 }
@@ -572,7 +572,7 @@ scope-exit decrements free the object exactly once.
 ```axle
 class Cell {
     pub n : i32;
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.n = v;
     }
 }
@@ -598,7 +598,7 @@ pipeline fires correctly.
 ```axle
 class Cell {
     pub n : i32;
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.n = v;
     }
 }
@@ -618,7 +618,7 @@ fn main() : i32 {
 ```axle
 class Cell {
     pub n : i32;
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.n = v;
     }
 }
@@ -680,7 +680,7 @@ payload is still alive:
 ```axle
 class Cell {
     pub n : i32;
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.n = v;
     }
 }
@@ -715,13 +715,13 @@ weak slot does not keep the payload alive:
 ```axle
 class Cell {
     pub n : i64;
-    constructor(v : i64) { self.n = v; }
+    Cell(v : i64) { self.n = v; }
 }
 
 // A back-reference that does NOT keep the Cell alive.
 class Observer {
     pub watch : Weak<Cell>;
-    constructor(c : Shared<Cell>) {
+    Observer(c : Shared<Cell>) {
         self.watch = downgrade c;   // store a weak edge in a field
     }
     pub fn read(self) : i64 {
@@ -745,7 +745,7 @@ The forward strong link is a nullable `Shared<T>` field, which accepts a
 class Node {
     pub v : i64;
     pub next : Shared<Node> | null;
-    constructor(val : i64) {
+    Node(val : i64) {
         self.v = val;
         self.next = null;
     }

@@ -15,7 +15,7 @@ use crate::error::ErrorCode;
 
 const CELL: &str = "class Cell {
         pub buf : i32[];
-        constructor() { self.buf = new i32[2]; }
+        Cell() { self.buf = new i32[2]; }
     }\n";
 
 fn codes(source: &str) -> Vec<ErrorCode> {

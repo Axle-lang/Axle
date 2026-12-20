@@ -788,13 +788,13 @@ mod tests {
 fn twice(x : i32) : i32 { let y : i32 = x * 2; return y; }
 class Wrap {
     pub(file) v : i32;
-    constructor(v : i32) { self.v = v; }
+    Wrap(v : i32) { self.v = v; }
 }
 class Pair {
     pub(file) a : Wrap;
     pub(file) b : Wrap;
     pub(file) n : i32;
-    constructor(x : i32, y : i32) {
+    Pair(x : i32, y : i32) {
         self.a = new Wrap(x);
         self.b = new Wrap(y);
         self.n = COUNT_INIT;
@@ -853,11 +853,11 @@ fn main() : i32 {
     /// `BUILD_BODY` is the one thing a case varies.
     const RAISING_PAIR_TEMPLATE: &str = "
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 class Leaf {
     pub(file) v : i32;
-    constructor(v : i32) ! Boom {
+    Leaf(v : i32) ! Boom {
         self.v = v;
         if (v < 0) { throw Boom(\"negative\"); }
     }
@@ -865,7 +865,7 @@ class Leaf {
 class Pair {
     pub(file) a : Leaf;
     pub(file) b : Leaf;
-    constructor(x : i32, y : i32) ! Boom {
+    Pair(x : i32, y : i32) ! Boom {
         self.a = new Leaf(x);
         self.b = new Leaf(y);
     }
@@ -970,16 +970,16 @@ fn build(x : i32, y : i32) : i32 ! Boom {
         let source = "
 class Leaf {
     pub(file) v : i32;
-    constructor(v : i32) { self.v = v; }
+    Leaf(v : i32) { self.v = v; }
 }
 class Wrap {
     pub(file) inner : Leaf;
-    constructor(v : i32) { self.inner = new Leaf(v); }
+    Wrap(v : i32) { self.inner = new Leaf(v); }
 }
 class Pair {
     pub(file) a : Wrap;
     pub(file) b : Wrap;
-    constructor(x : i32, y : i32) {
+    Pair(x : i32, y : i32) {
         self.a = new Wrap(x);
         self.b = new Wrap(y);
     }
@@ -1031,12 +1031,12 @@ fn main() : i32 {
         let source = "
 class Wrap {
     pub(file) v : i32;
-    constructor(v : i32) { self.v = v; }
+    Wrap(v : i32) { self.v = v; }
 }
 class Pair {
     pub(file) a : Wrap;
     pub(file) b : Wrap;
-    constructor(x : i32, y : i32) {
+    Pair(x : i32, y : i32) {
         self.a = new Wrap(x);
         let t : i32 = y;
         self.b = new Wrap(t);

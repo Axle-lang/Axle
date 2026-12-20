@@ -89,7 +89,7 @@ class declares `clone()`, and `copy` calls it.
 ```axle
 class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
     pub fn clone(self) : Cell { return new Cell(self.v); }
 }
 
@@ -114,7 +114,7 @@ for you:
 @derive(Clone)
 class Tag {
     pub id : i32;
-    constructor(id : i32) { self.id = id; }
+    Tag(id : i32) { self.id = id; }
 }
 
 struct Item {

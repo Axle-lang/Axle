@@ -35,7 +35,7 @@ fn test_store_consume_reading_a_buffer_after_a_spliced_ctor_parked_it_emits_e050
         "class Wrapper {
     pub(file) w : i8[];
 
-    constructor(b : i8[]) {
+    Wrapper(b : i8[]) {
         self.w = b;
     }
 }
@@ -70,7 +70,7 @@ fn test_store_consume_reading_a_buffer_after_a_called_ctor_parked_it_emits_e0501
         "class Base {
     pub(derived) tag : i64,
 
-    constructor() {
+    Base() {
         self.tag = 0;
     }
 }
@@ -78,7 +78,7 @@ fn test_store_consume_reading_a_buffer_after_a_called_ctor_parked_it_emits_e0501
 class Wrapper extends Base {
     pub(file) w : i8[];
 
-    constructor(b : i8[]) {
+    Wrapper(b : i8[]) {
         super();
         self.w = b;
     }
@@ -113,7 +113,7 @@ fn test_store_consume_reading_a_buffer_after_a_field_store_took_it_emits_e0501()
         "class Holder {
     pub(file) w : i8[];
 
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.w = new i8[n];
     }
 }
@@ -144,7 +144,7 @@ fn test_store_consume_reading_a_field_after_its_buffer_was_taken_emits_e0501() {
         "class Holder {
     pub(file) buf : i8[];
 
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.buf = new i8[n];
     }
 }
@@ -152,7 +152,7 @@ fn test_store_consume_reading_a_field_after_its_buffer_was_taken_emits_e0501() {
 class Wrapper {
     pub(file) w : i8[];
 
-    constructor(b : i8[]) {
+    Wrapper(b : i8[]) {
         self.w = b;
     }
 }
@@ -188,7 +188,7 @@ fn test_store_consume_reading_a_buffer_after_an_element_alias_is_clean() {
         "class Node {
     pub(file) n : i32;
 
-    constructor(v : i32) {
+    Node(v : i32) {
         self.n = v;
     }
     drop() {}
@@ -218,7 +218,7 @@ fn test_store_consume_reading_a_shared_after_a_store_co_owned_it_is_clean() {
         "class Leaf {
     pub(file) id : i64;
 
-    constructor(v : i64) {
+    Leaf(v : i64) {
         self.id = v;
     }
 }
@@ -226,7 +226,7 @@ fn test_store_consume_reading_a_shared_after_a_store_co_owned_it_is_clean() {
 class Holder {
     pub(file) leaf : Shared<Leaf>;
 
-    constructor(l : Shared<Leaf>) {
+    Holder(l : Shared<Leaf>) {
         self.leaf = l;
     }
 }
@@ -234,7 +234,7 @@ class Holder {
 class Spare {
     pub(file) leaf : Shared<Leaf>;
 
-    constructor() {
+    Spare() {
         self.leaf = share new Leaf(0);
     }
 }
@@ -267,7 +267,7 @@ fn test_store_consume_reading_a_struct_after_a_store_copied_it_is_clean() {
 class Board {
     pub(file) at : Point;
 
-    constructor(p : Point) {
+    Board(p : Point) {
         self.at = p;
     }
 
@@ -297,7 +297,7 @@ fn test_store_consume_a_field_handed_on_before_a_returning_branch_emits_one_e050
         "class Holder {
     pub(file) buf : i8[];
 
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.buf = new i8[n];
     }
 }
@@ -305,7 +305,7 @@ fn test_store_consume_a_field_handed_on_before_a_returning_branch_emits_one_e050
 class Wrapper {
     pub(file) w : i8[];
 
-    constructor(b : i8[]) {
+    Wrapper(b : i8[]) {
         self.w = b;
     }
 }
@@ -339,7 +339,7 @@ fn test_store_consume_read_after_a_store_names_the_store_not_an_own_argument() {
 class Holder {
     pub(file) n : Node;
 
-    constructor() {
+    Holder() {
         self.n = new Node();
     }
 }

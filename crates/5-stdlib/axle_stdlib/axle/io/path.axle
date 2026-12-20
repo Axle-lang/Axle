@@ -276,7 +276,7 @@ class Path {
      * static-style `Path::from(..)` / `Path::cwd()` / `Path::exe()`
      * dispatch. The factories below produce the real value.
      */
-    constructor() {
+    Path() {
         self.repr = "";
     }
 

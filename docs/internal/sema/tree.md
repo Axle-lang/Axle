@@ -1540,7 +1540,7 @@ src/
             mod.rs                            66
             parted.rs                        249
             scan.rs                          322
-            tests.rs                         435  [test]
+            tests.rs                         434  [test]
             scan/                            406  (4 files)
               exits.rs                        37
               serves.rs                      213

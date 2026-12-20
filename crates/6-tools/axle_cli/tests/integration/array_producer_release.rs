@@ -24,7 +24,7 @@ class List<T : Copy> {
     used : i32 = 0;
     room : i32;
 
-    constructor() {
+    List() {
         self.room = 16;
         self.rows = new T[self.room as i64];
     }
@@ -48,7 +48,7 @@ class List<T : Copy> {
 const ITEM: &str = r#"
 class Item : Copy<Item> {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Item(v : i32) { self.v = v; }
     pub fn copy(self) : Item { return new Item(self.v); }
     drop() { println("drop"); }
 }
@@ -73,13 +73,13 @@ fn rows_source(snapshot_body: &str) -> String {
         r#"{LIST}
 class Block {{
     buf : i64[];
-    constructor(n : i32) {{ self.buf = new i64[n as i64]; }}
+    Block(n : i32) {{ self.buf = new i64[n as i64]; }}
     drop() {{ println("block"); }}
 }}
 
 class Row : Copy<Row> {{
     pub id : i64;
-    constructor(id : i64) {{ self.id = id; }}
+    Row(id : i64) {{ self.id = id; }}
     pub fn copy(self) : Row {{ return new Row(self.id); }}
 }}
 

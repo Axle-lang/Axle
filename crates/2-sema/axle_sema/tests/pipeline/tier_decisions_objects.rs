@@ -82,7 +82,7 @@ const GIVEN_TO_AN_OWNING_CALLEE: &str = "fn f(k : i64) : i64 {
 
 const KEPT_BY_A_CONSTRUCTOR: &str = "class Keeper {
     pub(file) held : Wrap;
-    constructor(own w : Wrap) { self.held = w; }
+    Keeper(own w : Wrap) { self.held = w; }
 }
 fn make(k : i64) : Keeper { return new Keeper(new Wrap(k)); }
 ";
@@ -90,7 +90,7 @@ fn make(k : i64) : Keeper { return new Keeper(new Wrap(k)); }
 const THROWN: &str = r#"exception Coded {
     message : string;
     code : i32;
-    constructor(c : i32, m : string) { self.code = c; self.message = m; }
+    Coded(c : i32, m : string) { self.code = c; self.message = m; }
 }
 fn f(c : bool) : i64 ! Coded {
     if (c) { throw Coded(1, "bad"); }
@@ -148,7 +148,7 @@ const SHARED_ON_PURPOSE: &str = "fn f(k : i64) : i64 {
 /// The same carrier shape over a class that runs code when it dies.
 const GUARDED_ARENA: &str = "class Token {
     pub(file) value : i64;
-    constructor(v : i64) { self.value = v; }
+    Token(v : i64) { self.value = v; }
     drop() { }
 }
 fn once(k : i64) : i64 {
@@ -168,7 +168,7 @@ fn once(k : i64) : i64 {
 
 const GUARDED_LOCAL: &str = "class Guard {
     pub(file) w : i64;
-    constructor(w : i64) { self.w = w; }
+    Guard(w : i64) { self.w = w; }
     drop() { }
 }
 fn f(k : i64) : i64 {
@@ -427,7 +427,7 @@ fn test_tier_arena_never_holds_a_stdlib_handle_class() {
 /// A class whose `drop()` the program can observe, beside the trivial `Wrap`.
 const LOGGED: &str = "class Logged {
     pub(file) v : i64;
-    constructor(v : i64) { self.v = v; }
+    Logged(v : i64) { self.v = v; }
     drop() { self.v = 0; }
 }
 ";

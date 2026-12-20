@@ -130,7 +130,7 @@ The rule, its prelude gate, and the cases that argue (`Random`,
 ## Conventions
 
 - `new Foo()` direct — no `xxxNew` factory.
-- A class earns its place by holding state ([`surface-convention.md`](surface-convention.md)); an OS-boundary one holds it as a single `handle : i64` field (the root `Object` in `runtime/lang`, a layout marker, is the only `i32` case), which `axle_internal_lint` `vestigial-handle` requires a constructor or a method to populate. An explicit `constructor(...)` is required **only** when the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then routes to the native `_new` directly). Exception classes carry zero fields.
+- A class earns its place by holding state ([`surface-convention.md`](surface-convention.md)); an OS-boundary one holds it as a single `handle : i64` field (the root `Object` in `runtime/lang`, a layout marker, is the only `i32` case), which `axle_internal_lint` `vestigial-handle` requires a constructor or a method to populate. An explicit constructor (`Foo(...)`) is required **only** when the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then routes to the native `_new` directly). Exception classes carry zero fields.
 - Throwing ABI: `(args..., err : *mut AxleException) -> T` with direct return. `err` is kept for binary compat but ignored — exceptions flow through `AxleException::raise`.
 - Naming: `handle` (not `inner`/`placeholder`); `max` (not `maximum`); `removeAt(index)` on lists, `remove(arg)` on sets/maps; `from(s)` for string factories (`of` is reserved).
 

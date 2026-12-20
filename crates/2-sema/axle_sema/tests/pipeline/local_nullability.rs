@@ -12,7 +12,7 @@ use super::analyze_code_without_transforms;
 
 const CELL: &str = "class Cell {\n\
                         pub(file) v : i32;\n\
-                        constructor(v : i32) { self.v = v; }\n\
+                        Cell(v : i32) { self.v = v; }\n\
                     }\n";
 
 fn function(source: &str, name: &str) -> HirFunction {
@@ -274,11 +274,11 @@ fn test_local_nullability_cast_of_element_bound_local_is_maybe_null() {
     let f = function(
         "class Animal {\n\
              pub(file) legs : i32;\n\
-             constructor(legs : i32) { self.legs = legs; }\n\
+             Animal(legs : i32) { self.legs = legs; }\n\
          }\n\
          class Dog extends Animal {\n\
              barks : i32;\n\
-             constructor(barks : i32) { super(4); self.barks = barks; }\n\
+             Dog(barks : i32) { super(4); self.barks = barks; }\n\
          }\n\
          fn cast_case(dogs : Shared<Dog>[]) : i32 {\n\
              let d : Shared<Dog> = dogs[0];\n\

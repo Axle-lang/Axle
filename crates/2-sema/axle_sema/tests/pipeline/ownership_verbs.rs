@@ -17,7 +17,7 @@ use crate::error::ErrorCode;
 
 const CELL: &str = "class Cell {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Cell(n : i32) { self.n = n; }
 }\n";
 
 struct Find {

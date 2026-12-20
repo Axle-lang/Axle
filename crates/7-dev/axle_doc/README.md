@@ -62,7 +62,7 @@ run, so module renames and removals converge.
 `axle_doc` deliberately stops at the token stream. It needs to recognise:
 
 - `///` doc-comment runs (tokens) and `/** … */` blocks (recovered from the raw source),
-- `class` / `trait` / `fn` / `native fn` / `constructor` declaration headers,
+- `class` / `trait` / `fn` / `native fn` / constructor declaration headers,
 - field declarations inside a class body.
 
 Going through the parser, sema or codegen would drag in the full LLVM

@@ -355,11 +355,11 @@ mod tests {
     // the same. The handover under test is `child`'s borrowed parameter.
     const HOLDER: &str = "class Node {\n\
                               pub(file) v : i32;\n\
-                              constructor(v : i32) { self.v = v; }\n\
+                              Node(v : i32) { self.v = v; }\n\
                           }\n\
                           class Holder {\n\
                               pub(file) n : Node;\n\
-                              constructor(own n : Node) { self.n = n; }\n\
+                              Holder(own n : Node) { self.n = n; }\n\
                           }\n\
                           fn makeHolder(v : i32) : Holder { return new Holder(new Node(v)); }\n\
                           fn child(h : Holder) : Node { return h.n; }\n";
@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn test_lent_launch_abandoned_by_a_throw_emits_e0769() {
         let body = "exception Boom extends IOException {\n\
-                        constructor(message : string) { super(message); }\n\
+                        Boom(message : string) { super(message); }\n\
                     }\n\
                     fn thrower(fail : bool) : i32 ! Boom {\n\
                         let h : Holder = makeHolder(1);\n\

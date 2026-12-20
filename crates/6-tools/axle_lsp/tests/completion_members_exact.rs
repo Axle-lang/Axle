@@ -47,7 +47,7 @@ fn test_member_completion_plain_class_fields_and_instance_method_exact() {
     let src = "class Point {\n  \
                  x : i32,\n  \
                  y : i32,\n  \
-                 constructor() { self.x = 0; self.y = 0; }\n  \
+                 Point() { self.x = 0; self.y = 0; }\n  \
                  fn norm(self) : i32 { return 0; }\n  \
                  static fn origin() : Point { return new Point(); }\n\
                }\n\

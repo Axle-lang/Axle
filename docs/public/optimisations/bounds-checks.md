@@ -242,7 +242,7 @@ class Buffer {
     data : i32[];
     len : i32;
 
-    constructor(capacity : i32) {
+    Buffer(capacity : i32) {
         self.data = new i32[capacity];
         self.len = capacity;
     }

@@ -128,7 +128,7 @@ owns, so each arm hands the caller a count of its own.
    `TraitObject`, and `Nullable` of those). A `borrowed i32`, `string`,
    `TypeParam`, tuple or raw `ptr<T>` is passed by value — returning or storing
    it copies the value, never a dangling pointer. Excluding `TypeParam` is what
-   keeps generic constructors like `Pair<K,V> { constructor(k:K){ self.key = k } }`
+   keeps generic constructors like `Pair<K,V> { Pair(k:K){ self.key = k } }`
    legal: the template body's `k` is a `TypeParam`, not a reference. A dynamic
    `T[]`, a `Function` and a `Future` are excluded too, on purpose: arrays are
    forwarded as ownership transfers, closures and handles are governed by

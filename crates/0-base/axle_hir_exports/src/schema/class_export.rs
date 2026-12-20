@@ -32,7 +32,7 @@ pub struct HirClassExport {
     pub extends: Vec<String>,
     /// Traits it declares.
     pub traits: Vec<String>,
-    /// Parameter types of the explicit `constructor(args) { … }`
+    /// Parameter types of the explicit constructor `Name(args) { … }`
     /// declared on the class, in source order. Empty for classes
     /// without an explicit constructor — the user-compilation sema
     /// then falls back to a zero-arg synthetic ctor (or, legacy,
@@ -86,7 +86,7 @@ pub struct HirClassExport {
     /// [`super::function_export::HirFunctionExport::param_ownership`].
     #[serde(default)]
     pub ctor_param_ownership: Vec<OwnershipKind>,
-    /// Raw `/** … */` doc text of the explicit `constructor(...)`
+    /// Raw `/** … */` doc text of the explicit constructor
     /// declaration. Backs the LSP's `new ClassName(` popup: its
     /// description becomes the signature-level documentation and each
     /// `@param <name> …` line binds to the matching parameter slot.

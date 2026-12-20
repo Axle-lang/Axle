@@ -389,7 +389,7 @@ mod tests {
         let (_hir, errors) = analyze_code_recovering(
             "class FBox {\n\
                  pub(file) f : () => i32;\n\
-                 constructor(f : () => i32) { self.f = f; }\n\
+                 FBox(f : () => i32) { self.f = f; }\n\
              }\n\
              fn apply(b : FBox) : i32 { let g = b.f; return g(); }\n\
              fn main() : i32 {\n\

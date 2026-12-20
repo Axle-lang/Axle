@@ -16,7 +16,7 @@ const LINK: &str = r#"
 class Link {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Link(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
     pub fn me(self) : Link {
         var k : i32 = 0;
@@ -183,7 +183,7 @@ fn test_drop_in_a_finally_releases_once_when_the_try_raises() {
         2,
         r#"
 exception Boom {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 fn once(log : Shared<Log>, raise : bool) : i32 ! Boom {
     var a : Node = new Node(1, log);

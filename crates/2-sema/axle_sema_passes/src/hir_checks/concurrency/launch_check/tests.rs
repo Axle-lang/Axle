@@ -110,7 +110,7 @@ fn test_launch_check_future_handed_to_a_launch_emits_e0729() {
          class Holder {\n\
              pub(file) f : Future<i32>;\n\
              pub(file) ready : i32;\n\
-             constructor() { self.ready = 0; }\n\
+             Holder() { self.ready = 0; }\n\
          }\n\
          fn reads(h : Shared<Holder>) : i32 { return h.ready; }\n\
          fn main() : i32 {\n\
@@ -187,13 +187,13 @@ fn test_launch_check_thread_entry_range_result_is_clean() {
 const TASK_BORROWING_A_KEPT_LOCAL_RETURNED: &str = r#"
 class Node {
 pub(file) v : i32;
-constructor(v : i32) {
+Node(v : i32) {
     self.v = v;
 }
 }
 class Holder {
 pub(file) n : Node;
-constructor(own n : Node) {
+Holder(own n : Node) {
     self.n = n;
 }
 }

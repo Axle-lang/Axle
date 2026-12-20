@@ -12,7 +12,7 @@ use super::run;
 use super::shape::{Factory, LazyFacts};
 
 /// The class every factory fixture allocates.
-const NODE_CLASS: &str = "class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }";
+const NODE_CLASS: &str = "class Node { pub(file) v : i32; Node(v : i32) { self.v = v; } }";
 
 /// A body with a `let` is not a pure leaf, so a call to it is never a pure
 /// argument of a factory call.
@@ -336,7 +336,7 @@ fn main() : i32 {{ let a : Node = make(1); let b : Node = make(2); return a.v + 
 /// `self` has to carry.
 const MAKER_CLASS: &str = "class Maker {
     base : i32;
-    constructor(base : i32) { self.base = base; }
+    Maker(base : i32) { self.base = base; }
     pub fn make(self, x : i32) : Node { return new Node(x + self.base); }
     pub static fn fresh(x : i32) : Node { return new Node(x); }
 }";
@@ -344,7 +344,7 @@ const MAKER_CLASS: &str = "class Maker {
 /// A class whose method writes through its receiver.
 const BUF_CLASS: &str = "class Buf {
     pub(file) n : i32;
-    constructor(n : i32) { self.n = n; }
+    Buf(n : i32) { self.n = n; }
     pub fn add(mut self, k : i32) : void { self.n = self.n + k; }
 }";
 
@@ -353,11 +353,11 @@ const BUF_CLASS: &str = "class Buf {
 const WIDE_CLASS: &str = "class Wide {
     pub(file) a : i32;
     pub(file) b : i64;
-    constructor(a : i32, b : i64) { self.a = a; self.b = b; }
+    Wide(a : i32, b : i64) { self.a = a; self.b = b; }
 }";
 
 /// An error a callee can declare.
-const BAD_EXCEPTION: &str = "exception Bad { constructor(m : string) { super(m); } }";
+const BAD_EXCEPTION: &str = "exception Bad { Bad(m : string) { super(m); } }";
 
 /// The initialiser of the `let` named `name` in `function`'s body.
 fn init_named<'p>(program: &'p HirProgram, function: &str, name: &str) -> &'p HirExpr {
@@ -439,7 +439,7 @@ fn main() : i32 {{ let n : Node = Maker::fresh(3); return n.v; }}"
 /// A holder whose field is the factory: the shape of `self.g.oreRandom.at(..)`.
 const MAKER_HOLDER: &str = "class Holder {
     pub maker : Maker;
-    constructor(base : i32) { self.maker = new Maker(base); }
+    Holder(base : i32) { self.maker = new Maker(base); }
     pub fn node(self, x : i32) : Node {
         let n : Node = self.maker.make(x);
         return n;
@@ -690,7 +690,7 @@ fn test_pipeline_builder_calling_a_method_that_can_raise_is_not_spliced() {
         "{BAD_EXCEPTION}
 class Buf {{
     pub(file) n : i32;
-    constructor(n : i32) {{ self.n = n; }}
+    Buf(n : i32) {{ self.n = n; }}
     pub fn add(mut self, k : i32) : void ! Bad {{
         if (k < 0) {{ throw Bad(\"negative\"); }}
         self.n = self.n + k;

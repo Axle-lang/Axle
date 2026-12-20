@@ -79,14 +79,14 @@ trait Shape { fn area(self) : i32; }
 class Sq : Shape {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Sq(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     fn area(self) : i32 { return self.v * self.v; }
     drop() { self.log.n = self.log.n + 1; }
 }
 class Rc : Shape {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Rc(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     fn area(self) : i32 { return self.v * 2; }
     drop() { self.log.n = self.log.n + 1; }
 }
@@ -116,14 +116,14 @@ trait Shape { fn area(self) : i32; }
 class Sq : Shape {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Sq(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     fn area(self) : i32 { return self.v * self.v; }
     drop() { self.log.n = self.log.n + 1; }
 }
 class Rc : Shape {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Rc(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     fn area(self) : i32 { return self.v * 2; }
     drop() { self.log.n = self.log.n + 1; }
 }
@@ -149,7 +149,7 @@ trait Shape { fn area(self) : i32; }
 class Sq : Shape {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Sq(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     fn area(self) : i32 { return self.v * self.v; }
     drop() { self.log.n = self.log.n + 1; }
 }
@@ -308,7 +308,7 @@ fn test_array_held_by_a_returned_object_survives_the_factory_frame() {
 class Tree {
     pub(file) bounds : i64[];
     pub n : i64;
-    constructor(b : i64[], n : i64) { self.bounds = b; self.n = n; }
+    Tree(b : i64[], n : i64) { self.bounds = b; self.n = n; }
 }
 fn make(n : i64) : Tree {
     var bounds : i64[] = new i64[8];
@@ -340,7 +340,7 @@ fn test_array_returned_through_a_getter_chain_balances_across_many_calls() {
         r#"
 class Holder {
     pub(file) buf : i32[];
-    constructor(buf : i32[]) { self.buf = buf; }
+    Holder(buf : i32[]) { self.buf = buf; }
     pub fn take(self) : i32[] { return self.buf; }
 }
 fn make(n : i64) : Holder {

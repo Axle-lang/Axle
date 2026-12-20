@@ -359,7 +359,7 @@ mod tests {
 trait Cell { fn size(self) : i32; }
 
 class Big : Cell {
-    constructor() {}
+    Big() {}
     pub fn size(self) : i32 { return 1; }
 }
 
@@ -414,7 +414,7 @@ fn main() : i32 {
 trait Cell { fn size(self) : i32 ! IOException; }
 
 class Big : Cell {
-    constructor() {}
+    Big() {}
     pub fn size(self) : i32 ! IOException { return 1; }
 }
 
@@ -462,7 +462,7 @@ trait Source<T> {
 class Counter : Source<i32> {
     n : i32;
 
-    constructor(n : i32) {
+    Counter(n : i32) {
         self.n = n;
     }
 
@@ -504,7 +504,7 @@ fn main() : i32 {
 trait Cell { fn size(self) : i32; fn tag(self) : i32; }
 
 class Big : Cell {
-    constructor() {}
+    Big() {}
     pub fn size(self) : i32 { return 1; }
     pub fn tag(self) : i32 { return 2; }
 }

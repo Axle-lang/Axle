@@ -1732,7 +1732,7 @@ fn trace_effect(trace: &Value, pass: &str) -> String {
 #[test]
 fn test_trace_row_without_toggle_is_observed() {
     const OWNS_HEAP: &str = "class Bag { pub(file) items : i64[]; \
-                             constructor() { self.items = new i64[4]; } }\n\
+                             Bag() { self.items = new i64[4]; } }\n\
                              fn main() : i32 { var b : Bag = new Bag(); \
                              return b.items.length as i32; }";
     const NOTHING_TO_FREE: &str = "fn main() : i32 { return 0; }";
@@ -1865,7 +1865,7 @@ fn test_matrix_counts_an_allocation_whatever_allocator_it_goes_through() {
 const OWN: &str = "\
 class Node {\n\
     pub(file) v : i32;\n\
-    constructor(v : i32) { self.v = v; }\n\
+    Node(v : i32) { self.v = v; }\n\
 }\n\
 \n\
 fn label(n : i32) : i32 {\n\
@@ -1919,7 +1919,7 @@ fn test_own_reports_a_binding_with_its_aliases() {
 const OWN_RELEASED: &str = "\
 class Node {\n\
     pub(file) v : i32;\n\
-    constructor(v : i32) { self.v = v; }\n\
+    Node(v : i32) { self.v = v; }\n\
 }\n\
 \n\
 fn label(n : i32) : i32 {\n\
@@ -1948,7 +1948,7 @@ fn test_own_unreleased_filter_is_empty_when_every_release_is_stamped_or_emitted(
 /// A name lent storage on one path, with no flag able to follow it, keeps no
 /// release.
 const OWN_LENT: &str = "\
-class Node { pub v : i32; constructor(v : i32) { self.v = v; } drop() {} }\n\
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() {} }\n\
 fn made(v : i32) : Node { return new Node(v); }\n\
 fn f(c : i32, mut lent : Node) : i32 {\n\
     var n = made(1);\n\
@@ -2074,7 +2074,7 @@ fn main() : i32 {\n\
 const SHARED_ELEMENT: &str = "\
 class Item {\n\
     pub n : i32;\n\
-    constructor(n : i32) { self.n = n; }\n\
+    Item(n : i32) { self.n = n; }\n\
     drop() { }\n\
 }\n\
 class Other {\n\
@@ -2099,7 +2099,7 @@ fn main() : i32 {\n\
 const UNIQUE_ELEMENT: &str = "\
 class Item {\n\
     pub n : i32;\n\
-    constructor(n : i32) { self.n = n; }\n\
+    Item(n : i32) { self.n = n; }\n\
     drop() { }\n\
 }\n\
 class Holder {\n\

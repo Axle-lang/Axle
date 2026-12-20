@@ -302,11 +302,11 @@ mod tests {
 
     /// A trait with one reading declarer and one plain function that keeps
     /// its argument, so each axis can be raised on a known body.
-    const SLOT: &str = "class Box { pub v : i32; constructor(v : i32) { self.v = v; } }
+    const SLOT: &str = "class Box { pub v : i32; Box(v : i32) { self.v = v; } }
 trait Tap { fn tap(self, b : Box) : i32; }
 class Quiet : Tap {
     n : i32;
-    constructor() { self.n = 0; }
+    Quiet() { self.n = 0; }
     fn tap(self, b : Box) : i32 { return b.v; }
 }
 fn read(b : Box) : i32 { return b.v; }
@@ -491,7 +491,7 @@ fn main() : i32 { return 0; }
     /// A native that copies into a fresh string, a function returning a field of
     /// its argument, and a caller of both so neither body is unreached.
     const STRING_RESULTS: &str = "use std::text::bytesToString;
-class Holder { pub name : string; constructor(name : string) { self.name = name; } }
+class Holder { pub name : string; Holder(name : string) { self.name = name; } }
 fn name_of(h : Holder) : string { return h.name; }
 fn scratch(n : i64) : string { var raw : i8[] = new i8[n]; return bytesToString(raw, n); }
 fn main() : i32 {

@@ -25,7 +25,7 @@ const NODE_CLASS: &str = "
 class Node {
     pub(file) value : i64;
 
-    constructor(v : i64) {
+    Node(v : i64) {
         self.value = v;
     }
 }
@@ -177,7 +177,7 @@ class Cell {
     pub(file) a : i64;
     pub(file) b : i64;
 
-    constructor(a : i64, b : i64) {
+    Cell(a : i64, b : i64) {
         self.a = a;
         self.b = b;
     }
@@ -220,7 +220,7 @@ fn test_arena_object_mixed_sizes_and_alignments_read_back_every_field() {
 class Small {
     pub(file) a : i32;
 
-    constructor(v : i32) {
+    Small(v : i32) {
         self.a = v;
     }
 }
@@ -229,7 +229,7 @@ class Big {
     pub(file) b : i64;
     pub(file) c : i8;
 
-    constructor(v : i64, c : i8) {
+    Big(v : i64, c : i8) {
         self.b = v;
         self.c = c;
     }
@@ -273,7 +273,7 @@ fn test_arena_object_with_a_destructor_registers_one_finalizer_per_site() {
 class Probe {
     pub(file) id : i64;
 
-    constructor(v : i64) {
+    Probe(v : i64) {
         self.id = v;
     }
     drop() {

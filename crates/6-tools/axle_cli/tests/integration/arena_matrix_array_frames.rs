@@ -229,7 +229,7 @@ fn unrewound_source(rounds: u64) -> String {
     const TEMPLATE: &str = r#"
 class Cell {
     pub(file) v : i64;
-    constructor(v : i64) { self.v = v; }
+    Cell(v : i64) { self.v = v; }
 }
 
 @inline(never)

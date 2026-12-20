@@ -25,7 +25,7 @@ fn test_owner_without_drop_releases_its_node() {
         "owner_without_drop_releases_its_node",
         1,
         r#"
-class Owner { inner : Node; constructor(log : Shared<Log>) { self.inner = new Node(1, log); } }
+class Owner { inner : Node; Owner(log : Shared<Log>) { self.inner = new Node(1, log); } }
 fn scenario(log : Shared<Log>) : void { let o : Owner = new Owner(log); }
 "#,
     );
@@ -39,7 +39,7 @@ fn test_owner_with_drop_releases_its_node_after_its_body() {
         r#"
 class Owner {
     inner : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
+    Owner(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let o : Owner = new Owner(log); }
@@ -55,7 +55,7 @@ fn test_owner_drop_reads_its_node_before_the_release() {
         r#"
 class Owner {
     inner : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.inner = new Node(7, log); self.log = log; }
+    Owner(log : Shared<Log>) { self.inner = new Node(7, log); self.log = log; }
     drop() { if (self.inner.v == 7) { self.log.n = self.log.n + 1; } }
 }
 fn scenario(log : Shared<Log>) : void { let o : Owner = new Owner(log); }
@@ -71,7 +71,7 @@ fn test_owner_drop_releasing_its_node_by_hand() {
         r#"
 class Owner {
     inner : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
+    Owner(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
     drop() { drop self.inner; self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let o : Owner = new Owner(log); }
@@ -87,7 +87,7 @@ fn test_owner_drop_with_a_buffer_and_a_node() {
         r#"
 class Owner {
     inner : Node; data : i64[]; log : Shared<Log>;
-    constructor(log : Shared<Log>) {
+    Owner(log : Shared<Log>) {
         self.inner = new Node(1, log); self.data = new i64[64]; self.log = log;
     }
     drop() { self.data[0] = 1; self.log.n = self.log.n + 1; }
@@ -105,7 +105,7 @@ fn test_owner_drop_releasing_its_buffer_by_hand() {
         r#"
 class Owner {
     data : i64[]; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.data = new i64[64]; self.log = log; }
+    Owner(log : Shared<Log>) { self.data = new i64[64]; self.log = log; }
     drop() { drop self.data; self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let o : Owner = new Owner(log); }
@@ -121,17 +121,17 @@ fn test_three_nested_owners_each_with_drop() {
         r#"
 class Mid {
     inner : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
+    Mid(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 class Top {
     mid : Mid; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.mid = new Mid(log); self.log = log; }
+    Top(log : Shared<Log>) { self.mid = new Mid(log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 class Root {
     top : Top; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.top = new Top(log); self.log = log; }
+    Root(log : Shared<Log>) { self.top = new Top(log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let r : Root = new Root(log); }
@@ -147,11 +147,11 @@ fn test_subclass_and_base_both_with_drop() {
         r#"
 class Base {
     pub log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Base(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 class Sub extends Base {
-    constructor(log : Shared<Log>) { super(log); }
+    Sub(log : Shared<Log>) { super(log); }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let s : Sub = new Sub(log); }
@@ -167,12 +167,12 @@ fn test_subclass_without_drop_runs_the_base_drop() {
         r#"
 class Base {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Base(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 class Sub extends Base {
     pub extra : i64[];
-    constructor(log : Shared<Log>) { super(log); self.extra = new i64[8]; }
+    Sub(log : Shared<Log>) { super(log); self.extra = new i64[8]; }
 }
 fn scenario(log : Shared<Log>) : void { let s : Sub = new Sub(log); }
 "#,
@@ -187,11 +187,11 @@ fn test_subclass_with_drop_over_a_base_owning_a_node() {
         r#"
 class Base {
     inner : Node;
-    constructor(log : Shared<Log>) { self.inner = new Node(1, log); }
+    Base(log : Shared<Log>) { self.inner = new Node(1, log); }
 }
 class Sub extends Base {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { super(log); self.log = log; }
+    Sub(log : Shared<Log>) { super(log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let s : Sub = new Sub(log); }
@@ -207,12 +207,12 @@ fn test_both_levels_own_a_node_and_declare_drop() {
         r#"
 class Base {
     a : Node; pub log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.a = new Node(1, log); self.log = log; }
+    Base(log : Shared<Log>) { self.a = new Node(1, log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 class Sub extends Base {
     b : Node;
-    constructor(log : Shared<Log>) { super(log); self.b = new Node(2, log); }
+    Sub(log : Shared<Log>) { super(log); self.b = new Node(2, log); }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let s : Sub = new Sub(log); }
@@ -228,7 +228,7 @@ fn test_shared_kept_by_two_owners_drops_once() {
         r#"
 class Holder {
     node : Shared<Node>;
-    constructor(n : Shared<Node>) { self.node = n; }
+    Holder(n : Shared<Node>) { self.node = n; }
 }
 fn scenario(log : Shared<Log>) : void {
     let n : Shared<Node> = share new Node(1, log);
@@ -247,7 +247,7 @@ fn test_owner_with_drop_holding_an_array_of_objects() {
         r#"
 class Bag {
     items : Node[]; log : Shared<Log>;
-    constructor(log : Shared<Log>) {
+    Bag(log : Shared<Log>) {
         self.log = log;
         self.items = new Node[4];
         for (i of 0..4) { self.items[i as i64] = new Node(i, log); }
@@ -267,7 +267,7 @@ fn test_owner_with_drop_replacing_a_field() {
         r#"
 class Slot {
     cur : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.cur = new Node(0, log); self.log = log; }
+    Slot(log : Shared<Log>) { self.cur = new Node(0, log); self.log = log; }
     pub fn replace(mut self, v : i32) : void { self.cur = new Node(v, self.log); }
     drop() { self.log.n = self.log.n + 1; }
 }
@@ -287,7 +287,7 @@ fn test_drop_calling_a_method_on_self() {
         r#"
 class Counted {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Counted(log : Shared<Log>) { self.log = log; }
     fn bump(mut self) : void { self.log.n = self.log.n + 1; }
     drop() { self.bump(); self.bump(); }
 }
@@ -304,7 +304,7 @@ fn test_drop_allocating_a_temporary() {
         r#"
 class Scratch {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Scratch(log : Shared<Log>) { self.log = log; }
     drop() {
         var tmp : i64[] = new i64[32];
         tmp[0] = 1;
@@ -324,7 +324,7 @@ fn test_drop_building_a_node_of_its_own() {
         r#"
 class Spawner {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Spawner(log : Shared<Log>) { self.log = log; }
     drop() { let n : Node = new Node(9, self.log); self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let s : Spawner = new Spawner(log); }
@@ -340,7 +340,7 @@ fn test_drop_with_a_string_field() {
         r#"
 class Named {
     name : string; log : Shared<Log>;
-    constructor(n : i32, log : Shared<Log>) { self.name = n.toString(); self.log = log; }
+    Named(n : i32, log : Shared<Log>) { self.name = n.toString(); self.log = log; }
     drop() { if (self.name.length > 0) { self.log.n = self.log.n + 1; } }
 }
 fn scenario(log : Shared<Log>) : void { let x : Named = new Named(42, log); }
@@ -356,7 +356,7 @@ fn test_drop_reading_a_shared_field_through() {
         r#"
 class Reader {
     peer : Shared<Node>; log : Shared<Log>;
-    constructor(p : Shared<Node>, log : Shared<Log>) { self.peer = p; self.log = log; }
+    Reader(p : Shared<Node>, log : Shared<Log>) { self.peer = p; self.log = log; }
     drop() { if (self.peer.v == 4) { self.log.n = self.log.n + 1; } }
 }
 fn scenario(log : Shared<Log>) : void {
@@ -376,7 +376,7 @@ fn test_drop_passing_its_field_to_a_borrowing_function() {
 fn peek(n : Node) : i32 { return n.v; }
 class Owner {
     inner : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.inner = new Node(6, log); self.log = log; }
+    Owner(log : Shared<Log>) { self.inner = new Node(6, log); self.log = log; }
     drop() { if (peek(self.inner) == 6) { self.log.n = self.log.n + 1; } }
 }
 fn scenario(log : Shared<Log>) : void { let o : Owner = new Owner(log); }
@@ -392,7 +392,7 @@ fn test_drop_whose_last_statement_reads_the_field() {
         r#"
 class Owner {
     inner : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
+    Owner(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
     drop() { self.log.n = self.log.n + self.inner.v; }
 }
 fn scenario(log : Shared<Log>) : void { let o : Owner = new Owner(log); }
@@ -408,7 +408,7 @@ fn test_drop_with_an_early_return_still_counts_once() {
         r#"
 class Quick {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Quick(log : Shared<Log>) { self.log = log; }
     drop() {
         self.log.n = self.log.n + 1;
         if (self.log.n > 0) { return; }
@@ -428,7 +428,7 @@ fn test_many_owners_with_drop_in_a_loop() {
         r#"
 class Owner {
     inner : Node; log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.inner = new Node(v, log); self.log = log; }
+    Owner(v : i32, log : Shared<Log>) { self.inner = new Node(v, log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
@@ -446,7 +446,7 @@ fn test_owner_returned_from_a_factory_keeps_its_node_until_the_caller() {
         r#"
 class Owner {
     pub inner : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
+    Owner(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn make(log : Shared<Log>) : Owner { return new Owner(log); }
@@ -464,7 +464,7 @@ fn test_linked_chain_of_owned_nodes() {
 class Link {
     pub next : Link | null = null;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Link(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn chain(depth : i32, log : Shared<Log>) : Link {
@@ -485,7 +485,7 @@ fn test_own_parameter_stored_into_a_returned_owner() {
         r#"
 class Owner {
     inner : Node; log : Shared<Log>;
-    constructor(own n : Node, log : Shared<Log>) { self.inner = n; self.log = log; }
+    Owner(own n : Node, log : Shared<Log>) { self.inner = n; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn wrap(own n : Node, log : Shared<Log>) : Owner { return new Owner(own n, log); }
@@ -500,11 +500,11 @@ fn test_drop_with_a_try_catch_inside() {
         "drop_with_a_try_catch_inside",
         1,
         r#"
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 fn fail() : void ! Boom { throw Boom("x"); }
 class Careful {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Careful(log : Shared<Log>) { self.log = log; }
     drop() { try { fail(); } catch e : Boom { self.log.n = self.log.n + 1; } }
 }
 fn scenario(log : Shared<Log>) : void { let c : Careful = new Careful(log); }
@@ -520,7 +520,7 @@ fn test_drop_concatenating_strings() {
         r#"
 class Talker {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Talker(log : Shared<Log>) { self.log = log; }
     drop() {
         let s : string = "a" + 1.toString() + "b";
         if (s.length == 3) { self.log.n = self.log.n + 1; }
@@ -552,7 +552,7 @@ fn test_owner_kept_alive_by_a_shared_handle_across_a_call() {
         r#"
 class Owner {
     inner : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
+    Owner(log : Shared<Log>) { self.inner = new Node(1, log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn keep(o : Shared<Owner>) : Shared<Owner> { return o; }
@@ -572,7 +572,7 @@ fn test_nested_shared_owners_each_drop_once() {
         r#"
 class Holder {
     node : Shared<Node>; log : Shared<Log>;
-    constructor(n : Shared<Node>, log : Shared<Log>) { self.node = n; self.log = log; }
+    Holder(n : Shared<Node>, log : Shared<Log>) { self.node = n; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {

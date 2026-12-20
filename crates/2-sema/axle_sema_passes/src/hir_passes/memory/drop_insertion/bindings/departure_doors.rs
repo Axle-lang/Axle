@@ -434,11 +434,11 @@ mod tests {
         let program = tests::analyze_code_uninlined(
             "class Cell {
     pub(file) n : i32;
-    constructor(v : i32) { self.n = v; }
+    Cell(v : i32) { self.n = v; }
 }
 class OwnedBag {
     pub(file) items : Cell[];
-    constructor() { self.items = [new Cell(10), new Cell(20)]; }
+    OwnedBag() { self.items = [new Cell(10), new Cell(20)]; }
 }
 fn main() : i32 {
     let ob : OwnedBag = new OwnedBag();

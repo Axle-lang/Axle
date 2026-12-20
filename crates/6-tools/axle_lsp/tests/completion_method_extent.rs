@@ -14,7 +14,7 @@ const PATH: &str = "/tmp/scratch.axle";
 /// `alpha`, line 9 in `second` after `beta`.
 const TWO_METHODS: &str = "class Counter {\n  \
                            n : i32,\n  \
-                           constructor() { self.n = 0; }\n  \
+                           Counter() { self.n = 0; }\n  \
                            fn first(self) : i32 {\n    \
                            let alpha : i32 = 1;\n    \
                            return alpha;\n  \

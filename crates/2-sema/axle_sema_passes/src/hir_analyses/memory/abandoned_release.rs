@@ -133,11 +133,11 @@ mod tests {
     }
 
     const CONTAINED: &str = "exception Boom {
-    constructor(message : string) { super(message); }
+    Boom(message : string) { super(message); }
 }
 class Gauge {
     level : i32;
-    constructor(level : i32) ! Exception {
+    Gauge(level : i32) ! Exception {
         if (level < 0) { throw Boom(\"negative\"); }
         self.level = level;
     }
@@ -160,17 +160,17 @@ fn main() : i32 {
     }
 
     const PARKED: &str = "exception Boom {
-    constructor(message : string) { super(message); }
+    Boom(message : string) { super(message); }
 }
 @inline(never)
 fn refuse() : string ! Boom { throw Boom(\"refused\"); }
 class Registry {
     pub last : Node | null;
-    constructor() { self.last = null; }
+    Registry() { self.last = null; }
 }
 class Node {
     pub tag : i32;
-    constructor(mut reg : Registry) ! Boom {
+    Node(mut reg : Registry) ! Boom {
         self.tag = 7;
         reg.last = self;
         let reason = refuse();

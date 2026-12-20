@@ -485,7 +485,7 @@ fn class_method_names(
         .collect()
 }
 
-/// What a class export says about its explicit `constructor(...)`.
+/// What a class export says about its explicit constructor.
 ///
 /// One value rather than three returns: the three are read together at the
 /// call site, and they answer for one declaration — the signature `new C(...)`

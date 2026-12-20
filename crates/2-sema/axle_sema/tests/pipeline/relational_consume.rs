@@ -103,7 +103,7 @@ class Ring {
     buf : i64[];
     cap : i64;
     mask : i64;
-    constructor() {
+    Ring() {
         self.cap = 16;
         self.mask = 15;
         self.buf = new i64[16];
@@ -178,7 +178,7 @@ class WriteGood {
     buf : i64[];
     cap : i64;
     mask : i64;
-    constructor() {
+    WriteGood() {
         self.cap = 16;
         self.mask = 15;
         self.buf = new i64[16];
@@ -210,7 +210,7 @@ class WriteBad {
     buf : i64[];
     cap : i64;
     mask : i64;
-    constructor() {
+    WriteBad() {
         self.cap = 16;
         self.mask = 15;
         self.buf = new i64[16];
@@ -277,7 +277,7 @@ class Probe {
     cap : i64;
     mask : i64;
     hits : i64;
-    constructor() {
+    Probe() {
         self.cap = 16;
         self.mask = 15;
         self.buf = new i64[16];

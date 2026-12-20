@@ -1,0 +1,15 @@
+// EXPECT_ERROR: PARSE
+// A struct is built by a literal and declares no constructor: a member named
+// like its struct and followed by `(` is not one.
+struct Point {
+    x : i32;
+    y : i32;
+
+    Point(x : i32, y : i32) {
+        self.x = x;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

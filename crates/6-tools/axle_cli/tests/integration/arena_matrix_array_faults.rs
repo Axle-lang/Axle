@@ -92,7 +92,7 @@ fn main() : i32 {
 fn test_arena_array_catch_inside_the_loop_reads_the_live_scratch() {
     const SOURCE: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 @inline(never)
@@ -143,7 +143,7 @@ fn main() : i32 {
 fn test_arena_array_throwing_callee_is_rewound_and_later_calls_stay_correct() {
     const SOURCE: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 @inline(never)
@@ -191,7 +191,7 @@ fn test_arena_array_closure_captures_survive_the_rewind_of_their_frame() {
 class Cell {
     pub(file) v : i64;
 
-    constructor(v : i64) {
+    Cell(v : i64) {
         self.v = v;
     }
 }

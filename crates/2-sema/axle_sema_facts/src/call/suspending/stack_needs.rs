@@ -129,7 +129,7 @@ mod tests {
         fn for_of_in_a_while() : i32 { var i : i32 = 0; while (i < 3) { for (k of 0..2) { i = i + sleeps(); } } return i; }\n\
         fn sleeps_before_finally() : i32 { var r : i32 = 0; try { r = sleeps(); } finally { r = r + 1; } return r; }\n\
         fn spawns_in_a_loop() : i32 { for (i of 0..3) { let f : Future<i32> = spawn sleeps(); } return 1; }\n\
-        class Napper { pub(file) n : i32; constructor() { self.n = 1; } pub(file) fn nap(self) : i32 { sleep(1); return self.n; } }\n\
+        class Napper { pub(file) n : i32; Napper() { self.n = 1; } pub(file) fn nap(self) : i32 { sleep(1); return self.n; } }\n\
         fn naps_through_a_method(p : Napper) : i32 { return p.nap(); }\n\
         struct Pause { pub ms : i32; pub fn nap(self) : i32 { sleep(1); return self.ms; } }\n\
         fn naps_through_a_value(p : Pause) : i32 { return p.nap(); }\n\

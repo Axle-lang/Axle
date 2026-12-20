@@ -76,7 +76,7 @@ pub(super) fn register_synthetic_ctor(
     let fid = with_saved_fn_counters(ctx, |ctx| {
         // The user ctor shape: implicit `self` at index 0 (which
         // `check_ctor_signature` skips), then user args — the class's explicit
-        // `constructor(args)`, else the `<lowerFirst>New` factory signature.
+        // `Name(args)`, else the `<lowerFirst>New` factory signature.
         let self_id = ctx.alloc_param_id();
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
         let factory_params: Vec<HirTypeRef>;

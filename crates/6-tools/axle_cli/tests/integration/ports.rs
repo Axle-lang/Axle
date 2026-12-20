@@ -703,14 +703,14 @@ fn test_two_ports_implementing_a_seam_differently_are_refused() {
     write(
         &dir.join("src/platform/win32/sys_clock.axle"),
         "pub class SysClock {\n\
-         \x20   constructor() {}\n\
+         \x20   SysClock() {}\n\
          \x20   fn frequency(self) : i64 { return 1; }\n\
          }\n",
     );
     write(
         &dir.join("src/platform/x11/sys_clock.axle"),
         "pub class SysClock {\n\
-         \x20   constructor() {}\n\
+         \x20   SysClock() {}\n\
          \x20   fn freqHz(self) : i64 { return 1; }\n\
          }\n",
     );
@@ -776,7 +776,7 @@ fn test_two_ports_agreeing_on_a_seams_surface_are_accepted() {
                 .join(port_dir)
                 .join("sys_clock.axle"),
             "pub class SysClock {\n\
-             \x20   constructor() {}\n\
+             \x20   SysClock() {}\n\
              \x20   fn frequency(self) : i64 { return 1; }\n\
              }\n",
         );

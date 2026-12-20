@@ -298,7 +298,7 @@ normal exit, on `return`, and on a throw.
 ```axle
 class Counter {
     pub(file) n : i32;
-    constructor() { self.n = 0; }
+    Counter() { self.n = 0; }
 }
 
 fn bump(c : Counter) : void {

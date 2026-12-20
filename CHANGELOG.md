@@ -58,6 +58,7 @@ under **Breaking**.
 
 ### Breaking
 
+- **A constructor is named after its class.** `constructor(x : i32) { … }` is refused: write `Point(x : i32) { … }` inside `class Point`, and create the object with `new Point(…)` as before. A member `Other(…) { … }` whose name is not the class's is refused, since it is a method that lost its `fn`, and a struct declares no constructor. Migration: replace the word `constructor` with the name of the enclosing class or exception.
 - **`async` is gone: any function may wait, and its caller chooses how to run it.** `f(x)` runs `f` and gives its result, waits included; `spawn f(x)` launches it and gives a `Future<T>`, and only `spawn` and `Future::all` make one. The word is an ordinary name again, and a declaration or a block that opens with it is refused with the spelling to write.
 
   | Before | Now |

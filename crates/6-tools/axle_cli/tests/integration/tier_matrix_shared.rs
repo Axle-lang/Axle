@@ -34,7 +34,7 @@ fn test_shared_holders_dying_early_do_not_destroy_the_object() {
         r#"
 class Holder {
     node : Shared<Tag>;
-    constructor(n : Shared<Tag>) { self.node = n; }
+    Holder(n : Shared<Tag>) { self.node = n; }
 }
 
 fn scenario(log : Shared<Log>) : void {
@@ -95,14 +95,14 @@ fn test_shared_weak_back_edge_lets_the_cycle_die_parent_first() {
 class Parent {
     pub kid : Shared<Kid> | null = null;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Parent(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n * 10 + 1; }
 }
 
 class Kid {
     pub up : Weak<Parent> | null = null;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Kid(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n * 10 + 2; }
 }
 

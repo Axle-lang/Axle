@@ -91,7 +91,7 @@ any other write is **E0004**.
 ```axle
 class Counter {
     n : i32;
-    constructor()          { self.n = 0 }        // implicit mutable receiver
+    Counter()          { self.n = 0 }        // implicit mutable receiver
     fn get(self) : i32     { return self.n }      // read-only borrow
     fn bump(mut self)      { self.n = self.n + 1 } // mutating receiver
 }

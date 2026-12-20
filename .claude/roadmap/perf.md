@@ -3392,7 +3392,7 @@ An access `b.p[i]` (or `o[i]` over a parameter array) in `for (i of 0..n)`, with
 **Repro**:
 
 ```axle
-class Box { pub p : f64[]; pub z : f64[]; constructor(n : i64) { self.p = new f64[n]; self.z = new f64[n]; } }
+class Box { pub p : f64[]; pub z : f64[]; Box(n : i64) { self.p = new f64[n]; self.z = new f64[n]; } }
 fn field(mut b : Box, n : i64) : void {
     if (n < 0 || n > b.p.length || n > b.z.length) { return; }
     for (i of 0..n) { b.p[i] = b.z[i] + 1.0; }   // `--emit checks`: store b.p[i] kept, "index sign unknown"

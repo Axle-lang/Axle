@@ -104,7 +104,7 @@ trait Reader {
 
 class Mem : Reader {       // E0026: Mem does not provide `read`
     v : i32,
-    constructor(v : i32) { self.v = v; }
+    Mem(v : i32) { self.v = v; }
 }
 ```
 
@@ -174,7 +174,7 @@ trait Shape { fn v(self) : i32; }
 trait Score { fn v(self) : i32; }
 
 class Board : Shape, Score {   // E0802: name each trait
-    constructor() { }
+    Board() { }
     fn v(self) : i32 { return 1; }
 }
 ```
@@ -226,8 +226,8 @@ source never selected.
 ```axle
 class C {
     pub v : i64;
-    constructor(a : i32) { self.v = a; }
-    constructor(a : i64) { self.v = a; }
+    C(a : i32) { self.v = a; }
+    C(a : i64) { self.v = a; }
 }
 
 fn main() : i32 {
@@ -415,7 +415,7 @@ missing or wrong, and each one is refused.
 ```axle
 class Report {
     data : i64,
-    constructor(d : i64) { self.data = d; }
+    Report(d : i64) { self.data = d; }
 }
 
 fn make() : Shared<Report> {

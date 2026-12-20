@@ -56,7 +56,7 @@ const STORED_IN_FIELD: &str = r#"
 class Holder {
     pub(file) xs : i64[];
 
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.xs = new i64[n];
     }
 
@@ -152,7 +152,7 @@ const OBJECT_ELEMENTS: &str = r#"
 class Item {
     pub(file) v : i64;
 
-    constructor(v : i64) {
+    Item(v : i64) {
         self.v = v;
     }
 }

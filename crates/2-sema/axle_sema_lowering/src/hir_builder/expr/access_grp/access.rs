@@ -559,7 +559,8 @@ mod source_access_tests {
 
     /// `a` is readable from anywhere; `secret` is readable only inside `Wrap`.
     /// The constructor writes both so neither is left unassigned.
-    const WRAP_CLASS: &str = r#"class Wrap { pub a : i32; secret : i32; constructor() { self.a = 1; self.secret = 2; } }"#;
+    const WRAP_CLASS: &str =
+        r#"class Wrap { pub a : i32; secret : i32; Wrap() { self.a = 1; self.secret = 2; } }"#;
 
     /// `size` returns a labelled tuple, the shape the tuple-label cases read.
     const LABELLED_SIZE: &str = "fn size() : (w: i32, h: i32) { return (1280, 720); }\n";

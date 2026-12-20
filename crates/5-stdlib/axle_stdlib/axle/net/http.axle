@@ -61,7 +61,7 @@ class HttpClient {
     defaultHeaders : string;
     timeout        : i32;
 
-    constructor() {
+    HttpClient() {
         self.defaultHeaders = "";
         self.timeout = 0;
     }

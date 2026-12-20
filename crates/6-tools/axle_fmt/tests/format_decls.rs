@@ -45,9 +45,9 @@ fn test_plain_let_gets_no_extra_modifier_keyword() {
 
 #[test]
 fn test_class_constructor_and_destructor_lay_out_with_field_blank() {
-    let src = "class Res {\n    handle: i32;\n    constructor(h: i32) {\n        self.handle = h;\n    }\n    drop() {\n        Console::println(\"dropped\");\n    }\n}\n";
+    let src = "class Res {\n    handle: i32;\n    Res(h: i32) {\n        self.handle = h;\n    }\n    drop() {\n        Console::println(\"dropped\");\n    }\n}\n";
     let out = fmt(src);
-    let expected = "class Res {\n    handle : i32;\n\n    constructor(h : i32) {\n        self.handle = h;\n    }\n    drop() {\n        Console::println(\"dropped\");\n    }\n}\n";
+    let expected = "class Res {\n    handle : i32;\n\n    Res(h : i32) {\n        self.handle = h;\n    }\n    drop() {\n        Console::println(\"dropped\");\n    }\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out, "ctor/dtor layout is idempotent");
 }
@@ -571,7 +571,7 @@ fn test_blank_line_between_members_survives_formatting() {
     let src = "class N {\n\
                \x20   pub(file) id : i64;\n\
                \n\
-               \x20   constructor(v : i64) {\n\
+               \x20   N(v : i64) {\n\
                \x20       self.id = v;\n\
                \x20   }\n\
                \n\

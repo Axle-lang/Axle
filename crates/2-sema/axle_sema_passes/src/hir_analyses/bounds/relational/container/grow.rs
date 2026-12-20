@@ -319,7 +319,7 @@ mod tests {
         let source = format!(
             r#"class Box {{
     cap : i64;
-    constructor() {{ self.cap = 8; }}
+    Box() {{ self.cap = 8; }}
     fn __grow(mut self, newCap : i64) : void {{
         {body}
     }}

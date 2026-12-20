@@ -74,7 +74,7 @@ impl SemanticError {
         "`class {name}` cannot extend `Exception` (or one of its subclasses) — \
          declare it with `exception {name} {{ … }}` instead",
         hint = "An `exception` declares its fields and constructor in its body \
-                (`exception {name} {{ … constructor(...) {{ … }} }}`) and is the one \
+                (`exception {name} {{ … {name}(...) {{ … }} }}`) and is the one \
                 way to declare an exception type; `class … extends Exception` is \
                 not accepted."
     );

@@ -82,7 +82,7 @@ pub fn count_stmts(
 /// their own entry code.
 pub const SELF_CALLING_TABLE: &str = "class Table {
     vals : i32[];
-    constructor(n : i32) {
+    Table(n : i32) {
         self.vals = new i32[n as i64];
         for (i of 0..n) { self.fill(i); }
     }

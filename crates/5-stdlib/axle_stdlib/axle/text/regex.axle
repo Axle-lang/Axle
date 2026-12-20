@@ -28,7 +28,7 @@ class Pattern : Closeable {
      * Compiles `regex` (Rust `regex`-crate syntax) into this pattern.
      * @param regex  the regular expression source to compile
      */
-    constructor(regex : string) {
+    Pattern(regex : string) {
         self.handle = 0;
     }
 

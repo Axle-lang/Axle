@@ -384,7 +384,7 @@ fn take() : i64 {
             "struct Size { pub w : i64; }
 class Meter {
     v : i64;
-    constructor(v : i64) { self.v = v; }
+    Meter(v : i64) { self.v = v; }
     pub fn size(self) : Size { return Size { w: self.v }; }
 }
 fn take() : Size {

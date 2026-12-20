@@ -22,7 +22,7 @@ class Buf {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    Buf() {
         self.cap = 8;
         self.len = 0;
         self.data = new i64[8];
@@ -50,7 +50,7 @@ class Buf {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    Buf() {
         self.cap = 8;
         self.len = 0;
         self.data = new i64[8];
@@ -94,7 +94,7 @@ class Buf {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    Buf() {
         self.cap = 8;
         self.len = 0;
         self.data = new i64[8];
@@ -131,7 +131,7 @@ class Buf {
     data : i8[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    Buf() {
         self.cap = 16;
         self.len = 0;
         self.data = new i8[16];
@@ -172,7 +172,7 @@ class Buf {
     data : i8[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    Buf() {
         self.cap = 16;
         self.len = 0;
         self.data = new i8[16];

@@ -111,16 +111,16 @@ src/
   lib.rs                                      79
   bin/                                        22  (1 files)
     axle-lsp.rs                               22
-  code_actions/                             1211  (8 files)
+  code_actions/                             1234  (8 files)
     binding_site.rs                          174
     diagnostic_code.rs                        49
     edit.rs                                  109
-    generate.rs                              365
+    generate.rs                              388
     local_scope.rs                            42
     undefined_name.rs                        247
     unused.rs                                180
     var_let.rs                                45
-  completion/                               2312  (12 files)
+  completion/                               2311  (12 files)
     context.rs                               274
     doc_tags.rs                               58
     enclosing.rs                             116
@@ -129,7 +129,7 @@ src/
     members.rs                               324
     mod.rs                                   271
     receiver.rs                              111
-    scope.rs                                 432
+    scope.rs                                 431
     scoped.rs                                166
     snippets.rs                              216
     type_ref.rs                               55
@@ -142,7 +142,7 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    2633  (18 files)
+  hover/                                    2632  (18 files)
     arguments.rs                              63
     card.rs                                   54
     declaration.rs                           163
@@ -150,7 +150,7 @@ src/
     doc_tags.rs                              125
     hover_docs.rs                            280
     hover_import.rs                          258
-    hover_keyword.rs                         152
+    hover_keyword.rs                         151
     kinds.rs                                 124
     memory.rs                                118
     render.rs                                181
@@ -190,14 +190,14 @@ src/
     selection.rs                              90
     symbol_kind.rs                            17
     workspace_symbols.rs                     154
-  semantic_tokens/                          1339  (8 files)
+  semantic_tokens/                          1338  (8 files)
     bindings.rs                               79
     collector.rs                             213
     decls.rs                                 319
     encode.rs                                 89
     exprs.rs                                  55
     legend.rs                                237
-    lexical.rs                               265
+    lexical.rs                               264
     mod.rs                                    82
   server/                                   1551  (10 files)
     backlog.rs                               153

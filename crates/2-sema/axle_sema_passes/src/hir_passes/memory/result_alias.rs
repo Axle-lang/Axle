@@ -162,7 +162,7 @@ mod tests {
     const SOURCE: &str = "\
 class Node {
     pub n : i64;
-    constructor(n : i64) { self.n = n; }
+    Node(n : i64) { self.n = n; }
     pub fn me(self) : Node { var k : i64 = 0; while (k < self.n) { k = k + 1; } return self; }
     pub fn again(self) : Node { var k : i64 = 0; while (k < self.n) { k = k + 1; } return self.me(); }
 }

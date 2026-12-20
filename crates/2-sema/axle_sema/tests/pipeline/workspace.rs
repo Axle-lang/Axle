@@ -428,7 +428,7 @@ fn dependency_source(kind: TemplateKind) -> &'static str {
             "pub class Model<T> {
     value : T;
 
-    constructor(value : T) {
+    Model(value : T) {
         self.value = value;
     }
 
@@ -493,7 +493,7 @@ fn dependent_source(import: &str, nested: &str) -> String {
 class Holder {{
     held : {nested};
 
-    constructor(own value : {nested}) {{
+    Holder(own value : {nested}) {{
         self.held = value;
     }}
 }}
@@ -666,7 +666,7 @@ fn test_workspace_generic_trait_declared_by_dependency_is_nameable() {
 pub class Counter : Source<i32> {
     n : i32;
 
-    constructor() { self.n = 0; }
+    Counter() { self.n = 0; }
 
     pub fn pull(self) : i32 { return self.n; }
 }
@@ -681,7 +681,7 @@ pub class Counter : Source<i32> {
 class Mine : Source<i32> {
     n : i32;
 
-    constructor() { self.n = 1; }
+    Mine() { self.n = 1; }
 
     pub fn pull(self) : i32 { return self.n; }
 }

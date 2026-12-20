@@ -103,7 +103,7 @@ fn test_escape_stamp_leaves_no_allocation_unproven() {
 /// store.
 const LOGGED: &str = "class Logged {
     pub(file) v : i64;
-    constructor(v : i64) { self.v = v; }
+    Logged(v : i64) { self.v = v; }
     drop() { self.v = 0; }
 }
 ";

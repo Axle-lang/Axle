@@ -19,7 +19,7 @@ const ALIAS_CHAIN_RELEASED_FROM_A_BORROWED_PARAMETER: &str = r#"
 class Cell {
     pub buf : i32[];
 
-    constructor() {
+    Cell() {
         self.buf = new i32[2];
     }
 }
@@ -43,7 +43,7 @@ const ALIAS_READ_FROM_A_BORROWED_PARAMETER: &str = r#"
 class Cell {
     pub buf : i32[];
 
-    constructor() {
+    Cell() {
         self.buf = new i32[2];
     }
 }
@@ -65,7 +65,7 @@ const ALIAS_READ_AFTER_ITS_FIELD_IS_DROPPED: &str = r#"
 class Cell {
     pub buf : i32[];
 
-    constructor() {
+    Cell() {
         self.buf = new i32[2];
     }
 }
@@ -84,7 +84,7 @@ const FIELD_READ_AFTER_A_DROP_THROUGH_A_SECOND_ALIAS: &str = r#"
 class Cell {
     pub buf : i32[];
 
-    constructor() {
+    Cell() {
         self.buf = new i32[2];
     }
 }
@@ -105,7 +105,7 @@ class Cell {
     pub buf : i32[];
     pub other : i32[];
 
-    constructor() {
+    Cell() {
         self.buf = new i32[2];
         self.other = new i32[2];
     }
@@ -125,7 +125,7 @@ const ALIAS_OF_A_FIELD_THEN_REFILLED_IS_DROPPED: &str = r#"
 class Cell {
     pub buf : i32[];
 
-    constructor() {
+    Cell() {
         self.buf = new i32[2];
     }
 }
@@ -146,7 +146,7 @@ const ALIAS_FROM_A_REBOUND_ALIAS_IS_DROPPED: &str = r#"
 class Cell {
     pub buf : i32[];
 
-    constructor() {
+    Cell() {
         self.buf = new i32[2];
     }
 }
@@ -167,7 +167,7 @@ const HOLDER_AND_CONSUMERS: &str = r#"
 class Node {
     pub v : i32;
 
-    constructor(v : i32) {
+    Node(v : i32) {
         self.v = v;
     }
 }
@@ -178,7 +178,7 @@ class Holder {
     pub s : Slot;
     pub n : Node;
 
-    constructor() {
+    Holder() {
         self.s = Slot::Full(new Node(1));
         self.n = new Node(2);
     }
@@ -191,7 +191,7 @@ fn takeSlot(own s : Slot) : i32 {
 class Wrap {
     pub w : Node;
 
-    constructor(own n : Node) {
+    Wrap(own n : Node) {
         self.w = n;
     }
 }

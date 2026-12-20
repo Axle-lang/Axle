@@ -472,7 +472,7 @@ fn caller(n : i64) : i64 {
 ",
             "class Node {
     v : i64;
-    constructor(v : i64) { self.v = v; }
+    Node(v : i64) { self.v = v; }
 }
 fn sink(own n : Node) : void {}
 fn caller(n : i64) : i64 {

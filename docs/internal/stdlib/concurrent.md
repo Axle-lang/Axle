@@ -182,7 +182,7 @@ A queue holding at most `capacity` values. A `send` into a full queue parks the 
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(capacity)` | `(i32)` | — |
+| `BoundedChannel(capacity)` | `(i32)` | — |
 | `send(value)` | `(i32) : void`, `@wait(parks)` | `InterruptedException` |
 | `receive` | `() : i32`, `@wait(parks)` | `InterruptedException` |
 | `trySend(value)` | `(i32) : bool` | — |
@@ -203,7 +203,7 @@ A 32-bit counter. A reader and a writer on different threads observe one indivis
 
 | Method | Signature |
 |---|---|
-| `constructor(initial)` | `(i32)` |
+| `AtomicI32(initial)` | `(i32)` |
 | `get` | `() : i32` |
 | `set(newValue)` | `(i32) : void` |
 | `incrementAndGet` / `decrementAndGet` | `() : i32` |
@@ -220,7 +220,7 @@ The 64-bit counter, with the same methods as `AtomicI32`, over `i64`.
 
 | Method | Signature |
 |---|---|
-| `constructor(initial)` | `(i64)` |
+| `AtomicI64(initial)` | `(i64)` |
 | `get` | `() : i64` |
 | `set(newValue)` | `(i64) : void` |
 | `incrementAndGet` / `decrementAndGet` | `() : i64` |
@@ -237,7 +237,7 @@ A flag with atomic load, store and compare-and-swap.
 
 | Method | Signature |
 |---|---|
-| `constructor(initial)` | `(bool)` |
+| `AtomicBoolean(initial)` | `(bool)` |
 | `get` | `() : bool` |
 | `set(newValue)` | `(bool) : void` |
 | `compareAndSet(expected, update)` | `(bool, bool) : bool` |
@@ -251,7 +251,7 @@ A single-shot barrier. It starts at a count, `countDown()` lowers it, and waiter
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(count)` | `(i32)` | — |
+| `CountDownLatch(count)` | `(i32)` | — |
 | `countDown` | `() : void` | — |
 | `waitFor` | `() : void`, `@wait(parks)` | `InterruptedException` |
 | `waitForMillis(millis)` | `(i64) : void`, `@wait(parks)`; an expired deadline throws | `InterruptedException`, `TimeoutException` |
@@ -275,7 +275,7 @@ A counting permit pool. `acquire` waits while no permit is free.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(permits)` | `(i32)` | — |
+| `Semaphore(permits)` | `(i32)` | — |
 | `acquire` | `() : void`, `@wait(parks)` | `InterruptedException` |
 | `tryAcquire` | `() : bool` | — |
 | `release` | `() : void` | — |

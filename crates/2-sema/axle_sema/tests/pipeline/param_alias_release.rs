@@ -87,8 +87,8 @@ fn buffer_releases(program: &HirProgram, function: &str) -> usize {
 
 /// The `own` table. Every row is `(function, expected releases)`, and the
 /// function bodies differ only in what they do with the parameter.
-const OWNED: &str = "class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }\n\
-     class Holder { pub(file) buf : i64[]; constructor(buf : i64[]) { self.buf = buf; } }\n\
+const OWNED: &str = "class Box { pub(file) v : i64; Box(v : i64) { self.v = v; } }\n\
+     class Holder { pub(file) buf : i64[]; Holder(buf : i64[]) { self.buf = buf; } }\n\
      fn sink(own ys : i64[]) : i64 { return ys[0]; }\n\
      fn arr_bare(own xs : i64[]) : i64 { return xs[0]; }\n\
      fn arr_rebound(own xs : i64[]) : i64 { var b = xs; return b[0]; }\n\
@@ -277,7 +277,7 @@ fn test_drop_insertion_object_returned_from_self_stays_an_alias() {
     let program = analyze_code(
         "class Node {
              pub(file) v : i64;
-             constructor(v : i64) { self.v = v; }
+             Node(v : i64) { self.v = v; }
              drop() { }
              pub fn chain(self) : Node { return self; }
          }
@@ -300,7 +300,7 @@ fn test_drop_insertion_object_returned_from_self_stays_an_alias() {
 
 const SCRUTINISED: &str = "class Guard {
      pub weight : i64;
-     constructor(weight : i64) { self.weight = weight; }
+     Guard(weight : i64) { self.weight = weight; }
  }
  enum Slot { Kept(Guard), Replaced(Guard), }
  fn pick(slot : Slot, fallback : i64) : Guard {

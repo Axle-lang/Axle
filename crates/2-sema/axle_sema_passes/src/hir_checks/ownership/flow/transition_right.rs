@@ -215,16 +215,16 @@ mod tests {
     const CLASSES: &str = r#"
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
     pub fn fresh(self) : Node { return new Node(self.v); }
 }
 class Out {
     pub child : Node;
-    constructor(own c : Node) { self.child = c; }
+    Out(own c : Node) { self.child = c; }
 }
 class Holder {
     pub s : Shared<Node>;
-    constructor(s : Shared<Node>) { self.s = s; }
+    Holder(s : Shared<Node>) { self.s = s; }
 }
 fn value_of(o : Node | null) : i32 {
     if (o != null) { return o.v; }
@@ -299,7 +299,7 @@ fn main() : i32 { let xs : Node[] = [new Node(1)]; let s : Shared<Node> = share 
     const SHARE_OF_A_BORROWED_RECEIVER: &str = r#"
 class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
     pub fn shared(self) : Shared<Cell> { return share self; }
 }
 fn main() : i32 { let c : Cell = new Cell(1); let s : Shared<Cell> = c.shared(); return s.v - 1; }
@@ -308,7 +308,7 @@ fn main() : i32 { let c : Cell = new Cell(1); let s : Shared<Cell> = c.shared();
     const SHARE_OF_AN_OWNED_RECEIVER: &str = r#"
 class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
     pub fn shared(own self) : Shared<Cell> { return share self; }
 }
 fn main() : i32 { let c : Cell = new Cell(1); let s : Shared<Cell> = c.shared(); return s.v - 1; }
@@ -359,7 +359,7 @@ fn main() : i32 { let h : Holder = new Holder(share new Node(1)); let o : Node |
     const UNSHARE_OF_A_FIELD_OF_THE_RECEIVER: &str = r#"
 class Keeper {
     pub s : Shared<Node>;
-    constructor(s : Shared<Node>) { self.s = s; }
+    Keeper(s : Shared<Node>) { self.s = s; }
     pub fn take(self) : i32 { let o : Node | null = unshare self.s; return value_of(o); }
 }
 fn main() : i32 { let k : Keeper = new Keeper(share new Node(1)); return k.take() - 1; }

@@ -8,7 +8,7 @@ use crate::tests::{accepts, refusals};
 const CLASSES: &str = r#"
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
     pub fn me(self) : Node { return self; }
     pub fn fresh(self) : Node { return new Node(self.v); }
     pub fn value(self) : i32 { return self.v; }
@@ -16,7 +16,7 @@ class Node {
 class Holder {
     pub n : Node;
     pub tag : i32;
-    constructor(own n : Node) { self.n = n; self.tag = 0; }
+    Holder(own n : Node) { self.n = n; self.tag = 0; }
     pub fn get(self) : Node { return self.n; }
 }
 fn pick(h : Holder) : Node { return h.n; }

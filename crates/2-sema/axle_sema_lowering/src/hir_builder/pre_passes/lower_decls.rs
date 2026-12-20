@@ -463,7 +463,7 @@ mod tests {
         let src = "\
 class Box {\n\
     tag : i32;\n\
-    constructor() { self.tag = 0; }\n\
+    Box() { self.tag = 0; }\n\
     pub fn take(self, x : i64) : i64 { return x + 1; }\n\
     pub fn take(self, s : string) : i64 { return 99; }\n\
 }\n\
@@ -549,7 +549,7 @@ struct Box {\n\
         let src = "\
 class Res {\n\
     v : i64;\n\
-    constructor() { self.v = 0; }\n\
+    Res() { self.v = 0; }\n\
     drop() { self.v = 99; }\n\
 }\n\
 ";

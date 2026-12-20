@@ -47,7 +47,7 @@ class HttpBody {
     /** Valid byte count in [`spill`]. */
     pub spillLen : i64;
 
-    constructor(data : i8[], len : i64, spill : i8[], spillLen : i64) {
+    HttpBody(data : i8[], len : i64, spill : i8[], spillLen : i64) {
         self.data = data;
         self.len = len;
         self.spill = spill;

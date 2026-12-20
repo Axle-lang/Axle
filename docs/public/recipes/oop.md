@@ -30,7 +30,7 @@ class Point {
     x : f64;
     y : f64;
 
-    constructor(x : f64, y : f64) {
+    Point(x : f64, y : f64) {
         self.x = x;
         self.y = y;
     }
@@ -53,7 +53,7 @@ fn main() : i32 {
 Notes:
 
 - Fields are listed first, separated by semicolons.
-- `constructor(...)` is the one initialiser name. A class may declare several;
+- The constructor carries the name of its class. A class may declare several;
   `new C(args)` picks one by argument count, then by argument type, and two
   candidates that accept the same argument are refused as **E0774**.
 - An instance method names its receiver as its first parameter: `self`,
@@ -68,7 +68,7 @@ use std::numeric::math;
 
 class Shape {
     name : string;
-    constructor(name : string) {
+    Shape(name : string) {
         self.name = name;
     }
 
@@ -80,7 +80,7 @@ class Shape {
 class Circle extends Shape {
     radius : f64;
 
-    constructor(radius : f64) {
+    Circle(radius : f64) {
         super("Circle");
         self.radius = radius;
     }
@@ -93,7 +93,7 @@ class Circle extends Shape {
 class Square extends Shape {
     side : f64;
 
-    constructor(side : f64) {
+    Square(side : f64) {
         super("Square");
         self.side = side;
     }
@@ -140,20 +140,20 @@ for capabilities that cut across hierarchies.
 ```axle
 class A {
     pub x : i32;
-    constructor(x : i32) {
+    A(x : i32) {
         self.x = x;
     }
 }
 class B extends A {
     pub y : i32;
-    constructor(x : i32, y : i32) {
+    B(x : i32, y : i32) {
         super(x);
         self.y = y;
     }
 }
 class C extends B {
     pub z : i32;
-    constructor(x : i32, y : i32, z : i32) {
+    C(x : i32, y : i32, z : i32) {
         super(x, y);
         self.z = z;
     }
@@ -178,14 +178,14 @@ covers the contract, the `: Trait` clause, default bodies, `impl` blocks and
 ```axle
 class Base {
     id : i32;
-    constructor(id : i32) {
+    Base(id : i32) {
         self.id = id;
     }
 }
 
 class Derived extends Base {
     extra : string;
-    constructor(id : i32, extra : string) {
+    Derived(id : i32, extra : string) {
         super(id);                              // MUST be first
         self.extra = extra;
     }
@@ -210,7 +210,7 @@ Rules:
 ```axle
 class Counter {
     value : i32;
-    constructor() {
+    Counter() {
         self.value = 0;
     }
     pub fn bump(mut self) : void {
@@ -233,7 +233,7 @@ Asking a value for its class at run time, and narrowing it, is on
 ```axle
 class Box<T> {
     value : T;
-    constructor(value : T) {
+    Box(value : T) {
         self.value = value;
     }
     pub fn get(self) : T {
@@ -277,7 +277,7 @@ independently:
 class Pair<K, V> {
     key   : K;
     value : V;
-    constructor(k : K, v : V) {
+    Pair(k : K, v : V) {
         self.key = k;
         self.value = v;
     }
@@ -306,7 +306,7 @@ use std::collections::HashMap;
 
 class Cache {
     map : HashMap<string, i32>,
-    constructor() {
+    Cache() {
         self.map = new HashMap<string, i32>();
     }
 
@@ -330,7 +330,7 @@ so it stays correct as the class gains fields.
 class Vector2 {
     x : f64;
     y : f64;
-    constructor(x : f64, y : f64) {
+    Vector2(x : f64, y : f64) {
         self.x = x;
         self.y = y;
     }
@@ -382,7 +382,7 @@ class Block {
 
 class Dirt extends Block {
     depth : i32;
-    constructor(depth : i32) {
+    Dirt(depth : i32) {
         self.depth = depth;
     }
     // override
@@ -423,7 +423,7 @@ fn makePoint(x : f64, y : f64) : Point {
 // Shared: one logical instance, several holders.
 class HitCounter {
     pub hits : i32,
-    constructor() { self.hits = 0; }
+    HitCounter() { self.hits = 0; }
 }
 
 fn recordHit(counter : Shared<HitCounter>) : void {
@@ -456,7 +456,7 @@ I/O class follows it, and it pairs with `defer`:
 ```axle
 class FileHandle {
     pub fd : i32;
-    constructor(fd : i32) {
+    FileHandle(fd : i32) {
         self.fd = fd;
     }
     pub fn close(mut self) : void {
@@ -485,7 +485,7 @@ zero.
 ```axle
 class Derived extends Base {
     extra : string;
-    constructor(extra : string) {
+    Derived(extra : string) {
         self.extra = extra;        // E0777: the base constructor never runs
     }
 }
@@ -501,7 +501,7 @@ explicitly.
 ```axle
 class A {
     x : i32;
-    constructor() {
+    A() {
         // bug: the initialiser reads x before anything has set it
         self.x = self.x + 1;
     }
@@ -514,7 +514,7 @@ Fields are zero-initialised before the constructor body runs, so `x` reads as
 ```axle
 class A {
     x : i32;
-    constructor(start : i32) {
+    A(start : i32) {
         self.x = start + 1;
     }
 }
@@ -527,7 +527,7 @@ class A {
 class Point {
     x : f64;
     y : f64;
-    constructor(x : f64, y : f64) {
+    Point(x : f64, y : f64) {
         self.x = x;
         self.y = y;
     }

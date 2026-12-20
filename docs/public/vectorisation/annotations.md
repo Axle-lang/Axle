@@ -293,7 +293,7 @@ compiler can fuse both into a single probe of the table. See
 class Point {
     x : i32;
     y : i32;
-    constructor(x : i32, y : i32) {
+    Point(x : i32, y : i32) {
         self.x = x;
         self.y = y;
     }

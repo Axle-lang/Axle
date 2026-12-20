@@ -120,8 +120,8 @@ fn test_machine_clone_callee_of_a_clone_is_cloned_and_awaited() {
 }
 
 /// A destructor that waits, and a function that releases nothing of its class.
-const WAITING_DESTRUCTOR: &str = "class Slow { constructor() {} drop() { sleep(1); } }\n\
-    class Holder { pub held : Slow; constructor() { self.held = new Slow(); } }";
+const WAITING_DESTRUCTOR: &str = "class Slow { Slow() {} drop() { sleep(1); } }\n\
+    class Holder { pub held : Slow; Holder() { self.held = new Slow(); } }";
 
 /// `source` beside [`NAP`] and [`WAITING_DESTRUCTOR`], and whether `name` has a clone.
 fn has_a_clone_beside_a_waiting_destructor(source: &str, name: &str) -> bool {
@@ -174,7 +174,7 @@ fn test_machine_clone_body_with_a_capturing_closure_has_no_clone() {
 }
 
 /// A class whose instance and static methods both wait.
-const NAPPER: &str = "class Napper { pub n : i32; constructor() { self.n = 1; }\n\
+const NAPPER: &str = "class Napper { pub n : i32; Napper() { self.n = 1; }\n\
     pub fn nap(self) : i32 { sleep(1); return self.n; }\n\
     pub static fn rest(n : i32) : i32 { sleep(1); return n; } }";
 
@@ -199,8 +199,8 @@ fn test_machine_clone_spawned_method_runs_its_clone() {
 #[test]
 fn test_machine_clone_result_naming_a_fresh_argument_compiles() {
     let program = lowered(
-        "class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
-class Holder { pub node : Node; constructor(own node : Node) { self.node = node; } }
+        "class Node { pub v : i32; Node(v : i32) { self.v = v; } }
+class Holder { pub node : Node; Holder(own node : Node) { self.node = node; } }
 fn view(h : Holder) : Node { sleep(1); return h.node; }
 fn main() : i32 { let n : Node = await spawn view(new Holder(new Node(3))); return n.v; }",
     );

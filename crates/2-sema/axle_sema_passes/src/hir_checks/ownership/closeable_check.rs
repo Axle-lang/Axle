@@ -814,7 +814,7 @@ mod source_tests {
     const PIPE_NEVER_CLOSED: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
@@ -826,7 +826,7 @@ fn leak() : void {
     const PIPE_CLOSED_BEFORE_SCOPE_END: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
@@ -872,7 +872,7 @@ fn leak_file() : i32 {
         const RELEASE_ON_ONE_BRANCH: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
@@ -893,7 +893,7 @@ fn use_pipe(c : bool) : void ! IOException {
         const RELEASE_IN_LOOP: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
@@ -917,7 +917,7 @@ fn use_pipe(n : i32) : void ! IOException {
         const REASSIGNED_NEVER_CLOSED: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
@@ -937,7 +937,7 @@ fn rebind() : void {
         const RETURN_ON_ONE_PATH: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
@@ -960,12 +960,12 @@ fn pick(c : bool) : Pipe {
         const PLAIN_LOCAL: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
 class Plain {
-    constructor() {}
+    Plain() {}
 }
 fn keep() : void {
     let q : Plain = new Plain();
@@ -977,13 +977,13 @@ fn keep() : void {
     const PIPE_ACCESSOR: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
 class Holder {
     p : Pipe;
-    constructor() { self.p = new Pipe(3); }
+    Holder() { self.p = new Pipe(3); }
     pub fn pick(self) : Pipe { return self.p; }
 }
 fn make() : Pipe { return new Pipe(4); }
@@ -1011,7 +1011,7 @@ fn make() : Pipe { return new Pipe(4); }
         const PARAMETER_HOLDS_A_RESOURCE: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
@@ -1032,7 +1032,7 @@ fn take(p : Pipe) : void {
         const RETURNED_BY_NAME: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
@@ -1052,7 +1052,7 @@ fn open() : Pipe {
     const PIPE_CLASS: &str = r#"
 class Pipe : Closeable {
     fd : i64;
-    constructor(fd : i64) { self.fd = fd; }
+    Pipe(fd : i64) { self.fd = fd; }
     fn close(self) : void ! IOException {
     }
 }
@@ -1240,7 +1240,7 @@ fn use_pipe(c : bool) : i32 ! IOException {
         let source = with_pipe(
             r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
@@ -1270,7 +1270,7 @@ fn use_pipe(c : bool) : i32 ! IOException {
             r#"
 class Holder {
     p : Pipe;
-    constructor(own p : Pipe) { self.p = p; }
+    Holder(own p : Pipe) { self.p = p; }
 }
 fn keep() : Holder {
     let p : Pipe = new Pipe(3);

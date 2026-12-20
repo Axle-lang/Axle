@@ -151,7 +151,7 @@ pub(super) fn bare_items(
 
 /// Keywords that open a declaration, which no statement of a function body can
 /// begin with.
-const DECLARATION_KEYWORDS: [&str; 12] = [
+const DECLARATION_KEYWORDS: [&str; 11] = [
     "fn",
     "class",
     "struct",
@@ -161,7 +161,6 @@ const DECLARATION_KEYWORDS: [&str; 12] = [
     "exception",
     "pub",
     "extern",
-    "constructor",
     "use",
     "static",
 ];

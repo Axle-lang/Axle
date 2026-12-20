@@ -25,7 +25,7 @@ table **before** the convention.
 A constructor is the same body under another spelling, and the commonest one:
 
 ```axle
-class Holder { data : i64[]; constructor(xs : i64[]) { self.data = xs; } }
+class Holder { data : i64[]; Holder(xs : i64[]) { self.data = xs; } }
 ```
 
 A `new Holder(..)` node carries no call target, so it is answered by

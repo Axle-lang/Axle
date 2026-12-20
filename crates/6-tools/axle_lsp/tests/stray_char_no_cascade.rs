@@ -27,7 +27,7 @@ class Engine {
 }
 class Car {
   engine : Engine,
-  constructor(own engine : Engine) { self.engine = engine; }
+  Car(own engine : Engine) { self.engine = engine; }
   fn go(self) : i32 {
     let e : Engine = new Engine();
     return e.rev();

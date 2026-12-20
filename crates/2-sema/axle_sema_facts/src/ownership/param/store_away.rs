@@ -7,7 +7,7 @@
 //! points at:
 //!
 //! ```axle
-//! class Box { pub(file) data : i64[]; constructor(data : i64[]) { self.data = data; } }
+//! class Box { pub(file) data : i64[]; Box(data : i64[]) { self.data = data; } }
 //! fn keep(mut bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
 //! ```
 //!
@@ -543,7 +543,7 @@ mod tests {
 
     /// A field store of a scalar is seen and claims nothing: the callee copies
     /// a number and holds none of the caller's storage. A rung above `Nothing`
-    /// would shadow the declared convention, so `constructor(own start : i64)
+    /// would shadow the declared convention, so `Counter(own start : i64)
     /// { self.n = start; }` would stop reading as a transfer.
     #[test]
     fn test_scan_reads_a_field_store_of_a_scalar_as_the_bottom_rung() {
@@ -660,7 +660,7 @@ mod tests {
     fn test_build_marks_a_parameter_a_real_body_parks_in_a_field() {
         let src = "class Box {
     pub(file) data : i64[];
-    constructor(data : i64[]) { self.data = data; }
+    Box(data : i64[]) { self.data = data; }
 }
 fn keep(mut bx : Box, xs : i64[]) : void {
     bx.data = xs;
@@ -680,7 +680,7 @@ fn keep(mut bx : Box, xs : i64[]) : void {
         let src = "class Holder {
     pub(file) data : i64[];
 
-    constructor(xs : i64[]) {
+    Holder(xs : i64[]) {
         self.data = xs;
     }
 }
@@ -706,7 +706,7 @@ fn main() : void {
         let src = "class Node {
     pub(file) next : Shared<Node>;
 
-    constructor(n : Shared<Node>) {
+    Node(n : Shared<Node>) {
         self.next = n;
     }
 }
@@ -727,7 +727,7 @@ fn main() : void {
     fn test_build_marks_a_parameter_parked_through_a_local_binding() {
         let src = "class Box {
     pub(file) data : i64[];
-    constructor(data : i64[]) { self.data = data; }
+    Box(data : i64[]) { self.data = data; }
 }
 fn keep(mut bx : Box, xs : i64[]) : void {
     var t : i64[] = xs;
@@ -748,7 +748,7 @@ fn keep(mut bx : Box, xs : i64[]) : void {
     fn test_build_follows_a_chain_of_local_bindings() {
         let src = "class Box {
     pub(file) data : i64[];
-    constructor(data : i64[]) { self.data = data; }
+    Box(data : i64[]) { self.data = data; }
 }
 fn keep(mut bx : Box, xs : i64[]) : void {
     var a : i64[] = xs;
@@ -793,7 +793,7 @@ fn record(mut bx : Box, xs : i64[]) : void {
     fn test_build_marks_a_parameter_parked_through_a_match_arm() {
         let src = "class Box {
     pub(file) data : i64[];
-    constructor(data : i64[]) { self.data = data; }
+    Box(data : i64[]) { self.data = data; }
 }
 fn keep(mut bx : Box, xs : i64[], k : i64) : void {
     bx.data = match (k) {
@@ -817,7 +817,7 @@ fn keep(mut bx : Box, xs : i64[], k : i64) : void {
     fn test_build_marks_a_parameter_parked_through_a_reassigned_parameter() {
         let src = "class Box {
     pub(file) data : i64[];
-    constructor(data : i64[]) { self.data = data; }
+    Box(data : i64[]) { self.data = data; }
 }
 fn keep(mut bx : Box, xs : i64[], ys : i64[]) : void {
     var curYs = ys;
@@ -843,7 +843,7 @@ fn keep(mut bx : Box, xs : i64[], ys : i64[]) : void {
     pub(file) data : i64[];
     n : i64;
 
-    constructor(xs : i64[], k : i64) {
+    Holder(xs : i64[], k : i64) {
         if (k > 0) {
             self.data = xs;
             self.n = k;
@@ -875,7 +875,7 @@ fn main() : void {
     fn test_build_marks_a_parameter_forwarded_along_a_chain_of_callees() {
         let src = "class Box {
     pub(file) data : i64[];
-    constructor(data : i64[]) { self.data = data; }
+    Box(data : i64[]) { self.data = data; }
 }
 fn park(mut bx : Box, xs : i64[]) : void {
     bx.data = xs;
@@ -933,7 +933,7 @@ fn outer(ys : i64[]) : i64 {
     fn test_build_settles_on_a_recursive_callee() {
         let src = "class Box {
     pub(file) data : i64[];
-    constructor(data : i64[]) { self.data = data; }
+    Box(data : i64[]) { self.data = data; }
 }
 fn park(mut bx : Box, xs : i64[], n : i64) : void {
     if (n <= 0) {
@@ -960,7 +960,7 @@ fn park(mut bx : Box, xs : i64[], n : i64) : void {
         let src = "class Holder {
     pub(file) data : i64[];
 
-    constructor(xs : i64[]) {
+    Holder(xs : i64[]) {
         self.data = xs;
     }
 }
@@ -984,7 +984,7 @@ fn make(xs : i64[]) : Holder {
         let src = "class Node {
     pub(file) next : Shared<Node>;
 
-    constructor(n : Shared<Node>) {
+    Node(n : Shared<Node>) {
         self.next = n;
     }
 }
@@ -1002,7 +1002,7 @@ fn link(n : Shared<Node>) : Node {
 
     const LAUNCH_FIXTURE: &str = "class Holder {
     pub(file) n : i64;
-    constructor(n : i64) { self.n = n; }
+    Holder(n : i64) { self.n = n; }
 }
 fn read(h : Holder) : i64 { return h.n; }
 fn readShared(h : Shared<Holder>) : i64 { return h.n; }
@@ -1089,7 +1089,7 @@ fn forward(own h : Holder) : Future<i64> { return start(own h); }
 }
 class Box : Sink {
     data : i64[];
-    constructor() {
+    Box() {
         self.data = new i64[1];
     }
     fn take(mut self, xs : i64[]) {
@@ -1125,7 +1125,7 @@ fn main() : i32 {
 }
 class Circle : Shape {
     r : i64;
-    constructor(r : i64) {
+    Circle(r : i64) {
         self.r = r;
     }
     pub fn area(self) : i64 {
@@ -1134,7 +1134,7 @@ class Circle : Shape {
 }
 class Square : Shape {
     side : i64;
-    constructor(side : i64) {
+    Square(side : i64) {
         self.side = side;
     }
     pub fn area(self) : i64 {
@@ -1166,13 +1166,13 @@ fn main() : i32 {
 }
 class Registry {
     pub last : Circle | null;
-    constructor() {
+    Registry() {
         self.last = null;
     }
 }
 class Circle : Shape {
     pub r : i64;
-    constructor(r : i64) {
+    Circle(r : i64) {
         self.r = r;
     }
     pub fn area(self, mut reg : Registry) : i64 {
@@ -1181,7 +1181,7 @@ class Circle : Shape {
     }
 }
 class Dot : Shape {
-    constructor() {}
+    Dot() {}
     pub fn area(self, mut reg : Registry) : i64 {
         return 0;
     }
@@ -1252,7 +1252,7 @@ fn peek(line : string) : i64 {
     fn test_build_keeps_a_parameter_stored_through_a_local_class_marked() {
         let src = "class Box {
     pub data : i64[];
-    constructor() { self.data = new i64[1]; }
+    Box() { self.data = new i64[1]; }
 }
 fn keep(xs : i64[]) : void {
     var bx : Box = new Box();

@@ -233,7 +233,7 @@ fn test_sh_field_of_an_owner() {
         "sh_field_of_an_owner",
         1,
         r#"
-class Holder { node : Shared<Node>; constructor(n : Shared<Node>) { self.node = n; } }
+class Holder { node : Shared<Node>; Holder(n : Shared<Node>) { self.node = n; } }
 fn scenario(log : Shared<Log>) : void { let h : Holder = new Holder(share new Node(1, log)); }
 "#,
     );
@@ -245,7 +245,7 @@ fn test_sh_field_shared_by_three_owners() {
         "sh_field_shared_by_three_owners",
         1,
         r#"
-class Holder { node : Shared<Node>; constructor(n : Shared<Node>) { self.node = n; } }
+class Holder { node : Shared<Node>; Holder(n : Shared<Node>) { self.node = n; } }
 fn scenario(log : Shared<Log>) : void {
     let n : Shared<Node> = share new Node(1, log);
     let a : Holder = new Holder(n); let b : Holder = new Holder(n); let c : Holder = new Holder(n);
@@ -260,7 +260,7 @@ fn test_sh_field_outlives_the_local_it_came_from() {
         "sh_field_outlives_the_local_it_came_from",
         12,
         r#"
-class Holder { node : Shared<Tag>; constructor(n : Shared<Tag>) { self.node = n; } }
+class Holder { node : Shared<Tag>; Holder(n : Shared<Tag>) { self.node = n; } }
 fn build(log : Shared<Log>) : Holder {
     let n : Shared<Tag> = share new Tag(2, log);
     return new Holder(n);
@@ -281,7 +281,7 @@ fn test_sh_field_reassigned_releases_the_old_handle() {
         r#"
 class Slot {
     cur : Shared<Node>; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.cur = share new Node(0, log); self.log = log; }
+    Slot(log : Shared<Log>) { self.cur = share new Node(0, log); self.log = log; }
     pub fn set(mut self, v : i32) : void { self.cur = share new Node(v, self.log); }
 }
 fn scenario(log : Shared<Log>) : void { var s : Slot = new Slot(log); s.set(1); s.set(2); }
@@ -297,7 +297,7 @@ fn test_sh_field_reassigned_to_an_outside_alias() {
         r#"
 class Slot {
     pub cur : Shared<Node>;
-    constructor(n : Shared<Node>) { self.cur = n; }
+    Slot(n : Shared<Node>) { self.cur = n; }
 }
 fn scenario(log : Shared<Log>) : void {
     let first : Shared<Node> = share new Node(1, log);
@@ -315,7 +315,7 @@ fn test_sh_field_read_into_a_local_after_the_owner_dies() {
         "sh_field_read_into_a_local_after_the_owner_dies",
         1,
         r#"
-class Holder { pub node : Shared<Node>; constructor(n : Shared<Node>) { self.node = n; } }
+class Holder { pub node : Shared<Node>; Holder(n : Shared<Node>) { self.node = n; } }
 fn grab(log : Shared<Log>) : Shared<Node> {
     let h : Holder = new Holder(share new Node(1, log));
     return h.node;
@@ -331,7 +331,7 @@ fn test_sh_field_copied_between_two_owners() {
         "sh_field_copied_between_two_owners",
         1,
         r#"
-class Holder { pub node : Shared<Node>; constructor(n : Shared<Node>) { self.node = n; } }
+class Holder { pub node : Shared<Node>; Holder(n : Shared<Node>) { self.node = n; } }
 fn scenario(log : Shared<Log>) : void {
     let a : Holder = new Holder(share new Node(1, log));
     let b : Holder = new Holder(a.node);
@@ -348,7 +348,7 @@ fn test_sh_owner_with_drop_holding_a_handle() {
         r#"
 class Holder {
     node : Shared<Node>; log : Shared<Log>;
-    constructor(n : Shared<Node>, log : Shared<Log>) { self.node = n; self.log = log; }
+    Holder(n : Shared<Node>, log : Shared<Log>) { self.node = n; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let h : Holder = new Holder(share new Node(1, log), log); }
@@ -364,7 +364,7 @@ fn test_sh_shared_owner_holding_a_shared_node() {
         r#"
 class Holder {
     node : Shared<Node>; log : Shared<Log>;
-    constructor(n : Shared<Node>, log : Shared<Log>) { self.node = n; self.log = log; }
+    Holder(n : Shared<Node>, log : Shared<Log>) { self.node = n; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
@@ -383,7 +383,7 @@ fn test_sh_shared_owner_holding_an_owned_node() {
         r#"
 class Holder {
     node : Node; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.node = new Node(1, log); self.log = log; }
+    Holder(log : Shared<Log>) { self.node = new Node(1, log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
@@ -480,7 +480,7 @@ fn test_sh_array_field_of_an_owner() {
         r#"
 class Pool {
     items : Shared<Node>[];
-    constructor(log : Shared<Log>) {
+    Pool(log : Shared<Log>) {
         self.items = new Shared<Node>[3];
         for (i of 0..3) { self.items[i as i64] = share new Node(i, log); }
     }
@@ -668,7 +668,7 @@ fn test_sh_weak_field_does_not_keep_alive() {
         "sh_weak_field_does_not_keep_alive",
         21,
         r#"
-class Watcher { pub peer : Weak<Tag> | null = null; constructor() {} }
+class Watcher { pub peer : Weak<Tag> | null = null; Watcher() {} }
 fn scenario(log : Shared<Log>) : void {
     var w : Watcher = new Watcher();
     { let s : Shared<Tag> = share new Tag(2, log); w.peer = downgrade s; }
@@ -729,7 +729,7 @@ fn test_sh_handle_across_an_exception() {
         "sh_handle_across_an_exception",
         1,
         r#"
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 fn risky(s : Shared<Node>) : i32 ! Boom { let t = s; if (t.v == 1) { throw Boom("x"); } return 0; }
 fn scenario(log : Shared<Log>) : void {
     let a : Shared<Node> = share new Node(1, log);
@@ -745,7 +745,7 @@ fn test_sh_handle_built_inside_a_failing_call() {
         "sh_handle_built_inside_a_failing_call",
         1,
         r#"
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 fn risky(log : Shared<Log>) : i32 ! Boom {
     let s : Shared<Node> = share new Node(1, log);
     let t = s;
@@ -863,7 +863,7 @@ fn test_sh_handle_to_a_class_with_an_owned_buffer() {
         r#"
 class Big {
     data : i64[]; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.data = new i64[256]; self.log = log; }
+    Big(log : Shared<Log>) { self.data = new i64[256]; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
@@ -882,11 +882,11 @@ fn test_sh_handle_to_a_subclass() {
         r#"
 class Base {
     pub log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Base(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 class Sub extends Base {
-    constructor(log : Shared<Log>) { super(log); }
+    Sub(log : Shared<Log>) { super(log); }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let s : Shared<Sub> = share new Sub(log); let t = s; }
@@ -903,7 +903,7 @@ fn test_sh_handle_chain_of_holders() {
 class Link {
     pub next : Shared<Link> | null = null;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Link(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
@@ -923,7 +923,7 @@ fn test_sh_shared_buffer_two_owners() {
         "sh_shared_buffer_two_owners",
         0,
         r#"
-class Viewer { buf : Shared<i32[]>; constructor(own b : Shared<i32[]>) { self.buf = b; } }
+class Viewer { buf : Shared<i32[]>; Viewer(own b : Shared<i32[]>) { self.buf = b; } }
 fn scenario(log : Shared<Log>) : void {
     let s : Shared<i32[]> = share new i32[8];
     let a : Viewer = new Viewer(s);
@@ -995,7 +995,7 @@ fn test_sh_ternary_stored_into_a_field() {
         "sh_ternary_stored_into_a_field",
         2,
         r#"
-class Slot { pub cur : Shared<Node>; constructor(n : Shared<Node>) { self.cur = n; } }
+class Slot { pub cur : Shared<Node>; Slot(n : Shared<Node>) { self.cur = n; } }
 fn scenario(log : Shared<Log>) : void {
     let a : Shared<Node> = share new Node(1, log);
     let b : Shared<Node> = share new Node(2, log);
@@ -1087,7 +1087,7 @@ fn test_sh_nullable_handle_field_released_with_its_owner() {
         "sh_nullable_handle_field_released_with_its_owner",
         1,
         r#"
-class Holder { pub cur : Shared<Node> | null = null; constructor() {} }
+class Holder { pub cur : Shared<Node> | null = null; Holder() {} }
 fn scenario(log : Shared<Log>) : void {
     var h : Holder = new Holder();
     h.cur = share new Node(1, log);
@@ -1102,7 +1102,7 @@ fn test_sh_nullable_handle_field_cleared() {
         "sh_nullable_handle_field_cleared",
         1,
         r#"
-class Holder { pub cur : Shared<Node> | null = null; constructor() {} }
+class Holder { pub cur : Shared<Node> | null = null; Holder() {} }
 fn scenario(log : Shared<Log>) : void {
     var h : Holder = new Holder();
     h.cur = share new Node(1, log);
@@ -1118,7 +1118,7 @@ fn test_sh_nullable_handle_field_replaced() {
         "sh_nullable_handle_field_replaced",
         2,
         r#"
-class Holder { pub cur : Shared<Node> | null = null; constructor() {} }
+class Holder { pub cur : Shared<Node> | null = null; Holder() {} }
 fn scenario(log : Shared<Log>) : void {
     var h : Holder = new Holder();
     h.cur = share new Node(1, log);
@@ -1134,7 +1134,7 @@ fn test_sh_nullable_weak_field_released_with_its_owner() {
         "sh_nullable_weak_field_released_with_its_owner",
         1,
         r#"
-class Watcher { pub peer : Weak<Node> | null = null; constructor() {} }
+class Watcher { pub peer : Weak<Node> | null = null; Watcher() {} }
 fn scenario(log : Shared<Log>) : void {
     let s : Shared<Node> = share new Node(1, log);
     var w : Watcher = new Watcher();
@@ -1150,7 +1150,7 @@ fn test_sh_bare_handle_kept_by_a_returned_object() {
         "sh_bare_handle_kept_by_a_returned_object",
         12,
         r#"
-class Holder { node : Shared<Tag>; constructor(n : Shared<Tag>) { self.node = n; } }
+class Holder { node : Shared<Tag>; Holder(n : Shared<Tag>) { self.node = n; } }
 fn build(log : Shared<Log>) : Holder {
     let n : Shared<Tag> = share new Tag(2, log);
     return new Holder(n);
@@ -1169,8 +1169,8 @@ fn test_sh_bare_handle_kept_by_two_returned_objects() {
         "sh_bare_handle_kept_by_two_returned_objects",
         1,
         r#"
-class Holder { node : Shared<Node>; constructor(n : Shared<Node>) { self.node = n; } }
-class Pair { a : Holder; b : Holder; constructor(own a : Holder, own b : Holder) { self.a = a; self.b = b; } }
+class Holder { node : Shared<Node>; Holder(n : Shared<Node>) { self.node = n; } }
+class Pair { a : Holder; b : Holder; Pair(own a : Holder, own b : Holder) { self.a = a; self.b = b; } }
 fn build(log : Shared<Log>) : Pair {
     let n : Shared<Node> = share new Node(1, log);
     return new Pair(new Holder(n), new Holder(n));
@@ -1188,7 +1188,7 @@ fn test_sh_void_method_tail_store_releases_the_old_handle() {
         r#"
 class Slot {
     cur : Shared<Node>; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.cur = share new Node(0, log); self.log = log; }
+    Slot(log : Shared<Log>) { self.cur = share new Node(0, log); self.log = log; }
     pub fn bump(mut self) : void { let v : i32 = self.cur.v + 1; self.cur = share new Node(v, self.log); }
 }
 fn scenario(log : Shared<Log>) : void { var s : Slot = new Slot(log); s.bump(); s.bump(); }
@@ -1216,7 +1216,7 @@ fn test_sh_void_function_tail_store_through_a_handle() {
         "sh_void_function_tail_store_through_a_handle",
         2,
         r#"
-class Box2 { pub item : Shared<Node> | null = null; constructor() {} }
+class Box2 { pub item : Shared<Node> | null = null; Box2() {} }
 fn scenario(log : Shared<Log>) : void {
     var b : Shared<Box2> = share new Box2();
     let n : Shared<Node> = share new Node(1, log);
@@ -1237,7 +1237,7 @@ class Link {
     pub next : Shared<Link> | null = null;
     pub prev : Weak<Link> | null = null;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Link(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
@@ -1261,7 +1261,7 @@ class Tree {
     pub left : Shared<Tree> | null = null;
     pub right : Shared<Tree> | null = null;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Tree(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn grow(depth : i32, log : Shared<Log>) : Shared<Tree> {
@@ -1284,7 +1284,7 @@ class Tree {
     pub left : Shared<Tree> | null = null;
     pub right : Shared<Tree> | null = null;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Tree(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 fn grow(depth : i32, log : Shared<Log>) : Shared<Tree> {
@@ -1348,8 +1348,8 @@ fn scenario(log : Shared<Log>) : void { let x = pick(Side::Left, log); let y = p
 #[test]
 fn test_drop_struct_built_beside_a_shared_handle_never_frees_the_handle() {
     const PROGRAM: &str = r#"
-class Log { pub base : i32; constructor(base : i32) { self.base = base; } }
-class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+class Log { pub base : i32; Log(base : i32) { self.base = base; } }
+class Node { pub v : i32; Node(v : i32) { self.v = v; } }
 struct Pair { pub left : Node; pub right : Node; }
 
 fn build(k : i32, log : Shared<Log>) : Pair {

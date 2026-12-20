@@ -49,7 +49,7 @@ const FOLDED_WRAP: &str = r#"
 class RingView {
     pub(file) span : i32;
 
-    constructor(span : i32) {
+    RingView(span : i32) {
         self.span = span;
     }
 
@@ -108,7 +108,7 @@ const FIELD_CORRECTED_WRAP: &str = r#"
 class RingView {
     pub(file) span : i32;
 
-    constructor(span : i32) {
+    RingView(span : i32) {
         self.span = span;
     }
 
@@ -164,7 +164,7 @@ const SAME_NAME_TWO_CLASSES: &str = r#"
 class Folded {
     pub(file) span : i32;
 
-    constructor(span : i32) {
+    Folded(span : i32) {
         self.span = span;
     }
 
@@ -180,7 +180,7 @@ class Folded {
 class Loose {
     pub(file) span : i32;
 
-    constructor(span : i32) {
+    Loose(span : i32) {
         self.span = span;
     }
 
@@ -230,7 +230,7 @@ const RECURSIVE_METHODS: &str = r#"
 class Walker {
     pub(file) step : i32;
 
-    constructor(step : i32) {
+    Walker(step : i32) {
         self.step = step;
     }
 
@@ -278,7 +278,7 @@ const CONDITIONAL_MIXER: &str = r#"
 class Mixer {
     pub(file) salt : i64;
 
-    constructor(salt : i64) {
+    Mixer(salt : i64) {
         self.salt = salt;
     }
 
@@ -314,7 +314,7 @@ const REWRITTEN_PARAMETER: &str = r#"
 class Shifter {
     pub(file) k : i32;
 
-    constructor(k : i32) {
+    Shifter(k : i32) {
         self.k = k;
     }
 

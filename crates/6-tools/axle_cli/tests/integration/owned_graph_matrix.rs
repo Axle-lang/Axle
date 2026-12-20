@@ -14,13 +14,13 @@ use super::drop_support::assert_drop_count;
 const PAIR_CLASSES: &str = "
 class Wrap {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Wrap(v : i32) { self.v = v; }
 }
 
 class Pair {
     pub a : Wrap;
     pub b : Wrap;
-    constructor(x : i32) {
+    Pair(x : i32) {
         self.a = new Wrap(x);
         self.b = new Wrap(x + 1);
     }

@@ -15,7 +15,7 @@ fn test_exception_callee_throws_while_the_caller_owns_a_local() {
         "sm_exc_callee_throws",
         Expect { drops: 1, value: 1 },
         r#"
-exception Boom { constructor(m : string) { super(m); } }
+exception Boom { Boom(m : string) { super(m); } }
 fn thrower(n : Node) : i32 ! Boom { throw Boom("t"); }
 fn outer(log : Shared<Log>) : i32 ! Boom {
     let a : Node = new Node(7, log);
@@ -37,7 +37,7 @@ fn test_exception_try_catch_finally_with_returns_runs_every_release_once() {
             value: 103,
         },
         r#"
-exception Boom { constructor(m : string) { super(m); } }
+exception Boom { Boom(m : string) { super(m); } }
 fn risky(mut log : Shared<Log>, c : bool) : i32 ! Boom {
     let n : Node = new Node(1, log);
     try {
@@ -67,7 +67,7 @@ fn test_exception_caught_in_every_loop_round_releases_that_rounds_object() {
         "sm_exc_loop_caught",
         Expect { drops: 5, value: 5 },
         r#"
-exception Boom { constructor(m : string) { super(m); } }
+exception Boom { Boom(m : string) { super(m); } }
 fn boom(v : i32) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : i32 {
     var caught : i32 = 0;
@@ -108,7 +108,7 @@ fn test_exception_across_three_frames_each_holding_an_owned_object() {
         "sm_exc_three_frames",
         Expect { drops: 3, value: 1 },
         r#"
-exception Boom { constructor(m : string) { super(m); } }
+exception Boom { Boom(m : string) { super(m); } }
 fn c(log : Shared<Log>) : i32 ! Boom {
     let n : Node = new Node(3, log);
     throw Boom("deep");
@@ -134,7 +134,7 @@ fn test_exception_owned_argument_released_by_a_callee_that_throws() {
         "sm_exc_own_arg_throws",
         Expect { drops: 1, value: 1 },
         r#"
-exception Boom { constructor(m : string) { super(m); } }
+exception Boom { Boom(m : string) { super(m); } }
 fn eat(own n : Node) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : i32 {
     try { eat(new Node(1, log)); return 0; } catch e : Boom { return 1; }
@@ -195,7 +195,7 @@ fn test_exception_thrown_object_field_read_after_catch_matches_the_throw() {
         r#"
 exception Coded {
     pub code : i32;
-    constructor(c : i32) { super("coded"); self.code = c; }
+    Coded(c : i32) { super("coded"); self.code = c; }
 }
 fn raise(log : Shared<Log>) : void ! Coded {
     let n : Node = new Node(1, log);
@@ -214,7 +214,7 @@ fn test_exception_recursion_unwinds_every_level_exactly_once() {
         "sm_exc_recursion",
         Expect { drops: 6, value: 3 },
         r#"
-exception Boom { constructor(m : string) { super(m); } }
+exception Boom { Boom(m : string) { super(m); } }
 fn dive(log : Shared<Log>, d : i32) : i32 ! Boom {
     let n : Node = new Node(d, log);
     if (d == 0) { throw Boom("bottom"); }

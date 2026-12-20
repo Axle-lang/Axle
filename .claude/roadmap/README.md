@@ -490,7 +490,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§901` | `ctor_inline` decides on a pre-splice escape verdict that the post-splice run may reverse | [`refactor.md`](refactor.md) |
 | `§903` | The `DefScan` write scan classifies writes by hand instead of `ExprWrite` | [`refactor.md`](refactor.md) |
 | `§904` | The `synchronized` monitor exclusion keys its sets on bare `u32` ids | [`refactor.md`](refactor.md) |
-| `§907` | Primary constructor in the class header (`class Point(pub x : i32)`) | [`features.md`](features.md) |
 | `§908` | Record the `===` decision in the decisions register (review D8 is superseded by §582) | [`docs.md`](docs.md) |
 | `§909` | Read-only handle: `Shared<readonly T>` (write through a shared handle is unchecked) | [`features.md`](features.md) |
 | `§910` | `--emit=ownership` flow view and the `strict-ownership` lint (move and tier visibility) | [`tooling.md`](tooling.md) |

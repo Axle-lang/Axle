@@ -193,9 +193,9 @@ mod tests {
     use crate::tests::{analyze_code_uninlined, user_fn};
 
     const CLASSES: &str =
-        "class Noisy { pub v : i32; constructor(v : i32) { self.v = v; } drop() { self.v = -1; } }
-class Plain { pub v : i32; constructor(v : i32) { self.v = v; } }
-class Holder { pub kept : Noisy; constructor(own kept : Noisy) { self.kept = kept; } }
+        "class Noisy { pub v : i32; Noisy(v : i32) { self.v = v; } drop() { self.v = -1; } }
+class Plain { pub v : i32; Plain(v : i32) { self.v = v; } }
+class Holder { pub kept : Noisy; Holder(own kept : Noisy) { self.kept = kept; } }
 fn made(v : i32) : Plain { if (v > 9) { println(\"\"); } return new Plain(v); }
 ";
 

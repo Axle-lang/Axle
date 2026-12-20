@@ -7,7 +7,7 @@ use crate::tests::{analyze_code, user_fn};
 const PAIRS: &str = "\
 class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
 }
 struct Pair {
     a : Node;

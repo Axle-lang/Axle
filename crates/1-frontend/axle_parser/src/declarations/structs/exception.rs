@@ -1,7 +1,7 @@
 //! `exception Name [: Base [, Trait…]] { body }` declarations.
 //!
 //! An `exception` uses the exact same body grammar as a `class` (fields,
-//! methods, an explicit `constructor`), and differs by the keyword and an
+//! methods, a constructor named after the exception), and differs by the keyword and an
 //! implicit `Exception` base when no explicit one is given. There is no
 //! `(params)` shorthand. The keyword produces its own [`ExceptionDecl`], which
 //! sema lowers to the `HirTypeDef::Exception` circuit — the throwable fact is
@@ -45,7 +45,7 @@ impl Parser {
 
         // `when T is Bound` groups gate on a type parameter; an exception has
         // none to gate on. Collected by the shared body parser, dropped here.
-        let (members, _when_blocks) = self.parse_class_body()?;
+        let (members, _when_blocks) = self.parse_class_body(&name)?;
 
         Ok(DeclarationKind::Exception(ExceptionDecl {
             name,
@@ -77,7 +77,7 @@ mod tests {
     fn test_exception_decl_keeps_its_body_and_derives_exception() {
         let DeclarationKind::Exception(c) = parse_decl(
             "exception NotFound { code : i32, msg : string, \
-             constructor(code : i32, msg : string) { self.code = code; self.msg = msg; } \
+             NotFound(code : i32, msg : string) { self.code = code; self.msg = msg; } \
              fn tag(self) : i32 { return 1; } }",
         ) else {
             panic!("expected an exception declaration");
@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn test_exception_body_constructor_kept() {
         let DeclarationKind::Exception(c) = parse_decl(
-            "exception BadInput extends AppError { constructor(message : string) { self.message = message; } }",
+            "exception BadInput extends AppError { BadInput(message : string) { self.message = message; } }",
         ) else {
             panic!("expected an exception declaration");
         };

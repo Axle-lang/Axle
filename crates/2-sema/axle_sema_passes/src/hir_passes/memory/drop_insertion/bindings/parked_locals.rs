@@ -653,7 +653,7 @@ mod tests {
     const LISTS: &str = "class Cell {
     pub v : i64;
     pub next : Cell | null;
-    constructor(v : i64, own next : Cell | null) {
+    Cell(v : i64, own next : Cell | null) {
         self.v = v;
         self.next = next;
     }
@@ -673,7 +673,7 @@ fn handOff(n : i64) : Cell | null {
 class Tally {
     pub v : i64;
     pub next : Tally | null;
-    constructor(v : i64, next : Tally | null) {
+    Tally(v : i64, next : Tally | null) {
         self.v = v;
         self.next = null;
     }

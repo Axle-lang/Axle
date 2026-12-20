@@ -57,7 +57,6 @@ pub const KEYWORDS: &[&str] = &[
     "new",
     "self",
     "super",
-    "constructor",
     "drop",
     // Memory
     "sizeof",
@@ -157,7 +156,6 @@ mod tests {
             "extern",
             "pub",
             "super",
-            "constructor",
             "drop",
             "ptr",
             "synchronized",

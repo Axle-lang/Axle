@@ -795,7 +795,7 @@ mod tests {
 
     /// The same `obj.field = p` co-ownership store in tail-**result**
     /// position — a single-expression constructor
-    /// body (`constructor(p){ self.item = p; }`) lowers the field store to
+    /// body (`Name(p) { self.item = p; }`) lowers the field store to
     /// the block result, not a statement. `refcount_balance` must balance
     /// the result too, or the co-own inc is dropped while `synth_destructors`
     /// still emits the field dec → premature free → the owner's later

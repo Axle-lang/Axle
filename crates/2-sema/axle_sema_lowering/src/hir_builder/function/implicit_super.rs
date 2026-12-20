@@ -93,8 +93,8 @@ mod tests {
     #[test]
     fn test_implicit_super_opens_a_derived_constructor_over_a_zero_argument_base() {
         let hir = analyze_code(
-            "class Base { pub ok : bool; constructor() { self.ok = true; } }
-class Derived extends Base { pub n : i32; constructor(n : i32) { self.n = n; } }
+            "class Base { pub ok : bool; Base() { self.ok = true; } }
+class Derived extends Base { pub n : i32; Derived(n : i32) { self.n = n; } }
 fn main() : i32 { return 0; }",
         )
         .expect("a derived constructor over a zero-argument base compiles");
@@ -104,8 +104,8 @@ fn main() : i32 { return 0; }",
     #[test]
     fn test_implicit_super_leaves_a_written_call_alone() {
         let hir = analyze_code(
-            "class Base { pub ok : bool; constructor() { self.ok = true; } }
-class Derived extends Base { constructor() { super(); } }
+            "class Base { pub ok : bool; Base() { self.ok = true; } }
+class Derived extends Base { Derived() { super(); } }
 fn main() : i32 { return 0; }",
         )
         .expect("an explicit super() compiles");
@@ -126,8 +126,8 @@ fn main() : i32 { return 0; }",
     #[test]
     fn test_implicit_super_is_not_invented_for_a_base_that_needs_arguments() {
         let (_, errors) = analyze_code_recovering(
-            "class Base { pub id : i32; constructor(id : i32) { self.id = id; } }
-class Derived extends Base { pub n : i32; constructor(n : i32) { self.n = n; } }
+            "class Base { pub id : i32; Base(id : i32) { self.id = id; } }
+class Derived extends Base { pub n : i32; Derived(n : i32) { self.n = n; } }
 fn main() : i32 { return 0; }",
         );
         assert!(

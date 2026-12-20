@@ -77,7 +77,7 @@ counter. So the class says how one of its objects is duplicated, by declaring `c
 ```axle
 class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
     pub fn clone(self) : Cell { return new Cell(self.v); }
 }
 struct Holder { pub cell : Cell; pub buf : i32[]; }

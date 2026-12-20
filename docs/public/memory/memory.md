@@ -206,7 +206,7 @@ the HIR prints the allocation with a tier keyword (`stack`,
 class Point {
     pub x : i64;
     pub y : i64;
-    constructor(x : i64, y : i64) {
+    Point(x : i64, y : i64) {
         self.x = x;
         self.y = y;
     }
@@ -291,7 +291,7 @@ library owns.
 ```axle
 class Log {
     pub lines : i64;
-    constructor() { self.lines = 0; }
+    Log() { self.lines = 0; }
     drop() { println("log closed"); }   // runs at the arena rewind, if the Log lives there
 }
 ```
@@ -317,7 +317,7 @@ carry an optional **prefix keyword** that declares that contract:
 class Point {
     pub x : i64;
     pub y : i64;
-    constructor(x : i64, y : i64) {
+    Point(x : i64, y : i64) {
         self.x = x;
         self.y = y;
     }
@@ -387,7 +387,7 @@ object may be passed to two `mut` parameters, and both writes land on it:
 ```axle
 class Point {
     pub x : i64;
-    constructor(x : i64) {
+    Point(x : i64) {
         self.x = x;
     }
 }

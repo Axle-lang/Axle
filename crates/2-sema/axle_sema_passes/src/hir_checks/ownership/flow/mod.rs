@@ -900,7 +900,7 @@ mod source_tests {
     const DOUBLE_TRANSFER: &str = r#"
 class Box {
     value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn take(own w : Box) : void { drop w; }
 fn drop_twice(own w : Box) : void {
@@ -916,7 +916,7 @@ fn main() : void {
     const CONSUMED_ON_BOTH_ARMS: &str = r#"
 class Widget {
     pub(file) id : i32;
-    constructor(v : i32) { self.id = v; }
+    Widget(v : i32) { self.id = v; }
 }
 fn take(own w : Widget) : void { drop w; }
 fn drop_both(cond : bool, own w : Widget) : void {
@@ -936,7 +936,7 @@ fn main() : void {
     const CONSUMED_ON_ONE_ARM: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn maybe_drop(cond : bool) : void {
@@ -954,7 +954,7 @@ fn main() : void { maybe_drop(true); }
     const CONSUMED_ON_ONE_ARM_READ_ON_THE_OTHER: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn maybe_drop(cond : bool) : void {
@@ -971,7 +971,7 @@ fn main() : void { maybe_drop(true); }
     const READ_AFTER_DROP: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn main() : void {
     let b : Box = new Box(1);
@@ -983,7 +983,7 @@ fn main() : void {
     const READ_BEFORE_DROP: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn main() : void {
     let b : Box = new Box(1);
@@ -995,7 +995,7 @@ fn main() : void {
     const DROP_INSIDE_A_LOOP: &str = r#"
 class Box {
     value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn main() : void {
     let b : Box = new Box(42);
@@ -1010,7 +1010,7 @@ fn main() : void {
     const LOOP_TEST_CONSUMES: &str = r#"
 class Box {
     value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn take(own b : Box) : bool {
     drop b;
@@ -1026,7 +1026,7 @@ fn main() : void {
     const BORROWED_FORWARDED_TO_OWN: &str = r#"
 class Box {
     value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn forward(b : Box) : void {
@@ -1041,7 +1041,7 @@ fn main() : void {
     const OWNED_FORWARDED_TO_OWN: &str = r#"
 class Box {
     value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn forward(own b : Box) : void {
@@ -1055,13 +1055,13 @@ fn main() : void {
 
     const CATCH_READS_FREED_BINDING: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn main() : void {
     let buf : Box = new Box(7);
@@ -1076,13 +1076,13 @@ fn main() : void {
 
     const CATCH_READS_UNTOUCHED_BINDING: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn main() : void {
     let buf : Box = new Box(7);
@@ -1097,13 +1097,13 @@ fn main() : void {
     const FIELD_HANDED_ON_WHILE_OBJECT_RELEASES_IT: &str = r#"
 class Holder {
     pub(file) buf : i8[];
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.buf = new i8[n];
     }
 }
 class Wrapper {
     pub(file) w : i8[];
-    constructor(b : i8[]) {
+    Wrapper(b : i8[]) {
         self.w = b;
     }
 }
@@ -1117,13 +1117,13 @@ fn main() : i32 {
     const FIELD_REPLACED_BY_A_FRESH_BUFFER: &str = r#"
 class Holder {
     pub(file) buf : i8[];
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.buf = new i8[n];
     }
 }
 class Wrapper {
     pub(file) w : i8[];
-    constructor(b : i8[]) {
+    Wrapper(b : i8[]) {
         self.w = b;
     }
 }
@@ -1139,7 +1139,7 @@ fn main() : i32 {
     const REBOUND_AFTER_CONSUME: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
@@ -1272,7 +1272,7 @@ fn main() : void {
     const CONSUME_THEN_READ_IN_THE_SAME_BLOCK: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
@@ -1285,7 +1285,7 @@ fn main() : void {
     const READ_THEN_CONSUME_IN_THE_SAME_BLOCK: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
@@ -1298,7 +1298,7 @@ fn main() : void {
     const CONSUMED_ON_THE_ELSE_ARM_ONLY_THEN_READ: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn maybe_drop(cond : bool) : void {
@@ -1316,7 +1316,7 @@ fn main() : void { maybe_drop(true); }
     const CONSUMED_THEN_READ_INSIDE_THE_SAME_ARM: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn maybe_drop(cond : bool) : void {
@@ -1332,7 +1332,7 @@ fn main() : void { maybe_drop(true); }
     const CONSUMED_IN_AN_ARM_THAT_RETURNS: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn maybe_drop(cond : bool) : void {
@@ -1349,7 +1349,7 @@ fn main() : void { maybe_drop(true); }
     const DROPPED_ON_BOTH_ARMS_THEN_NOTHING: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn settle(cond : bool, own b : Box) : void {
     if (cond) {
@@ -1367,7 +1367,7 @@ fn main() : void {
     const DROP_THEN_REASSIGN_THEN_READ: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn main() : void {
     var b : Box = new Box(1);
@@ -1380,7 +1380,7 @@ fn main() : void {
     const DROP_TWICE: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn main() : void {
     let b : Box = new Box(1);
@@ -1392,7 +1392,7 @@ fn main() : void {
     const READ_OF_A_DROP_ON_SOME_PATHS: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn maybe_drop(cond : bool) : void {
     let b : Box = new Box(0);
@@ -1407,7 +1407,7 @@ fn main() : void { maybe_drop(true); }
     const CONSUMED_IN_AN_OUTER_LOOP: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
@@ -1423,7 +1423,7 @@ fn main() : void {
     const LOOP_LOCAL_CONSUMED_EACH_TURN: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
@@ -1439,12 +1439,12 @@ fn main() : void {
     const SAME_BINDING_GIVEN_TWICE_TO_A_CONSTRUCTOR: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 class Pair {
     pub(file) first : Box;
     pub(file) second : Box;
-    constructor(own first : Box, own second : Box) {
+    Pair(own first : Box, own second : Box) {
         self.first = first;
         self.second = second;
     }
@@ -1458,7 +1458,7 @@ fn main() : void {
     const SAME_BINDING_PASSED_TWICE_TO_OWN: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn pair(own a : Box, own b : Box) : void {
     drop a;
@@ -1473,7 +1473,7 @@ fn main() : void {
     const DISTINCT_BINDINGS_PASSED_TO_OWN: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn pair(own a : Box, own b : Box) : void {
     drop a;
@@ -1488,13 +1488,13 @@ fn main() : void {
 
     const CATCH_READS_A_BINDING_THE_TRY_CONSUMED: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
@@ -1511,7 +1511,7 @@ fn main() : void {
     const FIELD_READ_AFTER_ITS_OBJECT_WAS_CONSUMED: &str = r#"
 class Holder {
     pub(file) buf : i8[];
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.buf = new i8[n];
     }
 }
@@ -1526,7 +1526,7 @@ fn main() : i32 {
     const FIELD_READ_BEFORE_ITS_OBJECT_IS_CONSUMED: &str = r#"
 class Holder {
     pub(file) buf : i8[];
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.buf = new i8[n];
     }
 }
@@ -1542,21 +1542,21 @@ fn main() : i32 {
     const SIBLING_FIELD_READ_AFTER_ITS_SIBLING_WAS_HANDED_ON: &str = r#"
 class Holder {
     pub(file) buf : i8[];
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.buf = new i8[n];
     }
 }
 class Pair {
     pub(file) l : Holder;
     pub(file) r : Holder;
-    constructor(n : i64) {
+    Pair(n : i64) {
         self.l = new Holder(n);
         self.r = new Holder(n);
     }
 }
 class Wrapper {
     pub(file) w : i8[];
-    constructor(b : i8[]) {
+    Wrapper(b : i8[]) {
         self.w = b;
     }
 }
@@ -1571,13 +1571,13 @@ fn main() : i32 {
     const FIELD_REFILLED_AFTER_IT_WAS_HANDED_ON: &str = r#"
 class Holder {
     pub(file) buf : i8[];
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.buf = new i8[n];
     }
 }
 class Wrapper {
     pub(file) w : i8[];
-    constructor(b : i8[]) {
+    Wrapper(b : i8[]) {
         self.w = b;
     }
 }
@@ -1592,7 +1592,7 @@ fn main() : i32 {
     const BORROWED_PARAM_HANDED_TO_OWN_IN_AN_ARM: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn forward(b : Box, cond : bool) : void {
@@ -1609,7 +1609,7 @@ fn main() : void {
     const OWNED_PARAM_HANDED_TO_OWN_IN_AN_ARM: &str = r#"
 class Box {
     pub(file) value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn forward(own b : Box, cond : bool) : void {

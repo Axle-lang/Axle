@@ -110,7 +110,7 @@ class SipState {
      * @param k0   low key word
      * @param k1   high key word
      */
-    constructor(k0 : i64, k1 : i64) {
+    SipState(k0 : i64, k1 : i64) {
         self.v0 = k0 ^ 8317987319222330741; // 0x736f6d6570736575
         self.v1 = k1 ^ 7237128888997146477; // 0x646f72616e646f6d
         self.v2 = k0 ^ 7816392313619706465; // 0x6c7967656e657261

@@ -1596,7 +1596,7 @@ trait Cell { fn size(self) : i32; }
 class Big : Cell {
     pad : i64[];
 
-    constructor() {
+    Big() {
         self.pad = new i64[4];
     }
 
@@ -1732,7 +1732,7 @@ fn test_a_call_result_array_walks_its_elements() {
 class Res {
     a : i64[];
 
-    constructor(n : i64) {
+    Res(n : i64) {
         self.a = new i64[n];
     }
 
@@ -1780,7 +1780,7 @@ fn test_a_call_result_array_with_a_parked_element_is_not_walked() {
 class Res {
     a : i64[];
 
-    constructor(n : i64) {
+    Res(n : i64) {
         self.a = new i64[n];
     }
 
@@ -1792,7 +1792,7 @@ class Res {
 class Keeper {
     pub(file) kept : Res;
 
-    constructor() {
+    Keeper() {
         self.kept = new Res(1);
     }
 }
@@ -1831,7 +1831,7 @@ fn test_an_exit_releases_the_operand_of_an_owned_array_producer() {
 class Res {
     a : i64[];
 
-    constructor(n : i64) {
+    Res(n : i64) {
         self.a = new i64[n];
     }
 
@@ -1843,7 +1843,7 @@ class Res {
 class Buf {
     block : i64[];
 
-    constructor(n : i64) {
+    Buf(n : i64) {
         self.block = new i64[n];
     }
 

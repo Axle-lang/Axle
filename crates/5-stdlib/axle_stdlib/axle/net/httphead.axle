@@ -38,7 +38,7 @@ class HttpHead {
     /** Valid byte count in [`spill`]. */
     pub spillLen  : i64;
 
-    constructor(startLine : string, headers : string, spill : i8[], spillLen : i64) {
+    HttpHead(startLine : string, headers : string, spill : i8[], spillLen : i64) {
         self.startLine = startLine;
         self.headers = headers;
         self.spill = spill;

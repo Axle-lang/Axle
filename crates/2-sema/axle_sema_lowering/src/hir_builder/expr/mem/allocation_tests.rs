@@ -106,7 +106,7 @@ fn test_generic_class_forwarding_its_params_into_a_struct_is_e0001() {
         r#"struct Slot<A, B> { k : A; v : B; }
            class Box<A, B> {
                e : Slot<A, B>[];
-               constructor() { self.e = new Slot<A, B>[4]; }
+               Box() { self.e = new Slot<A, B>[4]; }
            }
            fn main() : i32 { let b : Box<i64, f64> = new Box<i64, f64>(); return 0; }"#,
     );
@@ -121,12 +121,12 @@ fn test_mutually_naming_generic_classes_are_refused_e0001() {
     let (_program, errors) = crate::tests::analyze_code_recovering(
         r#"class List<T> {
                items : T[];
-               constructor(items : T[]) { self.items = items; }
+               List(items : T[]) { self.items = items; }
                pub fn iterator(self) : ListIterator<T> { return new ListIterator<T>(self); }
            }
            class ListIterator<T> {
                list : List<T>;
-               constructor(list : List<T>) { self.list = list; }
+               ListIterator(list : List<T>) { self.list = list; }
            }
            fn main() : i32 { return 0; }"#,
     );
@@ -152,9 +152,9 @@ fn test_generic_free_function_whose_param_appears_in_no_argument_is_e0603() {
 // count of boxed classes equals the count for a single use.
 #[test]
 fn test_generic_class_instantiated_twice_with_one_argument_adds_no_instance() {
-    let once = "class Box<T> { value : T; constructor(v : T) { self.value = v; } } \
+    let once = "class Box<T> { value : T; Box(v : T) { self.value = v; } } \
                 fn main() : void { let a : Box<i32> = new Box<i32>(1); }";
-    let twice = "class Box<T> { value : T; constructor(v : T) { self.value = v; } } \
+    let twice = "class Box<T> { value : T; Box(v : T) { self.value = v; } } \
                  fn main() : void { let a : Box<i32> = new Box<i32>(1); \
                  let b : Box<i32> = new Box<i32>(2); }";
     assert!(boxed_class_count(once) >= 1);
@@ -163,9 +163,9 @@ fn test_generic_class_instantiated_twice_with_one_argument_adds_no_instance() {
 
 #[test]
 fn test_generic_class_instantiated_with_a_second_argument_adds_exactly_one_instance() {
-    let once = "class Box<T> { value : T; constructor(v : T) { self.value = v; } } \
+    let once = "class Box<T> { value : T; Box(v : T) { self.value = v; } } \
                 fn main() : void { let a : Box<i32> = new Box<i32>(1); }";
-    let two_args = "class Box<T> { value : T; constructor(v : T) { self.value = v; } } \
+    let two_args = "class Box<T> { value : T; Box(v : T) { self.value = v; } } \
                     fn main() : void { let a : Box<i32> = new Box<i32>(1); \
                     let b : Box<i64> = new Box<i64>(2); }";
     assert_eq!(boxed_class_count(two_args), boxed_class_count(once) + 1);
@@ -178,8 +178,8 @@ fn test_constructor_overloads_both_accepting_an_argument_are_e0774() {
     let (_program, errors) = crate::tests::analyze_code_recovering(
         r#"class C {
                pub v : i64;
-               constructor(a : i32) { self.v = a; }
-               constructor(a : i64) { self.v = a; }
+               C(a : i32) { self.v = a; }
+               C(a : i64) { self.v = a; }
            }
            fn main() : i32 { let n : i32 = 1; let c : C = new C(n); return c.v as i32; }"#,
     );

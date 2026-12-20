@@ -74,7 +74,7 @@ derives `Exception` and inherits `message`:
 
 ```axle
 exception MyError {
-    constructor(message : string) {
+    MyError(message : string) {
         super(message);
     }
 }
@@ -261,7 +261,7 @@ trait Shape { fn v(self) : i32; }
 trait Score { fn v(self) : i32; }
 
 class Board : Shape, Score {   // E0802
-    constructor() { }
+    Board() { }
     fn v(self) : i32 { return 1; }
 }
 ```

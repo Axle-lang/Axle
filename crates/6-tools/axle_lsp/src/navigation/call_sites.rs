@@ -77,7 +77,7 @@ mod tests {
     const SOURCE: &str = "\
 class Counter {
     pub(file) n : i32;
-    constructor() { self.n = 0; }
+    Counter() { self.n = 0; }
     pub(file) fn bump(mut self) : i32 { self.n = self.n + 1; return self.n; }
 }
 fn twice(x : i32) : i32 { return x * 2; }
@@ -126,10 +126,10 @@ fn main() : i32 {
         let source = "\
 class Animal {
     pub(file) n : i32;
-    constructor() { self.n = 4; }
+    Animal() { self.n = 4; }
     pub(file) fn legs(self) : i32 { return self.n; }
 }
-class Dog extends Animal { constructor() { super(); } }
+class Dog extends Animal { Dog() { super(); } }
 fn count(d : Dog, a : Animal) : i32 { return d.legs() + a.legs(); }
 fn main() : i32 { return 0; }
 ";

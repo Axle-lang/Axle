@@ -6,7 +6,7 @@ use super::analyze_code;
 
 const NODE: &str = "class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
 }
 ";
 
@@ -23,7 +23,7 @@ fn test_store_verdicts_constructor_first_store_displaces_nothing() {
     let errors = internal_errors(
         "class Holder {
     pub node : Node;
-    constructor(n : i32) { self.node = new Node(n); }
+    Holder(n : i32) { self.node = new Node(n); }
 }
 fn main() : i32 { let h = new Holder(3); return h.node.n; }",
     );
@@ -35,7 +35,7 @@ fn test_store_verdicts_constructor_store_after_a_branch_store_is_declared() {
     let errors = internal_errors(
         "class Holder {
     pub node : Node;
-    constructor(c : i32) {
+    Holder(c : i32) {
         if (c > 1) { self.node = new Node(c); }
         self.node = new Node(2);
     }

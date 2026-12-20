@@ -199,7 +199,7 @@ fn test_symbols_class_method_not_duplicated_as_top_level_function() {
 
 const GENERIC_BOX: &str = "class Box<T> {
     pub v : T;
-    constructor(v : T) { self.v = v; }
+    Box(v : T) { self.v = v; }
     pub fn get(self) : T { return self.v; }
 }
 fn main() : i32 {

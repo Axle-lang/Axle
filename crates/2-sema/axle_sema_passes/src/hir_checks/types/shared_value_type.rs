@@ -93,7 +93,7 @@ fn main() : i32 {
     fn test_shared_value_type_class_allocation_share_is_accepted() {
         let source = r#"class Cell {
     pub(file) n : i32;
-    constructor(v : i32) { self.n = v; }
+    Cell(v : i32) { self.n = v; }
 }
 fn main() : i32 {
     let c = share new Cell(1);

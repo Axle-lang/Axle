@@ -11,8 +11,8 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use crate::tests;
 
 /// A class a task can borrow, and the targets it is launched on.
-const PRELUDE: &str = "class Cell { pub(file) n : i32; constructor() { self.n = 0; } }
-class Pair { pub(file) cell : Cell; constructor() { self.cell = new Cell(); } }
+const PRELUDE: &str = "class Cell { pub(file) n : i32; Cell() { self.n = 0; } }
+class Pair { pub(file) cell : Cell; Pair() { self.cell = new Cell(); } }
 fn read(c : Cell) : i32 { return c.n; }
 fn readOf(p : Pair) : i32 { return p.cell.n; }
 fn risky(flag : i32) : i32 ! IllegalStateException {

@@ -189,7 +189,7 @@ A `Pattern` is compiled once and reused. A `Matcher` walks one input. It holds i
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(regex)` | `(string)` | — |
+| `Pattern(regex)` | `(string)` | — |
 | `matcher(input)` | `(string) : Matcher` | — |
 | `matches(input)` (anchored) / `find(input)` | `(string) : bool` | — |
 | `replaceAll(input, repl)` / `replaceFirst(input, repl)` | `(string, string) : string` | — |

@@ -15,7 +15,7 @@ fn read(p : Point) : i32 { return p.x; }
 
 const CELL: &str = "class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
     pub fn bump(mut self) : void { self.v = self.v + 1; }
     pub fn finish(own self) : i32 { return self.v; }
 }
@@ -243,7 +243,7 @@ fn test_method_argument_is_held_to_its_parameter() {
     let source = format!(
         "{CELL}class Bin {{
     pub n : i32;
-    constructor() {{ self.n = 0; }}
+    Bin() {{ self.n = 0; }}
     pub fn put(mut self, own c : Cell) : void {{ self.n = self.n + c.v; }}
 }}
 fn main() : i32 {{ let bin = new Bin(); let c = new Cell(1); bin.put(c); return bin.n; }}"
@@ -256,7 +256,7 @@ fn test_method_argument_given_own_is_accepted() {
     let source = format!(
         "{CELL}class Bin {{
     pub n : i32;
-    constructor() {{ self.n = 0; }}
+    Bin() {{ self.n = 0; }}
     pub fn put(mut self, own c : Cell) : void {{ self.n = self.n + c.v; }}
 }}
 fn main() : i32 {{ let bin = new Bin(); let c = new Cell(1); bin.put(own c); return bin.n; }}"
@@ -280,7 +280,7 @@ fn test_constructor_argument_is_held_to_its_parameter() {
     let source = format!(
         "{CELL}class Holder {{
     pub cell : Cell;
-    constructor(own c : Cell) {{ self.cell = c; }}
+    Holder(own c : Cell) {{ self.cell = c; }}
 }}
 fn main() : i32 {{ let c = new Cell(1); let h = new Holder(c); return h.cell.v; }}"
     );
@@ -292,7 +292,7 @@ fn test_constructor_argument_given_own_is_accepted() {
     let source = format!(
         "{CELL}class Holder {{
     pub cell : Cell;
-    constructor(own c : Cell) {{ self.cell = c; }}
+    Holder(own c : Cell) {{ self.cell = c; }}
 }}
 fn main() : i32 {{ let c = new Cell(1); let h = new Holder(own c); return h.cell.v; }}"
     );
@@ -303,11 +303,11 @@ fn main() : i32 {{ let c = new Cell(1); let h = new Holder(own c); return h.cell
 
 const SUPER_KEEPER: &str = "class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
 }
 class Base {
     pub n : i32;
-    constructor(mut c : Cell) { c.v = 2; self.n = c.v; }
+    Base(mut c : Cell) { c.v = 2; self.n = c.v; }
 }
 class Derived extends Base {
 ";
@@ -315,7 +315,7 @@ class Derived extends Base {
 #[test]
 fn test_super_argument_is_held_to_its_parameter() {
     let source = format!(
-        "{SUPER_KEEPER}    constructor(mut c : Cell) {{ super(c); }}
+        "{SUPER_KEEPER}    Derived(mut c : Cell) {{ super(c); }}
 }}
 fn main() : i32 {{ return 0; }}"
     );
@@ -325,7 +325,7 @@ fn main() : i32 {{ return 0; }}"
 #[test]
 fn test_super_argument_given_mut_is_accepted() {
     let source = format!(
-        "{SUPER_KEEPER}    constructor(mut c : Cell) {{ super(mut c); }}
+        "{SUPER_KEEPER}    Derived(mut c : Cell) {{ super(mut c); }}
 }}
 fn main() : i32 {{ return 0; }}"
     );

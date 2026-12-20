@@ -58,7 +58,7 @@ class ArrayList<T> {
      * Build an empty list with an 8-slot backing buffer pre-allocated,
      * so the first eight `add`s grow nothing.
      */
-    constructor() {
+    ArrayList() {
         let INITIAL_CAPACITY : i64 = 8;
         self.cap = INITIAL_CAPACITY;
         self.len = 0;

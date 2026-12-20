@@ -84,7 +84,7 @@ fn test_plain_array_local_confined_to_its_frame_owes_no_release() {
 
 const HOLDER: &str = "class Holder {
          pub buf : i32[] | null;
-         constructor() { self.buf = new i32[20000]; }
+         Holder() { self.buf = new i32[20000]; }
      }
 ";
 

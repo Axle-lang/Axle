@@ -63,7 +63,6 @@ impl Display for Token {
             Token::New => kw::NEW,
             Token::SelfKw => kw::SELF,
             Token::Super => kw::SUPER,
-            Token::Constructor => "constructor",
             Token::Drop => "drop",
             // Memory
             Token::Defer => "defer",
@@ -215,7 +214,6 @@ mod tests {
         (Token::New, "`new`"),
         (Token::SelfKw, "`self`"),
         (Token::Super, "`super`"),
-        (Token::Constructor, "`constructor`"),
         (Token::Drop, "`drop`"),
         // Memory
         (Token::Defer, "`defer`"),

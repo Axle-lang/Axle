@@ -98,11 +98,8 @@ pub enum Token {
     SelfKw,
     #[token("super")]
     Super,
-    #[token("constructor")]
-    Constructor,
     /// Reserved class-member name introducing the user destructor —
-    /// `drop() { … }`. The symmetric closing counterpart of
-    /// `constructor`; the compiler still synthesises field-cleanup, this
+    /// `drop() { … }`. The compiler still synthesises field-cleanup, this
     /// body runs first.
     #[token("drop")]
     Drop,

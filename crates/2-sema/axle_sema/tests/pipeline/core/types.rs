@@ -118,7 +118,7 @@ fn test_forward_referenced_class_return_is_heap_owned() {
     use axle_hir_core::ty::HirType;
     let prog = analyze_code(
         "class Fl { fn make(self) : Strm { return new Strm(); } } \
-         class Strm { constructor() {} }",
+         class Strm { Strm() {} }",
     )
     .expect("forward-referenced class return should type-check");
     let make = prog

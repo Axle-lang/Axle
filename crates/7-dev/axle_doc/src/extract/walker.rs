@@ -234,7 +234,7 @@ impl<'a> Walker<'a> {
 
     /// Parse an `exception Name [extends Base] [: Trait…] { body }` declaration.
     /// An `exception` uses the same grammar as a `class` — fields,
-    /// methods, and a `constructor` live in the body — with an implicit
+    /// methods, and a constructor live in the body — with an implicit
     /// `Exception` base when no explicit one is given. Rendered as a
     /// class so the reference shows the throwable type, its base, its
     /// fields and its constructor.
@@ -273,7 +273,7 @@ impl<'a> Walker<'a> {
             header,
             ..Class::default()
         };
-        // `{ body }` — fields, methods, and a `constructor`, parsed
+        // `{ body }` — fields, methods, and a constructor, parsed
         // exactly like a class body.
         if entered_body {
             self.parse_class_body(&mut class);
@@ -325,7 +325,13 @@ impl<'a> Walker<'a> {
                         class.methods.push(fun);
                     }
                 }
-                Token::Constructor => {
+                Token::Identifier(name)
+                    if *name == class.name
+                        && matches!(
+                            self.tokens.get(self.idx + 1).map(|t| &t.token),
+                            Some(Token::LParen)
+                        ) =>
+                {
                     self.seed_block_doc(self.cur_start());
                     if let Some(fun) = self.parse_constructor() {
                         class.constructors.push(fun);
@@ -408,7 +414,7 @@ impl<'a> Walker<'a> {
 
     fn parse_constructor(&mut self) -> Option<Function> {
         let name = match &self.tokens[self.idx].token {
-            Token::Constructor => "constructor".to_string(),
+            Token::Identifier(name) => name.clone(),
             _ => return None,
         };
         let start = self.tokens[self.idx].span.start() as usize;
@@ -425,7 +431,7 @@ impl<'a> Walker<'a> {
             }
         }
         let sig_src = self.source.get(start..end).unwrap_or("").trim();
-        let mut signature = format!("{name}{}", sig_src.trim_start_matches("constructor"));
+        let mut signature = format!("{name}{}", sig_src.trim_start_matches(name.as_str()));
         signature = signature.trim().to_string();
         let doc = mem::take(&mut self.pending_doc);
         self.skip_body_or_semi();

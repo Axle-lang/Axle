@@ -245,7 +245,7 @@ mod tests {
         let source = "class Keeper {
     pub(file) data : i64[] | null;
 
-    constructor() {}
+    Keeper() {}
 }
 fn park(mut s : Keeper) : i64 {
     var a : i64[] = new i64[4];
@@ -260,7 +260,7 @@ fn park(mut s : Keeper) : i64 {
 
     const NODE_PAIR: &str = "class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
 }
 struct Pair {
     a : Node;
@@ -330,10 +330,10 @@ fn caller() : i64 {
 
     #[test]
     fn test_departure_kinds_a_returned_or_thrown_local_is_handed_on() {
-        let source = "exception Bad { constructor(m : string) { super(m); } }
+        let source = "exception Bad { Bad(m : string) { super(m); } }
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 fn make(v : i32) : Node {
     let n : Node = new Node(v);
@@ -437,7 +437,7 @@ fn fail() : void ! Bad {
     fn test_departure_kinds_a_local_inherits_the_departures_of_the_name_it_is_written_into() {
         let source = "class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 fn relay(v : i32) : Node {
     let a : Node = new Node(v);

@@ -308,8 +308,8 @@ mod tests {
     use crate::error::ErrorCode;
     use crate::tests::{analyze_code_recovering, user_fn};
 
-    const HANDLE_WITH_CLOSE: &str = "class Handle {\n    pub(file) id : i32;\n\n    constructor(i : i32) {\n        self.id = i;\n    }\n\n    pub fn close(self) : void { }\n}\n";
-    const HANDLE_WITHOUT_CLOSE: &str = "class Handle {\n    pub(file) id : i32;\n\n    constructor(i : i32) {\n        self.id = i;\n    }\n}\n";
+    const HANDLE_WITH_CLOSE: &str = "class Handle {\n    pub(file) id : i32;\n\n    Handle(i : i32) {\n        self.id = i;\n    }\n\n    pub fn close(self) : void { }\n}\n";
+    const HANDLE_WITHOUT_CLOSE: &str = "class Handle {\n    pub(file) id : i32;\n\n    Handle(i : i32) {\n        self.id = i;\n    }\n}\n";
     const EMPTY_ARMS: &str =
         "exception ErrA {}\nfn main() : void { try { } catch e : ErrA { } finally { } }\n";
 
@@ -420,7 +420,7 @@ mod tests {
     /// union is refused.
     #[test]
     fn test_multi_catch_with_a_non_exception_member_is_refused_e0001() {
-        let source = "exception ErrA {}\n\nclass Plain {\n    v: i32,\n    constructor(v: i32) {\n        self.v = v;\n    }\n}\n\nfn main() : i32 {\n    try {\n        throw ErrA(\"Msg\");\n    } catch e : ErrA | Plain {\n        return 1;\n    }\n    return 0;\n}\n";
+        let source = "exception ErrA {}\n\nclass Plain {\n    v: i32,\n    Plain(v: i32) {\n        self.v = v;\n    }\n}\n\nfn main() : i32 {\n    try {\n        throw ErrA(\"Msg\");\n    } catch e : ErrA | Plain {\n        return 1;\n    }\n    return 0;\n}\n";
         assert!(refused_with(source).contains(&ErrorCode::E0001));
     }
 

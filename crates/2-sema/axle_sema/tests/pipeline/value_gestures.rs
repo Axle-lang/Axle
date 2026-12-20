@@ -216,7 +216,7 @@ fn main() : i32 {{ let o = Outer {{ inner: Buf {{ buf: [1], n: 1 }} }}; let b = 
 
 #[test]
 fn test_copy_of_a_struct_holding_an_object_names_the_field() {
-    let source = "class Cell { pub v : i32; constructor(v : i32) { self.v = v; } }
+    let source = "class Cell { pub v : i32; Cell(v : i32) { self.v = v; } }
 struct Holder { pub cell : Cell; }
 fn main() : i32 { let h = Holder { cell: new Cell(1) }; let g = copy h; return g.cell.v; }";
     let errors = analyze_code(source).expect_err("an object has no duplicate");
@@ -231,7 +231,7 @@ fn main() : i32 { let h = Holder { cell: new Cell(1) }; let g = copy h; return g
 
 const CLONEABLE_CELL: &str = "class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
     pub fn clone(self) : Cell { return new Cell(self.v); }
 }
 struct Holder { pub cell : Cell; }
@@ -274,7 +274,7 @@ fn test_copy_of_a_struct_holding_an_object_calls_its_clone() {
 fn test_copy_of_a_struct_holding_an_object_whose_clone_takes_an_argument_is_refused() {
     let source = "class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
     pub fn clone(self, by : i32) : Cell { return new Cell(self.v + by); }
 }
 struct Holder { pub cell : Cell; }

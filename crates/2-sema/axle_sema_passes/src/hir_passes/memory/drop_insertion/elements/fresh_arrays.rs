@@ -111,11 +111,11 @@ mod tests {
     /// One producer per shape a scalar buffer can be handed back in.
     const PRODUCERS: &str = "class Box {
     pub data : i64[];
-    constructor() { self.data = new i64[1]; }
+    Box() { self.data = new i64[1]; }
 }
 class Node {
     pub v : i64;
-    constructor(v : i64) { self.v = v; }
+    Node(v : i64) { self.v = v; }
 }
 fn direct(n : i64) : i64[] { return new i64[n]; }
 fn filled(n : i64) : i64[] {

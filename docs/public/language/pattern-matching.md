@@ -299,7 +299,7 @@ an expression does:
 class Point {
     pub x : i32;
     pub y : i32;
-    constructor(x : i32, y : i32) {
+    Point(x : i32, y : i32) {
         self.x = x;
         self.y = y;
     }
@@ -320,12 +320,12 @@ and a deep binding captures the innermost value:
 ```axle
 class Inner {
     pub value : i32;
-    constructor(v : i32) { self.value = v; }
+    Inner(v : i32) { self.value = v; }
 }
 
 class Outer {
     pub inner : Inner;
-    constructor(own i : Inner) { self.inner = i; }
+    Outer(own i : Inner) { self.inner = i; }
 }
 
 fn dig(o : Outer) : i32 {
@@ -370,7 +370,7 @@ non-null binding can never equal `null`, so the compiler rejects the
 pattern on a non-nullable type (**E0001**):
 
 ```axle
-class Box { pub value : i32, constructor(v : i32) { self.value = v; } }
+class Box { pub value : i32, Box(v : i32) { self.value = v; } }
 
 fn unwrap(b : Box | null) : i32 {
     return match b {
@@ -462,7 +462,7 @@ enum Direction { North, East, South, West }
 class Point {
     pub x : i32;
     pub y : i32;
-    constructor(x : i32, y : i32) {
+    Point(x : i32, y : i32) {
         self.x = x;
         self.y = y;
     }

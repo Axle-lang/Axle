@@ -107,7 +107,6 @@
 | `§874` | Two doors build a `CheckedIntNarrowing` | — | SIMD |
 | `§875` | Methods on the value read in `hir_analyses/bounds/range` | — | SIMD |
 | `§876` | `HirType::Bounded { .. }` arms added by hand | — | SIMD |
-| `§907` | Primary constructor in the class header (`class Point(pub x : i32)`) | 🟡 | Open items consolidated from the audits |
 | `§909` | Read-only handle: `Shared<readonly T>` (write through a shared handle is unchecked) | 🟡 | Open items consolidated from the audits |
 | `§911` | One copy verb `copy x` for every copyable type (class, array, `Shared`, `string`) | 🟢 | Open items consolidated from the audits |
 | `§912` | Rounding family: one name per op (`round`, `floor`, `ceil`, `trunc`) instead of `floorToInt` / `ceilToInt` / `truncToInt` | 🟢 | Open items consolidated from the audits |
@@ -1521,7 +1520,7 @@ tuple, but `match pair { (x, y) => … }` is a parse error (the tuple pattern is
 **Repro**:
 ```axle
 struct P { x : i32; y : i32; }
-class  Q { pub x : i32; pub y : i32; constructor() { self.x = 1; self.y = 2; } }
+class  Q { pub x : i32; pub y : i32; Q() { self.x = 1; self.y = 2; } }
 fn main() : i32 {
     let p = P { x: 1, y: 2 };
     let a = match p { P { x: v, y: _ } => v };   // ✗ E0776
@@ -3552,20 +3551,6 @@ the arms are identical. **Guard**: the tests of these modules. **Size**: M.
 Open findings the `.claude/audit/` and `.claude/ideas/` documents carried, verified against the
 code when they were moved here. Each entry names the guard that keeps it fixed.
 
-### §907 — Primary constructor in the class header (`class Point(pub x : i32)`) 🟡
-
-REPRO: `class Point(pub x : i32, pub y : i32) { … }` is not parsed: the class header takes only `extends` and the `:` trait list, and the fields must be declared in the body with an explicit `constructor(…)` assigning each `self.x = x`. The LSP test `crates/6-tools/axle_lsp/tests/code_actions_gen.rs:L88-L105` still builds `class Point { x : i32 y : i32 }` with no header parameters.
-
-**Needs explicit user approval before any work: new syntax (rule: never add syntax without approval).** The review proposes it (D7, §3.13); the decision is open.
-
-**Guard**: a `compile_fail` sample on the current refusal, then a `compile_pass` sample for `class Point(pub x : i32)` with `Point(1, 2)` once approved; the sample pair must go red before the parser change.
-
-**Where**: `crates/1-frontend/axle_parser/src/declarations/structs/class.rs` (class header), a synthesised constructor in sema (`hir_builder` class lowering), the formatter arm in `crates/6-tools/axle_fmt`, docs `docs/public/recipes/oop.md` and `docs/internal/language/` after approval.
-
-**Size**: M
-
-**Source**: `.claude/audit/decisions/2026-11-23-syntax-review-v0.23.md`, D7 (section 3.13 and the synthesis table). Not in the ledger before this entry.
-
 ### §909 — Read-only handle: `Shared<readonly T>` (write through a shared handle is unchecked) 🟡
 
 REPRO (the review's claim, NOT reproduced in this lot: no build is run here, to be confirmed by running the sample): `class Cache { pub hits : i32; fn record(mut self) : void { … } }` with `let c : Shared<Cache> = share new Cache();`: `c.hits = 1` and `c.record()` compile through the handle; no `Shared<readonly T>` form exists (`grep Shared<readonly` in `.claude/roadmap`, `docs/public`, `docs/internal` is empty; `readonly` is a field modifier only, `crates/1-frontend/axle_parser/src/declarations/structs/class.rs:241`). Two tasks writing one field through the handle are a race that the compiler does not detect.
@@ -3886,7 +3871,7 @@ MISSING FACT: the decision to drop short-path resolution, or to make the ambigui
 
 `fn f(mut a : C, mut b : C)` called as `f(c, c)` compiles and writes through both names. The code is conservative (no `noalias` without a sole `own`), so there is no miscompile, but the word `mut` lies about its contract for a reader from Rust. The review offers two targets: write it down, or name the exclusivity (`unique a : C`, proven, versus `mut`, non-exclusive).
 
-MINIMAL REPRO: `class C { pub n : i32; constructor() { self.n = 0; } }`, `fn f(mut a : C, mut b : C) : void { a.n = 1; b.n = 2; }`, `let c = new C(); f(c, c); return c.n;` (returns 2).
+MINIMAL REPRO: `class C { pub n : i32; C() { self.n = 0; } }`, `fn f(mut a : C, mut b : C) : void { a.n = 1; b.n = 2; }`, `let c = new C(); f(c, c); return c.n;` (returns 2).
 
 MISSING FACT: the decision (document the non-exclusive `mut`, or add a `unique` qualifier and its proof).
 

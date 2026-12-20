@@ -10,7 +10,7 @@ class Point {
     x : f64,
     y : f64,
 
-    constructor(x : f64, y : f64) {
+    Point(x : f64, y : f64) {
         self.x = x;
         self.y = y;
     }

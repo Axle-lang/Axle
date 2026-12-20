@@ -7,7 +7,7 @@ Failure lives in the return type. How an error set is declared, how a throw prop
 ## Exceptions
 
 Exception types are declared with the `exception` keyword, using the **same
-grammar as a class** — fields, a `constructor`, and methods in the body. An
+grammar as a class** — fields, constructors named after the exception, and methods in the body. An
 exception implicitly derives `Exception`, so it inherits `message : string`;
 declare only the fields it adds. An optional `:` supertype targets another
 exception type:
@@ -15,19 +15,19 @@ exception type:
 ```axle
 exception NotFound {
     path : string,                       // own field; `message` is inherited
-    constructor(path : string) {
+    NotFound(path : string) {
         super("not found: " + path);     // forward the message to Exception
         self.path = path;
     }
 }
 exception BadInput extends RuntimeException {         // subclass another exception
-    constructor(message : string) {
+    BadInput(message : string) {
         super(message);
     }
 }
 exception Timeout {
     ms : i64;
-    constructor(message : string, ms : i64) {
+    Timeout(message : string, ms : i64) {
         super(message);
         self.ms = ms;
     }
@@ -61,7 +61,7 @@ fn lookup(path : string) : i32 ! NotFound {
 calls something that throws) an exception must list it in the enclosing `!`
 error set or catch it — **every** family, including `RuntimeException`,
 otherwise E0005. A constructor declares its error set the same way:
-`constructor(...) ! E { … }`, and constructing it (`throw X(...)`) propagates
+`Name(...) ! E { … }`, `Name` being the exception, and constructing it (`throw X(...)`) propagates
 `E` to its caller like any call. For unrecoverable bugs you don't want to
 declare, hard-abort with `std::ffi::panic::panicMsg` (outside the `!`
 contract — there is no `panic` keyword).
@@ -163,7 +163,7 @@ machinery. `Option` is `T | null`, `Result` is `T ! E`.
 and `RuntimeException` included, must be declared in the enclosing `!` set or
 caught, else E0005. There is no unchecked exemption in user code.
 
-A constructor witnesses its throws with `constructor(...) ! E { … }`. A failing
+A constructor witnesses its throws with `Name(...) ! E { … }`. A failing
 `new X(...)` frees the half-built object's memory (its destructor does not run) and the
 frame's owned locals exactly once before propagating `E`.
 

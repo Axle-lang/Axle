@@ -327,14 +327,14 @@ mod tests {
     const CLASSES: &str = "
 class Cell {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Cell(n : i32) { self.n = n; }
     pub fn me(self) : Cell { return self; }
     pub fn fresh(self) : Cell { return new Cell(self.n); }
     pub fn count(self) : i32 { return self.n; }
 }
 class Holder {
     pub cell : Cell;
-    constructor(own cell : Cell) { self.cell = cell; }
+    Holder(own cell : Cell) { self.cell = cell; }
     pub fn inner(self) : Cell { return self.cell; }
     pub fn deeper(self) : Cell { return self.inner(); }
     pub fn via_local(self) : Cell { let c = self.cell; return c; }

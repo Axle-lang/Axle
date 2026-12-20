@@ -199,14 +199,14 @@ mod tests {
 
     const BASE_WITH_WINDOW: &str = "class Base {\n\
         pub v : i32<0..28>;\n\
-        constructor(w : i32<0..28>) { self.v = w; }\n\
+        Base(w : i32<0..28>) { self.v = w; }\n\
         }\n";
 
     #[test]
     fn test_super_call_unknown_argument_into_a_bounded_parameter_is_refused() {
         let source = format!(
             "{BASE_WITH_WINDOW}class Child extends Base {{\n\
-             constructor(x : i32) {{ super(x); }}\n\
+             Child(x : i32) {{ super(x); }}\n\
              }}\n\
              fn main() : i32 {{ let c = new Child(9); return c.v; }}\n"
         );
@@ -217,7 +217,7 @@ mod tests {
     fn test_super_call_guarded_argument_into_a_bounded_parameter_is_accepted() {
         let source = format!(
             "{BASE_WITH_WINDOW}class Child extends Base {{\n\
-             constructor(x : i32) {{ super(x.min(27).max(0)); }}\n\
+             Child(x : i32) {{ super(x.min(27).max(0)); }}\n\
              }}\n\
              fn main() : i32 {{ let c = new Child(9); return c.v; }}\n"
         );

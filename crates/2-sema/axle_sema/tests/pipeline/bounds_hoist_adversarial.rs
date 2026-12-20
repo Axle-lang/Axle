@@ -85,7 +85,7 @@ const CURSOR: &str = r#"class Cursor {
     pub(file) limit : i32;
     pub(file) start : i32;
     pub(file) hits : i32;
-    constructor(l : i32) {
+    Cursor(l : i32) {
         self.limit = l;
         self.start = 0;
         self.hits = 0;
@@ -666,7 +666,7 @@ fn test_loop_hoist_element_store_into_a_field_array_elides_the_guard() {
     let h = hoist(
         r#"class Buf {
                pub(file) data : i32[];
-               constructor(d : i32[]) {
+               Buf(d : i32[]) {
                    self.data = d;
                }
            }

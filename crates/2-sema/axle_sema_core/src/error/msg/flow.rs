@@ -128,7 +128,7 @@ impl SemanticError {
         "`super(...)` calls a constructor of `{base}`, and no class from there \
          up the base chain declares one — the only constructor reachable \
          through `super(...)` is one written on the base",
-        hint = "Declare a `constructor(...)` on `{base}`, or drop the \
+        hint = "Declare a constructor `{base}(...)` on `{base}`, or drop the \
                 `super(...)` call: a derived constructor that inherits nothing \
                 needs none."
     );

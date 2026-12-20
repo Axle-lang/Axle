@@ -567,7 +567,7 @@ mod tests {
     fn test_owned_string_fields_exception_message_is_owned() {
         let program = crate::tests::analyze_code(
             "exception Boom {
-    constructor(m : string) { self.message = m; }
+    Boom(m : string) { self.message = m; }
 }
 fn main() : i32 {
     let e : Boom = new Boom(\"boom\");

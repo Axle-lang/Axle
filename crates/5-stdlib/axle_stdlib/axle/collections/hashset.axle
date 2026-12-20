@@ -37,7 +37,7 @@ class HashSet<T> {
      * Build an empty set sized to one 16-slot SIMD group, its meta
      * array (plus 16-byte mirror) splatted to the empty sentinel.
      */
-    constructor() {
+    HashSet() {
         let INITIAL_CAP : i64 = 16;
         let INITIAL_MASK : i64 = 15;
         let MIRROR_WIDTH : i64 = 16;

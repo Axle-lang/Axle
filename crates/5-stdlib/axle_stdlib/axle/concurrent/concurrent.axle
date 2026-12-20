@@ -5,7 +5,7 @@
  * address of the boxed Rust value behind it, widened to `i64`, with `0` for
  * none — except `Thread`, whose handle is a key in the task table of the
  * thread that started it. Each exposes its construction parameters through an
- * explicit `constructor(...)`. Method calls pass the handle as `self` to the
+ * explicit constructor. Method calls pass the handle as `self` to the
  * matching `__axle_stdlib_concurrent_<Class>_<m>` native binding.
  *
  * The locks and aids below belong to the **task**, not the thread: the holder
@@ -218,7 +218,7 @@ class BoundedChannel : Channel {
      *                  a sender and a receiver to meet inside the same
      *                  call, and this channel hands off through a queue.
      */
-    constructor(capacity : i32) {
+    BoundedChannel(capacity : i32) {
         self.handle = 0;
     }
 
@@ -273,7 +273,7 @@ class AtomicI32 {
     handle : i64;
 
     /** @param initial  starting value of the counter. */
-    constructor(initial : i32) {
+    AtomicI32(initial : i32) {
         self.handle = 0;
     }
 
@@ -363,7 +363,7 @@ class AtomicI64 {
     handle : i64;
 
     /** @param initial  starting value of the counter. */
-    constructor(initial : i64) {
+    AtomicI64(initial : i64) {
         self.handle = 0;
     }
 
@@ -454,7 +454,7 @@ class AtomicBoolean {
     handle : i64;
 
     /** @param initial  starting value of the flag. */
-    constructor(initial : bool) {
+    AtomicBoolean(initial : bool) {
         self.handle = 0;
     }
 
@@ -527,7 +527,7 @@ class CountDownLatch {
      *
      * @param count  number of `countDown()` calls before the latch opens
      */
-    constructor(count : i32) {
+    CountDownLatch(count : i32) {
         self.handle = 0;
     }
 
@@ -635,7 +635,7 @@ class Semaphore {
     handle : i64;
 
     /** @param permits  initial number of permits in the pool. */
-    constructor(permits : i32) {
+    Semaphore(permits : i32) {
         self.handle = 0;
     }
 

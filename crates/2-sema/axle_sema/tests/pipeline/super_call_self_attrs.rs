@@ -40,8 +40,8 @@ fn receiver_attrs(program: &HirProgram, name: &str) -> (bool, bool) {
 #[test]
 fn test_param_ref_attrs_super_only_ctor_receiver_is_not_readonly() {
     let program = analyze_code(
-        "class Base { tag : i64; constructor(tag : i64) { self.tag = tag; } }\n\
-         class Mid extends Base { mark : i64; constructor(tag : i64) { super(tag); } }\n",
+        "class Base { tag : i64; Base(tag : i64) { self.tag = tag; } }\n\
+         class Mid extends Base { mark : i64; Mid(tag : i64) { super(tag); } }\n",
     )
     .expect("the fixture compiles");
 
@@ -64,8 +64,8 @@ fn test_param_ref_attrs_super_only_ctor_receiver_is_not_readonly() {
 #[test]
 fn test_param_ref_attrs_stamps_a_receiver_that_only_reads() {
     let program = analyze_code(
-        "class Base { tag : i64; constructor(tag : i64) { self.tag = tag; } }\n\
-         class Peek { v : i64; constructor(v : i64) { self.v = v; } fn get(self) : i64 { return self.v; } }\n",
+        "class Base { tag : i64; Base(tag : i64) { self.tag = tag; } }\n\
+         class Peek { v : i64; Peek(v : i64) { self.v = v; } fn get(self) : i64 { return self.v; } }\n",
     )
     .expect("the fixture compiles");
 

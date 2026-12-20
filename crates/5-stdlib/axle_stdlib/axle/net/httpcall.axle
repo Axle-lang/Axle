@@ -104,7 +104,7 @@ class HttpRequest {
      * client carries. Public so a caller holding neither can still write
      * one, but the client is the ordinary way in.
      */
-    constructor(url : string, headers : string, timeout : i32) {
+    HttpRequest(url : string, headers : string, timeout : i32) {
         self.url = url;
         self.headers = headers;
         self.queryString = "";

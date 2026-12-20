@@ -15,7 +15,7 @@ use crate::tests;
 /// The class the cases read a field of, with the method that replaces it.
 const RING: &str = "class Ring {
     pub(file) cells : i64[];
-    constructor(size : i64) { self.cells = new i64[size]; }
+    Ring(size : i64) { self.cells = new i64[size]; }
     pub fn grow(mut self, size : i64) : void {
         var bigger : i64[] = new i64[size];
         for (i of 0..self.cells.length) { bigger[i] = self.cells[i]; }
@@ -91,11 +91,11 @@ fn main() : i32 { return 0; }
 /// A class whose array field holds objects, with the method that replaces it.
 const BAG: &str = "class Node {
     pub v : i64;
-    constructor(v : i64) { self.v = v; }
+    Node(v : i64) { self.v = v; }
 }
 class Bag {
     pub(file) items : Node[];
-    constructor(size : i64) { self.items = new Node[size]; }
+    Bag(size : i64) { self.items = new Node[size]; }
     pub fn grow(mut self, size : i64) : void {
         self.items = new Node[size];
     }

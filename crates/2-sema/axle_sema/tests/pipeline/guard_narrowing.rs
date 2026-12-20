@@ -272,7 +272,7 @@ fn test_call_before_the_guard_in_a_conjunction_keeps_the_check() {
 /// the difference.
 const OPERAND_WRITTEN_IN_THE_TRY_BLOCK: &str = r#"
 exception Oops {
-    constructor(message : string) {
+    Oops(message : string) {
         super(message);
     }
 }

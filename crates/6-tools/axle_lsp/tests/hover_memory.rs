@@ -5,7 +5,7 @@ mod common;
 use common::hover_on;
 
 const SOURCE: &str = "\
-class Node { pub(file) n : i32; constructor(n : i32) { self.n = n; } }
+class Node { pub(file) n : i32; Node(n : i32) { self.n = n; } }
 fn reads(node : Node) : i32 { return node.n; }
 fn writes(mut changed : Node) : void { changed.n = 2; }
 fn takes(own given : Node) : i32 { return given.n; }

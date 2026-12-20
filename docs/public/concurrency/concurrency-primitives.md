@@ -203,7 +203,7 @@ block.
 class Counter {
     pub(file) n : i32;
 
-    constructor() {
+    Counter() {
         self.n = 0;
     }
 }
@@ -280,7 +280,7 @@ block holds that object's identity-keyed, reentrant lock:
 class Account {
     pub(file) id      : i32;
     pub(file) balance : i32;
-    constructor(id : i32, initial : i32) {
+    Account(id : i32, initial : i32) {
         self.id = id;
         self.balance = initial;
     }
@@ -381,7 +381,7 @@ class Cache {
     rw    : ReadWriteLock;
     data  : HashMap<i32, i32>;
 
-    constructor() {
+    Cache() {
         self.rw   = new ReadWriteLock();
         self.data = new HashMap<i32, i32>();
     }

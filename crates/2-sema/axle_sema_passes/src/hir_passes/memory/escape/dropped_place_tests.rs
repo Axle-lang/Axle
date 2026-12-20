@@ -9,18 +9,18 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use crate::tests::{analyze_code, user_fn};
 
 const CLASSES: &str = "\
-class Item { pub words : i32[]; constructor() { self.words = new i32[8]; } }
+class Item { pub words : i32[]; Item() { self.words = new i32[8]; } }
 class Holder {
     pub one : Item;
     pub items : Item[];
-    constructor() {
+    Holder() {
         self.one = new Item();
         self.items = new Item[2];
         self.items[0] = new Item();
         self.items[1] = new Item();
     }
 }
-class Outer { pub held : Holder; constructor() { self.held = new Holder(); } }
+class Outer { pub held : Holder; Outer() { self.held = new Holder(); } }
 fn main() : i32 { return 0; }
 ";
 

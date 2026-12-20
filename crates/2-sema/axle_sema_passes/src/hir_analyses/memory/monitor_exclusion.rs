@@ -138,7 +138,7 @@ mod tests {
 
     const COUNTER: &str = "class Counter {
     pub(file) n : i32;
-    constructor() { self.n = 0; }
+    Counter() { self.n = 0; }
 }
 ";
 
@@ -190,7 +190,7 @@ fn main() : i32 {{
 
     const HOLDER: &str = "class Holder {
     pub(file) c : Counter;
-    constructor() { self.c = new Counter(); }
+    Holder() { self.c = new Counter(); }
 }
 ";
 

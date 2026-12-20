@@ -25,12 +25,12 @@ use crate::lower::exprs::lower_expr;
 use crate::lower::layout::braces::attach;
 use crate::lower::{lower_block, run_column, LowerCtx};
 
-/// Lower one class member.
-pub(super) fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
+/// Lower one member of the class `class_name`.
+pub(super) fn member_doc(cx: &mut LowerCtx, class_name: &str, m: &ClassMember) -> Doc {
     match m {
         ClassMember::Field(f) => field_doc(cx, f),
         ClassMember::Method(fd) => method_doc(cx, fd),
-        ClassMember::Constructor(c) => constructor_doc(cx, c),
+        ClassMember::Constructor(c) => constructor_doc(cx, class_name, c),
         ClassMember::Destructor(d) => {
             let body = lower_block(cx, &d.body);
             attach(cx, Doc::text("drop()"), body)
@@ -38,10 +38,10 @@ pub(super) fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
     }
 }
 
-/// A `constructor(params) [! throws]` followed by its body.
-pub(super) fn constructor_doc(cx: &mut LowerCtx, c: &ConstructorDecl) -> Doc {
+/// A `Name(params) [! throws]` followed by its body, `Name` being the class's own.
+pub(super) fn constructor_doc(cx: &mut LowerCtx, class_name: &str, c: &ConstructorDecl) -> Doc {
     let head = Doc::concat(vec![
-        Doc::text("constructor"),
+        Doc::text(class_name),
         params_doc(&c.params),
         throws_doc(&c.throws),
     ]);

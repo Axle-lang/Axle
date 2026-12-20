@@ -21,13 +21,13 @@ fn guarded() : i32 {
 fn applies(callback : () => i32) : i32 { return callback(); }
 class Door {
     pub(file) n : i32;
-    constructor() { self.n = 0; }
+    Door() { self.n = 0; }
     pub(file) fn enter(self) : i32 { synchronized (self) { return self.n; } }
 }
 trait Rests { fn rest(self) : i32; }
 class Cat : Rests {
     pub(file) n : i32;
-    constructor() { self.n = 1; }
+    Cat() { self.n = 1; }
     pub fn rest(self) : i32 { sleep(1); return self.n; }
 }
 fn lets_rest(r : Rests) : i32 { return r.rest(); }

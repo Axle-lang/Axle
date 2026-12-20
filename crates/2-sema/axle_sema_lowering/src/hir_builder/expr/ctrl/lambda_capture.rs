@@ -333,7 +333,7 @@ mod tests {
         // `self` is not in the by-value capture subset.
         let source = "class C { \
                           v : i32; \
-                          constructor(v : i32) { self.v = v; } \
+                          C(v : i32) { self.v = v; } \
                           fn adder(self) : (i32) => i32 { return (x : i32) => x + self.v; } \
                       } \
                       fn main() : i32 { return 0; }";

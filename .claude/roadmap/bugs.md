@@ -678,7 +678,7 @@ protocol goes through an integer cursor (`nextSlot` / `elementAt`) because of th
 class List<T> {
     items : T[];
 
-    constructor(items : T[]) {
+    List(items : T[]) {
         self.items = items;
     }
 
@@ -690,7 +690,7 @@ class List<T> {
 class ListIterator<T> {
     list : List<T>;
 
-    constructor(list : List<T>) {
+    ListIterator(list : List<T>) {
         self.list = list;
     }
 }
@@ -899,7 +899,7 @@ doors no longer diverge.
 ### §855 — E0004 has two meanings: writing an immutable binding, reaching a non-visible member 🟢
 
 ```axle
-class C { x : i32; constructor() { self.x = 1; } }
+class C { x : i32; C() { self.x = 1; } }
 fn main() : i32 {
     let n = 1;
     n = 2;                 // E0004 « Cannot assign to immutable variable 'n' »
@@ -1274,7 +1274,7 @@ shared-block layout brings back an internal codegen error.
 ```axle
 class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
 }
 struct Two {
     a : Node;
@@ -1325,7 +1325,7 @@ pub struct Planes {
 pub class Frame {
     kept : f32[];
     lent : f32[];
-    constructor() {
+    Frame() {
         self.kept = new f32[1];
         self.lent = new f32[1];
     }
@@ -1393,7 +1393,7 @@ class Log { pub n : i32 = 0; }
 class Node {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Node(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 enum Slot { Empty, Full(Node) }
@@ -1755,7 +1755,7 @@ MINIMAL REPRO (to build, not yet written): remove `@inline(never)` from `lu32Piv
 
 ```axle
 class P { pub a : i32[]; pub b : i32[];
-  constructor() { self.a = new i32[2]; self.b = new i32[2]; }
+  P() { self.a = new i32[2]; self.b = new i32[2]; }
   pub fn swap(mut self) : void { let t = self.a; self.a = self.b; self.b = t; } }
 ```
 
@@ -2171,7 +2171,7 @@ trait Kern { fn go(mut self, i : i32) : void; }
 class Sq : Kern { pub n : i32 = 0; pub fn go(mut self, i : i32) : void { self.n = self.n + i; } drop() { println("drop kernel"); } }
 class Worker<K : Kern> {
     kernel : Shared<K>;
-    constructor(kernel : Shared<K>) { self.kernel = kernel; }
+    Worker(kernel : Shared<K>) { self.kernel = kernel; }
     fn call(mut self, mut k : K, i : i32) : void { k.go(i); }
     pub fn serve(mut self, i : i32) : void { var s : Shared<K> = self.kernel; self.call(mut s, i); }
 }
@@ -2205,13 +2205,13 @@ use std::concurrent::{AtomicI64};
 trait Kern { fn go(mut self, i : i32) : void; }
 class Table { pub v : i32 = 1; }
 class Sq : Kern { pub n : AtomicI64; table : Shared<Table>;
-    constructor() { self.n = new AtomicI64(0); self.table = share new Table(); }
+    Sq() { self.n = new AtomicI64(0); self.table = share new Table(); }
     pub fn go(mut self, i : i32) : void { for (r of 0..30000000) { let t : Shared<Table> = self.table; self.n.addAndGet((t.v) as i64); } }
     drop() { println("drop kernel"); } }
 class Slot<K : Kern> {
     kernel : Shared<K>;
     index : i32;
-    constructor(kernel : Shared<K>, index : i32) { self.kernel = kernel; self.index = index; }
+    Slot(kernel : Shared<K>, index : i32) { self.kernel = kernel; self.index = index; }
     fn call(mut self, mut k : K) : void { k.go(self.index); }
     pub fn serve(mut self) : void { var s : Shared<K> = self.kernel; self.call(mut s); }
 }
@@ -2250,10 +2250,10 @@ Replacing an array field frees the old array in a plain class. Add `extends` to 
 **Repro**:
 
 ```axle
-pub class Base { pub n : i32 = 0; constructor() {} }
+pub class Base { pub n : i32 = 0; Base() {} }
 pub class Sub extends Base {
     b : u8[];
-    constructor() { super(); self.b = new u8[8]; }
+    Sub() { super(); self.b = new u8[8]; }
     pub fn set(mut self, own v : u8[]) : void { self.b = v; }
 }
 fn main() : i32 {
@@ -2281,11 +2281,11 @@ pub trait Emitter { fn post(mut self, x : i32) : i32; }
 pub trait Handler { fn handle(mut self, x : i32, mut e : Emitter) : i32; }
 pub class Bus<H : Handler> : Emitter {
     h : H;
-    constructor(own h : H) { self.h = h; }
+    Bus(own h : H) { self.h = h; }
     pub fn post(mut self, x : i32) : i32 { return self.h.handle(x, mut self); }
 }
 pub class Hd : Handler {
-    constructor() {}
+    Hd() {}
     pub fn handle(mut self, x : i32, mut e : Emitter) : i32 { return x > 0 ? e.post(x - 1) : 7; }
 }
 fn main() : i32 {
@@ -2304,8 +2304,8 @@ it, breaks any program that uses that trait as a value (parameter or `let` of th
 ```axle
 trait Nm { fn name(self) : i32; }
 trait Res { fn get(self) : i32; }
-class Look<S : Nm> : Res { s : S; constructor(own s : S) { self.s = s; } pub fn get(self) : i32 { return self.s.name(); } }
-class Plain : Res { constructor() {} pub fn get(self) : i32 { return 7; } }
+class Look<S : Nm> : Res { s : S; Look(own s : S) { self.s = s; } pub fn get(self) : i32 { return self.s.name(); } }
+class Plain : Res { Plain() {} pub fn get(self) : i32 { return 7; } }
 fn use_(r : Res) : i32 { return r.get(); }
 fn main() : i32 { println("${use_(new Plain())}"); return 0; }
 ```
@@ -2362,7 +2362,7 @@ fn wider(old : u8[], n : i64) : u8[] { var b : u8[] = new u8[n]; b[0] = old[0]; 
 
 class Buf {
     data : u8[];
-    constructor() { self.data = new u8[100]; }
+    Buf() { self.data = new u8[100]; }
     pub fn raw(self) : u8[] { return self.data; }
     pub fn grow(mut self, n : i64) : void { if (n > self.data.length) { self.data = wider(self.data, n); } }
 }
@@ -2398,7 +2398,7 @@ cases of the package lose blocks at `-O 2`, in code that never calls LZ4; a case
 // program never free the arrays that field later grows out of.
 use std::sys::process::getEnv;
 
-class Buf { data : u8[]; constructor() { self.data = new u8[16]; }
+class Buf { data : u8[]; Buf() { self.data = new u8[16]; }
     pub fn raw(self) : u8[] { return self.data; }
     pub fn grow(mut self) : void { self.data = grown(self.data, 32); } }
 fn grown(old : u8[], room : i32) : u8[] { var b : u8[] = new u8[room as i64]; if (b.length > 0 && old.length > 0) { b[0] = old[0]; } return b; }
@@ -2421,7 +2421,7 @@ fn main() : void {
 // S2: a local is not freed when the `return` expression borrows from it or nests a temporary.
 use std::sys::process::getEnv;
 
-class Buf { pub data : u8[]; constructor(n : i32) { self.data = new u8[n as i64]; }
+class Buf { pub data : u8[]; Buf(n : i32) { self.data = new u8[n as i64]; }
     pub fn slice(self) : Buf { let out : Buf = new Buf(8); out.data[0] = self.data[0]; return out; } }
 
 fn make() : Buf { return new Buf(64); }
@@ -2446,7 +2446,7 @@ fn main() : void {
 // S2b: a local lent to a call whose result is then returned is never freed.
 use std::sys::process::getEnv;
 
-class Buf { pub data : u8[]; pub n : i32 = 0; constructor() { self.data = new u8[4]; }
+class Buf { pub data : u8[]; pub n : i32 = 0; Buf() { self.data = new u8[4]; }
     pub fn push(mut self, v : i32) : void {
         if (self.n == (self.data.length as i32)) {
             let d : u8[] = new u8[(self.n * 2) as i64];
@@ -2459,7 +2459,7 @@ class Buf { pub data : u8[]; pub n : i32 = 0; constructor() { self.data = new u8
 
 enum Fault { None, Bad }
 
-class Sink { total : i32 = 0; constructor() { }
+class Sink { total : i32 = 0; Sink() { }
     fn pack(mut self, mut b : Buf) : Fault { for (i of 0..100) { b.push(i); } return Fault::None; }
     fn put(mut self, b : Buf) : Fault { self.total = self.total + b.n; return Fault::None; }
     pub fn bad(mut self) : Fault { let b : Buf = new Buf(); let f : Fault = self.pack(mut b); let n : Fault = self.put(b); return n; }
@@ -2480,8 +2480,8 @@ fn main() : void {
 use std::sys::process::getEnv;
 
 enum Kind { A, B }
-class Source { data : u8[]; constructor() { self.data = new u8[64]; } pub fn kind(self) : Kind { return Kind::A; } }
-class Keeper { kind : Kind = Kind::B; constructor() { }
+class Source { data : u8[]; Source() { self.data = new u8[64]; } pub fn kind(self) : Kind { return Kind::A; } }
+class Keeper { kind : Kind = Kind::B; Keeper() { }
     pub fn bad(mut self) : void { let s : Source = new Source(); self.kind = s.kind(); }
     pub fn good(mut self) : void { let s : Source = new Source(); let k : Kind = s.kind(); } }
 
@@ -2498,12 +2498,12 @@ fn main() : void {
 ```axle
 use std::sys::process::getEnv;
 
-class Item { data : u8[]; constructor() { self.data = new u8[64]; } }
+class Item { data : u8[]; Item() { self.data = new u8[64]; } }
 
 class Store {
     items : Item[];
     n     : i32 = 0;
-    constructor() { self.items = new Item[2]; }
+    Store() { self.items = new Item[2]; }
     pub fn add(mut self) : void { let it : Item = new Item(); self.items[self.n] = it; self.n = self.n + 1; }
     pub fn swapRemove(mut self) : void { self.items[0] = self.items[1]; self.n = self.n - 1; }
 }
@@ -2539,13 +2539,13 @@ fn main() : void {
 // S10: an array element that is used, then overwritten by a new object, is not freed.
 use std::sys::process::getEnv;
 
-class Item { data : u8[]; constructor() { self.data = new u8[64]; }
+class Item { data : u8[]; Item() { self.data = new u8[64]; }
     pub fn close(mut self) : bool { self.data[0] = 0; return true; } }
 
 class Store {
     items : Item[];
     used  : i32 = 0;
-    constructor() { self.items = new Item[1]; }
+    Store() { self.items = new Item[1]; }
     pub fn open(mut self) : void {
         let it : Item = new Item();
         if (self.used == 1) { self.shut(); }
@@ -2567,7 +2567,7 @@ fn main() : void {
 // S11: two object locals of which one or the other is returned: they are not all freed.
 use std::sys::process::getEnv;
 
-class Table { rows : u8[]; pub why : i32 = 0; constructor() { self.rows = new u8[64]; } }
+class Table { rows : u8[]; pub why : i32 = 0; Table() { self.rows = new u8[64]; } }
 
 fn bad(fail : bool) : Table {
     var table : Table = new Table();
@@ -2600,19 +2600,19 @@ use std::sys::process::getEnv;
 
 class Params {
     pub amps : f64[];
-    constructor() { self.amps = new f64[8]; }
+    Params() { self.amps = new f64[8]; }
 }
 
 class Rand {
     pub state : i64 = 1;
-    constructor() {}
+    Rand() {}
     pub fn next(mut self) : i64 { self.state = self.state * 31 + 1; return self.state; }
 }
 
 class Noise {
     pub perms : u8[];
     pub amps : f64[];
-    constructor(n : i32) { self.perms = new u8[n as i64]; self.amps = new f64[8]; }
+    Noise(n : i32) { self.perms = new u8[n as i64]; self.amps = new f64[8]; }
 }
 
 fn create(p : Params, mut r : Rand) : Noise {
@@ -2697,8 +2697,8 @@ through it.
 **Repro**:
 
 ```axle
-exception Bad { constructor(message : string) { super(message); } }
-class Buf { data : u8[]; constructor() { self.data = new u8[8]; } }
+exception Bad { Bad(message : string) { super(message); } }
+class Buf { data : u8[]; Buf() { self.data = new u8[8]; } }
 fn check(b : Buf) : void ! Bad { throw Bad("no"); }
 fn keep(own b : Buf) : void {}
 fn pass(own b : Buf) : void ! Bad { check(b); keep(own b); }
@@ -2726,10 +2726,10 @@ followed by `keep(own b)` is refused with E0506.)
 **Repro**:
 
 ```axle
-class Big { d : i32[]; constructor() { self.d = new i32[64]; } }
+class Big { d : i32[]; Big() { self.d = new i32[64]; } }
 class Table {
     slots : Shared<Big>[];
-    constructor() { self.slots = new Shared<Big>[1]; }
+    Table() { self.slots = new Shared<Big>[1]; }
     pub fn put(mut self) : void { let one : Shared<Big> = share new Big(); self.slots[0] = one; }
 }
 fn main() : void {
@@ -2754,10 +2754,10 @@ alike. Values made with `new` or bound locally are not affected.
 **Repro**:
 
 ```axle
-class C { d : i32[]; constructor() { self.d = new i32[8]; } }
+class C { d : i32[]; C() { self.d = new i32[8]; } }
 class M {
     c : C;
-    constructor() { self.c = new C(); }
+    M() { self.c = new C(); }
     pub fn put(mut self, own c : C, odd : bool) : void { if (odd) { self.c = c; } else { self.c = c; } }
 }
 fn main() : void {
@@ -2781,7 +2781,7 @@ Unlike the `return`-borrows row of §1172, binding the string to a local first d
 ```axle
 class Id {
     pub readonly path : string;
-    constructor(path : string) { self.path = path + ""; }
+    Id(path : string) { self.path = path + ""; }
     pub static fn parse(t : string) : Id | null {
         if (t.byteLength == 0) { return null; }
         return new Id(t + "!");
@@ -2817,11 +2817,11 @@ Nothing at the site says which: a `drop()` loop that is needed in one case is a 
 **Repro**:
 
 ```axle
-class Item { pub d : i32[]; constructor() { self.d = new i32[8]; } }
+class Item { pub d : i32[]; Item() { self.d = new i32[8]; } }
 fn make() : Item { let it : Item = new Item(); return it; }
 class H {
     items : Item[];
-    constructor() { self.items = new Item[4]; for (i of 0..4) { let it : Item = make(); self.items[i] = it; } }
+    H() { self.items = new Item[4]; for (i of 0..4) { let it : Item = make(); self.items[i] = it; } }
 }
 fn main() : void { for (r of 0..100) { var h : H = new H(); } }
 ```
@@ -2840,7 +2840,7 @@ the array in a small program, not in a larger one (a `McPack[]` whose loop is ne
 **Repro**:
 
 ```axle
-exception Bad { constructor(m : string) { super(m); } }
+exception Bad { Bad(m : string) { super(m); } }
 fn fail(i : i32) : void ! Bad { throw Bad("bad ${i}"); }
 fn main() : void {
     var total : i64 = 0;
@@ -2866,8 +2866,8 @@ As a local it compiles and runs; `north-star.md` lists collections of `Shared` e
 
 ```axle
 use std::collections::ArrayList;
-class A { constructor() {} }
-class H { v : ArrayList<Shared<A>>; constructor() { self.v = new ArrayList<Shared<A>>(); } }
+class A { A() {} }
+class H { v : ArrayList<Shared<A>>; H() { self.v = new ArrayList<Shared<A>>(); } }
 fn main() : void {}
 ```
 
@@ -2899,7 +2899,7 @@ does not match the declared type". (A body with a `return` on one path only is c
 
 ```axle
 exception X extends Exception {
-    constructor(m : string) { super(m); }
+    X(m : string) { super(m); }
 }
 fn main() : void {}
 ```
@@ -2967,7 +2967,7 @@ drop is safe whether it holds a literal or not; and strings counted by `--alloc-
 ```axle
 use std::concurrent::AtomicI32;
 
-class Cell { writer : AtomicI32; constructor() { self.writer = new AtomicI32(0); }
+class Cell { writer : AtomicI32; Cell() { self.writer = new AtomicI32(0); }
     pub fn read(self) : i32 { return self.writer.get(); } }
 fn main() : i32 {
     var sum : i64 = 0;
@@ -2992,7 +2992,7 @@ Close to the "two object locals" row of §1172, here with a parameter, and at ev
 **Repro**:
 
 ```axle
-class Box { pub data : i32[]; pub n : i32; constructor(n : i32) { self.data = new i32[8]; self.n = n; } }
+class Box { pub data : i32[]; pub n : i32; Box(n : i32) { self.data = new i32[8]; self.n = n; } }
 fn makeBox(n : i32) : Box { let b : Box = new Box(n); return b; }
 fn either(own b : Box, keep : bool) : Box {
     if (!keep) { let other : Box = new Box(4); return other; }
@@ -3040,7 +3040,7 @@ Four shapes of `c ? <first> : <second>` withhold a release. None frees twice.
 **Repro**:
 
 ```axle
-class Node { pub n : i32; constructor(v : i32) { self.n = v; } drop() { println("drop ${self.n}"); } }
+class Node { pub n : i32; Node(v : i32) { self.n = v; } drop() { println("drop ${self.n}"); } }
 fn give(c : i32) : Node { let a = new Node(1); let b = new Node(2); return c == 1 ? a : b; }
 fn main() : i32 { let x = give(1); return x.n - 1; }
 ```
@@ -3088,7 +3088,7 @@ class Fake : Port { pub fn call(mut self) : void {} }
 fn feed(mut port : Port) : void { port.call(); }
 class Engine<B : Port> {
     pub port : B;
-    constructor(own port : B) { self.port = port; }
+    Engine(own port : B) { self.port = port; }
     pub fn run(mut self) : void { feed(mut self.port); }
 }
 fn main() : void { var e : Engine<Fake> = new Engine<Fake>(new Fake()); e.run(); }
@@ -3106,7 +3106,7 @@ declared generic just above. A second E0001 follows: "expected Order<Holder<i32>
 **Repro**:
 
 ```axle
-class Holder<T> { pub value : T; constructor(own value : T) { self.value = value; } }
+class Holder<T> { pub value : T; Holder(own value : T) { self.value = value; } }
 trait Order<T> { fn less(self, items : T) : bool; }
 class ByFirst : Order<Holder<i32>> {
     pub fn less(self, items : Holder<i32>) : bool { return items.value > 0; }
@@ -3126,7 +3126,7 @@ No message, no `unsafe`; the leak grows with every call. Two shapes, the same at
 
 ```axle
 use std::collections::ArrayList;
-class Entries { pub names : ArrayList<string>; constructor() { self.names = new ArrayList<string>(); } }
+class Entries { pub names : ArrayList<string>; Entries() { self.names = new ArrayList<string>(); } }
 fn copyOf(all : Entries) : Entries {
     let seed : i32 = all.names.size() as i32;
     var out : Entries = new Entries();
@@ -3179,8 +3179,8 @@ getter; this one needs neither.
 **Repro**: 1000 allocations, 1 free, at `-O 0` and `-O 2`.
 
 ```axle
-class Part { pub value : i32 = 0; constructor(value : i32) { self.value = value; } }
-class Holder { pub part : Part | null; constructor() { self.part = null; } }
+class Part { pub value : i32 = 0; Part(value : i32) { self.value = value; } }
+class Holder { pub part : Part | null; Holder() { self.part = null; } }
 fn look(h : Holder) : i32 {
     let held : Part | null = h.part;
     if (held == null) { return 0; }
@@ -3217,10 +3217,10 @@ a function that is never called; nothing near the leak points to it. Neighbour o
 **Repro**: 500 allocations, 100 frees, at `-O 0` and `-O 2`. Only the arrays are freed, never their elements.
 
 ```axle
-class Part { pub value : i32 = 0; constructor(value : i32) { self.value = value; } }
+class Part { pub value : i32 = 0; Part(value : i32) { self.value = value; } }
 class Table {
     pub parts : Part[];
-    constructor() { self.parts = new Part[4]; for (i of 0..4) { self.parts[i] = new Part(i); } }
+    Table() { self.parts = new Part[4]; for (i of 0..4) { self.parts[i] = new Part(i); } }
 }
 fn make(i : i32) : Part | null { return new Part(i); }
 fn neverCalled(mut t : Table) : void {
@@ -3246,7 +3246,7 @@ fn main() : i32 { for (i of 0..100) { once(); } return 0; }
 
 `axle_cli/tests/integration/ownership_journeys/` crosses eight kinds of value with twenty-eight routes. Every accepted
 pair reads back the right value and frees nothing twice; the ones that leak say by how many blocks in `Journey::leaked`. They reduce
-to these shapes, on `class Node { pub v : i32; constructor(v : i32) { self.v = v; } }`:
+to these shapes, on `class Node { pub v : i32; Node(v : i32) { self.v = v; } }`:
 
 | Shape | Allocations / frees at `-O 0` |
 |---|---|
@@ -3272,7 +3272,7 @@ released.
 **Repro**: accepted, and prints whatever the block holds by then; expected E0501 at `b.v`.
 
 ```axle
-class Node { pub v : i32[]; constructor(n : i32) { self.v = new i32[n]; } }
+class Node { pub v : i32[]; Node(n : i32) { self.v = new i32[n]; } }
 fn eat(own n : Node) : i32 { return n.v[1]; }
 fn main() : i32 {
     let a = new Node(4);
@@ -3384,12 +3384,12 @@ line number. Same result at `-O 0` and `-O 2`.
 ```axle
 class Counter {
     n : i32 = 0;
-    constructor() {}
+    Counter() {}
     pub fn add(mut self, mut data : u8[]) : void { self.n += 1; data[0] = 1; }
 }
 class Owner {
     counter : Counter | null;
-    constructor() { self.counter = null; }
+    Owner() { self.counter = null; }
     pub fn run(mut self, mut data : u8[]) : void { self.counter?.add(mut data); }
 }
 fn main() : i32 {
@@ -3414,7 +3414,7 @@ about names.
 
 ```axle
 class Box<T> {
-    constructor() {
+    Box() {
     }
 }
 class Holder {
@@ -3466,7 +3466,7 @@ usual shape of a function that answers a fault code.
 ```axle
 class Doc {
     pub held : i32[];
-    constructor() { self.held = new i32[64]; }
+    Doc() { self.held = new i32[64]; }
 }
 enum Fault { None, Absent }
 fn write(doc : Doc) : Fault { return Fault::None; }
@@ -3503,7 +3503,7 @@ of the local can be in the result here.
 ```axle
 class Doc {
     pub held : i32[];
-    constructor() { self.held = new i32[64]; }
+    Doc() { self.held = new i32[64]; }
 }
 fn make(isRefused : bool) : Doc | null {
     var out : Doc | null = null;
@@ -3532,7 +3532,7 @@ intermediate local, 2000 and 2000.
 loses both: neither the callee nor the caller releases the buffer or what it holds.
 
 ```axle
-class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+class Node { pub v : i32; Node(v : i32) { self.v = v; } }
 fn named() : Node[] {
     let xs : Node[] = [ new Node(1) ];
     return xs;
@@ -3567,18 +3567,18 @@ does not read through that block.
 No message. The method keeps its own count; the one the getter returned is given back by nobody.
 
 ```axle
-class Big { pub data : i32[]; constructor() { self.data = new i32[100]; } }
+class Big { pub data : i32[]; Big() { self.data = new i32[100]; } }
 class Holder {
     pub big : Shared<Big>;
-    constructor() { let first : Shared<Big> = share new Big(); self.big = first; }
+    Holder() { let first : Shared<Big> = share new Big(); self.big = first; }
     pub fn replace(mut self, big : Shared<Big>) : void { self.big = big; }
 }
 class Source {
     big : Shared<Big>;
-    constructor(big : Shared<Big>) { self.big = big; }
+    Source(big : Shared<Big>) { self.big = big; }
     pub fn get(self) : Shared<Big> { return self.big; }
 }
-class Outer { pub holder : Holder; constructor() { self.holder = new Holder(); } }
+class Outer { pub holder : Holder; Outer() { self.holder = new Holder(); } }
 fn round(source : Source) : i32 {
     var outer : Outer = new Outer();
     outer.holder.replace(source.get());
@@ -3615,20 +3615,20 @@ and 500 frees; named first, 700 and 700. In `cubecore` it kept every generator o
 ### §1222 — An object made by a method call and passed straight as an argument, in a constructor, is never freed 🔴
 
 ```axle
-class Box { pub data : i64[]; constructor() { self.data = new i64[4 as i64]; } }
+class Box { pub data : i64[]; Box() { self.data = new i64[4 as i64]; } }
 class Shelf {
     seen : i64 = 0;
-    constructor() {}
+    Shelf() {}
     pub fn put(mut self, box : Box) : void { self.seen += box.data.length; }
 }
 class Maker {
     made : i32 = 0;
-    constructor() {}
+    Maker() {}
     pub fn make(mut self) : Box { self.made += 1; return new Box(); }
 }
 class Owner {
     shelf : Shelf;
-    constructor(mut maker : Maker) {
+    Owner(mut maker : Maker) {
         self.shelf = new Shelf();
         self.shelf.put(maker.make());
     }
@@ -3674,10 +3674,10 @@ Measured with `--alloc-stats`, the same at `-O 0` and `-O 2`: 1000 allocations, 
 ### §1224 — A `Shared` local lent to a call whose struct result is returned at once is never released 🔴
 
 ```axle
-class Held { pub values : i64[]; constructor(n : i64) { self.values = new i64[n]; } }
+class Held { pub values : i64[]; Held(n : i64) { self.values = new i64[n]; } }
 class Seat {
     held : Shared<Held>;
-    constructor(n : i64) { self.held = share new Held(n); }
+    Seat(n : i64) { self.held = share new Held(n); }
     pub fn get(self) : Shared<Held> { return self.held; }
 }
 struct Told { pub size : i64; }

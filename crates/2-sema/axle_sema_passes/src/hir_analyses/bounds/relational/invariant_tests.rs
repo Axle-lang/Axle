@@ -17,7 +17,7 @@ const PRESERVING: &str = r#"
 class Ring {
     cap : i64;
     mask : i64;
-    constructor(n : i64) {
+    Ring(n : i64) {
         self.cap = n;
         self.mask = n - 1;
     }
@@ -37,7 +37,7 @@ const BREAKING: &str = r#"
 class Ring {
     cap : i64;
     mask : i64;
-    constructor(n : i64) {
+    Ring(n : i64) {
         self.cap = n;
         self.mask = n - 1;
     }
@@ -89,7 +89,7 @@ class MiniVec {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    MiniVec() {
         self.cap = 8;
         self.len = 0;
         self.data = new i64[8];
@@ -142,7 +142,7 @@ class Bag {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    Bag() {
         self.cap = 8;
         self.len = 0;
         self.data = new i64[8];
@@ -179,7 +179,7 @@ class MiniVec {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    MiniVec() {
         self.cap = 8;
         self.len = 0;
         self.data = new i64[8];
@@ -224,7 +224,7 @@ class MiniVec {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    MiniVec() {
         self.cap = 8;
         self.len = 0;
         self.data = new i64[8];
@@ -287,7 +287,7 @@ class MiniVec {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() { self.cap = 8; self.len = 0; self.data = new i64[8]; }
+    MiniVec() { self.cap = 8; self.len = 0; self.data = new i64[8]; }
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : i64[] = self.data;
         self.data = new i64[newCap];
@@ -337,7 +337,7 @@ class Table {
     keys : i64[];
     cap  : i64;
     pub(file) mask : i64;
-    constructor() {
+    Table() {
         self.cap = 16;
         self.mask = 15;
         self.keys = new i64[16];
@@ -380,7 +380,7 @@ class Table {
     keys : i64[];
     cap  : i64;
     pub(file) mask : i64;
-    constructor() {
+    Table() {
         self.cap = 16;
         self.mask = 15;
         self.keys = new i64[16];
@@ -425,7 +425,7 @@ class Table {
     keys : i64[];
     cap  : i64;
     pub(file) mask : i64;
-    constructor() {
+    Table() {
         self.cap = 16;
         self.mask = 15;
         self.keys = new i64[16];
@@ -471,7 +471,7 @@ class Table {
     keys : i64[];
     cap  : i64;
     pub(file) mask : i64;
-    constructor() {
+    Table() {
         self.cap = 16;
         self.mask = 15;
         self.keys = new i64[16];
@@ -512,7 +512,7 @@ class Vec {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    Vec() {
         self.cap = 8;
         self.len = 0;
         self.data = new i64[8];

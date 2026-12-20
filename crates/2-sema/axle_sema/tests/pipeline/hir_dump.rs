@@ -12,7 +12,7 @@ mod source_dump_tests {
 
     const MIXED_PROGRAM: &str = "class Wrap {\n\
         pub a : i32;\n\
-        constructor() { self.a = 1; }\n\
+        Wrap() { self.a = 1; }\n\
     }\n\
     enum E { Q, K(i64) }\n\
     fn main() : i32 {\n\

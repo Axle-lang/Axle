@@ -1307,12 +1307,12 @@ mod tests {
     const NULLABLE: &str = r#"
 class Box {
     pub v : i64;
-    constructor(v : i64) { self.v = v; }
+    Box(v : i64) { self.v = v; }
 }
 
 class Keeper {
     pub kept : Box;
-    constructor() { self.kept = new Box(0); }
+    Keeper() { self.kept = new Box(0); }
     pub fn kept(self) : Box | null { return self.kept; }
 }
 
@@ -1362,7 +1362,7 @@ fn main() : i32 { return 0; }
 class Cell {
     pub v : i64;
     pub next : Cell | null;
-    constructor(v : i64, own next : Cell | null) {
+    Cell(v : i64, own next : Cell | null) {
         self.v = v;
         self.next = next;
     }
@@ -1470,7 +1470,7 @@ trait Source<T> { fn pull(self) : T; }
 class Counter : Source<i32> {
     n : i32;
 
-    constructor(n : i32) {
+    Counter(n : i32) {
         self.n = n;
     }
 

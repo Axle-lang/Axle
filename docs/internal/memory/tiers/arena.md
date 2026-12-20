@@ -264,10 +264,10 @@ fields and stores no reference) is NOT an arena trigger — it stack-promotes,
 because the temporary never outlives the frame:
 
 ```axle
-class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { value : i64; Wrap(v : i64) { self.value = v; } }
 class Pair {
     pub n : i64;
-    constructor(a : Wrap, b : Wrap) { self.n = a.value + b.value; }
+    Pair(a : Wrap, b : Wrap) { self.n = a.value + b.value; }
 }
 
 fn work(k : i64) : i64 {

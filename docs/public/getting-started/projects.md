@@ -309,7 +309,7 @@ condition on the declaration:
 ```axle
 class Window {
     dark : bool;
-    constructor() { self.dark = false; }
+    Window() { self.dark = false; }
 
     @target(os = windows)
     pub fn setDarkTitleBar(mut self, on : bool) : void { self.dark = on; }

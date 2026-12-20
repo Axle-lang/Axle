@@ -67,7 +67,7 @@ fn test_heap_object_stored_in_a_field_is_freed_by_the_owners_teardown() {
     const SCENARIO: &str = r#"
 class Hold {
     inner : Node;
-    constructor(own n : Node) { self.inner = n; }
+    Hold(own n : Node) { self.inner = n; }
 }
 
 @inline(never)
@@ -242,7 +242,7 @@ fn test_heap_nullable_owner_field_releases_on_replace_clear_and_teardown() {
     const SCENARIO: &str = r#"
 class Maybe {
     pub cur : Tag | null = null;
-    constructor() {}
+    Maybe() {}
 }
 
 @inline(never)
@@ -274,7 +274,7 @@ fn test_heap_owner_with_a_dynamic_buffer_frees_both_blocks() {
     let source = r#"
 class Table {
     data : i64[];
-    constructor(n : i64) { self.data = new i64[n]; }
+    Table(n : i64) { self.data = new i64[n]; }
     pub fn put(mut self, i : i64, v : i64) : void { self.data[i] = v; }
     pub fn at(self, i : i64) : i64 { return self.data[i]; }
 }
@@ -308,7 +308,7 @@ fn test_heap_object_handed_to_an_own_parameter_is_allocated_and_freed_by_the_cal
     const SOURCE: &str = r#"
 class Cell {
     pub v : i64;
-    constructor(v : i64) { self.v = v; }
+    Cell(v : i64) { self.v = v; }
     pub fn bump(mut self) : void { self.v = self.v + 1; }
 }
 

@@ -1131,7 +1131,7 @@ class StringBuilder {
     /**
      * Create an empty builder with a 16-byte backing buffer.
      */
-    constructor() {
+    StringBuilder() {
         self.data = new i8[16];
         self.len = 0;
         self.cap = 16;

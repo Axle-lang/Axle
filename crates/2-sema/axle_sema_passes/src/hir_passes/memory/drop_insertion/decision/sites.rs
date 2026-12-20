@@ -236,7 +236,7 @@ mod tests {
 
     const NODE: &str = "class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 fn take(own n : Node) : i32 { return n.v; }
 ";

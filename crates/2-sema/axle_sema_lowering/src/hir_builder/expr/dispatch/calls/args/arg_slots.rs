@@ -211,7 +211,7 @@ fn use_it() : i32 {\n\
         let src = "\
 class Box {\n\
     f : (i32, i32) => i32;\n\
-    constructor(cb : (i32, i32) => i32) { self.f = cb; }\n\
+    Box(cb : (i32, i32) => i32) { self.f = cb; }\n\
 }\n\
 fn use_it() : i32 {\n\
     var b : Box = new Box((x, y) => x - y);\n\
@@ -236,7 +236,7 @@ fn use_it() : i32 {\n\
     fn test_convert_method_args_infers_untyped_lambda_params_with_self_offset() {
         let src = "\
 class Runner {\n\
-    constructor() {}\n\
+    Runner() {}\n\
     pub fn apply(self, f : (i32, i32) => i32, a : i32, b : i32) : i32 {\n\
         return f(a, b);\n\
     }\n\

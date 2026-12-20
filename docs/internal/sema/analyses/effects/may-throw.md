@@ -124,7 +124,7 @@ force a dead exception poll on every `new HashMap()` caller — and a `_new`
 declaring `throws` taints like any other throwing constructor. That second
 case is unreachable from the shipped library, and by a gate rather than by
 reading: `axle_stdlib/build.rs` refuses a handle class (any `extern "C" fn
-m(self, …)`, non-exception) whose `constructor` carries a `!` clause, naming
+m(self, …)`, non-exception) whose constructor carries a `!` clause, naming
 this poll as the reason. `hir_analyses/effects/nofree.rs` distrusts the
 **same edge**: trusting a handle `_new` to be free-free would stamp its caller
 `nofree` on an unverified property of foreign code, and LLVM could then hoist a

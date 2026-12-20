@@ -25,7 +25,7 @@ trait Reader {
 
 class Mem : Reader {
     v : i32;
-    constructor(v : i32) {
+    Mem(v : i32) {
         self.v = v;
     }
     pub fn read(self) : i32 {
@@ -34,7 +34,7 @@ class Mem : Reader {
 }
 
 class Const : Reader {
-    constructor() {}
+    Const() {}
     pub fn read(self) : i32 {
         return 12;
     }
@@ -89,7 +89,7 @@ gives the `extends` spelling.
 ```axle
 class Shape {
     pub name : string;
-    constructor(name : string) {
+    Shape(name : string) {
         self.name = name;
     }
     pub fn describe(self) : string {
@@ -110,7 +110,7 @@ class Sprite extends Shape : Renderable, Serialisable {
     x : i32;
     y : i32;
 
-    constructor(name : string, x : i32, y : i32) {
+    Sprite(name : string, x : i32, y : i32) {
         super(name);
         self.x = x;
         self.y = y;
@@ -144,7 +144,7 @@ trait Printable {
 
 class Label : Printable {
     text : string;
-    constructor(text : string) {
+    Label(text : string) {
         self.text = text;
     }
     pub fn show(self) : string {
@@ -330,7 +330,7 @@ type arguments, without making the bound mandatory for every use.
 class Holder<T> {
     item  : T;
     count : i32;
-    constructor(own it : T, c : i32) {   // `own` moves a class-typed T into the field
+    Holder(own it : T, c : i32) {   // `own` moves a class-typed T into the field
         self.item = it;
         self.count = c;
     }

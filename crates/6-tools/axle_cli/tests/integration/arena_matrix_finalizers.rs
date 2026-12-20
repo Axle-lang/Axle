@@ -137,7 +137,7 @@ fn test_arena_finalizer_runs_once_when_a_throw_is_caught_by_the_caller() {
         "arena_risky",
         r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 @inline(never)
@@ -172,7 +172,7 @@ fn test_arena_finalizer_runs_once_per_object_when_a_throw_is_caught_in_the_loop(
         "arena_work",
         r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 @inline(never)
@@ -214,7 +214,7 @@ fn test_arena_finalizer_waits_for_the_frame_when_the_try_encloses_the_loop() {
         "arena_work",
         r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 @inline(never)
@@ -253,7 +253,7 @@ fn test_arena_finalizer_releases_the_owned_fields_of_each_object_in_order() {
         r#"
 class Owner {
     inner : Tag;
-    constructor(v : i32, log : Shared<Log>) { self.inner = new Tag(v, log); }
+    Owner(v : i32, log : Shared<Log>) { self.inner = new Tag(v, log); }
     pub fn id(self) : i32 { return self.inner.v; }
 }
 
@@ -283,7 +283,7 @@ fn test_arena_finalizer_releases_a_heap_child_handed_to_an_arena_container() {
         r#"
 class Cage {
     inner : Tag;
-    constructor(own t : Tag) { self.inner = t; }
+    Cage(own t : Tag) { self.inner = t; }
     pub fn id(self) : i32 { return self.inner.v; }
 }
 
@@ -390,13 +390,13 @@ fn test_arena_finalizer_runs_the_derived_drop_then_the_base_drop_per_object() {
         r#"
 class Base {
     pub log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Base(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n * 10 + 7; }
 }
 
 class Sub extends Base {
     pub id : i32;
-    constructor(id : i32, log : Shared<Log>) { super(log); self.id = id; }
+    Sub(id : i32, log : Shared<Log>) { super(log); self.id = id; }
     drop() { self.log.n = self.log.n * 10 + self.id; }
 }
 

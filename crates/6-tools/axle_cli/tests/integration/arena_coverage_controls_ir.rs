@@ -75,7 +75,7 @@ fn test_arena_coverage_array_of_owning_elements_stays_on_the_allocator() {
         prelude: "
 class Wrap {
     pub v : i64;
-    constructor(x : i64) { self.v = x; }
+    Wrap(x : i64) { self.v = x; }
 }",
         program: "
 @inline(never)
@@ -120,7 +120,7 @@ fn test_arena_coverage_buffer_stored_in_a_field_stays_on_the_allocator() {
         prelude: "
 class Box {
     pub data : i64[];
-    constructor(d : i64[]) { self.data = d; }
+    Box(d : i64[]) { self.data = d; }
 }",
         program: "
 @inline(never)

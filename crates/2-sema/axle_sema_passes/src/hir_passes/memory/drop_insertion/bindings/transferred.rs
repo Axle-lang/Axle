@@ -154,7 +154,7 @@ fn borrowedOnly(xs : i64[]) : i64 {
             "class Cell {
     pub(file) a : i64[];
 
-    constructor(n : i64) {
+    Cell(n : i64) {
         self.a = new i64[n];
     }
 

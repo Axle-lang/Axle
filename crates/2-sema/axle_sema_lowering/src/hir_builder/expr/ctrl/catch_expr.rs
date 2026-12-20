@@ -334,7 +334,7 @@ mod source_catch_tests {
     /// A function that throws on one input and returns on the other, so the
     /// guarded call is a real protected call.
     const THROWING_READ: &str = r#"exception ConfigError extends ParseException {
-    constructor(message : string) {
+    ConfigError(message : string) {
         super(message);
     }
 }

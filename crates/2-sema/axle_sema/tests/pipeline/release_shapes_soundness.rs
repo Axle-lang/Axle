@@ -17,7 +17,7 @@ use super::tier_probe::{Placements, Releases};
 
 const RES: &str = "class Res {
     pub(file) v : i64;
-    constructor(v : i64) { self.v = v; }
+    Res(v : i64) { self.v = v; }
     drop() { self.v = 0; }
 }
 fn peek(r : Res) : i64 { return r.v; }
@@ -125,7 +125,7 @@ fn test_nullable_field_replaced_then_cleared_releases_each_object() {
     let found = object_releases(
         "class Maybe {
             pub(file) cur : Res | null;
-            constructor() { self.cur = null; }
+            Maybe() { self.cur = null; }
             drop() { self.cur = null; }
         }
         fn f() : i64 {

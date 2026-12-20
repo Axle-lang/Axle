@@ -73,7 +73,7 @@ and are exempt.
 ```axle
 class Counter {
     n : i32,
-    constructor() { self.n = 0; }
+    Counter() { self.n = 0; }
 
     pub fn bump(self) : void {
         self.n = self.n + 1;     // E0283: write through a read-only `self`
@@ -247,12 +247,12 @@ the caller, leaves `c` naming what the store put there.
 ```axle
 class Holder {
     pub(file) buf : i8[];
-    constructor(n : i64) { self.buf = new i8[n]; }
+    Holder(n : i64) { self.buf = new i8[n]; }
 }
 
 class Wrapper {
     pub(file) w : i8[];
-    constructor(b : i8[]) { self.w = b; }
+    Wrapper(b : i8[]) { self.w = b; }
 }
 
 fn main() : i32 {

@@ -20,14 +20,14 @@ use crate::tests::analyze_code;
 const PLACEMENTS: &str = "class Holder {
     pub(file) data : i64[];
 
-    constructor(xs : i64[]) {
+    Holder(xs : i64[]) {
         self.data = xs;
     }
 }
 class Cell {
     pub(file) v : i64;
 
-    constructor(v : i64) {
+    Cell(v : i64) {
         self.v = v;
     }
 }

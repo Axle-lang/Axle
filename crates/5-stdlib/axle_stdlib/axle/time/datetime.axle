@@ -236,7 +236,7 @@ class LocalDateTime {
      * The instant `millis` since the Unix epoch (UTC).
      * @param millis  instant, milliseconds since the Unix epoch (UTC)
      */
-    constructor(millis : i64) {
+    LocalDateTime(millis : i64) {
         self.millis = millis;
     }
 

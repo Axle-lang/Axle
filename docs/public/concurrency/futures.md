@@ -325,7 +325,7 @@ the handle, so the parameter must be `own`:
 ```axle
 class Obj {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Obj(v : i32) { self.v = v; }
 }
 
 fn read(o : Obj) : i32 {
