@@ -29,11 +29,11 @@ impl Parser {
         let generic_params = self.maybe_parse_generic_params()?;
 
         // `extends Base` names the base exception and `: Trait…` the traits it
-        // implements; with no `extends` it derives `exception_name::BASE`. The
+        // declares; with no `extends` it derives `exception_name::BASE`. The
         // root is the one declaration that cannot — a type never derives
         // itself — so it is base-less (`HirTypeDef::Exception { base: None }`).
         let written_base = self.parse_extends()?;
-        let traits = self.parse_implemented_traits()?;
+        let traits = self.parse_declared_traits()?;
         let base = match written_base {
             Some(base) => Some(base),
             None if name == exception_name::BASE => None,
@@ -43,7 +43,7 @@ impl Parser {
             }),
         };
 
-        // `when T : Bound` groups gate on a type parameter; an exception has
+        // `when T is Bound` groups gate on a type parameter; an exception has
         // none to gate on. Collected by the shared body parser, dropped here.
         let (members, _when_blocks) = self.parse_class_body()?;
 
@@ -78,7 +78,7 @@ mod tests {
         let DeclarationKind::Exception(c) = parse_decl(
             "exception NotFound { code : i32, msg : string, \
              constructor(code : i32, msg : string) { self.code = code; self.msg = msg; } \
-             fn tag() : i32 { return 1; } }",
+             fn tag(self) : i32 { return 1; } }",
         ) else {
             panic!("expected an exception declaration");
         };

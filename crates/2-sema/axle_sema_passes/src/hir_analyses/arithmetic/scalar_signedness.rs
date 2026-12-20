@@ -370,7 +370,7 @@ mod tests {
             name: "Tag".into(),
             backing: HirType::U8,
             variants: Vec::new(),
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             span: Span::dummy(),
         });

@@ -229,7 +229,7 @@ mod tests {
         program.push_type(HirTypeDef::Struct {
             name: name.to_string(),
             fields,
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
             type_args: Vec::new(),

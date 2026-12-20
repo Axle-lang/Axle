@@ -2301,7 +2301,7 @@ synthesises one function per `(trait, method)` and the sites call it, so the
   depends on the instantiation; these sites keep the `switch` inline, at the call
   as at the release.
 - **The `switch` itself**: once per pair, it compares the tag against one
-  implementer at a time. On a trait with a hundred classes (`Widget`), an
+  declarer at a time. On a trait with a hundred classes (`Widget`), an
   indirect call through a dense table would replace these comparisons and their code,
   beyond a threshold still to be chosen (`axle_common::limits` holds none for this today).
 
@@ -2913,7 +2913,7 @@ A whole game (`ludax/games/blockland`) emits no arena allocation at `-O1` nor at
 |---|---|---|
 | `§668` | base: an arena local receives no release; a closure that captures an arena local makes it escape; doc drifts | sema test of the release, sample of the capture |
 | `§669` | the call position that lends (`OwnershipFacts::lends_arg`) disqualifies neither an arena loop nor a frame array | tests `loop_arena_scope` and `frame_confinement`, each with its control that keeps the guard |
-| `§671` | a finalizer per arena array whose elements are released; it copies the release walk of the elements (overwritten slot, `dyn Trait[]`), and `element_reclaim` / `reclaim_proof` refuse an arena buffer | sample that counts the `drop()` calls of the elements |
+| `§671` | a finalizer per arena array whose elements are released; it copies the release walk of the elements (overwritten slot, `Trait[]`), and `element_reclaim` / `reclaim_proof` refuse an arena buffer | sample that counts the `drop()` calls of the elements |
 | `§672` | an arena container built by a constructor call (neither inlined nor with leaf children) keeps its children owned in the arena; the inlined case is done (`escape/owned_arena.rs`) | test `escape/owned_arena`, balanced sample |
 
 **Cost**: 🔴 on any code that allocates temporaries in a loop.
@@ -3196,11 +3196,11 @@ Repro: `let p = new Point(1, 2); let f = |x| p.x + x;` keeps `p` on the heap und
 
 ### §938 — Trait dispatch: a `switch` over the receiver's type tag where a per-trait vtable array would do 🟢
 
-Trait dispatch is a `switch` on the `__type_id` word of the receiver, emitted once per `(trait, method)` in the synthesised dispatcher. The rows it switches on (`HirProgram::trait_dispatch_rows`) already carry the concrete function per `(trait, class)` and method. A constant global `[fn-ptr × M]` per `(trait, class)` would replace the comparisons; the gain is bounded (the cost grows with implementers × methods, not with call sites). The tag is a sparse 32-bit FNV hash, so a tag-indexed array has no size: the keying must be chosen first (a probe, or a vtable pointer in the object header, which is an ABI change). The plan is in `.claude/audit/proposals/codegen/trait-global-vtables.md` (commit A emits the globals unused, commit B switches the dispatcher to them).
+Trait dispatch is a `switch` on the `__type_id` word of the receiver, emitted once per `(trait, method)` in the synthesised dispatcher. The rows it switches on (`HirProgram::trait_dispatch_rows`) already carry the concrete function per `(trait, class)` and method. A constant global `[fn-ptr × M]` per `(trait, class)` would replace the comparisons; the gain is bounded (the cost grows with declarers × methods, not with call sites). The tag is a sparse 32-bit FNV hash, so a tag-indexed array has no size: the keying must be chosen first (a probe, or a vtable pointer in the object header, which is an ABI change). The plan is in `.claude/audit/proposals/codegen/trait-global-vtables.md` (commit A emits the globals unused, commit B switches the dispatcher to them).
 
-Repro: none needed for correctness; a measurement is the first step: a method call through a trait with many implementers in a hot loop, `--emit=llvm` before and after commit B.
+Repro: none needed for correctness; a measurement is the first step: a method call through a trait with many declarers in a hot loop, `--emit=llvm` before and after commit B.
 
-**Guard**: `crates/6-tools/axle_cli/tests/integration/trait_dispatch_poll_ir.rs` (the IR-text guard on this path) and the samples `tests/samples/compile_pass/generics/dyn_trait_dispatch.axle` and `dyn_trait_array_dispatch.axle`, which keep their exit codes; an unknown tag and a null slot must still take the `axle_panic_msg` abort.
+**Guard**: `crates/6-tools/axle_cli/tests/integration/trait_dispatch_poll_ir.rs` (the IR-text guard on this path) and the samples `tests/samples/compile_pass/generics/trait_typed_dispatch.axle` and `dyn_trait_array_dispatch.axle`, which keep their exit codes; an unknown tag and a null slot must still take the `axle_panic_msg` abort.
 
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/trait_dispatch.rs`; a new `crates/3-codegen/axle_codegen_lowering/src/vtables.rs`; the rows of `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/trait_dispatch_rows.rs`.
 

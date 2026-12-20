@@ -134,11 +134,11 @@ impl ClassSite<'_> {
             layout::flatten_inherited_layout(&parent_layout, own_fields, own_layout, span);
 
         // Without the re-link the class carries an empty `traits` list, so
-        // `class_implements` and the vtable pass deny the subtype the source
+        // `class_declares_trait` and the vtable pass deny the subtype the source
         // declares.
         let traits: Vec<TypeId> = self
             .export
-            .implements
+            .traits
             .iter()
             .filter_map(|trait_name| {
                 ctx.naming

@@ -484,7 +484,7 @@ mod tests {
         let def = HirTypeDef::Struct {
             name: "S".into(),
             fields: Vec::new(),
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: funcs.iter().map(|f| f.id).collect(),
             type_params: Vec::new(),
             type_args: Vec::new(),

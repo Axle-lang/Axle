@@ -91,7 +91,7 @@ The catalogue is organised by concern, not by phase:
 | `E0009`, `E0014`–`E0018` | A bare `return;` in a function that returns a value (`E0009`); a type name that is not registered (`E0014`); a method (`E0015`) or a field (`E0016`) the type does not declare; a `Namespace::name` path whose namespace resolves to nothing (`E0017`); a callee that is not a function, method or builtin (`E0018`) |
 | `E0026`, `E0029`–`E0030` | Trait conformance: a class that claims a trait but lacks one of its methods (`E0026`), a method whose signature differs from the trait's (`E0029`), a method called through a trait-typed receiver that the trait does not declare (`E0030`) |
 | `E0028` | A crate item named through a dependency that exists but is not `pub` |
-| `E0033`         | A class named in a `:` list, which lists the traits a type implements. Write the base class with `extends`: `class Sprite extends Node : Renderable` |
+| `E0033`         | A class named in a `:` list, which lists the traits a type declares. Write the base class with `extends`: `class Sprite extends Node : Renderable` |
 | `E0034`         | A plain `new T(...)` (owned, no refcount header) put into a `Shared<T>` slot (binding, store, return, argument, field or payload) |
 | `E0036`–`E0038` | A cross-crate item that does not exist in the named dependency (`E0036`), signed and unsigned integers mixed in one operation (`E0037`), unary `-` on an unsigned integer (`E0038`) |
 | `E0039`         | `share` / `unshare` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header — or an ownership verb given an operand of the wrong tier (`unshare` of an owned object, `share` of a `Shared<T>`) |
@@ -109,7 +109,7 @@ The catalogue is organised by concern, not by phase:
 | `E0521`         | `share x` of a value the function does not own whole: a parameter it only borrows (`n : T`, `mut n : T`, a `self` / `mut self` receiver), a local naming such a parameter's object or held inside another one (`let c = o.child;`), a field or an element. Whatever still holds the object would release it a second time. Declare the parameter `own n : T` (`own self`), or share a fresh object with `share new …`. Also `unshare s` where `s` is a parameter (`own` included), a field or an element: its holder releases that reference too. Unshare the handle in the caller, or copy it into a local first |
 | `E0520`, `E0522` | *(not minted)* a double `share` has no code of its own (a double consume is `E0501`); a shared array is refused under `E0766` |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — an origin the cleanup pass cannot resolve is absorbed conservatively; no diagnostic is raised |
-| `E0601`–`E0610` | Generics and traits — an unsatisfied bound (`E0601`), a selected `match type` `unsupported` arm (`E0602`), a generic free-function type argument that cannot be inferred (`E0603`), an owned / heap element in a generic collection (`E0604`), a trait with no implementor used as a value type (`E0605`), a class leaning on a trait default without an explicit `implements` (`E0606`), type arguments on a non-generic function (`E0608`), a throwable implementing a trait (`E0609`), a stdlib handle class implementing a trait (`E0610`). (`E0607` is a reserved slot, never emitted.) |
+| `E0601`–`E0610` | Generics and traits — an unsatisfied bound (`E0601`), a selected `match type` `unsupported` arm (`E0602`), a generic free-function type argument that cannot be inferred (`E0603`), an owned / heap element in a generic collection (`E0604`), a trait with no declarer used as a value type (`E0605`), type arguments on a non-generic function (`E0608`), a throwable implementing a trait (`E0609`), a stdlib handle class implementing a trait (`E0610`). (`E0607` is a reserved slot, never emitted.) |
 | `E0740`         | A non-nullable reference field (`Shared<T>`, `Weak<T>`, an owned object, an array, a `string`) that construction may leave unassigned — including a class that declares no constructor at all. Assign it, or declare it `T \| null` |
 | `E0741`         | `ClassName { … }` brace-initialisation applied to a class — it carries a runtime type tag and a constructor, so build it with `new ClassName(...)` |
 | `E0742`         | A class whose base field layout could not be resolved, so the derived class cannot be laid out — declare or import the base before the class that extends it |
@@ -131,7 +131,7 @@ The catalogue is organised by concern, not by phase:
 | `E0700`–`E0705` | Unimplemented language features (an `async` lambda, a lambda referencing `self`, or a nested capturing lambda; an `async { }` expression; a nested type declaration — and a `let` or `use` in a position that takes one statement is refused the same way, E0705). Non-async lambdas lower fully — see [Lambdas](../language/tour.md#lambdas). `E0702` and `E0703` are unused slots in this range, never emitted |
 | `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
 | `E0708`         | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …), outside an `unsafe { … }` block — the bounds guard is skipped, so the block is where that is signed for |
-| `E0709`         | A trait-typed field whose trait has a genuine class implementer — the field's ownership qualifier is dropped in lowering, so a class stored in it would leak |
+| `E0709`         | A trait-typed field whose trait has a genuine class declarer — the field's ownership qualifier is dropped in lowering, so a class stored in it would leak |
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |
 | `E0714`–`E0718` | SIMD vector method dispatch — unknown method (or the static spelling of an instance op), wrong arity, wrong arg type (a shuffle index out of range, a conversion breaking its width rule), literal lane mismatch, wrong-lane-family op (`fma` on integer lanes, an integer-only op on float lanes, `abs` on unsigned lanes) |
 | `E0727`         | Retired — a 64-lane `movemask` answers an `i64` |
@@ -180,7 +180,7 @@ The catalogue is organised by concern, not by phase:
 | `E0798`         | A variable, parameter, field or element given to a `mut` or `own` parameter without `mut` / `own` in front of it. Write the word the message names: `reset(mut p)`, `keep(own c)` |
 | `E0799`         | A `var` read out of a place without `copy`, then changed in part: the change reaches the copy only. Write `var it = copy items[i];`, or change the place itself: `items[i].tag = 7;` |
 | `E0800`         | An impl block giving a trait this crate does not declare. A block gives a trait of this crate to a type declared elsewhere (the orphan rule) |
-| `E0801`         | A method that names a trait (`fn Score::v`) the type does not implement, or that does not declare the method. Add the trait after `:` in the header, or drop `Score::` |
+| `E0801`         | A method that names a trait (`fn Score::v`) the type does not declare, or that does not declare the method. Add the trait after `:` in the header, or drop `Score::` |
 | `E0802`         | One plain method answering two traits that both declare it. Give each trait its own body: `fn Shape::v(…)`, `fn Score::v(…)` |
 | `E0803`         | A trait redeclaring a method of a trait it extends with another signature. Copy the inherited signature, or drop the redeclaration |
 | `E0804`         | A collection method that compares, hashes or orders its elements, called on a collection of structs (`ArrayList<P>.indexOf`, `HashSet<P>.add`, `ArrayList<P>.sort`). Hold a class, or key the collection by one of the fields |
@@ -619,8 +619,8 @@ trait `Shape` its own body.
 
 | Code | Trigger |
 |---|---|
-| `E0801` | the type implements no trait `Shape`, or `Shape` declares no `v` |
-| `E0802` | two traits the type implements both declare `v`, and one plain `fn v` answers both |
+| `E0801` | the type declares no trait `Shape`, or `Shape` declares no `v` |
+| `E0802` | two traits the type declares both declare `v`, and one plain `fn v` answers both |
 
 ```axle
 trait Shape { fn v(self) : i32; }

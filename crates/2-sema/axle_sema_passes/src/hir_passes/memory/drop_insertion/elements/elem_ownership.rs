@@ -91,7 +91,7 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     pub(in super::super) facts: &'a OwnershipFacts,
     pub(in super::super) returns_fresh: &'a [ReturnedStorage],
     /// The bodies a trait-typed call may run, so a trait call's verdict is the
-    /// join over its implementers rather than an unresolved target.
+    /// join over its declarers rather than an unresolved target.
     pub(in super::super) trait_dispatch: &'a TraitDispatch,
     pub(in super::super) has_dtor: &'a HashSet<TypeId>,
     /// Every type that names a trait: a `Trait` element owes a per-slot

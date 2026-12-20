@@ -69,7 +69,7 @@ fn scenario(log : Shared<Log>) : i32 {
 #[test]
 fn test_array_of_trait_objects_dispatches_and_drops_every_element() {
     assert_sound(
-        "sm_arr_dyn_trait",
+        "sm_arr_trait_typed",
         Expect {
             drops: 3,
             value: 21,
@@ -106,7 +106,7 @@ fn scenario(log : Shared<Log>) : i32 {
 #[test]
 fn test_trait_typed_local_reassigned_runs_each_concrete_drop_once() {
     assert_sound(
-        "sm_arr_dyn_local_reassign",
+        "sm_arr_trait_typed_local_reassign",
         Expect {
             drops: 2,
             value: 10,
@@ -139,7 +139,7 @@ fn scenario(log : Shared<Log>) : i32 {
 #[test]
 fn test_trait_typed_owned_parameter_is_released_by_the_callee_once() {
     assert_sound(
-        "sm_arr_dyn_own_param",
+        "sm_arr_trait_typed_own_param",
         Expect {
             drops: 1,
             value: 16,

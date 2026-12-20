@@ -108,7 +108,7 @@ fn struct_def(name: &str, fields: Vec<HirField>) -> HirTypeDef {
     HirTypeDef::Struct {
         name: name.into(),
         fields,
-        implements: vec![],
+        traits: vec![],
         methods: vec![],
         span: Span::dummy(),
         type_params: Vec::new(),

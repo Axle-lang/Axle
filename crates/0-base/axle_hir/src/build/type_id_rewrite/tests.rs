@@ -310,7 +310,7 @@ fn test_rewrite_leaves_drop_owned_object_none_class_untouched() {
 
 /// A trait-typed teardown dispatches on the trait's id; in a monomorphised
 /// instance body that id must move with the rest of the layout, or the switch
-/// reads the wrong implementer closure.
+/// reads the wrong declarer closure.
 #[test]
 fn test_rewrite_retargets_drop_trait_object_trait() {
     let mut stmt = HirStmt::new(

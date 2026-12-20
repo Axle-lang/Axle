@@ -53,7 +53,7 @@ shows the server state:
 | **Workspace symbols** | Substring search via `Ctrl+T` — covers the whole project once any of its files is open. |
 | **Call hierarchy** | Incoming and outgoing calls around the function under the cursor. |
 | **Type hierarchy** | Super- and subtypes of a class or trait. |
-| **Code lens** | An "N references" lens above each function and an "N implementors" lens above each class or trait, computed lazily as the lens scrolls into view. Clicking one lists the locations. Toggle with `axle.codeLens.enable` or the `Axle: Toggle Code Lens` command. |
+| **Code lens** | An "N references" lens above each function and an "N declarers" lens above each class or trait, computed lazily as the lens scrolls into view. Clicking one lists the locations. Toggle with `axle.codeLens.enable` or the `Axle: Toggle Code Lens` command. |
 | **Document links** | Clickable paths in `use` lines and import strings. |
 | **Formatting** | Whole-document formatting through the same `axle fmt` the CLI runs — `Shift+Alt+F`. |
 | **Inline diagnostics** | Lexing, parsing, and semantic errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](../errors/errors.md). |

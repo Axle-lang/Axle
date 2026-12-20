@@ -1,0 +1,16 @@
+// EXPECT_ERROR: PARSE
+// A trait method is called on an object, so its contract names `self` like the
+// methods that implement it.
+trait Ticker {
+    fn tick() : i32;
+}
+
+class Clock : Ticker {
+    pub fn tick(self) : i32 {
+        return 1;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

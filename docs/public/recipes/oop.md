@@ -19,7 +19,7 @@ your head:
 | a `trait` or `Trait` | **dynamically**, at run time, from the instance's concrete type |
 
 The class header is `class Foo extends Base : Trait`: `extends` names the one
-base class, `:` lists the traits the class implements.
+base class, `:` lists the traits the class declares.
 Generics are monomorphised, so each instantiation is compiled for its own
 element types, though you write them like ordinary generic types.
 
@@ -241,7 +241,7 @@ fn main() : i32 {
 ### Class header: `class Foo extends Base : Trait`
 
 `extends` names the base class — there is one at most — and `:` lists the
-traits the class implements, separated by commas. `:` means "implements" on
+traits the class declares, separated by commas. `:` lists traits on
 every declaration, so a class named in that list is **E0033**, whose message
 gives the `extends` spelling.
 
@@ -329,14 +329,14 @@ It resolves regardless of declaration order: a defaulted method may be called
 before its class is declared in the file. The graft also crosses a crate
 boundary. A default body on a trait imported from another crate, including the
 stdlib's `Rankable`, travels in the package metadata and is grafted onto the
-implementer the same way.
+declarer the same way.
 
 A default body on a trait from a **dependency crate of your workspace** is
 grafted onto your class, struct or enum when it names only literals, `self`, its
 own parameters and the methods and fields reached through them. A default that
 calls a free function of the trait's crate, writes a type by name, or declares a
-local is refused with **E0026** at the implementer; write the method there, or
-reduce the default. A class that implements a trait but ends up with no body
+local is refused with **E0026** at the declarer; write the method there, or
+reduce the default. A class that declares a trait but ends up with no body
 for a method is always a compile error, never a failure when the call runs.
 
 ### `impl` blocks: a trait for a type declared elsewhere
@@ -412,7 +412,7 @@ box's copy does not release.
 ### A trait name is a type
 
 A parameter, a field or an array element typed by a trait holds any value
-that implements it, and a call dispatches at run time:
+that declares it, and a call dispatches at run time:
 
 ```axle
 fn process(r : Reader) : i32 {
@@ -420,14 +420,11 @@ fn process(r : Reader) : i32 {
 }
 ```
 
-There is no `dyn` prefix: `dyn Reader` is a parse error whose hint writes
-`Reader`.
-
 ### Value types implementing traits: `struct` and `enum`
 
 A `struct` and an `enum` are value types. They have no type header and are not
 heap-allocated on their own. Each may declare **inherent methods**, and each may
-implement a trait with the same `: Trait` clause a class uses. Conformance is
+declare a trait with the same `: Trait` clause a class uses. Conformance is
 checked the same way: E0026 for a missing contract method, E0029 for a
 signature mismatch.
 
@@ -473,7 +470,7 @@ by pointer and an enum by value, matching how its inherent methods take `self`.
 
 **Trait defaults are grafted onto value types too.** A struct or enum that
 omits a defaulted trait method inherits the trait's body, lowered against the
-implementer. In that body, a struct's receiver is its pointer and an enum's is
+declarer. In that body, a struct's receiver is its pointer and an enum's is
 its value, so `match self` in the default reads the variant tag.
 
 > **Note**
@@ -482,7 +479,7 @@ its value, so `match self` in the default reads the variant tag.
 > would risk a double free on the box copy, so it is refused at the trait
 > boundary rather than boxed.
 
-### `when T : Bound`: conditional method groups
+### `when T is Bound`: conditional method groups
 
 A `when` block makes a group of methods exist only on instantiations where the
 named bound holds. A generic class can then expose richer behaviour for capable
@@ -497,9 +494,9 @@ class Holder<T> {
         self.count = c;
     }
 
-    when T : Printable {
+    when T is Printable {
         pub fn describeCount(self) : i32 {
-            return self.count;   // only present when T : Printable
+            return self.count;   // only present when T is Printable
         }
     }
 }
@@ -621,11 +618,11 @@ fn main() : i32 {
 `is` and `as` also work **between traits**. A value held as one trait, or as a
 base class, can be asked at run time whether it has a *different* trait
 capability. The test asks whether the value's concrete type is among the types
-that implement the queried trait. A proven `is` narrows the binding to that
+that declare the queried trait. A proven `is` narrows the binding to that
 trait view, so its methods resolve and dispatch through the type tag.
 
 A `Trait[]` is a **heterogeneous** array: each element may be a different
-concrete implementer, stored behind the trait view. A `Trait[]` literal (or
+concrete declarer, stored behind the trait view. A `Trait[]` literal (or
 a scalar `T[]` literal) is a **dynamic array**. It lives on the heap with a
 length header, so it can be passed to a `T[]` parameter and returned from a
 call, with bounds checks and a release driven by that header.
@@ -673,7 +670,7 @@ fn main() : i32 {
 
 As with the class downcast, `m as Flies` is accepted only where a covering
 `is Flies` has proven it. An unproven capability downcast is **E0001**. A
-statically known capability (a class to a trait it implements, or a sub-trait to
+statically known capability (a class to a trait it declares, or a sub-trait to
 its super-trait) is always a free reinterpretation and needs no `is`.
 
 > **Note**
@@ -1019,7 +1016,7 @@ hand-written `equals(other : Point) : bool`) provides; a class without one has n
 ## See also
 
 - [Language tour: classes](../language/tour.md)
-- [Generics and traits](../language/generics-and-traits.md): bounds `<T : A + B>`, `match type`, the full `@derive` table, `when T : Bound`
+- [Generics and traits](../language/generics-and-traits.md): bounds `<T : A + B>`, `match type`, the full `@derive` table, `when T is Bound`
 - [`std/collections` reference](../stdlib/reference/collections.md): generic class examples
 - [Error handling](../errors/error-handling.md): exception subclasses
 - [Memory model](../memory/memory.md): heap or shared storage

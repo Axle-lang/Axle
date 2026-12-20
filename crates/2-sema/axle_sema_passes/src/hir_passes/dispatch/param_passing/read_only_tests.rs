@@ -134,7 +134,7 @@ fn struct_of(name: &str, fields: usize) -> HirTypeDef {
                 visibility: Visibility::Public,
             })
             .collect(),
-        implements: vec![],
+        traits: vec![],
         methods: vec![],
         type_params: vec![],
         type_args: vec![],
@@ -343,17 +343,15 @@ fn test_run_function_a_trait_slot_can_select_is_refused() {
         OwnershipKind::Borrowed,
         vec![ret(field_read(wide))],
     ));
-    let mut implementer = struct_of("Implementer", 1);
+    let mut declarer = struct_of("Declarer", 1);
     if let HirTypeDef::Struct {
-        implements,
-        methods,
-        ..
-    } = &mut implementer
+        traits, methods, ..
+    } = &mut declarer
     {
-        implements.push(wide);
+        traits.push(wide);
         methods.push(body);
     }
-    fixture.program.add_type(implementer);
+    fixture.program.add_type(declarer);
     assert_eq!(
         fixture.passing_of(body, &HashSet::new()),
         [ParamPassing::ByValue]

@@ -1,8 +1,8 @@
 //! `textDocument/codeLens` + `codeLens/resolve`.
 //!
 //! A reference-count lens sits above every user function ("N references")
-//! and an implementor-count lens above every user class / trait
-//! ("N implementors"). The counts are computed lazily in `resolve` — the
+//! and a declarer-count lens above every user class / trait
+//! ("N declarers"). The counts are computed lazily in `resolve` — the
 //! initial `codeLens` pass only emits the ranges + a `data` tag, so the
 //! O(uses) walk runs once per *visible* lens, not for the whole file up
 //! front. Clicking a lens runs VS Code's `editor.action.showReferences`
@@ -122,7 +122,7 @@ pub fn lens_uri(lens: &CodeLens) -> Option<Url> {
     Url::parse(s).ok()
 }
 
-/// Fill in a lens's command: count the references / implementors and wire
+/// Fill in a lens's command: count the references / declarers and wire
 /// `editor.action.showReferences` so a click lists them.
 pub fn resolve(doc: &Document, uri: &Url, mut lens: CodeLens) -> CodeLens {
     let command = (|| {
@@ -135,8 +135,8 @@ pub fn resolve(doc: &Document, uri: &Url, mut lens: CodeLens) -> CodeLens {
                 (count_title(locs.len(), "reference"), locs)
             }
             KIND_IMPLS => {
-                let locs = view.implementor_locations(TypeId::new(id), uri);
-                (count_title(locs.len(), "implementor"), locs)
+                let locs = view.declarer_locations(TypeId::new(id), uri);
+                (count_title(locs.len(), "declarer"), locs)
             }
             _ => return None,
         };
@@ -214,8 +214,8 @@ impl UnitView<'_> {
         RefTarget::Function(FunctionId::new(fid))
     }
 
-    fn implementor_locations(&self, tid: TypeId, fallback: &Url) -> Vec<Location> {
-        let spans = type_nav::implementors(self.hir, tid)
+    fn declarer_locations(&self, tid: TypeId, fallback: &Url) -> Vec<Location> {
+        let spans = type_nav::declarers(self.hir, tid)
             .into_iter()
             .filter_map(|t| self.hir.type_def_span(t))
             .collect::<Vec<_>>();

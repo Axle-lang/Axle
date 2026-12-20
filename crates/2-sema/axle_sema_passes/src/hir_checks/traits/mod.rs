@@ -7,7 +7,7 @@
 //! shapes a trait-typed call cannot dispatch to, and [`edge_arity`] holds a
 //! class's `: Trait<Args>` clause to the trait's declared parameter count
 //! (**E0001**). [`trait_qualified_members`] holds a method that names the
-//! trait it serves to a trait the type implements (**E0801**) and asks for one
+//! trait it serves to a trait the type declares (**E0801**) and asks for one
 //! such method per trait when two traits share a name (**E0802**);
 //! [`trait_redeclared_methods`] holds a trait's redeclaration of an inherited
 //! method to the inherited signature (**E0803**).

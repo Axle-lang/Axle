@@ -265,7 +265,7 @@ class File : Closeable {
 // ─── FileInputStream ──────────────────────────────────────────
 
 /**
- * Byte-oriented read stream backed by a libc FILE*. Implements
+ * Byte-oriented read stream backed by a libc FILE*. Declares
  * `InputStream`, so it can be read as text via `BufferedReader`.
  *
  * `handle` holds the `FILE*` as an `i64` (0 once closed).
@@ -404,7 +404,7 @@ class FileInputStream : InputStream {
 const OPEN_NOT_WRITABLE : i32 = -1;
 
 /**
- * Byte-oriented write stream backed by a libc FILE*. Implements
+ * Byte-oriented write stream backed by a libc FILE*. Declares
  * `OutputStream`, so it can be written as text via `PrintWriter`.
  *
  * `handle` holds the `FILE*` as an `i64` (0 once closed).

@@ -3,9 +3,9 @@
 //! A type body may write `fn Shape::v(self)`: the member answers the slot `v`
 //! of `Shape` and of no other trait (`HirProgram::trait_slot_member`).
 //!
-//! - **E0801** — the path names no trait the type implements, or a trait whose
+//! - **E0801** — the path names no trait the type declares, or a trait whose
 //!   contract declares no such method: the member would serve nothing.
-//! - **E0802** — two traits the type implements both declare `v` and the type
+//! - **E0802** — two traits the type declares both declare `v` and the type
 //!   answers with one plain `fn v`: one body would silently serve two
 //!   contracts that only share a name. Each is named instead.
 //!
@@ -28,7 +28,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         let (name, methods, traits) = match def {
             HirTypeDef::Class { name, methods, .. }
             | HirTypeDef::Exception { name, methods, .. } => {
-                (name, methods, program.implemented_trait_closure(*id))
+                (name, methods, program.declared_trait_closure(*id))
             }
             HirTypeDef::Struct { name, methods, .. } | HirTypeDef::Enum { name, methods, .. } => {
                 (name, methods, program.value_type_trait_closure(*id))

@@ -47,7 +47,7 @@ pub(super) enum UserParams<'a> {
     Declared(&'a [Parameter]),
     /// Already resolved where the function was declared. A trait default body
     /// lowered in another crate takes them as they are, because the names its
-    /// signature writes mean nothing in the implementer's crate.
+    /// signature writes mean nothing in the declarer's crate.
     Resolved(&'a [HirParameter]),
 }
 

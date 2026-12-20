@@ -1,4 +1,4 @@
-//! codeLens: a reference-count lens per function, an implementor-count
+//! codeLens: a reference-count lens per function, a declarer-count
 //! lens per class/trait, resolved lazily with a showReferences command.
 
 use tower_lsp::lsp_types::{CodeLens, Url};
@@ -38,23 +38,23 @@ fn test_code_lens_counts_function_references() {
 }
 
 #[test]
-fn test_code_lens_counts_implementors() {
+fn test_code_lens_counts_declarers() {
     let src =
         "class Animal { n : i32 }\nclass Dog extends Animal { a : i32 }\nfn main() : i32 { return 0; }\n";
     let doc = doc_with(src);
     let lenses = code_lens::code_lens(&doc, &uri());
-    // The lens on `Animal` (line 0) resolves to one implementor (Dog).
+    // The lens on `Animal` (line 0) resolves to one declarer (Dog).
     let animal_lens = lenses
         .iter()
         .filter(|l| l.range.start.line == 0)
         .cloned()
         .find_map(|l| {
             let r = code_lens::resolve(&doc, &uri(), l);
-            r.command.filter(|c| c.title.contains("implementor"))
+            r.command.filter(|c| c.title.contains("declarer"))
         })
-        .expect("an implementor lens on Animal");
+        .expect("a declarer lens on Animal");
     assert_eq!(
-        animal_lens.title, "1 implementor",
+        animal_lens.title, "1 declarer",
         "got {:?}",
         animal_lens.title
     );
@@ -86,7 +86,7 @@ fn test_code_lens_far_method_anchors_on_its_own_line() {
     // class line; it must anchor on its own line instead. The padding pushes
     // `far` well past 256 bytes from the class header.
     let pad = format!(
-        "fn pad() : i32 {{ return {}; }}",
+        "fn pad(self) : i32 {{ return {}; }}",
         vec!["1"; 120].join(" + ")
     );
     let src = format!(

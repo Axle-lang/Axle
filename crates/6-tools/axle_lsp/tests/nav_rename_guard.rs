@@ -116,7 +116,7 @@ fn test_rename_local_whose_let_outruns_the_name_window_edits_only_the_name() {
 fn method_source_with_cut_window() -> (String, usize) {
     for pad in 0..4usize {
         let src = format!(
-            "class C {{\n    // {}{}\n    fn inc(n : i32) : i32 {{ return n + 1; }}\n}}\nfn main() : i32 {{\n    var c : C = new C();\n    return c.inc(1);\n}}\n",
+            "class C {{\n    // {}{}\n    fn inc(self, n : i32) : i32 {{ return n + 1; }}\n}}\nfn main() : i32 {{\n    var c : C = new C();\n    return c.inc(1);\n}}\n",
             "\u{1F600}".repeat(200),
             "x".repeat(pad),
         );

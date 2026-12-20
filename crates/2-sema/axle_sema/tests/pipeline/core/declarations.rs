@@ -74,7 +74,7 @@ fn test_class_declaration() {
 
 #[test]
 fn test_trait_declaration() {
-    assert!(analyze_code("trait Drawable { fn draw() : void; }").is_ok());
+    assert!(analyze_code("trait Drawable { fn draw(self) : void; }").is_ok());
 }
 
 /// A trait-typed receiver resolves a contract method against the

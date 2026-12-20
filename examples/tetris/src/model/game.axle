@@ -17,9 +17,9 @@ use std::numeric::random::nextRangeI32;
 
 /** A drivable game world: feed it a command, step it, ask if it ended. */
 trait World {
-    fn applyCommand(a : Action) : void;
-    fn step() : void;
-    fn finished() : bool;
+    fn applyCommand(self, a : Action) : void;
+    fn step(self) : void;
+    fn finished(self) : bool;
 }
 
 class Game : World {

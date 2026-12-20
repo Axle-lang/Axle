@@ -170,7 +170,7 @@ pub(crate) fn build_stdlib_metadata(
             .collect();
 
         // Trait declarations are surfaced so user-compilation
-        // sema can validate `class X implements Y` and type-check
+        // sema can validate `class X : Y` and type-check
         // arguments of stdlib functions taking trait receivers.
         let traits: Vec<HirTraitExport> = hir
             .types
@@ -215,7 +215,7 @@ pub(crate) fn build_stdlib_metadata(
                                 // `HirFunctionExport::throws` is: a module is
                                 // compiled alone, so reading the HIR drops a
                                 // cross-module name. Losing it on a *contract*
-                                // measures every implementer against nothing.
+                                // measures every declarer against nothing.
                                 throws: throws_by_fn
                                     .get(&format!("{name}.{}", m.name))
                                     .cloned()
@@ -405,7 +405,7 @@ fn class_export(
         fields: export_fields(hir, fields),
         methods: method_names,
         extends: transitive_extends(hir, *base),
-        implements: traits
+        traits: traits
             .iter()
             .filter_map(|i| type_name_of(hir, *i))
             .collect(),
@@ -629,7 +629,7 @@ fn synthesize_generic_body_spans(
 }
 
 /// Carry a defaulted stdlib trait method's lowered body so a user
-/// compilation can graft it onto a class that `implements` the trait and
+/// compilation can graft it onto a class that declares the trait and
 /// omits the method (the cross-crate mirror of the in-unit
 /// `type_def::trait_default` graft). The body source is the one the stdlib
 /// build itself already grafted onto an implementing stdlib class —
@@ -640,7 +640,7 @@ fn synthesize_generic_body_spans(
 ///
 /// Returns `(None, None)` when no stdlib class grafts the method: the contract
 /// is still carried, and the default body links nowhere — the carry-only state
-/// for a trait whose only implementer is in a downstream user compilation.
+/// for a trait whose only declarer is in a downstream user compilation.
 fn trait_default_body_export(
     hir: &axle_hir::program::HirProgram,
     method_name: &str,

@@ -101,8 +101,8 @@ pub(in crate::hir_builder) fn enum_def(
     // Resolve each named trait to its `TypeId`. On a miss we emit the
     // diagnostic but skip the entry — no `TypeId::new(0)` sentinel leaks
     // into `implements` (CONV-025). Mirrors `struct_def`.
-    let implements = decl
-        .implements
+    let traits = decl
+        .traits
         .iter()
         .filter_map(|name| match ctx.naming.ids.lookup_type(name) {
             Some(tid) => Some(tid),
@@ -118,7 +118,7 @@ pub(in crate::hir_builder) fn enum_def(
         name: decl.name.clone(),
         backing,
         variants,
-        implements,
+        traits,
         methods,
         span,
     }

@@ -121,24 +121,21 @@ and the fix is to make the type satisfy the bound or to name the type argument.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0601 | A trait bound `<T: Trait>` is not satisfied by the concrete type argument at the call site (`save(socket)` where `Socket` is not `Serialize`). The error points at the argument, not the generic definition | `` `{ty}` does not satisfy the trait bound `{bound}` `` | `error/msg/oop.rs` (`trait_bound_not_satisfied`) | `compile_fail/bounds/structural_bound_missing_method.axle`, `compile_fail/bounds/primitive_bound_uncovered.axle` |
+| E0601 | A trait bound `<T: Trait>` is not satisfied by the concrete type argument at the call site (`save(socket)` where `Socket` is not `Serialize`). The error points at the argument, not the generic definition | `` `{ty}` does not satisfy the trait bound `{bound}` `` | `error/msg/oop.rs` (`trait_bound_not_satisfied`) | `compile_fail/bounds/undeclared_class_fails_the_bound.axle`, `compile_fail/bounds/bound_missing_method.axle`, `compile_fail/bounds/primitive_bound_uncovered.axle` |
 | E0602 | A `match type` arm marked `unsupported "msg"` is selected, by a concrete scrutinee or at a generic instantiation. Raised in sema, carrying the author's message, so the residual node never reaches codegen | `this `match type` arm is marked unsupported: {msg}` | `error/msg/oop.rs` (`match_type_unsupported`) | `compile_fail/generics/match_type_unsupported_selected.axle` |
 | E0603 | A generic free function call cannot infer a type parameter from its arguments: the parameter appears only in the return type, or in no inferable position | `` cannot infer the type argument(s) of generic function `{name}` from its arguments `` | `error/msg/oop.rs` (`cannot_infer_type_args`) | `compile_fail/generics/generic_free_fn_uninferrable.axle` |
 | E0604 | A generic stdlib collection (`HashMap` / `ArrayList` / `HashSet`, carried-body forms) is instantiated with a by-value owned or heap-class element | `generic collection element `{ty}` must be a value or primitive type` | `error/msg/oop.rs` (`generic_owned_element_unsupported`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`owned_element_in_carried_collection`) | `compile_fail/generics/owned_class_element_in_arraylist.axle` |
 | E0790 | A float is the key of a hashing collection (`HashMap<f64, V>`, `HashSet<f32>`) | `` `{collection}` cannot be keyed by `{ty}`: a float is not a reliable key `` | `error/msg/oop.rs` (`float_hash_key`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`float_key_in_hashing_collection`) | `compile_fail/generics/hashset_keyed_by_a_float.axle`, `compile_fail/generics/hashmap_keyed_by_a_float.axle` |
 | E0791 | A carried-body collection is instantiated with a `T \| null` over a `struct` or `enum` | `` `{collection}` cannot hold `{ty}`: a stored null and an absent entry would be the same answer `` | `error/msg/oop.rs` (`nullable_value_element`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`nullable_value_in_carried_collection`) | `compile_fail/generics/hashmap_value_nullable_struct.axle` |
-| E0605 | A trait with no implementing class at all is used as a value, parameter or field type | `trait `{name}` has no implementors and cannot be used as a value type` | `hir_checks/traits/value_trait_use.rs` (`trait_no_implementors`) | `compile_fail/oop/trait_no_implementor_value_type.axle` |
-| E0606 | A class satisfies a trait bound structurally but omits a method the trait supplies a default for, without declaring `: Trait` | `class `{class}` relies on trait `{trait_name}`'s default method `{method}` through structural conformance` | `hir_builder/stdlib_class/instantiate/bounds.rs` (`structural_default_reliance`), `error/msg/oop.rs` (`relies_on_structural_default`) | `compile_fail/bounds/structural_default_reliance.axle` |
+| E0605 | A trait that no class declares is used as a value, parameter or field type | `trait `{name}` is declared by no class and cannot be used as a value type` | `hir_checks/traits/value_trait_use.rs` (`trait_no_declaring_class`) | `compile_fail/oop/trait_no_declarer_value_type.axle` |
 | E0608 | A non-generic free function is called with explicit type arguments | `function `{name}` is not generic but is called with type arguments` | `error/msg/oop.rs` (`type_args_on_non_generic`) | `compile_fail/generics/explicit_type_args_free_call.axle` |
-| E0609 | An `exception` declares a trait supertype | `throwable class `{class}` cannot implement trait `{trait_name}` — an exception class carries its runtime type tag in a different slot` | `error/msg/oop.rs` (`throwable_implements_trait`) | `compile_fail/oop/throwable_implements_trait.axle`, `compile_fail/derive/derive_on_exception_rejected.axle` |
-| E0610 | A trait some call site dispatches through has a stdlib handle-class implementor | `trait `{trait_name}` is dispatched here and `{class}` implements it, but `{class}` is a handle class` | `error/msg/oop.rs` (`handle_class_implements_trait`), `hir_checks/traits/trait_handle_dispatch.rs` | unit test `test_dispatched_trait_with_a_handle_implementor_is_rejected` in `hir_checks/traits/trait_handle_dispatch.rs` |
+| E0609 | An `exception` declares a trait supertype | `throwable class `{class}` cannot declare trait `{trait_name}` — an exception class carries its runtime type tag in a different slot` | `error/msg/oop.rs` (`throwable_declares_trait`) | `compile_fail/oop/throwable_declares_trait.axle`, `compile_fail/derive/derive_on_exception_rejected.axle` |
+| E0610 | A trait some call site dispatches through has a stdlib handle-class declarer | `trait `{trait_name}` is dispatched here and `{class}` declares it, but `{class}` is a handle class` | `error/msg/oop.rs` (`handle_class_declares_trait`), `hir_checks/traits/trait_handle_dispatch.rs` | unit test `test_dispatched_trait_with_a_handle_declarer_is_rejected` in `hir_checks/traits/trait_handle_dispatch.rs` |
 
-**E0601 and E0606.** A bound is met by a class that declares `: Trait`, by a
-primitive or value type equipped by an `impl` block, or by a class that
-provides the methods structurally. A structural class that leans on a trait default is refused,
-because a default body is grafted only onto an explicit implementor. The
-structural class would carry no dispatch row for that slot, and a bounded call
-would abort at run time.
+**E0601.** A bound is met by a class that declares `: Trait`, by a value type
+that lists it in its header, or by a primitive or value type equipped by an
+`impl` block. Having the methods is not enough: a class that never declares the
+trait is refused.
 
 **E0604.** Each element of a carried-body collection is stored without a
 per-element refcount increment, so an owned element would be leaked. `Shared<U>`
@@ -162,7 +159,7 @@ track presence separately, or declare the element a `class`.
 type id, reading a row from the trait's dispatch table. A trait with no row has
 nowhere to dispatch (E0605). A stdlib handle class has no leading header for
 that switch to read, because its value is an `i64` handle, the address of a native box (E0610). The
-E0610 gate reads the pair, a dispatched trait and a handle implementor, not the
+E0610 gate reads the pair, a dispatched trait and a handle declarer, not the
 declaration, so a class that only declares `: Closeable` and is never dispatched
 through is accepted.
 
@@ -193,4 +190,4 @@ no new code is minted for them:
 | E0702 | reserved, no variant | the slot is held for a future language-feature family; try-with-resources is lowered by desugaring, so nothing needs it |
 | E0706 | not a slot, no variant | held for a codegen leak marker on top-level globals; constants are materialised directly and a constant initialiser is required (E0720), so no site raises it |
 | E0732 | retired, no variant | a lambda capturing a `Shared<T>` value is co-owned into the environment and balanced by escape and drop insertion, so nothing fires |
-| E0607 | reserved, no variant | open for a future monomorphisation diagnostic (ambiguous or orphan trait impl, a non-dyn-compatible `Trait`); nothing mints it yet |
+| E0607 | reserved, no variant | open for a future monomorphisation diagnostic (ambiguous or orphan trait impl, a `Trait` that cannot be a slot type); nothing mints it yet |

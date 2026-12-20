@@ -10,7 +10,7 @@
 //! have, so every class that escapes brings with it every class an instance
 //! declared as it may be ([`DynamicTypes`]) — at the seeds and along the field
 //! graph alike. Reading the declared type alone leaves a `Shared<T>` held by an
-//! implementer on the plain count while two threads use it.
+//! declarer on the plain count while two threads use it.
 //!
 //! Every class that enters the set arrives with the first [`EscapeCause`] that
 //! put it there. Seeds and the closure only ever *add* to the set; the cause is
@@ -40,7 +40,7 @@ use crate::hir_analyses::thread_locality::{
 ///
 /// Three edges, each read off a declaration: a class under each class of its
 /// `base` chain, a type under each trait it lists, and a trait under each trait
-/// it extends. The dispatch rows add the implementers a declaration does not
+/// it extends. The dispatch rows add the declarers a declaration does not
 /// list itself — the box a value type is wrapped in to stand behind a trait.
 #[derive(Default)]
 pub(super) struct DynamicTypes {
@@ -59,8 +59,8 @@ impl DynamicTypes {
                 instances.record(*declared, [*id]);
             }
         }
-        for (iface, implementer) in program.trait_dispatch_rows.keys() {
-            instances.record(*iface, [*implementer]);
+        for (iface, declarer) in program.trait_dispatch_rows.keys() {
+            instances.record(*iface, [*declarer]);
         }
         Self { instances }
     }
@@ -71,12 +71,12 @@ impl DynamicTypes {
     }
 }
 
-/// The traits `def` lists: the ones a type implements, or the ones a trait
+/// The traits `def` lists: the ones a type declares, or the ones a trait
 /// extends. A value of `def` may stand wherever one of them is declared.
 fn declared_above(def: &HirTypeDef) -> &[TypeId] {
     match def {
         HirTypeDef::Class { traits, .. } | HirTypeDef::Exception { traits, .. } => traits,
-        HirTypeDef::Struct { implements, .. } | HirTypeDef::Enum { implements, .. } => implements,
+        HirTypeDef::Struct { traits, .. } | HirTypeDef::Enum { traits, .. } => traits,
         HirTypeDef::Trait { extends, .. } => extends,
         HirTypeDef::Alias { .. } => &[],
     }

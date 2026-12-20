@@ -266,7 +266,7 @@ redeclares it must declare it before every other field. A first field of any
 other type is rejected (E0001), because the throw path reads that slot as the
 message and the catch releases it as a string.
 
-An exception declares a body and nothing around it: it implements no
+An exception declares a body and nothing around it: it declares no
 trait (E0609 — its runtime type tag sits where trait dispatch does not
 look).
 

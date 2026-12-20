@@ -20,7 +20,7 @@ pub struct ClassDecl {
     pub traits: Vec<AxleType>,
     pub members: Vec<ClassMember>,
     pub generic_params: Vec<GenericParam>,
-    /// Conditional method groups: `when T: Ord { … }` — methods that
+    /// Conditional method groups: `when T is Ord { … }` — methods that
     /// exist on an instantiation only when the gated type parameter
     /// satisfies the listed bounds. Empty for a non-generic class or one
     /// with no `when` block. Sema's bound-verification pass gates them.
@@ -46,7 +46,7 @@ impl HasGenericParams for ClassDecl {
     }
 }
 
-/// A `when T: A + B { fn … }` conditional-method group inside a generic
+/// A `when T is A + B { fn … }` conditional-method group inside a generic
 /// class body. The methods are available only on instantiations whose
 /// `type_param` argument satisfies every bound.
 #[derive(Debug, Clone)]

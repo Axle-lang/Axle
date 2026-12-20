@@ -2,11 +2,11 @@
 //!
 //! A trait method is introduced by `fn`. It is either signature-only —
 //! closed by `;`, a required obligation — or carries a default body
-//! `{ … }` offered to every implementer. A type declared elsewhere is given
+//! `{ … }` offered to every declarer. A type declared elsewhere is given
 //! the trait by a module-level `impl Trait for Type` block (`trait_impl`), so
 //! an `impl` written inside the body is refused and pointed there.
 
-use axle_ast::declaration::{DeclarationKind, TraitDecl, TraitMethod};
+use axle_ast::declaration::{DeclarationKind, TraitDecl, TraitMethod, SELF_RECEIVER_NAME};
 use axle_ast::types::AxleType;
 
 use axle_lexer::Token;
@@ -90,6 +90,13 @@ impl Parser {
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
+        if params.first().is_none_or(|p| p.name != SELF_RECEIVER_NAME) {
+            return Err(ParseError::with_hint(
+                messages::trait_method_without_receiver(&name),
+                span,
+                messages::hint_trait_method_without_receiver(&name),
+            ));
+        }
 
         // Return type is optional (`fn close()` ≡ `: void`).
         let return_type = if self.match_token(&Token::Colon) {
@@ -141,9 +148,20 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_trait_method_without_receiver_is_refused_with_the_spelling() {
+        let tokens = tokenize("trait T { fn tick() : i32; }").expect("lex");
+        let error = crate::parse(tokens)
+            .expect_err("a trait method without `self` must not parse")
+            .remove(0);
+        assert!(error.message.contains("`tick`"), "{error:?}");
+        let hint = error.hint.expect("the refusal carries a hint");
+        assert!(hint.contains("fn tick(self"), "{hint}");
+    }
+
+    #[test]
     fn test_parse_trait_required_and_default_methods() {
         let t = parse_trait(
-            "trait Serialize { fn toJson() : string; fn label() : string { return \"x\"; } }",
+            "trait Serialize { fn toJson(self) : string; fn label(self) : string { return \"x\"; } }",
         );
         assert_eq!(t.name, "Serialize");
         assert_eq!(t.methods.len(), 2);

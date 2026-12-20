@@ -82,7 +82,7 @@ fn struct_def(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {
                 visibility: Visibility::Public,
             })
             .collect(),
-        implements: vec![],
+        traits: vec![],
         methods: vec![],
         span: Span::dummy(),
         type_params: Vec::new(),

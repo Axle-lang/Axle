@@ -146,7 +146,7 @@ pub(crate) fn try_bound_param_method(
 /// leading `self` argument — the class-side analog of `try_impl_method`.
 /// `call_args` is already `[receiver, ...user args]`.
 ///
-/// The graft is reserved in pass 1, before the implementer is lowered, so its
+/// The graft is reserved in pass 1, before the declarer is lowered, so its
 /// function may still be a placeholder. When the reservation recorded the
 /// trait, the signature and return type come from that contract; only a row
 /// that could not name its trait falls back to the function itself.

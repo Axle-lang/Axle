@@ -1,6 +1,6 @@
 ---
 name: dev
-description: "the implementer"
+description: "the declarer"
 model: sonnet
 ---
 the body

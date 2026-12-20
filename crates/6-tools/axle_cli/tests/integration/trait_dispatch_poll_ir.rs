@@ -1,4 +1,4 @@
-//! IR-text guard: a virtual call whose implementors cannot throw emits no
+//! IR-text guard: a virtual call whose declarers cannot throw emits no
 //! `axle_has_exception` poll.
 //!
 //! A trait call dispatches to a **closed** set of bodies. Codegen emits a
@@ -37,7 +37,7 @@ fn dispatch_and_polls(sample: &str) -> (usize, usize) {
 }
 
 #[test]
-fn trait_dispatch_over_non_throwing_implementors_emits_no_poll() {
+fn trait_dispatch_over_non_throwing_declarers_emits_no_poll() {
     let (dispatches, polls) = dispatch_and_polls(CLEAN);
     assert!(
         dispatches > 0,
@@ -51,11 +51,11 @@ fn trait_dispatch_over_non_throwing_implementors_emits_no_poll() {
     );
 }
 
-/// The control. One implementor of the same trait throws; the poll must come
+/// The control. One declarer of the same trait throws; the poll must come
 /// back — including for the receiver that never throws at runtime, because
 /// the reachable *set* decides, not the path taken.
 #[test]
-fn trait_dispatch_over_a_throwing_implementor_keeps_its_poll() {
+fn trait_dispatch_over_a_throwing_declarer_keeps_its_poll() {
     let (dispatches, polls) = dispatch_and_polls(THROWING);
     assert!(
         dispatches > 0,
@@ -63,7 +63,7 @@ fn trait_dispatch_over_a_throwing_implementor_keeps_its_poll() {
     );
     assert!(
         polls > 0,
-        "an implementor that can throw must keep the unwind poll — without \
+        "a declarer that can throw must keep the unwind poll — without \
          this half, a guard asserting 0 polls in the clean sample would also \
          pass on a compiler that never emits one"
     );

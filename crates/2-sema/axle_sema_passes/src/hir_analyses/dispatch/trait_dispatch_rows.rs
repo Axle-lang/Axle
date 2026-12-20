@@ -14,7 +14,7 @@
 //! receiver's runtime `__type_id`.
 //!
 //! To do that without re-walking the method tables per call site, this pass
-//! precomputes, for every **concrete** class that implements a trait, the row
+//! precomputes, for every **concrete** class that declares a trait, the row
 //! of concrete `FunctionId`s — one per method the trait contract declares, in
 //! the same order as `HirTypeDef::Trait.methods`. Codegen reads
 //! `program.trait_dispatch_rows[(trait, class)][method_index]`.
@@ -32,7 +32,7 @@ use axle_hir::program::HirProgram;
 use axle_sema_facts::call::trait_rows;
 
 /// Fill `program.trait_dispatch_rows` with one row per
-/// `(trait, concrete class)` pair where the class implements the
+/// `(trait, concrete class)` pair where the class declares the
 /// trait. Idempotent: clears the map first so repeated runs don't
 /// accumulate.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -121,7 +121,7 @@ mod tests {
     }
 
     /// A subclass that inherits its trait implementation from a base
-    /// (`B extends A`, `A implements Reader`) must still get its own
+    /// (`B extends A`, `A : Reader`) must still get its own
     /// `(trait, B)` dispatch row: an instance of `B` carries `B`'s
     /// runtime `__type_id`, and codegen's per-row `switch` would reach
     /// `default → unreachable` without it.
@@ -131,7 +131,7 @@ mod tests {
         let reader = p.push_type(iface("Reader", vec![contract("read", HirType::I32)]));
         let read = p.push_function(method_fn("Base", "read", HirType::I32));
         let base = p.push_type(class("Base", vec![reader], vec![read]));
-        // `Derived extends Base`, implements no trait of its own and
+        // `Derived extends Base`, declares no trait of its own and
         // declares no method — it inherits `read` through `base`.
         let derived = p.push_type(HirTypeDef::Class {
             name: "Derived".into(),

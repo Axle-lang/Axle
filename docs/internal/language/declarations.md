@@ -47,7 +47,7 @@ The rule, its module key and its exemptions are in
 | Modifier | Effect |
 |---|---|
 | `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: open, as visible as the type itself), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
-| `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
+| `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`; a class method with neither `self` nor `static` is a parse error. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
 | `const` | On a **field** (with `[static] [const] [readonly]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (never reassigned) or `var` (reassigned). See [Variable declarations](#variable-declarations). |
 | `mut` | On a parameter or a receiver only: the ownership prefix saying the callee writes what the caller passed. It is not a binding marker — `let mut` is a parse error that names `var`. See [Variable declarations](#variable-declarations). |
@@ -118,6 +118,23 @@ an in-body `try`/`catch`.
   Axle and `spawn` the exchange, answering a `Future<string>` whose `await` is
   itself a suspension point.
 - File IO has no async verbs. See the limits table at the end of this page.
+
+## Modifier, signature or annotation
+
+**The rule.** A property of a function is written as a modifier or in its signature when removing it makes a caller stop compiling. It is an annotation when no caller can tell.
+
+| Property | Does a caller notice? | Written as |
+|---|---|---|
+| `pub`, `pub(crate)`, `pub(file)`, `pub(derived)` | Yes: the name is no longer reachable | modifier |
+| `static` | Yes: the call is `Class::method(…)` | modifier |
+| `async` | Yes: the call answers a `Future<T>` | modifier |
+| `self`, `mut self`, `own self`; `own` and `mut` on a parameter | Yes: the caller must give or lend | signature |
+| `! E` | Yes: the caller must catch or declare it (E0005) | signature |
+| `@inline`, `@heat`, `@float`, `@vectorize`, `@unroll` | No: the program computes the same value | annotation |
+| `@target`, `@link`, `@layout` | No: they describe the binding to what lies outside the program | annotation |
+| `@derive` | No: it generates code beside the declaration | annotation |
+
+`@wait(parks)` is the one annotation that fails the test: a caller notices it (an `async fn` may not call a function that parks, E0767). It is written by the standard library alone, and a program that writes it is refused (E0011, E0012), because an annotation is a claim taken at its word.
 
 ## Statement termination
 

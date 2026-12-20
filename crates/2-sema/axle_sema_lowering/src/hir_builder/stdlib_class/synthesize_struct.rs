@@ -75,7 +75,7 @@ pub(in crate::hir_builder) fn synthesize_struct(
     let type_id = ctx.program.push_type(HirTypeDef::Struct {
         name: struct_name.to_string(),
         fields,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         // Concrete by construction — the build refuses to export a generic
         // struct, since the record carries field types and not a substitution.

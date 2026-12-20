@@ -105,7 +105,7 @@ fn exception_head(e: &ExceptionDecl) -> Doc {
     .render()
 }
 
-/// A `when T : A + B { … }` conditional-method group.
+/// A `when T is A + B { … }` conditional-method group.
 ///
 /// The methods inside it exist on an instantiation only when the gated type
 /// parameter satisfies the bounds, so the group is the only thing that says
@@ -113,7 +113,7 @@ fn exception_head(e: &ExceptionDecl) -> Doc {
 /// printed at all — the class means something else.
 fn when_doc(cx: &mut LowerCtx, w: &WhenBlock, end_pos: u32) -> Doc {
     let head = Doc::text(format!(
-        "when {} : {}",
+        "when {} is {}",
         w.type_param,
         bound_list(w.bound_list())
     ));
@@ -148,7 +148,7 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
         generics: &s.generic_params,
         representation: None,
         extends: None,
-        implemented: &s.implements,
+        implemented: &s.traits,
     }
     .render();
     let inner = cx.indented(|cx| {
@@ -182,7 +182,7 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
         generics: &[],
         representation: e.backing.as_ref(),
         extends: None,
-        implemented: &e.implements,
+        implemented: &e.traits,
     }
     .render();
     let mut items: Vec<EnumItem> = e.variants.iter().map(EnumItem::Variant).collect();

@@ -518,7 +518,7 @@ Each rule was paid for by a real bug that a green gate, test or comment hid.
   `umul.with.overflow` — the teardown's, which had never had a ceiling to read.)
 
 - **A declared type is not the object.** A value typed by a trait or a base
-  class may be any implementer or subclass, with fields the declared type does
+  class may be any declarer or subclass, with fields the declared type does
   not show. An analysis that reasons from the declared type alone misses what
   hides behind it. (A `Shared<T>` held by a class launched behind a trait was
   counted without atomics, and two threads freed it under each other.)

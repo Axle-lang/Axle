@@ -10,7 +10,7 @@
  * and they carry `std::io`'s `InputStream` / `OutputStream` method
  * shapes exactly — `read() : i32`, `readBytes(buf, offset, len) : i64`,
  * `skip`, `available`, and their write counterparts. They do not yet
- * *declare* conformance: a handle-backed class cannot implement a trait,
+ * *declare* conformance: a handle-backed class cannot declare a trait,
  * because trait dispatch hands the receiver as a pointer while a handle
  * class's methods take the `i64` handle. Matching the shapes is what
  * makes the conformance a one-word change once that seam is fixed, and

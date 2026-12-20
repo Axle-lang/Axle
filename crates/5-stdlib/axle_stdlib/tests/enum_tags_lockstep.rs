@@ -57,7 +57,7 @@ fn test_enum_tags_lockstep_every_exported_table_matches_the_owning_lowering() {
         .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
     // Sema sees the runtime's modules under the stdlib's, as the build does:
     // `lang.axle` declares `Exception` and `Closeable`, which the io modules
-    // extend and implement.
+    // extend and declare.
     let mut meta = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
         .expect("RUNTIME_METADATA must deserialize as StdlibMetadata");
     meta.modules.extend(stdlib.modules.iter().cloned());

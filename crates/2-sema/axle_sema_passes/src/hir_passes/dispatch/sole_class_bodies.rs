@@ -4,7 +4,7 @@
 //! [`axle_hir::expr::HirCallTarget::TraitMethod`]; after instantiation the receiver is
 //! a known class `C` and the call still dispatches on the receiver's runtime
 //! `__type_id`. The dynamic type is `C` or one of its descendants, so when every
-//! one of those that implements the trait runs the same body for the method,
+//! one of those that declares the trait runs the same body for the method,
 //! the dispatch has a single answer and the call can be static.
 //!
 //! The answer is read off the dispatch rows
@@ -161,7 +161,7 @@ mod tests {
         }
     }
 
-    /// `Base implements Reader`, `Derived extends Base`; `Derived` declares its
+    /// `Base : Reader`, `Derived extends Base`; `Derived` declares its
     /// own `read` when `overrides`.
     fn hierarchy(overrides: bool) -> (HirProgram, TypeId, TypeId, TypeId, FunctionId) {
         let mut p = HirProgram::new();

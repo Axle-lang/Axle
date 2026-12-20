@@ -1,5 +1,5 @@
 //! A call through a trait-typed receiver is a producer only when **every**
-//! implementer hands its result over — and the element store that displaces a
+//! declarer hands its result over — and the element store that displaces a
 //! child releases it on that verdict alone.
 //!
 //! The freshness verdict is per `FunctionId`, and a `TraitMethod` target names
@@ -27,7 +27,7 @@ const SAMPLE: &str =
     "tests/samples/compile_pass/memory/trait_producer_store_releases_the_displaced_child.axle";
 
 /// The reclaim statement as the HIR dump prints an element store whose value is
-/// a `dyn` object.
+/// a trait-typed object.
 const RECLAIM: &str = "reclaim_slot(self.field#1[0]) [trait_object];";
 
 /// The body of one function in the dump, by the name the dump prints.
@@ -45,7 +45,7 @@ fn body_of<'a>(hir: &'a str, name: &str) -> &'a str {
     &rest[..end]
 }
 
-/// Every `Maker` implementer builds its result, so the trait call hands the
+/// Every `Maker` declarer builds its result, so the trait call hands the
 /// caller a fresh object and the store that displaces the previous child
 /// releases it.
 #[test]
@@ -56,24 +56,24 @@ fn trait_producer_store_releases_the_displaced_child() {
         let body = body_of(&hir, name);
         assert!(
             body.contains(RECLAIM),
-            "`{name}` stores the result of a trait call whose every implementer \
+            "`{name}` stores the result of a trait call whose every declarer \
              returns a fresh object, so the displaced child must be released — \
              without it every rebuild leaks a widget:\n{body}"
         );
     }
 }
 
-/// One implementer hands back a cell it still owns, so the whole trait call is
+/// One declarer hands back a cell it still owns, so the whole trait call is
 /// unproven and the store must release nothing.
 #[test]
-fn aliasing_trait_implementer_keeps_the_store_from_releasing() {
+fn aliasing_trait_declarer_keeps_the_store_from_releasing() {
     let hir =
         emit_hir(&workspace_root().join(SAMPLE)).expect("HIR emit for the trait producer sample");
     for name in ["Aliased::__ctor", "Aliased.sync"] {
         let body = body_of(&hir, name);
         assert!(
             !body.contains("reclaim_slot"),
-            "`{name}` stores the result of a trait call one implementer answers \
+            "`{name}` stores the result of a trait call one declarer answers \
              with a cell it still owns; releasing the displaced child would \
              free what that owner releases too:\n{body}"
         );

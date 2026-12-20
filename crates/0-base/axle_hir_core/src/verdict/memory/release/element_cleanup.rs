@@ -78,8 +78,8 @@ pub enum ArrayElementCleanup {
     /// A `Trait` element — the slot holds a class or a value box whose
     /// concrete destructor is selected at run time from the object's
     /// `__type_id`. Codegen emits the same tag dispatch a trait-typed owned
-    /// binding takes: the implementer's destructor (when it has one) then the
-    /// release of the object. Carries the trait whose implementer closure is
+    /// binding takes: the declarer's destructor (when it has one) then the
+    /// release of the object. Carries the trait whose declarer closure is
     /// the tag set.
     TraitObject(TypeId),
     /// A `struct` element whose fields hold storage. The value is laid out in

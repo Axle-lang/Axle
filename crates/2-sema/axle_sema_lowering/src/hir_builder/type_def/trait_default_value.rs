@@ -1,10 +1,10 @@
 //! Grafting trait default method bodies onto an implementing struct or enum.
 //!
 //! Value-type sibling of [`super::trait_default`]. A `trait` method may carry
-//! a default body; a value type that implements the trait but omits the method
+//! a default body; a value type that declares the trait but omits the method
 //! inherits it. The default *body* stays on the AST `TraitDecl` (its
 //! `self.<method>()` / `self.<field>` references resolve only against a
-//! concrete implementer), so for each implementer that omits a defaulted
+//! concrete declarer), so for each declarer that omits a defaulted
 //! method a free `HirFunction` is recorded in `HirProgram::trait_default_impls`.
 //! The value→trait box shim reads that table (`trait_default_impl_for`) so a
 //! call through a trait-typed receiver reaches the grafted body, and
@@ -49,7 +49,7 @@ use crate::hir_builder::function::{self, DefaultReceiver};
 /// machinery instead of threading three parallel slices (CONV-014).
 struct ValueTypeDecl<'a> {
     name: &'a str,
-    implements: &'a [String],
+    traits: &'a [String],
     methods: &'a [FunctionDecl],
 }
 
@@ -57,7 +57,7 @@ impl<'a> ValueTypeDecl<'a> {
     fn of_struct(s: &'a StructDecl) -> Self {
         Self {
             name: &s.name,
-            implements: &s.implements,
+            traits: &s.traits,
             methods: &s.methods,
         }
     }
@@ -65,7 +65,7 @@ impl<'a> ValueTypeDecl<'a> {
     fn of_enum(e: &'a EnumDecl) -> Self {
         Self {
             name: &e.name,
-            implements: &e.implements,
+            traits: &e.traits,
             methods: &e.methods,
         }
     }
@@ -188,7 +188,7 @@ fn fill_default_bodies(
         local: traits,
         ctx: &*ctx,
     };
-    let impl_traits = value_traits(decl.implements, &scope);
+    let impl_traits = value_traits(decl.traits, &scope);
     for (fid, method_name) in pending {
         let ast_method = impl_traits
             .iter()
@@ -237,7 +237,7 @@ fn fill_default_bodies(
 fn defaulted_grafts(decl: &ValueTypeDecl, scope: &TraitScope<'_, '_>) -> Vec<DefaultGraft> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut out: Vec<DefaultGraft> = Vec::new();
-    for visible in value_traits(decl.implements, scope) {
+    for visible in value_traits(decl.traits, scope) {
         let trait_id = match &visible {
             VisibleTrait::Local(decl) => scope.ctx.naming.ids.lookup_type(&decl.name),
             VisibleTrait::Dependency { id, .. } => Some(*id),

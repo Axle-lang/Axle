@@ -50,7 +50,7 @@ fn struct_def(name: &str) -> HirTypeDef {
     HirTypeDef::Struct {
         name: name.to_string(),
         fields: Vec::new(),
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         type_params: Vec::new(),
         type_args: Vec::new(),
@@ -257,26 +257,26 @@ fn test_base_chain_of_a_cycle_terminates_without_repeating() {
 }
 
 #[test]
-fn test_trait_implementers_is_the_stamped_closure() {
-    let implementers = vec![TypeId::new(FIRST_CLASS), TypeId::new(THIRD_CLASS)];
+fn test_trait_declarers_is_the_stamped_closure() {
+    let declarers = vec![TypeId::new(FIRST_CLASS), TypeId::new(THIRD_CLASS)];
     let mut hir = dispatch_hir();
     hir.trait_impl_closure
-        .insert(TypeId::new(TRAIT), implementers.clone());
+        .insert(TypeId::new(TRAIT), declarers.clone());
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(trait_implementers(&cg, TypeId::new(TRAIT)), implementers);
+    assert_eq!(trait_declarers(&cg, TypeId::new(TRAIT)), declarers);
 }
 
-/// A trait nothing implements has an empty closure, which folds `is` to a
+/// A trait nothing declares has an empty closure, which folds `is` to a
 /// constant `false`.
 #[test]
-fn test_trait_implementers_of_an_unimplemented_trait_is_empty() {
+fn test_trait_declarers_of_an_unimplemented_trait_is_empty() {
     let hir = dispatch_hir();
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert!(trait_implementers(&cg, TypeId::new(TRAIT)).is_empty());
+    assert!(trait_declarers(&cg, TypeId::new(TRAIT)).is_empty());
 }
 
 #[test]
@@ -416,7 +416,7 @@ fn test_trait_dispatch_rows_pick_the_slot_of_the_method_index() {
     );
 }
 
-/// Another trait's implementers are not this trait's cases.
+/// Another trait's declarers are not this trait's cases.
 #[test]
 fn test_trait_dispatch_rows_exclude_other_traits() {
     let mut hir = dispatch_hir();
@@ -440,7 +440,7 @@ fn test_trait_dispatch_rows_exclude_other_traits() {
     );
 }
 
-/// A trait with no implementer yields no rows, which the caller reads as an
+/// A trait with no declarer yields no rows, which the caller reads as an
 /// empty switch.
 #[test]
 fn test_trait_dispatch_rows_of_an_unimplemented_trait_is_empty() {
@@ -477,11 +477,11 @@ fn test_trait_dispatch_rows_refuses_a_row_shorter_than_the_method_index() {
     }
 }
 
-/// For a trait application only the implementers that bound those arguments
+/// For a trait application only the declarers that bound those arguments
 /// stay: another instantiation has a different signature, and a class with
 /// no clause binds nothing.
 #[test]
-fn test_trait_dispatch_rows_of_an_application_keep_only_matching_implementers() {
+fn test_trait_dispatch_rows_of_an_application_keep_only_matching_declarers() {
     let mut hir = dispatch_hir();
     let trait_id = TypeId::new(TRAIT);
     hir.record_trait_edge_args(TraitEdgeArgs {
@@ -517,9 +517,9 @@ fn test_trait_dispatch_rows_of_an_application_keep_only_matching_implementers() 
     );
 }
 
-/// A receiver that applies no arguments keeps every implementer.
+/// A receiver that applies no arguments keeps every declarer.
 #[test]
-fn test_trait_dispatch_rows_of_an_unapplied_receiver_keep_every_implementer() {
+fn test_trait_dispatch_rows_of_an_unapplied_receiver_keep_every_declarer() {
     let mut hir = dispatch_hir();
     let trait_id = TypeId::new(TRAIT);
     hir.record_trait_edge_args(TraitEdgeArgs {

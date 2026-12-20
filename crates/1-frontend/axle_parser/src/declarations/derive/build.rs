@@ -240,10 +240,9 @@ pub(super) fn class_self_type(class: &ClassDecl) -> AxleType {
 
 /// Record `: <trait_name>` (a trait supertype) on `class`. Each `@derive`
 /// synthesiser calls this after injecting its method, so a derived
-/// class is a real implementer of the backing capability trait
+/// class is a real declarer of the backing capability trait
 /// (`Eq` / `Ord` / `Hashable` / `ToString` / `Clone`) — its synthesised
-/// body satisfies the conformance obligation, rather than the class
-/// merely matching the contract structurally.
+/// body satisfies the conformance obligation of the declared trait.
 pub(super) fn implement_trait(class: &mut ClassDecl, trait_name: &str) {
     class.traits.push(AxleType::Named {
         name: trait_name.to_string(),

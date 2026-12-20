@@ -39,7 +39,7 @@ pub(crate) fn holder_of_an_owning_enum(program: &mut HirProgram) -> (TypeId, Typ
             discriminant: 0,
             span: span(),
         }],
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         span: span(),
     });

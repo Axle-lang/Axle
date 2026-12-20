@@ -28,7 +28,7 @@ fn type_name(def: &HirTypeDef) -> &str {
 }
 
 #[test]
-fn test_implementors_of_a_trait_include_struct_implementors() {
+fn test_declarers_of_a_trait_include_struct_declarers() {
     let doc = doc_with(AREA_SRC);
     let hir = &doc
         .report
@@ -42,7 +42,7 @@ fn test_implementors_of_a_trait_include_struct_implementors() {
         .find(|(_, def)| matches!(def, HirTypeDef::Trait { name, .. } if name == "Area"))
         .map(|(tid, _)| *tid)
         .expect("trait Area is registered");
-    let mut names: Vec<&str> = type_nav::implementors(hir, area)
+    let mut names: Vec<&str> = type_nav::declarers(hir, area)
         .into_iter()
         .filter_map(|tid| hir.types.iter().find(|(id, _)| *id == tid))
         .map(|(_, def)| type_name(def))

@@ -134,7 +134,7 @@ fn test_class_keeps_its_when_block() {
     let src = concat!(
         "class Box<T> {\n",
         "    item : T;\n",
-        "    when T : Printable {\n",
+        "    when T is Printable {\n",
         "        fn show(self) : void {\n",
         "            return;\n",
         "        }\n",
@@ -142,7 +142,7 @@ fn test_class_keeps_its_when_block() {
         "}\n"
     );
     let out = fmt(src);
-    assert!(out.contains("when T : Printable"), "lost the group\n{out}");
+    assert!(out.contains("when T is Printable"), "lost the group\n{out}");
     assert!(out.contains("fn show"), "lost the gated method\n{out}");
 }
 

@@ -152,6 +152,9 @@
 | `§1113` | `getUnchecked` has no switch that makes it checked again | 🟡 | Requested by `ludax` |
 | `§1127` | `getUnchecked` is reserved at both ends, so a library cannot re-export it for use in an expression | 🟡 | Requested by `ludax` |
 | `§1128` | `Mem` has no element-typed views of its own blocks | 🟢 | Requested by `ludax` |
+| `§1132` | `as` truncates, wraps or saturates, while `T::from`, `T::clamp` and `T::exact` already name the lossy case | 🟡 | Syntax review of the design branch |
+| `§1133` | Starting an OS thread that nobody joins, and joining several, have no written spelling | 🟡 | Syntax review of the design branch |
+| `§1134` | The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type | 🟢 | Syntax review of the design branch |
 
 ---
 
@@ -215,8 +218,7 @@ generic body against its bounds at the declaration.
 Decided on 2026-11-26 (record `2026-11-23-syntax-review-v0.23.md`, section D2). Built:
 `extends` and `:` = implements, `enum E as T`, `impl Trait for X` at module level with the orphan rule
 (E0800) and ordinary methods, `E::from(raw) : E | null`, the qualified call
-`Trait::m(v)` and E0785 at the call site, `fn Trait::m` in a type body (E0801, E0802), `dyn`
-removed.
+`Trait::m(v)` and E0785 at the call site, `fn Trait::m` in a type body (E0801, E0802).
 
 ```axle
 impl Source<i32> for i64 { … }             // generic trait
@@ -224,25 +226,21 @@ impl Source<i32> for i64 { … }             // generic trait
 geo::Shape::v(c)                           // module-qualified call
 ```
 
-**Today**: a generic trait is refused in an `impl` block (E0780); `@derive` generates the
-methods without adding the trait to the `:` list, and a bound still accepts a structural conformance; a trait is named by its bare name in `Trait::m(v)` (not `geo::Shape::m(v)`), and
+**Today**: a generic trait is refused in an `impl` block (E0780); a trait is named by its bare name in `Trait::m(v)` (not `geo::Shape::m(v)`), and
 `fn geo::Shape::v` is matched to the trait by its last segment, so two `Shape` traits from two
 crates implemented by one class are not told apart. A `fn Shape::v` member of
 a generic class instance is found only if the function name begins with that of the type
 (`trait_named_member`), which no sample checks.
 
 **Target, in batches**:
-1. `@derive` declares the conformance it implements; then removal of the structural conformance, **after measuring** what uses it (stdlib, the `for … of` protocol, collections,
-   ludax, smalt); E0601 gains the advice `: Trait`.
-2. Generic traits in `impl … for` (E0780 falls), and the full module path in
+1. Generic traits in `impl … for` (E0780 falls), and the full module path in
    `geo::Shape::m(v)` as in `fn geo::Shape::v`.
-3. Phase 2: a local trait for a class of another crate (dispatch table beside the vtable),
+2. Phase 2: a local trait for a class of another crate (dispatch table beside the vtable),
    E0784 falls for it.
-4. Migration by `axle fix` (§865).
+3. Migration by `axle fix` (§865).
 
 **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_impl.rs`,
-`crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/bounds.rs` (`satisfies`,
-`graft_structural_impl`), `crates/1-frontend/axle_parser/src/declarations/derive/`,
+`crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/bounds.rs` (`satisfies`), `crates/1-frontend/axle_parser/src/declarations/derive/`,
 `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`,
 `crates/0-base/axle_hir/src/program/query/traits/trait_slot.rs`.
 **Docs**: `docs/internal/language/traits-and-generics.md`, `classes-and-structs.md`, the tour.
@@ -295,7 +293,7 @@ A `Vec3` remains with named methods.
 
 **What blocks**: `§5.12` — overload resolution **detects no
 ambiguity**. Delivering overloading on top of it would give silently misresolved calls, which is strictly worse than its absence. Closing `§5.12` is the prerequisite, whatever the form retained (by trait, consistent with the
-structural conformance already in place; or an `operator +` member reserved for
+declared-trait conformance already in place; or an `operator +` member reserved for
 value `struct`, a minimal and opt-in scope).
 
 **Where**: `crates/1-frontend/axle_lexer` (no `operator` keyword),
@@ -608,8 +606,8 @@ parser folds `own` and `shared` onto the single boolean `StructField.is_shared`
 (`axle_parser/src/declarations/structs/class.rs`), and `type_def::lower_field`
 reads neither of them — it builds `HirField { name, ty, span,
 visibility }`. The dangerous case is refused rather than miscompiled: a field
-whose trait has a real class implementer is rejected by
-`hir_checks::trait_field_gate` (E0709), a field with no implementer by E0605, and
+whose trait has a real class declarer is rejected by
+`hir_checks::trait_field_gate` (E0709), a field with no declarer by E0605, and
 a boxed-value field (§5.11.5) is allowed — memory-safe, conservative leak — and
 `compile_pass/oop/primitive_to_trait_value_escaping.axle` is the guard of this last
 partition.
@@ -629,9 +627,9 @@ that §5.11.5 defers), so the borrowed-view slice (leak accepted, memory-safe) g
 first and the owning slice follows.
 
 **The "array slot" face of the same hole, observed on a real program**
-(Voxel build `-O2`, 34.7 MB — the chain is `Game.backend : dyn RenderBackend[]` →
-`Renderer.backends : dyn GpuBackend[]` → `SoftBackend.meshes : Mesh[]`): a fresh value
-stored in a slot of a `dyn Trait[]` is **abandoned**. The classification of a trait
+(Voxel build `-O2`, 34.7 MB — the chain is `Game.backend : RenderBackend[]` →
+`Renderer.backends : GpuBackend[]` → `SoftBackend.meshes : Mesh[]`): a fresh value
+stored in a slot of a `Trait[]` is **abandoned**. The classification of a trait
 element goes through `peel_class_id`, obtains the id of the *trait*, finds no
 registered destructor and falls back to `ArrayElementCleanup::None`: the array's
 buffer is freed, its elements are not.
@@ -645,8 +643,8 @@ that does not exist.
 
 *Proposed guard*: an IR gate — "every class of `owns_heap` with at least one reachable
 construction site has a dtor definition or a call site". A `compile_pass` sample can
-reproduce the shape (`let xs : dyn Boxed[] =
-new dyn Boxed[1]; xs[0] = new Holder();`)
+reproduce the shape (`let xs : Boxed[] =
+new Boxed[1]; xs[0] = new Holder();`)
 but **cannot carry
 `// ALLOC_BALANCED` before the feature exists**: the gap is real,
 and a red marker would break the sweep. Its place is `tests/samples/pending_features/`,
@@ -663,14 +661,14 @@ file-only text wrappers (`BufferedReader` /
 (`trait_field_gate`, E0709).
 **Docs**: `docs/internal/sema/` (trait typing), `docs/internal/memory/` (field ownership).
 **Repro**: `source : own InputStream` parses; the qualifier is lost at lowering.
-A field whose trait has a class implementer → E0709; with no implementer → E0605.
+A field whose trait has a class declarer → E0709; with no declarer → E0605.
 **What blocks**: the three-valued ownership exists neither in the AST nor in
 `lower_field`; the owning slice requires a destructor dispatched by RTTI for
 `HeapOwned(User(trait))`, so the borrowed slice (leak accepted) goes first.
-On the `dyn Trait[]` array: the synthesised `__dtor` is dropped by DCE for lack of a
+On the `Trait[]` array: the synthesised `__dtor` is dropped by DCE for lack of a
 call; the proposed guard is the IR gate described above.
 **Guard**: `compile_pass/oop/primitive_to_trait_value_escaping.axle` (existing); the
-proposed IR gate for `owns_heap` classes; a `compile_pass` of `dyn Boxed[]` placed in
+proposed IR gate for `owns_heap` classes; a `compile_pass` of `Boxed[]` placed in
 `tests/samples/pending_features/`, without a `// ALLOC_BALANCED` marker.
 **Size**: L (AST, lowering, RTTI teardown).
 **Severity**: 🟡 (silent leak on a trait array; clean refusal elsewhere).
@@ -832,12 +830,11 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
 6. **Blanket impls have no spelling.**
    An impl block names one concrete target type (a primitive, `string`, a
    `struct` or an `enum`); there is no `_` / `_ where …` form, so a type is
-   equipped only by being named. A structural-conformance path for primitives,
-   beside the one `satisfies` already runs for classes, would let a blanket
-   form cover an unbounded set later. Ergonomics, no soundness.
+   equipped only by being named. A blanket form would need a declaration-based
+   path for primitives to cover an unbounded set. Ergonomics, no soundness.
    - **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_def.rs` (`TraitImplLowering`), `instantiate/bounds.rs` (`satisfies`, under `crates/2-sema/axle_sema_lowering/src/hir_builder/`).
    - **Docs**: `docs/internal/sema/typing/traits-and-generics.md`, `docs/public/recipes/oop.md` ("impl blocks").
-   - **What blocks**: the exact membership table cannot represent an unbounded covered set; a structural-conformance path for primitives is needed.
+   - **What blocks**: the exact membership table cannot represent an unbounded covered set; a declaration-based path for primitives is needed.
    - **Guard**: a `compile_pass` of a bound `<T: Trait>` satisfied without naming the type.
    - **Size**: M.
    - **Depends on**: none.
@@ -870,19 +867,16 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    - **Depends on**: none.
 
 9. **A trait default whose trait was not known at reservation.**
-   A graft row now carries the trait id the reservation could name — a local trait declared above the implementer, or a dependency trait — so a call lowered **above** the class reads the contract (return type, arity, coercions) instead of the placeholder function, which has no body yet. Two shapes still fall back to the reserved function's signature:
-   - a local trait declared **below** the implementer (pass 1 has no id for it when the graft is reserved);
+   A graft row now carries the trait id the reservation could name — a local trait declared above the declarer, or a dependency trait — so a call lowered **above** the class reads the contract (return type, arity, coercions) instead of the placeholder function, which has no body yet. Two shapes still fall back to the reserved function's signature:
+   - a local trait declared **below** the declarer (pass 1 has no id for it when the graft is reserved);
    - a stdlib trait whose name lookup misses (the trait is synthesized under a name the reservation does not see).
    A generic trait's contract is deliberately not used: the graft's specialised body is the authority.
    - **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default.rs` (`defaulted_grafts`), `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default_metadata.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default_value.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`.
    - **Docs**: `docs/internal/sema/typing/traits-and-generics/traits.md`.
-   - **What blocks**: a trait declared below its implementer has no id at pass 1; a name lookup for a stdlib trait is not the id table's answer.
+   - **What blocks**: a trait declared below its declarer has no id at pass 1; a name lookup for a stdlib trait is not the id table's answer.
    - **Guard**: `tests/samples/compile_pass/trait_default_call_above_class.axle` for the fixed shape.
    - **Size**: S.
    - **Depends on**: none.
-
-Note: `dyn Trait` is a clarity marker over the RTTI path today (no real fat pointer); that is a deliberate impl note, not a bug — see
-`sema/typing/traits-and-generics.md`.
 
 ### 5.12 Overload resolution — no ambiguity detection 🟢
 
@@ -2055,7 +2049,7 @@ sister task is the one that would end the wait freezes. It routes like the netwo
 caller's buffer, which a task unmounted in the middle of a wait could free under the worker;
 the network pays a copy today for the same reason.
 
-`Condition.waitFor` / `waitForMillis` is a trait with no implementor: without a queue beneath
+`Condition.waitFor` / `waitForMillis` is a trait with no declarer: without a queue beneath
 it, a `signal` would be lost between the release of the lock and the parking; it stays
 refusable as long as the lock/condition pair is not addressable.
 
@@ -2210,7 +2204,7 @@ wired the day a user `Mutex<T>` API arrives.
 
 ### 5.13 Socket streams are handles, and need not be
 
-The failure is now readable: E0610 refuses the pair "a trait that a call dispatches + a handle implementer", whereas the combination surfaced from `module.verify()` naming a mangled symbol and neither the class nor the trait. The refusal is on the **pair** and not on the declaration, because `: Closeable` on `Socket` is legitimate and carries the E0511 leak check.
+The failure is now readable: E0610 refuses the pair "a trait that a call dispatches + a handle declarer", whereas the combination surfaced from `module.verify()` naming a mangled symbol and neither the class nor the trait. The refusal is on the **pair** and not on the declaration, because `: Closeable` on `Socket` is legitimate and carries the E0511 leak check.
 
 What remains is to make the refusal moot for the two classes that trigger it. `SocketInputStream` / `SocketOutputStream` are classed as handles by `declares_native_instance_method`, and the reasoning is circular: their only native instance method is `rawHandle`, which exists **only** because the class is a handle (“a handle class *is* its `i64`, so a body cannot name its own receiver”). Their `read` / `readBytes` / `skip` are pure Axle.
 
@@ -4109,3 +4103,45 @@ A `Mem` block has no view typed `u8`, `u16`, `i32` or `f32` of a given length, s
 **Where**: `crates/5-stdlib/axle_stdlib/axle/` (`Mem`).
 **Size**: M
 **Source**: requested by `ludax`.
+
+### §1132 — `as` truncates, wraps or saturates, while `T::from`, `T::clamp` and `T::exact` already name the lossy case 🟡
+
+REPRO: `let n : i64 = 300; let b : i8 = n as i8;` compiles and keeps the low byte, as `docs/internal/language/types.md` (the section on `as`) states: it "truncates, wraps or saturates". `i8::from(n)` answers `i8 | null`, `i8::clamp(n)` saturates and `i8::exact(n)` aborts naming the value, so the language holds three spellings that say what is lost and one that does not.
+
+**Needs explicit user approval before any work: it breaks every program that narrows with `as`.** The decision is open: `as` only widens, or `as` stays and the three named spellings are the advice.
+
+**Guard**: a `compile_fail` sample `as_narrowing_is_refused.axle` for `n as i8`, red before the change, and a `compile_pass` sample that spells the same program with `i8::clamp(n)`.
+
+**Where**: the cast lowering under `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/`, `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/primitive_members/convert.rs` (the named spellings), `docs/internal/language/types.md`.
+
+**Size**: L (the corpus narrows with `as` in many places)
+
+**Source**: the syntax review of the design branch, round on conversions.
+
+### §1133 — Starting an OS thread that nobody joins, and joining several, have no written spelling 🟡
+
+REPRO: `docs/internal/concurrency/` does not contain the word `detach`: a program that starts a `Thread` and never joins it has no documented behaviour for the handle's drop, nor for an exception that leaves the thread's function. The proposals on the design branch write `thread f(x)`, `detach thread f(x)` and `await all xs`, none of which has a decision.
+
+**Needs explicit user approval before any work: new words.** First write the semantics (what a dropped handle does, where an uncaught exception of a detached thread goes), then choose the spelling.
+
+**Guard**: a sample that starts a thread and drops its handle, with its exit behaviour fixed by the page, before any new word.
+
+**Where**: `docs/internal/concurrency/thread-world.md`, the `Thread` class under `crates/5-stdlib/axle_stdlib/axle/concurrent/`, then the lexer and `crates/1-frontend/axle_parser/src/expressions/prefix.rs`.
+
+**Size**: M
+
+**Source**: the syntax review of the design branch, round on concurrency.
+
+### §1134 — The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type 🟢
+
+REPRO: `@repr(C)`, `@align(64)` and `Mask<V>` appear nowhere under `docs/`, and `sizeof<T>()` of a type with no promised layout is refused (`tests/samples/compile_fail/structs/sizeof_unpromised_layout.axle`). A program that writes into a buffer at computed offsets can promise a layout only through `extern "C"` and `@layout(packed)`.
+
+**Needs explicit user approval before any work: new annotations and a new type.** Settle first whether `ptr<T>` plus `@layout(…)` is enough.
+
+**Guard**: a `compile_pass` sample that promises a layout and reads `sizeof<T>()` of it, once the form is chosen; a `compile_fail` sample for the refusal today.
+
+**Where**: `crates/0-base/axle_ast/src/declaration/annotation.rs` (the name table), the annotation registry in `crates/2-sema/axle_sema_kernel/src/annotation/`, `docs/internal/language/interop-and-crates.md`.
+
+**Size**: M
+
+**Source**: the syntax review of the design branch, round on the low-level surface.

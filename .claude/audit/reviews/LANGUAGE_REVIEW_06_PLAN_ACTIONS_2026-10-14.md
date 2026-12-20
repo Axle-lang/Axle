@@ -46,9 +46,9 @@ The best cost/gain ratio of the wave: a field in `StatementKind::Break` / `Conti
 
 `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum` under a module that means "character string". The mangling is keyed on the *stem*, not on the group: moving a module breaks no symbol and can be done in small pieces.
 
-### B8. `dyn Trait`: finish or remove — `§498`
+### B8. A fat pointer for a trait-typed value — `§498`
 
-A clarity marker on top of the same RTTI dispatch. Either the fat pointer is delivered, or it is removed from the user tour and from the concept index.
+A trait-typed value dispatches over the RTTI header of its object. Either a fat pointer is delivered, or the question is closed.
 
 ### B9. The ergonomics proposals — `§302`, `§253`, `§254`
 
@@ -98,7 +98,7 @@ Recognise the idiom **by shape** (as `realloc_idiom` does for `alloc; copy; free
 | Tuple and float patterns | Not started | match coverage of a product with labels; the float equality decision | §112 |
 | Loop labels | Not started | `StatementKind::Break` / `Continue`, HIR, LLVM labels | §251 |
 | Non-text modules out of `std::text` | Not started | stdlib module tree | §299 |
-| `dyn Trait` fat pointer | Not started | RTTI dispatch | §498 |
+| Fat pointer for a trait-typed value | Not started | RTTI dispatch | §498 |
 | Member `.Variant`, target inference, collection literals, `using`, `! A \| B`, default parameters, module discovery | Not started | parser and sema | §302, §253, §254 |
 | Parameter reassignability (decision) | Not started | parameter lowering (`lower_param`) | §474 |
 | Error families close to a bug (decision) | Not started | exception checking | §301 |

@@ -242,7 +242,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             destroys = FactSet::NONE,
             requires = &["trait_dispatch_rows"]
         ),
-        // Per-trait implementer tags — read by `x is Trait`; needs the final table.
+        // Per-trait declarer tags — read by `x is Trait`; needs the final table.
         analysis!(
             "trait_impl_closure",
             trait_impl_closure::run,

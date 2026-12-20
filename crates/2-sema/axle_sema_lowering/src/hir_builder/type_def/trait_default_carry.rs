@@ -1,7 +1,7 @@
 //! Carrying a default body from the crate that declares a trait into the crate
-//! that implements it.
+//! that declares it.
 //!
-//! The body is lowered where the implementer lives, against the implementer, so
+//! The body is lowered where the declarer lives, against the declarer, so
 //! a name it writes is read in a namespace its author never saw: a function the
 //! implementing crate did not import fails to resolve, and a function it
 //! declared itself under the same name resolves to the wrong thing.
@@ -12,8 +12,8 @@
 //! is carried. A method call or field access resolves by the receiver's type,
 //! which is the same type in either crate.
 //!
-//! Entry: the implementer, the trait id and the declared method. Exit: the
-//! lowered function, or a typed error at the implementer saying what the body
+//! Entry: the declarer, the trait id and the declared method. Exit: the
+//! lowered function, or a typed error at the declarer saying what the body
 //! uses that cannot be carried — never a missing graft.
 
 use std::collections::HashSet;
@@ -34,7 +34,7 @@ use crate::hir_builder::function::{self, DefaultReceiver, DependencyDefault};
 
 /// Why a dependency trait's default body cannot be carried into this crate.
 pub(super) enum CarryRefusal {
-    /// The trait has type parameters, which each implementer binds: the resolved
+    /// The trait has type parameters, which each declarer binds: the resolved
     /// contract is written over parameters this graft has no arguments for.
     GenericTrait,
     /// The trait's resolved contract has no entry for the method.
@@ -56,9 +56,9 @@ impl CarryRefusal {
 }
 
 /// A defaulted method of a trait declared by another crate, to be grafted onto
-/// one implementer.
+/// one declarer.
 pub(super) struct DependencyGraft<'a> {
-    /// The implementer's declared name, for the diagnostic and the function name.
+    /// The declarer's declared name, for the diagnostic and the function name.
     pub owner_name: &'a str,
     pub owner: TypeId,
     pub receiver: DefaultReceiver,
@@ -67,7 +67,7 @@ pub(super) struct DependencyGraft<'a> {
 }
 
 impl DependencyGraft<'_> {
-    /// Lower the default body onto the implementer. A body that cannot be carried
+    /// Lower the default body onto the declarer. A body that cannot be carried
     /// is reported at `span` and yields `None`; the reserved placeholder stays,
     /// and the error stops the build.
     pub(super) fn lower(&self, ctx: &mut LowerCtx, span: Span) -> Option<HirFunction> {

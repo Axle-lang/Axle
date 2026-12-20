@@ -38,7 +38,7 @@ use std::io::File;
 // 2. Top-level constants
 const MAX_LINES : i32 = 1000;
 
-// 3. Types (traits before classes that implement them)
+// 3. Types (traits before classes that declare them)
 trait Encoder {
     fn encode(self, s : string) : string;
 }

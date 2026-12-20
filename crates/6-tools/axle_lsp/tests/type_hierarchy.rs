@@ -1,4 +1,4 @@
-//! Type hierarchy: prepare resolves a type, subtypes lists implementors,
+//! Type hierarchy: prepare resolves a type, subtypes lists declarers,
 //! supertypes lists the base / traits.
 
 use tower_lsp::lsp_types::{Position, Url};

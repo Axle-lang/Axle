@@ -2,7 +2,7 @@
 //! travels in the metadata (`HirTraitMethodExport::default_body`) and is
 //! reconstructed against the implementing class.
 //!
-//! Entry: a class implements a stdlib trait. Exit: a reserved graft per
+//! Entry: a class declares a stdlib trait. Exit: a reserved graft per
 //! omitted defaulted method (pass 1), and its body rebuilt from the carried
 //! export (pass 3) — only for the self-referential primitive bodies the stdlib
 //! build admits (`default_body_graftable`).
@@ -87,7 +87,7 @@ impl TraitScope<'_, '_> {
             .map(|(_, export)| export)
     }
 
-    /// The stdlib traits class `c` implements, trait plus transitive `extends`,
+    /// The stdlib traits class `c` declares, trait plus transitive `extends`,
     /// each once, in visit order: last-named first, the order the AST walk in
     /// [`super::supertypes`] resolves a default in. Reservation and fill both
     /// read it, so the trait that supplies a method is the same in both passes.

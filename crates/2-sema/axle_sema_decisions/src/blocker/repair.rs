@@ -242,8 +242,8 @@ impl Blocker {
                 "do not pass, return, spawn or transition the source while the alias is alive"
             }
             Blocker::TraitObjectHasNoCountedRelease => {
-                "store a fresh or moved object in the `dyn` slot, or hold the object by its \
-                 concrete class"
+                "store a fresh or moved object in the trait-typed slot, or hold the object by \
+                 its concrete class"
             }
             Blocker::SignatureSharedWithIndirectCallers => {
                 "call the function by name only: no function value, trait slot, `spawn` or \
@@ -537,7 +537,7 @@ mod tests {
     fn test_what_would_unblock_trait_object_answer_joins_its_lines_into_one_sentence() {
         assert_eq!(
             Blocker::TraitObjectHasNoCountedRelease.what_would_unblock(),
-            "store a fresh or moved object in the `dyn` slot, or hold the object by its concrete class"
+            "store a fresh or moved object in the trait-typed slot, or hold the object by its concrete class"
         );
     }
 

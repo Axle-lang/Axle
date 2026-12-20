@@ -260,7 +260,7 @@ impl Walker<'_> {
         // `Nullable<HeapOwned<T>>` a `Shared` recovery yields, or a
         // `Trait` value. The class-erased shape has no single destructor to
         // name, so its release is a run-time dispatch over the trait's
-        // implementers; the concrete shape names its class here and codegen
+        // declarers; the concrete shape names its class here and codegen
         // asks the destructor registry separately.
         if let Some(drop) = self.owned_object_drop(&local_ty) {
             let kind = match drop.kind {

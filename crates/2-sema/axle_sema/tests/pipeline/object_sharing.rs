@@ -261,7 +261,7 @@ class One : Maker {
 }
 ";
 
-/// A call through a trait-typed receiver whose every implementer hands back a
+/// A call through a trait-typed receiver whose every declarer hands back a
 /// fresh object is a unique transfer, as a direct call to such a body is: the
 /// answer is the one `drop_insertion` reads, over the same dispatch rows.
 #[test]
@@ -282,10 +282,10 @@ class Holder {{
     assert!(witness_kinds(&p, "Item").is_empty());
 }
 
-/// One implementer that hands out an object it keeps is enough: the call's
+/// One declarer that hands out an object it keeps is enough: the call's
 /// answer is the weakest over the bodies dispatch may reach.
 #[test]
-fn test_object_sharing_trait_call_with_one_aliasing_implementer_counts_the_class() {
+fn test_object_sharing_trait_call_with_one_aliasing_declarer_counts_the_class() {
     let source = format!(
         "{ITEM}{MAKERS}
 class Keeper : Maker {{

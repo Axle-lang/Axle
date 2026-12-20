@@ -66,7 +66,7 @@ if (c) { p.close(); } then: Released      else: Held
 
 | Step | Rule |
 |---|---|
-| Tracked | every author-named local of the function whose class `class_implements` the `Closeable` trait's own `TypeId` (the check reads the function's locals, not the declaration form), and an `own` parameter of such a class other than `self` (the caller handed the duty over). Both routes to the contract are covered (a class synthesised from stdlib metadata, a class declared in user code), and a subclass reaches it through its base |
+| Tracked | every author-named local of the function whose class `class_declares_trait` the `Closeable` trait's own `TypeId` (the check reads the function's locals, not the declaration form), and an `own` parameter of such a class other than `self` (the caller handed the duty over). Both routes to the contract are covered (a class synthesised from stdlib metadata, a class declared in user code), and a subclass reaches it through its base |
 | Skipped: compiler-minted name | `naming::is_compiler_temporary` (the reserved `__` and `$` prefixes and the `own$` ownership temporaries), see [Only bindings the author wrote](#only-bindings-the-author-wrote) |
 | Skipped: compiler-closed handle | a stdlib handle class with a registered teardown (`HirProgram::stdlib_handle_teardown`): `drop_insertion` stamps one scope-exit `CloseStdlibHandle` on the sole owner, so asking the author for the call would duplicate it. The skip is keyed on the registered teardown, not on being a handle class: one *without* a release is left un-torn-down on purpose (a leak, never a double free) and is the case to report |
 | Skipped: a counted handle | `Shared<T>` and `Weak<T>` (and their nullable forms): the compiler balances the count, so there is no single owner to hold to a `close()` |
@@ -158,7 +158,7 @@ check resolving nothing and reporting nothing, in silence. The test
 declaration against the two constants, so the rename fails the build instead.
 
 The trait's absence is not an error. If sema never had to synthesise it — no
-user class names it in `implements`, no stdlib class brought it in transitively
+user class names it after `:`, no stdlib class brought it in transitively
 — there is nothing to check and the pass returns.
 
 ## Scope

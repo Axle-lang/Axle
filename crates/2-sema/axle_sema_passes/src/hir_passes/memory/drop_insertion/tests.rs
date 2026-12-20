@@ -1991,7 +1991,7 @@ fn test_payload_binder_release_runs_at_the_arm() {
                 span: sp(),
             },
         ],
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         span: sp(),
     });

@@ -536,7 +536,7 @@ mod tests {
                 span: Span::dummy(),
                 visibility: Visibility::Public,
             }],
-            implements: vec![],
+            traits: vec![],
             methods: vec![],
             span: Span::dummy(),
             type_params: Vec::new(),

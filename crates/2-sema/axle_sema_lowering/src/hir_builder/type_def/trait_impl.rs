@@ -57,7 +57,7 @@ pub(in crate::hir_builder) struct TraitImplLowering<'a> {
 
 impl TraitImplLowering<'_> {
     /// Lower every block and return the targets whose block answers the
-    /// whole contract — the types a `<T: Trait>` bound sees as implementers.
+    /// whole contract — the types a `<T: Trait>` bound sees as declarers.
     ///
     /// Every valid block records its rows first, then lowers its bodies: a
     /// method may call a method of the same block (or itself) whatever the
@@ -154,7 +154,7 @@ impl TraitImplLowering<'_> {
             HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. } if bare => Some(target),
             HirTypeDef::Exception { name, .. } => {
                 let name = name.clone();
-                self.ctx.err(SemanticError::throwable_implements_trait(
+                self.ctx.err(SemanticError::throwable_declares_trait(
                     &name,
                     &self.decl.name,
                     span,

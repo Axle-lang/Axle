@@ -16,9 +16,9 @@ use crate::config::boardHeight;
 
 /** A drivable game world: the loop feeds it a command, then steps it. */
 trait World {
-    fn applyCommand(c : Command) : void;
-    fn step() : void;
-    fn finished() : bool;
+    fn applyCommand(self, c : Command) : void;
+    fn step(self) : void;
+    fn finished(self) : bool;
 }
 
 class Game : World {

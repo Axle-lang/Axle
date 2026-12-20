@@ -203,7 +203,7 @@ See [`02-nomenclature-et-chemins.md#paths-to-shorten`](LANGUAGE_REVIEW_02_NOMENC
 
 ## 15. Trait-typed values are not fat pointers
 
-`dyn` is no longer written: the parser refuses `dyn Trait` (`ERR_DYN_IS_RETIRED`), and a trait name is the type of any value implementing it. The misleading marker is gone.
+A trait name is the type of any value implementing it.
 
 Heterogeneity works without a fat pointer: `Mob[]` with different concrete types **compiles** — the dispatch goes through the RTTI header of each object, and `is` + `as` gives the concrete view (`if (m is Flies) { (m as Flies).flee(); }`).
 

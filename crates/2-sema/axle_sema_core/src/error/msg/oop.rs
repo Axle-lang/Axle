@@ -28,8 +28,8 @@ impl SemanticError {
     );
 
     def_error!(
-        class_in_implemented_list(name: &str, base: &str) = E0033,
-        "`{base}` is a class, and the `:` list of `{name}` names the traits it implements",
+        class_in_trait_list(name: &str, base: &str) = E0033,
+        "`{base}` is a class, and the `:` list of `{name}` names the traits it declares",
         label = "a class, not a trait",
         hint = "A base class is written with `extends`, before the traits: \
                 `class {name} extends {base} : TraitA, TraitB`."
@@ -54,14 +54,6 @@ impl SemanticError {
     }
 
     def_error!(
-        relies_on_structural_default(class: &str, trait_name: &str, method: &str) = E0606,
-        "Class `{class}` relies on trait `{trait_name}`'s default method \
-         `{method}` through structural conformance",
-        hint = "declare `: {trait_name}` on `{class}` to inherit the \
-                default — a default body is only grafted for an explicit implementor"
-    );
-
-    def_error!(
         generic_owned_element_unsupported(ty: &str) = E0604,
         "Generic collection element `{ty}` must be a value or primitive type",
         hint = "storing owned/heap-class elements in a generic collection is not yet \
@@ -69,9 +61,9 @@ impl SemanticError {
     );
 
     def_error!(
-        trait_no_implementors(name: &str) = E0605,
-        "Trait `{name}` has no implementors and cannot be used as a value type",
-        label = "no class implements this trait",
+        trait_no_declaring_class(name: &str) = E0605,
+        "Trait `{name}` is declared by no class and cannot be used as a value type",
+        label = "no class declares this trait",
         hint = "add a class that declares `: {name}`, or a primitive impl-block for it."
     );
 
@@ -109,7 +101,7 @@ impl SemanticError {
 
     def_error!(
         class_missing_trait_method(class: &str, trait_name: &str, method: &str) = E0026,
-        "Class `{class}` claims to implement trait `{trait_name}` but does not \
+        "Class `{class}` claims to declare trait `{trait_name}` but does not \
          provide the method `{method}` that the trait requires",
         label = "`{method}` is missing from this class",
         hint = "Add a concrete `fn {method}(...)` to `{class}` matching the \
@@ -118,23 +110,23 @@ impl SemanticError {
 
     def_error!(
         trait_default_not_carried(
-            implementer: &str,
+            declarer: &str,
             trait_name: &str,
             method: &str,
             reason: &str,
         ) = E0026,
-        "`{implementer}` omits `{method}` of trait `{trait_name}`, but the trait's \
+        "`{declarer}` omits `{method}` of trait `{trait_name}`, but the trait's \
          default body cannot be used in this crate: {reason}",
-        hint = "Write `fn {method}(...)` in `{implementer}`, or reduce the default \
+        hint = "Write `fn {method}(...)` in `{declarer}`, or reduce the default \
                 body in `{trait_name}` to literals, `self`, its own parameters and \
                 the methods and fields reached through them."
     );
 
     def_error!(
-        trait_default_unavailable(implementer: &str, trait_name: &str, method: &str) = E0026,
-        "`{implementer}` implements trait `{trait_name}` but has no body for \
+        trait_default_unavailable(declarer: &str, trait_name: &str, method: &str) = E0026,
+        "`{declarer}` declares trait `{trait_name}` but has no body for \
          `{method}`: the trait's default was not applied to it",
-        hint = "Write `fn {method}(...)` in `{implementer}`. A call through a \
+        hint = "Write `fn {method}(...)` in `{declarer}`. A call through a \
                 `{trait_name}`-typed value would otherwise reach no implementation."
     );
 
@@ -151,14 +143,14 @@ impl SemanticError {
         impl_throws_beyond_contract(class: &str, trait_name: &str, method: &str) = E0029,
         "Method `{method}` on class `{class}` throws a checked exception not \
          declared by trait `{trait_name}`'s contract for `{method}`",
-        hint = "An implementer may not throw more checked exceptions than the \
+        hint = "A declarer may not throw more checked exceptions than the \
                 trait declares — catch it inside `{method}`, or widen the \
                 trait's `!` throws set for `{method}` to include it."
     );
 
     def_error!(
-        throwable_implements_trait(class: &str, trait_name: &str) = E0609,
-        "Throwable class `{class}` cannot implement trait `{trait_name}` — an \
+        throwable_declares_trait(class: &str, trait_name: &str) = E0609,
+        "Throwable class `{class}` cannot declare trait `{trait_name}` — an \
          exception class carries its runtime type tag in a different slot than \
          trait dispatch reads, so a trait call on it would misread its fields",
         hint = "Split the behaviour out: put the trait methods on a plain \
@@ -166,13 +158,13 @@ impl SemanticError {
     );
 
     def_error!(
-        handle_class_implements_trait(class: &str, trait_name: &str) = E0610,
-        "Trait `{trait_name}` is dispatched here and `{class}` implements it, \
+        handle_class_declares_trait(class: &str, trait_name: &str) = E0610,
+        "Trait `{trait_name}` is dispatched here and `{class}` declares it, \
          but `{class}` is a handle class — its instances are `i64` registry \
          indices owned by the native side, so they carry no runtime type tag \
          for the dispatch to read",
         hint = "Call the method on the concrete `{class}` type, or wrap it: a \
-                plain class holding the handle in a field can implement \
+                plain class holding the handle in a field can declare \
                 `{trait_name}` and delegate."
     );
 
@@ -392,9 +384,9 @@ impl SemanticError {
 /// Reason fragments of the `trait_default_not_carried` diagnostic, one per way a
 /// dependency trait's default body fails to carry into the implementing crate.
 pub mod carry_reason {
-    /// The trait has type parameters each implementer binds.
+    /// The trait has type parameters each declarer binds.
     pub fn generic_trait() -> String {
-        "the trait is generic, and each implementer binds its type parameters".to_string()
+        "the trait is generic, and each declarer binds its type parameters".to_string()
     }
 
     /// The trait's resolved contract has no entry for the method.

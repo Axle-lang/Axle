@@ -53,8 +53,8 @@ fn signature_help_resolves_specific_method_not_first() {
     let src = "\
 class Box {
     pub(file) value : i32,
-    fn first(a: i32) : i32 { return a; }
-    fn second(b: i64) : i64 { return b; }
+    fn first(self, a: i32) : i32 { return a; }
+    fn second(self, b: i64) : i64 { return b; }
 }
 fn main() : i32 {
     var b = new Box(0);

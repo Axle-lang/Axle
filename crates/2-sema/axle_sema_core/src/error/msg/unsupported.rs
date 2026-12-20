@@ -10,7 +10,7 @@
 //! later analysis: the `spawn` codes (E0710-E0713) come from the
 //! concurrency checks, and E0709 (trait-typed field) from
 //! `hir_checks::trait_field_gate`, which needs the `trait_dispatch_rows`
-//! implementor surface. E0709 differs in kind: a trait-typed field *is*
+//! declarer surface. E0709 differs in kind: a trait-typed field *is*
 //! lowered by codegen (to an object pointer), just without the dropped
 //! ownership / value-box semantics — so it has no `*_LEAKED_PAST_SEMA`
 //! counterpart; sema rejects it before that leak / miscompile ships.
@@ -118,7 +118,7 @@ impl SemanticError {
                 the field a concrete class type (`{field} : FileInputStream`), \
                 or a shared handle (`{field} : Shared<SomeClass>`). Boxing a \
                 primitive / value type into a trait field is supported; a class \
-                implementer is not."
+                declarer is not."
     );
 
     def_error!(

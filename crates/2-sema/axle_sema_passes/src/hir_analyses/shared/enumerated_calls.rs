@@ -18,7 +18,7 @@
 //! 2. **Virtual dispatch through a base.** If any class descending from the method's
 //!    own declares a method of the same name, a call spelled against the base can
 //!    land on either body.
-//! 3. **Trait dispatch.** A method filling a slot of a trait its class implements is
+//! 3. **Trait dispatch.** A method filling a slot of a trait its class declares is
 //!    reachable through `TraitMethod` on any receiver typed as that trait — a site
 //!    naming the trait, not the class.
 //! 4. **A function value.** An `FnValue`, or the hoisted body behind a closure, is
@@ -212,7 +212,7 @@ fn method_name(f: &HirFunction) -> &str {
     }
 }
 
-/// Every method that fills a slot of a trait its own class implements.
+/// Every method that fills a slot of a trait its own class declares.
 ///
 /// Such a method is reachable through a `TraitMethod` call on any receiver typed
 /// as the trait, and that site names the trait rather than the class — so a

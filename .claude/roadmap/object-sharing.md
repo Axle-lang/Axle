@@ -77,16 +77,16 @@ on the optimisation, not on safety.
 
 ## 3. The unit that is counted: a family, not a class
 
-A pointer typed `Base*` may hold a `Derived`; a `dyn Widget` slot may hold any
-implementer. The header must be the same for every object a slot can hold, so
+A pointer typed `Base*` may hold a `Derived`; a `Widget` slot may hold any
+declarer. The header must be the same for every object a slot can hold, so
 the verdict is per **family**: the connected component of
 
 * a class and its base chain;
-* the implementers of a trait that appears as a `dyn` slot type of a holder
+* the declarers of a trait that appears as a slot type of a holder
   that received an aliasing store.
 
 `Families` is a union–find over opaque keys (kernel, §4). netaudit's
-`dyn Widget[]` makes every `Widget` implementer counted; that is correct and is
+`Widget[]` makes every `Widget` declarer counted; that is correct and is
 what the journal will say.
 
 Exceptions, structs, enums, stdlib classes and classes reachable from an
@@ -190,8 +190,8 @@ All three are deterministic (sorted, no map iteration, no addresses).
 |---|---|---|
 | **P0** | kernel `sharing` module | kernel unit tests: monotone, permutation-invariant, deterministic order, fresh/moved never count, self-assign |
 | **P1** | analysis only; `ClassFacts.sharing`, witnesses, journal, MCP fields. **No behaviour change** | `axle_mcp` tests on the 15-line repro (`counted`, witness at the store) and on a unique-transfer program (`sole`); a **census** over `tests/samples`, gesso, zaffre, netaudit: how many classes would be counted — the data that calibrates the provers before anything is rewritten |
-| **P2a** | promotion of non-`dyn` families behind `AnalyzeOptions::object_sharing` (default off) | `compile_pass/memory/object_sharing_*.axle`, all `ALLOC_BALANCED`: the repro, a double buffer, a base/derived chain, an upcast; `MARKED_FLOOR` raised; `integration` green with the option on **and** off; for a program with no aliasing the emitted IR is byte-identical (the zero-cost proof, via `bench_ir_floor`) |
-| **P2b** | shared form of the `dyn Trait` release | a `dyn Widget[]` double buffer sample (the `DataGrid` shape) balanced; `na.exe --snap 3000` exit 0 |
+| **P2a** | promotion of non-trait-typed families behind `AnalyzeOptions::object_sharing` (default off) | `compile_pass/memory/object_sharing_*.axle`, all `ALLOC_BALANCED`: the repro, a double buffer, a base/derived chain, an upcast; `MARKED_FLOOR` raised; `integration` green with the option on **and** off; for a program with no aliasing the emitted IR is byte-identical (the zero-cost proof, via `bench_ir_floor`) |
+| **P2b** | shared form of the release of a trait-typed value | a `Widget[]` double buffer sample (the `DataGrid` shape) balanced; `na.exe --snap 3000` exit 0 |
 | **P3** | default on; the `owns_objects` comment in `synth_destructors` and the E0513 text now describe a proven fact; §370 leaves the ledger; `na.exe --snap 3000` exits 0 | the full definition of done; netaudit `--snap` run recorded in the commit |
 | **P4** | sole-demotion after inlining, and the borrowed-view proof (second spec) | per-benchmark IR floors only ratchet down |
 
@@ -234,14 +234,14 @@ Read from the tree, not assumed.
    its authored spelling, carried by a `promoted_from` mark on the type def, not
    on every node). `own` moves of a promoted binding stay checked: the flow
    lattice walks both variants (E0501/E0504–E0506).
-4. **`dyn Trait` is the real blocker for netaudit.** `DropTraitObject` and
+4. **A trait-typed slot is the real blocker for netaudit.** `DropTraitObject` and
    `__axle_trait_destroy$<Trait>` (`hir_passes/dispatch/shared_trait_destroy.rs`)
    release an *owned* trait object: dtor then `free`. There is no shared form, so
-   a counted `dyn Widget` family has nowhere to release through. P2 splits:
-   **P2a** non-`dyn` families (the 15-line repro, a base/derived chain);
+   a counted `Widget` family has nowhere to release through. P2 splits:
+   **P2a** non-trait-typed families (the 15-line repro, a base/derived chain);
    **P2b** a shared form of the trait release (decrement, and at zero the
    tag-dispatched destructor, then free of the header-preceded block), which is
-   what `DataGrid.cells/spare` needs. Until P2b, a `dyn` family that would be
+   what `DataGrid.cells/spare` needs. Until P2b, a trait-typed family that would be
    counted files `Blocker::ForeignRepresentation` and keeps today's behaviour.
 5. **A new `Subject` needs a producer in the same commit.** The lint
    `subject-has-a-producer` rejects a variant nobody files, and the label test

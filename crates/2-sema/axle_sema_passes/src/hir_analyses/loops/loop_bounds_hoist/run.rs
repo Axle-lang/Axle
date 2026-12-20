@@ -96,7 +96,7 @@ impl ProgramFacts {
     /// Every body a call can run, or `None` when the set is not known to be
     /// whole.
     ///
-    /// A trait call reaches one body per implementer: the type arguments of the
+    /// A trait call reaches one body per declarer: the type arguments of the
     /// application are ignored, which only widens the set. The set is closed
     /// because the dispatch `switch` codegen emits is keyed on exactly these rows.
     pub(super) fn callees_of(&self, target: &HirCallTarget) -> Option<Vec<FunctionId>> {

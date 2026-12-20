@@ -10,8 +10,8 @@
 //! (E0729).
 //!
 //! Read-only over the program. A trait-typed value is not looked through:
-//! its implementor is chosen at run time, and refusing every trait value
-//! that crosses would refuse the implementors that hold neither.
+//! its declarer is chosen at run time, and refusing every trait value
+//! that crosses would refuse the declarers that hold neither.
 
 use std::collections::HashSet;
 
@@ -61,7 +61,7 @@ fn reaches_from(
     match ty {
         HirType::User(id) => reaches_user(program, *id, leaf, seen),
         // A trait-typed value is not looked through — the same reason the
-        // module states: its implementor is chosen at run time. An application's
+        // module states: its declarer is chosen at run time. An application's
         // arguments name what the *contract* carries, not storage the value
         // holds.
         HirType::TraitObject { .. } => false,

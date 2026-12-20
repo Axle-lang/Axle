@@ -107,7 +107,7 @@ fn test_decl_struct_simple() {
         fields: vec![],
         methods: vec![],
         generic_params: vec![],
-        implements: vec![],
+        traits: vec![],
         extern_abi: None,
         annotations: vec![],
     };
@@ -148,7 +148,7 @@ fn test_decl_struct_with_fields() {
         fields: vec![field1, field2],
         methods: vec![],
         generic_params: vec![],
-        implements: vec![],
+        traits: vec![],
         extern_abi: None,
         annotations: vec![],
     };
@@ -243,7 +243,7 @@ fn test_decl_enum() {
         backing: None,
         variants: vec![var_a, var_b],
         methods: vec![],
-        implements: vec![],
+        traits: vec![],
         raw_conversion: RawConversion::NotOffered,
     };
     let decl = Declaration::new(DeclarationKind::Enum(enm), Span::new(0, 20), NodeId::new(9));

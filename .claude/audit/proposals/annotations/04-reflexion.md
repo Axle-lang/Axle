@@ -39,7 +39,7 @@
   ────────────────────────────────────────────────────────────────
   Le type concret n'est connu qu'au runtime (récepteur derrière un trait).
   SURFACE = même module ; le type statique est un trait-object (dispatch RTTI) :
-    fn dump(x : dyn Entity) { for (f of fieldsOf(x)) { … } }
+    fn dump(x : Entity) { for (f of fieldsOf(x)) { … } }
                        │
                        ▼ sema émet une TABLE STATIQUE const, indexée par __type_id
   runtime: tid = load x.__type_id ; row = REFLECT_TABLE[tid] ; itère row.fields
@@ -134,12 +134,12 @@ The result: the generated code is **identical** to a serialisation written by ha
 
 ### 4.1 When (and only when) a table is emitted
 
-A runtime table is emitted **only** if sema detects a `fieldsOf(x)` site where `x` has a *statically unresolved* type (polymorphic receiver `dyn Entity`). The resolver then marks the reachable concrete types (via the `subclass_closure` **already computed** by `hir_analyses/dispatch/subclass_closure.rs`) as `reflect_runtime_required`.
+A runtime table is emitted **only** if sema detects a `fieldsOf(x)` site where `x` has a *statically unresolved* type (polymorphic receiver `Entity`). The resolver then marks the reachable concrete types (via the `subclass_closure` **already computed** by `hir_analyses/dispatch/subclass_closure.rs`) as `reflect_runtime_required`.
 
 ```
   Détection (sema)                       Émission (codegen, attr_emit/reflect_table.rs)
   ──────────────────                     ──────────────────────────────────────────────
-  fieldsOf(x)  où  x : dyn Entity        const REFLECT_TABLE : [TypeMeta; N] = [
+  fieldsOf(x)  où  x : Entity            const REFLECT_TABLE : [TypeMeta; N] = [
    └─ x type dynamique ?                    /* tid=User  */ TypeMeta { fields: &USER_FIELDS, … },
        └─ oui → closure des sous-types       /* tid=Order */ TypeMeta { fields: &ORDER_FIELDS, … },
            └─ marque {User, Order, …}      ];
@@ -198,7 +198,7 @@ fn from_row<T: Entity>(row : Row) : T {
 | Property | Mechanism | Guard |
 |---|---|---|
 | Static reflection = 0 runtime cost | sema unrolling + direct GEPs + DCE | invariant: no call to `getFields` / `fieldsOf` / `f.get` / `f.set` survives lowering in `-O0` mode |
-| No table emitted without dynamic use | detection `reflect_runtime_required` | `tools/watchdogs/check_no_reflect_table_without_use.sh` (planned, not in the tree): grep for an emitted table ⇒ at least one `fieldsOf` site on a `dyn` receiver must exist |
+| No table emitted without dynamic use | detection `reflect_runtime_required` | `tools/watchdogs/check_no_reflect_table_without_use.sh` (planned, not in the tree): grep for an emitted table ⇒ at least one `fieldsOf` site on a trait-typed receiver must exist |
 | Free runtime key | reuses the `__type_id` that every polymorphic class already carries | no new hidden field; `decl_types` unchanged |
 | No default layout table | offsets known at compile time | the table appears **only** in the dynamic regime |
 | No memory mess | `const` tables in `.rodata`, `axle_attr` forbid(unsafe) | `check_no_raw_ptr_outside_unsafe.sh` (existing) covers the dynamic store |
@@ -213,7 +213,7 @@ fn from_row<T: Entity>(row : Row) : T {
 | `axle_attr` (AttrSet on fn / field / class) | **within the mandate** | consolidation: carries information that is currently thrown away |
 | Re-routing `@link_name` / `@vectorize` / `@unroll` / `@derive` through the engine | **within the mandate (behaviour-preserving)** | no new surface, same behaviour |
 | `reflect/{fields,methods,query}` (sema views) | **within the mandate** | read-only queries, serve the LSP and prepare the rest |
-| Module surface `std::reflect` (`getFields<T>()`, `fieldsOf(obj)`, `getField<T>(name)`) + `dyn` | **DESIGNED, not enabled** | language feature → respects "no feature this time" |
+| Module surface `std::reflect` (`getFields<T>()`, `fieldsOf(obj)`, `getField<T>(name)`) | **DESIGNED, not enabled** | language feature → respects "no feature this time" |
 | Generic gate `getFields<T>()`: depends on the monomorphisation of **generic free functions** | **TO BE VALIDATED** | parseable (`generic_params` exists) but not exercised; safe fallback = facade class `Reflect<T>::fields()` (reuses class monomorphisation, proven like `Box<T>`). The instance gate `fieldsOf(obj)` depends on no generic |
 | Opt-in runtime table + `@Entity` / `@Column` | **DESIGNED, not enabled** | idem; becomes a handler plus a builtin once the foundation is laid |
 

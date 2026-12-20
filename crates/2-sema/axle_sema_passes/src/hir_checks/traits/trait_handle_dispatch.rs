@@ -1,4 +1,4 @@
-//! E0610 — a trait that is dispatched has a **handle-class** implementor.
+//! E0610 — a trait that is dispatched has a **handle-class** declarer.
 //!
 //! A stdlib handle class's instances are `i64` registry indices: the Axle value
 //! *is* the index. Trait dispatch is a `switch` over the `__type_id` a receiver
@@ -8,7 +8,7 @@
 //!
 //! # Why the refusal is on the dispatch, not the declaration
 //!
-//! `implements` on a handle class is load-bearing: `Socket` and its streams
+//! The `: Closeable` clause on a handle class is load-bearing: `Socket` and its streams
 //! declare `: Closeable`, which
 //! [`closeable_check`](crate::hir_checks::closeable_check) reads to know an
 //! unreleased local is a leak.
@@ -17,7 +17,7 @@
 //! remove that check to prevent a call nobody makes.
 //!
 //! The gate is the pair: a call site dispatching through a trait, and an
-//! implementor it can reach whose receiver is a handle. A call reaches the
+//! declarer it can reach whose receiver is a handle. A call reaches the
 //! classes serving its receiver's trait, so a stream dispatching `close` does
 //! not reach `Process` even though both are `Closeable`. Without it the pair fails in
 //! `module.verify()` as `Call parameter type does not match function
@@ -78,7 +78,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // An unresolved name is a table inconsistency, not a user error; report what is known.
         let class_name = type_name(&program.types, class_id).unwrap_or("<class>");
         let trait_name = type_name(&program.types, trait_id).unwrap_or("<trait>");
-        errors.push(SemanticError::handle_class_implements_trait(
+        errors.push(SemanticError::handle_class_declares_trait(
             class_name, trait_name, span,
         ));
     }
@@ -88,7 +88,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// call site that does.
 ///
 /// Read off the calls, not `trait_dispatch_rows`: a row exists for every
-/// implementor, but only a call forces the two conventions to meet, and only
+/// declarer, but only a call forces the two conventions to meet, and only
 /// on the classes it can reach (`HirProgram::trait_call_classes`, the classes
 /// serving the receiver's trait). The call site is the span, since a
 /// synthesised handle class has no declaration here.
@@ -201,9 +201,9 @@ mod tests {
     }
 
     /// The rejected shape: a call dispatches through the trait, and the
-    /// implementor is a handle.
+    /// declarer is a handle.
     #[test]
-    fn test_dispatched_trait_with_a_handle_implementor_is_rejected() {
+    fn test_dispatched_trait_with_a_handle_declarer_is_rejected() {
         let mut errors = Vec::new();
         check(&program_with(true), &mut errors);
         assert_eq!(errors.len(), 1, "expected one E0610, got: {errors:?}");
@@ -217,7 +217,7 @@ mod tests {
     /// the declaration would take that check away to prevent a call nobody
     /// makes.
     #[test]
-    fn test_undispatched_trait_with_a_handle_implementor_is_accepted() {
+    fn test_undispatched_trait_with_a_handle_declarer_is_accepted() {
         let mut errors = Vec::new();
         check(&program_with(false), &mut errors);
         assert!(
@@ -247,7 +247,7 @@ mod tests {
 
     /// A second handle class implementing `trait_id`, registered as a stdlib
     /// handle and given the dispatch row the vtable build would have written.
-    fn register_handle_implementor(p: &mut HirProgram, trait_id: TypeId) -> TypeId {
+    fn register_handle_declarer(p: &mut HirProgram, trait_id: TypeId) -> TypeId {
         let class_id = p.push_type(HirTypeDef::Class {
             name: "NativeSource".into(),
             base: None,
@@ -269,7 +269,7 @@ mod tests {
     /// The verdict is on the pair: a handle set that does not name the class
     /// holding the dispatched trait's row leaves that row alone.
     #[test]
-    fn test_dispatched_trait_with_a_non_handle_implementor_is_accepted() {
+    fn test_dispatched_trait_with_a_non_handle_declarer_is_accepted() {
         const UNRELATED_CLASS: u32 = 99;
         let mut p = program_with(true);
         p.stdlib_handle_classes.clear();
@@ -279,7 +279,7 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
     }
 
-    /// A dispatch through a trait the handle class does not implement leaves
+    /// A dispatch through a trait the handle class does not declare leaves
     /// that class alone: only a row for the dispatched trait is a conflict.
     #[test]
     fn test_dispatch_through_an_unrelated_trait_is_accepted() {
@@ -306,13 +306,13 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
     }
 
-    /// One E0610 per offending pair: two handle implementors of a dispatched trait
+    /// One E0610 per offending pair: two handle declarers of a dispatched trait
     /// are two conflicts, not one report folded over the trait.
     #[test]
-    fn test_dispatched_trait_with_two_handle_implementors_emits_two_e0610() {
+    fn test_dispatched_trait_with_two_handle_declarers_emits_two_e0610() {
         let mut p = program_with(true);
         let sink = TypeId::new(0);
-        register_handle_implementor(&mut p, sink);
+        register_handle_declarer(&mut p, sink);
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert_eq!(errors.len(), 2, "{errors:?}");
@@ -322,7 +322,7 @@ mod tests {
         );
     }
 
-    /// The row is what the vtable build wrote for a real implementor; with no row
+    /// The row is what the vtable build wrote for a real declarer; with no row
     /// the handle class has no dispatch to conflict with, so nothing is reported.
     #[test]
     fn test_dispatched_trait_without_a_dispatch_row_is_accepted() {

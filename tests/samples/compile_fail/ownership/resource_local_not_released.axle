@@ -1,8 +1,8 @@
 // EXPECT_ERROR: E0511
 // A local holding a resource must be released before it goes out of scope.
 //
-// `Closeable` is a reserved trait name and `close` its reserved release, the
-// way `AutoCloseable` is in Java. A class that implements it owns something the
+// `Closeable` is a reserved trait name and `close` its reserved release. A
+// class that declares it owns something the
 // compiler insists is released before the binding leaves scope.
 //
 // This sample is what proves the check still fires at all: E0511 going quiet

@@ -124,24 +124,24 @@ pub const NULL_PATTERN_SCRUTINEE_NOT_PTR: &str =
 pub const NONEXHAUSTIVE_MATCH_PANIC: &str = "non-exhaustive match: scrutinee did not match any arm";
 
 /// Runtime panic message for the trait-dispatch `switch` default arm.
-/// Conformance (`hir_checks::trait_conformance`) makes the implementor
+/// Conformance (`hir_checks::trait_conformance`) makes the declarer
 /// set exhaustive, so no `__type_id` outside it can reach the default;
 /// should the `trait_dispatch_rows` table ever drift from the live class set,
 /// this surfaces a diagnostic instead of LLVM `unreachable` UB.
 pub const TRAIT_DISPATCH_NO_MATCH_PANIC: &str =
-    "trait dispatch: receiver __type_id matched no implementor (vtable drift)";
+    "trait dispatch: receiver __type_id matched no declarer (vtable drift)";
 
 /// Runtime panic message for the `Trait` teardown `switch` default arm.
 /// Sema derives the arm set from `trait_impl_closure`, so a tag outside it
 /// means the analysis and the emitted module disagree — a diagnostic rather
 /// than LLVM `unreachable` UB.
 pub const TRAIT_DROP_NO_MATCH_PANIC: &str =
-    "trait teardown: object __type_id matched no implementor (implementer closure drift)";
+    "trait teardown: object __type_id matched no declarer (declarer closure drift)";
 
-/// A trait teardown reached codegen with no implementer at all: a `Trait`
+/// A trait teardown reached codegen with no declarer at all: a `Trait`
 /// value can only exist through one, so the class set is empty on a drift.
 pub const TRAIT_DROP_NO_IMPLEMENTORS: &str =
-    "trait teardown has no implementer (a dyn value cannot exist without one)";
+    "trait teardown has no declarer (a trait-typed value cannot exist without one)";
 
 /// `Or`-pattern emitted with zero branches — sema bug, would
 /// otherwise compile to a match arm that never fires.

@@ -180,7 +180,7 @@ fn lane_store_ir(target: StoreTarget) -> String {
                 visibility: Visibility::Public,
             },
         ],
-        implements: vec![],
+        traits: vec![],
         methods: vec![],
         span: Span::dummy(),
         type_params: Vec::new(),

@@ -63,7 +63,7 @@ fn enum_and_class_hir() -> (HirProgram, TypeId, TypeId) {
     let enum_id = hir.add_type(HirTypeDef::Enum {
         name: "Color".into(),
         backing: HirType::I32,
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         variants: vec![
             HirEnumVariant {

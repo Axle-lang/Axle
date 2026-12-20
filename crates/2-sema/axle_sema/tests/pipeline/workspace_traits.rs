@@ -2,8 +2,8 @@
 //!
 //! A trait's default body lives on its declaration, and a dependency's
 //! declaration is gone once its crate has been lowered. These tests read what
-//! the dependent crate's implementers end up with — a graft, a dispatch row —
-//! for each kind of implementer and each way the trait is reached, and what a
+//! the dependent crate's declarers end up with — a graft, a dispatch row —
+//! for each kind of declarer and each way the trait is reached, and what a
 //! default the dependent crate cannot carry is reported as.
 
 use axle_hir_core::ids::{CrateId, FunctionId, TypeId};
@@ -104,9 +104,9 @@ fn returned_int(f: &HirFunction) -> Option<i128> {
         .or_else(|| f.body.result.as_deref().and_then(|e| literal(&e.kind)))
 }
 
-fn row(hir: &HirProgram, trait_id: TypeId, implementer: TypeId) -> Vec<FunctionId> {
+fn row(hir: &HirProgram, trait_id: TypeId, declarer: TypeId) -> Vec<FunctionId> {
     hir.trait_dispatch_rows
-        .get(&(trait_id, implementer))
+        .get(&(trait_id, declarer))
         .cloned()
         .unwrap_or_else(|| panic!("no dispatch row for the pair"))
 }
@@ -177,7 +177,7 @@ class Mine : Widget {
     assert_eq!(row(&hir, widget, mine)[1], own);
 }
 
-/// Two implementers in the dependent crate each get their own graft and row.
+/// Two declarers in the dependent crate each get their own graft and row.
 #[test]
 fn test_two_dependent_classes_each_get_a_graft_and_a_row() {
     let hir = analyze_clean(
@@ -199,7 +199,7 @@ class Second : Widget { pub fn measure(self) : i32 { return 3; } }
             graft
         })
         .collect();
-    assert_ne!(grafts[0], grafts[1], "a graft is per implementer");
+    assert_ne!(grafts[0], grafts[1], "a graft is per declarer");
 }
 
 /// A subclass of a dependent class reaches the base's graft through its chain.
@@ -248,7 +248,7 @@ class Mine : Widget {
 }
 
 /// A struct of the dependent crate takes the dependency's default too: the
-/// mechanism is the trait's, not the implementer kind's.
+/// mechanism is the trait's, not the declarer kind's.
 #[test]
 fn test_dependent_struct_inherits_a_default_of_a_dependency_trait() {
     let hir = analyze_clean(
@@ -288,7 +288,7 @@ enum Mode : Widget {
 }
 
 /// A default whose body calls a free function of the trait's crate cannot be
-/// read in the implementer's namespace: it is refused at the implementer, and
+/// read in the declarer's namespace: it is refused at the declarer, and
 /// no second diagnostic about a missing row follows.
 #[test]
 fn test_dependency_default_naming_a_free_function_is_refused_not_dropped() {
@@ -318,7 +318,7 @@ class Mine : Widget { pub fn measure(self) : i32 { return 7; } }
     );
 }
 
-/// A generic dependency trait binds its parameters per implementer; its resolved
+/// A generic dependency trait binds its parameters per declarer; its resolved
 /// contract cannot stand in for the body's signature, so the default is refused.
 #[test]
 fn test_generic_dependency_trait_default_is_refused_with_its_reason() {

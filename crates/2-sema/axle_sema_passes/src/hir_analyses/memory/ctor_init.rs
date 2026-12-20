@@ -1137,7 +1137,7 @@ mod tests {
                     visibility: Visibility::Public,
                 },
             ],
-            implements: vec![],
+            traits: vec![],
             methods: vec![],
             span: sp(),
             type_params: Vec::new(),

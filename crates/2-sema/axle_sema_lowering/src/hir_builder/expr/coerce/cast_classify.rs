@@ -1,7 +1,7 @@
 //! What a cast between two user types, or over a `T | null`, may be.
 //!
 //! The pairs whose answer needs the program: a class hierarchy, a trait's
-//! implementers, the representation a nullable was given. A pair the two types
+//! declarers, the representation a nullable was given. A pair the two types
 //! decide alone is [`CastKind::between`]'s.
 //!
 //! Entry: two resolved `HirType`s and the lowering context. Exit: a kind, a
@@ -40,7 +40,7 @@ pub(super) enum UserCastReject {
 /// its base chain). Returns:
 ///
 /// * `Some(Accept(Reinterpret))` for identity or a **statically-known**
-///   upcast (a subclass to an ancestor, a class to a trait it implements,
+///   upcast (a subclass to an ancestor, a class to a trait it declares,
 ///   a sub-trait to a super-trait it extends) — the object pointer and
 ///   its tag are unchanged, only the static view widens.
 /// * `Some(Reject(Downcast))` when the cast is sound only at runtime —
@@ -78,7 +78,7 @@ pub(super) fn classify_user_cast(
     }
     // A trait sits on at least one side — a capability relationship, not a
     // `base` chain. A statically-known capability (the source provably
-    // implements the trait target, or a sub-trait extends the super-trait
+    // declares the trait target, or a sub-trait extends the super-trait
     // target) is a safe upcast reinterpret; `is_subclass_or_same` already
     // consults the implements / extends graph for a trait `sup`.
     if to_trait && ctx.is_subclass_or_same(from_id, to_id) {

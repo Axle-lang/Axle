@@ -56,7 +56,7 @@ impl SemanticError {
 
     def_error!(
         impl_duplicate(target: &str, trait_name: &str) = E0783,
-        "`{target}` implements `{trait_name}` more than once",
+        "`{target}` declares `{trait_name}` more than once",
         hint = "Remove the extra impl block, or the `: {trait_name}` clause that repeats it."
     );
 

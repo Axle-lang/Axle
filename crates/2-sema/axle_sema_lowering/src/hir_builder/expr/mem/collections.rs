@@ -48,11 +48,11 @@ pub(crate) enum LiteralStorage {
 ///
 /// When the declared element type is a **trait object** (`Trait[]`),
 /// each element is coerced into the trait slot exactly as a call argument
-/// would be: a class implementer flows in as its object pointer,
+/// would be: a class declarer flows in as its object pointer,
 /// a struct / enum / primitive is boxed via [`try_box_coercion`]. The
 /// array's element type is then the trait itself, so a later `arr[i].m()`
 /// dispatches dynamically off the loaded object's `__type_id`. A
-/// non-implementer element is rejected with the element-type diagnostic.
+/// non-declarer element is rejected with the element-type diagnostic.
 ///
 /// With any other declared element type the literal stays homogeneous and
 /// the declared type is the element type: every element is lowered into it,
@@ -228,15 +228,15 @@ pub(super) fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
 }
 
 /// Coerce each element of a `Trait[]` literal into the trait slot:
-/// box a value type / primitive, pass a class implementer
-/// through untouched, and reject a non-implementer with the element-type
+/// box a value type / primitive, pass a class declarer
+/// through untouched, and reject a non-declarer with the element-type
 /// diagnostic (the same E0001 a heterogeneous literal raises, the expected
 /// type being the trait).
 fn coerce_trait_elements(ctx: &mut LowerCtx, elems: &mut [HirExpr], trait_ty: &HirType) {
     for e in elems.iter_mut() {
         // A struct / enum / primitive is boxed into a tagged class-box so
         // it carries the `__type_id` header trait dispatch reads; a class
-        // implementer is left as its own object pointer.
+        // declarer is left as its own object pointer.
         if try_box_coercion(ctx, e, trait_ty) {
             continue;
         }

@@ -51,7 +51,6 @@ pub const KEYWORDS: &[&str] = &[
     "mut",
     "own",
     "extern",
-    "dyn",
     // Visibility
     "pub",
     // OOP

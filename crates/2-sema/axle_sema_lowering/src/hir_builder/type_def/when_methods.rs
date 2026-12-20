@@ -1,4 +1,4 @@
-//! `when T : Bound { fn … }` conditional-method group lowering.
+//! `when T is Bound { fn … }` conditional-method group lowering.
 //!
 //! Pass 3 entry point invoked from `pre_passes::lower_decls::on_class`, inside
 //! the class's type-parameter scope. Each gated method is lowered exactly
@@ -34,7 +34,7 @@ struct ResolvedWhen<'a> {
     block: &'a WhenBlock,
 }
 
-/// Lower every `when T : Bound { … }` group of `c` into template methods
+/// Lower every `when T is Bound { … }` group of `c` into template methods
 /// recorded on `ctx.program.class_when_methods`. No-op for a class with no
 /// gated group.
 pub(in crate::hir_builder) fn lower_when_methods(

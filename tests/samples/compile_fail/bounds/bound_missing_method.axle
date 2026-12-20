@@ -1,7 +1,6 @@
 // EXPECT_ERROR: E0601
-// `NoDraw` has no `draw()`, so it neither satisfies nor structurally
-// conforms to `Drawable` — `Holder<NoDraw>` violates the `<T: Drawable>`
-// bound at instantiation.
+// `NoDraw` does not declare `: Drawable`, so `Holder<NoDraw>` violates the
+// `<T: Drawable>` bound at instantiation.
 trait Drawable {
     fn draw(self) : i32;
 }

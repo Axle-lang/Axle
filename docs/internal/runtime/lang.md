@@ -89,13 +89,13 @@ Collapsing them is what made a double `close()` heap corruption: the call the co
 
 Guard: `tools/watchdogs/check_handle_release_is_compiler_owned.sh` holds them apart in both directions.
 
-Used by `try (r : T = init; …) { … }`: the lowering desugars the statement to `{ let r = init; defer r.close(); … body }`, so every implementer is a valid try-resource binding that auto-closes on scope exit.
+Used by `try (r : T = init; …) { … }`: the lowering desugars the statement to `{ let r = init; defer r.close(); … body }`, so every declarer is a valid try-resource binding that auto-closes on scope exit.
 
 Method: `close() : void ! IOException` (the `!` effect annotation marks `close()` as able to throw `IOException`).
 
-Direct implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `Socket`, `ServerSocket`, `SocketInputStream`, `SocketOutputStream`, `Process`, `Pattern`. Three traits lift the contract to a whole family:
+Direct declarers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `Socket`, `ServerSocket`, `SocketInputStream`, `SocketOutputStream`, `Process`, `Pattern`. Three traits lift the contract to a whole family:
 
-| Trait | Implementers |
+| Trait | Declarers |
 |---|---|
 | `InputStream : Closeable` | `FileInputStream`, `ByteArrayInputStream` |
 | `OutputStream : Closeable` | `FileOutputStream`, `ByteArrayOutputStream` |

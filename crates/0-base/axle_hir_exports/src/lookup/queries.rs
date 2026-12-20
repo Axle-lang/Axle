@@ -64,7 +64,7 @@ impl StdlibMetadata {
     }
 
     /// Locate a trait by module + name. Used by user-compilation
-    /// sema to validate `class X implements Y` against the stdlib
+    /// sema to validate `class X : Y` against the stdlib
     /// declaration and to type-check arguments of functions taking
     /// a trait receiver.
     pub fn lookup_trait(&self, module: &str, name: &str) -> Option<&HirTraitExport> {

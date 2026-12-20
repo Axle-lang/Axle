@@ -1,7 +1,7 @@
 //! Trait-method lowering: impl-block bodies and grafted trait defaults.
 //!
 //! These lower a trait method body (a `method => body` arm, or a default
-//! grafted onto an implementer that omits the method) into a `HirFunction`,
+//! grafted onto a declarer that omits the method) into a `HirFunction`,
 //! injecting the receiver in the shape the concrete kind demands — a pointer
 //! `self` for a class default or a struct, a by-value `self` for a primitive,
 //! enum or string.
@@ -85,7 +85,7 @@ pub(crate) fn convert_impl_method(
     builder.build(body)
 }
 
-/// Lower a trait's default method body grafted onto an implementer `owner` that
+/// Lower a trait's default method body grafted onto a declarer `owner` that
 /// omitted the method. The receiver takes the shape the owner's kind demands: a
 /// class or struct by pointer (`self : HeapOwned<User(owner)>`, carrying the
 /// contract's declared ownership and pinned on the owner so `self.<field>` and
@@ -167,11 +167,11 @@ pub(crate) struct DependencyDefault<'a> {
     pub serves: TypeId,
 }
 
-/// Lower a default body whose trait another crate declares, onto its implementer.
+/// Lower a default body whose trait another crate declares, onto its declarer.
 ///
 /// The signature is the trait's **resolved contract**, not its source: the types
 /// it names (`Context`, `UiEvent`) are written in the declaring crate's
-/// namespace, where the implementer's crate may import none of them. Only the
+/// namespace, where the declarer's crate may import none of them. Only the
 /// body is lowered here, and the caller has already refused any body whose names
 /// would also be read in the wrong namespace.
 pub(crate) fn convert_dependency_default_method(

@@ -27,11 +27,11 @@ const RELEASE: &str = "release_dyn";
 const SHARED_DESTROY: &str = "trait_destroy";
 /// The destructor's name as the module spells it.
 const DTOR: &str = "Cell::__dtor";
-/// The implementer with a destructor, as the module names it.
+/// The declarer with a destructor, as the module names it.
 const CELL: &str = "Cell";
-/// The implementer without one.
+/// The declarer without one.
 const PLAIN: &str = "Plain";
-/// How many classes implement the fixture trait.
+/// How many classes declare the fixture trait.
 const IMPLEMENTERS: usize = 2;
 
 fn sp() -> Span {
@@ -134,7 +134,7 @@ fn trait_release_function(name: &str, shape: TypeId, nullable: bool) -> HirFunct
     }
 }
 
-/// The fixture trait with its implementers, before any release is added.
+/// The fixture trait with its declarers, before any release is added.
 struct ShapeProgram {
     hir: HirProgram,
     shape: TypeId,
@@ -229,21 +229,18 @@ fn test_emit_dispatch_reads_the_tag_from_the_start_of_the_object() {
     );
 }
 
-/// One arm per implementer of the trait's closure: a missing arm would send
+/// One arm per declarer of the trait's closure: a missing arm would send
 /// a live class to the abort.
 #[test]
-fn test_emit_dispatch_switch_has_one_case_per_implementer() {
+fn test_emit_dispatch_switch_has_one_case_per_declarer() {
     let body = function_body(&inline_release_ir(), RELEASE);
     let cases = lines_holding(&body, &format!("label %{}", labels::LL_TRAIT_DROP_CASE));
-    assert_eq!(
-        cases, IMPLEMENTERS,
-        "one case per implementer — body:\n{body}"
-    );
+    assert_eq!(cases, IMPLEMENTERS, "one case per declarer — body:\n{body}");
 }
 
 /// Each case is keyed by the runtime tag its class stamped on allocation.
 #[test]
-fn test_emit_dispatch_cases_are_keyed_by_the_implementers_rtti_tags() {
+fn test_emit_dispatch_cases_are_keyed_by_the_declarers_rtti_tags() {
     let body = function_body(&inline_release_ir(), RELEASE);
     for class in [CELL, PLAIN] {
         let tag = rtti::tag_for_name(class) as i32;
@@ -328,10 +325,10 @@ fn test_emit_dispatch_default_arm_aborts_with_the_drift_message() {
     );
 }
 
-/// A `dyn` value cannot exist without an implementer, so an empty closure is
+/// A trait-typed value cannot exist without a declarer, so an empty closure is
 /// a refusal naming the drift, not an empty `switch`.
 #[test]
-fn test_emit_dispatch_trait_without_implementers_is_refused_with_a_typed_error() {
+fn test_emit_dispatch_trait_without_declarers_is_refused_with_a_typed_error() {
     let ShapeProgram { mut hir, shape, .. } = shape_program(false);
     hir.trait_impl_closure.remove(&shape);
     hir.push_function(trait_release_function(RELEASE, shape, false));

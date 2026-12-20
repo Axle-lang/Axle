@@ -29,13 +29,13 @@ pub const LL_TRAIT_DISPATCH_MERGE: &str = "trait.merge";
 pub const LL_TRAIT_DISPATCH_DEFAULT: &str = "trait.default";
 pub const LL_TRAIT_DISPATCH_VAL: &str = "trait.val";
 /// Call-site label for the `axle_panic_msg` abort emitted on the
-/// switch's default arm (a receiver tag outside the implementor set —
+/// switch's default arm (a receiver tag outside the declarer set —
 /// `trait_dispatch_rows` drift).
 pub const LL_TRAIT_DISPATCH_ABORT: &str = "trait.dispatch.abort";
 
 /// Base name for a trait-dispatch case block. `TagSwitch` appends the arm's
 /// index, so the blocks read `trait.case.0`, `trait.case.1`, … in the order
-/// the implementor rows were opened.
+/// the declarer rows were opened.
 pub const LL_TRAIT_CASE: &str = "trait.case";
 
 // ── Trait teardown (RTTI switch on an owned `Trait` value) ────────────
@@ -43,7 +43,7 @@ pub const LL_TRAIT_DROP_TAG_LOAD: &str = "trait.drop.tag";
 pub const LL_TRAIT_DROP_CASE: &str = "trait.drop.case";
 pub const LL_TRAIT_DROP_MERGE: &str = "trait.drop.merge";
 pub const LL_TRAIT_DROP_DEFAULT: &str = "trait.drop.default";
-/// The `axle_panic_msg` abort on a tag outside the implementer closure —
+/// The `axle_panic_msg` abort on a tag outside the declarer closure —
 /// the sema/codegen drift `trait_impl_closure` rules out.
 pub const LL_TRAIT_DROP_ABORT: &str = "trait.drop.abort";
 pub const LL_TRAIT_DROP_IS_NULL: &str = "trait.drop.is_null";

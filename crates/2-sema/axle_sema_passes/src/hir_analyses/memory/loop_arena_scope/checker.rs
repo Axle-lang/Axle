@@ -66,7 +66,7 @@ impl Checker<'_> {
     /// A position only lends its argument when the callee keeps nothing of it
     /// and the call's value (`result`) is a number, a `bool`, a `char` or
     /// `void`, which cannot name it ([`OwnershipFacts::lends_arg`]). An
-    /// unresolved callee, a trait slot one implementer of which keeps the
+    /// unresolved callee, a trait slot one declarer of which keeps the
     /// value, an `own` or parked parameter, an `async` callee and a move into a
     /// container all keep it.
     fn call_keeps_an_arena_arg(&self, call: &HirCallExpr, result: &HirType) -> bool {

@@ -83,7 +83,7 @@ what it releases, whichever statement carries it.
 | A named… | keeps | and names |
 |---|---|---|
 | class, struct or enum | its destructors | the types of its fields and payloads, its base, its subclasses |
-| trait | every implementer's dispatch row, the impl-block and default bodies, the box shims, the shared dispatcher and destroyer | every implementer |
+| trait | every declarer's dispatch row, the impl-block and default bodies, the box shims, the shared dispatcher and destroyer | every declarer |
 
 ## Which way it errs
 
@@ -121,7 +121,7 @@ reader can meet a function stamped unreached that still carries code.
   one is judged, an uncalled function of the built crate is judged and so is
   what it calls, and a destructor reached through a type is kept.
 - `crates/2-sema/axle_sema/tests/pipeline/reach.rs`: a function no path runs is
-  stamped and bodiless; a trait call keeps every implementer and an unmentioned
+  stamped and bodiless; a trait call keeps every declarer and an unmentioned
   trait none; a destructor keeps what it calls; a function taken as a value is
   kept; a program without an entry point and an inspection run drop nothing;
   an unreached generic instance does not stand for its siblings.
@@ -136,7 +136,7 @@ reader can meet a function stamped unreached that still carries code.
 | The steps before the first verdict — destructor synthesis, object sharing, the pre-check transforms, the string passes — still walk every body | Kept: some of them mint the calls the closure must see |
 | The built crate's unreached bodies are walked by the checks | Kept: a function nobody calls is still refused when it is wrong |
 | No artefact shows the IR of the pruned pipeline: `--emit=llvm` keeps every body, so the IR floors of the benchmarks measure the unpruned program | Open in the ledger |
-| The trait rule keeps every implementer of a trait that is named, constructed or not | Accepted: the dispatch `switch` names each of them |
+| The trait rule keeps every declarer of a trait that is named, constructed or not | Accepted: the dispatch `switch` names each of them |
 
 ## See also
 

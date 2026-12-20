@@ -49,12 +49,10 @@ impl HirTypeDef {
     /// The traits a definition lists as implemented — the ones a call through a
     /// trait slot may select one of its methods for. Empty for a trait and an
     /// alias.
-    pub fn implemented_traits(&self) -> &[TypeId] {
+    pub fn declared_traits(&self) -> &[TypeId] {
         match self {
             HirTypeDef::Class { traits, .. } | HirTypeDef::Exception { traits, .. } => traits,
-            HirTypeDef::Struct { implements, .. } | HirTypeDef::Enum { implements, .. } => {
-                implements
-            }
+            HirTypeDef::Struct { traits, .. } | HirTypeDef::Enum { traits, .. } => traits,
             HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => &[],
         }
     }
@@ -81,7 +79,7 @@ impl HirTypeDef {
             DeclaredKind::Struct => HirTypeDef::Struct {
                 name,
                 fields: Vec::new(),
-                implements: Vec::new(),
+                traits: Vec::new(),
                 methods: Vec::new(),
                 type_params: Vec::new(),
                 type_args: Vec::new(),
@@ -123,7 +121,7 @@ impl HirTypeDef {
                 // completed table, which is the only place it is true.
                 backing: axle_hir_core::ty::HirType::I32,
                 variants: Vec::new(),
-                implements: Vec::new(),
+                traits: Vec::new(),
                 methods: Vec::new(),
                 span,
             },
@@ -236,7 +234,7 @@ mod tests {
         HirTypeDef::Struct {
             name: "Pair<i32>".into(),
             fields: Vec::new(),
-            implements: Vec::new(),
+            traits: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
             type_args: Vec::new(),

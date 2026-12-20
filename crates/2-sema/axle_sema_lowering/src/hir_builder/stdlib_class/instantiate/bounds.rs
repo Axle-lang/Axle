@@ -18,7 +18,6 @@ use axle_hir_core::naming;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_hir::program;
-use axle_hir::program::collect_trait_closure;
 use axle_hir::program::HirTypeDef;
 
 use crate::error::SemanticError;
@@ -107,121 +106,9 @@ pub(super) fn verify(
                 ));
                 return false;
             }
-            if let Some(method) = structural_default_reliance(ctx, arg, bound) {
-                let class_name = arg_class_id(arg)
-                    .map(|c| ctx.pretty_type_id(c))
-                    .unwrap_or_else(|| ctx.pretty_type(arg));
-                let trait_name = ctx.pretty_type_id(bound);
-                ctx.errors.push(SemanticError::relies_on_structural_default(
-                    &class_name,
-                    &trait_name,
-                    &method,
-                    span,
-                ));
-                return false;
-            }
-            graft_structural_impl(ctx, arg, bound);
         }
     }
     true
-}
-
-/// When a class argument provides a real body for *every* contract method of
-/// `bound` (`class_provides_all_trait_methods`) but never wrote
-/// `implements Bound`, record the implicit `implements` so
-/// `hir_analyses::trait_dispatch_rows` builds a complete `(bound, class)` dispatch
-/// row for it. Without this a bounded call lowered to
-/// `HirCallTarget::TraitMethod` reaches codegen with no row for the receiver's
-/// `__type_id` and aborts at the dispatch's default arm.
-///
-/// A class that omits a contract method and leans on the trait's *default* is
-/// **not** grafted here — it never gets an implicit row, because the default
-/// body is grafted only for a *declared* implementor (`type_def/trait_default`).
-/// Such a class is rejected upstream in [`verify`] with E0606
-/// ([`structural_default_reliance`]), so the only structural class that reaches
-/// this graft provides a complete row.
-fn graft_structural_impl(ctx: &mut LowerCtx, arg: &HirType, bound: TypeId) {
-    let Some(class_id) = arg_class_id(arg) else {
-        return;
-    };
-    // Already a declared implementor (directly or through a base) — the row
-    // builds from the declared `traits` list; nothing to add.
-    if program::class_implements(&ctx.program.types, class_id, bound) {
-        return;
-    }
-    let provides_all = ctx
-        .program
-        .class_provides_all_trait_methods(class_id, bound);
-    if !provides_all {
-        return;
-    }
-    if let Some((_, HirTypeDef::Class { traits, .. })) =
-        ctx.program.types.get_mut(class_id.0 as usize)
-    {
-        if !traits.contains(&bound) {
-            traits.push(bound);
-        }
-    }
-}
-
-/// `Some(method)` when class argument `arg` satisfies `bound` only through
-/// *structural* conformance and leans on a trait *default* for at least one
-/// method it omits, without an explicit `implements`. `method` names that
-/// omitted, defaulted slot.
-///
-/// Inheriting a trait default by pure structural shape is not permitted: the
-/// default body is lowered per-class only for a *declared* implementor
-/// (`type_def/trait_default`), so a structural class that omits the slot gets
-/// no `(bound, class)` vtable row. A bounded call lowered to
-/// `HirCallTarget::TraitMethod` would then reach the dispatch's default arm and
-/// abort at runtime with no diagnostic. [`verify`] rejects this with E0606.
-///
-/// `None` when `arg` is not a class, declares `implements bound` (the declared
-/// path grafts the default), does not conform structurally (E0601 already
-/// fired), or provides a real body for every contract method (a complete row
-/// grafts via [`graft_structural_impl`]).
-fn structural_default_reliance(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> Option<String> {
-    let class_id = arg_class_id(arg)?;
-    // A declared implementor inherits the default through the declared-graft
-    // path; only the implicit structural class is the hole.
-    if program::class_implements(&ctx.program.types, class_id, bound) {
-        return None;
-    }
-    let conforms = ctx.program.class_satisfies_trait(class_id, bound);
-    let provides_all = ctx
-        .program
-        .class_provides_all_trait_methods(class_id, bound);
-    if !conforms || provides_all {
-        return None;
-    }
-    first_defaulted_omitted_method(ctx, class_id, bound)
-}
-
-/// The name of the first contract method (across `bound`'s closure) that
-/// `class_id` omits while the trait supplies a default for it — the slot the
-/// structural conformance leans on. `None` when no such slot exists.
-fn first_defaulted_omitted_method(
-    ctx: &LowerCtx,
-    class_id: TypeId,
-    bound: TypeId,
-) -> Option<String> {
-    let mut ifaces: Vec<TypeId> = Vec::new();
-    collect_trait_closure(&ctx.program, bound, &mut ifaces);
-    for iface in ifaces {
-        let HirTypeDef::Trait { methods, .. } = ctx.program.type_def(iface) else {
-            continue;
-        };
-        for m in methods {
-            let omitted = ctx
-                .program
-                .trait_slot_member(class_id, iface, &m.name)
-                .is_none();
-            if m.has_default && omitted {
-                return Some(m.name.clone());
-            }
-        }
-    }
-    None
 }
 
 /// `Some(elem)` when the template is a carried-body collection and an argument
@@ -410,25 +297,24 @@ fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
     })
 }
 
-/// Does concrete type `arg` satisfy trait `bound`? A type satisfies a bound
-/// four ways, any of which is enough:
+/// Does concrete type `arg` satisfy trait `bound`? A type is granted a trait
+/// by a declaration, never by the shape of its methods; three declarations
+/// count, any of which is enough:
 ///
-/// - **`implements`** — a class that declares (transitively) `implements
-///   Bound`.
+/// - **a class header** — a class that lists `: Bound`, directly or through a
+///   base or a supertrait.
 /// - **a value type's header** — a struct or enum naming `Bound` (transitively)
 ///   in its `:` list.
 /// - **impl block** — `arg` is one of the exact types an `impl Bound for …`
 ///   block gives the trait; this is how a primitive (`i32`) satisfies a bound.
-/// - **structural** — a class whose method shape matches the trait contract,
-///   even without an explicit `implements`.
 ///
 /// Shared by the class-level bound check ([`verify`]) and the conditional
-/// `when T : Bound` materialisation gate so both decide bound satisfaction
+/// `when T is Bound` materialisation gate so both decide bound satisfaction
 /// identically.
 pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
     let arg_class = arg_class_id(arg);
     let by_impl = arg_class
-        .map(|c| program::class_implements(&ctx.program.types, c, bound))
+        .map(|c| program::class_declares_trait(&ctx.program.types, c, bound))
         .unwrap_or(false);
     let by_header = match arg {
         HirType::User(id) => ctx.program.value_type_trait_closure(*id).contains(&bound),
@@ -439,6 +325,5 @@ pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
         .trait_impl_targets
         .get(&bound)
         .is_some_and(|targets| targets.iter().any(|t| t == arg));
-    let by_struct = arg_class.is_some_and(|c| ctx.program.class_satisfies_trait(c, bound));
-    by_impl || by_header || by_impl_block || by_struct
+    by_impl || by_header || by_impl_block
 }

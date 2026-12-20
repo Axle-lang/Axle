@@ -1,16 +1,14 @@
-//! Structural trait conformance — whether a class provides a matching body for
-//! every method a trait's closure declares.
+//! Contract matching — whether a class method honours the signature a trait
+//! declares for it.
 //!
-//! Entry: a program whose type table and trait edges are registered. Exit: a
-//! yes or no, with no diagnostic. Read by the lowering, which admits a class
-//! under a generic bound by shape, and by the conformance check, which reports
-//! the slot that fails, so both read a signature one way.
+//! Entry: a trait binding (the trait and the type arguments the class gives it)
+//! and a class method. Exit: a yes or no, with no diagnostic. Read by the
+//! conformance check, which reports the slot that fails.
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
-use crate::program::query::trait_queries::collect_trait_closure;
-use crate::program::{HirFunction, HirParameter, HirProgram, HirTraitMethod, HirTypeDef};
+use crate::program::{HirFunction, HirParameter, HirTraitMethod};
 
 /// Number of leading `self`-receiver slots an instance method carries
 /// before its user-visible parameters (a static method carries none).
@@ -51,7 +49,7 @@ impl TraitBinding<'_> {
         func: &HirFunction,
         class_id: TypeId,
     ) -> bool {
-        // A trait method dispatches on a receiver, so its implementer must be an
+        // A trait method dispatches on a receiver, so its declarer must be an
         // instance method with a leading `self`; selecting a static method would leave
         // the call-site's prepended receiver no parameter to land in (an ABI mismatch).
         if func.kind.is_static_method() {
@@ -111,71 +109,5 @@ impl TraitBinding<'_> {
         }
         let bound = want.with_type_params_bound(self.args);
         *got == bound.with_user_type_as(self.id, self_ty)
-    }
-}
-
-/// How strict a structural-conformance scan is about a contract method the
-/// class omits while the trait supplies a default body.
-enum Conformance {
-    /// A defaulted-but-omitted method is satisfied (lowering grafts the
-    /// default). The predicate used by trait-bound checking.
-    Structural,
-    /// Every contract slot must resolve to a real class body — a
-    /// defaulted-but-omitted method does NOT satisfy.
-    Complete,
-}
-
-impl HirProgram {
-    /// Core scan shared by [`Self::class_satisfies_trait`] and
-    /// [`Self::class_provides_all_trait_methods`]: every method in `iface_id`'s closure
-    /// must resolve to a class body whose signature matches the contract; `mode`
-    /// decides whether a defaulted-but-omitted method is accepted.
-    fn class_conforms(&self, class_id: TypeId, iface_id: TypeId, mode: Conformance) -> bool {
-        let mut ifaces: Vec<TypeId> = Vec::new();
-        collect_trait_closure(self, iface_id, &mut ifaces);
-        for iface in ifaces {
-            let HirTypeDef::Trait { methods, .. } = self.type_def(iface) else {
-                continue;
-            };
-            let args = self.closure_args_of(class_id, iface).unwrap_or_default();
-            let binding = TraitBinding {
-                id: iface,
-                args: &args,
-            };
-            for contract in methods {
-                let member = self
-                    .trait_slot_member(class_id, iface, &contract.name)
-                    .map(|fid| self.function(fid));
-                match member {
-                    Some(func) if binding.signature_matches(contract, func, class_id) => {}
-                    None if matches!(mode, Conformance::Structural) && contract.has_default => {}
-                    _ => return false,
-                }
-            }
-        }
-        true
-    }
-
-    /// `true` when concrete class `class_id` structurally provides a matching
-    /// body (name + signature) for every method in `iface_id`'s closure —
-    /// the **structural conformance** predicate. Used by trait-bound checking
-    /// so a class satisfies `<T: Trait>` by shape, with no explicit
-    /// `implements`.
-    ///
-    /// A marker trait (no methods) is satisfied by any class.
-    pub fn class_satisfies_trait(&self, class_id: TypeId, iface_id: TypeId) -> bool {
-        self.class_conforms(class_id, iface_id, Conformance::Structural)
-    }
-
-    /// `true` when `class_id` provides a **real body** for every method in
-    /// `iface_id`'s closure — stronger than [`Self::class_satisfies_trait`], which also
-    /// accepts an omitted method the trait defaults.
-    ///
-    /// The generic-bound path uses it to decide whether a structurally conforming
-    /// class can be grafted an implicit `implements`: `trait_default_impls` is
-    /// keyed on *declared* implementers, so only a class with every slot bodied
-    /// yields a complete vtable row.
-    pub fn class_provides_all_trait_methods(&self, class_id: TypeId, iface_id: TypeId) -> bool {
-        self.class_conforms(class_id, iface_id, Conformance::Complete)
     }
 }

@@ -5,7 +5,7 @@
 //! reach is closed: codegen emits a `switch` over exactly these rows, keyed on
 //! the receiver's `__type_id`, whose default arm aborts. Holding the rows turns
 //! [`CallEdge::TraitSlot`](crate::call::edge::CallEdge::TraitSlot) from an unknown
-//! callee into ordinary edges, one per implementer.
+//! callee into ordinary edges, one per declarer.
 //!
 //! Entry: the class and trait tables `hir_builder` produced. Exit: a pure
 //! value. Two derivations over one program agree, which is what lets a pass
@@ -36,7 +36,7 @@ pub fn build_table(program: &HirProgram) -> HashMap<(TypeId, TypeId), Vec<Functi
 
     let mut table = HashMap::new();
     for class_id in concrete_classes {
-        for iface in program.implemented_trait_closure(class_id) {
+        for iface in program.declared_trait_closure(class_id) {
             if let Some(row) = build_row(program, class_id, iface) {
                 table.insert((iface, class_id), row);
             }
@@ -77,7 +77,7 @@ fn build_row(program: &HirProgram, class_id: TypeId, iface: TypeId) -> Option<Ve
 }
 
 /// Every row a trait call can reach, gathered by trait: the implementing
-/// classes plus the coercion boxes lowered for header-less implementers.
+/// classes plus the coercion boxes lowered for header-less declarers.
 ///
 /// The box rows come from [`HirProgram::trait_box_rows`] because their class
 /// rows only reach the class tables in a later analysis; a reader scheduled
@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn test_bodies_lists_one_body_per_implementer() {
+    fn test_bodies_lists_one_body_per_declarer() {
         let table = rows(vec![vec![FIRST_BODY, OTHER_SLOT_BODY], vec![SECOND_BODY]]);
         assert_eq!(table.bodies(TRAIT, 0), Some(vec![FIRST_BODY, SECOND_BODY]));
     }
@@ -160,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn test_bodies_refuses_a_trait_nobody_implements() {
+    fn test_bodies_refuses_a_trait_nobody_declares() {
         assert_eq!(TraitRows::default().bodies(TRAIT, 0), None);
         assert_eq!(rows(Vec::new()).bodies(TRAIT, 0), None);
     }

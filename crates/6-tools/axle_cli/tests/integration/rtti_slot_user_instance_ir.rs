@@ -18,7 +18,7 @@ use super::support::{emit_ir_raw, workspace_root};
 
 const MAP_SAMPLE: &str =
     "tests/samples/compile_pass/stdlib/collections/hashmap_i64_accumulate.axle";
-const TRAIT_SAMPLE: &str = "tests/samples/compile_pass/generics/dyn_trait_array_param.axle";
+const TRAIT_SAMPLE: &str = "tests/samples/compile_pass/generics/trait_typed_array_param.axle";
 
 fn tag_stores(ir: &str) -> usize {
     ir.lines().filter(|l| l.contains("rtti_tag_ptr")).count()
@@ -48,6 +48,6 @@ fn test_trait_dispatched_class_still_stores_its_rtti_tag() {
 
     assert!(
         tag_stores(&ir) > 0,
-        "trait dispatch reads the tag, so the implementers must still stamp it — IR:\n{ir}"
+        "trait dispatch reads the tag, so the declarers must still stamp it — IR:\n{ir}"
     );
 }

@@ -180,7 +180,7 @@ pub(super) fn plan(
                 visibility: Visibility::Public,
             },
         ],
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         // Concrete by construction: the fusion only fires once `K` and `V` are
         // resolved, so the entry needs no parameters of its own.

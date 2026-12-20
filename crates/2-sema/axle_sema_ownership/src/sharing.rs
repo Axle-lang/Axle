@@ -9,7 +9,7 @@
 //! value no name reaches. This module answers that question one level up, per
 //! **family** — the set of kinds whose instances share one representation, so
 //! one answer must serve them all (a class and its descendants, the
-//! implementers of one dynamic slot type).
+//! declarers of one dynamic slot type).
 //!
 //! A producer files what it saw:
 //!

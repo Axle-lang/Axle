@@ -36,7 +36,7 @@ pub(crate) struct ParkingCallees {
 impl ParkingCallees {
     /// Derive the set from the suspension fixpoint over `program`.
     ///
-    /// Trait slots are expanded over the implementor rows the way the E0767
+    /// Trait slots are expanded over the declarer rows the way the E0767
     /// check expands them, so a body that parks behind a trait call is found.
     pub(crate) fn of(program: &HirProgram) -> Self {
         let rows = TraitRows::of(program);

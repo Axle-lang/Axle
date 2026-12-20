@@ -15,8 +15,8 @@
 //!     guards. Without it the two assertions above would also pass on a pass
 //!     that hoisted past every method.
 //!   * `loop_hoist_trait_method_call.axle` — the call goes through a trait and
-//!     every implementer is read-only: the loop hoists.
-//!   * `loop_hoist_trait_method_call_writes_keeps_guard.axle` — one implementer
+//!     every declarer is read-only: the loop hoists.
+//!   * `loop_hoist_trait_method_call_writes_keeps_guard.axle` — one declarer
 //!     re-points the array the loop indexes, so the loop keeps its guards.
 
 use axle_codegen_lowering::labels;
@@ -61,7 +61,7 @@ fn test_loop_calling_a_method_that_stores_scalars_hoists_its_bounds_checks() {
 }
 
 #[test]
-fn test_loop_calling_through_a_trait_of_read_only_implementers_hoists_its_bounds_checks() {
+fn test_loop_calling_through_a_trait_of_read_only_declarers_hoists_its_bounds_checks() {
     let prechecks = prechecks_in(TRAIT_READ_ONLY, "scaleAll");
     assert!(
         prechecks > 0,
@@ -71,11 +71,11 @@ fn test_loop_calling_through_a_trait_of_read_only_implementers_hoists_its_bounds
 }
 
 #[test]
-fn test_loop_calling_through_a_trait_with_a_repointing_implementer_keeps_its_bounds_checks() {
+fn test_loop_calling_through_a_trait_with_a_repointing_declarer_keeps_its_bounds_checks() {
     let prechecks = prechecks_in(TRAIT_REPOINTS, "walk");
     assert_eq!(
         prechecks, 0,
-        "one implementer of the slot replaces the array the loop indexes, so the loop must \
+        "one declarer of the slot replaces the array the loop indexes, so the loop must \
          keep its per-iteration guards: {prechecks} precheck(s) formed"
     );
 }

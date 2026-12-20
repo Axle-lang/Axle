@@ -1,4 +1,4 @@
-//! Which traits a declaration implements — the one supertype-closure walk.
+//! Which traits a declaration declares — the one supertype-closure walk.
 //!
 //! Entry: an AST declaration's supertype names plus the [`TraitScope`] of its
 //! unit. Exit: the transitive trait declarations, in visit order. It reads no
@@ -20,7 +20,7 @@ use axle_hir_core::ty::hierarchy::{walk_ordered, Order};
 use super::as_named;
 use super::trait_source::{TraitScope, VisibleTrait};
 
-/// The traits class `c` implements: the supertype names it lists — base class
+/// The traits class `c` declares: the supertype names it lists — base class
 /// included, since the parser leaves both in one list — closed under
 /// `supertraits`. A name that is not a trait contributes nothing.
 pub(super) fn class_traits<'a>(c: &ClassDecl, scope: &TraitScope<'a, '_>) -> Vec<VisibleTrait<'a>> {
@@ -33,14 +33,14 @@ pub(super) fn class_traits<'a>(c: &ClassDecl, scope: &TraitScope<'a, '_>) -> Vec
     )
 }
 
-/// The traits a value type implements — its `implements` list, closed under
+/// The traits a value type declares — its `:` list, closed under
 /// `supertraits`. A value type carries no base chain, so the names are already
 /// the seeds.
 pub(super) fn value_traits<'a>(
-    implements: &[String],
+    traits: &[String],
     scope: &TraitScope<'a, '_>,
 ) -> Vec<VisibleTrait<'a>> {
-    reachable(implements.iter().cloned(), scope)
+    reachable(traits.iter().cloned(), scope)
 }
 
 /// The traits reachable from `seeds` through `supertraits`, resolved by `scope`.

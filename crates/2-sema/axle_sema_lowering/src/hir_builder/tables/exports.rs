@@ -17,14 +17,14 @@ use axle_hir_core::ty::HirType;
 use axle_ast::declaration::TraitDecl;
 
 /// A trait declaration kept whole, so a crate that depends on the declaring one
-/// can graft the trait's default method bodies onto its own implementers.
+/// can graft the trait's default method bodies onto its own declarers.
 ///
 /// The default *body* lives only on the AST (`HirTypeDef::Trait` carries the
 /// contract), and a dependency's AST is gone once its crate has been lowered;
 /// this is the copy that outlives it.
 #[derive(Clone)]
 pub(crate) struct TraitSource {
-    /// Shared, not copied per reader: every implementer of the trait reads it.
+    /// Shared, not copied per reader: every declarer of the trait reads it.
     pub decl: Arc<TraitDecl>,
     /// The trait's supertraits, resolved in the **declaring** crate's namespace.
     /// A name written there may mean nothing in a dependent crate, so the

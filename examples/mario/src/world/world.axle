@@ -29,10 +29,10 @@ use crate::config::GameState;
 
 /** A drivable game world: feed it input, step it, ask whether it ended. */
 trait World {
-    fn inputDir(d : i32) : void;
-    fn inputJump() : void;
-    fn step() : void;
-    fn finished() : bool;
+    fn inputDir(self, d : i32) : void;
+    fn inputJump(self) : void;
+    fn step(self) : void;
+    fn finished(self) : bool;
 }
 
 /**

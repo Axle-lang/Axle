@@ -503,7 +503,7 @@ mod tests {
         let ast = parse(
             "class Box<T> {\n\
              \x20   constructor() {}\n\
-             \x20   when T: Ord {\n\
+             \x20   when T is Ord {\n\
              \x20     @target(os = windows)\n      fn pick(self) : i32 { return 1; }\n\
              \x20     @target(os = linux)\n      fn pick(self) : i32 { return 2; }\n\
              \x20   }\n\

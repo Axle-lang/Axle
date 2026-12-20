@@ -30,8 +30,8 @@ pub struct HirClassExport {
     /// Classes this one extends (transitively — first entry is
     /// the immediate parent).
     pub extends: Vec<String>,
-    /// Traits it implements.
-    pub implements: Vec<String>,
+    /// Traits it declares.
+    pub traits: Vec<String>,
     /// Parameter types of the explicit `constructor(args) { … }`
     /// declared on the class, in source order. Empty for classes
     /// without an explicit constructor — the user-compilation sema
@@ -183,14 +183,14 @@ pub struct AbstractInstanceExport {
 }
 
 /// A trait declared in a stdlib module — exposes the method
-/// signatures sema needs to validate `class X implements Y` and to
+/// signatures sema needs to validate `class X : Y` and to
 /// type-check arguments to functions taking the trait (`Channel`
 /// alongside `Closeable`).
 ///
 /// A defaulted method's body **is** carried, per method, on
 /// [`HirTraitMethodExport::default_body`] (with its companion
 /// [`HirTraitMethodExport::default_body_refs`] name table). That lets a
-/// class in a user compilation that `implements` the trait and omits the
+/// class in a user compilation that declares the trait and omits the
 /// method inherit the default body cross-crate, the same way an
 /// in-unit `TraitDecl` default is grafted.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -221,7 +221,7 @@ pub struct HirTraitMethodExport {
     pub receiver: Option<OwnershipKind>,
     pub params: Vec<HirTypeRef>,
     /// The convention each value parameter is declared with, index-aligned
-    /// with `params`. An implementer is held to it, so a contract rebuilt
+    /// with `params`. A declarer is held to it, so a contract rebuilt
     /// without it would refuse the class that honours the real one.
     #[serde(default)]
     pub param_ownership: Vec<OwnershipKind>,
@@ -229,7 +229,7 @@ pub struct HirTraitMethodExport {
     pub throws: Vec<String>,
     /// Full lowered body of the trait's default method (`None` for a
     /// required, signature-only method). It travels whole so a user
-    /// compilation can graft it onto a class that `implements` the trait
+    /// compilation can graft it onto a class that declares the trait
     /// and omits the method — the cross-crate mirror of the in-unit
     /// `TraitDecl` default graft (`type_def::trait_default`).
     ///

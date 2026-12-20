@@ -10,11 +10,11 @@ use axle_lsp::rename;
 
 const GLOBAL_AND_FUNCTION: &str = "const count : i32 = 3;\nfn helper() : i32 { return 1; }\nfn main() : i32 { return helper() + count; }\n";
 
-const OVERRIDE: &str = "class Base {\n    fn area() : i32 { return 1; }\n}\nclass Derived extends Base {\n    fn area() : i32 { return 2; }\n}\nfn main() : i32 {\n    var b : Base = new Derived();\n    var d : Derived = new Derived();\n    return b.area() + d.area();\n}\n";
+const OVERRIDE: &str = "class Base {\n    fn area(self) : i32 { return 1; }\n}\nclass Derived extends Base {\n    fn area(self) : i32 { return 2; }\n}\nfn main() : i32 {\n    var b : Base = new Derived();\n    var d : Derived = new Derived();\n    return b.area() + d.area();\n}\n";
 
-const DERIVED_DECLARES_NEW_NAME: &str = "class Base {\n    fn area() : i32 { return 1; }\n}\nclass Derived extends Base {\n    fn size() : i32 { return 2; }\n}\nfn main() : i32 {\n    var b : Base = new Base();\n    return b.area();\n}\n";
+const DERIVED_DECLARES_NEW_NAME: &str = "class Base {\n    fn area(self) : i32 { return 1; }\n}\nclass Derived extends Base {\n    fn size(self) : i32 { return 2; }\n}\nfn main() : i32 {\n    var b : Base = new Base();\n    return b.area();\n}\n";
 
-const UNRELATED_CLASSES: &str = "class First {\n    fn go() : i32 { return 1; }\n}\nclass Second {\n    fn go() : i32 { return 2; }\n}\nfn main() : i32 {\n    var f : First = new First();\n    return f.go();\n}\n";
+const UNRELATED_CLASSES: &str = "class First {\n    fn go(self) : i32 { return 1; }\n}\nclass Second {\n    fn go(self) : i32 { return 2; }\n}\nfn main() : i32 {\n    var f : First = new First();\n    return f.go();\n}\n";
 
 /// Rename the identifier `name_offset` bytes into the first `needle`.
 fn rename_at(

@@ -191,7 +191,7 @@ mod tests {
     /// A supertype that resolves to a class rather than a trait, in a stdlib
     /// module that *can* see its siblings, is a supertype that is wrong.
     /// Dropping it leaves the trait with one fewer contract to satisfy, and
-    /// every implementer is then checked against the shorter one.
+    /// every declarer is then checked against the shorter one.
     #[test]
     fn test_resolve_trait_supertype_stdlib_with_sibling_view_reports_a_non_trait() {
         let mut ctx = LowerCtx::new();

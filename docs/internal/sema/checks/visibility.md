@@ -31,7 +31,7 @@ one before it did; the fifth names a **set of types**.
 
 `Derived` is answered by the inheritance relation
 (`LowerCtx::is_subclass_or_same`), not by the module key, so a subclass
-and a trait implementer are admitted alike. Every other rung is a
+and a trait declarer are admitted alike. Every other rung is a
 comparison of module keys.
 
 `Visibility::Private` renders as `unmarked`, not as `private`: the

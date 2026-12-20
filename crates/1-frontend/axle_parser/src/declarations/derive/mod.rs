@@ -7,8 +7,7 @@
 //! unchanged (a purely syntactic expansion, like a macro). Each synthesiser
 //! injects its method(s) and posts the matching capability trait
 //! (`Eq` / `Ord` / `Hashable` / `ToString` / `Clone`, declared in
-//! `runtime/lang`), so a derived class is a real trait implementer rather
-//! than only a structural match.
+//! `runtime/lang`), so a derived class is a declared trait declarer.
 //!
 //! ## Adding a derivable trait
 //!
@@ -79,7 +78,7 @@ impl Parser {
         class_span: Span,
     ) -> Result<(), ParseError> {
         // An exception is refused rather than skipped: the annotation would
-        // synthesise a trait's methods on a declaration that may implement no
+        // synthesise a trait's methods on a declaration that may declare no
         // trait (E0609), and a dropped annotation is the silence this whole
         // expansion exists to avoid.
         if matches!(kind, DeclarationKind::Exception(_))
@@ -260,7 +259,7 @@ mod tests {
     fn test_derive_on_exception_is_error() {
         assert!(
             parse("@derive(Eq) exception Boom { code : i32, }").is_err(),
-            "an exception implements no trait, so its @derive must be refused"
+            "an exception declares no trait, so its @derive must be refused"
         );
     }
 }

@@ -86,7 +86,7 @@ pub(in crate::hir_builder) fn lower_class_inheritance(
     let base = decl
         .base
         .and_then(|base_ty| resolve_inherited_type(ctx, base_ty, span));
-    // `:` means "implements": every entry must be a trait. A class there is
+    // `:` means "declares": every entry must be a trait. A class there is
     // refused and pointed at `extends`; it is told from a trait by the
     // `class_type_ids` flag stamped at preregister (reliable for a forward
     // reference).
@@ -99,9 +99,7 @@ pub(in crate::hir_builder) fn lower_class_inheritance(
             SupertypeKind::Trait => traits.push(supertype.id),
             SupertypeKind::Class => {
                 let named = ctx.pretty_type_id(supertype.id);
-                ctx.err(SemanticError::class_in_implemented_list(
-                    decl.name, &named, span,
-                ));
+                ctx.err(SemanticError::class_in_trait_list(decl.name, &named, span));
             }
         }
     }
@@ -218,7 +216,7 @@ fn resolve_inherited_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Opti
             return Some(id);
         }
     }
-    // A stdlib *trait* named in the clause (`implements Eq`, pushed by
+    // A stdlib *trait* named in the clause (`: Eq`, pushed by
     // `@derive`, or a hand-written `class C : Closeable`) must also be
     // lazy-synthesised — otherwise the reference resolves to nothing and
     // E0014 fires even though the trait exists in the stdlib metadata.

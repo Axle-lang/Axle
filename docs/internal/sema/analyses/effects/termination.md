@@ -77,7 +77,7 @@ reach any body at all and denies both proofs.
 
 A call through a trait-typed receiver is the exception that is closed: codegen's
 dispatch `switch` is keyed on exactly the rows `TraitRows` holds (class rows and
-coercion boxes), so the walk records one edge per implementer and the call
+coercion boxes), so the walk records one edge per declarer and the call
 returns when each of them does. The pass reads `TraitRows::of` itself because
 `trait_dispatch_rows` is published later in the schedule.
 

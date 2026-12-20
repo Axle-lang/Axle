@@ -164,7 +164,7 @@ What a silent drop costs, per reader, and why none of it is visible:
 |---|---|---|
 | `unknown_exception_policy` | a type with no class id in an `!` set | `exception_check` has nothing to compare and skips it |
 | `resolve_inherited_type` | a class with no parent | its layout is its own fields alone, so **every inherited slot index is off by the base's field count** — and codegen transcribes those into GEP offsets |
-| `resolve_trait_supertype` | a trait with one fewer contract | every implementer is checked against the shorter one |
+| `resolve_trait_supertype` | a trait with one fewer contract | every declarer is checked against the shorter one |
 
 Held by `test_may_drop_unresolved_name_only_without_a_sibling_view`, plus one
 reader-level guard per site — each shown red against `is_stdlib_module` alone.

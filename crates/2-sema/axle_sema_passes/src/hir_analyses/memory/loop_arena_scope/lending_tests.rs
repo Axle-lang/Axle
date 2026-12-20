@@ -309,7 +309,7 @@ fn test_arena_value_passed_to_an_unresolved_callee_disqualifies() {
     assert!(!loop_calling(vec![], target, HirType::Unit));
 }
 
-/// A trait slot whose implementers are not known whole keeps the argument:
+/// A trait slot whose declarers are not known whole keeps the argument:
 /// an implementation nobody can see might park it.
 #[test]
 fn test_arena_value_passed_through_an_unknown_trait_slot_disqualifies() {

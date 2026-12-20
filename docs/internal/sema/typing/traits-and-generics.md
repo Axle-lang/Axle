@@ -42,19 +42,19 @@ names the pass for each row.
 | Box-on-coercion | `HeapAlloc<box>` synthesised class | `try_box_coercion` at argument/field/return boundaries | unbox shim, zero ABI |
 | Generic monomorphisation | `TypeParam` → concrete type | `BodySubstituter` rewrite per instantiation | skip template bodies |
 | Generic stdlib class | `generic_body` in metadata | synthesise per use, monomorphise locally | local `define`, no external |
-| Bound satisfaction | 4-path check | `class_implements` ∪ a value type's `:` closure ∪ `trait_impl_targets` ∪ structural conformance | structural gets graft |
+| Bound satisfaction | 3-path check | `class_declares_trait` ∪ a value type's `:` closure ∪ `trait_impl_targets` | via dispatch row |
 | Primitive bound call | `HirCallTarget::TraitMethod` | `bound_dispatch` retargets to the impl-block body | static dispatch |
-| `when T: Bound` blocks | gated methods on `class_when_methods` | materialise at instantiation via `when_materialise` | method table only for satisfied bounds |
+| `when T is Bound` blocks | gated methods on `class_when_methods` | materialise at instantiation via `when_materialise` | method table only for satisfied bounds |
 | `match type` — concrete | folded at lowering | `fold_concrete` per arm, no node survives | N/A |
 | `match type` — abstract | `HirExprKind::MatchType`, typed by its first non-`unsupported` arm | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |
 | `match type` — abstract after substitution | `HirExprKind::MatchType` kept | deferred by `fold`; the generic-fn copy keeps `type_params`, `respecialise` cuts the concrete copy when the caller is instantiated | skipped like a template |
 | `Trait` spelling | resolved to named trait | `is_dyn` marker dropped on resolution, no new type | same as trait dispatch |
-| Zero-implementor trait use | E0605 rejection | `value_trait_use` check post–dispatch-rows | unreachable |
+| Zero-declarer trait use | E0605 rejection | `value_trait_use` check post–dispatch-rows | unreachable |
 | `Trait` field — boxed | normal, no gate | coerced on store | works, conservatively leaked |
-| `Trait` field — class implementer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |
+| `Trait` field — class declarer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |
 | `Trait[]` literal | coerced elements | `array_init_with_target` + `try_box_coercion` per element | box/class pointer per slot |
 | `@derive(Trait)` | synthesised method members and a `: Trait` supertype | parse-time expansion, normal lowering | normal method table |
-| Derived classes + bounds | `implements` path through the posted `: Trait`; structural match also satisfies | graft at instantiation for the structural case | via dispatch row |
+| Derived classes + bounds | `class_declares_trait` path through the posted `: Trait`, base chain included | none | via dispatch row |
 
 ## See also
 

@@ -221,7 +221,7 @@ mod tests {
             HirTypeDef::Struct {
                 name: "Point".into(),
                 fields: vec![],
-                implements: vec![],
+                traits: vec![],
                 methods: vec![],
                 span: Span::dummy(),
                 type_params: Vec::new(),
@@ -478,7 +478,7 @@ mod tests {
         let declared = |name: &str| HirTypeDef::Struct {
             name: name.into(),
             fields: vec![],
-            implements: vec![],
+            traits: vec![],
             methods: vec![],
             span: Span::dummy(),
             type_params: Vec::new(),

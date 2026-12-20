@@ -35,7 +35,7 @@ pub enum LeakReason {
     /// The constructor could not be read, so nothing proves the block is free to
     /// release.
     ReceiverUnread,
-    /// The value sits in a trait-typed slot whose implementers are open.
+    /// The value sits in a trait-typed slot whose declarers are open.
     OpenTraitSlot,
     /// No escape verdict reached the site, so nothing proves who owns it: the
     /// walk takes the leak rather than guess.

@@ -40,7 +40,6 @@ test that holds the fix), **Size** (S / M / L) and **Depends on**.
 | Allocation-tier surfacing (hover block, `: tier` hints) | Not built (sema stamp exists) | M |
 | CodeLens "allocation footprint" | Not built | M |
 | Tier modifiers on semantic tokens | Not built (legend change) | S |
-| Hover on a `dyn Trait` annotation | To reconfirm | S |
 | Context-aware `type` keyword hover | Not built | S |
 | `when` / `impl` grammar keywords | Blocked (language decision) | S |
 | Salsa incremental layer (5 sub-items) | Not built | L |
@@ -150,7 +149,7 @@ test that holds the fix), **Size** (S / M / L) and **Depends on**.
       - **Size** M.
 
 - [ ] **CodeLens "allocation footprint" on a function.** `code_lens.rs`
-      emits only the references and implementors lenses.
+      emits only the references and declarers lenses.
       - **Where** `crates/6-tools/axle_lsp/src/outline/code_lens.rs`
       - **Docs** `docs/internal/lsp/capabilities.md` (Misc)
       - **What blocks** a per-function aggregate of the allocation verdicts;
@@ -178,15 +177,6 @@ test that holds the fix), **Size** (S / M / L) and **Depends on**.
 
 These items wait on sema or on a language decision. `completion/type_ref.rs`
 renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
-
-- [ ] **Hover on a `dyn Trait` annotation.** The type has its HIR variant
-      (`HirType::TraitObject`, rendered by `pretty_type`).
-      **To reconfirm:** that hover on `dyn Printable` shows the `dyn` form and
-      not the inner trait name; if it does, this item goes.
-      - **Where** `crates/6-tools/axle_lsp/src/hover.rs`
-      - **Docs** `docs/internal/lsp/hover.md`
-      - **Guard** a hover test on a `dyn` annotation that is red on the inner-name rendering.
-      - **Size** S.
 
 - [ ] **Member completion on a `TypeParam` receiver.** `completion/members.rs`
       returns nothing for `TypeParam(n)`: `HirFunction.type_params` stores

@@ -117,14 +117,14 @@ types neither of which accepts the other.
 ### Supertypes: one base class, any number of traits
 
 `extends` names the base class, and `:` lists the traits the class
-implements. `:` means "implements" on every declaration — a class, a
+declares. `:` lists traits on every declaration — a class, a
 struct, an enum, a trait's super-traits — so a class named in the list is
 refused (**E0033**) with the `extends` spelling:
 
 ```text
 class Sprite extends Node : Renderable, Serialisable { … }
              ────────────   ──────────────────────────
-             its one base   the traits it implements
+             its one base   the traits it declares
              class          (any number)
 ```
 
@@ -132,7 +132,7 @@ An exception names its base the same way
 (`exception NotFound extends IOException { … }`); without `extends` it
 derives `Exception`.
 
-A trait may carry **default method bodies** (inherited by an implementer
+A trait may carry **default method bodies** (inherited by a declarer
 that omits the method). A type declared elsewhere — a primitive, a `string`,
 a type of another crate — is given a trait of your crate by a module-level
 `impl Trait for Type { fn … }` block, whose methods have the trait's
@@ -154,7 +154,7 @@ full `@derive` table.
 An `enum` is a value type: a named integer tag, never heap-allocated.
 The optional `as T` after the name picks the backing integer type
 (`i8`–`i64`, `u8`–`u64`, default `i32`), as `x as T` converts a value;
-`:` then lists the traits it implements (`enum Level as i8 : Area`). Variants may carry data — scalar
+`:` then lists the traits it declares (`enum Level as i8 : Area`). Variants may carry data — scalar
 or `string` payloads, stored inline:
 
 ```axle
@@ -1129,7 +1129,7 @@ is the *class* and not the file. That is what leaves `pub(file)` a rung
 worth writing.
 
 `pub(derived)` is the one rung that names a set of types rather than
-a place, and it covers subclasses and trait implementers alike.
+a place, and it covers subclasses and trait declarers alike.
 
 The unmarked rung follows the declaration form. A class hides its state
 behind its methods, so an unmarked class member belongs to that class. A
@@ -1195,7 +1195,9 @@ variant is not storage.
 
 A write to a `readonly` field outside the owning class's constructor
 is rejected at compile time (**E0004** — the same error as reassigning
-a `let`). `static fn` members are called on the
+a `let`). A class method takes `self` or is `static`: `fn zero() : i32` with
+neither is refused, and a trait method names `self` the same way. `static fn`
+members are called on the
 class itself through `::`: `Account::open("alice")`. Reaching a
 static member with a `.` (`Account.open(…)`) is an error (**E0027**) —
 use `::`.
@@ -1546,7 +1548,7 @@ declaration order — on the normal path and on an uncaught throw — so a
 manually paired `let` + `defer` and the with-resources form lower to the
 same thing. The resource's type must declare `close()`.
 
-For a type that implements `Closeable`, the compiler holds the program to this:
+For a type that declares `Closeable`, the compiler holds the program to this:
 the resource must be closed on **every** path that ends its life (each `return`,
 each `break` / `continue` leaving its block, the end of its block), or the
 function is refused with `E0511`. A hand-written `close()` that only one branch
@@ -1821,7 +1823,7 @@ states is enforced at compile time unless marked otherwise.
 | Glob import (`use std::collections::*;`) | Does not parse | List every name explicitly |
 | `Name { field: … }` pattern on a value-type `struct` | Refused (**E0776**) | Read the fields directly (`if (p.x == 0)`). The class form is supported; see [Pattern matching](./pattern-matching.md#limits--uncabled) |
 | `@derive` on a generic class | Unsupported | Write the members by hand |
-| `@derive` on an `exception` | Refused | An exception implements no trait |
+| `@derive` on an `exception` | Refused | An exception declares no trait |
 | `@derive(Ord, ToString, Clone)` on a `struct` or `enum` | Refused | `@derive(Eq, Hashable)` are the traits a struct or enum derives |
 | A `struct` default that is not a constant | Refused (**E0760**) | Use a literal, operators over literals, or a `::` path |
 | A class field of a reference type left unassigned on a completing path | Refused (**E0740**) | Assign it in every branch of the constructor. `T \| null`, numbers and booleans are exempt |

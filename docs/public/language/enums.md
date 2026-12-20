@@ -371,7 +371,7 @@ called on the type (`Direction::default()`).
 
 ## Enums and traits
 
-An enum can **implement a trait**, so an enum value flows into a
+An enum can **declare a trait**, so an enum value flows into a
 trait-typed slot and dispatches dynamically. The supertype clause after the
 name lists the backing type (optional) and then the traits, in one list:
 
@@ -416,7 +416,7 @@ a trait slot boxes it into a tagged carrier whose type tag drives the
 dispatch. The mechanics are handled for you; at the source level it reads
 exactly like a class implementing a trait.
 
-A trait's **default method bodies** graft onto an enum implementer the
+A trait's **default method bodies** graft onto an enum declarer the
 same way they do onto a class: if the enum provides the trait's required
 methods, an omitted default-bearing method is inherited, lowered with
 `self` as the enum value. See [Generics and traits](./generics-and-traits.md)

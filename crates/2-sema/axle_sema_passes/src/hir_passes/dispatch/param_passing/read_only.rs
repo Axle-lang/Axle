@@ -311,7 +311,7 @@ fn trait_slot_bodies(program: &HirProgram) -> HashSet<FunctionId> {
     let mut bodies: HashSet<FunctionId> = program.impl_methods.iter().map(|m| m.function).collect();
     bodies.extend(program.trait_default_impls.iter().map(|row| row.function));
     for (id, def) in &program.types {
-        if def.implemented_traits().is_empty() {
+        if def.declared_traits().is_empty() {
             continue;
         }
         for level in program.base_chain(*id) {

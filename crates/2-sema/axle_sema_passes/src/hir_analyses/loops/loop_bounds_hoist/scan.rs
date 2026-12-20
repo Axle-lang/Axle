@@ -78,7 +78,7 @@ impl BodyScan<'_> {
     }
 
     /// Judge a call off the stamps of every function it can run: the one it
-    /// names, or each implementer of a [`HirCallTarget::TraitMethod`] slot. A
+    /// names, or each declarer of a [`HirCallTarget::TraitMethod`] slot. A
     /// target whose bodies are not all known ([`HirCallTarget::Indirect`], a
     /// trait slot with no whole set, …), or any one of them with no stable
     /// verdict, keeps the guard. Stable callees leave the array alone but their
@@ -474,7 +474,7 @@ mod tests {
         assert_eq!(
             scanned(&one_unstable, 0).relocator,
             Some(CALL_MAY_MOVE_AN_ARRAY),
-            "one implementer with no stable verdict keeps the guard"
+            "one declarer with no stable verdict keeps the guard"
         );
         assert_eq!(
             scanned(&all_stable, 1).relocator,
@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(
             scanned(&program_with(StableCallees::default(), vec![]), 0).relocator,
             Some(CALL_MAY_MOVE_AN_ARRAY),
-            "a trait nobody implements names no body"
+            "a trait nobody declares names no body"
         );
     }
 

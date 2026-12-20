@@ -46,7 +46,7 @@ impl HirProgram {
             .is_some_and(|facts| facts.origin.is_stdlib_synthesized())
     }
 
-    /// `true` when some type implements `trait_id`: a dispatch row, an
+    /// `true` when some type declares `trait_id`: a dispatch row, an
     /// `impl`-self method, a trait-box row, or — for a value type no box can
     /// wrap, such as a template — the declaration itself, which is the only
     /// surface that reaches it.
@@ -54,7 +54,7 @@ impl HirProgram {
     /// A box is minted for every declared `(trait, value)` pair, not only where
     /// a coercion site asks, so the pair's row exists whatever the coercion's
     /// reachability.
-    pub fn trait_has_implementor(&self, trait_id: TypeId) -> bool {
+    pub fn trait_has_declarer(&self, trait_id: TypeId) -> bool {
         self.trait_dispatch_rows.keys().any(|(t, _)| *t == trait_id)
             || self.impl_methods.iter().any(|m| m.trait_id == trait_id)
             || self.trait_box_rows.iter().any(|r| r.trait_id == trait_id)
@@ -108,18 +108,18 @@ impl HirProgram {
     }
 
     /// The trait contracts the method `f` honours: every contract of its name
-    /// in the closure of traits its class implements. Empty for a function
+    /// in the closure of traits its class declares. Empty for a function
     /// that is no class method.
     ///
     /// A contract fixes the convention of each parameter for every
-    /// implementer, so a rule about what a signature *chose* to declare has to
+    /// declarer, so a rule about what a signature *chose* to declare has to
     /// leave out what a contract imposed.
     pub fn contracts_honoured_by<'a>(&'a self, f: &'a HirFunction) -> Vec<&'a HirTraitMethod> {
         let Some(class) = f.kind.class() else {
             return Vec::new();
         };
         let name = naming::short_method_name(&f.name);
-        self.implemented_trait_closure(class)
+        self.declared_trait_closure(class)
             .into_iter()
             .filter_map(|trait_id| self.trait_method(trait_id, name))
             .collect()

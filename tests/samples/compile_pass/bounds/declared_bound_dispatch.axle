@@ -1,13 +1,12 @@
 // EXPECTED_EXIT: 7
-// Structural-bound DISPATCH: `Box` matches `Sized`'s contract by shape but
-// never writes `: Sized`. Stored in a `<T : Sized>` field and called
-// through `T.size()`, it must still get a `(Sized, Box)` vtable row — the
-// structural-satisfaction graft supplies it. The sibling `structural_bound_ok`
-// only checks the bound; this one exercises the dispatch the row backs.
+// Bound DISPATCH: `Box` declares `: Sized`. Stored in a `<T : Sized>` field
+// and called through `T.size()`, it gets a `(Sized, Box)` vtable row. The
+// sibling `declared_bound_ok` only checks the bound; this one exercises the
+// dispatch the row backs.
 trait Sized {
     fn size(self) : i32;
 }
-class Box {
+class Box : Sized {
     n : i32;
     constructor(n : i32) { self.n = n; }
     fn size(self) : i32 { return self.n; }

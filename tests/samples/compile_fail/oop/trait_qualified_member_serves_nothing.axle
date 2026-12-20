@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0801
-// A method names `Score` before its name, but the class implements no `Score`:
+// A method names `Score` before its name, but the class declares no `Score`:
 // the body would serve no contract.
 trait Shape {
     fn v(self) : i32;

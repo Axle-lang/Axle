@@ -1,7 +1,7 @@
 //! One dispatcher per receiver trait and slot, shared by every non-applied
 //! call site.
 //!
-//! A `TraitMethod` call lowers to a `switch` over the trait's implementer
+//! A `TraitMethod` call lowers to a `switch` over the trait's declarer
 //! closure, a direct call in each arm. Emitted at every site, the arms
 //! duplicate the same bodies: a widget tree measures and arranges hundreds of
 //! rows, and the inliner then copies the small bodies into every arm.
@@ -9,7 +9,7 @@
 //! This pass moves the switch into one function per [`TraitCallSlot`] and
 //! rewrites the sites to calls of it. The receiver's trait is part of the key:
 //! an `InputStream` calling `close`, which `Closeable` declares, reaches
-//! `InputStream` implementers only (`HirProgram::trait_call_arms`), so its
+//! `InputStream` declarers only (`HirProgram::trait_call_arms`), so its
 //! dispatcher takes an `InputStream` and is not a `Closeable` one.
 //!
 //! Entry: a lowered program whose trait contracts and concrete method bodies are
@@ -274,7 +274,7 @@ fn dispatcher_function(
     let result_ty = method.return_type.clone();
 
     // The dispatcher declares what the contract declares: the one `TraitMethod`
-    // in its body raises exactly that set (every implementer's set is a subset,
+    // in its body raises exactly that set (every declarer's set is a subset,
     // which trait conformance enforces), so the call sites keep the error-set
     // obligations they had before the rewrite.
     let throws = method.throws.clone();

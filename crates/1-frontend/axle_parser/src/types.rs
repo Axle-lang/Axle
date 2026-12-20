@@ -81,11 +81,6 @@ impl Parser {
 
     /// Parse base type (primitives or named)
     pub fn parse_base_type(&mut self) -> Result<AxleType, ParseError> {
-        if self.check(&Token::Dyn) {
-            return Err(
-                self.error_hint(messages::ERR_DYN_IS_RETIRED, messages::HINT_DYN_IS_RETIRED)
-            );
-        }
         match self.peek().clone() {
             // An integer primitive may carry a window: `i32<0..28>`.
             Token::TypeI8 => {
@@ -550,17 +545,5 @@ mod tests {
     fn test_parse_bare_trait_is_named() {
         let ty = parse_type_ok("Drawable");
         assert!(matches!(ty, AxleType::Named { ref name, .. } if name == "Drawable"));
-    }
-
-    fn parse_type_err(source: &str) -> ParseError {
-        let tokens = tokenize(source).expect("Lexer failed");
-        let mut parser = Parser::new(tokens);
-        parser.parse_type().expect_err("expected a parse error")
-    }
-
-    #[test]
-    fn test_parse_dyn_is_refused_with_the_bare_trait_name() {
-        let err = parse_type_err("dyn Drawable");
-        assert!(err.to_string().contains(messages::ERR_DYN_IS_RETIRED));
     }
 }

@@ -1,7 +1,7 @@
 // EXPECT_ERROR: E0001
-// Storing a value whose type does not implement the array's trait into a
+// Storing a value whose type does not declare the array's trait into a
 // `Draw[]` element is rejected: `NotDraw` has no `f()` and never
-// implements `Draw`, so it cannot coerce into the trait slot. The
+// declares `Draw`, so it cannot coerce into the trait slot. The
 // element-type check fires the same E0001 a heterogeneous literal raises,
 // worded against the trait.
 trait Draw {

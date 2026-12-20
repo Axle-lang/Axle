@@ -43,7 +43,7 @@
 //! - [`examples_build`] — every project under `examples/` builds through the
 //!   real executable and starts: a program that loops stays alive past a grace
 //!   period, one that returns returns zero.
-//! - [`workspace_trait_default`] — a class of one crate that implements a trait
+//! - [`workspace_trait_default`] — a class of one crate that declares a trait
 //!   of another and omits a defaulted method is built and run through a trait
 //!   typed receiver: the default body, not an abort, answers.
 //! - [`realias_matrix`] — the reassignment matrix, counted: `a = c` moves one
@@ -94,9 +94,9 @@
 //!   owning class frees, the literal-storing one must not, and the one whose
 //!   new value reads the old one must not.
 //! - [`trait_producer_reclaim_hir`] — a call through a trait-typed receiver
-//!   counts as a producer only when every implementer hands its result over, so
+//!   counts as a producer only when every declarer hands its result over, so
 //!   the element store that displaces a child releases it for the fresh trait
-//!   and releases nothing for the one with an aliasing implementer.
+//!   and releases nothing for the one with an aliasing declarer.
 //! - [`fused_entries_ir`] — a scalar key/value pair is laid out as one array of
 //!   entries, and a pointer key declines; a layout decision computes the same
 //!   answers either way, so it is read off the instance's field list.

@@ -65,7 +65,7 @@ scalar stored into an array element is `ScalarStores` with none; the slots join
 up the call graph.
 
 A call through a trait-typed receiver (`TraitMethod`) names **every** body its
-slot can run: one per implementing class plus the unbox shim of each coercion
+slot can run: one per class that declares the trait plus the unbox shim of each coercion
 box (`TraitRows::bodies`, the same rows codegen's dispatch `switch` is keyed
 on). The hoist judges each body as any other, and the slots it stores are the
 union of theirs.

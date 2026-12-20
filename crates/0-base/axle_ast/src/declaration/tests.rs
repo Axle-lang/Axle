@@ -51,7 +51,7 @@ fn test_struct_decl() {
         fields: vec![],
         methods: vec![],
         generic_params: vec![],
-        implements: vec![],
+        traits: vec![],
         extern_abi: None,
         annotations: vec![],
     };
@@ -132,7 +132,7 @@ fn test_enum_decl() {
             },
         ],
         methods: vec![],
-        implements: vec![],
+        traits: vec![],
         raw_conversion: RawConversion::NotOffered,
     };
     assert_eq!(enm.name, "Status");

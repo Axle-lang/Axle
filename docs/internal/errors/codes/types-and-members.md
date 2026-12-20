@@ -110,9 +110,9 @@ class Mem : Reader {       // E0026: Mem does not provide `read`
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0026 | A class declares `: T` but lacks one of `T`'s methods | `class `{class}` claims to implement trait `{trait_name}` but does not provide the method `{method}` that the trait requires` | `hir_checks/traits/trait_conformance.rs` | `oop/trait_missing_method.axle` |
-| E0026 | A class declares `: T`, omits a method `T` gives a default body, and no default was applied to it (the dispatch row would be short) | `{implementer}` implements trait `{trait_name}` but has no body for `{method}`: the trait's default was not applied to it | `error::msg::oop` (`trait_default_unavailable`) | covered by unit tests only |
-| E0026 | The default body of a dependency crate's trait cannot be used in the implementing crate (it names something that crate would read differently, or the trait is generic) | `{implementer}` omits `{method}` of trait `{trait_name}`, but the trait's default body cannot be used in this crate: {reason} | `error::msg::oop` (`trait_default_not_carried`) | covered by unit tests only |
+| E0026 | A class declares `: T` but lacks one of `T`'s methods | `class `{class}` claims to declare trait `{trait_name}` but does not provide the method `{method}` that the trait requires` | `hir_checks/traits/trait_conformance.rs` | `oop/trait_missing_method.axle` |
+| E0026 | A class declares `: T`, omits a method `T` gives a default body, and no default was applied to it (the dispatch row would be short) | `{declarer}` declares trait `{trait_name}` but has no body for `{method}`: the trait's default was not applied to it | `error::msg::oop` (`trait_default_unavailable`) | covered by unit tests only |
+| E0026 | The default body of a dependency crate's trait cannot be used in the implementing crate (it names something that crate would read differently, or the trait is generic) | `{declarer}` omits `{method}` of trait `{trait_name}`, but the trait's default body cannot be used in this crate: {reason} | `error::msg::oop` (`trait_default_not_carried`) | covered by unit tests only |
 | E0029 | A class method's signature differs from the contract, in a parameter or return type, in its sync/async kind (a trait method is synchronous), or it throws an exception the contract does not declare | `method `{method}` on class `{class}` does not match the signature declared by trait `{trait_name}`` (signature); `... throws a checked exception not declared by trait `{trait_name}`'s contract for `{method}`` (throws) | `hir_checks/traits/trait_conformance.rs` | signature: unit test `test_class_with_wrong_param_type_emits_e0029`; throws: `exceptions/impl_throws_beyond_trait_contract.axle`; async: `concurrency/async_trait_impl_is_refused.axle` |
 | E0030 | A method called through a trait-typed receiver is not in the trait's contract | `trait `{trait_name}` declares no method `{method}` — a value typed as `{trait_name}` can only call methods in the trait contract` | `error::msg::oop` (`method_not_in_trait_contract`) | `oop/trait_method_not_in_contract.axle` |
 
@@ -166,7 +166,7 @@ its last segment.
 
 | Code | Trigger |
 |---|---|
-| `E0801` | the path names no trait the type implements, or a trait that declares no such method |
+| `E0801` | the path names no trait the type declares, or a trait that declares no such method |
 | `E0802` | two implemented traits declare the method and one plain member answers both |
 
 ```axle
@@ -626,7 +626,7 @@ the constructor the call reaches.
 | E0001 | A user `class` subclasses `Exception`, directly or transitively | `` `class {name}` cannot extend `Exception` (or one of its subclasses) — declare it with `exception {name} { … }` instead `` | `error::msg::exception` (`class_extends_exception_forbidden`) | `classes/class_extends_exception_forbidden.axle` |
 | E0001 | An `exception` whose first field is not a `string` (it declares `message` after another field) | `` `exception {name}` starts with a `{found}` field, but an exception's first field is its `message : string` `` | `error::msg::exception` (`exception_message_slot`) | `exceptions/exception_message_declared_after_another_field.axle` |
 | E0032 | An inheritance cycle: a class's base chain reaches itself | `class `{name}` is part of an inheritance cycle — following its base chain reaches `{name}` again` | `inheritance_check.rs` | `classes/inheritance_cycle_with_new_terminates.axle` |
-| E0033 | A class named in a `:` list, which holds the traits a type implements; a base class is written `extends` | `` `{base}` is a class, and the `:` list of `{name}` names the traits it implements `` | `hir_builder/type_def/class_inherit.rs` (`lower_class_inheritance`) | `oop/class_in_the_implemented_list.axle` |
+| E0033 | A class named in a `:` list, which holds the traits a type declares; a base class is written `extends` | `` `{base}` is a class, and the `:` list of `{name}` names the traits it declares `` | `hir_builder/type_def/class_inherit.rs` (`lower_class_inheritance`) | `oop/class_in_the_trait_list.axle` |
 | E0040 | `super(...)` in a class that declares no base class | `` `super(...)` in `{class}`, which declares no base class, has no class above it to call `` | `hir_builder/stmt/super_call.rs` | `classes/super_in_class_without_base.axle` |
 | E0041 | `super(...)` where no class from the base up the chain declares a constructor | `` `super(...)` calls a constructor of `{base}`, and no class from there up the base chain declares one `` | `hir_builder/stmt/super_call.rs` | `classes/super_base_declares_no_constructor.axle` |
 | E0777 | A derived constructor may complete without reaching any `super(...)`, and the nearest ancestor with constructors has no zero-argument entry | `` `{class}` may complete construction without ever calling a `{base}` constructor `` | `hir_checks/ctor_field_init/` (the E0740 dataflow) | `classes/derived_constructor_without_a_super_call.axle` |

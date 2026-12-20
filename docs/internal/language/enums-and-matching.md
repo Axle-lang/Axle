@@ -125,7 +125,7 @@ let a : i32   = s.area();             // instance method, value receiver
   on the type (`Shape::unit()`); it typically builds and returns a variant.
 - Calling a method the enum does not declare is E0015 (method not found),
   the same code the struct / class paths emit.
-- **Trait conformance.** An enum also **implements a trait** with a `: Trait`
+- **Trait conformance.** An enum also **declares a trait** with a `: Trait`
   clause. It satisfies the contract through its inherent methods (or a
   grafted trait default, lowered with the same by-value receiver); flowing
   into a trait-typed slot boxes the enum into a tagged class-box whose
@@ -133,7 +133,7 @@ let a : i32   = s.area();             // instance method, value receiver
 
 The method forms are pinned by `enum_method_match_self.axle`,
 `enum_assoc_fn.axle`, and `enum_method_mut.axle`; trait conformance by
-`enum_implements_trait.axle` and `enum_trait_default_inherited.axle`, all
+`enum_declares_trait.axle` and `enum_trait_default_inherited.axle`, all
 under `tests/samples/compile_pass/enums/`.
 
 ## Pattern matching

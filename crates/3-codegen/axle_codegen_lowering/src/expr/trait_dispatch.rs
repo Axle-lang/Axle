@@ -8,14 +8,14 @@
 //! The receiver is a plain object pointer (no fat pointer). A throwable class
 //! lays its exception header ahead of the `__type_id`, shifting the tag off
 //! offset 0, but sema's E0609 gate (`hir_checks::trait_conformance`) forbids a
-//! throwable class from implementing a trait, so every implementer that can flow
+//! throwable class from implementing a trait, so every declarer that can flow
 //! into a trait-typed slot is a normal class whose tag IS the leading header word
 //! (see `rtti_tag`). That word is loaded and `switch`ed on to the concrete
 //! `FunctionId` of each implementing class, read from
 //! `program.trait_dispatch_rows[(trait, class)][method_index]` (filled by sema's
-//! `trait_dispatch_rows` analysis). Conformance refuses a concrete implementer
+//! `trait_dispatch_rows` analysis). Conformance refuses a concrete declarer
 //! with no body for a contract method, so the switch is exhaustive over the
-//! implementors; its default arm aborts through `axle_panic_msg` should the table
+//! declarers; its default arm aborts through `axle_panic_msg` should the table
 //! drift from the live class set, rather than emit `unreachable` UB.
 
 use axle_hir_core::ids::TypeId;
@@ -39,7 +39,7 @@ use crate::{exceptions, read};
 ///
 /// # Errors
 /// [`CodegenError`] when the dispatch table and the type checker disagree —
-/// no implementor for the trait, a missing or non-pointer receiver, or a case
+/// no declarer for the trait, a missing or non-pointer receiver, or a case
 /// body whose LLVM signature returns void under a non-Unit `result_ty`.
 pub(crate) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -58,7 +58,7 @@ pub(crate) fn lower<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::TRAIT_DISPATCH_NO_RECEIVER))?;
     let rows = read::class::trait_dispatch_rows(cg, trait_id, method_index, receiver)?;
     if rows.is_empty() {
-        // Sema accepts a trait call only with at least one implementor.
+        // Sema accepts a trait call only with at least one declarer.
         return Err(internal_err(msg::TRAIT_DISPATCH_NO_IMPLEMENTORS));
     }
 
@@ -70,7 +70,7 @@ pub(crate) fn lower<'ctx, 'hir>(
 
     // The kernel owns the blocks, the case branches and the `switch`; the default
     // arm is this site's, since only this dispatch knows what a tag outside the
-    // implementor set means.
+    // declarer set means.
     let mut switch = TagSwitch::open(
         &cg.ir(),
         tag,
@@ -111,7 +111,7 @@ pub(crate) fn lower<'ctx, 'hir>(
     }
     switch.close(&cg.ir(), default_bb)?;
 
-    // Conformance makes the implementor set exhaustive; should the table drift,
+    // Conformance makes the declarer set exhaustive; should the table drift,
     // `axle_panic_msg` replaces a bare `unreachable` (`ud2` at `-O0`, poisoned
     // control flow above).
     cg.ir().position(default_bb);

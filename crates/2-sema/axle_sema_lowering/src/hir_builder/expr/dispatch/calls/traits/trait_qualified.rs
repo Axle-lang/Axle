@@ -93,7 +93,7 @@ fn reaches_through_the_trait(ctx: &mut LowerCtx, receiver: &mut HirExpr, trait_i
     };
     match ctx.program.type_def(id) {
         HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } => {
-            program::class_implements(&ctx.program.types, id, trait_id)
+            program::class_declares_trait(&ctx.program.types, id, trait_id)
         }
         HirTypeDef::Trait { .. } => {
             let mut closure = Vec::new();

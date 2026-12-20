@@ -159,7 +159,7 @@ pub(super) enum Mod {
     /// An `async fn` and its `await` sites.
     Async,
     /// An abstract trait-method contract — declared, body supplied by an
-    /// implementor.
+    /// declarer.
     Abstract,
     /// A `var` local or a `mut` parameter, at its declaration and at every
     /// use — the binding the body may write.

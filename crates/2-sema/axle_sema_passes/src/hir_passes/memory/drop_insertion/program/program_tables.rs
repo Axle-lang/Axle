@@ -62,7 +62,7 @@ pub(in super::super) struct ProgramTables<'a> {
     /// the one place these three tables are bundled, read by every body.
     pub(in super::super) exit_retention: ExitRetention<'a>,
     /// The bodies a call through a trait-typed receiver may run — what makes a
-    /// trait call's freshness verdict a join over its implementers.
+    /// trait call's freshness verdict a join over its declarers.
     pub(in super::super) trait_dispatch: &'a TraitDispatch,
     /// The callees whose returned array's live slots they proved the caller
     /// owns. Read by the element proof (a call-initialised buffer becomes a

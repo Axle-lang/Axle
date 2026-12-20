@@ -1,6 +1,6 @@
 //! Resource leak check (**E0511**), path-sensitive.
 //!
-//! A binding whose declared type implements [`CLOSEABLE_TRAIT_NAME`] must reach
+//! A binding whose declared type declares [`CLOSEABLE_TRAIT_NAME`] must reach
 //! `CLOSEABLE_RELEASE_METHOD`, or hand its duty on, on **every path** where its
 //! owner's life ends: each `return`, each `break` / `continue` leaving its
 //! block, and the end of that block. Both names are reserved by the language,
@@ -94,7 +94,7 @@ impl ProgramCheck<'_> {
         // The compiler already emits the release of a handle class with a
         // registered teardown; see the module doc.
         self.program.stdlib_handle_teardown(class).is_none()
-            && self.program.class_implements(class, self.closeable_id)
+            && self.program.class_declares_trait(class, self.closeable_id)
     }
 
     /// The bindings of `f` that owe a release, in declaration order: locals
@@ -287,7 +287,7 @@ mod tests {
 
     /// Build a program with:
     ///   * an `trait Closeable { close() }` at index 0,
-    ///   * a `class File implements Closeable` with a `close` method
+    ///   * a `class File : Closeable` with a `close` method
     ///     (`File.close` at function index 0),
     ///   * a single user function `f` whose body is `body_stmts` and
     ///     whose locals are `locals`.
@@ -334,7 +334,7 @@ mod tests {
         };
         let close_fid = prog.push_function(close_fn);
 
-        // Class File implements Closeable.
+        // Class File declares Closeable.
         prog.add_type(HirTypeDef::Class {
             name: "File".into(),
             base: None,
@@ -953,7 +953,7 @@ fn pick(c : bool) : Pipe {
         assert!(codes.contains(&ErrorCode::E0511), "{codes:?}");
     }
 
-    /// A class that does not implement `Closeable` owns nothing the rule tracks,
+    /// A class that does not declare `Closeable` owns nothing the rule tracks,
     /// so an unclosed local of it is not reported.
     #[test]
     fn test_closeable_check_local_of_a_non_closeable_class_is_accepted() {

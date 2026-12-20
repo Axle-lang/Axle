@@ -15,7 +15,7 @@ use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
 
-/// The trait `@derive(Hashable)` implements.
+/// The trait `@derive(Hashable)` declares.
 pub(super) const TRAIT: &str = "Hashable";
 /// The method it synthesises.
 pub(super) const METHOD: &str = "hashCode";
@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn test_derive_hashable_collision_is_error() {
-        let src = "@derive(Hashable) class P { x : i32, fn hashCode() : i64 { return 0; } }";
+        let src = "@derive(Hashable) class P { x : i32, fn hashCode(self) : i64 { return 0; } }";
         assert!(parse(src).is_err(), "a hand-written `hashCode` must clash");
     }
 }

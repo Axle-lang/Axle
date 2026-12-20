@@ -13,7 +13,7 @@ use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
 
-/// The trait `@derive(Eq)` implements.
+/// The trait `@derive(Eq)` declares.
 pub(super) const TRAIT: &str = "Eq";
 /// The method it synthesises.
 pub(super) const METHOD: &str = "equals";
@@ -90,7 +90,8 @@ mod tests {
 
     #[test]
     fn test_derive_eq_collision_with_manual_equals_is_error() {
-        let src = "@derive(Eq) class P { x : i32, fn equals(other : P) : bool { return true; } }";
+        let src =
+            "@derive(Eq) class P { x : i32, fn equals(self, other : P) : bool { return true; } }";
         assert!(
             parse(src).is_err(),
             "deriving `Eq` over a hand-written `equals` must be rejected"

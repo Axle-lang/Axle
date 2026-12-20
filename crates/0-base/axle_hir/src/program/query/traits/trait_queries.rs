@@ -12,17 +12,21 @@ use axle_hir_core::ty::hierarchy::{walk_ordered, Order};
 
 use crate::program::{HirProgram, HirTypeDef};
 
-/// `true` iff `class_id` (or any base class) implements `iface`,
+/// `true` iff `class_id` (or any base class) declares `iface`,
 /// walking transitively through `trait … extends …` chains.
 ///
 /// Slice-based form — the single source of truth shared by
-/// [`HirProgram::class_implements`] and the late sema checkers that
+/// [`HirProgram::class_declares_trait`] and the late sema checkers that
 /// hold only the bare `&[(TypeId, HirTypeDef)]` type table. The class
 /// `base` chain is depth-capped by `axle_common::limits::MAX_INHERITANCE_DEPTH`
 /// against a malformed cyclic HIR; the trait `extends` graph terminates
 /// by visited-set in [`trait_chain_reaches`], matching
 /// [`collect_trait_closure`] so the two never disagree on trait reachability.
-pub fn class_implements(types: &[(TypeId, HirTypeDef)], class_id: TypeId, iface: TypeId) -> bool {
+pub fn class_declares_trait(
+    types: &[(TypeId, HirTypeDef)],
+    class_id: TypeId,
+    iface: TypeId,
+) -> bool {
     let def = |id: TypeId| types.get(id.0 as usize).map(|(_, d)| d);
     let mut cur = Some(class_id);
     for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
@@ -42,12 +46,12 @@ pub fn class_implements(types: &[(TypeId, HirTypeDef)], class_id: TypeId, iface:
 }
 
 /// `true` iff walking `extends` from trait `start` reaches
-/// `target` (reflexive). Slice-based companion to [`class_implements`].
+/// `target` (reflexive). Slice-based companion to [`class_declares_trait`].
 ///
 /// Termination is by visited-set, matching [`collect_trait_closure`]
 /// exactly: the two MUST agree on which traits a starting trait reaches,
 /// or assignability/bound-checking (this) and conformance/vtable-build
-/// (the closure) disagree about "implements I" — a silent miscompile. A
+/// (the closure) disagree about "declares I" — a silent miscompile. A
 /// depth counter would diverge on a *wide* closure (`trait I : A, B, C, …`
 /// with >`MAX_INHERITANCE_DEPTH` parents), abandoning it mid-way; the
 /// visited-set is complete and still terminates on a cyclic graph (each

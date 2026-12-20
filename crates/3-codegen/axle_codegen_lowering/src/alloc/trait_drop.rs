@@ -3,22 +3,22 @@
 //!
 //! A trait-typed value is a bare object pointer: the concrete class, and
 //! therefore the destructor to run, is known only from the object's leading
-//! `__type_id` word. Sema published the trait's implementer closure
+//! `__type_id` word. Sema published the trait's declarer closure
 //! (`HirProgram::trait_impl_closure`), which is the same tag set the method
 //! dispatch switches on, so this pass lowers one `switch` whose every arm runs
 //! that class's destructor (when it has one) and then releases the object.
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: `trait_id` names a trait with at least one implementer (a `dyn` value
-//! cannot exist otherwise), and `ptr` is the object's own allocation — the
+//! Entry: `trait_id` names a trait with at least one declarer (a trait-typed
+//! value cannot exist otherwise), and `ptr` is the object's own allocation — the
 //! release here is the sole one. Exit: exactly one arm ran, and control resumes
 //! in the merge block. A tag outside the closure aborts through `axle_panic_msg`
 //! rather than a bare `unreachable` (`ud2` / poisoned control flow), the same
 //! drift answer the method dispatch gives.
 //!
 //! The default arm cannot be reached from a well-formed program:
-//! `read::class::trait_implementers` is the tag set every trait call and every
+//! `read::class::trait_declarers` is the tag set every trait call and every
 //! `is` test already reads.
 //!
 //! The switch is emitted once per trait: sema's `shared_trait_destroy` turns
@@ -100,8 +100,8 @@ fn emit_dispatch<'ctx, 'hir>(
     trait_id: TypeId,
     ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
-    let implementers = read::class::trait_implementers(cg, trait_id);
-    if implementers.is_empty() {
+    let declarers = read::class::trait_declarers(cg, trait_id);
+    if declarers.is_empty() {
         return Err(internal_err(msg::TRAIT_DROP_NO_IMPLEMENTORS));
     }
 
@@ -118,7 +118,7 @@ fn emit_dispatch<'ctx, 'hir>(
     let default_bb = cg.ir().append(labels::LL_TRAIT_DROP_DEFAULT)?;
     let merge_bb = switch.cont();
 
-    for class in implementers {
+    for class in declarers {
         // Keyed by the implementing class's runtime tag, the value its
         // allocation stamped. A value box has a class of its own and is freed
         // the same way: its destructor runs when one is registered, then the

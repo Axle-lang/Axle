@@ -113,7 +113,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
                 ctx.program.set_type(id, def);
                 ctx.stamp_type_declared_here(id);
                 lower_class_members(ctx, type_def::class_body(c), id, span);
-                // Lower each `when T : Bound { … }` group into a gated method template, recorded
+                // Lower each `when T is Bound { … }` group into a gated method template, recorded
                 // off the class's own method table so it is reachable only through an instantiation
                 // that satisfies the bound. Runs after the members so a gated method never shadows one.
                 type_def::lower_when_methods(ctx, c, id, span);
@@ -136,7 +136,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             return;
         };
         // No type-parameter scope and no `when` groups: an exception declares
-        // neither. No trait-default bodies either — it implements no trait.
+        // neither. No trait-default bodies either — it declares no trait.
         let def = type_def::exception_def(ctx, id, e, span);
         ctx.program.set_type(id, def);
         ctx.stamp_type_declared_here(id);

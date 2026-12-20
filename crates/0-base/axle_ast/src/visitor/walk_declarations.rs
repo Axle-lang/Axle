@@ -90,7 +90,7 @@ pub fn walk_exception(visitor: &mut dyn AstVisitor, exception: &ExceptionDecl) {
 
 pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
     visitor.visit_class(class);
-    // The class header's type references — `class Foo : Base implements A, B`
+    // The class header's type references — `class Foo extends Base : A, B`
     // — are real type mentions any pass collecting every type reference (an
     // LSP hover / bound-verification walk) must see. Skipping them drops the
     // base-class and trait type subtrees from the walk entirely.
@@ -101,7 +101,7 @@ pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
         walk_type(visitor, trait_ref);
     }
     walk_class_members(visitor, &class.members);
-    // `when T: … { fn … }` conditional methods are real bodies gated on a
+    // `when T is … { fn … }` conditional methods are real bodies gated on a
     // bound; a walk that skipped them would silently miss their parameter
     // / return types and statements (e.g. an LSP or bound-verification
     // pass walking the AST).
@@ -576,7 +576,7 @@ mod tests {
         );
     }
 
-    /// The `when T: … { fn … }` conditional-method groups are real bodies
+    /// The `when T is … { fn … }` conditional-method groups are real bodies
     /// gated on a generic bound. This test proves the walk descends into
     /// them: it is the anti-regression check for the `for when_block in
     /// &class.when_blocks` loop in `walk_class` — deleting that loop turns
@@ -617,8 +617,8 @@ mod tests {
         );
     }
 
-    /// The class header carries real type references: `class Dog : Animal
-    /// implements Speaks, Runs`. This proves the walk descends into
+    /// The class header carries real type references: `class Dog extends
+    /// Animal : Speaks, Runs`. This proves the walk descends into
     /// `base_class` then each entry of `traits`, in order, before the
     /// members — deleting either descent in `walk_class` turns this red.
     #[test]
@@ -783,7 +783,7 @@ mod tests {
             ],
             methods: vec![empty_function("norm")],
             generic_params: vec![],
-            implements: vec![],
+            traits: vec![],
             extern_abi: None,
             annotations: vec![],
         };
@@ -967,7 +967,7 @@ mod tests {
                 },
             ],
             methods: vec![],
-            implements: vec![],
+            traits: vec![],
             raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
@@ -995,7 +995,7 @@ mod tests {
             backing: None,
             variants: vec![],
             methods: vec![empty_function("opposite")],
-            implements: vec![],
+            traits: vec![],
             raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
@@ -1036,7 +1036,7 @@ mod tests {
                 },
             ],
             methods: vec![],
-            implements: vec![],
+            traits: vec![],
             raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
@@ -1058,7 +1058,7 @@ mod tests {
             backing: None,
             variants: vec![],
             methods: vec![],
-            implements: vec![],
+            traits: vec![],
             raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();

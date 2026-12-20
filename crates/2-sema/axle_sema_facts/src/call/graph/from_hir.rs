@@ -632,13 +632,13 @@ fn ask(s : Speaker) : i64 {
             .functions
             .iter()
             .position(|f| f.name.contains("speak"))
-            .expect("the implementor's `speak` body");
+            .expect("the declarer's `speak` body");
 
         // The rows are this test's *premise*, not its subject: what is under
         // test is that `Expand` turns a slot into the edges a row names. Built
         // here rather than borrowed from the pass that computes them, so the
         // guard states the input it assumes instead of inheriting whatever that
-        // pass happens to produce — one trait, one implementor, one method.
+        // pass happens to produce — one trait, one declarer, one method.
         let trait_id = hir
             .types
             .iter()

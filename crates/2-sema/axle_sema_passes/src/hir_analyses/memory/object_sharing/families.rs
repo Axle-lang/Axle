@@ -1,7 +1,7 @@
 //! Which classes share one representation, and so one verdict.
 //!
 //! A pointer typed as a base may hold any descendant, and a `Trait` slot any
-//! implementer, so a count (or its absence) has to be the same for all of them:
+//! declarer, so a count (or its absence) has to be the same for all of them:
 //! the header sits before the object whatever class the slot thinks it holds.
 
 use std::collections::HashSet;
@@ -35,7 +35,7 @@ pub(super) fn declare_classes(program: &HirProgram) -> Ledger {
     ledger
 }
 
-/// Join a `dyn` slot's trait to the classes that implement it, once.
+/// Join a trait-typed slot's trait to the classes that implement it, once.
 ///
 /// The slot may hold any of them, so they are one family. A trait slot has no
 /// counted release, so the family is forbidden one.

@@ -2,7 +2,7 @@
 
 **What this page is.** The coherent *target* surface of the language: the
 decisions that shape every construct, and, for each one, whether the compiler
-on this branch already implements it. Its purpose is to tell an
+on this branch already declares it. Its purpose is to tell an
 intended-but-unbuilt construct from a shipped one before you read a design
 page or write a sample.
 
@@ -30,10 +30,13 @@ Each status reads as follows:
 | Generic bounds | `<T: A + B>` and a `where T: …` clause | **Partial** — `<T: A + B>` is **shipped** and verified at instantiation (E0601). The `where` clause and the `where T: … { … }` conditional method group are **design-only**; the shipped spelling for a conditional group is the `when` block. |
 | Compile-time type switch | `match type T { … }` | **Shipped**, resolved by sema. It works in a generic class method and in a free generic `fn`. When `T` cannot be inferred from the value arguments, pin it with a turbofish (`tests/samples/compile_pass/generics/turbofish_match_type.axle`). A free generic `fn` may also be called from a generic class body with that class's own parameter (`tests/samples/compile_pass/generics/match_type_free_fn_from_generic_class.axle`). |
 | Generated boilerplate | `@derive(Eq, Ord, Hashable, ToString, Clone)` | **Shipped** — synthesised by the parser. |
-| Trait objects | `Trait` | **Shipped**: a trait name is the type, dispatched over RTTI; `dyn Trait` is refused at parse. A heterogeneous `Trait[]` also ships: an array literal may mix two classes, or a class, a struct and an enum, and each element dispatches off its own `__type_id` (`tests/samples/compile_pass/generics/dyn_trait_array_dispatch.axle`). Fat-pointer dispatch is design-only (see the limits table). |
+| Trait objects | `Trait` | **Shipped**: a trait name is the type, dispatched over RTTI. A heterogeneous `Trait[]` also ships: an array literal may mix two classes, or a class, a struct and an enum, and each element dispatches off its own `__type_id` (`tests/samples/compile_pass/generics/trait_typed_array_dispatch.axle`). Fat-pointer dispatch is design-only (see the limits table). |
 | A trait for a foreign type | module-level `impl Trait for Type { fn … }` | **Shipped** for a type declared elsewhere (primitive, `string`, a struct or enum of another crate), under the orphan rule (E0800). A type of the crate names the trait in its header (E0784); a generic trait is E0780 until a bound binds its arguments. |
 | Third-party bridge | `extension X : Tr wraps C` | **Design-only.** The keyword is not in the lexer. |
 | Externally extensible contract | `open trait` | **Design-only.** `open` is not a keyword. |
+| Constructor | `Name(params) { … }` inside the class `Name`, created with `new Name(…)`; no `constructor` word, no primary constructor in the class header | **Design-only.** Today the member is written `constructor(params) { … }`. A named factory stays a `static fn`. |
+| Enum payload | `V { field : T }` declared, built `V { field: value }`, matched `V { field }`; no positional payload | **Design-only.** Today a payload is positional, `V(T, U)`. |
+| Suspension in the signature | `parks fn`, written on every function whose frame may park, checked in both directions, `main` excepted | **Design-only.** Today the fact is derived and `@wait(parks)` is the standard library's alone (E0011, E0012). |
 | Closures | `(x) => expr` lambdas | **Shipped** for the non-async surface. See the closures paragraph below. |
 | Collections of `Shared` elements | `ArrayList<Shared<T>>`, `HashMap<K, Shared<V>>`, `HashSet<Shared<T>>` | **Shipped** — the collection co-owns each element: a public-mutator store increments the count and the synthesised destructor decrements each live slot. |
 | Collections of by-value owned elements | `ArrayList<Job>` over a class with a destructor or an owned heap field, `own` elements | **Design-only.** E0604 refuses a by-value owned class element. The per-element teardown and the move-only reader surface are not built. A `string` element works (owned by the instance, copied at the call site). |
@@ -65,7 +68,8 @@ is rejected with **E0731**. A capture that writes back is rejected with
 
 These constructs are agreed in design and do not compile on this branch:
 `extension`, `open trait`, a fat-pointer trait dispatch, an `async`
-lambda, the `where` clause, and collections of by-value owned class elements.
+lambda, the `where` clause, collections of by-value owned class elements, the
+constructor named after its class, the named enum payload and `parks fn`.
 Each one, with the reason it is blocked, is listed in
 [Limits / Uncabled](#limits--uncabled) below.
 

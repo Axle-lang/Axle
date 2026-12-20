@@ -68,8 +68,8 @@ pub(in crate::hir_builder) fn struct_def(
     // On a miss we emit the diagnostic but skip the entry — no
     // `TypeId::new(0)` sentinel leaks into the `implements` list
     // where it would silently reference whichever type owns slot 0.
-    let implements = decl
-        .implements
+    let traits = decl
+        .traits
         .iter()
         .filter_map(|name| match ctx.naming.ids.lookup_type(name) {
             Some(id) => Some(id),
@@ -84,7 +84,7 @@ pub(in crate::hir_builder) fn struct_def(
     HirTypeDef::Struct {
         name: decl.name.clone(),
         fields,
-        implements,
+        traits,
         methods,
         // A template declares its parameters here; `instantiate` mints the
         // instance with these empty and its substitution in `type_args`.

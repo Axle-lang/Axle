@@ -82,10 +82,10 @@ fn test_type_rename_invalid_name_is_refused() {
 }
 
 const METHOD_SRC: &str = "class C {\n\
-                          fn inc() : i32 { return 1; }\n\
+                          fn inc(self) : i32 { return 1; }\n\
                           }\n\
                           class D {\n\
-                          fn inc() : i32 { return 2; }\n\
+                          fn inc(self) : i32 { return 2; }\n\
                           }\n\
                           fn main() : i32 {\n\
                           var c : C = new C();\n\

@@ -53,7 +53,7 @@ trait Closeable {
 // `@derive(...)` capability traits. Each backs one derivable: a class
 // annotated `@derive(Eq)` gains a synthesised `equals` body AND an
 // `: Eq` conformance, so it is a real implementer of the
-// contract rather than a mere structural match. The method signatures
+// contract declared by its header. The method signatures
 // here are exactly what the `@derive` synthesisers inject, so the
 // conformance check accepts the generated body.
 //

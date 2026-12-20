@@ -95,7 +95,7 @@ pub const HINT_ENUM_FROM_DECLARED: &str =
 /// An enum's tag type written in its `:` list rather than after `as`.
 pub const ERR_ENUM_BACKING_AFTER_COLON: &str =
     "an enum's representation is written after `as`, not in its `:` list";
-pub const HINT_ENUM_BACKING_AFTER_COLON: &str = "`:` lists the traits an enum implements; its tag \
+pub const HINT_ENUM_BACKING_AFTER_COLON: &str = "`:` lists the traits an enum declares; its tag \
     type is written `enum Level as i8 : Area { … }`.";
 
 // === Type and interpolation messages ===
@@ -253,7 +253,7 @@ pub const HINT_EXPECTED_SEMICOLON: &str = "add a `;` after the statement";
 // registry (it lists the available set), so it has no constant here.
 pub const ERR_DERIVE_ON_GENERIC_CLASS: &str = "@derive is not supported on a generic class yet";
 pub const ERR_DERIVE_ON_EXCEPTION: &str =
-    "@derive synthesises a trait's methods, and an exception implements no trait";
+    "@derive synthesises a trait's methods, and an exception declares no trait";
 pub const ERR_DERIVE_ON_GENERIC_VALUE: &str =
     "@derive is not supported on a generic struct or enum yet";
 pub const ERR_DERIVE_VALUE_TRAIT: &str =
@@ -270,13 +270,6 @@ pub const ERR_DERIVE_CLONE_COLLISION: &str = "cannot derive `Clone`: `clone` is 
 // A `@derive` argument must name a trait (`@derive(Eq)`); a string
 // literal (`@derive("Eq")`) or a number (`@derive(1)`) is not a name.
 pub const ERR_DERIVE_ARG_NOT_TRAIT: &str = "a `@derive` argument must be a trait name";
-
-// === `dyn`: reserved to refuse a bare trait name ===
-/// `Trait`: the marker changed nothing, a trait name is already the type
-/// of any value implementing it.
-pub const ERR_DYN_IS_RETIRED: &str =
-    "`dyn` is not written: a trait name is the type of any value implementing it";
-pub const HINT_DYN_IS_RETIRED: &str = "write the trait name alone: `s : Shape`, `Shape[]`";
 
 // === Bounded integer types `i32<0..28>` ===
 /// A bound of a bounded integer type that is neither a literal nor a name.
@@ -301,7 +294,7 @@ pub const HINT_IMPL_FORM: &str = "write `impl Trait for Type { fn method(self) :
 pub const ERR_QUALIFIED_FREE_FN: &str =
     "only a method of a type body names the trait it serves before its name";
 pub const HINT_QUALIFIED_FREE_FN: &str = "write `fn Trait::method(self)` inside the class, struct \
-    or enum that implements the trait, or `impl Trait for Type { … }` for a type declared elsewhere";
+    or enum that declares the trait, or `impl Trait for Type { … }` for a type declared elsewhere";
 /// A method of an `impl` block closed by `;`.
 pub const ERR_IMPL_METHOD_WITHOUT_BODY: &str = "a method of an `impl` block has a body";
 pub const HINT_IMPL_METHOD_WITHOUT_BODY: &str =
@@ -386,3 +379,6 @@ pub const HINT_CONST_LOCAL_IS_LET: &str =
 
 mod foreign_spellings;
 pub use foreign_spellings::*;
+
+mod receivers;
+pub use receivers::*;

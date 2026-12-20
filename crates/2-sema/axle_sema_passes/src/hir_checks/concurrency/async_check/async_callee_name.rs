@@ -3,7 +3,7 @@
 //! Only the diagnostic's **subject**: the verdict is
 //! [`SuspendingFrames`](axle_sema_facts::call::suspending::SuspendingFrames)'s,
 //! and it may name a different body than the one that suspends when one site
-//! reaches several — a trait slot naming one implementor that awaits.
+//! reaches several — a trait slot naming one declarer that awaits.
 //!
 //! Entry: a call expression, or the `FunctionId` / `TypeId` a caller already
 //! resolved. Exit: the name to print, or `None` when the target has none this

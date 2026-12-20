@@ -177,7 +177,7 @@ impl DtorIndex {
 /// executes it: the class destructor of a stack or owned object, or the
 /// handle class's native release. `None` for a statement that runs no
 /// user-visible body, and for a run-time dispatch — one statement that can run
-/// any implementer's destructor has no single body, and is read through
+/// any declarer's destructor has no single body, and is read through
 /// [`resolve_dispatch_cleanup_stmts`] instead.
 pub fn resolve_cleanup_stmt(dtors: &DtorIndex, kind: &HirStmtKind) -> Option<FunctionId> {
     if let HirStmtKind::StackDtor { class, .. }
@@ -196,8 +196,8 @@ pub fn resolve_cleanup_stmt(dtors: &DtorIndex, kind: &HirStmtKind) -> Option<Fun
 
 /// The destructor bodies a teardown statement can run when its target is a
 /// run-time dispatch: a `Trait` value, or a per-slot array cleanup whose
-/// element type is a trait. The set is the trait's implementer closure — the
-/// same tag set codegen's `switch` covers — filtered to the implementers that
+/// element type is a trait. The set is the trait's declarer closure — the
+/// same tag set codegen's `switch` covers — filtered to the declarers that
 /// register a destructor.
 ///
 /// Empty for every single-body teardown, which is [`resolve_cleanup_stmt`]'s
@@ -360,7 +360,7 @@ mod tests {
         }
     }
 
-    /// A trait teardown runs whichever implementer the object names, so the
+    /// A trait teardown runs whichever declarer the object names, so the
     /// graph must see every registered destructor in the closure — not one
     /// body, and not none. A class with no destructor contributes nothing.
     #[test]

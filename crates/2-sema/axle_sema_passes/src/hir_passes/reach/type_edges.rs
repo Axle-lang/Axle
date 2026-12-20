@@ -11,8 +11,8 @@
 //!   its base and its subclasses, since releasing a value releases what it
 //!   holds and an owner typed by a base may hold any subclass;
 //! - a named **trait** keeps every body its dispatch can run — each
-//!   implementer's row, the impl-block and default bodies, the box shims, the
-//!   shared dispatcher and destroyer — and names every implementer, since a
+//!   declarer's row, the impl-block and default bodies, the box shims, the
+//!   shared dispatcher and destroyer — and names every declarer, since a
 //!   value typed by the trait may be any of them.
 
 use std::collections::HashMap;
@@ -102,12 +102,12 @@ impl TypeEdges {
     fn note_trait_dispatch(&mut self, program: &HirProgram) {
         let rows = TraitRows::of(program);
         for trait_id in rows.traits() {
-            let implementer_rows = rows.rows_of(trait_id).unwrap_or_default();
-            for function in implementer_rows.iter().flatten() {
+            let declarer_rows = rows.rows_of(trait_id).unwrap_or_default();
+            for function in declarer_rows.iter().flatten() {
                 self.keep_function(trait_id, *function);
             }
-            for implementer in program.trait_impl_closure(trait_id) {
-                self.name_type(trait_id, implementer);
+            for declarer in program.trait_impl_closure(trait_id) {
+                self.name_type(trait_id, declarer);
             }
         }
         for method in &program.impl_methods {
@@ -115,7 +115,7 @@ impl TypeEdges {
             self.name_types_in(method.trait_id, &method.receiver);
         }
         for default in &program.trait_default_impls {
-            // A row that could only name its trait is kept by the implementer.
+            // A row that could only name its trait is kept by the declarer.
             let owner = default.trait_id.unwrap_or(default.class_id);
             self.keep_function(owner, default.function);
         }

@@ -27,7 +27,7 @@ fn push_struct(program: &mut HirProgram, name: &str) -> TypeId {
     program.push_type(HirTypeDef::Struct {
         name: name.to_string(),
         fields: Vec::new(),
-        implements: Vec::new(),
+        traits: Vec::new(),
         methods: Vec::new(),
         type_params: Vec::new(),
         type_args: Vec::new(),

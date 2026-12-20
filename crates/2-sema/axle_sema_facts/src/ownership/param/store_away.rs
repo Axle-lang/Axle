@@ -74,7 +74,7 @@ pub(crate) type StoreAwayTable = Vec<Vec<Keep>>;
 /// retained here too.
 ///
 /// `trait_rows` names the bodies a trait slot can run, so a parameter handed
-/// through one inherits what each implementer does with it.
+/// through one inherits what each declarer does with it.
 pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTable {
     let tables = ScanTables::build(program, trait_rows);
     let functions = FunctionIndex::new(program);
@@ -1078,11 +1078,11 @@ fn forward(own h : Holder) : Future<i64> { return start(own h); }
         table[idx].clone()
     }
 
-    /// A trait slot is the join of its implementers. `Box::take` parks `xs` in a
+    /// A trait slot is the join of its declarers. `Box::take` parks `xs` in a
     /// field, so `mid` retains what it hands the slot: `main` would otherwise
     /// release a buffer the receiver's teardown frees too.
     #[test]
-    fn test_build_a_trait_slot_retains_what_an_implementer_parks() {
+    fn test_build_a_trait_slot_retains_what_a_declarer_parks() {
         let program = analyze_code(
             "trait Sink {
     fn take(mut self, xs : i64[]);
@@ -1111,14 +1111,14 @@ fn main() : i32 {
         assert_eq!(
             stored_params(&program, "mid"),
             vec![false, true],
-            "the receiver is only read, the buffer is parked by the one implementer"
+            "the receiver is only read, the buffer is parked by the one declarer"
         );
     }
 
-    /// The other half: when every implementer only reads, the slot keeps
+    /// The other half: when every declarer only reads, the slot keeps
     /// nothing, so a caller of `measure` still owns the object it lent.
     #[test]
-    fn test_build_a_trait_slot_every_implementer_reads_retains_nothing() {
+    fn test_build_a_trait_slot_every_declarer_reads_retains_nothing() {
         let program = analyze_code(
             "trait Shape {
     fn area(self) : i64;
@@ -1155,11 +1155,11 @@ fn main() : i32 {
         assert_eq!(stored_params(&program, "measure"), vec![false]);
     }
 
-    /// A receiver is an argument like another: an implementer that stores
+    /// A receiver is an argument like another: a declarer that stores
     /// `self` in a longer-lived object keeps it, and the slot says so even
-    /// when a second implementer only reads.
+    /// when a second declarer only reads.
     #[test]
-    fn test_build_a_trait_slot_retains_a_receiver_one_implementer_parks() {
+    fn test_build_a_trait_slot_retains_a_receiver_one_declarer_parks() {
         let program = analyze_code(
             "trait Shape {
     fn area(self, mut reg : Registry) : i64;
@@ -1204,10 +1204,10 @@ fn main() : i32 {
         );
     }
 
-    /// A slot whose implementer set is empty is not a proof over zero bodies:
+    /// A slot whose declarer set is empty is not a proof over zero bodies:
     /// the argument is retained where it stands.
     #[test]
-    fn test_build_a_trait_slot_nobody_implements_retains_the_argument() {
+    fn test_build_a_trait_slot_nobody_declares_retains_the_argument() {
         let program = analyze_code(
             "trait Sink {
     fn take(mut self, xs : i64[]);

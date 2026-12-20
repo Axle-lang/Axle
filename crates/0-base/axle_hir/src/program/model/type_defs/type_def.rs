@@ -65,8 +65,8 @@ pub enum HirTypeDef {
     Struct {
         name: String,
         fields: Vec<HirField>,
-        /// Traits this struct implements.
-        implements: Vec<TypeId>,
+        /// Traits this struct declares.
+        traits: Vec<TypeId>,
         /// A struct is a value type, so the receiver is passed by pointer to
         /// the caller's storage — a `mut self` write is visible.
         methods: Vec<FunctionId>,
@@ -193,11 +193,11 @@ pub enum HirTypeDef {
         /// this width.
         backing: HirType,
         variants: Vec<HirEnumVariant>,
-        /// Traits this enum implements. A value type with no RTTI header,
+        /// Traits this enum declares. A value type with no RTTI header,
         /// an enum flowing into a trait-typed slot is boxed into a tagged
         /// class-box (`hir_builder::…::trait_box`) whose leading `__type_id`
         /// drives dispatch; the box's shims tail-call these inherent methods.
-        implements: Vec<TypeId>,
+        traits: Vec<TypeId>,
         /// An enum is a value type, so the receiver is the enum value passed
         /// by value — `self` reads it directly, and `match this` sees the
         /// variant.

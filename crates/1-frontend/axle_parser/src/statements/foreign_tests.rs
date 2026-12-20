@@ -83,7 +83,7 @@ fn test_refusal_leaves_the_next_item_to_be_read() {
     assert_eq!(errors_of(after_foreign_block).len(), 1);
     assert!(function_names(after_foreign_block).contains(&"main".to_string()));
 
-    let in_a_class = "class C { fn a() -> i32 { return 1; } fn b() : i32 { return 2; } }";
+    let in_a_class = "class C { fn a(self) -> i32 { return 1; } fn b(self) : i32 { return 2; } }";
     assert_eq!(
         errors_of(in_a_class).len(),
         1,

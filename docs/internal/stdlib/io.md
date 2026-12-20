@@ -276,7 +276,7 @@ These await front-end / runtime work and are intentionally absent:
   strings only) has not exercised.
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
   wrapping any `InputStream` / `OutputStream`). Blocked on a trait-typed field
-  owning its implementer, which sema refuses (E0709) for lack of a class to release it. The text wrappers above are the file-only alternative.
+  owning its declarer, which sema refuses (E0709) for lack of a class to release it. The text wrappers above are the file-only alternative.
 
 ## `std/io/path` — `class Path`
 
@@ -309,5 +309,5 @@ desugar via the zero-arg ctor.
 |---|---|---|
 | `readAsync` / `writeAsync` on the concrete file streams | Not implemented. The design puts async on the file streams, not on `File`. | The file stream classes in `axle/io/io.axle` and a native pair for the offload worker. |
 | Marshalling an `i8[]` buffer to an instance `extern "C" fn` on a handle class | Not exercised by any binding; the network async path only carries scalars and strings. | The FFI marshalling layer in `axle_runtime`. |
-| `BufferedInputStream` / `BufferedOutputStream` over any stream | Not implemented. Needs a trait-typed field that owns its implementer (refused today, E0709). | The release of a trait-typed field's object. |
+| `BufferedInputStream` / `BufferedOutputStream` over any stream | Not implemented. Needs a trait-typed field that owns its declarer (refused today, E0709). | The release of a trait-typed field's object. |
 

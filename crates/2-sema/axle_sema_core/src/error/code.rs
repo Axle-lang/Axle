@@ -8,11 +8,12 @@
 //! A number once shown to a user keeps its meaning or stays empty: two compiler
 //! versions must not disagree about what a code says.
 //!
-//! - **Retired**: E0007, E0023, E0024, E0025, E0035, E0280, E0282, E0727, E0732, E0746.
+//! - **Retired**: E0007, E0023, E0024, E0025, E0035, E0280, E0282, E0606, E0727, E0732, E0746.
 //!   A `use dep::NAME` of a non-`pub` global binds and reads as private (E0028)
 //!   like any item, so E0035 has no refusal left to carry; E0280 is superseded by the
 //!   branch-aware flow tracker E0501; E0727 had nothing left to refuse once the
-//!   `movemask` word widened to `i64`.
+//!   `movemask` word widened to `i64`; E0606 had nothing left to refuse once a type
+//!   reaches a bound only through a declaration (`: Trait` or an `impl` block).
 //! - **Reserved**: E0020, E0295 (an opt-in strict bounds check), E0503, E0507,
 //!   E0508 (the refcount nodes it would count are inserted after the walk),
 //!   E0607 (a future monomorphisation diagnostic), E0702, E0703, E0768.
@@ -51,7 +52,7 @@ pub enum ErrorCode {
     E0019, // Integer division by zero (literal RHS)
     E0021, // Unreachable code after a terminator
     E0022, // retired: instantiate abstract class
-    E0026, // Class implements a trait but is missing one of its methods
+    E0026, // Class declares a trait but is missing one of its methods
     E0027, // Static member reached with `.` instead of `::`
     E0028, // Cross-crate item exists but is not `pub`
     E0029, // Class method signature does not match the trait contract
@@ -190,19 +191,15 @@ pub enum ErrorCode {
     /// A generic collection (`ArrayList<T>` / `HashMap<K, V>`, reconstructed from a carried Axle
     /// body) is instantiated with an owned / heap class element that carries a destructor.
     E0604,
-    /// A trait with no implementors anywhere in the program is used as a value type (parameter /
+    /// A trait that no class declares anywhere in the program is used as a value type (parameter /
     /// field / return / local).
     E0605,
-    /// A class satisfies a trait bound `<T: Trait>` only through *structural* conformance (its
-    /// method shapes match) yet leans on a trait *default* for at least one method it omits,
-    /// without ever declaring `implements Trait`.
-    E0606,
     /// A non-generic free function is called with explicit type arguments (`f<i32>()` where `f`
     /// declares no type parameters).
     E0608,
-    /// A throwable class (`extends Exception`, directly or transitively) implements a trait.
+    /// A throwable class (`extends Exception`, directly or transitively) declares a trait.
     E0609,
-    /// A stdlib **handle** class implements a trait.
+    /// A stdlib **handle** class declares a trait.
     E0610,
     /// Lambda / closure not implemented — sema rejects with a span before codegen sees the
     /// expression.
@@ -218,7 +215,7 @@ pub enum ErrorCode {
     /// `getUnchecked` / `setUnchecked` (a bounds-guard-skipping array access) used outside an
     /// `unsafe { … }` block.
     E0708,
-    /// A trait-typed field whose trait has a genuine class implementer: the field's ownership
+    /// A trait-typed field whose trait has a genuine class declarer: the field's ownership
     /// qualifier is dropped in lowering, so a class object stored in it would leak.
     /// Raised by `hir_checks::trait_field_gate`; partitioned against E0605.
     E0709,
