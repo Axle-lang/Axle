@@ -238,15 +238,15 @@ native/
   errors.rs                                   37
   handles.rs                                 257
   mod.rs                                      37
-  concurrent/                               1195  (8 files)
+  concurrent/                               1202  (8 files)
     async_facade.rs                           19
     atomics.rs                               431
     channels.rs                              314
-    latch.rs                                  88
+    latch.rs                                  86
     locks.rs                                 194
     mod.rs                                    18
     thread.rs                                 42
-    waiting.rs                                89
+    waiting.rs                                98
   net/                                      5069  (26 files)
     addr.rs                                  173
     async_io.rs                              376

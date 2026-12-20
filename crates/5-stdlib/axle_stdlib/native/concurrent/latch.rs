@@ -51,25 +51,23 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitFor(handle: i64, _err: *mut AxleE
     }
 }
 
-/// `true` once the latch reached zero, `false` on timeout. A null handle
-/// raises, and the `false` is then never observed.
+/// `waitForMillis(self, millis) : void` — an expired deadline raises
+/// `TimeoutException`, the one answer every deadline gives.
 #[axle_native]
-fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
+fn __axle_stdlib_concurrent_CountDownLatch_waitForMillis(
     handle: i64,
     millis: i64,
     _err: *mut AxleException,
-) -> bool {
+) {
     let timeout = Duration::from_millis(u64::try_from(millis).unwrap_or(0));
     let Some(latch) = waiting::share::<TaskLatch>(handle) else {
         waiting::raise_null_handle_as_interrupted(COUNT_DOWN_LATCH);
-        return false;
+        return;
     };
     match latch.wait_for(timeout) {
-        Ok(opened) => opened,
-        Err(Closed) => {
-            waiting::raise_closed_as_interrupted(COUNT_DOWN_LATCH);
-            false
-        }
+        Ok(true) => {}
+        Ok(false) => waiting::raise_deadline_expired(COUNT_DOWN_LATCH),
+        Err(Closed) => waiting::raise_closed_as_interrupted(COUNT_DOWN_LATCH),
     }
 }
 
@@ -96,18 +94,31 @@ mod tests {
 
     use super::*;
 
+    /// The class raised on this thread since the last call, which clears it.
+    fn raised_class() -> Option<String> {
+        let class = AxleException::last_raised().map(|(class, _)| class);
+        AxleException::reset_last_raised();
+        // SAFETY: the take hands this thread's armed exception (or null)
+        // to this frame, its one owner, and the free releases it once.
+        unsafe {
+            axle_runtime::exception::axle_exception_free(
+                axle_runtime::exception::axle_take_exception(),
+            )
+        };
+        class
+    }
+
     #[test]
     fn test_count_down_latch_opens_at_zero_and_stays_open() {
         let handle = __axle_stdlib_concurrent_CountDownLatch_new(2);
         __axle_stdlib_concurrent_CountDownLatch_countDown(handle);
         assert_eq!(__axle_stdlib_concurrent_CountDownLatch_getCount(handle), 1);
-        assert!(
-            !__axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
-                handle,
-                5,
-                core::ptr::null_mut()
-            ),
-            "a closed latch times out"
+        AxleException::reset_last_raised();
+        __axle_stdlib_concurrent_CountDownLatch_waitForMillis(handle, 5, core::ptr::null_mut());
+        assert_eq!(
+            raised_class().as_deref(),
+            Some(exception_name::TIMEOUT),
+            "a closed latch past its deadline raises TimeoutException"
         );
         __axle_stdlib_concurrent_CountDownLatch_countDown(handle);
         __axle_stdlib_concurrent_CountDownLatch_countDown(handle);
@@ -117,11 +128,12 @@ mod tests {
             "a count-down past zero leaves it at zero"
         );
         __axle_stdlib_concurrent_CountDownLatch_waitFor(handle, core::ptr::null_mut());
-        assert!(__axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
-            handle,
-            0,
-            core::ptr::null_mut()
-        ));
+        __axle_stdlib_concurrent_CountDownLatch_waitForMillis(handle, 0, core::ptr::null_mut());
+        assert_eq!(
+            raised_class(),
+            None,
+            "an open latch answers within any deadline"
+        );
         __axle_stdlib_concurrent_CountDownLatch___release(handle);
     }
 
@@ -133,11 +145,12 @@ mod tests {
         let handle = __axle_stdlib_concurrent_CountDownLatch_new(-3);
         assert_eq!(__axle_stdlib_concurrent_CountDownLatch_getCount(handle), 0);
         __axle_stdlib_concurrent_CountDownLatch_waitFor(handle, core::ptr::null_mut());
-        assert!(__axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
-            handle,
-            0,
-            core::ptr::null_mut()
-        ));
+        __axle_stdlib_concurrent_CountDownLatch_waitForMillis(handle, 0, core::ptr::null_mut());
+        assert_eq!(
+            raised_class(),
+            None,
+            "an open latch answers within any deadline"
+        );
         __axle_stdlib_concurrent_CountDownLatch___release(handle);
     }
 
@@ -146,25 +159,12 @@ mod tests {
     /// count-down, which declares nothing, raises nothing.
     #[test]
     fn test_null_handle_raises_the_declared_class() {
-        fn raised_class() -> Option<String> {
-            let class = AxleException::last_raised().map(|(class, _)| class);
-            AxleException::reset_last_raised();
-            // SAFETY: the take hands this thread's armed exception (or null)
-            // to this frame, its one owner, and the free releases it once.
-            unsafe {
-                axle_runtime::exception::axle_exception_free(
-                    axle_runtime::exception::axle_take_exception(),
-                )
-            };
-            class
-        }
-
         AxleException::reset_last_raised();
         __axle_stdlib_concurrent_CountDownLatch_countDown(0);
         assert_eq!(raised_class(), None, "countDown declares no exception");
         __axle_stdlib_concurrent_CountDownLatch_waitFor(0, core::ptr::null_mut());
         assert_eq!(raised_class().as_deref(), Some(exception_name::INTERRUPTED));
-        __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(0, 1, core::ptr::null_mut());
+        __axle_stdlib_concurrent_CountDownLatch_waitForMillis(0, 1, core::ptr::null_mut());
         assert_eq!(raised_class().as_deref(), Some(exception_name::INTERRUPTED));
     }
 
@@ -224,7 +224,7 @@ mod tests {
 
     extern "C" fn waits_on_a_latch_that_closes(_arg: *mut u8) -> i64 {
         AxleException::reset_last_raised();
-        __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
+        __axle_stdlib_concurrent_CountDownLatch_waitForMillis(
             CLOSED_ON.load(Ordering::SeqCst),
             60_000,
             core::ptr::null_mut(),
@@ -242,7 +242,7 @@ mod tests {
         1
     }
 
-    /// A task waiting in `waitForWithTimeout` holds a share of the latch, so the
+    /// A task waiting in `waitForMillis` holds a share of the latch, so the
     /// owner's release does not free it under the waiter; the release closes it,
     /// which raises `InterruptedException` in the task long before its deadline,
     /// and the share is dropped when the wait ends.

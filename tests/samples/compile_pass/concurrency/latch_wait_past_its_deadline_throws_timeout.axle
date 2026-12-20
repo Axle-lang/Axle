@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// A deadline that passes is always an exception: `waitForMillis` on a latch
+// nobody opens throws `TimeoutException`, and one already open answers within
+// any deadline.
+use std::concurrent::CountDownLatch;
+
+fn waitsOn(latch : CountDownLatch) : i32 ! InterruptedException {
+    try {
+        latch.waitForMillis(5);
+        return 1;
+    } catch e : TimeoutException {
+        return 0;
+    }
+}
+
+fn main() : i32 ! InterruptedException, TimeoutException {
+    let closed : CountDownLatch = new CountDownLatch(1);
+    if (waitsOn(closed) != 0) { return 1; }
+    let open : CountDownLatch = new CountDownLatch(1);
+    open.countDown();
+    open.waitForMillis(5);
+    return 0;
+}

@@ -130,10 +130,10 @@ trait Condition {
     fn waitFor(self) : void ! InterruptedException;
 
     /**
-     * Like `waitFor`, but also returns once the deadline elapses.
+     * Like `waitFor`, but throws `TimeoutException` once the deadline elapses.
      * @param millis  maximum time to wait, in milliseconds.
      */
-    fn waitForMillis(self, millis : i64) : void ! InterruptedException;
+    fn waitForMillis(self, millis : i64) : void ! InterruptedException, TimeoutException;
 
     /** Wake one task waiting on this condition. */
     fn signal(self) : void;
@@ -550,12 +550,12 @@ class CountDownLatch {
     pub extern "C" fn waitFor(self) : void ! InterruptedException;
 
     /**
-     * Block until the count reaches zero or the deadline elapses.
+     * Block until the count reaches zero; throws `TimeoutException` once the
+     * deadline elapses first.
      * @param millis  maximum time to wait, in milliseconds.
-     * @return `true` if the count reached zero, `false` if it timed out.
      */
     @wait(parks)
-    pub extern "C" fn waitForWithTimeout(self, millis : i64) : bool ! InterruptedException;
+    pub extern "C" fn waitForMillis(self, millis : i64) : void ! InterruptedException, TimeoutException;
 
     /** The current remaining count. */
     pub extern "C" fn getCount(self) : i32;

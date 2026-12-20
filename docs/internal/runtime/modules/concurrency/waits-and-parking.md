@@ -383,7 +383,7 @@ The stdlib's `__release` closes before it drops the registration's share
 share of its own, so the release frees nothing under it. With its owner gone,
 nothing would ever satisfy it.
 
-The verbs declaring `InterruptedException` (`waitFor`, `waitForWithTimeout`,
+The verbs declaring `InterruptedException` (`waitFor`, `waitForMillis`,
 `acquire`) raise it on `Closed`. `lock`, `readLock` and `writeLock` declare
 nothing and return without the hold.
 

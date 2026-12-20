@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0005
+// `waitForMillis` declares `TimeoutException`: a function that neither catches
+// it nor declares it is refused, the way it is for any call that may raise.
+use std::concurrent::CountDownLatch;
+
+fn main() : i32 ! InterruptedException {
+    let latch : CountDownLatch = new CountDownLatch(1);
+    latch.waitForMillis(5);
+    return 0;
+}

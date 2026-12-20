@@ -77,7 +77,7 @@ A wait-and-notify contract: a task parks in `waitFor` until another task signals
 | Method | Signature | Throws |
 |---|---|---|
 | `waitFor` | `() : void` | `InterruptedException` |
-| `waitForMillis(millis)` | `(i64) : void` | `InterruptedException` |
+| `waitForMillis(millis)` | `(i64) : void` | `InterruptedException`, `TimeoutException` |
 | `signal` / `signalAll` | `() : void` | — |
 
 No class in the stdlib opts into `Condition` yet (see Limits).
@@ -167,11 +167,11 @@ A handle released *before* the waiting call reaches it is not covered: the handl
 
 **A release closes the primitive.** `__release` closes the kernel primitive before it drops the registration's share, as the channels do. With the owner gone, nothing would ever satisfy a wait still parked on it.
 
-The wait ends `Closed`, unless its condition already held. The verbs that declare `InterruptedException` (`waitFor`, `waitForWithTimeout`, `acquire`) raise it. `lock`, `readLock` and `writeLock` declare nothing, and return without the hold.
+The wait ends `Closed`, unless its condition already held. The verbs that declare `InterruptedException` (`waitFor`, `waitForMillis`, `acquire`) raise it. `lock`, `readLock` and `writeLock` declare nothing, and return without the hold.
 
 **A null handle raises only what the verb declares.**
 
-- `CountDownLatch.waitFor` and `waitForWithTimeout`, `Semaphore.acquire`, and the channels' `send` and `receive` raise `InterruptedException`, their declared class.
+- `CountDownLatch.waitFor` and `waitForMillis`, `Semaphore.acquire`, and the channels' `send` and `receive` raise `InterruptedException`, their declared class.
 - `lock`, `readLock`, `writeLock` and `countDown` declare nothing and raise nothing.
 - The paired `unlock`, `readUnlock` and `writeUnlock` report the handle as `IllegalStateException`.
 
@@ -267,7 +267,7 @@ A single-shot barrier. It starts at a count, `countDown()` lowers it, and waiter
 | `constructor(count)` | `(i32)` | — |
 | `countDown` | `() : void` | — |
 | `waitFor` | `() : void`, `@wait(parks)` | `InterruptedException` |
-| `waitForWithTimeout(millis)` | `(i64) : bool`, `@wait(parks)`; `false` on timeout | `InterruptedException` |
+| `waitForMillis(millis)` | `(i64) : void`, `@wait(parks)`; an expired deadline throws | `InterruptedException`, `TimeoutException` |
 | `getCount` | `() : i32` | — |
 
 ### `class ReadWriteLock`
@@ -298,7 +298,7 @@ A counting permit pool. `acquire` waits while no permit is free.
 
 A task registers on the primitive's queue and hands its carrier back. A frame with no task drives its loop instead.
 
-`waitForWithTimeout` registers the same way, and is owed a wake at its deadline too, whichever comes first.
+`waitForMillis` registers the same way, and is owed a wake at its deadline too, whichever comes first.
 
 ## Limits / Uncabled
 
