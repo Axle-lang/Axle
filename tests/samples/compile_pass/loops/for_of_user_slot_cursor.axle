@@ -16,7 +16,7 @@ use std::collections::Iterable;
 class Sparse : Iterable<i32> {
     cells : i32[];
 
-    constructor() {
+    Sparse() {
         self.cells = new i32[6];
         var i : i64 = 0;
         while (i < 6) {

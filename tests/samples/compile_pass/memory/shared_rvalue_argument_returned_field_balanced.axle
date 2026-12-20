@@ -9,7 +9,7 @@
 class Crate {
     pub(file) id : i32;
 
-    constructor() {
+    Crate() {
         self.id = 7;
     }
 }

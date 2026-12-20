@@ -7,7 +7,7 @@ use std::concurrent::AtomicI32;
 class Drops {
     count : AtomicI32;
 
-    constructor() {
+    Drops() {
         self.count = new AtomicI32(0);
     }
 
@@ -23,7 +23,7 @@ class Drops {
 class Guard {
     pub(file) drops : Shared<Drops>;
 
-    constructor(drops : Shared<Drops>) {
+    Guard(drops : Shared<Drops>) {
         self.drops = drops;
     }
 

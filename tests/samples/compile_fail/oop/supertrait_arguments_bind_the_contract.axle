@@ -15,7 +15,7 @@ trait Relay<T> : Source<T> {
 class Label : Relay<i32> {
     s : string;
 
-    constructor(s : string) {
+    Label(s : string) {
         self.s = s;
     }
     fn pull(self) : string {

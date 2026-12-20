@@ -18,7 +18,7 @@ use std::ffi::libc::libc_malloc;
 class Big {
     pub(file) cell : i64;
 
-    constructor(cell : i64) {
+    Big(cell : i64) {
         self.cell = cell;
     }
 

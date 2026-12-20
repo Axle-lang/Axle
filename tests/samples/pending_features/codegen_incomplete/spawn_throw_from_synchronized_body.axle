@@ -26,7 +26,7 @@ class Lock {
     pub(file) tag  : i32;
     pub(file) hits : i32;
 
-    constructor(t : i32) {
+    Lock(t : i32) {
         self.tag = t;
         self.hits = 0;
     }

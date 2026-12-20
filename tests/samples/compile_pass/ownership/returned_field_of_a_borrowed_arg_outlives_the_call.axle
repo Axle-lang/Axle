@@ -16,7 +16,7 @@
 
 class Holder {
     pub(file) buf : i8[];
-    constructor(seed : i8) {
+    Holder(seed : i8) {
         self.buf = new i8[64];
         for (i of 0..64) { self.buf[i] = seed; }
     }

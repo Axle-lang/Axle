@@ -7,7 +7,7 @@
 class Holder {
     pub(file) xs : i64[];
 
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.xs = new i64[n];
     }
 

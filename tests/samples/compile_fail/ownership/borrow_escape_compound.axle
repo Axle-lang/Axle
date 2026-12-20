@@ -8,7 +8,7 @@
 class Node {
     pub(file) n : i32;
 
-    constructor(v : i32) {
+    Node(v : i32) {
         self.n = v;
     }
 }
@@ -16,7 +16,7 @@ class Node {
 class Holder {
     pub(file) item : Node;
 
-    constructor(own seed : Node) {
+    Holder(own seed : Node) {
         self.item = seed;
     }
     fn stash(mut self, it : Node) : void {

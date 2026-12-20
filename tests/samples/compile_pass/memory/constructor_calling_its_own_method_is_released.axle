@@ -8,7 +8,7 @@ class Table {
     pub count : i32 = 0;
     vals      : i32[];
 
-    constructor(n : i32) ! IOException {
+    Table(n : i32) ! IOException {
         if (n < 0) {
             throw IOException("negative");
         }

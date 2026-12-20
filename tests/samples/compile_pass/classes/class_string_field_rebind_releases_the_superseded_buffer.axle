@@ -34,7 +34,7 @@ class Slot {
     pub t : string;
     pub n : i32;
 
-    constructor(seed : i32) {
+    Slot(seed : i32) {
         self.t = "seed-" + seed.toString();
         self.n = seed;
     }
@@ -50,7 +50,7 @@ class Slot {
 class Mixed {
     pub t : string;
 
-    constructor() {
+    Mixed() {
         self.t = "a literal, and static storage";
     }
 
@@ -66,7 +66,7 @@ class SelfRead {
 
     // Built from a parameter: a concatenation of two literals folds to one,
     // and a field holding a literal is borrowed, so it would never be released.
-    constructor(seed : i32) {
+    SelfRead(seed : i32) {
         self.t = "base-" + seed.toString();
     }
 

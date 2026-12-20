@@ -6,7 +6,7 @@ class Leaf {
     pub v   : i64;
     pub buf : i64[];
 
-    constructor(v : i64, n : i64) {
+    Leaf(v : i64, n : i64) {
         self.v = v;
         self.buf = new i64[n];
         self.buf[0] = v;
@@ -22,7 +22,7 @@ class Middle {
     pub leaves : Leaf[];
     pub tag    : i64;
 
-    constructor(n : i64, tag : i64) {
+    Middle(n : i64, tag : i64) {
         self.tag = tag;
         self.leaves = new Leaf[n];
         var i : i64 = 0;
@@ -36,7 +36,7 @@ class Middle {
 class Top {
     pub mid : Middle;
 
-    constructor(n : i64, tag : i64) {
+    Top(n : i64, tag : i64) {
         self.mid = new Middle(n, tag);
     }
 }

@@ -4,13 +4,13 @@
 // field set on every path.
 class Node {
     pub v : i32;
-    constructor(x : i32) { self.v = x; }
+    Node(x : i32) { self.v = x; }
 }
 
 class Holder {
     child : Shared<Node>;
 
-    constructor(x : i32) {
+    Holder(x : i32) {
         while (true) {
             self.child = share new Node(x);
             break;

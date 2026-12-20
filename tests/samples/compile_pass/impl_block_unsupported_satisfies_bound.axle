@@ -17,7 +17,7 @@ impl Partial for i32 {
 
 class Slot<T : Partial> {
     v : T;
-    constructor(v : T) { self.v = v; }
+    Slot(v : T) { self.v = v; }
 }
 
 fn main() : i32 {

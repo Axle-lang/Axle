@@ -3,7 +3,7 @@
 // it, and the process leaves with the code the call carried.
 class Box {
     pub value : i32;
-    constructor(value : i32) { self.value = value; }
+    Box(value : i32) { self.value = value; }
 }
 
 fn unwrap(x : Box | null) : i32 {

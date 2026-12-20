@@ -18,7 +18,7 @@ class Enemies {
     pub(crate) count : i32;
 
     /** Allocate the parallel arrays for up to `maxEnemies` goombas. */
-    constructor() {
+    Enemies() {
         let m : i32 = maxEnemies;
         self.ex = new i32[m];
         self.ey = new i32[m];

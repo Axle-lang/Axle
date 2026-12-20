@@ -13,25 +13,25 @@ class Log { pub n : i32 = 0; }
 class Node {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Node(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 
 class Bytes {
     pub data : i8[];
     pub size : i64;
-    constructor(own data : i8[], size : i64) { self.data = data; self.size = size; }
+    Bytes(own data : i8[], size : i64) { self.data = data; self.size = size; }
 }
 
 class Box {
     pub inner : Node;
-    constructor(own inner : Node) { self.inner = inner; }
+    Box(own inner : Node) { self.inner = inner; }
 }
 
 class Branchy {
     pub inner : Node;
     pub tag : i32;
-    constructor(own inner : Node, tag : i32) {
+    Branchy(own inner : Node, tag : i32) {
         if (tag > 0) {
             self.tag = tag;
         } else {

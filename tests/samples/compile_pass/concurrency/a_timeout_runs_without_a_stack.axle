@@ -11,7 +11,7 @@ const SOON : i32 = 5;
 
 class Cell {
     pub(file) n : i32;
-    constructor(n : i32) { self.n = n; }
+    Cell(n : i32) { self.n = n; }
 }
 
 fn quick(n : i32) : i32 { sleep(1); return n; }

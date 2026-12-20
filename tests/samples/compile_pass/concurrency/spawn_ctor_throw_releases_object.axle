@@ -22,7 +22,7 @@
 class Widget {
     pub(file) id : i32;
 
-    constructor(id : i32) ! ArithmeticException {
+    Widget(id : i32) ! ArithmeticException {
         if (id < 0) {
             throw ArithmeticException("negative id");
         }

@@ -23,7 +23,7 @@ use std::ffi::libc::libc_malloc;
 use std::ffi::libc::libc_free;
 
 exception Boom {
-    constructor(message : string) {
+    Boom(message : string) {
         super(message);
     }
 }
@@ -32,7 +32,7 @@ class Guard {
     cell        : i64;
     pub(file) n : i32;
 
-    constructor(c : i64, v : i32) {
+    Guard(c : i64, v : i32) {
         self.cell = c;
         self.n = v;
     }

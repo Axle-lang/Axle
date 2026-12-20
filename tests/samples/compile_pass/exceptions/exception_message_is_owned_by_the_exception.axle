@@ -32,14 +32,14 @@ exception Mine {
     pub(file) message : string;
     pub(file) code    : i64;
 
-    constructor(m : string, c : i64) {
+    Mine(m : string, c : i64) {
         self.message = m;
         self.code = c;
     }
 }
 
 exception Wrapped extends Mine {
-    constructor(m : string) {
+    Wrapped(m : string) {
         super(m, 1);
     }
 }

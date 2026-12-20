@@ -9,7 +9,7 @@
 class Handle {
     pub(file) id : i32;
 
-    constructor(i : i32) {
+    Handle(i : i32) {
         self.id = i;
     }
 

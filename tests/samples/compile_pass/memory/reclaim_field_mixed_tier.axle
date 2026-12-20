@@ -11,7 +11,7 @@
 
 class C {
     buf : i8[];
-    constructor() { self.buf = new i8[8]; }
+    C() { self.buf = new i8[8]; }
     pub fn cycle(mut self) {
         self.buf = new i8[3000000];
         self.buf = new i8[16];

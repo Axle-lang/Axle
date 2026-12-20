@@ -20,7 +20,7 @@
 class Base {
     pub(file) tag : i64;
 
-    constructor(tag : i64) {
+    Base(tag : i64) {
         self.tag = tag;
     }
 }
@@ -30,7 +30,7 @@ class Base {
 class Mid extends Base {
     mark : i64;
 
-    constructor(tag : i64) {
+    Mid(tag : i64) {
         super(tag);
     }
 }
@@ -38,7 +38,7 @@ class Mid extends Base {
 class Top extends Mid {
     pub(file) extra : i64;
 
-    constructor(tag : i64) {
+    Top(tag : i64) {
         super(tag * 2);
         self.extra = tag;
     }

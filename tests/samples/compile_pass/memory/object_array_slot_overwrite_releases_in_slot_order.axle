@@ -9,7 +9,7 @@ class Tag {
     pub v : i32;
     log : Shared<Log>;
 
-    constructor(v : i32, log : Shared<Log>) {
+    Tag(v : i32, log : Shared<Log>) {
         self.v = v;
         self.log = log;
     }

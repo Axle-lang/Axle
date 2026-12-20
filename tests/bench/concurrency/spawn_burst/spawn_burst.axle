@@ -53,7 +53,7 @@ class Round {
     pub tid : i32[],
     pub sink : i64[],
 
-    constructor() {
+    Round() {
         self.start = new i64[MAX_JOBS + 1];
         self.tid = new i32[MAX_JOBS + 1];
         self.sink = new i64[MAX_JOBS + 1];

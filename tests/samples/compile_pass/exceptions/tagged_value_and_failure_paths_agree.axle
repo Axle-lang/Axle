@@ -2,7 +2,7 @@
 // Fallible functions return an i64, an f64 and a bool on their success path and
 // fail on another; the pair is destructured the same way each time.
 exception Nope extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Nope(m : string) { super(m); }
 }
 
 fn wide(ok : bool) : i64 ! Nope {

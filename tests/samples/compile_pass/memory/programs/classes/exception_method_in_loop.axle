@@ -3,7 +3,7 @@
 // on both the normal and the thrown path. A finally block runs once per turn, so the finally count,
 // the skip count and the destructor count must agree.
 exception Skip extends RuntimeException {
-    constructor(m : string) {
+    Skip(m : string) {
         super(m);
     }
 }
@@ -17,7 +17,7 @@ class Worker {
     pub buf : i32[];
     log     : Shared<Log>;
 
-    constructor(id : i32, log : Shared<Log>) {
+    Worker(id : i32, log : Shared<Log>) {
         self.id = id;
         self.log = log;
         self.buf = new i32[id as i64 + 1];

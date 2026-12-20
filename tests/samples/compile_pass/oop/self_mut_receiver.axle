@@ -6,7 +6,7 @@
 class Counter {
     n : i32,
 
-    constructor() {
+    Counter() {
         self.n = 0;
     }
 

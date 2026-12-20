@@ -5,7 +5,7 @@
 class Reading {
     pub(file) id : i32;
 
-    constructor(id : i32) {
+    Reading(id : i32) {
         self.id = id;
     }
 }

@@ -5,7 +5,7 @@
 // `ConfigError` then sets its own `line` field. Throwing the derived
 // type is caught by `catch e : AppError` through the subclass closure.
 exception AppError {
-    constructor(message : string) {
+    AppError(message : string) {
         super(message);
     }
 }
@@ -13,7 +13,7 @@ exception AppError {
 exception ConfigError extends AppError {
     line : i32;
 
-    constructor(line : i32, message : string) {
+    ConfigError(line : i32, message : string) {
         super(message);
         self.line = line;
     }

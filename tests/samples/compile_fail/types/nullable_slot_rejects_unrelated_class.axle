@@ -4,7 +4,7 @@
 // target recurses on its payload to find that out.
 
 exception Io {
-    constructor(m : string) {
+    Io(m : string) {
         super(m);
     }
 }
@@ -12,7 +12,7 @@ exception Io {
 class Bar {
     pub v : i32;
 
-    constructor(v : i32) {
+    Bar(v : i32) {
         self.v = v;
     }
 }

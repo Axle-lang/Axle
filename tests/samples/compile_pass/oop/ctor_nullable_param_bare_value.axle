@@ -8,7 +8,7 @@
 // mistagged — a silent miscompile a plain compile-and-run exit check catches.
 class Box {
     value : i32;
-    constructor(v : i32 | null) {
+    Box(v : i32 | null) {
         self.value = v ?? 0;   // the nullable param, coalesced to a plain i32
     }
     pub fn get(self) : i32 {

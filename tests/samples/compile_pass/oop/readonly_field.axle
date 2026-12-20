@@ -7,7 +7,7 @@ class Counter {
     readonly start : i32;
     count          : i32;
 
-    constructor(start : i32) {
+    Counter(start : i32) {
         self.start = start; // OK: readonly write inside the ctor
         self.count = start;
     }

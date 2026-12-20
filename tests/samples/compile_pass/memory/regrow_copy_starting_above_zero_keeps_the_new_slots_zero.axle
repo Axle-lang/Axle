@@ -7,7 +7,7 @@
 class Grid {
     data : i64[];
 
-    constructor() {
+    Grid() {
         self.data = new i64[8];
         var k : i64 = 0;
         while (k < 8) {

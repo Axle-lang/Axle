@@ -7,7 +7,7 @@
 class Leaf<T> {
     value : T;
 
-    constructor(value : T) {
+    Leaf(value : T) {
         self.value = value;
     }
 
@@ -19,7 +19,7 @@ class Leaf<T> {
 class Mid<T> {
     leaf : Leaf<T>;
 
-    constructor(value : T) {
+    Mid(value : T) {
         self.leaf = new Leaf<T>(value);
     }
 
@@ -31,7 +31,7 @@ class Mid<T> {
 class Outer<T> {
     mid : Mid<T>;
 
-    constructor(value : T) {
+    Outer(value : T) {
         self.mid = new Mid<T>(value);
     }
 

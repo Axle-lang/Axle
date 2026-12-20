@@ -4,7 +4,7 @@
 // holder outlives and the destructor still releases both fields, once.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 enum Slot { Empty, Full(Node) }
@@ -13,7 +13,7 @@ enum Label { Plain, Text(string) }
 class Holder {
     pub slot : Slot;
     pub label : Label;
-    constructor() {
+    Holder() {
         self.slot = Slot::Full(new Node(5));
         self.label = Label::Text("t" + 5.toString());
     }

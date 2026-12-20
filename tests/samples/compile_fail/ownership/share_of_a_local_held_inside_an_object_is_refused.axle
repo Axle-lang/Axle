@@ -3,12 +3,12 @@
 // still releases the child at teardown.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 class Out {
     pub child : Node;
-    constructor(own c : Node) { self.child = c; }
+    Out(own c : Node) { self.child = c; }
 }
 
 fn main() : i32 {

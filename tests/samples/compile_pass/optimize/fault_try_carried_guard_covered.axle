@@ -6,7 +6,7 @@
 use std::collections::ArrayList;
 
 exception ProbeError {
-    constructor(message : string) {
+    ProbeError(message : string) {
         super(message);
     }
 }

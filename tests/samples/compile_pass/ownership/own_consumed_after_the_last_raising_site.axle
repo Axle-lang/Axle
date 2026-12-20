@@ -10,7 +10,7 @@
 class Rec {
     pub n : i64;
 
-    constructor() {
+    Rec() {
         self.n = 0;
     }
 

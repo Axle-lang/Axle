@@ -5,7 +5,7 @@
 // Both the throwing and the non-throwing path are read back.
 
 exception ConfigError extends RuntimeException {
-    constructor(m : string) {
+    ConfigError(m : string) {
         super(m);
     }
 }

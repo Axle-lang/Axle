@@ -13,7 +13,7 @@ use std::lang::IllegalStateException;
 class Cell {
     pub(file) v : i32;
 
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.v = v;
     }
 }
@@ -21,7 +21,7 @@ class Cell {
 class Box {
     pub(file) cell : Shared<Cell>;
 
-    constructor(c : Shared<Cell>) {
+    Box(c : Shared<Cell>) {
         self.cell = c;
     }
 }

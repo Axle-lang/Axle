@@ -7,7 +7,7 @@ exception Coded {
     code : i32;
     message : string;
 
-    constructor(c : i32, m : string) {
+    Coded(c : i32, m : string) {
         self.code = c;
         self.message = m;
     }

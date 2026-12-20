@@ -14,7 +14,7 @@ trait Printable {
 
 class Holder<T> {
     count : i32,
-    constructor(c : i32) { self.count = c; }
+    Holder(c : i32) { self.count = c; }
 
     when T is Printable {
         fn boosted(self) : i32 {

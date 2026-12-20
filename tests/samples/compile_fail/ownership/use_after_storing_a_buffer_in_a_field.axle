@@ -13,7 +13,7 @@
 class Holder {
     pub(file) w : i8[];
 
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.w = new i8[n];
     }
 }

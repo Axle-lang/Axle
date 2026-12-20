@@ -10,7 +10,7 @@
 class EOFException {
     code : i32,
 
-    constructor(c : i32) {
+    EOFException(c : i32) {
         self.code = c;
     }
 }

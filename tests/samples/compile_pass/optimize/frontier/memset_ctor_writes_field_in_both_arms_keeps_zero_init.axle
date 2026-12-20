@@ -15,7 +15,7 @@ class Rec {
     pub(file) a : i32;
     pub(file) b : i32;
 
-    constructor(x : i32, flag : bool) {
+    Rec(x : i32, flag : bool) {
         self.a = x;
         if (flag) {
             self.b = 1;

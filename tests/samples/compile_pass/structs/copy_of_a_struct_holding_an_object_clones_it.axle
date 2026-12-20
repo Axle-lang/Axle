@@ -9,7 +9,7 @@
 
 class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
     pub fn clone(self) : Cell { return new Cell(self.v); }
 }
 

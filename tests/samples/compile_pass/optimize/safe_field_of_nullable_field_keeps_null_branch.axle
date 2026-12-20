@@ -6,12 +6,12 @@
 // false and return 7. The stamp reads the field's declaration.
 class Leaf {
     pub(file) v : i32;
-    constructor(v : i32) { self.v = v; }
+    Leaf(v : i32) { self.v = v; }
 }
 
 class Holder {
     pub(file) leaf : Leaf | null;
-    constructor() { self.leaf = null; }
+    Holder() { self.leaf = null; }
 }
 
 fn pick(h : Holder | null) : i32 {

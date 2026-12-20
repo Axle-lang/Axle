@@ -3,7 +3,7 @@
 // already alive in the same frame. The raising construction must not leak its block, the surviving
 // objects must be released once each, and the log counts destructor runs.
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
@@ -17,7 +17,7 @@ class Gauge {
     pub pad   : i32[];
     log       : Shared<Log>;
 
-    constructor(level : i32, log : Shared<Log>) ! Boom {
+    Gauge(level : i32, log : Shared<Log>) ! Boom {
         self.log = log;
         self.level = level;
         self.pad = new i32[level as i64 + 2];

@@ -10,7 +10,7 @@
 
 class Node {
     pub n : i64;
-    constructor(n : i64) { self.n = n; }
+    Node(n : i64) { self.n = n; }
     drop() { self.n = 0; }
     pub fn me(self) : Node {
         var k : i64 = 0;

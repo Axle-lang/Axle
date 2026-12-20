@@ -22,7 +22,7 @@ struct Hit {
 
 class Holder {
     pub hit : Hit;
-    constructor(hit : Hit) { self.hit = hit; }
+    Holder(hit : Hit) { self.hit = hit; }
 }
 
 @inline(never)

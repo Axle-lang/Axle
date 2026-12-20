@@ -6,7 +6,7 @@ class Sb {
     pub s     : string;
     pub count : i32;
 
-    constructor() {
+    Sb() {
         self.s = "";
         self.count = 0;
     }

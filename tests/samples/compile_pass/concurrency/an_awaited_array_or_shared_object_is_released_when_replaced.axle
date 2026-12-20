@@ -9,14 +9,14 @@
 //  3, 13 — a replaced shared object was not destroyed once
 class Counter {
     pub hits : i32;
-    constructor() { self.hits = 0; }
+    Counter() { self.hits = 0; }
 }
 
 class Node {
     pub n   : i32;
     counter : Shared<Counter>;
 
-    constructor(v : i32, c : Shared<Counter>) {
+    Node(v : i32, c : Shared<Counter>) {
         self.n = v;
         self.counter = c;
     }

@@ -16,7 +16,7 @@ class Counter<T> {
     value : T;
     count : i32;
 
-    constructor(v : T) {
+    Counter(v : T) {
         self.value = v;
         self.count = 0;
     }

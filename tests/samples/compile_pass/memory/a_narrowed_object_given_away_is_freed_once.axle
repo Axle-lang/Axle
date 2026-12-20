@@ -5,7 +5,7 @@
 class Box {
     pub data : i32[];
 
-    constructor() {
+    Box() {
         self.data = new i32[8];
         self.data[0] = 5;
     }
@@ -14,7 +14,7 @@ class Box {
 class Holder {
     pub box : Box;
 
-    constructor(own box : Box) {
+    Holder(own box : Box) {
         self.box = box;
     }
 }

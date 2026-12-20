@@ -6,7 +6,7 @@ class Leaf {
     pub v   : i32;
     pub pad : i32[];
 
-    constructor(v : i32) {
+    Leaf(v : i32) {
         self.v = v;
         self.pad = new i32[v as i64 + 1];
     }
@@ -19,7 +19,7 @@ class Leaf {
 class Mid {
     leaf : Shared<Leaf>;
 
-    constructor(leaf : Shared<Leaf>) {
+    Mid(leaf : Shared<Leaf>) {
         self.leaf = leaf;
     }
 
@@ -31,7 +31,7 @@ class Mid {
 class Top {
     mid : Shared<Mid>;
 
-    constructor(mid : Shared<Mid>) {
+    Top(mid : Shared<Mid>) {
         self.mid = mid;
     }
 

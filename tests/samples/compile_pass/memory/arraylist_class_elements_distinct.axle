@@ -18,7 +18,7 @@ use std::collections::ArrayList;
 class Box {
     pub(file) v : i64;
 
-    constructor(x : i64) {
+    Box(x : i64) {
         self.v = x;
     }
 }

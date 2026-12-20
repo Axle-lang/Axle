@@ -14,13 +14,13 @@
 
 class Leaf {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Leaf(v : i32) { self.v = v; }
 }
 
 class Branch {
     pub leaf : Leaf;
     pub n : i32;
-    constructor(own l : Leaf) { self.leaf = l; self.n = 3; }
+    Branch(own l : Leaf) { self.leaf = l; self.n = 3; }
 }
 
 fn viaName(v : i32) : Leaf {

@@ -14,7 +14,7 @@
 class Bag {
     items : i32[];
 
-    constructor() {
+    Bag() {
         self.items = new i32[4];
     }
 }

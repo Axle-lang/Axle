@@ -3,12 +3,12 @@
 // buffer on the way out, beside the block its allocation frees.
 exception Boom {
     pub(file) message : string;
-    constructor(m : string) { self.message = m; }
+    Boom(m : string) { self.message = m; }
 }
 
 class Buffer {
     pub data : i32[];
-    constructor(fail : bool) ! Boom {
+    Buffer(fail : bool) ! Boom {
         self.data = new i32[8];
         self.data[0] = 7;
         if (fail) {

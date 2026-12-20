@@ -8,7 +8,7 @@
 // read is a use-after-free (observed as a wrong byte).
 class Box {
     s : string;
-    constructor() { self.s = "init"; }
+    Box() { self.s = "init"; }
     pub fn set(mut self, v : string) : void { self.s = v; }
     pub fn get(self) : string { return self.s; }
 }

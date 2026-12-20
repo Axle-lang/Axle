@@ -5,7 +5,7 @@
 class Cell {
     pub bufs : i32[][];
 
-    constructor() {
+    Cell() {
         self.bufs = new i32[][2];
         self.bufs[0] = new i32[2];
     }

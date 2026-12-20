@@ -11,13 +11,13 @@
 class Base {
     pub(file) tag : i32 = 1;
 
-    constructor() {}
+    Base() {}
 }
 
 class Derived extends Base {
     pub(file) extra : i32 = 20;
 
-    constructor() {
+    Derived() {
         super();
     }
 

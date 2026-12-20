@@ -7,14 +7,14 @@
 // allocation is released once, after its last reader.
 class Data {
     pub v : i32,
-    constructor() {
+    Data() {
         self.v = 7;
     }
 }
 
 class Holder {
     d : Shared<Data>,
-    constructor(own d : Shared<Data>) {
+    Holder(own d : Shared<Data>) {
         self.d = d;
     }
 
@@ -26,7 +26,7 @@ class Holder {
 class Owner {
     shared : Shared<Data>,
     user : Holder,
-    constructor() {
+    Owner() {
         self.shared = share new Data();
         self.user = new Holder(self.shared);
     }

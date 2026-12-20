@@ -17,7 +17,7 @@ class Window {
     keys : i64[];
     cap  : i64;
 
-    constructor(n : i64) {
+    Window(n : i64) {
         self.cap = n;
         self.keys = new i64[n];
     }

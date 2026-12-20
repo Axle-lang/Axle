@@ -19,7 +19,7 @@
 class Big {
     pub(file) buf : i32[];
 
-    constructor() {
+    Big() {
         self.buf = i32[200]; // large zero-fill
     }
 }
@@ -27,7 +27,7 @@ class Big {
 class Small {
     pub(file) buf : i32[];
 
-    constructor() {
+    Small() {
         self.buf = i32[3]; // small count (would stack-promote)
     }
 }
@@ -35,7 +35,7 @@ class Small {
 class Filled {
     pub(file) buf : i32[];
 
-    constructor() {
+    Filled() {
         self.buf = i32[8](7); // explicit non-zero fill
     }
 }

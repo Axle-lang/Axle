@@ -10,7 +10,7 @@
 //             2 — the control built a wrong object
 //             3 — the control raised
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 @inline(never)
@@ -23,7 +23,7 @@ fn argument(refuse : bool) : string ! Boom {
 
 class Holder {
     pub s : string;
-    constructor(s : string) {
+    Holder(s : string) {
         self.s = s;
     }
 }

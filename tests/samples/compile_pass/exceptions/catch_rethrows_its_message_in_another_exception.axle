@@ -15,7 +15,7 @@
 exception Inner {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Inner(m : string) {
         self.message = m;
     }
 }
@@ -23,7 +23,7 @@ exception Inner {
 exception Outer {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Outer(m : string) {
         self.message = m;
     }
 }

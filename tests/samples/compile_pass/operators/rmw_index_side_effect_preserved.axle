@@ -13,7 +13,7 @@ class Probe {
     pub(file) calls : i32;
     slot            : i32;
 
-    constructor(slot : i32) {
+    Probe(slot : i32) {
         self.calls = 0;
         self.slot = slot;
     }

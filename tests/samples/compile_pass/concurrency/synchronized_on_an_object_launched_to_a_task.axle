@@ -13,7 +13,7 @@
 class Counter {
     pub(file) n : i32;
 
-    constructor() {
+    Counter() {
         self.n = 0;
     }
 }

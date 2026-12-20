@@ -16,7 +16,7 @@ class Buffer {
     data : i64[];
     len : i64;
 
-    constructor() {
+    Buffer() {
         self.len = 2;
         self.data = new i64[4];
         self.data[0] = 10;

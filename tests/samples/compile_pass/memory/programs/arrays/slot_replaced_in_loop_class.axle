@@ -5,7 +5,7 @@ class Node {
     pub v   : i32;
     pub tag : i64;
 
-    constructor(v : i32, tag : i64) {
+    Node(v : i32, tag : i64) {
         self.v = v;
         self.tag = tag;
     }

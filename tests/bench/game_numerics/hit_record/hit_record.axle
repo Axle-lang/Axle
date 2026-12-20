@@ -84,7 +84,7 @@ class Tracer {
     pub calls : i64;
     pub last : Hit;
 
-    constructor() {
+    Tracer() {
         self.ax = 3;
         self.ay = -5;
         self.az = 11;

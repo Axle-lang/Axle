@@ -11,7 +11,7 @@
 class Thread {
     pub(file) id : i32;
 
-    constructor(id : i32) {
+    Thread(id : i32) {
         self.id = id;
     }
 

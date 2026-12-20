@@ -8,7 +8,7 @@ use std::lang::IllegalStateException;
 class Cell {
     pub n : i32;
 
-    constructor(n : i32) {
+    Cell(n : i32) {
         self.n = n;
     }
 }

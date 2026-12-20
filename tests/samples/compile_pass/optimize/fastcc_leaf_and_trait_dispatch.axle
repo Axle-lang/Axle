@@ -16,7 +16,7 @@ trait Reader {
 class Mem : Reader {
     v : i32;
 
-    constructor(v : i32) {
+    Mem(v : i32) {
         self.v = v;
     }
     fn read(self) : i32 {

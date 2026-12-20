@@ -11,7 +11,7 @@
 //  1 — a picked value read back wrong
 class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
 }
 fn read(c : Cell) : i32 { return c.v; }
 fn picked(first : bool) : i32 {

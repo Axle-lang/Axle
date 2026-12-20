@@ -10,7 +10,7 @@
 class Shrinker {
     pub target : i64;
 
-    constructor(target : i64) {
+    Shrinker(target : i64) {
         self.target = target;
     }
 

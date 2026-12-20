@@ -4,7 +4,7 @@
 // `share new` hint, not only `let` and `return`.
 class Report {
     data : i64,
-    constructor(d : i64) { self.data = d; }
+    Report(d : i64) { self.data = d; }
 }
 
 struct Holder { r : Shared<Report> }

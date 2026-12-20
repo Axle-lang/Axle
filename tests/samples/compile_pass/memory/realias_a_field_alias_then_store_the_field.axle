@@ -12,7 +12,7 @@
 
 class Holder {
     pub(file) data : i32[];
-    constructor() { self.data = new i32[4]; self.data[0] = 1; }
+    Holder() { self.data = new i32[4]; self.data[0] = 1; }
 }
 
 fn main() : i32 {

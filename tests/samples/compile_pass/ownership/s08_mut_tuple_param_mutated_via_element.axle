@@ -9,7 +9,7 @@
 class Counter {
     pub(file) value : i32;
 
-    constructor(v : i32) {
+    Counter(v : i32) {
         self.value = v;
     }
 }

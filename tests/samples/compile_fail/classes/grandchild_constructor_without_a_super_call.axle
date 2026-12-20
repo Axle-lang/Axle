@@ -11,7 +11,7 @@
 class Leaf {
     pub v : i32;
 
-    constructor(v : i32) {
+    Leaf(v : i32) {
         self.v = v;
     }
 }
@@ -20,14 +20,14 @@ class A {
     pub r : Leaf;
     pub x : i32;
 
-    constructor() {
+    A() {
         self.r = new Leaf(1);
         self.x = 0;
     }
 }
 
 class B extends A {
-    constructor(v : i32) {
+    B(v : i32) {
         super();
         self.x = v;
     }
@@ -36,7 +36,7 @@ class B extends A {
 class C extends B {
     pub z : i32;
 
-    constructor(w : i32) {
+    C(w : i32) {
         self.z = w;
     }
 }

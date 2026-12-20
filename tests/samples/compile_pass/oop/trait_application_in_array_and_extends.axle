@@ -16,7 +16,7 @@ trait Counted : Source<i32> {
 class Counter : Counted {
     n : i32;
 
-    constructor(n : i32) {
+    Counter(n : i32) {
         self.n = n;
     }
     fn pull(self) : i32 {
@@ -28,7 +28,7 @@ class Counter : Counted {
 }
 
 class Fixed : Source<i32> {
-    constructor() {}
+    Fixed() {}
     fn pull(self) : i32 {
         return 3;
     }

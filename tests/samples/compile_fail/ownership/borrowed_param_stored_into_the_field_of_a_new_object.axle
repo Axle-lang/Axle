@@ -4,7 +4,7 @@
 class Node {
     pub v : i32;
 
-    constructor(v : i32) {
+    Node(v : i32) {
         self.v = v;
     }
 }
@@ -12,7 +12,7 @@ class Node {
 class Holder {
     pub n : Node;
 
-    constructor(n : Node) {
+    Holder(n : Node) {
         self.n = n;
     }
 }

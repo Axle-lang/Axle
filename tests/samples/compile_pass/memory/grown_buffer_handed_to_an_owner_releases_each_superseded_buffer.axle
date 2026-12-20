@@ -20,7 +20,7 @@ class Bytes {
     pub data : i8[];
     pub size : i32 = 0;
 
-    constructor(own data : i8[], size : i32) {
+    Bytes(own data : i8[], size : i32) {
         self.data = data;
         self.size = size;
     }

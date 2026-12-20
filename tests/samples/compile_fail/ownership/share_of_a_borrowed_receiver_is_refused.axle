@@ -4,7 +4,7 @@
 // receiver that hands the object over.
 class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
     pub fn shared(self) : Shared<Cell> {
         return share self; // E0521: the receiver is only borrowed
     }

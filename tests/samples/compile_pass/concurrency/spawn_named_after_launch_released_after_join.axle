@@ -12,7 +12,7 @@
 class Cell {
     pub(file) n : i32;
 
-    constructor(n : i32) {
+    Cell(n : i32) {
         self.n = n;
     }
 }
@@ -20,7 +20,7 @@ class Cell {
 class Pair {
     pub(file) cell : Cell;
 
-    constructor(n : i32) {
+    Pair(n : i32) {
         self.cell = new Cell(n);
     }
 }

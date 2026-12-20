@@ -38,7 +38,7 @@ class Work : Job {
     pub held : Shared<Table>;
     pub tally : Shared<Tally>;
 
-    constructor(table : Shared<Table>, tally : Shared<Tally>) {
+    Work(table : Shared<Table>, tally : Shared<Tally>) {
         self.table = table;
         self.spare = share new Table();
         self.held = self.spare;
@@ -63,7 +63,7 @@ class Pool {
     gate : Shared<Gate>;
     crew : Thread;
 
-    constructor(own job : Job) {
+    Pool(own job : Job) {
         self.gate = share new Gate();
         self.crew = Thread::create(worker, self.gate, mut job);
         try {

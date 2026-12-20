@@ -19,7 +19,7 @@
 class Small {
     pub mem : u8[64] = u8[64](0);
 
-    constructor() {
+    Small() {
     }
 
     pub fn put(mut self, i : i32, v : u8) : void {
@@ -34,7 +34,7 @@ class Small {
 class Big {
     pub mem : u8[4096] = u8[4096](7);
 
-    constructor() {
+    Big() {
     }
 
     pub fn put(mut self, i : i32, v : u8) : void {

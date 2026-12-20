@@ -5,12 +5,12 @@
 
 class Cell {
     pub(file) v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
 }
 
 class FBox {
     pub(file) f : () => i32;
-    constructor(f : () => i32) { self.f = f; }
+    FBox(f : () => i32) { self.f = f; }
 }
 
 fn apply(b : FBox) : i32 {

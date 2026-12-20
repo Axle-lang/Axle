@@ -16,7 +16,7 @@ class Block {
 class Dirt extends Block {
     depth : i32;
 
-    constructor(depth : i32) {
+    Dirt(depth : i32) {
         self.depth = depth;
     }
     pub fn surface(self) : i32 {
@@ -27,7 +27,7 @@ class Dirt extends Block {
 class Grass extends Block {
     blades : i32;
 
-    constructor(blades : i32) {
+    Grass(blades : i32) {
         self.blades = blades;
     }
     pub fn surface(self) : i32 {

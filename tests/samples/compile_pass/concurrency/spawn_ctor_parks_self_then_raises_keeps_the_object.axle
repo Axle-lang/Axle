@@ -13,7 +13,7 @@
 //             2 — the registry lost the parked object
 //             3 — the parked object was overwritten after the raise
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 @inline(never)
@@ -24,7 +24,7 @@ fn refuse() : string ! Boom {
 class Registry {
     pub last : Pinned | null;
 
-    constructor() {
+    Registry() {
         self.last = null;
     }
 }
@@ -32,7 +32,7 @@ class Registry {
 class Pinned {
     pub tag : i32;
 
-    constructor(mut reg : Registry) ! Boom {
+    Pinned(mut reg : Registry) ! Boom {
         self.tag = 7;
         reg.last = self;
         let reason = refuse();
@@ -42,7 +42,7 @@ class Pinned {
 class Other {
     pub tag : i32;
 
-    constructor(tag : i32) {
+    Other(tag : i32) {
         self.tag = tag;
     }
 }

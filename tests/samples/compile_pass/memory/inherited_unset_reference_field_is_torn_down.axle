@@ -25,7 +25,7 @@ class Leaf {
 
 /// A base exists only so `Holder` has one: E0740 stops at a derived class.
 class Origin {
-    constructor() {}
+    Origin() {}
 }
 
 /// Derived, so E0740 does not reach it — `r` is whatever `zero_init` left,
@@ -34,7 +34,7 @@ class Holder extends Origin {
     pub(file) r   : Shared<Leaf>;
     pub(file) tag : i64;
 
-    constructor(tag : i64) {
+    Holder(tag : i64) {
         super();
         self.tag = tag;
     }

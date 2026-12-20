@@ -5,7 +5,7 @@
 class Box {
     readonly value : i32,
 
-    constructor(value : i32) {
+    Box(value : i32) {
         self.value = value;   // OK
     }
 

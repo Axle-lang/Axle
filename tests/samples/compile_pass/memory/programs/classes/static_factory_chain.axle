@@ -6,7 +6,7 @@ class Box {
     pub tag    : string;
     pub weight : i32[];
 
-    constructor(tag : string, n : i32) {
+    Box(tag : string, n : i32) {
         self.tag = tag + "-" + n.toString();
         self.weight = new i32[n as i64];
         for (i of 0..n) {

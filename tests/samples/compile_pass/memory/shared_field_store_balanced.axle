@@ -17,7 +17,7 @@ use std::ffi::libc::libc_free;
 
 class Point {
     cell : i64;
-    constructor(c : i64) { self.cell = c; }
+    Point(c : i64) { self.cell = c; }
     drop() {
         unsafe {
             var p : ptr<i32> = self.cell as ptr<i32>;
@@ -28,7 +28,7 @@ class Point {
 
 class Box {
     item : Shared<Point>;
-    constructor(p : Shared<Point>) {
+    Box(p : Shared<Point>) {
         self.item = p;
     }
 }

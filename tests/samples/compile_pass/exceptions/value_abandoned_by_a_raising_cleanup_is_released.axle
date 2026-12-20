@@ -9,20 +9,20 @@ exception Boom {}
 
 class Log {
     pub text : string;
-    constructor() { self.text = ""; }
+    Log() { self.text = ""; }
     pub fn add(mut self, entry : string) : void { self.text = self.text + entry + " "; }
 }
 
 class Node {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Node(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.add("-" + self.v); }
 }
 
 class Box {
     pub inner : Node;
-    constructor(own inner : Node) { self.inner = inner; }
+    Box(own inner : Node) { self.inner = inner; }
 }
 
 struct Pair { left : Node; right : Node; }

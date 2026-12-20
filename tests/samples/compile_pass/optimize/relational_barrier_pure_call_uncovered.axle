@@ -12,7 +12,7 @@ class Ring {
     buf : i64[];
     cap : i64;
     mask : i64;
-    constructor() {
+    Ring() {
         self.cap = 16;
         self.mask = 15;
         self.buf = new i64[16];
@@ -41,7 +41,7 @@ class Ring {
 
 class Probe {
     pub(file) ticks : i64;
-    constructor() {
+    Probe() {
         self.ticks = 0;
     }
     pub fn bump(mut self) : void {

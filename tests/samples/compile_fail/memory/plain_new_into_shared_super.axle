@@ -4,14 +4,14 @@
 // `share new` hint, not only `let` and `return`.
 class Report {
     data : i64,
-    constructor(d : i64) { self.data = d; }
+    Report(d : i64) { self.data = d; }
 }
 
 class Base {
-    constructor(r : Shared<Report>) { }
+    Base(r : Shared<Report>) { }
 }
 class Derived extends Base {
-    constructor() { super(new Report(2)); }
+    Derived() { super(new Report(2)); }
 }
 fn main() : i32 {
     let d = new Derived();

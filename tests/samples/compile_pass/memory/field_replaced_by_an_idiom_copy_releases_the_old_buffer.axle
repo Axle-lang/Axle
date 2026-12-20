@@ -10,7 +10,7 @@
 // leaks the old buffer. The loop is a pure copy on purpose, so the fold applies.
 class Buf {
     pub data : i32[];
-    constructor() {
+    Buf() {
         self.data = new i32[4];
         for (i of 0..4) { self.data[i] = i; }
     }

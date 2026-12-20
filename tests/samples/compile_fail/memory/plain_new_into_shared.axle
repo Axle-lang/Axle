@@ -9,7 +9,7 @@
 // or share an existing value with `share ...`.
 class Report {
     data : i64,
-    constructor(d : i64) { self.data = d; }
+    Report(d : i64) { self.data = d; }
 }
 
 fn make() : Shared<Report> {

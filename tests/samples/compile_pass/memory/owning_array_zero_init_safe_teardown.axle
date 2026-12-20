@@ -15,7 +15,7 @@
 class Guard {
     pub(file) x : i32;
 
-    constructor(x : i32) {
+    Guard(x : i32) {
         self.x = x;
     }
     drop() {}

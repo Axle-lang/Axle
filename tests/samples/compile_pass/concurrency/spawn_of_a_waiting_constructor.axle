@@ -5,7 +5,7 @@
 class Worker {
     pub(file) value : i32;
 
-    constructor(v : i32) {
+    Worker(v : i32) {
         sleep(1);
         self.value = v;
     }

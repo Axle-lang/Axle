@@ -12,7 +12,7 @@
 exception Boom {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Boom(m : string) {
         self.message = m;
     }
 }

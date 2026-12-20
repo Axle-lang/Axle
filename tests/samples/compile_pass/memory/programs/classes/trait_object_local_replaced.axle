@@ -10,7 +10,7 @@ class Square : Shape {
     pub side : i32;
     pub pad  : i32[];
 
-    constructor(side : i32) {
+    Square(side : i32) {
         self.side = side;
         self.pad = new i32[side as i64];
     }
@@ -29,7 +29,7 @@ class Strip : Shape {
     pub h   : i32;
     pub pad : i32[];
 
-    constructor(w : i32, h : i32) {
+    Strip(w : i32, h : i32) {
         self.w = w;
         self.h = h;
         self.pad = new i32[w as i64];

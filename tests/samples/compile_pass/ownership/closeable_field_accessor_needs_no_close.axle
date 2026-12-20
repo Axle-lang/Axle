@@ -10,7 +10,7 @@
 class Res : Closeable {
     pub n : i32 = 0;
 
-    constructor(n : i32) {
+    Res(n : i32) {
         self.n = n;
     }
 
@@ -25,7 +25,7 @@ class Res : Closeable {
 class Holder {
     a : Res;
 
-    constructor() {
+    Holder() {
         self.a = new Res(1);
     }
 

@@ -8,12 +8,12 @@ trait Sized {
 }
 class Box : Sized {
     n : i32;
-    constructor(n : i32) { self.n = n; }
+    Box(n : i32) { self.n = n; }
     fn size(self) : i32 { return self.n; }
 }
 class Holder<T : Sized> {
     value : T;
-    constructor(own value : T) { self.value = value; }
+    Holder(own value : T) { self.value = value; }
     pub fn measure(self) : i32 { return self.value.size(); }
 }
 fn main() : i32 {

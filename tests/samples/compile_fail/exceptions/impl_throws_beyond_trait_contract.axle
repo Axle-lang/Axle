@@ -10,7 +10,7 @@ trait Reader {
 }
 
 class Parser : Reader {
-    constructor() {}
+    Parser() {}
 
     fn read(self) : i32 ! ParseException {
         throw ParseException("bad input");

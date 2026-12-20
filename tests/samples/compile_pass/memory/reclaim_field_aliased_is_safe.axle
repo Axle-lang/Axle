@@ -10,7 +10,7 @@
 class Holder {
     buf : i8[];
 
-    constructor() {
+    Holder() {
         self.buf = new i8[8];
         self.buf[0] = 7 as i8;
     }

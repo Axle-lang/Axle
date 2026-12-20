@@ -16,7 +16,7 @@ class Counted {
     cell : i64;
     buf  : i32[];
 
-    constructor(c : i64) {
+    Counted(c : i64) {
         self.cell = c;
         self.buf = new i32[2];
         self.buf[0] = 4;
@@ -35,7 +35,7 @@ class Counted {
 class Plain {
     pub(file) buf : i32[];
 
-    constructor() {
+    Plain() {
         self.buf = new i32[2];
         self.buf[0] = 9;
     }

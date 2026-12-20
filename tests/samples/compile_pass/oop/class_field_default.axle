@@ -14,7 +14,7 @@
 class Node {
     pub(file) n : i32 = 5;
 
-    constructor() {
+    Node() {
         self.n = 1;
     }
 }

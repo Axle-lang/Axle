@@ -6,21 +6,21 @@
 class Base {
     pub v : i32;
 
-    constructor(a : i32) {
+    Base(a : i32) {
         self.v = a;
     }
 
-    constructor(a : i32, b : i32) {
+    Base(a : i32, b : i32) {
         self.v = a + b;
     }
 }
 
 class Derived extends Base {
-    constructor() {
+    Derived() {
         super(9);
     }
 
-    constructor(p : i32, q : i32) {
+    Derived(p : i32, q : i32) {
         super(p, q);
     }
 }

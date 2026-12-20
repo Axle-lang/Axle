@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 0
 // Only one of the two constructors declares an error set. The caller's `!`
 // must witness it, and the non-throwing overload must not require it.
-exception Bad { constructor(m : string) { super(m); } }
+exception Bad { Bad(m : string) { super(m); } }
 class Risky {
     pub v : i32;
-    constructor(a : i32) { self.v = a; }
-    constructor(a : i32, b : i32) ! Bad {
+    Risky(a : i32) { self.v = a; }
+    Risky(a : i32, b : i32) ! Bad {
         if (b < 0) { throw Bad("negative"); }
         self.v = a + b;
     }

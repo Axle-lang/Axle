@@ -16,7 +16,7 @@ trait Job {
 class Counting : Job {
     log : Shared<Log>;
 
-    constructor(log : Shared<Log>) {
+    Counting(log : Shared<Log>) {
         self.log = log;
     }
 

@@ -17,7 +17,7 @@ trait B {
 }
 
 class Combo : A, B {
-    constructor() { }
+    Combo() { }
 
     fn A::base(self) : i32 {
         return 10;

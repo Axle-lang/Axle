@@ -21,7 +21,7 @@ class Table {
     // but nothing in the program says so — so it is a different term.
     stride : i64;
 
-    constructor(c : i64, s : i64) {
+    Table(c : i64, s : i64) {
         self.cap = c;
         self.stride = s;
         self.meta = new i8[c + 16];

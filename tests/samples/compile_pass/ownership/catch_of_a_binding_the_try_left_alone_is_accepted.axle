@@ -7,7 +7,7 @@
 // which no path reads a released binding.
 
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
@@ -15,7 +15,7 @@ exception Boom extends RuntimeException {
 class Box {
     pub(file) value : i32;
 
-    constructor(v : i32) {
+    Box(v : i32) {
         self.value = v;
     }
 }

@@ -2,7 +2,7 @@
 // A method's symbol is its class's mangling; `@link` binds functions only, and
 // on a method it is refused rather than ignored.
 class Clock {
-    constructor() {}
+    Clock() {}
 
     @link(symbol = "clock_now")
     fn now(self) : i64 {

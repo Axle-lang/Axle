@@ -4,7 +4,7 @@
 class View {
     pub k : i32;
 
-    constructor(k : i32) {
+    View(k : i32) {
         self.k = k;
     }
     pub fn read(self) : i32 {

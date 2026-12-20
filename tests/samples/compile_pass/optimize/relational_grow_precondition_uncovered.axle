@@ -15,7 +15,7 @@ class Vec {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() { self.cap = 4; self.len = 0; self.data = new i64[4]; }
+    Vec() { self.cap = 4; self.len = 0; self.data = new i64[4]; }
     fn growTo(mut self, newCap : i64) : void {
         let old : i64[] = self.data;
         self.data = new i64[newCap];

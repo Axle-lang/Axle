@@ -28,7 +28,7 @@ struct Size {
 class Card : Widget {
     v : i32;
 
-    constructor(v : i32) {
+    Card(v : i32) {
         self.v = v;
     }
 
@@ -51,7 +51,7 @@ class Holder {
     maker : Maker[];
     kid : Widget[];
 
-    constructor(own m : Maker) {
+    Holder(own m : Maker) {
         self.maker = new Maker[1 as i64];
         self.maker[0] = m;
         self.kid = new Widget[1 as i64];
@@ -79,7 +79,7 @@ class Holder {
 class Shelf : Widget, Recycler {
     kept : Widget[];
 
-    constructor() {
+    Shelf() {
         self.kept = new Widget[1 as i64];
         self.kept[0] = new Card(3);
     }
@@ -101,7 +101,7 @@ class Aliased {
     shelf : Recycler[];
     kid : Widget[];
 
-    constructor(own s : Recycler) {
+    Aliased(own s : Recycler) {
         self.shelf = new Recycler[1 as i64];
         self.shelf[0] = s;
         self.kid = new Widget[1 as i64];

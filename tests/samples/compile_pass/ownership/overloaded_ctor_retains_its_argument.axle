@@ -11,7 +11,7 @@
 class Holder {
     pub(file) buf : i8[];
 
-    constructor(buf : i8[]) {
+    Holder(buf : i8[]) {
         if (buf.length > 0) {
             self.buf = buf;
         } else {
@@ -19,7 +19,7 @@ class Holder {
         }
     }
 
-    constructor(seed : i8) {
+    Holder(seed : i8) {
         self.buf = new i8[4];
         self.buf[0] = seed;
     }

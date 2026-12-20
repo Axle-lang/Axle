@@ -11,7 +11,7 @@ class Cell {
     pub next : Shared<Cell> | null = null;
     log      : Shared<Log>;
 
-    constructor(v : i32, log : Shared<Log>) {
+    Cell(v : i32, log : Shared<Log>) {
         self.v = v;
         self.log = log;
     }

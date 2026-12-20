@@ -4,7 +4,7 @@
 // only, as a struct parameter is.
 class Counter {
     pub n : i32;
-    constructor() { self.n = 0; }
+    Counter() { self.n = 0; }
 }
 
 fn reset(c : Counter) : void {

@@ -8,12 +8,12 @@
 
 class Node {
     pub n : i64;
-    constructor(n : i64) { self.n = n; }
+    Node(n : i64) { self.n = n; }
     drop() { self.n = 0; }
 }
 
 exception Boom {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 fn deferred(x : i64) : i64 {

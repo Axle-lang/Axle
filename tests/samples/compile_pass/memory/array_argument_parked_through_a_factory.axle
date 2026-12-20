@@ -22,7 +22,7 @@ class Holder {
     pub(file) data : i64[];
     n              : i64;
 
-    constructor(xs : i64[], k : i64) {
+    Holder(xs : i64[], k : i64) {
         if (k > 0) {
             self.data = xs;
             self.n = k;

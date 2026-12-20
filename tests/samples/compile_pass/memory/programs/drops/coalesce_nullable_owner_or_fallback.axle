@@ -6,7 +6,7 @@ class Cell {
     pub v   : i64;
     pub buf : i64[];
 
-    constructor(v : i64, n : i64) {
+    Cell(v : i64, n : i64) {
         self.v = v;
         self.buf = new i64[n];
         self.buf[n - 1] = v + 1;

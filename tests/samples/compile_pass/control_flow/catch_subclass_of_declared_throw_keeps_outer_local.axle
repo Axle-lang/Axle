@@ -7,16 +7,16 @@
 use std::lang::IOException;
 
 exception Fault extends IOException {
-    constructor(message : string) { super(message); }
+    Fault(message : string) { super(message); }
 }
 
 exception Sub extends Fault {
-    constructor(message : string) { super(message); }
+    Sub(message : string) { super(message); }
 }
 
 class Rows {
     names : string[];
-    constructor() {
+    Rows() {
         self.names = new string[4];
     }
     pub fn size(self) : i32 { return 4; }

@@ -6,7 +6,7 @@
 // ternary that shares the token, whose "expected `:`" would name the wrong
 // cause.
 
-exception E { constructor(m : string) { super(m); } }
+exception E { E(m : string) { super(m); } }
 
 fn g() : i32 ! E { throw E("x"); }
 fn f(a : i32, b : i32) : i32 { return a + b; }

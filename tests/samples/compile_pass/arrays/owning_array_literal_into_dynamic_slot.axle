@@ -15,7 +15,7 @@
 class Cell {
     pub(file) n : i32;
 
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.n = v;
     }
 }
@@ -25,7 +25,7 @@ class Cell {
 class SharedBag {
     pub(file) items : Shared<Cell>[];
 
-    constructor() {
+    SharedBag() {
         self.items = [share new Cell(1), share new Cell(2)];
     }
 }
@@ -35,7 +35,7 @@ class SharedBag {
 class OwnedBag {
     pub(file) items : Cell[];
 
-    constructor() {
+    OwnedBag() {
         self.items = [new Cell(10), new Cell(20)];
     }
 }
@@ -44,7 +44,7 @@ class OwnedBag {
 class StringBag {
     pub(file) words : string[];
 
-    constructor() {
+    StringBag() {
         self.words = ["ab", "cde"];
     }
 }

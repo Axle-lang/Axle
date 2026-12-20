@@ -20,7 +20,7 @@ trait Cell {
 class Big : Cell {
     pad : i64[];
 
-    constructor(n : i32) {
+    Big(n : i32) {
         self.pad = new i64[n as i64];
         self.pad[0] = 1;
     }

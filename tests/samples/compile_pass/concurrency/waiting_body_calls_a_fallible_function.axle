@@ -4,7 +4,7 @@
 // machine's own record: caught inside the body, and forwarded out of it to the
 // `await` that consumes the future.
 exception Bad extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Bad(m : string) { super(m); }
 }
 
 fn check(n : i32) : i32 ! Bad {

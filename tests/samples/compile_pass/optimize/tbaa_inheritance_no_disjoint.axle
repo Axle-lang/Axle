@@ -8,14 +8,14 @@
 class Base {
     pub(file) x : i32;
 
-    constructor(x : i32) {
+    Base(x : i32) {
         self.x = x;
     }
 }
 class Derived extends Base {
     y : i32;
 
-    constructor(x : i32, y : i32) {
+    Derived(x : i32, y : i32) {
         super(x);
         self.y = y;
     }

@@ -7,7 +7,7 @@
 
 class Box {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Box(v : i32) { self.v = v; }
 }
 
 fn reset(mut b : Box) : void {

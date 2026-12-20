@@ -4,7 +4,7 @@
 
 class Counter {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Counter(n : i32) { self.n = n; }
     pub fn slow(self, by : i32) : i32 {
         sleep(1);
         return self.n + by;

@@ -16,7 +16,7 @@ class Box {
     pub(file) a : i32;
     pub(file) b : i32;
 
-    constructor(early : bool) {
+    Box(early : bool) {
         self.a = 1;
         if (early) { return; }
         self.b = 2;

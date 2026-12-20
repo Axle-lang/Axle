@@ -4,7 +4,7 @@
 // reference, so `unshare` of it would release that reference a second time.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 fn take(own s : Shared<Node>) : i32 {

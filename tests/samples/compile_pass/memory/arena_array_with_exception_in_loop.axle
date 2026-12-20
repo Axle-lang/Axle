@@ -8,7 +8,7 @@
 use std::sys::process::argc;
 
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }

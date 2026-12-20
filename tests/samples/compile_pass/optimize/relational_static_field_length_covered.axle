@@ -11,7 +11,7 @@ class Ring {
     items : i32[8];
     count : i32;
 
-    constructor() {
+    Ring() {
         self.count = 0;
     }
 

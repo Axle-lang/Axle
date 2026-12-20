@@ -3,7 +3,7 @@
 // instead of reaching the latch: no turn reads a consumed `a`, and the object
 // is released exactly once.
 class Log { pub n : i32 = 0; }
-class Node { pub v : i32; log : Shared<Log>; constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; } drop() { self.log.n = self.log.n + 1; } }
+class Node { pub v : i32; log : Shared<Log>; Node(v : i32, log : Shared<Log>) { self.v = v; self.log = log; } drop() { self.log.n = self.log.n + 1; } }
 fn eat(own n : Node) : void {}
 
 fn scenario(log : Shared<Log>) : void {

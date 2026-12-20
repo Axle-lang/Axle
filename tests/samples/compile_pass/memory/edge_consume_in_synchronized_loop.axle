@@ -10,7 +10,7 @@
 class Box {
     value : i32;
 
-    constructor(v : i32) {
+    Box(v : i32) {
         self.value = v;
     }
 }
@@ -18,7 +18,7 @@ class Box {
 class Guard {
     tag : i32;
 
-    constructor(t : i32) {
+    Guard(t : i32) {
         self.tag = t;
     }
 }

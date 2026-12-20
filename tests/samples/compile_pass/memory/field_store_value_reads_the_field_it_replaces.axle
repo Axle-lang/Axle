@@ -11,7 +11,7 @@ class Ring {
     pub(file) cells : i64[];
     pub(file) size : i64;
 
-    constructor(size : i64) {
+    Ring(size : i64) {
         self.size = size;
         self.cells = new i64[size];
         var i : i64 = 0;

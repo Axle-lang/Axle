@@ -16,7 +16,7 @@ class Memo {
     pub keys : i64[];
     pub mask : i64;
 
-    constructor(slots : i32) {
+    Memo(slots : i32) {
         self.mask = (slots - 1) as i64;
         self.keys = new i64[slots as i64];
     }

@@ -14,7 +14,7 @@
 class Box {
     tag : i32;
 
-    constructor() {
+    Box() {
         self.tag = 0;
     }
     pub fn take(self, x : i64) : i64 {

@@ -13,7 +13,7 @@ trait Relay<T> : Source<T> {
 class Counter : Relay<i32> {
     n : i32;
 
-    constructor(n : i32) {
+    Counter(n : i32) {
         self.n = n;
     }
     fn pull(self) : i32 {
@@ -27,7 +27,7 @@ class Counter : Relay<i32> {
 class Label : Relay<string> {
     s : string;
 
-    constructor(s : string) {
+    Label(s : string) {
         self.s = s;
     }
     fn pull(self) : string {

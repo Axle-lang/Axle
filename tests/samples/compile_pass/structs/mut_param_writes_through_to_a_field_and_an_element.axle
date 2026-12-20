@@ -14,7 +14,7 @@ struct Box { inner : P; }
 
 class Holder {
     pub pos : P;
-    constructor() { self.pos = P { x : 10 }; }
+    Holder() { self.pos = P { x : 10 }; }
 }
 
 fn bump(mut p : P) : void { p.x = p.x + 1; }

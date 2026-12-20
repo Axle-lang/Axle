@@ -4,7 +4,7 @@
 class Node {
     pub v : i32;
 
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 fn main() : i32 {

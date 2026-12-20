@@ -10,7 +10,7 @@
 // that bound. Exit 1..6 names the path that lost its state.
 
 exception Stop extends ParseException {
-    constructor(message : string) {
+    Stop(message : string) {
         super(message);
     }
 }

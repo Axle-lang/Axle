@@ -15,7 +15,7 @@ impl Marker for i32 {
 
 class Caller<T : Marker> {
     base : i32,
-    constructor(base : i32) { self.base = base; }
+    Caller(base : i32) { self.base = base; }
     pub fn apply(self, item : T) : i32 {
         return self.base + item.mark();
     }

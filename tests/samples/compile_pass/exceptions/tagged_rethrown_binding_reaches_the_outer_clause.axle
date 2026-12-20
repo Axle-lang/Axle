@@ -2,7 +2,7 @@
 // A handler that throws the exception it caught: the class is only known at run
 // time, so the inner `try` keeps its way out and the outer clause takes it.
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 fn source() : i32 ! Boom { throw Boom("b"); }

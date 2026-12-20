@@ -20,7 +20,7 @@
 class Log {
     pub(file) calls : i32;
 
-    constructor() {
+    Log() {
         self.calls = 0;
     }
 }

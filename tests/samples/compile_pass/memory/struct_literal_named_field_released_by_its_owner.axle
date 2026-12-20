@@ -19,7 +19,7 @@
 class Node {
     pub n : i32;
     vals  : f64[];
-    constructor(n : i32) {
+    Node(n : i32) {
         self.n = n;
         self.vals = new f64[n as i64];
     }

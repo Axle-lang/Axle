@@ -5,11 +5,11 @@
 class C {
     pub v : i64;
 
-    constructor(a : i32) {
+    C(a : i32) {
         self.v = a;
     }
 
-    constructor(s : string) {
+    C(s : string) {
         self.v = s.length;
     }
 }

@@ -12,7 +12,7 @@
 exception Note {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Note(m : string) {
         self.message = m;
     }
 }

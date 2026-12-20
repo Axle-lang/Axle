@@ -5,17 +5,17 @@
 // that hands the object over.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 class Registry {
     pub keep : Shared<Node>;
-    constructor(k : Shared<Node>) { self.keep = k; }
+    Registry(k : Shared<Node>) { self.keep = k; }
 }
 
 class Out {
     pub child : Node;
-    constructor(own c : Node) { self.child = c; }
+    Out(own c : Node) { self.child = c; }
 }
 
 fn lend(n : Node, mut r : Registry) : void {

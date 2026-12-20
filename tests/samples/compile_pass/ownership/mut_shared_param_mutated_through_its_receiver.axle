@@ -7,7 +7,7 @@
 class Cell {
     pub(file) value : i32;
 
-    constructor() {
+    Cell() {
         self.value = 0;
     }
 

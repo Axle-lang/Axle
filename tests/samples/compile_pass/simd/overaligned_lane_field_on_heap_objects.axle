@@ -9,7 +9,7 @@
 class P {
     pub(file) v : f64x4;
 
-    constructor(x : f64) {
+    P(x : f64) {
         self.v = f64x4(x, x, x, x);
     }
 }

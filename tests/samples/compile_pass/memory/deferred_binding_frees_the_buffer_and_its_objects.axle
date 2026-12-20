@@ -9,7 +9,7 @@
 class Item {
     pub v : i64;
 
-    constructor(v : i64) {
+    Item(v : i64) {
         self.v = v;
     }
 }

@@ -7,11 +7,11 @@ trait Reader {
     fn read(self) : i32;
 }
 class Base : Reader {
-    constructor() {}
+    Base() {}
     fn read(self) : i32 { return 1; }
 }
 class Derived extends Base {
-    constructor() {}
+    Derived() {}
     fn read(self) : i64 { return 2; }
 }
 fn main() : i32 { return 0; }

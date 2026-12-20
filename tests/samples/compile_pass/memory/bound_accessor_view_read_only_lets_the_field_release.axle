@@ -12,7 +12,7 @@ class ByteBuf {
     data : i8[];
     pub used : i32;
     room : i32;
-    constructor() {
+    ByteBuf() {
         self.data = new i8[8];
         self.used = 0;
         self.room = 8;

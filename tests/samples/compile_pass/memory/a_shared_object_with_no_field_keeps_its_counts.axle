@@ -3,7 +3,7 @@
 // the two counts: every way of sharing one reads and releases them.
 
 class Empty {
-    constructor() {}
+    Empty() {}
 
     pub fn ask(self) : i32 {
         return 3;
@@ -11,7 +11,7 @@ class Empty {
 }
 
 class Loud {
-    constructor() {}
+    Loud() {}
 
     pub fn ask(self) : i32 {
         return 4;
@@ -23,7 +23,7 @@ class Loud {
 class Keeper {
     pub kept : Shared<Empty>;
 
-    constructor(kept : Shared<Empty>) {
+    Keeper(kept : Shared<Empty>) {
         self.kept = kept;
     }
 }

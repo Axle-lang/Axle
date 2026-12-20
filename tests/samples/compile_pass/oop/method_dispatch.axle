@@ -5,7 +5,7 @@
 class Accumulator {
     pub(file) total : i32;
 
-    constructor(start : i32) {
+    Accumulator(start : i32) {
         self.total = start;
     }
     pub fn add(mut self, x : i32) : i32 {

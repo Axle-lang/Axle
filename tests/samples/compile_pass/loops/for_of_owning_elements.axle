@@ -22,7 +22,7 @@
 class Counter {
     pub(file) hits : i32;
 
-    constructor() {
+    Counter() {
         self.hits = 0;
     }
 }
@@ -31,7 +31,7 @@ class Cell {
     pub(file) n : i32;
     c           : Shared<Counter>;
 
-    constructor(v : i32, ctr : Shared<Counter>) {
+    Cell(v : i32, ctr : Shared<Counter>) {
         self.n = v;
         self.c = ctr;
     }

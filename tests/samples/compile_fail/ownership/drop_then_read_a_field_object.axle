@@ -4,13 +4,13 @@
 class Node {
     pub v : i32;
 
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 class Holder {
     pub n : Node;
 
-    constructor(own n : Node) { self.n = n; }
+    Holder(own n : Node) { self.n = n; }
 }
 
 fn main() : i32 {

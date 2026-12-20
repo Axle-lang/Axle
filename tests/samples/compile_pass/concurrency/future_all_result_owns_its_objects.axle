@@ -10,7 +10,7 @@
 class Counter {
     pub(file) hits : i32;
 
-    constructor() {
+    Counter() {
         self.hits = 0;
     }
 }
@@ -19,7 +19,7 @@ class Box {
     pub(file) v : i32;
     c           : Shared<Counter>;
 
-    constructor(v : i32, ctr : Shared<Counter>) {
+    Box(v : i32, ctr : Shared<Counter>) {
         self.v = v;
         self.c = ctr;
     }

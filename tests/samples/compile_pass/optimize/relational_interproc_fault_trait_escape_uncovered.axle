@@ -18,7 +18,7 @@ trait Proc {
     fn process(self, h : ArrayList<i64>, n : i64) : i64;
 }
 class Impl : Proc {
-    constructor() {}
+    Impl() {}
     pub fn process(self, h : ArrayList<i64>, n : i64) : i64 {
         var total : i64 = 0;
         var i : i64 = 0;

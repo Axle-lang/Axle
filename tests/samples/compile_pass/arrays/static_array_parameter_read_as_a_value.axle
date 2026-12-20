@@ -7,7 +7,7 @@ struct Pair { x : i32; y : i32; }
 
 class Holder {
     pub v : i32[3];
-    constructor() { self.v = [0, 0, 0]; }
+    Holder() { self.v = [0, 0, 0]; }
     pub fn set(mut self, x : i32[3]) : void { self.v = x; }
 }
 

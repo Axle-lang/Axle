@@ -9,7 +9,7 @@ class Buf {
     data : i64[],
     len : i64,
 
-    constructor() {
+    Buf() {
         self.len = 4;
         self.data = new i64[1048576];
     }

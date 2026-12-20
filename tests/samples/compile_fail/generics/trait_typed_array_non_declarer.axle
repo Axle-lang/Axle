@@ -11,7 +11,7 @@ trait Draw {
 class A : Draw {
     v : i32;
 
-    constructor(v : i32) {
+    A(v : i32) {
         self.v = v;
     }
     fn f(self) : i32 {
@@ -22,7 +22,7 @@ class A : Draw {
 class NotDraw {
     g : i32;
 
-    constructor(g : i32) {
+    NotDraw(g : i32) {
         self.g = g;
     }
 }

@@ -31,7 +31,7 @@ class Produced {
     pub t : string;
     pub n : i32;
 
-    constructor(n : i32) {
+    Produced(n : i32) {
         self.t = "value-" + n.toString();
         self.n = n;
     }
@@ -40,7 +40,7 @@ class Produced {
 class Borrowed {
     pub t : string;
 
-    constructor() {
+    Borrowed() {
         self.t = "a literal, and static storage";
     }
 }
@@ -48,7 +48,7 @@ class Borrowed {
 class TwoPaths {
     pub t : string;
 
-    constructor(pick : bool) {
+    TwoPaths(pick : bool) {
         if (pick) {
             self.t = "left-" + "side";
         } else {

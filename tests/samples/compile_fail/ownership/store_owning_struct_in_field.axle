@@ -20,7 +20,7 @@ struct Label {
 class Tag {
     label : Label;
 
-    constructor() {
+    Tag() {
         self.label = Label { text: "", weight: 0 };
     }
 

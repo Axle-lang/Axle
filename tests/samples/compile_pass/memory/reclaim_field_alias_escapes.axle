@@ -8,7 +8,7 @@
 
 class Box {
     buf : i8[];
-    constructor() { self.buf = new i8[8]; }
+    Box() { self.buf = new i8[8]; }
     pub fn swap(mut self) : i8[] {
         let old : i8[] = self.buf;
         self.buf = new i8[16];

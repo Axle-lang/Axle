@@ -9,7 +9,7 @@ class Rect {
     w : i32;
     h : i32;
 
-    constructor(w : i32, h : i32) {
+    Rect(w : i32, h : i32) {
         self.w = w;
         self.h = h;
     }

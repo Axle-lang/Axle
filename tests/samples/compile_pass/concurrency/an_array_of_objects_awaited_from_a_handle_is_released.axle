@@ -5,12 +5,12 @@
 // objects no destructor has run for.
 use std::lang::TimeoutException;
 
-class Alive { pub(file) count : i32; constructor() { self.count = 0; } }
+class Alive { pub(file) count : i32; Alive() { self.count = 0; } }
 
 class Node {
     pub(file) v : i32;
     alive : Shared<Alive>;
-    constructor(v : i32, alive : Shared<Alive>) {
+    Node(v : i32, alive : Shared<Alive>) {
         self.v = v;
         self.alive = alive;
         alive.count = alive.count + 1;

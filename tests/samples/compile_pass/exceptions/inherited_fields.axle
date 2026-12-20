@@ -9,7 +9,7 @@ class Message {
     pub(file) code : i32;
     pub(file) text : string;
 
-    constructor(c : i32, t : string) {
+    Message(c : i32, t : string) {
         self.code = c;
         self.text = t;
     }
@@ -17,7 +17,7 @@ class Message {
 
 // SpecialMessage declares no own fields — inherits Message's layout.
 class SpecialMessage extends Message {
-    constructor(c : i32, t : string) {
+    SpecialMessage(c : i32, t : string) {
         self.code = c;
         self.text = t;
     }

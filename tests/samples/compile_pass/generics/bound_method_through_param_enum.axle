@@ -19,7 +19,7 @@ trait Weighted {
 
 class Scale<T : Weighted> {
     base : i32,
-    constructor(base : i32) { self.base = base; }
+    Scale(base : i32) { self.base = base; }
     pub fn apply(self, item : T) : i32 {
         return self.base + item.weight();
     }

@@ -11,11 +11,11 @@
 
 class Leaf {
     pub(file) data : i32[];
-    constructor(fill : i32) { self.data = new i32[4]; self.data[0] = fill; }
+    Leaf(fill : i32) { self.data = new i32[4]; self.data[0] = fill; }
 }
 class Node {
     pub(file) leaf : Leaf;
-    constructor(fill : i32) { self.leaf = new Leaf(fill); }
+    Node(fill : i32) { self.leaf = new Leaf(fill); }
 }
 
 fn main() : i32 {

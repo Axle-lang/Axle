@@ -8,11 +8,11 @@
 // | null` if it is genuinely optional.
 class Node {
     v : i32;
-    constructor(x : i32) { self.v = x; }
+    Node(x : i32) { self.v = x; }
 }
 class Holder {
     child : Shared<Node>;
-    constructor(a : bool) {
+    Holder(a : bool) {
         do {
             if (a) { break; }
             self.child = share new Node(1);

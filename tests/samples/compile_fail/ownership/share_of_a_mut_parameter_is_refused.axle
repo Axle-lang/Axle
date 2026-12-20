@@ -3,7 +3,7 @@
 // releases the object, so `share` would give it a second owner.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 fn bump_and_share(mut n : Node) : Shared<Node> {

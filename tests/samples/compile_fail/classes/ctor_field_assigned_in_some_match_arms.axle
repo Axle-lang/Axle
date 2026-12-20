@@ -3,11 +3,11 @@
 // writes it. The `_` arm leaves `child` zero.
 class Node {
     v : i32;
-    constructor(x : i32) { self.v = x; }
+    Node(x : i32) { self.v = x; }
 }
 class Holder {
     child : Shared<Node>;
-    constructor(a : i32) {
+    Holder(a : i32) {
         match a {
             1 => { self.child = share new Node(1); }
             2 => { self.child = share new Node(2); }

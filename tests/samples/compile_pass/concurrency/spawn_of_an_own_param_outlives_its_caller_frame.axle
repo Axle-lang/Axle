@@ -16,7 +16,7 @@ use std::concurrent::AtomicI32;
 class Holder {
     pub(file) n : i64;
 
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.n = n;
     }
 }

@@ -6,7 +6,7 @@
 class Keeper {
     pub(file) data : i64[] | null;
 
-    constructor() {}
+    Keeper() {}
 }
 
 fn sink(own xs : i64[]) : void {}

@@ -7,7 +7,7 @@
 class Guard {
     cell : i64;
 
-    constructor(c : i64) {
+    Guard(c : i64) {
         self.cell = c;
     }
     drop() {

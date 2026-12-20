@@ -19,7 +19,7 @@ trait Shifter {
 
 class Adder : Shifter {
     pub step : i32;
-    constructor(step : i32) { self.step = step; }
+    Adder(step : i32) { self.step = step; }
     fn shift(self, mut p : P) : void { p.x = p.x + self.step; }
 }
 

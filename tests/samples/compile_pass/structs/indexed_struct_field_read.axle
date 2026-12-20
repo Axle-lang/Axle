@@ -24,7 +24,7 @@ struct Entry {
 class Counter {
     pub(file) n : i32;
 
-    constructor() {
+    Counter() {
         self.n = 0;
     }
     pub fn next(mut self) : i32 {

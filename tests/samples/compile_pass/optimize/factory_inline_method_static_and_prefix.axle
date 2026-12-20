@@ -30,7 +30,7 @@
 class Node {
     pub(file) v : i64;
 
-    constructor(v : i64) {
+    Node(v : i64) {
         self.v = v;
     }
 }
@@ -39,7 +39,7 @@ class Pair {
     pub(file) a : i32;
     pub(file) b : i64;
 
-    constructor(a : i32, b : i64) {
+    Pair(a : i32, b : i64) {
         self.a = a;
         self.b = b;
     }
@@ -48,7 +48,7 @@ class Pair {
 class Maker {
     base : i64;
 
-    constructor(base : i64) {
+    Maker(base : i64) {
         self.base = base;
     }
 

@@ -28,7 +28,7 @@ class Body {
     vel            : f64;
     pub(file) flag : i32;
 
-    constructor(y : f64) {
+    Body(y : f64) {
         self.pos = Point { x: 0.0, y: y };
         self.vel = 0.0;
         self.flag = 0;
@@ -52,7 +52,7 @@ class Walker extends Body {
     hp   : i32;
     name : string;
 
-    constructor(y : f64) {
+    Walker(y : f64) {
         super(y);
         self.yaw = 0.0;
         self.hp = 20;

@@ -24,7 +24,7 @@ class Buffer {
     pub(file) cells : i32[];
     pub(file) size  : i64;
 
-    constructor(n : i64) {
+    Buffer(n : i64) {
         self.cells = new i32[n];
         self.size = n;
     }

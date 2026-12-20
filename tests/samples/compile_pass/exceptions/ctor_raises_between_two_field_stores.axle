@@ -5,18 +5,18 @@
 // it holds at the raise, never the one it displaced.
 exception Boom {
     pub(file) message : string;
-    constructor(m : string) { self.message = m; }
+    Boom(m : string) { self.message = m; }
 }
 
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 class Pair {
     pub first : Node;
     pub second : Node;
-    constructor(mode : i32) ! Boom {
+    Pair(mode : i32) ! Boom {
         self.first = new Node(1);
         if (mode == 1) {
             throw Boom("between the stores");
@@ -30,7 +30,7 @@ class Pair {
 
 class Replaced {
     pub node : Node;
-    constructor(fail : bool) ! Boom {
+    Replaced(fail : bool) ! Boom {
         self.node = new Node(1);
         self.node = new Node(2);
         if (fail) {

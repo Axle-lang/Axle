@@ -13,7 +13,7 @@
 class Res {
     pub(file) tag : i32;
 
-    constructor(t : i32) {
+    Res(t : i32) {
         self.tag = t;
     }
 }

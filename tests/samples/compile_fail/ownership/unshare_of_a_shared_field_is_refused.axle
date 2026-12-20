@@ -3,12 +3,12 @@
 // at teardown. `unshare h.s` would release that same reference first.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 class Holder {
     pub s : Shared<Node>;
-    constructor(s : Shared<Node>) { self.s = s; }
+    Holder(s : Shared<Node>) { self.s = s; }
 }
 
 fn main() : i32 {

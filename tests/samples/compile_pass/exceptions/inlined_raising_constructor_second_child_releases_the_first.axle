@@ -17,12 +17,12 @@
 //             5 — the reassigned container raised late and did not report it
 //             6 — the reassigned container built a wrong object
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 class Leaf {
     pub(file) v : i32;
-    constructor(v : i32) ! Boom {
+    Leaf(v : i32) ! Boom {
         self.v = v;
         if (v < 0) {
             throw Boom("negative");
@@ -33,7 +33,7 @@ class Leaf {
 class Pair {
     pub(file) a : Leaf;
     pub(file) b : Leaf;
-    constructor(x : i32, y : i32) ! Boom {
+    Pair(x : i32, y : i32) ! Boom {
         self.a = new Leaf(x);
         self.b = new Leaf(y);
     }

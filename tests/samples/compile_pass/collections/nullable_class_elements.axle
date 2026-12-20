@@ -5,7 +5,7 @@ use std::collections::{ArrayList, HashSet};
 
 class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
 }
 
 fn main() : i32 {

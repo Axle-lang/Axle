@@ -5,7 +5,7 @@
 // scope and again by the field's owner.
 class Keeper {
     pub(file) data : i64[] | null;
-    constructor() {}
+    Keeper() {}
 }
 
 fn park(mut s : Keeper) : i64 {

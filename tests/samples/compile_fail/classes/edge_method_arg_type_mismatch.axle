@@ -5,7 +5,7 @@
 
 class Counter {
     value : i32,
-    constructor(start : i32) {
+    Counter(start : i32) {
         self.value = start;
     }
     fn scale(self, factor : i32) : i32 {

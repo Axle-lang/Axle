@@ -5,7 +5,7 @@
 class Clip {
     ok : i32;
 
-    constructor() {
+    Clip() {
         self.ok = 1;
     }
 

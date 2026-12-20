@@ -6,7 +6,7 @@
 // released once, by the next store or at the exit. Nothing is released twice.
 class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
 
     drop() {
         self.n = 0;
@@ -16,7 +16,7 @@ class Node {
 exception Refused {
     code : i32;
 
-    constructor(message : string, code : i32) {
+    Refused(message : string, code : i32) {
         super(message);
         self.code = code;
     }

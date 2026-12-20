@@ -14,7 +14,7 @@
 class Counter {
     pub(file) hits : i32;
 
-    constructor() {
+    Counter() {
         self.hits = 0;
     }
 }
@@ -22,7 +22,7 @@ class Counter {
 class Guard {
     c : Shared<Counter>;
 
-    constructor(ctr : Shared<Counter>) {
+    Guard(ctr : Shared<Counter>) {
         self.c = ctr;
     }
 
@@ -34,7 +34,7 @@ class Guard {
 class Holder {
     g : Shared<Guard>;
 
-    constructor(gg : Shared<Guard>) {
+    Holder(gg : Shared<Guard>) {
         self.g = gg;
     }
 }

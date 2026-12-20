@@ -13,7 +13,7 @@
 class Holds {
     pub buf : i32[];
 
-    constructor() {
+    Holds() {
         self.buf = new i32[4];
     }
 }

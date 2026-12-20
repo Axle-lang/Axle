@@ -14,7 +14,7 @@
 
 class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
 
     drop() {
         self.n = 0;
@@ -23,7 +23,7 @@ class Node {
 
 class Box {
     pub node : Node;
-    constructor(own node : Node) { self.node = node; }
+    Box(own node : Node) { self.node = node; }
 }
 
 @inline(never)

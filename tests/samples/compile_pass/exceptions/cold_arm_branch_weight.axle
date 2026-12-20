@@ -7,7 +7,7 @@
 // mis-stamped arm would only pessimise the layout, never alter the answer.
 
 exception RangeError {
-    constructor(message : string) {
+    RangeError(message : string) {
         super(message);
     }
 }

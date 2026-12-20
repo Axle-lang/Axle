@@ -13,7 +13,7 @@ class Inner {
 class Outer {
     pub inner : Inner;
 
-    constructor(own inner : Inner) {
+    Outer(own inner : Inner) {
         self.inner = inner;
     }
 }

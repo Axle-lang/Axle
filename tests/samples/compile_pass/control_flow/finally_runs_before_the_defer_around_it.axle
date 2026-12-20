@@ -20,7 +20,7 @@ class Trace {
     pub(file) finallyAt : i32;
     pub(file) perIter : i32;
 
-    constructor() {
+    Trace() {
         self.step = 0;
         self.deferAt = -1;
         self.finallyAt = -1;

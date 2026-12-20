@@ -15,7 +15,7 @@
 class Bag {
     pub(file) buf : i64[];
 
-    constructor(raw : i64) {
+    Bag(raw : i64) {
         self.buf = new i64[(raw & 1023) + 1];
     }
 }

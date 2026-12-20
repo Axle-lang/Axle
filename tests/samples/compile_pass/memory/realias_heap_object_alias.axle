@@ -10,7 +10,7 @@
 
 class Box {
     pub(file) v : i32;
-    constructor(x : i32) { self.v = x; }
+    Box(x : i32) { self.v = x; }
 }
 
 fn main() : i32 {

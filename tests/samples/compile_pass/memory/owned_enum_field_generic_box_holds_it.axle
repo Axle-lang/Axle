@@ -3,7 +3,7 @@
 // object: the destructor synthesised for each instance releases the payload.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 enum Slot { Empty, Full(Node) }
@@ -11,7 +11,7 @@ enum Slot { Empty, Full(Node) }
 class Box<T> {
     pub slot : Slot;
     pub item : T;
-    constructor(own v : T) {
+    Box(own v : T) {
         self.item = v;
         self.slot = Slot::Full(new Node(3));
     }

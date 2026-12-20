@@ -14,7 +14,7 @@
 class Grower {
     buf : i8[];
 
-    constructor() {
+    Grower() {
         self.buf = new i8[4];
     }
 

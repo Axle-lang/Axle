@@ -7,7 +7,7 @@
 // holder's teardown releases each element along with the buffer.
 class Item {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Item(v : i32) { self.v = v; }
     drop() { self.v = 0; }
 }
 

@@ -12,7 +12,7 @@ class TNode {
     pub parent : Weak<TNode> | null = null;
     log        : Shared<Log>;
 
-    constructor(id : i32, log : Shared<Log>) {
+    TNode(id : i32, log : Shared<Log>) {
         self.id = id;
         self.log = log;
     }

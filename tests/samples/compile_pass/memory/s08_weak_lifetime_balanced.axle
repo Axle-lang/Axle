@@ -10,7 +10,7 @@
 class Node {
     pub(file) v : i32;
 
-    constructor(x : i32) {
+    Node(x : i32) {
         self.v = x;
     }
 }

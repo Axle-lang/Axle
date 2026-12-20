@@ -10,7 +10,7 @@ trait Score {
 }
 
 class Board : Shape, Score {
-    constructor() { }
+    Board() { }
 
     fn v(self) : i32 {
         return 1;

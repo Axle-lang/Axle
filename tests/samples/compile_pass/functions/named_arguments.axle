@@ -22,7 +22,7 @@ class Colour {
     pub(file) g : i32;
     pub(file) b : i32;
 
-    constructor(red : i32, green : i32, blue : i32) {
+    Colour(red : i32, green : i32, blue : i32) {
         self.r = red;
         self.g = green;
         self.b = blue;

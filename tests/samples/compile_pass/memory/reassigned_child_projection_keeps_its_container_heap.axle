@@ -20,7 +20,7 @@ use std::sys::process::argc;
 class Child {
     pub(file) value : i64;
 
-    constructor(v : i64) {
+    Child(v : i64) {
         self.value = v;
     }
 }
@@ -28,7 +28,7 @@ class Child {
 class Container {
     pub(file) child : Child;
 
-    constructor(v : i64) {
+    Container(v : i64) {
         self.child = new Child(v);
     }
 }

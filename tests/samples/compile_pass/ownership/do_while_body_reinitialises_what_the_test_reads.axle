@@ -2,7 +2,7 @@
 // A `do … while` runs its body before its first test, so the test reads `a` after
 // the body gave it a new value: the consume before the loop is not what the test
 // sees.
-class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+class Node { pub v : i32; Node(v : i32) { self.v = v; } }
 fn eat(own n : Node) : void {}
 
 fn main() : i32 {

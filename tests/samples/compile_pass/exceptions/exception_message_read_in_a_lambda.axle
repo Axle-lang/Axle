@@ -16,7 +16,7 @@
 exception Mine {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Mine(m : string) {
         self.message = m;
     }
 }

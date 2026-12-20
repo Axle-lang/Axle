@@ -15,7 +15,7 @@ trait Draw {
 class Widget : Draw {
     v : i32;
 
-    constructor(v : i32) {
+    Widget(v : i32) {
         self.v = v;
     }
     fn f(self) : i32 {

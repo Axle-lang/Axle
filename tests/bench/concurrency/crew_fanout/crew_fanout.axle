@@ -94,7 +94,7 @@ class Report {
     pub lateUs : i64,
     pub homes : i32,
 
-    constructor(emptyUs : i64, worstUs : i64, busyUs : i64, par : i64, lateUs : i64, homes : i32) {
+    Report(emptyUs : i64, worstUs : i64, busyUs : i64, par : i64, lateUs : i64, homes : i32) {
         self.emptyUs = emptyUs;
         self.worstUs = worstUs;
         self.busyUs = busyUs;
@@ -116,7 +116,7 @@ class Crew {
     pub t1 : i64[],
     pub sink : i64[],
 
-    constructor(spins : i32) {
+    Crew(spins : i32) {
         self.spins = spins;
         self.home = new i32[SHARES];
         self.t0 = new i64[SHARES];

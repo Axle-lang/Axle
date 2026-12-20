@@ -11,7 +11,7 @@
 class Cell {
     pub n : i32;
 
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.n = v;
     }
 }

@@ -6,14 +6,14 @@
 // (`compile_fail/classes/ambiguous_constructor_call.axle` pins that).
 class Point {
     pub x : i32;
-    constructor(x : i32) { self.x = x; }
+    Point(x : i32) { self.x = x; }
 }
 class Tagged {
     pub kind : i32;
-    constructor(a : i32) { self.kind = 1; }
-    constructor(a : bool) { self.kind = 2; }
-    constructor(a : string) { self.kind = 3; }
-    constructor(a : Point) { self.kind = 4; }
+    Tagged(a : i32) { self.kind = 1; }
+    Tagged(a : bool) { self.kind = 2; }
+    Tagged(a : string) { self.kind = 3; }
+    Tagged(a : Point) { self.kind = 4; }
 }
 fn main() : i32 {
     let i : i32 = 5;

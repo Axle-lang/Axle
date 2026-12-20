@@ -25,7 +25,7 @@ use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;
-    constructor(c : i64) { self.cell = c; }
+    Guard(c : i64) { self.cell = c; }
     drop() {
         unsafe {
             var p : ptr<i32> = self.cell as ptr<i32>;

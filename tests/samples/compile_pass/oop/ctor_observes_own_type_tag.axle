@@ -7,7 +7,7 @@
 class Base {
     pub(file) seen : i32;
 
-    constructor() {
+    Base() {
         self.seen = 3;
         if (self is Derived) {
             self.seen = 7;
@@ -18,7 +18,7 @@ class Base {
 class Derived extends Base {
     pub(file) mine : i32;
 
-    constructor() {
+    Derived() {
         super();
         self.mine = 0;
         if (self is Derived) {

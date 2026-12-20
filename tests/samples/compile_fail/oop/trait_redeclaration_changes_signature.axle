@@ -11,7 +11,7 @@ trait Sink : Flush {
 }
 
 class Buffer : Sink {
-    constructor() { }
+    Buffer() { }
 
     fn put(self, v : i32) : void { }
 

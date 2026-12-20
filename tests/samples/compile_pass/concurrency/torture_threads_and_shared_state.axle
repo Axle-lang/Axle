@@ -52,7 +52,7 @@ class Slice {
     data : i64[];
     len  : i64;
 
-    constructor(n : i64) {
+    Slice(n : i64) {
         self.len = n;
         self.data = new i64[n];
         var z : i64 = 0;

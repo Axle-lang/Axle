@@ -11,7 +11,7 @@
 class Fetcher {
     seed : i32;
 
-    constructor(seed : i32) {
+    Fetcher(seed : i32) {
         self.seed = seed;
     }
 

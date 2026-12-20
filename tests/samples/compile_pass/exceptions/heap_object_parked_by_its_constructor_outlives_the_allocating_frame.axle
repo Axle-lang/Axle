@@ -9,7 +9,7 @@
 class Registry {
     pub last : Pinned | null;
 
-    constructor() {
+    Registry() {
         self.last = null;
     }
 }
@@ -17,7 +17,7 @@ class Registry {
 class Pinned {
     pub tag : i32;
 
-    constructor(mut reg : Registry) {
+    Pinned(mut reg : Registry) {
         self.tag = 7;
         reg.last = self;
     }

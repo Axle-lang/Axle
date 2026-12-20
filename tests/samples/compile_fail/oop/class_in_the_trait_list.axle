@@ -2,11 +2,11 @@
 // `:` lists the traits a type declares. A class named there is a base class
 // written in the wrong place: a base is `extends`, and there is only one.
 
-class A { constructor() {} }
-class B { constructor() {} }
+class A { A() {} }
+class B { B() {} }
 
 class C extends B : A {
-    constructor() {}
+    C() {}
 }
 
 fn main() : i32 {

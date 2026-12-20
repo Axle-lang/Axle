@@ -14,7 +14,7 @@ use std::ffi::libc::libc_free;
 class Point {
     cell : i64;
     pub(file) v : i32;
-    constructor(c : i64, v : i32) {
+    Point(c : i64, v : i32) {
         self.cell = c;
         self.v = v;
     }

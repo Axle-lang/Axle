@@ -6,7 +6,7 @@
 class Node {
     pub v : i32;
 
-    constructor(v : i32) {
+    Node(v : i32) {
         self.v = v;
     }
 }
@@ -45,7 +45,7 @@ class Box {
     pub maybeNode : Node | null;
     pub later     : Later;
 
-    constructor(whole : bool) {
+    Box(whole : bool) {
         self.pair = ("three", 4);
         if (whole) {
             self.call = seven;

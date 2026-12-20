@@ -19,7 +19,7 @@ use std::lang::{ IllegalStateException, TimeoutException };
 class Counter {
     pub(file) hits : i32;
 
-    constructor() {
+    Counter() {
         self.hits = 0;
     }
 }
@@ -28,7 +28,7 @@ class Obj {
     pub(file) v : i32;
     c           : Shared<Counter>;
 
-    constructor(v : i32, ctr : Shared<Counter>) {
+    Obj(v : i32, ctr : Shared<Counter>) {
         self.v = v;
         self.c = ctr;
     }

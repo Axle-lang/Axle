@@ -20,7 +20,7 @@
 class Rows {
     data : i32[],
 
-    constructor() {
+    Rows() {
         self.data = new i32[8];
     }
 

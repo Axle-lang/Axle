@@ -1,7 +1,7 @@
 // EXPECT_ERROR: E0501
 // The test of a `do … while` runs after the body on every turn, so it reads the
 // binding the body has just handed away.
-class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+class Node { pub v : i32; Node(v : i32) { self.v = v; } }
 fn eat(own n : Node) : void {}
 
 fn main() : i32 {

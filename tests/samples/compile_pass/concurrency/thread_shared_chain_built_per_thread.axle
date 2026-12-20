@@ -16,7 +16,7 @@ class Node {
     pub(file) v    : i32;
     pub(file) next : Shared<Node> | null;
 
-    constructor(val : i32) {
+    Node(val : i32) {
         self.v = val;
         self.next = null;
     }

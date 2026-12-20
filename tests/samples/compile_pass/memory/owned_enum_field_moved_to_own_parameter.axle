@@ -3,14 +3,14 @@
 // field: the holder releases what it stored, once.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 enum Slot { Empty, Full(Node) }
 
 class Holder {
     pub slot : Slot;
-    constructor() { self.slot = Slot::Empty; }
+    Holder() { self.slot = Slot::Empty; }
     pub fn fill(mut self, own s : Slot) : void { self.slot = s; }
 }
 

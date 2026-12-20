@@ -15,7 +15,7 @@ class Keeper {
     pub s : string;
     pub seen : i64;
 
-    constructor() {
+    Keeper() {
         self.s = "";
         self.seen = 0;
     }

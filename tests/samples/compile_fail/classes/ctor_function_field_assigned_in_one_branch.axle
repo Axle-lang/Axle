@@ -7,7 +7,7 @@ fn zero() : i32 {
 class Button {
     onClick : () => i32;
 
-    constructor(ready : bool) {
+    Button(ready : bool) {
         if (ready) {
             self.onClick = zero;
         }

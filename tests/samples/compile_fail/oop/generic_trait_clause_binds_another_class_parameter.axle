@@ -11,7 +11,7 @@ class Pair<K, V> : Iterator<V> {
     key : K;
     value : V;
 
-    constructor(key : K, value : V) {
+    Pair(key : K, value : V) {
         self.key = key;
         self.value = value;
     }

@@ -3,17 +3,17 @@
 // below it with an arity of its own choosing.
 class A {
     pub v : i32;
-    constructor(a : i32) { self.v = a; }
-    constructor(a : i32, b : i32) { self.v = a + b; }
+    A(a : i32) { self.v = a; }
+    A(a : i32, b : i32) { self.v = a + b; }
 }
 class B extends A {
-    constructor(a : i32) { super(a, 100); }
-    constructor(a : i32, b : i32) { super(a, b); }
+    B(a : i32) { super(a, 100); }
+    B(a : i32, b : i32) { super(a, b); }
 }
 class C extends B {
     pub tag : i32;
-    constructor(a : i32) { super(a); self.tag = 1; }
-    constructor(a : i32, b : i32) { super(a, b); self.tag = 2; }
+    C(a : i32) { super(a); self.tag = 1; }
+    C(a : i32, b : i32) { super(a, b); self.tag = 2; }
 }
 fn main() : i32 {
     let one : C = new C(1);

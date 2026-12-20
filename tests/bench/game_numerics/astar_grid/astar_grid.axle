@@ -29,7 +29,7 @@ class Heap {
     data : i64[];
     size : i32;
 
-    constructor(capacity : i32) {
+    Heap(capacity : i32) {
         self.data = new i64[capacity];
         self.size = 0;
     }

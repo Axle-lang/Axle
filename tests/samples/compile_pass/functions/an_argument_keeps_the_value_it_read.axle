@@ -19,13 +19,13 @@
 // 14 — a name no later operand assigns
 class Node {
     pub n : i32;
-    constructor(v : i32) { self.n = v; }
+    Node(v : i32) { self.n = v; }
 }
 
 class Pair {
     pub left : i32;
     pub right : i32;
-    constructor(a : i32, node : Node) {
+    Pair(a : i32, node : Node) {
         self.left = a;
         self.right = node.n;
     }

@@ -20,7 +20,7 @@ class Swapped {
     vals : i64[];
     used : i64;
 
-    constructor() {
+    Swapped() {
         self.keys = new i64[8];
         self.vals = new i64[8];
         self.used = 0;
@@ -93,7 +93,7 @@ class Narrow {
     vals : i64[];
     used : i64;
 
-    constructor() {
+    Narrow() {
         self.keys = new i64[8];
         self.vals = new i64[8];
         self.used = 0;

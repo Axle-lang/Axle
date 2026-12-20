@@ -2,10 +2,10 @@
 // A `try` for one class lets another through a fallible callee up to the frame
 // that answers it.
 exception Mine extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Mine(m : string) { super(m); }
 }
 exception Yours extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Yours(m : string) { super(m); }
 }
 
 fn raise_yours() : i32 ! Yours { throw Yours("y"); }

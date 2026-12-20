@@ -13,7 +13,7 @@
 class DayState {
     pub(file) x : i32;
 
-    constructor(x : i32) {
+    DayState(x : i32) {
         self.x = x;
     }
 }
@@ -21,7 +21,7 @@ class DayState {
 class Job {
     pub(file) ds : DayState;
 
-    constructor(own ds : DayState) {
+    Job(own ds : DayState) {
         self.ds = ds;
     }
 }
@@ -29,7 +29,7 @@ class Job {
 class Batch {
     pub(file) job : Job;
 
-    constructor(own job : Job) {
+    Batch(own job : Job) {
         self.job = job;
     }
 }

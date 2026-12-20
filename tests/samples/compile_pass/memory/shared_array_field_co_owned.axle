@@ -14,7 +14,7 @@ use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;
-    constructor(c : i64) { self.cell = c; }
+    Guard(c : i64) { self.cell = c; }
     drop() {
         unsafe {
             var p : ptr<i32> = self.cell as ptr<i32>;
@@ -25,7 +25,7 @@ class Guard {
 
 class Box {
     slot : Shared<Guard>[];
-    constructor() { self.slot = new Shared<Guard>[2]; }
+    Box() { self.slot = new Shared<Guard>[2]; }
     pub fn put(mut self, g : Shared<Guard>) {
         self.slot[0] = g;
     }

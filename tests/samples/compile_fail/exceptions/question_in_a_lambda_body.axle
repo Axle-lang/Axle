@@ -3,7 +3,7 @@
 // speculation, and the named refusal survives the rollback instead of being
 // replaced by the parenthesis branch's "expected `)`" at the parameter list.
 
-exception E { constructor(m : string) { super(m); } }
+exception E { E(m : string) { super(m); } }
 
 fn g(x : i32) : i32 ! E { throw E("x"); }
 

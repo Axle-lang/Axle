@@ -15,7 +15,7 @@
 //             5 — the constructor that does not raise built a wrong object
 //             6 — the constructor that does not raise raised
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 @inline(never)
@@ -24,12 +24,12 @@ fn refuse() : string ! Boom {
 }
 
 exception Fussy extends RuntimeException {
-    constructor(m : string) ! Boom { super(refuse()); }
+    Fussy(m : string) ! Boom { super(refuse()); }
 }
 
 class Gauge {
     pub level : i32;
-    constructor(level : i32) ! Boom {
+    Gauge(level : i32) ! Boom {
         self.level = level;
         if (level < 0) {
             throw Boom("negative");

@@ -7,13 +7,13 @@
 
 class Item {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Item(v : i32) { self.v = v; }
     drop() { self.v = 0; }
 }
 
 class Holder {
     pub kept : Item;
-    constructor(own seed : Item) { self.kept = seed; }
+    Holder(own seed : Item) { self.kept = seed; }
 }
 
 @inline(never)

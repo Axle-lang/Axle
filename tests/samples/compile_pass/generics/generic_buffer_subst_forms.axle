@@ -16,7 +16,7 @@ class Buffer<T> {
     data : T[];
     cap  : i32;
 
-    constructor(c : i32) {
+    Buffer(c : i32) {
         self.cap = c;
         self.data = new T[c];
     }

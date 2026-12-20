@@ -22,7 +22,7 @@ class Port : Closeable {
     id : i32;
     open : bool;
 
-    constructor(id : i32) ! IllegalStateException {
+    Port(id : i32) ! IllegalStateException {
         if (id < 0) {
             throw IllegalStateException("port id must not be negative");
         }

@@ -14,7 +14,7 @@ impl Marker for i32 {
 class Tagged<K : Marker> {
     v : K;
 
-    constructor(v : K) {
+    Tagged(v : K) {
         self.v = v;
     }
 }

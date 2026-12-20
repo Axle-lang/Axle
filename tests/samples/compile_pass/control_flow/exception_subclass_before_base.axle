@@ -9,7 +9,7 @@
 exception Derived extends Base {
     pub(file) extra : i32;
 
-    constructor(message : string, extra : i32) {
+    Derived(message : string, extra : i32) {
         super(message);
         self.extra = extra;
     }
@@ -18,7 +18,7 @@ exception Derived extends Base {
 exception Base {
     pub(file) base : i32;
 
-    constructor(message : string) {
+    Base(message : string) {
         super(message);
         self.base = 7;
     }

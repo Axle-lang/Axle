@@ -24,7 +24,7 @@
 class Box<T> {
     v : T;
 
-    constructor(v : T) {
+    Box(v : T) {
         self.v = v;
     }
 
@@ -45,7 +45,7 @@ class Box<T> {
 
 class Holder<T> {
     v : T;
-    constructor(v : T) { self.v = v; }
+    Holder(v : T) { self.v = v; }
     pub static fn label() : string { return "holder"; }
 }
 

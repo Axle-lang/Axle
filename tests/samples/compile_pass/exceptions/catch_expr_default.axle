@@ -5,7 +5,7 @@
 // rides the existing exception codegen. Exit 1 if either arm is wrong.
 
 exception ConfigError extends ParseException {
-    constructor(message : string) {
+    ConfigError(message : string) {
         super(message);
     }
 }

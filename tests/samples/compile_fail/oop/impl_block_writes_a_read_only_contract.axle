@@ -4,7 +4,7 @@
 class Bag {
     n : i32;
 
-    constructor(n : i32) {
+    Bag(n : i32) {
         self.n = n;
     }
 }

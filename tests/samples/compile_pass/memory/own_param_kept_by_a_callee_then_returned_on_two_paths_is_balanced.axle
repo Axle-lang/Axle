@@ -3,7 +3,7 @@
 
 class Keeper {
     pub arr : i64[];
-    constructor() { self.arr = new i64[1]; }
+    Keeper() { self.arr = new i64[1]; }
 }
 fn keep(mut k : Keeper, own a : i64[]) : void {
     k.arr = a;

@@ -4,7 +4,7 @@
 class Log {
     pub(file) text : string;
 
-    constructor() {
+    Log() {
         self.text = "";
     }
 

@@ -18,7 +18,7 @@
 //   8/9 — a resource whose *initialiser* threw did not close the ones before it
 
 exception Boom {
-    constructor(message : string) {
+    Boom(message : string) {
         super(message);
     }
 }
@@ -28,7 +28,7 @@ class Log {
     pub(file) first : i32;
     pub(file) second : i32;
 
-    constructor() {
+    Log() {
         self.count = 0;
         self.first = -1;
         self.second = -1;
@@ -48,7 +48,7 @@ class Res {
     log : Shared<Log>;
     id : i32;
 
-    constructor(l : Shared<Log>, i : i32) {
+    Res(l : Shared<Log>, i : i32) {
         self.log = l;
         self.id = i;
     }

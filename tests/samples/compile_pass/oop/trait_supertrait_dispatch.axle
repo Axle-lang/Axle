@@ -10,7 +10,7 @@ trait Sub : Base {
     fn sub(self) : i32;
 }
 class Impl : Sub {
-    constructor() {}
+    Impl() {}
     fn base(self) : i32 { return 7; }
     fn sub(self) : i32 { return 5; }
 }

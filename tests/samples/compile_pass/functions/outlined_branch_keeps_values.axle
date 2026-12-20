@@ -7,7 +7,7 @@ class Buf {
     pub data : i32[];
     pub used : i32;
 
-    constructor() {
+    Buf() {
         self.data = new i32[2];
         self.used = 0;
     }

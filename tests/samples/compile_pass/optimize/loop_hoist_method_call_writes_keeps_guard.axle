@@ -8,7 +8,7 @@
 class Buf {
     pub(file) data : i32[];
 
-    constructor(d : i32[]) {
+    Buf(d : i32[]) {
         self.data = d;
     }
 

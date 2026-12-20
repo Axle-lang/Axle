@@ -13,7 +13,7 @@
 class Base {
     pub(derived) tag : i64,
 
-    constructor() {
+    Base() {
         self.tag = 0;
     }
 }
@@ -21,7 +21,7 @@ class Base {
 class Wrapper extends Base {
     pub(file) w : i8[];
 
-    constructor(b : i8[]) {
+    Wrapper(b : i8[]) {
         super();
         self.w = b;
     }

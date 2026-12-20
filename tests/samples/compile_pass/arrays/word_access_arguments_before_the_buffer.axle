@@ -5,7 +5,7 @@
 class Holder {
     pub(file) data : u8[];
 
-    constructor() {
+    Holder() {
         self.data = zeroed();
     }
 

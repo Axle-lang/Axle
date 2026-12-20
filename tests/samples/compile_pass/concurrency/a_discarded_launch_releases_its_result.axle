@@ -15,7 +15,7 @@ use std::concurrent::AtomicI32;
 class Counter {
     pub(file) hits : AtomicI32;
 
-    constructor() {
+    Counter() {
         self.hits = new AtomicI32(0);
     }
 }
@@ -23,7 +23,7 @@ class Counter {
 class Payload {
     c : Shared<Counter>;
 
-    constructor(c : Shared<Counter>) {
+    Payload(c : Shared<Counter>) {
         self.c = c;
     }
 

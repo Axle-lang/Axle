@@ -8,7 +8,7 @@ class Buf {
     data : i32[],
     len : i64,
 
-    constructor() {
+    Buf() {
         self.data = new i32[4];
         self.len = 16;
     }

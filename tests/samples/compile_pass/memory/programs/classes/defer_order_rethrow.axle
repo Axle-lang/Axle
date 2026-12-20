@@ -3,7 +3,7 @@
 // throws. A middle frame adds its own defer, an outer frame catches and rethrows, and the trace
 // code must record the exact order on each path.
 exception Stop extends RuntimeException {
-    constructor(m : string) {
+    Stop(m : string) {
         super(m);
     }
 }

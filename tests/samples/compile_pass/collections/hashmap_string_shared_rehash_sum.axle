@@ -31,7 +31,7 @@ use std::text::i64ToString;
 class Node {
     pub(file) v : i32;
 
-    constructor(val : i32) {
+    Node(val : i32) {
         self.v = val;
     }
 }

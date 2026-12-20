@@ -7,7 +7,7 @@
 
 class Node {
     pub(file) next : i64;
-    constructor(v : i64) { self.next = v; }
+    Node(v : i64) { self.next = v; }
 }
 
 fn make(v : i64) : Node {

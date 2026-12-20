@@ -6,7 +6,7 @@
 class C {
     pub v : i32;
 
-    constructor(v : i32) {
+    C(v : i32) {
         self.v = v;
     }
 }

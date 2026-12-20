@@ -7,7 +7,7 @@
 // letting the relational bounds engine trust a class's maintained invariants.
 class Box {
     v : i64;
-    constructor() { self.v = 0; }
+    Box() { self.v = 0; }
     fn __setRaw(mut self, x : i64) : void { self.v = x; }
     pub fn get(self) : i64 { return self.v; }
 }

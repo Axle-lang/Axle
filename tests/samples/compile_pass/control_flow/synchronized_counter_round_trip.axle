@@ -11,7 +11,7 @@
 class Lock {
     tag : i32;
 
-    constructor(t : i32) {
+    Lock(t : i32) {
         self.tag = t;
     }
 }

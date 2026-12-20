@@ -7,7 +7,7 @@ class Tag {
     pub cells : i32[];
     pub name  : string;
 
-    constructor(n : i32) {
+    Tag(n : i32) {
         self.n = n;
         self.cells = new i32[n as i64];
         self.cells[0] = n * 2;
@@ -23,7 +23,7 @@ class Tag {
 class Box<T> {
     pub v : T;
 
-    constructor(own v : T) {
+    Box(own v : T) {
         self.v = v;
     }
 

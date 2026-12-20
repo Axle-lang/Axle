@@ -17,7 +17,7 @@ class Table {
     meta   : i8[];
     cap    : i64;
 
-    constructor(c : i64) {
+    Table(c : i64) {
         self.cap = c;
         let mirror : i64 = 16;
         self.meta = new i8[c + mirror];

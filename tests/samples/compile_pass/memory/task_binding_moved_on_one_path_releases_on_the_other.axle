@@ -11,7 +11,7 @@
 exception Boom {
     pub(file) code : i64;
 
-    constructor(c : i64) {
+    Boom(c : i64) {
         super("boom");
         self.code = c;
     }

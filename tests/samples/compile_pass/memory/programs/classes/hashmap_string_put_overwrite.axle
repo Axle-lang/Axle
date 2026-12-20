@@ -9,7 +9,7 @@ class Entry {
     pub v     : i32;
     pub label : string;
 
-    constructor(v : i32) {
+    Entry(v : i32) {
         self.v = v;
         self.label = "entry" + i64ToString(v as i64);
     }

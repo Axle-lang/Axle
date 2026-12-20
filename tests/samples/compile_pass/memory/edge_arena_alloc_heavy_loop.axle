@@ -9,7 +9,7 @@
 class Box {
     pub(file) n : i32;
 
-    constructor(v : i32) {
+    Box(v : i32) {
         self.n = v;
     }
 }

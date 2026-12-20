@@ -9,7 +9,7 @@ trait Reader {
 
 class Mem : Reader {
     v : i32,
-    constructor(v : i32) { self.v = v; }
+    Mem(v : i32) { self.v = v; }
 }
 
 fn main() : i32 {

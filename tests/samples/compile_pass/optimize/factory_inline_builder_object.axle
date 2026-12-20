@@ -25,7 +25,7 @@ class Buf {
     pub(file) n : i64;
     pub(file) calls : i64;
 
-    constructor(n : i64) {
+    Buf(n : i64) {
         self.n = n;
         self.calls = 0;
     }

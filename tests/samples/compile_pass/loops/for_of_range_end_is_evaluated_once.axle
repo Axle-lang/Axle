@@ -18,7 +18,7 @@
 class Tally {
     pub calls : i32;
 
-    constructor() {
+    Tally() {
         self.calls = 0;
     }
     pub fn bound(mut self) : i32 {
@@ -30,7 +30,7 @@ class Tally {
 class Pile {
     pub size : i32;
 
-    constructor(size : i32) {
+    Pile(size : i32) {
         self.size = size;
     }
     pub fn shrink(mut self) : void {

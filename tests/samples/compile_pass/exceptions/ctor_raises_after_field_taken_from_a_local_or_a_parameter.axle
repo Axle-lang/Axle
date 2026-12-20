@@ -5,17 +5,17 @@
 // constructor, where the object is still being built.
 exception Boom {
     pub(file) message : string;
-    constructor(m : string) { self.message = m; }
+    Boom(m : string) { self.message = m; }
 }
 
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 class FromLocal {
     pub node : Node;
-    constructor(fail : bool) ! Boom {
+    FromLocal(fail : bool) ! Boom {
         let made : Node = new Node(5);
         self.node = made;
         if (fail) {
@@ -26,7 +26,7 @@ class FromLocal {
 
 class FromParameter {
     pub node : Node;
-    constructor(own given : Node, fail : bool) ! Boom {
+    FromParameter(own given : Node, fail : bool) ! Boom {
         self.node = given;
         if (fail) {
             throw Boom("after the move");
@@ -36,7 +36,7 @@ class FromParameter {
 
 class Guarded {
     pub node : Node;
-    constructor(fail : bool) {
+    Guarded(fail : bool) {
         self.node = new Node(1);
         try {
             if (fail) {

@@ -6,7 +6,7 @@
 class C {
     pub m : u8[128];
 
-    constructor() {
+    C() {
         self.m = u8[128](0);
     }
 

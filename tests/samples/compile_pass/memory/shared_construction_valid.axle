@@ -9,7 +9,7 @@
 //   - `return s`                      — hand back an already-shared local.
 class Report {
     data : i64,
-    constructor(d : i64) { self.data = d; }
+    Report(d : i64) { self.data = d; }
 }
 
 fn make_direct() : Shared<Report> {

@@ -18,7 +18,7 @@ enum Role {
 class User {
     pub(file) role : Role;
 
-    constructor(own role : Role) {
+    User(own role : Role) {
         self.role = role;
     }
     pub fn isAdmin(self) : bool {

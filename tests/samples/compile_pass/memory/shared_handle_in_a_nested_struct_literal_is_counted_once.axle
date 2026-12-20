@@ -2,7 +2,7 @@
 // A shared handle stored in a struct literal nested inside another: the outer
 // teardown releases the inner field, so the inner literal takes its own count.
 // Without it the first call's teardown frees the box the caller still reads.
-class Box { pub v : i32; constructor(v : i32) { self.v = v; } drop() { self.v = 0; } }
+class Box { pub v : i32; Box(v : i32) { self.v = v; } drop() { self.v = 0; } }
 struct Inner { b : Shared<Box>; }
 struct Outer { i : Inner; k : i32; }
 

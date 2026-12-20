@@ -34,7 +34,7 @@ struct Outer {
 
 class Counter {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Counter(v : i32) { self.v = v; }
 }
 
 struct Tracked {

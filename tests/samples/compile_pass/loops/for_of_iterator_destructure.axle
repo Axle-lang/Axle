@@ -13,7 +13,7 @@ class Squares {
     position : i32;
     stop     : i32;
 
-    constructor(stop : i32) {
+    Squares(stop : i32) {
         self.position = 0;
         self.stop = stop;
     }

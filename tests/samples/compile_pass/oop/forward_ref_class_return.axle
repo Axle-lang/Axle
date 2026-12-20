@@ -5,7 +5,7 @@
 class Factory {
     seed : i32;
 
-    constructor(s : i32) {
+    Factory(s : i32) {
         self.seed = s;
     }
     pub fn build(self) : Widget {
@@ -16,7 +16,7 @@ class Factory {
 class Widget {
     value : i32;
 
-    constructor(v : i32) {
+    Widget(v : i32) {
         self.value = v;
     }
     pub fn get(self) : i32 {

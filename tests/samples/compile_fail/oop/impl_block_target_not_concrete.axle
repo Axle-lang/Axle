@@ -4,7 +4,7 @@
 class Box {
     n : i32;
 
-    constructor() {
+    Box() {
         self.n = 0;
     }
 }

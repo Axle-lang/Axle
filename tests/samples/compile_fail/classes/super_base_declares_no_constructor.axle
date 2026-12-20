@@ -8,7 +8,7 @@ class Base {
 }
 
 class Derived extends Base {
-    constructor() {
+    Derived() {
         super();
     }
 }

@@ -5,21 +5,21 @@
 // store raises the count — exactly as the non-nullable `Shared<T>` is.
 class Data {
     pub v : i32,
-    constructor() {
+    Data() {
         self.v = 7;
     }
 }
 
 class Source {
     pub d : Shared<Data> | null,
-    constructor() {
+    Source() {
         self.d = share new Data();
     }
 }
 
 class Mirror {
     d : Shared<Data> | null,
-    constructor(s : Source) {
+    Mirror(s : Source) {
         self.d = s.d;
     }
 

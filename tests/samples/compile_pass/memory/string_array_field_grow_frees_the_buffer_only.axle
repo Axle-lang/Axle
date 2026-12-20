@@ -17,7 +17,7 @@ class Bag<T> {
     used : i32 = 0;
     room : i32;
 
-    constructor(room : i32) {
+    Bag(room : i32) {
         self.room = room;
         self.items = new T[room as i64];
     }

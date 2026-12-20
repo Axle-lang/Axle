@@ -32,7 +32,7 @@
 class Tracker {
     pub(file) id : i64;
 
-    constructor(v : i64) {
+    Tracker(v : i64) {
         self.id = v;
     }
     drop() {

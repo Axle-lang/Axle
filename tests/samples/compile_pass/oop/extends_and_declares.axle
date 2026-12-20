@@ -16,17 +16,17 @@ trait Describe {
 
 class Shape {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Shape(n : i32) { self.n = n; }
     pub fn sides(self) : i32 { return self.n; }
 }
 
 class Square extends Shape : Describe {
-    constructor() { super(4); }
+    Square() { super(4); }
     pub fn code(self) : i32 { return 40; }
 }
 
 exception Missing extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Missing(m : string) { super(m); }
 }
 
 enum Level as u8 : Describe {
