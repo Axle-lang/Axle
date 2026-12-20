@@ -152,6 +152,9 @@
 | `§1113` | `getUnchecked` has no switch that makes it checked again | 🟡 | Requested by `ludax` |
 | `§1127` | `getUnchecked` is reserved at both ends, so a library cannot re-export it for use in an expression | 🟡 | Requested by `ludax` |
 | `§1128` | `Mem` has no element-typed views of its own blocks | 🟢 | Requested by `ludax` |
+| `§1132` | `as` truncates, wraps or saturates, while `T::from`, `T::clamp` and `T::exact` already name the lossy case | 🟡 | Syntax review of the design branch |
+| `§1133` | Starting an OS thread that nobody joins, and joining several, have no written spelling | 🟡 | Syntax review of the design branch |
+| `§1134` | The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type | 🟢 | Syntax review of the design branch |
 
 ---
 
@@ -4100,3 +4103,45 @@ A `Mem` block has no view typed `u8`, `u16`, `i32` or `f32` of a given length, s
 **Where**: `crates/5-stdlib/axle_stdlib/axle/` (`Mem`).
 **Size**: M
 **Source**: requested by `ludax`.
+
+### §1132 — `as` truncates, wraps or saturates, while `T::from`, `T::clamp` and `T::exact` already name the lossy case 🟡
+
+REPRO: `let n : i64 = 300; let b : i8 = n as i8;` compiles and keeps the low byte, as `docs/internal/language/types.md` (the section on `as`) states: it "truncates, wraps or saturates". `i8::from(n)` answers `i8 | null`, `i8::clamp(n)` saturates and `i8::exact(n)` aborts naming the value, so the language holds three spellings that say what is lost and one that does not.
+
+**Needs explicit user approval before any work: it breaks every program that narrows with `as`.** The decision is open: `as` only widens, or `as` stays and the three named spellings are the advice.
+
+**Guard**: a `compile_fail` sample `as_narrowing_is_refused.axle` for `n as i8`, red before the change, and a `compile_pass` sample that spells the same program with `i8::clamp(n)`.
+
+**Where**: the cast lowering under `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/`, `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/primitive_members/convert.rs` (the named spellings), `docs/internal/language/types.md`.
+
+**Size**: L (the corpus narrows with `as` in many places)
+
+**Source**: the syntax review of the design branch, round on conversions.
+
+### §1133 — Starting an OS thread that nobody joins, and joining several, have no written spelling 🟡
+
+REPRO: `docs/internal/concurrency/` does not contain the word `detach`: a program that starts a `Thread` and never joins it has no documented behaviour for the handle's drop, nor for an exception that leaves the thread's function. The proposals on the design branch write `thread f(x)`, `detach thread f(x)` and `await all xs`, none of which has a decision.
+
+**Needs explicit user approval before any work: new words.** First write the semantics (what a dropped handle does, where an uncaught exception of a detached thread goes), then choose the spelling.
+
+**Guard**: a sample that starts a thread and drops its handle, with its exit behaviour fixed by the page, before any new word.
+
+**Where**: `docs/internal/concurrency/thread-world.md`, the `Thread` class under `crates/5-stdlib/axle_stdlib/axle/concurrent/`, then the lexer and `crates/1-frontend/axle_parser/src/expressions/prefix.rs`.
+
+**Size**: M
+
+**Source**: the syntax review of the design branch, round on concurrency.
+
+### §1134 — The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type 🟢
+
+REPRO: `@repr(C)`, `@align(64)` and `Mask<V>` appear nowhere under `docs/`, and `sizeof<T>()` of a type with no promised layout is refused (`tests/samples/compile_fail/structs/sizeof_unpromised_layout.axle`). A program that writes into a buffer at computed offsets can promise a layout only through `extern "C"` and `@layout(packed)`.
+
+**Needs explicit user approval before any work: new annotations and a new type.** Settle first whether `ptr<T>` plus `@layout(…)` is enough.
+
+**Guard**: a `compile_pass` sample that promises a layout and reads `sizeof<T>()` of it, once the form is chosen; a `compile_fail` sample for the refusal today.
+
+**Where**: `crates/0-base/axle_ast/src/declaration/annotation.rs` (the name table), the annotation registry in `crates/2-sema/axle_sema_kernel/src/annotation/`, `docs/internal/language/interop-and-crates.md`.
+
+**Size**: M
+
+**Source**: the syntax review of the design branch, round on the low-level surface.
