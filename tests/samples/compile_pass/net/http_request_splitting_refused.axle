@@ -37,7 +37,7 @@ use std::lang::{IllegalArgumentException, IOException};
  * Read one request head and answer a minimal reply.
  * `1` when the head carries the injected field, `0` when it does not.
  */
-fn serveOnce(srv : ServerSocket) : i32 ! IOException {
+fn serveRequest(srv : ServerSocket) : i32 ! IOException {
     let peer : Socket = srv.accept();
     let inp : SocketInputStream = peer.getInputStream();
     let out : SocketOutputStream = peer.getOutputStream();
@@ -66,6 +66,19 @@ fn serveOnce(srv : ServerSocket) : i32 ! IOException {
     peer.close();
     if (head.contains("X-Injected")) { return 1; }
     return 0;
+}
+
+/**
+ * The worker the test launches. A refused exchange returns before the test
+ * awaits it, so the worker answers for its own failure instead of raising it
+ * at a handle nobody consumes.
+ */
+fn serveOnce(srv : ServerSocket) : i32 {
+    try {
+        return serveRequest(srv);
+    } catch e : IOException {
+        return 9;
+    }
 }
 
 /** Whether `HttpClient.header` refuses this pair. */

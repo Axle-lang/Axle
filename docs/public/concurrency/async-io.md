@@ -85,11 +85,25 @@ fn buildResponse(req : string) : string {
     return "HTTP/1.1 200 OK\r\nContent-Length: " + req.length + "\r\n\r\n" + req;
 }
 
-async fn handleClient(peer : Socket) : void ! IOException, IllegalArgumentException {
-    let req  : string = await peer.readAsync(4096);
-    let resp : string = buildResponse(req);
-    await peer.writeAsync(resp);
-    peer.close();
+// Nobody awaits a fire-and-forget coroutine, so whatever it raises would be
+// lost: it catches its own failures and declares nothing.
+fn hangUp(peer : Socket) : void {
+    try {
+        peer.close();
+    } catch e : IOException {
+        // the peer is already gone
+    }
+}
+
+async fn handleClient(peer : Socket) : void {
+    try {
+        let req  : string = await peer.readAsync(4096);
+        let resp : string = buildResponse(req);
+        await peer.writeAsync(resp);
+        hangUp(peer);
+    } catch e : IOException | IllegalArgumentException {
+        hangUp(peer);
+    }
 }
 
 fn main() : i32 ! IOException {
@@ -170,17 +184,27 @@ plain `fn`.
 use std::net::Socket;
 use std::net::ServerSocket;
 
-async fn echoClient(peer : Socket) : void ! IOException {
+fn hangUp(peer : Socket) : void {
+    try {
+        peer.close();
+    } catch e : IOException {
+        // the peer is already gone
+    }
+}
+
+// Declares nothing: nobody awaits this coroutine, so it answers for its own
+// failures.
+async fn echoClient(peer : Socket) : void {
     try {
         let msg : string = await peer.readAsync(1024);
         if (msg.length == 0) {
-            peer.close();          // peer hung up
+            hangUp(peer);          // peer hung up
             return;
         }
         await peer.writeAsync(msg);
         echoClient(peer);          // next round, as its own machine
     } catch e : IOException | IllegalArgumentException {
-        peer.close();              // connection error: clean up
+        hangUp(peer);              // connection error: clean up
     }
 }
 

@@ -17,10 +17,20 @@ use std::concurrent::Async;
 use std::net::ServerSocket;
 use std::net::Socket;
 
-fn acceptOne(srv : ServerSocket) : i32 ! IOException {
+fn acceptRequest(srv : ServerSocket) : i32 ! IOException {
     let peer : Socket = await srv.acceptAsync();
     peer.close();
     return 1;
+}
+
+// A dial that fails returns before `main` awaits the task, so the task answers
+// for its own failure instead of raising it at a handle nobody consumes.
+fn acceptOne(srv : ServerSocket) : i32 {
+    try {
+        return acceptRequest(srv);
+    } catch e : IOException {
+        return 0;
+    }
 }
 
 fn main() : i32 {

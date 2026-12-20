@@ -49,9 +49,19 @@ class Holder {
     constructor() {}
 }
 
-fn late(ch : UnboundedChannel, ctr : Shared<Counter>) : Payload ! InterruptedException {
+fn receiveLate(ch : UnboundedChannel, ctr : Shared<Counter>) : Payload ! InterruptedException {
     let v : i32 = ch.receive();
     return new Payload(v, ctr);
+}
+
+// One path abandons the task, so nothing could receive what it raises: it
+// answers for its own failure.
+fn late(ch : UnboundedChannel, ctr : Shared<Counter>) : Payload {
+    try {
+        return receiveLate(ch, ctr);
+    } catch e : InterruptedException {
+        return new Payload(0, ctr);
+    }
 }
 
 fn launch(take : bool, ch : UnboundedChannel, ctr : Shared<Counter>) : Holder ! InterruptedException {
