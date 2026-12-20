@@ -12,7 +12,7 @@
 //! positives in inline string literals scattered across
 //! `convert_pattern`.
 
-/// `null` pattern against a non-`Nullable<T>` scrutinee. Surfaced
+/// `null` pattern against a scrutinee that is not `T | null`. Surfaced
 /// as a typed E0001 first; the `HirPattern::Unsupported` payload
 /// is a defence-in-depth tag in case the diagnostic is suppressed.
 pub const NULL_ON_NON_NULLABLE: &str = "null pattern on non-nullable scrutinee";
