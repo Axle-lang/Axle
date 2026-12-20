@@ -119,6 +119,23 @@ an in-body `try`/`catch`.
   itself a suspension point.
 - File IO has no async verbs. See the limits table at the end of this page.
 
+## Modifier, signature or annotation
+
+**The rule.** A property of a function is written as a modifier or in its signature when removing it makes a caller stop compiling. It is an annotation when no caller can tell.
+
+| Property | Does a caller notice? | Written as |
+|---|---|---|
+| `pub`, `pub(crate)`, `pub(file)`, `pub(derived)` | Yes: the name is no longer reachable | modifier |
+| `static` | Yes: the call is `Class::method(…)` | modifier |
+| `async` | Yes: the call answers a `Future<T>` | modifier |
+| `self`, `mut self`, `own self`; `own` and `mut` on a parameter | Yes: the caller must give or lend | signature |
+| `! E` | Yes: the caller must catch or declare it (E0005) | signature |
+| `@inline`, `@heat`, `@float`, `@vectorize`, `@unroll` | No: the program computes the same value | annotation |
+| `@target`, `@link`, `@layout` | No: they describe the binding to what lies outside the program | annotation |
+| `@derive` | No: it generates code beside the declaration | annotation |
+
+`@wait(parks)` is the one annotation that fails the test: a caller notices it (an `async fn` may not call a function that parks, E0767). It is written by the standard library alone, and a program that writes it is refused (E0011, E0012), because an annotation is a claim taken at its word.
+
 ## Statement termination
 
 Every statement ends with a mandatory `;` — variable declarations,
