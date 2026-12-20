@@ -365,6 +365,14 @@ fn main() : i32 {
 }
 ```
 
+A handle that dies without being consumed loses the exception. `spawn boom(1);`
+as a statement, or a `let` the function never reads on some path, abandons the
+task, and the runtime discards whatever it raised. The compiler refuses it with
+**E0005** whenever the task's function declares an exception, whatever the
+caller catches or declares. A task whose function declares nothing is free to
+run unattended, so a background job that cannot throw needs no ceremony. A job
+that can throw catches inside its body, or its handle is awaited.
+
 A handle that leaves the function (returned, passed to another function,
 stored in a field) is consumed out of the function's sight. The function's own
 `!` set must therefore declare what the handle may raise:

@@ -36,6 +36,16 @@ impl SemanticError {
     );
 
     def_error!(
+        handle_exception_abandoned(callee: &str, exception: &str) = E0005,
+        "The handle of a task that may raise `{exception}`, thrown by `{callee}`, \
+         dies without being consumed, so the exception is lost",
+        hint = "A task whose handle is dropped has nobody to receive its exception, and \
+                the runtime discards it. `await` the handle under \
+                `try {{ … }} catch e : {exception} {{ … }}`, or catch `{exception}` inside \
+                `{callee}` so that it no longer declares it."
+    );
+
+    def_error!(
         unhandled_thrown_checked(exception: &str) = E0005,
         "`throw {exception}(...)` raises an exception that this function neither catches nor declares",
         label = "thrown here",
