@@ -184,7 +184,7 @@ impl Walker<'_> {
     /// The trait a slot's declared element type names, when it names one.
     ///
     /// The element type is the only static fact about what the slot holds; the
-    /// object in it may be any implementer, so the release must be the trait's
+    /// object in it may be any declarer, so the release must be the trait's
     /// run-time dispatch.
     fn slot_trait_id(&self, receiver: &HirExpr) -> Option<TypeId> {
         slot_element_type(&receiver.ty)

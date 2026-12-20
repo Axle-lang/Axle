@@ -149,7 +149,7 @@ test that holds the fix), **Size** (S / M / L) and **Depends on**.
       - **Size** M.
 
 - [ ] **CodeLens "allocation footprint" on a function.** `code_lens.rs`
-      emits only the references and implementors lenses.
+      emits only the references and declarers lenses.
       - **Where** `crates/6-tools/axle_lsp/src/outline/code_lens.rs`
       - **Docs** `docs/internal/lsp/capabilities.md` (Misc)
       - **What blocks** a per-function aggregate of the allocation verdicts;

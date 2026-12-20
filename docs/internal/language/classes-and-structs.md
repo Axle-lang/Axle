@@ -89,7 +89,7 @@ its subclasses).
 
 A polymorphic class instance carries a hidden `__type_id` tag, stamped at
 allocation before the constructor runs, so the test is a real runtime
-comparison. A class carries no tag only when sema proves it has no subclass, no trait implementer, is never the receiver of an `is` test, and is not a stdlib class. An `is` test's receiver always carries one.
+comparison. A class carries no tag only when sema proves it has no subclass, no trait declarer, is never the receiver of an `is` test, and is not a stdlib class. An `is` test's receiver always carries one.
 
 A successful `is` test **narrows** the binding (smart-cast): inside the
 proven scope a base-typed `Local` / `Param` is seen as the subclass, so
@@ -296,7 +296,7 @@ p.shift(10);                            // `mut self` — the write is visible o
   `self` receiver is an **associated function**, called on the type
   (`Point::new(…)`); it typically builds and returns a struct literal.
   Calling a method the struct does not declare is E0015 (method not
-  found), the same code the class path emits. A struct also **implements a
+  found), the same code the class path emits. A struct also **declares a
   trait** with a `: Trait` clause: it satisfies the contract through its
   inherent methods (or a grafted trait default) and reaches a trait-typed
   slot by being boxed into a tagged class-box whose `__type_id` drives

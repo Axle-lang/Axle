@@ -92,7 +92,7 @@ them:
   `LL_MATCH_IS_NULL` / `LL_MATCH_COERCE` for arm-guard AND/OR chains,
   null tests, and value coercion), `LL_TRAIT_*` (the
   RTTI `switch` on the receiver's `__type_id`: `LL_TRAIT_TAG_LOAD`,
-  `LL_TRAIT_DISPATCH_{SLOT,MERGE,DEFAULT,VAL}`, the per-implementor
+  `LL_TRAIT_DISPATCH_{SLOT,MERGE,DEFAULT,VAL}`, the per-declarer
   case base `LL_TRAIT_CASE` — the LLVM kernel's `TagSwitch` appends each arm's
   index, so the blocks read `trait.case.0`, `trait.case.1`, … — and
   `LL_TRAIT_DISPATCH_ABORT` for the vtable-drift trap on the default arm).

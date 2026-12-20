@@ -31,7 +31,7 @@ pub struct RunRequest {
     /// Whether a program without a top-level `main` is an error.
     pub entry_point: EntryPoint,
     /// The program is a stdlib module: it may name what a user program may not,
-    /// and its implementors live in other units.
+    /// and its declarers live in other units.
     pub is_stdlib_module: bool,
     /// What becomes of a body the entry point cannot reach.
     pub unreached_bodies: UnreachedBodies,
@@ -288,10 +288,10 @@ impl ProgramRun<'_> {
 
     /// The trait-shape refusals, two of them gated.
     ///
-    /// E0605 (a trait with no implementors used as a value type) and E0709 (a
-    /// trait-typed field holding a class implementer) need the whole
-    /// implementor surface, so they run only on a full user compilation; the
-    /// editor and stdlib paths see implementors that live in another unit. Both
+    /// E0605 (a trait that no class declares used as a value type) and E0709 (a
+    /// trait-typed field holding a class declarer) need the whole
+    /// declarer surface, so they run only on a full user compilation; the
+    /// editor and stdlib paths see declarers that live in another unit. Both
     /// read `trait_dispatch_rows` / `trait_box_rows`, hence after
     /// [`Self::run_analyses`].
     ///

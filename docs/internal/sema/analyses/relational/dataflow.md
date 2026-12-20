@@ -130,7 +130,7 @@ against class `O` fills its slot in every object an `O` name may hold, so it
 reaches a name of class `C` when `C` and `O` may be one object
 (`HirProgram::may_be_one_object`): the same type, or two classes one of which
 inherits from the other. A struct or an enum is a value no other type shares;
-a trait-typed name may hold any implementer, so a trait always may. A store
+a trait-typed name may hold any declarer, so a trait always may. A store
 into a struct element, such as `self.entries[k].value` in a map whose `cap`
 sits at the same index, leaves the map's relations alone. `domain::field_classes`
 holds each function's table of name classes; a name of unknown class reads as
@@ -645,4 +645,4 @@ bounded-accessor call is never in the set.
 | `for-of` whose bound is a field or length | No induction seed on the guard-true edges: the bound may move between iterations | Would need a term the body cannot move; not wired |
 | Call that hands a reference to a callee not summarised as writing nothing | Treated as a field barrier; the relations it could rebind are dropped. A callee that stores scalars is one: it may store the field the relation reads | `graph/field_barrier.rs`, fed by `HirFunction::writes_when_called` ([callee writes](../effects/callee-writes.md)) |
 | Indirect (closure) call | Always a field barrier, however its arguments read | Not planned: the target is unknown |
-| Call to a callee that may park, or to a trait slot / import | Field barrier whatever it was handed; a trait slot is not expanded over its implementor rows, so a non-parking dispatch loses the relation too | `graph/parking_callees.rs`, `WriteFacts::may_park`; expanding slots would read `TraitRows` |
+| Call to a callee that may park, or to a trait slot / import | Field barrier whatever it was handed; a trait slot is not expanded over its declarer rows, so a non-parking dispatch loses the relation too | `graph/parking_callees.rs`, `WriteFacts::may_park`; expanding slots would read `TraitRows` |

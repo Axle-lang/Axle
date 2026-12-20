@@ -38,7 +38,7 @@ pub(super) enum EscapeCause {
     /// layer, and `owner` is reachable from a class that crosses a thread.
     SharedField { owner: TypeId, field: usize },
     /// A value declared as `declared` crosses a thread, and the class may be
-    /// what that value really is: an implementer of the trait, or a subclass.
+    /// what that value really is: a declarer of the trait, or a subclass.
     InstanceOf { declared: TypeId },
 }
 

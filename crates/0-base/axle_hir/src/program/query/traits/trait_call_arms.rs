@@ -5,7 +5,7 @@
 //! (`HirCallTarget::TraitMethod { trait_id, method_index }`), but the value it
 //! dispatches on is typed by the receiver's own trait. A value typed
 //! `InputStream` calling `close`, which `Closeable` declares, can only hold an
-//! `InputStream` implementer: the arms are the declaring trait's rows of the
+//! `InputStream` declarer: the arms are the declaring trait's rows of the
 //! classes that serve the receiver's trait, not every `Closeable`. Codegen's
 //! `switch` and the checks that refuse an arm it could not emit (E0610) read
 //! the same answer here.
@@ -64,7 +64,7 @@ impl HirProgram {
 
     /// The classes a call through `trait_id` on `receiver` can reach, sorted
     /// by class id: those holding a dispatch row of `trait_id` and one of the
-    /// receiver's trait (a row exists for every implementer and coercion box
+    /// receiver's trait (a row exists for every declarer and coercion box
     /// of a trait, so holding one is serving it) and, for a trait application,
     /// bound its arguments.
     pub fn trait_call_classes(&self, trait_id: TypeId, receiver: &HirType) -> Vec<TypeId> {

@@ -2,7 +2,7 @@
 //!
 //! `typeDefinition` navigates from an expression to the declaration of
 //! *its type* (`obj` → `class Obj`). `implementation` navigates from a
-//! type under the cursor to every declared type that implements / extends it
+//! type under the cursor to every declared type that lists it after `:` or extends it
 //! (`trait I` → its classes, structs and enums). Both read the declaration head
 //! span via `HirProgram::type_def_span` and resolve cross-file URIs from
 //! the span's source.
@@ -33,7 +33,7 @@ pub fn type_definition_at(doc: &Document, uri: &Url, position: Position) -> Opti
     unit.location_of(span, uri)
 }
 
-/// Navigate to every type that implements / extends the type under the
+/// Navigate to every type that lists it after `:` or extends the type under the
 /// cursor.
 pub fn implementation_at(doc: &Document, uri: &Url, position: Position) -> Option<Vec<Location>> {
     let report = doc.report.as_ref()?;
@@ -55,7 +55,7 @@ pub fn implementation_at(doc: &Document, uri: &Url, position: Position) -> Optio
     Some(out)
 }
 
-/// Every declared type that implements / extends `target`: a class with
+/// Every declared type that lists `target` after `:` or extends it: a class with
 /// `target` as its base or in its trait list, a struct or enum naming it in its
 /// header, or a trait that extends it.
 ///
@@ -71,7 +71,7 @@ pub fn declarers(hir: &HirProgram, target: TypeId) -> Vec<TypeId> {
         .collect()
 }
 
-/// Whether `def` names `target` as a base, a trait it implements, or a trait it
+/// Whether `def` names `target` as a base, a trait it declares, or a trait it
 /// extends.
 fn lists(def: &HirTypeDef, target: TypeId) -> bool {
     match def {

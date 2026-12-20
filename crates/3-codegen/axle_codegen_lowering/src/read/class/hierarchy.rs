@@ -39,7 +39,7 @@ pub(crate) fn base_chain<'cg>(
     cg.hir.base_chain(id)
 }
 
-/// The concrete implementers of trait `id`, the tag set an `x is id` test
+/// The concrete declarers of trait `id`, the tag set an `x is id` test
 /// accepts (`hir_analyses::trait_impl_closure`). An empty closure folds the
 /// check to a constant `false`.
 pub(crate) fn trait_declarers(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> Vec<TypeId> {
@@ -86,7 +86,7 @@ pub(crate) fn exception_registrations(cg: &ProgramCodegen<'_, '_>) -> Vec<(u32, 
 ///
 /// A row shorter than `method_index` is refused rather than skipped:
 /// `hir_analyses::trait_dispatch_rows` fills one slot per contract method, so a
-/// short row is the two phases disagreeing, and dropping the implementor would
+/// short row is the two phases disagreeing, and dropping the declarer would
 /// send its instances to a default arm that blames the receiver for the table's
 /// fault.
 pub(crate) fn trait_dispatch_rows(

@@ -248,7 +248,7 @@ impl SuspendingFrames {
     }
 }
 
-/// Every body slot `method_index` of `trait_id` can enter, one per implementor
+/// Every body slot `method_index` of `trait_id` can enter, one per declarer
 /// row — the closed set codegen's `switch` dispatches over.
 fn slot_bodies(rows: &TraitRows, trait_id: TypeId, method_index: u32) -> SiteBodies {
     rows.rows_of(trait_id).map_or(SiteBodies::NoBody, |bodies| {

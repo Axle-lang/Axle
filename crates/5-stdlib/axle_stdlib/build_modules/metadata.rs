@@ -215,7 +215,7 @@ pub(crate) fn build_stdlib_metadata(
                                 // `HirFunctionExport::throws` is: a module is
                                 // compiled alone, so reading the HIR drops a
                                 // cross-module name. Losing it on a *contract*
-                                // measures every implementer against nothing.
+                                // measures every declarer against nothing.
                                 throws: throws_by_fn
                                     .get(&format!("{name}.{}", m.name))
                                     .cloned()
@@ -640,7 +640,7 @@ fn synthesize_generic_body_spans(
 ///
 /// Returns `(None, None)` when no stdlib class grafts the method: the contract
 /// is still carried, and the default body links nowhere — the carry-only state
-/// for a trait whose only implementer is in a downstream user compilation.
+/// for a trait whose only declarer is in a downstream user compilation.
 fn trait_default_body_export(
     hir: &axle_hir::program::HirProgram,
     method_name: &str,

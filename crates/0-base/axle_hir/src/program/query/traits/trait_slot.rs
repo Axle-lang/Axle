@@ -1,4 +1,4 @@
-//! Which body a type runs for one method of a trait it implements.
+//! Which body a type runs for one method of a trait it declares.
 //!
 //! A type body may name the trait a method serves (`fn Shape::v(self)`), so two
 //! traits that each declare `v` get one body each. The member is then keyed by

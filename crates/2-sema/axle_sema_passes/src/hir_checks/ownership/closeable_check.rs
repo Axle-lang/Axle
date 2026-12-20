@@ -1,6 +1,6 @@
 //! Resource leak check (**E0511**), path-sensitive.
 //!
-//! A binding whose declared type implements [`CLOSEABLE_TRAIT_NAME`] must reach
+//! A binding whose declared type declares [`CLOSEABLE_TRAIT_NAME`] must reach
 //! `CLOSEABLE_RELEASE_METHOD`, or hand its duty on, on **every path** where its
 //! owner's life ends: each `return`, each `break` / `continue` leaving its
 //! block, and the end of that block. Both names are reserved by the language,
@@ -334,7 +334,7 @@ mod tests {
         };
         let close_fid = prog.push_function(close_fn);
 
-        // Class File implements Closeable.
+        // Class File declares Closeable.
         prog.add_type(HirTypeDef::Class {
             name: "File".into(),
             base: None,
@@ -953,7 +953,7 @@ fn pick(c : bool) : Pipe {
         assert!(codes.contains(&ErrorCode::E0511), "{codes:?}");
     }
 
-    /// A class that does not implement `Closeable` owns nothing the rule tracks,
+    /// A class that does not declare `Closeable` owns nothing the rule tracks,
     /// so an unclosed local of it is not reported.
     #[test]
     fn test_closeable_check_local_of_a_non_closeable_class_is_accepted() {

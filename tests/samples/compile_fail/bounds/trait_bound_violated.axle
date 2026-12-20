@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0601
-// `Box<T: Drawable>` requires its element type to implement `Drawable`.
+// `Box<T: Drawable>` requires its element type to declare `Drawable`.
 // `Plain` does not, so naming the type `Box<Plain>` violates the bound and
 // must be rejected at the instantiation site.
 trait Drawable {

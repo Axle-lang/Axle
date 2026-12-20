@@ -1335,7 +1335,7 @@ fn scenario(log : Shared<Log>) : void {
     );
 }
 
-/// The two implementers and the trait every `Shape[]` scenario below shares.
+/// The two declarers and the trait every `Shape[]` scenario below shares.
 const SHAPES: &str = r#"
 trait Shape { fn area(self) : i32; }
 class Sq : Shape {

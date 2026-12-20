@@ -336,7 +336,7 @@ noted while re-reading the pages against the code:
 - **E0711** (`spawn` of a stdlib handle-class method,
   `hir_checks/unsupported_features.rs`) has no sample under
   `tests/samples/compile_fail/`: nothing holds the code or the text.
-- **E0709** (a field typed by a trait one of whose implementers is a class) has no sample
+- **E0709** (a field typed by a trait one of whose declarers is a class) has no sample
   either, and `compile_fail/oop/trait_typed_field.axle`, which writes exactly this form,
   expects **E0513**. Either E0513 fires first and E0709 is unreachable for this form, or
   both pages (`docs/internal/errors/codes/unimplemented.md`, `docs/internal/language/traits-and-generics.md`) describe a rule

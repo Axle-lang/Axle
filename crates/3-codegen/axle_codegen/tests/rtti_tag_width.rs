@@ -9,7 +9,7 @@
 //! is a reader re-spelled **consistently**: an `i64` load compared against
 //! `i64` labels is valid IR that reads eight bytes where four were stamped, so
 //! every case misses and the dispatch aborts on a receiver whose class plainly
-//! implements the trait.
+//! declares the trait.
 //!
 //! The property is only observable in the *emitted* IR, so it is asserted on
 //! the pre-optimisation module: the `-O0` pipeline folds the `is` chain into a

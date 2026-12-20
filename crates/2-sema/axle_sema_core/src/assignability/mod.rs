@@ -37,7 +37,7 @@ pub fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option<TypeId
     }
 }
 
-/// The canonical trait-implements walker from `axle_hir`, so `assignability` and
+/// The canonical trait-declares walker from `axle_hir`, so `assignability` and
 /// `HirProgram` share one implementation and one depth cap.
 pub use axle_hir::program::class_declares_trait;
 use axle_hir::program::{base_chain_of, trait_chain_reaches};
@@ -45,7 +45,7 @@ use axle_hir::program::{base_chain_of, trait_chain_reaches};
 /// Whether `from` reaches a slot of type `to` as far as the **arguments of a
 /// trait application** go; `true` for every pair this does not settle.
 ///
-/// The hierarchy walker answers "does this class implement this trait", the whole
+/// The hierarchy walker answers "does this class declare this trait", the whole
 /// question for a bare slot. An applied one (`Source<i32>`) is a *contract* the
 /// callee types `pull()` from, so a class that bound other arguments would be
 /// typed from a contract it does not satisfy; a `trait`-typed value carries its
@@ -94,8 +94,8 @@ pub fn is_assignable_in_program(
 /// — when `sup` is a trait — a class implementing it. Other user types accept
 /// only identity. Bails after [`MAX_INHERITANCE_DEPTH`] on a cyclic chain.
 ///
-/// A trait target has two legs: a class flows into a trait it implements
-/// (`class_implements`), and a sub-trait into a super-trait it transitively
+/// A trait target has two legs: a class flows into a trait it declares
+/// (`class_declares_trait`), and a sub-trait into a super-trait it transitively
 /// `extends` (`trait_chain_reaches`), so a `Reader` passes where a `Closeable`
 /// is expected when `trait Reader : Closeable`.
 ///

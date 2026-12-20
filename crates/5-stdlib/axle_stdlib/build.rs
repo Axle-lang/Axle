@@ -695,7 +695,7 @@ fn parse_axle_file(
 /// reason class methods are: a module is compiled in isolation, so a
 /// cross-module exception class does not survive as a `HirType::User` and the
 /// name is the only form that crosses the blob. A trait whose contract loses
-/// its `throws` is worse than a function that does — every implementer is then
+/// its `throws` is worse than a function that does — every declarer is then
 /// checked against a contract that appears to permit nothing.
 fn collect_throws_names(program: &axle_ast::program::Program) -> ModuleThrows {
     use axle_ast::declaration::{ClassMember, DeclarationKind};

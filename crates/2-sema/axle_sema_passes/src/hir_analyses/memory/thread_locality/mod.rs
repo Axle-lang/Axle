@@ -33,7 +33,7 @@
 //! can travel inside, so a class held only through one of those is still seen.
 //!
 //! A reached type brings every concrete class a value declared as it may be:
-//! the implementers of a trait, the subclasses of a class. They hold fields the
+//! the declarers of a trait, the subclasses of a class. They hold fields the
 //! declared type does not show.
 //!
 //! Anything not reached stays non-thread-local by default — the conservative
@@ -861,7 +861,7 @@ mod tests {
         );
     }
 
-    /// The same through a trait the launched one extends: the implementer lists
+    /// The same through a trait the launched one extends: the declarer lists
     /// the derived trait and stands behind the base one.
     #[test]
     fn test_thread_locality_shared_held_behind_a_supertrait_is_escaping() {
@@ -901,7 +901,7 @@ mod tests {
         assert!(!p.thread_local_shared_classes.contains(&table));
     }
 
-    /// A trait-typed **field** of a launched class reaches its implementers the
+    /// A trait-typed **field** of a launched class reaches its declarers the
     /// same way a trait-typed argument does.
     #[test]
     fn test_thread_locality_shared_held_behind_a_trait_typed_field_is_escaping() {
@@ -930,8 +930,8 @@ mod tests {
         assert!(!p.thread_local_shared_classes.contains(&table));
     }
 
-    /// The control: a class that implements the launched trait is what brings
-    /// `Table` across. One that implements nothing launched leaves it on the
+    /// The control: a class that declares the launched trait is what brings
+    /// `Table` across. One that declares nothing launched leaves it on the
     /// plain count.
     #[test]
     fn test_thread_locality_shared_held_by_an_unrelated_class_stays_thread_local() {
@@ -1276,7 +1276,7 @@ mod tests {
         assert!(!p.thread_local_shared_classes.contains(&table));
     }
 
-    /// A spawn through a trait method runs the implementer's body, so the
+    /// A spawn through a trait method runs the declarer's body, so the
     /// body's parameters escape. The launch names only the trait.
     #[test]
     fn test_thread_locality_trait_method_spawn_seeds_the_declarer_signature() {

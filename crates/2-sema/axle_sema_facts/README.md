@@ -89,7 +89,7 @@ through the folder.
 
 `trait_rows` derives the bodies a trait slot can run (`build_table`, keyed by
 `(trait, class)`, and `TraitRows`, which adds the coercion boxes), so a consumer
-can expand a `CallEdge::TraitSlot` into one edge per implementer.
+can expand a `CallEdge::TraitSlot` into one edge per declarer.
 `resolve_target` maps a `HirCallTarget` to a `CallEdge`; `CtorIndex` answers
 class → constructor, `FunctionIndex` maps a `FunctionId` to its node position,
 and `ParamIndex` flattens `(function, parameter)` pairs to node numbers so the

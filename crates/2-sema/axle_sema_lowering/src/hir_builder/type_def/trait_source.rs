@@ -4,7 +4,7 @@
 //! a crate it depends on, by the id its `use` bound to a local name. Both feed
 //! the one closure walk in [`super::supertypes`], so pass 1 (which methods get a
 //! graft) and pass 3 (which body fills it) read the same answer for every kind
-//! of implementer.
+//! of declarer.
 //!
 //! Entry: the unit's own trait map and the lowering context, whose export table
 //! holds the dependency traits. Exit: [`VisibleTrait`]s that own what they point
@@ -23,7 +23,7 @@ use crate::hir_builder::exports::TraitSource;
 
 /// One defaulted method a reservation decided to graft, with the trait that
 /// supplies it when its id is known at reservation. The id is what lets a call
-/// lowered before the implementer — a forward class — read the contract
+/// lowered before the declarer — a forward class — read the contract
 /// instead of the reserved function's placeholder.
 pub(in crate::hir_builder) struct DefaultGraft {
     /// The contract method to graft.
@@ -32,7 +32,7 @@ pub(in crate::hir_builder) struct DefaultGraft {
     pub trait_id: Option<TypeId>,
 }
 
-/// A trait reached from an implementer's supertype list.
+/// A trait reached from a declarer's supertype list.
 pub(super) enum VisibleTrait<'a> {
     /// Declared in the unit being lowered.
     Local(&'a TraitDecl),

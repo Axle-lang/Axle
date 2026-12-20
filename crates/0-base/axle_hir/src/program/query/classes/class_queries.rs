@@ -393,7 +393,7 @@ mod tests {
         assert!(!p.may_be_one_object(exc, sub));
     }
 
-    /// A trait-typed name may hold an object of any class that implements
+    /// A trait-typed name may hold an object of any class that declares
     /// it, whatever its bases, so a trait is never told apart from a class;
     /// nor is a type the program does not hold. Reddens when only the base
     /// chain is asked: a store through a class-typed alias then spared the

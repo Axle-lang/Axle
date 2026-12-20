@@ -13,7 +13,7 @@ use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
 
-/// The trait `@derive(Eq)` implements.
+/// The trait `@derive(Eq)` declares.
 pub(super) const TRAIT: &str = "Eq";
 /// The method it synthesises.
 pub(super) const METHOD: &str = "equals";

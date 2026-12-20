@@ -136,7 +136,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             return;
         };
         // No type-parameter scope and no `when` groups: an exception declares
-        // neither. No trait-default bodies either — it implements no trait.
+        // neither. No trait-default bodies either — it declares no trait.
         let def = type_def::exception_def(ctx, id, e, span);
         ctx.program.set_type(id, def);
         ctx.stamp_type_declared_here(id);

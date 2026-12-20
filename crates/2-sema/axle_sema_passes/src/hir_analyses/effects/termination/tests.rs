@@ -752,7 +752,7 @@ fn dispatch_through_trait() -> HirStmt {
     ))))
 }
 
-/// `funcs` with one dispatch row of the trait per entry of `implementers`,
+/// `funcs` with one dispatch row of the trait per entry of `declarers`,
 /// each naming that function as its only slot; reads back function 0.
 fn info_with_rows(funcs: Vec<HirFunction>, declarers: &[u32]) -> TerminationInfo {
     let mut p = HirProgram::default();
@@ -786,7 +786,7 @@ fn test_classify_trait_call_returns_when_every_declarer_does() {
     assert!(info.will_return);
 }
 
-/// One implementer that spins keeps the whole call from being proven.
+/// One declarer that spins keeps the whole call from being proven.
 #[test]
 fn test_classify_trait_call_is_refused_when_one_declarer_spins() {
     let info = info_with_rows(

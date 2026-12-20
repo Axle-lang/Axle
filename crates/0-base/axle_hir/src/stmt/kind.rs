@@ -209,11 +209,11 @@ pub enum HirStmtKind {
     /// exit. A `Trait` value is a bare object pointer whose concrete class
     /// is known only at run time, so no single destructor can be named: codegen
     /// loads the object's `__type_id` and dispatches over the trait's
-    /// implementers (`HirProgram::trait_impl_closure`), running each class's
+    /// declarers (`HirProgram::trait_impl_closure`), running each class's
     /// destructor (when it has one) before releasing the
     /// object.
     ///
-    /// The emitted statement carries only the trait; the implementer set and
+    /// The emitted statement carries only the trait; the declarer set and
     /// each class's destructor are facts sema already published. Inserted only
     /// for a binding the release ledger proved this scope solely owns — a fresh
     /// allocation, a call proven to hand its result over, or an `own`

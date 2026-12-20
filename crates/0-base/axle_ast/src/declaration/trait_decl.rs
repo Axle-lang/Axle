@@ -48,7 +48,7 @@ pub enum TypePattern {
 }
 
 /// One method on a trait: a required signature, optionally with a default
-/// body shared by every implementer that does not override it.
+/// body shared by every declarer that does not override it.
 #[derive(Debug, Clone)]
 pub struct TraitMethod {
     pub name: String,

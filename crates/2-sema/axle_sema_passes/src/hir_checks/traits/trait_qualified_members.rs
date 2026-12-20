@@ -3,9 +3,9 @@
 //! A type body may write `fn Shape::v(self)`: the member answers the slot `v`
 //! of `Shape` and of no other trait (`HirProgram::trait_slot_member`).
 //!
-//! - **E0801** — the path names no trait the type implements, or a trait whose
+//! - **E0801** — the path names no trait the type declares, or a trait whose
 //!   contract declares no such method: the member would serve nothing.
-//! - **E0802** — two traits the type implements both declare `v` and the type
+//! - **E0802** — two traits the type declares both declare `v` and the type
 //!   answers with one plain `fn v`: one body would silently serve two
 //!   contracts that only share a name. Each is named instead.
 //!

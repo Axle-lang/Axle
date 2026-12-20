@@ -1,5 +1,5 @@
 //! A call through a trait-typed receiver is a producer only when **every**
-//! implementer hands its result over — and the element store that displaces a
+//! declarer hands its result over — and the element store that displaces a
 //! child releases it on that verdict alone.
 //!
 //! The freshness verdict is per `FunctionId`, and a `TraitMethod` target names
@@ -45,7 +45,7 @@ fn body_of<'a>(hir: &'a str, name: &str) -> &'a str {
     &rest[..end]
 }
 
-/// Every `Maker` implementer builds its result, so the trait call hands the
+/// Every `Maker` declarer builds its result, so the trait call hands the
 /// caller a fresh object and the store that displaces the previous child
 /// releases it.
 #[test]
@@ -63,7 +63,7 @@ fn trait_producer_store_releases_the_displaced_child() {
     }
 }
 
-/// One implementer hands back a cell it still owns, so the whole trait call is
+/// One declarer hands back a cell it still owns, so the whole trait call is
 /// unproven and the store must release nothing.
 #[test]
 fn aliasing_trait_declarer_keeps_the_store_from_releasing() {

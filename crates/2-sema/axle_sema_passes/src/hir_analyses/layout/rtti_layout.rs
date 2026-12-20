@@ -203,7 +203,7 @@ fn collect_polymorphic(program: &HirProgram) -> HashSet<TypeId> {
     }
 
     // Trait dispatch reads the receiver's tag and `switch`es on each
-    // implementer's `TypeId`; every implementer (class or synthesised
+    // declarer's `TypeId`; every declarer (class or synthesised
     // value box) therefore needs its tag. Reading the finalised tables
     // rather than re-deriving the sets (CONV-001).
     for (trait_id, class_id) in program.trait_dispatch_rows.keys() {
@@ -306,7 +306,7 @@ mod tests {
         assert_eq!(rtti_of(&p, derived), RttiLayout::Tagged);
     }
 
-    // A trait implementer's tag is read by trait dispatch — keep the header.
+    // A trait declarer's tag is read by trait dispatch — keep the header.
     #[test]
     fn test_rtti_layout_trait_impl_keeps_header() {
         let mut p = HirProgram::new();

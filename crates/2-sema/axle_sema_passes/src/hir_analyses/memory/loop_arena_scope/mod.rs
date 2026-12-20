@@ -22,7 +22,7 @@
 //!    - an argument at a call position that does not **lend** it
 //!      (`OwnershipFacts::lends_arg`): the callee keeps it (`own`, parked,
 //!      `async`, moved into a container, unresolved, a trait slot one
-//!      implementer of which keeps it), or the call's value is not a
+//!      declarer of which keeps it), or the call's value is not a
 //!      number, `bool`, `char` or `void` and so may name it,
 //!    - a launch operand, a coroutine-frame argument, or readable from an
 //!      `async` block (each runs past the iteration),

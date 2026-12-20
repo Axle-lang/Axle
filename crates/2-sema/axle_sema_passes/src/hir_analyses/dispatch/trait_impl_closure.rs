@@ -1,5 +1,5 @@
-//! Trait implementer closure — per trait, every concrete type whose
-//! runtime `__type_id` implements it.
+//! Trait declarer closure — per trait, every concrete type whose
+//! runtime `__type_id` declares it.
 //!
 //! Drives codegen's `x is Trait` membership test: a value typed as one
 //! trait (or a base class) may be queried at runtime for a *different*
@@ -15,10 +15,10 @@
 //! # Source of truth
 //!
 //! Every `(trait, concrete)` pair with a dispatch row in `trait_dispatch_rows`
-//! is an implementer — that table already unifies class implementers,
+//! is a declarer — that table already unifies class declarers,
 //! inherited implementations, grafted trait defaults, and the primitive/
 //! struct/enum coercion boxes `trait_box_synth` materialises. Deriving
-//! the implementer set from its keys keeps the `is`-membership tag set
+//! the declarer set from its keys keeps the `is`-membership tag set
 //! and the trait-dispatch switch over identical concrete types: a type
 //! reaches `x is Trait` as `true` exactly when a trait call on it has a
 //! row to dispatch to.
@@ -37,7 +37,7 @@ use axle_hir_core::ids::TypeId;
 use axle_hir::program::HirProgram;
 
 /// Fill `program.trait_impl_closure` with one entry per trait that has
-/// at least one concrete implementer. Idempotent: clears the map first
+/// at least one concrete declarer. Idempotent: clears the map first
 /// so repeated runs don't accumulate.
 pub(crate) fn run(program: &mut HirProgram) {
     program.trait_impl_closure.clear();

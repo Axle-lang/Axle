@@ -249,7 +249,7 @@ impl ClassTarget<'_> {
         }
     }
 
-    /// Insert a stub for every trait method the class declares it implements
+    /// Insert a stub for every trait method of a trait the class declares
     /// but does not yet define.
     fn implement_methods(&self, out: &mut Vec<CodeActionOrCommand>) {
         let hir = self.hir;

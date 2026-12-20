@@ -177,7 +177,7 @@ pub(super) fn plan_for_class(
             ..
         } => (name, fields, span, !type_params.is_empty()),
         // An enum's payload is released by `DropEnumPayload` keyed on the variant
-        // a value holds. A trait names no storage (an implementor's own teardown
+        // a value holds. A trait names no storage (a declarer's own teardown
         // runs); an alias is a second name for a type that answers itself.
         HirTypeDef::Enum { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => {
             return None;

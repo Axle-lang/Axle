@@ -10,7 +10,7 @@
 //! reads every store into such a place and asks whether the stored value is a
 //! *unique transfer* — a fresh allocation, a moved temp, an `own` parameter, a
 //! call result the callee hands over. A store that is not makes the object's
-//! **family** (a class with its bases and descendants, and the implementers of
+//! **family** (a class with its bases and descendants, and the declarers of
 //! a trait-typed slot it is held through) counted.
 //!
 //! The verdict is stamped on [`axle_hir::program::ClassFacts::sharing`], the sites that

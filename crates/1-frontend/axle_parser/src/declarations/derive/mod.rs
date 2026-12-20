@@ -78,7 +78,7 @@ impl Parser {
         class_span: Span,
     ) -> Result<(), ParseError> {
         // An exception is refused rather than skipped: the annotation would
-        // synthesise a trait's methods on a declaration that may implement no
+        // synthesise a trait's methods on a declaration that may declare no
         // trait (E0609), and a dropped annotation is the silence this whole
         // expansion exists to avoid.
         if matches!(kind, DeclarationKind::Exception(_))

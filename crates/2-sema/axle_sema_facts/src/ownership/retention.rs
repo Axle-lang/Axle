@@ -80,10 +80,10 @@ pub struct OwnershipFacts {
     /// …of those, the ones owning nothing, transitively.
     inert_value_types: Vec<bool>,
     /// The bodies a trait slot can run. A call through one keeps an argument
-    /// at the join of what each implementer does with it: the body is a
+    /// at the join of what each declarer does with it: the body is a
     /// run-time choice, the set it is chosen from is not.
     trait_rows: TraitRows,
-    /// Whether `trait_rows` is every implementer the value will ever meet
+    /// Whether `trait_rows` is every declarer the value will ever meet
     /// ([`OwnershipFacts::lends_arg`]).
     declarers: ImplementerSet,
     /// What each function does with its receiver, indexed by `FunctionId.0`:
@@ -214,7 +214,7 @@ impl OwnershipFacts {
 
     /// A call target's `FunctionId.0`, or `None` for a target with no static
     /// parameter list (constructor, builtin, trait method, vector builtin,
-    /// lambda, import). A trait method is answered over its implementers
+    /// lambda, import). A trait method is answered over its declarers
     /// (`Self::slot_bodies`); the rest get the conservative "retains" default.
     pub fn resolve(&self, target: &HirCallTarget) -> Option<u32> {
         target
@@ -228,7 +228,7 @@ impl OwnershipFacts {
     }
 
     /// The bodies a trait-method target can run, or `None` for any other target
-    /// and for a slot whose implementer set is not known whole.
+    /// and for a slot whose declarer set is not known whole.
     fn slot_bodies(&self, target: &HirCallTarget) -> Option<Vec<FunctionId>> {
         let HirCallTarget::TraitMethod {
             trait_id,

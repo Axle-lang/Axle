@@ -672,10 +672,10 @@ src/
       mod.rs                                  30
       names.rs                               367
       signatures.rs                          287
-    type_def/                               3734  (19 files)
+    type_def/                               3732  (19 files)
       alias.rs                                22
       class.rs                               274
-      class_inherit.rs                       233
+      class_inherit.rs                       231
       class_methods.rs                       287
       enum_.rs                               261
       field_default.rs                       245
@@ -1292,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              73588  (419 files)
+  hir_passes/                              73586  (419 files)
     config.rs                                286
     mod.rs                                    63
     temp_local.rs                            140
@@ -1318,7 +1318,7 @@ src/
         segments/                            489  (2 files)
           dispatch.rs                         96
           mod.rs                             393
-    dispatch/                               4023  (21 files)
+    dispatch/                               4021  (21 files)
       bound_dispatch.rs                      252
       mod.rs                                  12
       shared_trait_call.rs                   320
@@ -1336,11 +1336,11 @@ src/
       inline_trivial/                        419  (2 files)
         mod.rs                               366
         substitute.rs                         53
-      param_passing/                        1336  (7 files)
+      param_passing/                        1334  (7 files)
         lend.rs                              161
         mod.rs                                47
         read_only.rs                         324
-        read_only_tests.rs                   445
+        read_only_tests.rs                   443
         source_tests.rs                      375  [test]
         stamp.rs                             134
         uses.rs                              225

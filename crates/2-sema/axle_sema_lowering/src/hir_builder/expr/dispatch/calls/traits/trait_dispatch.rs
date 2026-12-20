@@ -78,9 +78,9 @@ pub(crate) fn trait_method_call(
         _ => contract,
     };
 
-    // Pull the receiver trait's implementors into the program: they are the
+    // Pull the receiver trait's declarers into the program: they are the
     // classes this call can reach (`HirProgram::trait_call_arms`), and each
-    // gets a row for the declaring trait too, since it implements it through
+    // gets a row for the declaring trait too, since it declares it through
     // `extends`. This call site may be the only mention of them.
     if let HirTypeDef::Trait { name, .. } = ctx.program.type_def(iface_id) {
         let iface_name = name.clone();

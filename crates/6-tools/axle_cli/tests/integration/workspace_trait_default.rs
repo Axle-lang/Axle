@@ -1,9 +1,9 @@
-//! A trait's default method body reaches an implementer in another crate.
+//! A trait's default method body reaches a declarer in another crate.
 //!
 //! The in-crate graft is covered by the corpus; what a one-file sample cannot
 //! reach is the crate boundary, where the trait's declaration is gone by the
-//! time the implementer is lowered. Without the default applied, the
-//! implementer's dispatch row is short and a call through a trait-typed receiver
+//! time the declarer is lowered. Without the default applied, the
+//! declarer's dispatch row is short and a call through a trait-typed receiver
 //! reaches no implementation: the build links and the program aborts when the
 //! call runs, so the test builds a two-crate project and runs the binary.
 
@@ -15,7 +15,7 @@ use crate::support::workspace_root;
 
 /// The default `flex` returns this, so the exit code shows which body ran.
 const DEFAULT_FLEX: i32 = 5;
-/// What the dependency's own implementer measures.
+/// What the dependency's own declarer measures.
 const LIBRARY_MEASURE: i32 = 1;
 /// What the application's class measures.
 const CLASS_MEASURE: i32 = 7;
@@ -23,7 +23,7 @@ const CLASS_MEASURE: i32 = 7;
 const STRUCT_MEASURE: i32 = 6;
 
 /// The dependency: a trait with one required and one defaulted method, an
-/// implementer of its own, and a function that calls both through the trait.
+/// declarer of its own, and a function that calls both through the trait.
 const LIBRARY: &str = "\
 pub trait Widget {
     fn measure(self) : i32;

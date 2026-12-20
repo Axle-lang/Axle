@@ -58,7 +58,7 @@ are two ways:
 - **Dynamic dispatch** — the concrete type is known only at runtime, so the
   call reads a **runtime type tag** on the value and looks the body up in a
   table. A call on a **trait-typed** receiver (`fn render(d : Drawable)`
-  calling `d.draw()`) dispatches dynamically — `d` may be any implementer.
+  calling `d.draw()`) dispatches dynamically — `d` may be any declarer.
 
 The lookup table is the **vtable** (virtual method table): one row per
 concrete type, one column per trait method, each cell a function to call.
@@ -443,7 +443,7 @@ Only the bare `n.size()` names none, and it is refused where it is written
 The qualified call works on any value the trait reaches: a value given it by a
 block, a class implementing it, a struct or enum naming it in its header.
 
-A class, struct or enum that implements both traits gives each its own body
+A class, struct or enum that declares both traits gives each its own body
 by naming the trait before the method:
 
 ```axle
@@ -467,7 +467,7 @@ The rules:
 | You write | Result |
 |---|---|
 | one plain `fn v` for two traits that both declare `v` | refused (**E0802**): each trait gets its own `fn Trait::v` |
-| `fn Score::v` in a type that does not implement `Score`, or a `Score` without `v` | refused (**E0801**) |
+| `fn Score::v` in a type that does not declare `Score`, or a `Score` without `v` | refused (**E0801**) |
 | `fn Shape::v` when only `Shape` declares `v` | accepted, and `b.v()` still calls it |
 | `b.v()` when the type has `fn Shape::v` and `fn Score::v` | refused (**E0785**), write `Shape::v(b)` |
 | `fn Shape::v` outside a type body | parse error |
@@ -586,7 +586,7 @@ concrete `struct` or `enum` as well.
 A struct folds its fields. An enum compares the tag, then the payload (and hashes
 the variant position, then the payload).
 
-The parser refuses it on an `exception` — an exception implements no trait — on a
+The parser refuses it on an `exception` — an exception declares no trait — on a
 generic class, struct or enum, whose synthesised members would have to carry the
 type's own arguments, and on a struct or enum for any trait but `Eq` and
 `Hashable`.
@@ -689,10 +689,10 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 | Owned class element with a destructor in a stdlib collection (`ArrayList<Owned>`, `HashMap<K, Owned>`, `HashSet<Owned>`) | Refused (**E0604**) | Use `Shared<T>` as the element type, which is supported |
 | A generic trait carrying an impl block | Refused (**E0780**) | Apply the trait at the type site, or drop the type parameter |
 | A class as an impl-block target | Refused (**E0784**) | Declare `: Trait` on the class |
-| Trait with no implementor used as a value type (parameter, field, return, local) | Refused (**E0605**) | Add an implementer, or drop the trait-typed slot |
+| Trait with no declarer used as a value type (parameter, field, return, local) | Refused (**E0605**) | Add a declarer, or drop the trait-typed slot |
 | `exception` declaration that names a trait after its base (`exception E extends Base : Trait`) | Refused (**E0609**) | Keep the exception a plain class of its own |
 | Stdlib handle class (a class whose instances are native registry handles) implementing a trait | Refused (**E0610**) | Wrap the handle in a plain class of your own |
-| Trait-typed field whose trait has a class implementer | Refused (**E0709**) | Store the concrete class type in the field instead of the trait |
+| Trait-typed field whose trait has a class declarer | Refused (**E0709**) | Store the concrete class type in the field instead of the trait |
 | `when T is Bound` method called on an instantiation that does not satisfy the bound | Absent, call refused (**E0015**) | Check the bound, or instantiate with a satisfying type |
 | Type argument on a non-generic function (`f<i32>()`) | Refused (**E0608**) | Drop the turbofish |
 | Type parameter not inferable from the arguments | Refused (**E0603**) | Supply it with a turbofish: `make<i32>()` |

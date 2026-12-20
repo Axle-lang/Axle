@@ -12,7 +12,7 @@ RTTI header.
 
 A trait also carries two other things:
 
-- **Default method bodies**, grafted onto an implementer that omits the method.
+- **Default method bodies**, grafted onto a declarer that omits the method.
 - **`impl` blocks**, written at module level, that give a type declared
   elsewhere — a primitive, `string`, a type of another crate — a trait of the
   crate. The methods are ordinary methods with the contract's signatures:
@@ -140,7 +140,7 @@ class Point {
 | a method written twice in one block | one method is written once | E0786 | `compile_fail/oop/impl_block_duplicate_method.axle` |
 | a block target the crate declares, or a class, a trait, a nullable, a parameter | the type names its traits in its own header, or is not a concrete value | E0784 | `compile_fail/oop/impl_block_target_declared_here.axle` |
 | a bare `value.method()` two traits answer | the call names no trait | E0785 | `compile_fail/oop/impl_block_method_ambiguous.axle` |
-| `fn Score::v` where the type implements no `Score`, or `Score` declares no `v` | the method serves no contract | E0801 | `compile_fail/oop/trait_qualified_member_serves_nothing.axle` |
+| `fn Score::v` where the type declares no `Score`, or `Score` declares no `v` | the method serves no contract | E0801 | `compile_fail/oop/trait_qualified_member_serves_nothing.axle` |
 | `trait Sink : Flush` redeclaring `flush` with another signature | a redeclaration restates the inherited contract | E0803 | `compile_fail/oop/trait_redeclaration_changes_signature.axle` |
 | one plain `fn v` for two implemented traits that both declare `v` | each trait gets its own `fn Trait::v` | E0802 | `compile_fail/oop/trait_shared_method_unqualified.axle` |
 | a bare `b.v()` on a type with `fn Shape::v` and `fn Score::v` | the call names no trait | E0785 | `compile_fail/oop/trait_qualified_bare_call_ambiguous.axle` |
@@ -169,4 +169,4 @@ class Point {
 | An `impl` block giving a generic trait | Refused with E0780: a generic bound does not bind its arguments yet. | Bound-argument binding, then `impl Source<i32> for Type`. |
 | A class of another crate as an `impl` block target | Refused with E0784: a local trait for a foreign class needs a dispatch table beside its vtable. | A per-crate trait row for a foreign class. |
 | `@derive` on a generic class | Refused at parse time. | The derive synthesisers would thread the class's type arguments through. |
-| A class stored in a trait-typed field | Refused with E0709: the trait-typed field representation for a class implementer is not fully lowered. | The field storage in `crates/2-sema/axle_sema_passes/src/hir_checks/traits/trait_field_gate.rs`, once the class-implementer case lowers. |
+| A class stored in a trait-typed field | Refused with E0709: the trait-typed field representation for a class declarer is not fully lowered. | The field storage in `crates/2-sema/axle_sema_passes/src/hir_checks/traits/trait_field_gate.rs`, once the class-declarer case lowers. |

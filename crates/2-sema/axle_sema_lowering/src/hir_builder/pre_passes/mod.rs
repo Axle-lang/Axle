@@ -22,7 +22,7 @@
 //!    registered.
 //! - **Pass 2.7.** [`preregister_inheritance`] resolves every class's and exception's
 //!    `: Base, Trait` clause onto its reserved slot, so a body lowered before a
-//!    later class still sees what that class extends and implements.
+//!    later class still sees what that class extends and declares.
 //! - **Pass 3.** [`lower_declarations`] builds each `HirFunction` / `HirTypeDef`,
 //!    overwriting the placeholders from pass 1.
 //!

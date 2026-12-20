@@ -113,7 +113,7 @@ synthesised base carries the variant that decides it.
   (`HirProgram::set_reserved_inheritance`). It also records each trait edge's
   type arguments, which the trait-application half of assignability reads.
 - The subtype relation reads those two fields straight off the type table
-  (`class_implements`, the base chain), while bodies are lowered. Without this
+  (`class_declares_trait`, the base chain), while bodies are lowered. Without this
   pass a class is a reservation with no base and no traits until pass 3
   reaches it, so a body written above it refuses `Shared<Sum>` for
   `Shared<Kern>`, a `Sum` for a `Kern`, or a `Der` for a `Base`, with `E0001`.

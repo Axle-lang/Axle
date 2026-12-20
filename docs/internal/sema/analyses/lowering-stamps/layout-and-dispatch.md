@@ -98,7 +98,7 @@ never has its tag read, so it can lay out with no header. A small leaf such as
 A class is tagless iff it is a non-throwable `Class` that is:
 
 - not in any inheritance relationship (no `base`, and not a base);
-- not a trait implementer (absent from `trait_dispatch_rows` and `trait_impl_closure`);
+- not a trait declarer (absent from `trait_dispatch_rows` and `trait_impl_closure`);
 - never the receiver of a `TypeCheck`;
 - **not a stdlib class** (`stdlib_classes`). Its layout is frozen in `stdlib.bc`,
   so a user unit must reproduce the header.
@@ -247,7 +247,7 @@ kernel (`ownership::sharing`) holds the lattice; this pass files into it.
    store is a transfer here exactly when the caller owes its release there.
    Anything else is a read of a second holder, and the class's family needs a count.
    A slot of an array never equals another slot, so `self.a[0] = self.a[1]` counts.
-3. **A `Trait` slot** unites the trait with its implementers and forbids the family
+3. **A `Trait` slot** unites the trait with its declarers and forbids the family
    a count, because the trait-object release has no counted form.
 4. **Close.** A family that needs a count is `Counted`; one that also has an obstacle is
    `Unrepresentable`, which keeps today's behaviour (a leak, never a corruption) and says

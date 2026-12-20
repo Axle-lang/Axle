@@ -51,7 +51,7 @@ pub(super) fn file_stores(
 enum Held {
     /// An owned pointer to a class, or to a base of one.
     Class(TypeId),
-    /// A `Trait` slot: any implementer may be in it.
+    /// A `Trait` slot: any declarer may be in it.
     TraitSlot(TypeId),
 }
 

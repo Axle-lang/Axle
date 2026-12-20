@@ -194,10 +194,10 @@ impl HirProgram {
             .collect()
     }
 
-    /// Every trait in a **value type**'s (struct / enum) implements closure —
+    /// Every trait in the closure of a **value type**'s (struct / enum) `:` list —
     /// each trait it lists plus everything those transitively `extends` (visit
     /// order, once each). Empty for a class (use
-    /// [`Self::implemented_trait_closure`]) or other kinds. Both value-type
+    /// [`Self::declared_trait_closure`]) or other kinds. Both value-type
     /// conformance and value→trait boxing iterate this one set.
     pub fn value_type_trait_closure(&self, id: TypeId) -> Vec<TypeId> {
         let traits = match self.type_def(id) {

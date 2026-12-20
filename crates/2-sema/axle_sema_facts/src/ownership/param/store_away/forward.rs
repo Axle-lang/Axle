@@ -19,7 +19,7 @@ impl Scan<'_> {
     /// a trait slot can run.
     ///
     /// The slot's bodies are a closed set, the arms of the `switch` the call
-    /// lowers to, so the parameter inherits the join of what each implementer
+    /// lowers to, so the parameter inherits the join of what each declarer
     /// does with it. A slot whose set is not known whole is filed as it
     /// stands, which [`Self::note_forward`] reads as retained.
     pub(super) fn note_call(&mut self, edge: CallEdge, args: &[HirExpr]) {

@@ -70,21 +70,21 @@ machinery with no HIR variant of its own.
 (A trait written *with arguments* is `HirType::TraitObject`, the application's
 variant: see [`traits.md`](traits.md).) A
 `Trait` slot only accepts a value whose class satisfies the trait; the
-existing trait-typed-receiver assignability gate rejects a non-implementer
+existing trait-typed-receiver assignability gate rejects a non-declarer
 at the call site. The real fat-pointer representation stays deferred.
 
-A trait with **zero implementing classes** would be an unguarded edge: its
+A trait with **zero classes that declare the trait** would be an unguarded edge: its
 `trait_dispatch_rows` row set is empty (and it has no `impl_methods` /
-`trait_box_rows` implementor either), so a value typed as such a trait could
+`trait_box_rows` declarer either), so a value typed as such a trait could
 never be dispatched and would ICE at codegen on that uncommon path.
 `hir_checks::value_trait_use` closes it: after `hir_analyses::trait_dispatch_rows`
-fills the three implementor surfaces, this read-only pass rejects **every
+fills the three declarer surfaces, this read-only pass rejects **every
 value-position use** (parameter / field / return / local) of a
-zero-implementor trait with **E0605** (`trait_no_implementors`). Carried
+zero-declarer trait with **E0605** (`trait_no_declaring_class`). Carried
 generic-collection bodies are skipped — their trait-typed signatures resolve
-against an implementor in another unit, not a local dispatch table.
+against a declarer in another unit, not a local dispatch table.
 
-### Trait-typed fields — E0709 gates the class-implementer case
+### Trait-typed fields — E0709 gates the class-declarer case
 
 A trait-typed **field** (`source : Trait`; a field owns what its type says, and an
 `own` / `shared` qualifier in front of it is refused at parse) splits into two cases the field storage cannot distinguish (both
@@ -100,14 +100,14 @@ so an applied `TraitObject` reaches the same lowering):
   (`compile_pass/oop/primitive_to_trait_value_escaping.axle` stores a boxed
   `i32` into a `Holder.item : D` field). Not gated.
 
-- A **class implementer** — where the contract breaks. A field's ownership is
+- A **class declarer** — where the contract breaks. A field's ownership is
   its type, and a trait-typed field has no class to release, so the object stored
   into it is conservatively leaked and never refcount-balanced — the resource
   silently leaks with no diagnostic.
 
-| | Boxed value | Class implementer |
+| | Boxed value | Class declarer |
 |---|---|---|
-| Source | primitive / `struct` / `enum` coerced into the trait at a boundary (`calls::traits::trait_box`) | an object of a class that implements the trait |
+| Source | primitive / `struct` / `enum` coerced into the trait at a boundary (`calls::traits::trait_box`) | an object of a class that declares the trait |
 | Field storage | header-carrying box (guarded opaque pointer, same shape as the other case) | guarded opaque pointer to the object itself |
 | Ownership of the field | irrelevant — boxed on coercion | its type: a trait-typed field has no class to release |
 | Reached through the field | conservatively **leaked** — memory-safe, documented limitation | the stored object leaks and is never refcount-balanced — silent resource leak |
@@ -116,10 +116,10 @@ so an applied `TraitObject` reaches the same lowering):
 
 `hir_checks::trait_field_gate` rejects the second case with **E0709**, run in
 `run_value_trait_check` alongside E0605 and gated off the LSP / stdlib paths.
-It tells a genuine class implementer from a box by `HirProgram::trait_box_rows`
+It tells a genuine class declarer from a box by `HirProgram::trait_box_rows`
 (`box_class`): a `(trait, class)` row in `trait_dispatch_rows` whose class is not a
-recorded box is a real implementer. Partitioned against E0605 (a trait with no
-implementor at all in a value position). The full owned/borrow-field lowering
+recorded box is a real declarer. Partitioned against E0605 (a trait with no
+declarer at all in a value position). The full owned/borrow-field lowering
 (carry a 3-way ownership on the field through the parser/AST, wrap the field
 type by tier in `lower_field`, and the `own`-field single-free via the deferred
 owned-trait representation; the boxing at `assignment::assign` is already in
@@ -128,7 +128,7 @@ place through `slot_fit::fit_to_declared_slot`) is listed under [Limits / Uncabl
 ### `Trait[]` — heterogeneous trait-object arrays
 
 An array whose element type is a trait object holds a **pointer to a tagged
-object** per slot — a class implementer stored as its own pointer, or a
+object** per slot — a class declarer stored as its own pointer, or a
 struct / enum / primitive **boxed on coercion**. The element type
 resolves like any array: `AxleType::Array { element_type: Trait, .. }`
 → `HirType::Array { elem: User(trait_id), size }` (`resolve_array`);
@@ -144,7 +144,7 @@ trait is the shared one, and boxing rather than re-typing is what fits a
 value type into it. Per element it runs the same
 `try_box_coercion` the argument / var-init boundaries use: a class flows in
 as its object pointer, a struct / enum / primitive is boxed into a tagged
-class-box, and a **non-implementer** is rejected with the heterogeneous-element
+class-box, and a **non-declarer** is rejected with the heterogeneous-element
 diagnostic (`array_heterogeneous`), worded against the trait. The declared element type
 reaches the literal from a `let` (`let items : Draw[] =
 […]`), which `expr::coerce::into_slot::lower_by_shape` answers by threading
@@ -198,7 +198,7 @@ the receiver through the positional constructor, so it is a fresh object the cop
 
 Each synthesiser also posts the matching capability trait as a `:` supertype.
 The five traits (`Eq`, `Ord`, `Hashable`, `ToString`, `Clone`) are declared in
-the runtime's `lang.axle`, so a derived class is a real trait implementer and
+the runtime's `lang.axle`, so a derived class is a real trait declarer and
 satisfies `<T : Trait>` through the declared-trait path.
 
 Rejected at parse time:
@@ -210,7 +210,7 @@ Rejected at parse time:
 - derivation on a generic class (`ERR_DERIVE_ON_GENERIC_CLASS`): the
   synthesised members would need the class's own type arguments;
 - derivation on an `exception` (`ERR_DERIVE_ON_EXCEPTION`): an exception
-  implements no trait, so the synthesised supertype would be refused (E0609).
+  declares no trait, so the synthesised supertype would be refused (E0609).
 
 ## How a trait call is dispatched
 
@@ -228,7 +228,7 @@ Rejected at parse time:
 
 The direct call is what the ownership walks can see through; the kept
 `TraitMethod` is the one that needs the RTTI tag. `x is Trait` reads the same
-implementer set (`trait_impl_closure`).
+declarer set (`trait_impl_closure`).
 
 ## See also
 
@@ -240,7 +240,7 @@ implementer set (`trait_impl_closure`).
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Owned-trait representation (single free of a boxed value or an `own` class behind a trait-typed binding or field) | not built: a boxed value is conservatively leaked and a class implementer in a trait-typed field is refused with E0709 | a 3-way ownership carried on the field through the parser and AST, with `lower_field` wrapping the type by tier |
+| Owned-trait representation (single free of a boxed value or an `own` class behind a trait-typed binding or field) | not built: a boxed value is conservatively leaked and a class declarer in a trait-typed field is refused with E0709 | a 3-way ownership carried on the field through the parser and AST, with `lower_field` wrapping the type by tier |
 | `String` as a boxed primitive | not a boxable primitive (`boxable_shape` in `trait_box/mod.rs`): the box has no destructor, so an escaping box would free the buffer at the creating scope | the owned-trait representation above |
 | `Trait` as a fat pointer | deferred: the spelling resolves to the named trait and reuses the dispatch-row machinery | a separate representation, with an ABI change |
 | `@derive` on a generic class | refused at parse time (`ERR_DERIVE_ON_GENERIC_CLASS`) | the derive synthesisers would thread the class's type arguments through |

@@ -305,5 +305,5 @@ A task registers on the primitive's queue and hands its carrier back. A frame wi
 | Item | State | Where it would plug in |
 |---|---|---|
 | `AtomicReference<T>` | Not provided: it needs generic classes over a handle type. | `axle/concurrent/concurrent.axle`, once a generic atomic cell has a native pair. |
-| `trait Condition` | Declared with `waitFor`, `waitForMillis`, `signal`, `signalAll`. No class opts into it, so there is no `Condition` value to obtain. | A class that implements it, declared in `axle/concurrent/concurrent.axle`, with a native pair in `native/concurrent/`. |
+| `trait Condition` | Declared with `waitFor`, `waitForMillis`, `signal`, `signalAll`. No class opts into it, so there is no `Condition` value to obtain. | A class that declares it, declared in `axle/concurrent/concurrent.axle`, with a native pair in `native/concurrent/`. |
 | `readFileAsync` / `writeFileAsync` | Not implemented: the file IO surface has no async verbs. | The file module of `axle_stdlib`, beside the reactor-backed socket verbs. |

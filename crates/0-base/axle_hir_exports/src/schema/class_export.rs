@@ -221,7 +221,7 @@ pub struct HirTraitMethodExport {
     pub receiver: Option<OwnershipKind>,
     pub params: Vec<HirTypeRef>,
     /// The convention each value parameter is declared with, index-aligned
-    /// with `params`. An implementer is held to it, so a contract rebuilt
+    /// with `params`. A declarer is held to it, so a contract rebuilt
     /// without it would refuse the class that honours the real one.
     #[serde(default)]
     pub param_ownership: Vec<OwnershipKind>,

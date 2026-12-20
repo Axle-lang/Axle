@@ -263,10 +263,10 @@ The blocking socket byte streams, obtained from `Socket.getInputStream()`
 / `getOutputStream()`. Each carries a single `handle : i64`.
 
 They carry `std/io`'s `InputStream` / `OutputStream` method shapes exactly
-but do not declare conformance: **a handle-backed class cannot implement a
+but do not declare conformance: **a handle-backed class cannot declare a
 trait**, because trait dispatch hands the receiver as a pointer while a
 handle class's methods take the `i64`. Matching the shapes keeps conformance a
-one-word change when handle classes can implement a trait, and stops a second
+one-word change when handle classes can declare a trait, and stops a second
 byte-stream contract from being invented here.
 
 The native boundary is two free functions taking the stream's handle,
@@ -697,7 +697,7 @@ that holds each one.
 |---|---|---|
 | A blocking verb holds its worker while it waits | Past `OFFLOAD_POOL_MAX` waiting calls, every later blocking call queues, a write included. Parking a blocking verb's task on reactor readiness is open work. | `native/net/blocking.rs` and the offload pool in `axle_runtime`'s `concurrency/coro/offload/pool.rs`. |
 | TLS on every `Wire` | Any program that reaches `HttpClient` links `axle_tls` whole, because `Wire` names both transports. Making TLS opt-in is open. | The `Wire` transport in `axle/net/net.axle`, and the link line for `axle_tls`. |
-| Stream classes do not declare `InputStream` or `OutputStream` | A handle-backed class cannot implement a trait, so `SocketInputStream` and `SocketOutputStream` match the method shapes only. | Trait conformance for handle classes, in sema. |
+| Stream classes do not declare `InputStream` or `OutputStream` | A handle-backed class cannot declare a trait, so `SocketInputStream` and `SocketOutputStream` match the method shapes only. | Trait conformance for handle classes, in sema. |
 | Connection reuse | `HttpClient` sends `Connection: close` and opens one connection per exchange. The parser can already serve two messages on one connection. | The exchange in `axle/net/httpxchg.axle`, with the connection's lifetime kept by the client. |
 | Reverse coherence of native shims | A `#[axle_native]` function with no `.axle` declaration is not rejected. | See the stdlib tree page, which holds the cross-check. |
 

@@ -260,7 +260,7 @@ pub enum HirType {
     /// `HirTypeDef` with its own `TypeId`, which is where its arguments live.
     /// A trait application has no such second id — one declaration carries the
     /// dispatch rows, the conformance edges and the RTTI path, and every
-    /// implementer's clause binds to it — so the arguments ride here, on the
+    /// declarer's clause binds to it — so the arguments ride here, on the
     /// type, and are what a call through the value substitutes into the
     /// contract's `TypeParam(i)` slots.
     ///

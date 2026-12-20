@@ -124,7 +124,7 @@ pub const NULL_PATTERN_SCRUTINEE_NOT_PTR: &str =
 pub const NONEXHAUSTIVE_MATCH_PANIC: &str = "non-exhaustive match: scrutinee did not match any arm";
 
 /// Runtime panic message for the trait-dispatch `switch` default arm.
-/// Conformance (`hir_checks::trait_conformance`) makes the implementor
+/// Conformance (`hir_checks::trait_conformance`) makes the declarer
 /// set exhaustive, so no `__type_id` outside it can reach the default;
 /// should the `trait_dispatch_rows` table ever drift from the live class set,
 /// this surfaces a diagnostic instead of LLVM `unreachable` UB.
@@ -138,7 +138,7 @@ pub const TRAIT_DISPATCH_NO_MATCH_PANIC: &str =
 pub const TRAIT_DROP_NO_MATCH_PANIC: &str =
     "trait teardown: object __type_id matched no declarer (declarer closure drift)";
 
-/// A trait teardown reached codegen with no implementer at all: a `Trait`
+/// A trait teardown reached codegen with no declarer at all: a `Trait`
 /// value can only exist through one, so the class set is empty on a drift.
 pub const TRAIT_DROP_NO_IMPLEMENTORS: &str =
     "trait teardown has no declarer (a trait-typed value cannot exist without one)";

@@ -68,12 +68,12 @@ impl HirProgram {
         }
     }
 
-    /// Every concrete type whose runtime `__type_id` implements the trait
+    /// Every concrete type whose runtime `__type_id` declares the trait
     /// `iface` — the tag set a `x is iface` membership test accepts.
     /// Reads the closure stamped by sema's
     /// `hir_analyses::trait_impl_closure`; returns an empty vec when the
-    /// trait has no implementer entry (a trait no concrete type
-    /// implements), so `x is iface` folds to a constant `false`. The
+    /// trait has no declarer entry (a trait no concrete type
+    /// declares), so `x is iface` folds to a constant `false`. The
     /// trait-side mirror of [`Self::catch_closure`].
     pub fn trait_impl_closure(&self, iface: TypeId) -> Vec<TypeId> {
         self.trait_impl_closure
@@ -231,13 +231,13 @@ impl HirProgram {
         self.ancestors(id).any(|c| c == ancestor)
     }
 
-    /// `true` iff `class_id` (or any of its base classes) implements
+    /// `true` iff `class_id` (or any of its base classes) declares
     /// `iface`, walking transitively through `trait … extends …`
     /// chains. A `class Pattern : Closeable { … }` returns
     /// `true` for `iface = Closeable`; a `class Foo extends Pattern`
     /// also returns `true` (inherits the implementation).
     ///
-    /// Thin wrapper over the slice-based [`class_implements`] so the
+    /// Thin wrapper over the slice-based [`class_declares_trait`] so the
     /// late sema checkers (which hold only a `&[(TypeId, HirTypeDef)]`,
     /// not a `&HirProgram`) and this method share one algorithm — a
     /// single SSOT, a single depth cap.
@@ -245,7 +245,7 @@ impl HirProgram {
         class_declares_trait(&self.types, class_id, iface)
     }
 
-    /// Every trait in `class_id`'s implements closure: each trait the class
+    /// Every trait in the closure of `class_id`'s `:` list: each trait the class
     /// or any base in its chain declares, plus everything those traits
     /// transitively `extends` (visit order, each trait once).
     ///
@@ -647,8 +647,8 @@ mod tests {
         );
     }
 
-    /// `class_implements` walks `trait … extends …` chains transitively:
-    /// a class declaring only the derived trait still implements every
+    /// `class_declares_trait` walks `trait … extends …` chains transitively:
+    /// a class declaring only the derived trait still declares every
     /// trait that derived trait extends.
     #[test]
     fn test_class_declares_trait_transitive_through_trait_extends() {

@@ -469,7 +469,7 @@ would have to be rebound too.
 
 ## Traits
 
-Stdlib traits are stored in `StdlibMetadata.modules[*].hir.traits: Vec<HirTraitExport>` and are reachable via `lookup_trait(module, name)` / `find_trait_any_module(name)`. Implementing-class metadata holds trait names in `HirClassExport.implements`, so `class X : Closeable` validates against the actual stdlib `Closeable` signature, not opaquely.
+Stdlib traits are stored in `StdlibMetadata.modules[*].hir.traits: Vec<HirTraitExport>` and are reachable via `lookup_trait(module, name)` / `find_trait_any_module(name)`. Implementing-class metadata holds trait names in `HirClassExport.traits`, so `class X : Closeable` validates against the actual stdlib `Closeable` signature, not opaquely.
 
 `synthesize_trait` mirrors class synthesis:
 

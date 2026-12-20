@@ -1,4 +1,4 @@
-//! codeLens: a reference-count lens per function, an implementor-count
+//! codeLens: a reference-count lens per function, a declarer-count
 //! lens per class/trait, resolved lazily with a showReferences command.
 
 use tower_lsp::lsp_types::{CodeLens, Url};
@@ -43,7 +43,7 @@ fn test_code_lens_counts_declarers() {
         "class Animal { n : i32 }\nclass Dog extends Animal { a : i32 }\nfn main() : i32 { return 0; }\n";
     let doc = doc_with(src);
     let lenses = code_lens::code_lens(&doc, &uri());
-    // The lens on `Animal` (line 0) resolves to one implementor (Dog).
+    // The lens on `Animal` (line 0) resolves to one declarer (Dog).
     let animal_lens = lenses
         .iter()
         .filter(|l| l.range.start.line == 0)

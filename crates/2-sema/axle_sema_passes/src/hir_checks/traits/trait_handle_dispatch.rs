@@ -1,4 +1,4 @@
-//! E0610 — a trait that is dispatched has a **handle-class** implementor.
+//! E0610 — a trait that is dispatched has a **handle-class** declarer.
 //!
 //! A stdlib handle class's instances are `i64` registry indices: the Axle value
 //! *is* the index. Trait dispatch is a `switch` over the `__type_id` a receiver
@@ -17,7 +17,7 @@
 //! remove that check to prevent a call nobody makes.
 //!
 //! The gate is the pair: a call site dispatching through a trait, and an
-//! implementor it can reach whose receiver is a handle. A call reaches the
+//! declarer it can reach whose receiver is a handle. A call reaches the
 //! classes serving its receiver's trait, so a stream dispatching `close` does
 //! not reach `Process` even though both are `Closeable`. Without it the pair fails in
 //! `module.verify()` as `Call parameter type does not match function
@@ -88,7 +88,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// call site that does.
 ///
 /// Read off the calls, not `trait_dispatch_rows`: a row exists for every
-/// implementor, but only a call forces the two conventions to meet, and only
+/// declarer, but only a call forces the two conventions to meet, and only
 /// on the classes it can reach (`HirProgram::trait_call_classes`, the classes
 /// serving the receiver's trait). The call site is the span, since a
 /// synthesised handle class has no declaration here.
@@ -201,7 +201,7 @@ mod tests {
     }
 
     /// The rejected shape: a call dispatches through the trait, and the
-    /// implementor is a handle.
+    /// declarer is a handle.
     #[test]
     fn test_dispatched_trait_with_a_handle_declarer_is_rejected() {
         let mut errors = Vec::new();
@@ -279,7 +279,7 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
     }
 
-    /// A dispatch through a trait the handle class does not implement leaves
+    /// A dispatch through a trait the handle class does not declare leaves
     /// that class alone: only a row for the dispatched trait is a conflict.
     #[test]
     fn test_dispatch_through_an_unrelated_trait_is_accepted() {
@@ -306,7 +306,7 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
     }
 
-    /// One E0610 per offending pair: two handle implementors of a dispatched trait
+    /// One E0610 per offending pair: two handle declarers of a dispatched trait
     /// are two conflicts, not one report folded over the trait.
     #[test]
     fn test_dispatched_trait_with_two_handle_declarers_emits_two_e0610() {
@@ -322,7 +322,7 @@ mod tests {
         );
     }
 
-    /// The row is what the vtable build wrote for a real implementor; with no row
+    /// The row is what the vtable build wrote for a real declarer; with no row
     /// the handle class has no dispatch to conflict with, so nothing is reported.
     #[test]
     fn test_dispatched_trait_without_a_dispatch_row_is_accepted() {

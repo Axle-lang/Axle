@@ -27,11 +27,11 @@ const RELEASE: &str = "release_dyn";
 const SHARED_DESTROY: &str = "trait_destroy";
 /// The destructor's name as the module spells it.
 const DTOR: &str = "Cell::__dtor";
-/// The implementer with a destructor, as the module names it.
+/// The declarer with a destructor, as the module names it.
 const CELL: &str = "Cell";
-/// The implementer without one.
+/// The declarer without one.
 const PLAIN: &str = "Plain";
-/// How many classes implement the fixture trait.
+/// How many classes declare the fixture trait.
 const IMPLEMENTERS: usize = 2;
 
 fn sp() -> Span {
@@ -134,7 +134,7 @@ fn trait_release_function(name: &str, shape: TypeId, nullable: bool) -> HirFunct
     }
 }
 
-/// The fixture trait with its implementers, before any release is added.
+/// The fixture trait with its declarers, before any release is added.
 struct ShapeProgram {
     hir: HirProgram,
     shape: TypeId,
@@ -229,7 +229,7 @@ fn test_emit_dispatch_reads_the_tag_from_the_start_of_the_object() {
     );
 }
 
-/// One arm per implementer of the trait's closure: a missing arm would send
+/// One arm per declarer of the trait's closure: a missing arm would send
 /// a live class to the abort.
 #[test]
 fn test_emit_dispatch_switch_has_one_case_per_declarer() {

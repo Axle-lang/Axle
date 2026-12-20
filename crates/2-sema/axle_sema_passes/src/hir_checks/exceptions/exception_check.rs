@@ -285,7 +285,7 @@ impl<'a> ExceptionVisitor<'a> {
     }
 
     /// A trait-typed call has no single static callee, but the contract's `!` set
-    /// is the union every implementer must honour; checking it keeps a checked
+    /// is the union every declarer must honour; checking it keeps a checked
     /// exception from crossing the call unhandled.
     fn check_trait_method_throws(&mut self, trait_id: TypeId, method_index: u32, span: Span) {
         let (throws, callee_name) = {

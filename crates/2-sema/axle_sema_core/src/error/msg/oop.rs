@@ -384,7 +384,7 @@ impl SemanticError {
 /// Reason fragments of the `trait_default_not_carried` diagnostic, one per way a
 /// dependency trait's default body fails to carry into the implementing crate.
 pub mod carry_reason {
-    /// The trait has type parameters each implementer binds.
+    /// The trait has type parameters each declarer binds.
     pub fn generic_trait() -> String {
         "the trait is generic, and each declarer binds its type parameters".to_string()
     }

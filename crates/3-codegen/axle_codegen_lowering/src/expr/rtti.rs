@@ -15,12 +15,12 @@
 //! classes, with no runtime helper or global table. Two target families share
 //! one lowering:
 //!
-//! * **`x is Trait`**: the accept set is the trait's concrete implementers,
-//!   read through `read::class::trait_implementers` (the
+//! * **`x is Trait`**: the accept set is the trait's concrete declarers,
+//!   read through `read::class::trait_declarers` (the
 //!   `HirProgram::trait_impl_closure` stamped by
 //!   `hir_analyses::trait_impl_closure`). A value typed as one trait or a base
 //!   class is thereby queried for a *different* trait capability
-//!   (`if (m is Flies)`). No implementer folds to a constant `false`.
+//!   (`if (m is Flies)`). No declarer folds to a constant `false`.
 //! * **`x is Class`**: the accept set is `{ C ∪ descendants_of(C) }`, the
 //!   descendants read through `read::class::descendants` (stamped by sema from
 //!   one inverse-`base` index) with `C` put back because the stamp is strict.
@@ -48,7 +48,7 @@ use crate::optimization::invariant_md;
 use crate::read;
 
 /// `expr is T`: loads the receiver's runtime tag and compares it against the
-/// accept set of `against` (its class-descendant set or its trait-implementer
+/// accept set of `against` (its class-descendant set or its trait-declarer
 /// closure). `!is` is `LogicalNot(TypeCheck(..))` upstream, so only the positive
 /// check is emitted here.
 pub(crate) fn type_check<'ctx, 'hir>(
@@ -107,7 +107,7 @@ fn tag_pointer<'ctx>(
 }
 
 /// The concrete `TypeId`s a runtime tag must match for `x is against`: the
-/// trait's implementer closure, or the class's descendant set with the target
+/// trait's declarer closure, or the class's descendant set with the target
 /// put back, both stamped by sema for exactly this question.
 fn accept_set(cg: &ProgramCodegen, against: TypeId) -> Vec<TypeId> {
     match cg.type_def(against) {

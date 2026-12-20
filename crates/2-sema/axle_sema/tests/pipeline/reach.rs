@@ -85,7 +85,7 @@ fn test_reach_program_without_an_entry_point_drops_nothing() {
     assert_eq!(reach_of(&program, "lonely"), Reach::Reached);
 }
 
-/// A call through a trait can run any implementer's body: the arm of the one
+/// A call through a trait can run any declarer's body: the arm of the one
 /// nothing constructs here is kept with the one that is, because the dispatch
 /// names both. A trait nothing mentions keeps nothing.
 #[test]

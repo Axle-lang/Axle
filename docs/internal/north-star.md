@@ -2,7 +2,7 @@
 
 **What this page is.** The coherent *target* surface of the language: the
 decisions that shape every construct, and, for each one, whether the compiler
-on this branch already implements it. Its purpose is to tell an
+on this branch already declares it. Its purpose is to tell an
 intended-but-unbuilt construct from a shipped one before you read a design
 page or write a sample.
 

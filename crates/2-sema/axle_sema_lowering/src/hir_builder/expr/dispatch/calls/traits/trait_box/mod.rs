@@ -235,7 +235,7 @@ pub(crate) fn synth_declared_boxes(ctx: &mut LowerCtx) {
         .collect();
     for vid in value_types {
         for trait_id in ctx.program.value_type_trait_closure(vid) {
-            // A name in `implements` that resolves to no trait is a program
+            // A name in the `:` list that resolves to no trait is a program
             // already refused elsewhere; boxing it here would emit a shim for
             // a contract that does not exist.
             if !matches!(ctx.program.type_def(trait_id), HirTypeDef::Trait { .. }) {

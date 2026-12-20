@@ -278,7 +278,7 @@ pub struct HirProgram {
     /// it keeps the inline switch.
     pub trait_call_dispatchers: HashMap<TraitCallSlot, FunctionId>,
     /// For each trait `TypeId`, every concrete type whose runtime `__type_id`
-    /// implements it (class implementers plus `trait_box_synth` value boxes),
+    /// declares it (class declarers plus `trait_box_synth` value boxes),
     /// sorted by `TypeId.0`. Codegen's `x is Trait` test reads it instead of
     /// re-deriving the set from `trait_dispatch_rows` (CONV-001) — the trait-side
     /// mirror of `subclass_closure`. Sole writer `hir_analyses::trait_impl_closure`,

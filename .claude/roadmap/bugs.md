@@ -191,7 +191,7 @@ per retained form is added to the extension.
 ### §535 — A value stored behind a trait, or a conversion box to a trait, is not released 🟡
 
 An object lent to a parameter typed by trait is returned to its owner, and a call
-through the trait follows its implementers. Remain the values **stored** behind a
+through the trait follows its declarers. Remain the values **stored** behind a
 trait: an element of an array of traits, a field typed by trait, an object launched into a task under its
 trait type, and the box that carries the `__type_id` of a primitive, a struct or an
 enum converted when it survives the call that created it. Nothing releases them
@@ -995,7 +995,7 @@ a loud failure (E0001), not removed.
 
 ### §354 — A dependency's trait default is refused as long as its body names something other than `self`, its parameters and their members 🟡
 
-The default of a trait declared by a dependency crate is grafted onto the implementer of
+The default of a trait declared by a dependency crate is grafted onto the declarer of
 the depending crate, but its body is lowered into the namespace of that latter crate: only
 a body made of literals, of `self`, of parameters and of members reached through them is
 carried (`BodyShape`). Any other body (a call to a free function of the trait's crate, a
@@ -1024,7 +1024,7 @@ read in the wrong crate (capture), hence the refusal rather than the lowering.
 `test_generic_dependency_trait_default_is_refused_with_its_reason`
 (`crates/2-sema/axle_sema/tests/pipeline/workspace_traits.rs`).
 
-**Severity** : 🟡 (a library's rich default must be rewritten in the implementer).
+**Severity** : 🟡 (a library's rich default must be rewritten in the declarer).
 
 ## Codegen — caches, IR and emission
 

@@ -12,12 +12,12 @@
 //! A call through a trait slot names no body, so the answer is the **join** over
 //! every body the slot can run, on all three axes at once. Joining one axis and
 //! reading the others off the target alone is how an `async` or container-moving
-//! implementer went unseen.
+//! declarer went unseen.
 //!
 //! # Which way it errs
 //!
 //! Towards **kept**: an unresolved callee, an index past the table and a slot
-//! whose implementer set is not known whole all answer "the callee keeps it",
+//! whose declarer set is not known whole all answer "the callee keeps it",
 //! which costs a heap tier or a leak and never a freed-while-held value.
 
 use axle_hir_core::tables::builtins::builtin_retains_arg;
@@ -76,17 +76,17 @@ impl ArgumentHolders {
     }
 }
 
-/// Whether the implementers a trait slot can reach are all the ones the value
+/// Whether the declarers a trait slot can reach are all the ones the value
 /// will ever meet.
 ///
 /// A stdlib build compiles the library alone: a class a user writes later can
-/// implement a stdlib trait and run behind a call whose placement was decided,
+/// declare a stdlib trait and run behind a call whose placement was decided,
 /// and persisted, without it. A user build holds the whole program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ImplementerSet {
-    /// Every implementer of every trait is in this program.
+    /// Every declarer of every trait is in this program.
     Closed,
-    /// A later program may add implementers this one cannot see.
+    /// A later program may add declarers this one cannot see.
     Open,
 }
 
@@ -197,7 +197,7 @@ impl OwnershipFacts {
     }
 
     /// Whether argument `i` is **moved into an owned container slot**
-    /// (`container_move == Consumes`) by the callee, or by any implementer of a
+    /// (`container_move == Consumes`) by the callee, or by any declarer of a
     /// trait slot: it lives on in the container, so a `HeapAlloc` passed there
     /// stays heap-resident. An unresolved callee is `false`, its escape already
     /// covered by `retains_arg`'s unknown default.
@@ -279,7 +279,7 @@ impl OwnershipFacts {
         !self.is_open_trait_slot(target) && !self.holders_of(target, i).any()
     }
 
-    /// A trait slot whose implementers this program does not hold whole.
+    /// A trait slot whose declarers this program does not hold whole.
     fn is_open_trait_slot(&self, target: &HirCallTarget) -> bool {
         self.declarers == ImplementerSet::Open
             && matches!(target, HirCallTarget::TraitMethod { .. })
@@ -296,7 +296,7 @@ mod tests {
     use super::*;
     use crate::test_support::analyze_code;
 
-    /// A trait with one reading implementer and one plain function that keeps
+    /// A trait with one reading declarer and one plain function that keeps
     /// its argument, so each axis can be raised on a known body.
     const SLOT: &str = "class Box { pub v : i32; constructor(v : i32) { self.v = v; } }
 trait Tap { fn tap(self, b : Box) : i32; }
@@ -375,7 +375,7 @@ fn main() : i32 { return 0; }
         );
     }
 
-    /// One implementer that is `async` moves its arguments into a coroutine
+    /// One declarer that is `async` moves its arguments into a coroutine
     /// frame, whichever body the slot runs.
     #[test]
     fn test_retains_arg_async_joins_a_slot_over_an_async_declarer() {
@@ -391,7 +391,7 @@ fn main() : i32 { return 0; }
         assert!(!facts.lends_arg(&slot, 0, &HirType::I32));
     }
 
-    /// One implementer that moves the argument into a container slot keeps it
+    /// One declarer that moves the argument into a container slot keeps it
     /// alive in that container.
     #[test]
     fn test_moves_into_container_joins_a_slot_over_a_consuming_declarer() {
@@ -404,7 +404,7 @@ fn main() : i32 { return 0; }
         assert!(facts.consumes_arg(&slot, 1));
     }
 
-    /// The controls: the same slot with every implementer reading lends, in a
+    /// The controls: the same slot with every declarer reading lends, in a
     /// build that holds the whole program.
     #[test]
     fn test_lends_arg_a_slot_with_only_reading_declarers_lends_in_a_closed_build() {
@@ -412,7 +412,7 @@ fn main() : i32 { return 0; }
         assert!(facts.lends_arg(&tap_slot(&program), 1, &HirType::I32));
     }
 
-    /// A stdlib build does not hold every implementer: a class a user writes
+    /// A stdlib build does not hold every declarer: a class a user writes
     /// later can run behind the slot, and the placement the loan licenses is
     /// persisted with the library.
     #[test]
@@ -454,7 +454,7 @@ fn main() : i32 { return 0; }
     }
 
     /// The loan asks the trait-slot question `lends_arg` asks: a stdlib build
-    /// does not hold every implementer.
+    /// does not hold every declarer.
     #[test]
     fn test_lends_address_refuses_a_trait_slot_of_a_stdlib_build() {
         let mut program = analyze_code(SLOT).expect("the slot fixture compiles");

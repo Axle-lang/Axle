@@ -330,14 +330,14 @@ coverage check charges every call by the same set the site carried before the
 rewrite.
 
 The receiver is a plain object pointer (no fat pointer, zero ABI change): sema's
-E0609 gate forbids an exception from implementing a trait, so every implementer
+E0609 gate forbids an exception from implementing a trait, so every declarer
 is a normal (header) class whose tag is the **leading** word at offset 0 (a
 throwable would prepend its exception header and shift the tag). That claim is
 `rtti_tag::header_tag_ptr`'s, stated there once instead of at each site that
 would otherwise spell the width beside a raw load.
 
 `trait_dispatch::lower` loads that tag and emits a `switch` with one case block
-per implementing class, keyed by the class's **runtime tag**. The case *order*
+per class that declares the trait, keyed by the class's **runtime tag**. The case *order*
 is `read::class::trait_dispatch_rows`', sorted by `TypeId` for a
 bit-reproducible build — an ordering, not the key. The *key* is
 `abi::rtti::tag_for_name` of the class's
@@ -364,7 +364,7 @@ callee carries a `may_throw` stamp.
 receiver.m(args)
         │
    load i32 __type_id  (offset 0 — never shifted; E0609 bars a throwable
-        │                implementer)
+        │                declarer)
    switch tag {
         case tag_for_name(Class_1): call program.trait_dispatch_rows[(trait,C1)][idx]  ─┐
         case tag_for_name(Class_2): call program.trait_dispatch_rows[(trait,C2)][idx]  ─┤ store into
@@ -382,9 +382,9 @@ Case order follows `TypeId` (reproducibility only); the `switch` key is the
 FNV-1a name tag as `rtti_tag::rtti_tag_const` mints it — the constant form of
 the number `rtti_tag_value` resolves — so the allocation site and this
 `switch` carry the same number — never the `TypeId` itself, since the
-implementer may have been compiled into a different bitcode blob than the
-call site. `hir_checks::traits::trait_conformance` makes the implementor set
-exhaustive — a class that implements the trait without a body, own or
+declarer may have been compiled into a different bitcode blob than the
+call site. `hir_checks::traits::trait_conformance` makes the declarer set
+exhaustive — a class that declares the trait without a body, own or
 grafted, for every contract method is a compile error (E0026), never a pair
 silently absent from `trait_dispatch_rows` — so the `default` arm is
 reachable only on a `trait_dispatch_rows` ↔ live-class-set drift, not on
@@ -409,15 +409,15 @@ conservatively leaked, the same escaping-box residual the docs record.
 
 #### Drift safeguard
 
-Conformance (`hir_checks::traits::trait_conformance`) makes the implementor set exhaustive:
-a concrete implementer with no body for a contract method, own or grafted from a
+Conformance (`hir_checks::traits::trait_conformance`) makes the declarer set exhaustive:
+a concrete declarer with no body for a contract method, own or grafted from a
 trait default, is refused at compile time, so no live tag reaches the `switch`
 default arm. (A generic class instance is judged by its template and is the one
 shape the guarantee does not yet cover.) Should `trait_dispatch_rows` ever
 drift from the live class set, the default arm aborts through
 `call_builder::emit_panic_msg` (message `msg::TRAIT_DISPATCH_NO_MATCH_PANIC`,
 label `LL_TRAIT_DISPATCH_ABORT`) rather than a bare `build_unreachable` (silent
-UB). Two internal-error guards precede the `switch`: an empty implementor table
+UB). Two internal-error guards precede the `switch`: an empty declarer table
 and a receiver that did not lower to a pointer.
 
 ## See also

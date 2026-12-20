@@ -1,6 +1,6 @@
 //! Grafting trait default method bodies onto an implementing class.
 //!
-//! A `trait` method may carry a default body. A class that implements the
+//! A `trait` method may carry a default body. A class that declares the
 //! trait but omits the method should inherit that body. The contract (the
 //! method signatures) lowers to `HirTypeDef::Trait`, but the default *body*
 //! stays on the AST `TraitDecl` — it can only be lowered against a concrete
@@ -27,7 +27,7 @@
 //! - a **dependency crate** — its declaration is kept in the export table and the
 //!   body is lowered by [`DependencyGraft`] against the trait's resolved
 //!   contract; a body the implementing crate would read differently is refused
-//!   with a typed error at the implementer, never dropped;
+//!   with a typed error at the declarer, never dropped;
 //! - a **stdlib trait** — the body travels in the metadata
 //!   (`HirTraitMethodExport::default_body`) and is reconstructed
 //!   ([`reserve_metadata_grafts`] / [`fill_metadata_default`]), but only for the
@@ -427,7 +427,7 @@ class Combo : A, B {
     }
 
     /// A default method declared on a *supertrait* (`trait Sub : Base`)
-    /// still grafts onto a class that implements only `Sub` — the
+    /// still grafts onto a class that declares only `Sub` — the
     /// `supertypes::class_traits` walk must follow `supertraits` transitively.
     #[test]
     fn test_trait_default_grafted_through_supertrait() {

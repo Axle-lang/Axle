@@ -213,7 +213,7 @@ Those edges exist under this semantics only; `EverySite`, shared with
 
 A call site is read through `frame_reach`, which resolves the target's body the
 same way the edge scan does: a method to its own body, a trait slot to every
-implementor row. It answers:
+declarer row. It answers:
 
 | Answer | When |
 |---|---|
@@ -476,7 +476,7 @@ The arguments travel verbatim in both shapes. An instance method's receiver is
 `args[0]` on both sides, matching the frame's first promoted field.
 
 A trait slot is dispatched by codegen on the receiver's runtime `__type_id`
-over the implementor rows. A trait contract cannot be declared `async`, so an
+over the declarer rows. A trait contract cannot be declared `async`, so an
 `async` implementation is reached by a call typed from the synchronous
 contract, with the user arguments, and no call site can become a `CoroCreate`.
 

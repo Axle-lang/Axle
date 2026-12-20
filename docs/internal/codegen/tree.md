@@ -287,7 +287,7 @@ src/
       layout.rs                               62
       mod.rs                                  25
       repeat.rs                              180
-  alloc/                                    5839  (27 files)
+  alloc/                                    5836  (27 files)
     abandoned.rs                              75
     arena_alloc.rs                           369
     arena_alloc_tests.rs                     463
@@ -307,7 +307,7 @@ src/
     tests.rs                                 294  [test]
     tier_resolver.rs                         106
     trait_drop.rs                            144
-    trait_drop_tests.rs                      436
+    trait_drop_tests.rs                      433
     transitions.rs                           203
     transitions_tests.rs                     479
     refcount/                                889  (5 files)

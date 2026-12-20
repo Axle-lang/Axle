@@ -17,7 +17,7 @@
 //! registration order within one compilation, so the same class is `8` in one
 //! unit and `21` in another — the stamp and the switch then disagree, every
 //! case misses, and the program aborts on a receiver whose class plainly
-//! implements the trait. Nothing is refused at build time, because each unit
+//! declares the trait. Nothing is refused at build time, because each unit
 //! is internally consistent.
 //!
 //! So the tag is derived from the class's **qualified name** — the identity

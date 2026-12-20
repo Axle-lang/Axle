@@ -7,7 +7,7 @@
 //!   `TypeId` for the follow-ups.
 //! - *supertypes* reads a class's base + traits, or an trait's
 //!   parents.
-//! - *subtypes* reuses [`super::type_nav::implementors`] — the same
+//! - *subtypes* reuses [`super::type_nav::declarers`] — the same
 //!   relation `textDocument/implementation` surfaces.
 //!
 //! Stdlib / synthesised types (no source span) are skipped, so the
@@ -53,7 +53,7 @@ pub fn supertypes(doc: &Document, item: &TypeHierarchyItem) -> Vec<TypeHierarchy
 }
 
 /// The direct subtypes of the item's type — every class/trait that
-/// extends or implements it.
+/// extends or declares it.
 pub fn subtypes(doc: &Document, item: &TypeHierarchyItem) -> Vec<TypeHierarchyItem> {
     doc.type_relatives(item, type_nav::declarers)
 }

@@ -49,7 +49,7 @@ impl TraitBinding<'_> {
         func: &HirFunction,
         class_id: TypeId,
     ) -> bool {
-        // A trait method dispatches on a receiver, so its implementer must be an
+        // A trait method dispatches on a receiver, so its declarer must be an
         // instance method with a leading `self`; selecting a static method would leave
         // the call-site's prepended receiver no parameter to land in (an ABI mismatch).
         if func.kind.is_static_method() {

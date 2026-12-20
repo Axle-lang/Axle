@@ -520,7 +520,7 @@ fn test_launches_of_one_argument_shape_share_one_reclaim() {
     assert_eq!(handed, 3, "each door is handed it:\n{ir}");
 }
 
-/// A program declaring the trait `Shape` and its one implementer `Cell`, which
+/// A program declaring the trait `Shape` and its one declarer `Cell`, which
 /// has a registered destructor: the shape a `Shape` release dispatches over.
 fn program_with_trait_over_cell() -> (HirProgram, TypeId) {
     use axle_hir_core::verdict::HirFunctionKind;

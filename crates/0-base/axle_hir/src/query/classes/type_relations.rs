@@ -46,7 +46,7 @@ impl HirProgram {
             .is_some_and(|facts| facts.origin.is_stdlib_synthesized())
     }
 
-    /// `true` when some type implements `trait_id`: a dispatch row, an
+    /// `true` when some type declares `trait_id`: a dispatch row, an
     /// `impl`-self method, a trait-box row, or — for a value type no box can
     /// wrap, such as a template — the declaration itself, which is the only
     /// surface that reaches it.
@@ -108,11 +108,11 @@ impl HirProgram {
     }
 
     /// The trait contracts the method `f` honours: every contract of its name
-    /// in the closure of traits its class implements. Empty for a function
+    /// in the closure of traits its class declares. Empty for a function
     /// that is no class method.
     ///
     /// A contract fixes the convention of each parameter for every
-    /// implementer, so a rule about what a signature *chose* to declare has to
+    /// declarer, so a rule about what a signature *chose* to declare has to
     /// leave out what a contract imposed.
     pub fn contracts_honoured_by<'a>(&'a self, f: &'a HirFunction) -> Vec<&'a HirTraitMethod> {
         let Some(class) = f.kind.class() else {

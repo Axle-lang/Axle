@@ -86,7 +86,7 @@ pub(in crate::hir_builder) fn lower_class_inheritance(
     let base = decl
         .base
         .and_then(|base_ty| resolve_inherited_type(ctx, base_ty, span));
-    // `:` means "implements": every entry must be a trait. A class there is
+    // `:` means "declares": every entry must be a trait. A class there is
     // refused and pointed at `extends`; it is told from a trait by the
     // `class_type_ids` flag stamped at preregister (reliable for a forward
     // reference).

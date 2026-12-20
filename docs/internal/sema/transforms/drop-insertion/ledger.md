@@ -30,7 +30,7 @@ at each `defer` flush:
 | `WeakDec` (an expression) | a `Weak<T>` slot |
 | `CancelFutureHandle` | an abandoned `Future<T>` handle; see [Off-ledger releases](off-ledger.md) |
 
-`DropTraitObject` dispatches on `__type_id` over the trait's implementers. Each arm
+`DropTraitObject` dispatches on `__type_id` over the trait's declarers. Each arm
 runs the concrete class's dtor (when it has one), then the object's release.
 
 ## One backing, one release

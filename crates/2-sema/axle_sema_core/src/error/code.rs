@@ -191,15 +191,15 @@ pub enum ErrorCode {
     /// A generic collection (`ArrayList<T>` / `HashMap<K, V>`, reconstructed from a carried Axle
     /// body) is instantiated with an owned / heap class element that carries a destructor.
     E0604,
-    /// A trait with no implementors anywhere in the program is used as a value type (parameter /
+    /// A trait that no class declares anywhere in the program is used as a value type (parameter /
     /// field / return / local).
     E0605,
     /// A non-generic free function is called with explicit type arguments (`f<i32>()` where `f`
     /// declares no type parameters).
     E0608,
-    /// A throwable class (`extends Exception`, directly or transitively) implements a trait.
+    /// A throwable class (`extends Exception`, directly or transitively) declares a trait.
     E0609,
-    /// A stdlib **handle** class implements a trait.
+    /// A stdlib **handle** class declares a trait.
     E0610,
     /// Lambda / closure not implemented — sema rejects with a span before codegen sees the
     /// expression.
@@ -215,7 +215,7 @@ pub enum ErrorCode {
     /// `getUnchecked` / `setUnchecked` (a bounds-guard-skipping array access) used outside an
     /// `unsafe { … }` block.
     E0708,
-    /// A trait-typed field whose trait has a genuine class implementer: the field's ownership
+    /// A trait-typed field whose trait has a genuine class declarer: the field's ownership
     /// qualifier is dropped in lowering, so a class object stored in it would leak.
     /// Raised by `hir_checks::trait_field_gate`; partitioned against E0605.
     E0709,

@@ -78,7 +78,7 @@ on the optimisation, not on safety.
 ## 3. The unit that is counted: a family, not a class
 
 A pointer typed `Base*` may hold a `Derived`; a `Widget` slot may hold any
-implementer. The header must be the same for every object a slot can hold, so
+declarer. The header must be the same for every object a slot can hold, so
 the verdict is per **family**: the connected component of
 
 * a class and its base chain;

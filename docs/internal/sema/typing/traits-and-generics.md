@@ -49,9 +49,9 @@ names the pass for each row.
 | `match type` — abstract | `HirExprKind::MatchType`, typed by its first non-`unsupported` arm | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |
 | `match type` — abstract after substitution | `HirExprKind::MatchType` kept | deferred by `fold`; the generic-fn copy keeps `type_params`, `respecialise` cuts the concrete copy when the caller is instantiated | skipped like a template |
 | `Trait` spelling | resolved to named trait | `is_dyn` marker dropped on resolution, no new type | same as trait dispatch |
-| Zero-implementor trait use | E0605 rejection | `value_trait_use` check post–dispatch-rows | unreachable |
+| Zero-declarer trait use | E0605 rejection | `value_trait_use` check post–dispatch-rows | unreachable |
 | `Trait` field — boxed | normal, no gate | coerced on store | works, conservatively leaked |
-| `Trait` field — class implementer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |
+| `Trait` field — class declarer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |
 | `Trait[]` literal | coerced elements | `array_init_with_target` + `try_box_coercion` per element | box/class pointer per slot |
 | `@derive(Trait)` | synthesised method members and a `: Trait` supertype | parse-time expansion, normal lowering | normal method table |
 | Derived classes + bounds | `class_declares_trait` path through the posted `: Trait`, base chain included | none | via dispatch row |

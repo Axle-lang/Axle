@@ -15,7 +15,7 @@ use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
 
-/// The trait `@derive(Hashable)` implements.
+/// The trait `@derive(Hashable)` declares.
 pub(super) const TRAIT: &str = "Hashable";
 /// The method it synthesises.
 pub(super) const METHOD: &str = "hashCode";

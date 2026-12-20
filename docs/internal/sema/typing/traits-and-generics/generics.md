@@ -93,7 +93,7 @@ A type-parameter bound is verified **at instantiation**, not at the
 template. `stdlib_class/instantiate/bounds.rs::verify` checks each bound with
 `bounds::satisfies`, which accepts the argument by one of three declarations:
 
-1. **`class_implements`** — the class declares the trait via `:`.
+1. **`class_declares_trait`** — the class declares the trait via `:`.
 2. **`trait_impl_targets`** — a primitive, `string`, `struct` or `enum`
    equipped by an **`impl` block** inside the trait, when the block answers
    every contract method.
@@ -108,7 +108,7 @@ a class with every method of the trait but no `:` clause is refused. The
 
 | Path | Accepted when | Recorded as | Refused with |
 |---|---|---|---|
-| `class_implements` | the class names the trait in its `:` clause | the declared `traits` list | E0601 |
+| `class_declares_trait` | the class names the trait in its `:` clause | the declared `traits` list | E0601 |
 | `trait_impl_targets` | the type is equipped by an `impl` block that answers every method | the block's arms | E0601 |
 | value type header | the `struct` or `enum` names the trait in its `:` clause | the value type's trait closure | E0601 |
 
@@ -135,7 +135,7 @@ declare a trait supertype — **E0609**,
 raised by `hir_checks/traits/trait_conformance`. An exception carries its
 `__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload`
 ABI), whereas trait dispatch reads the tag from the *leading* header slot,
-so a trait call on a throwable implementor would read its first user field
+so a trait call on a throwable declarer would read its first user field
 as the tag and miscompile. Sema rejects the combination rather than letting
 codegen emit the mis-typed dispatch.
 

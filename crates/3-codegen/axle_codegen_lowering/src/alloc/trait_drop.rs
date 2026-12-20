@@ -3,7 +3,7 @@
 //!
 //! A trait-typed value is a bare object pointer: the concrete class, and
 //! therefore the destructor to run, is known only from the object's leading
-//! `__type_id` word. Sema published the trait's implementer closure
+//! `__type_id` word. Sema published the trait's declarer closure
 //! (`HirProgram::trait_impl_closure`), which is the same tag set the method
 //! dispatch switches on, so this pass lowers one `switch` whose every arm runs
 //! that class's destructor (when it has one) and then releases the object.
@@ -18,7 +18,7 @@
 //! drift answer the method dispatch gives.
 //!
 //! The default arm cannot be reached from a well-formed program:
-//! `read::class::trait_implementers` is the tag set every trait call and every
+//! `read::class::trait_declarers` is the tag set every trait call and every
 //! `is` test already reads.
 //!
 //! The switch is emitted once per trait: sema's `shared_trait_destroy` turns

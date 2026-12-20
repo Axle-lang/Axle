@@ -85,7 +85,7 @@ State of every protocol method `axle_lsp` advertises (or could). The advertised 
 | Method | Status | Notes |
 |---|---|---|
 | `textDocument/prepareCallHierarchy` + `callHierarchy/{incoming,outgoing}` | Implemented (`navigation/call_hierarchy.rs`) | `prepare` resolves the cursor to the call under it (or the enclosing function: `HirProgram::user_function_at`, the narrowest user function whose extent holds the cursor); `incoming` / `outgoing` walk the project-unit HIR for referenceable `Function` call edges. The `FunctionId` is stashed in the item's `data`. Synthetic ctor/dtor functions are filtered out. |
-| `textDocument/prepareTypeHierarchy` + `typeHierarchy/{subtypes,supertypes}` | Implemented (`navigation/type_hierarchy.rs`) | Advertised by dynamic registration in `initialized` (lsp-types 0.94 has no typed capability field). `prepare` resolves the cursor to a type and stashes its `TypeId` in `data`; *supertypes* reads a class's base + implemented traits (or a trait's parent traits); *subtypes* reuses `type_nav::implementors` — every class/trait that names the target as a supertype. |
+| `textDocument/prepareTypeHierarchy` + `typeHierarchy/{subtypes,supertypes}` | Implemented (`navigation/type_hierarchy.rs`) | Advertised by dynamic registration in `initialized` (lsp-types 0.94 has no typed capability field). `prepare` resolves the cursor to a type and stashes its `TypeId` in `data`; *supertypes* reads a class's base + implemented traits (or a trait's parent traits); *subtypes* reuses `type_nav::declarers` — every class/trait that names the target as a supertype. |
 
 ## Folding + selection
 
@@ -110,7 +110,7 @@ State of every protocol method `axle_lsp` advertises (or could). The advertised 
 |---|---|---|
 | `textDocument/linkedEditingRange` | Not planned | Low priority. |
 | `textDocument/documentLink` | Implemented (`outline/document_link.rs`) | Advertised with `resolve_provider: false` (links ship fully resolved). |
-| `textDocument/codeLens` | Implemented (`outline/code_lens.rs`) | An "N references" lens above every user function and an "N implementors" lens above every user class / trait. A generic instantiation gets no lens; its methods share the template's lens. The initial pass emits only ranges + a `data` tag; the count is computed lazily in `codeLens/resolve` (`resolve_provider: true`), so the O(uses) walk runs once per *visible* lens. |
+| `textDocument/codeLens` | Implemented (`outline/code_lens.rs`) | An "N references" lens above every user function and an "N declarers" lens above every user class / trait. A generic instantiation gets no lens; its methods share the template's lens. The initial pass emits only ranges + a `data` tag; the count is computed lazily in `codeLens/resolve` (`resolve_provider: true`), so the O(uses) walk runs once per *visible* lens. |
 | `textDocument/moniker` | Not planned | Out of scope. |
 | `textDocument/inlineValue` | Not planned | Debugger scope. |
 

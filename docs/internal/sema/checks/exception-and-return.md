@@ -47,7 +47,7 @@ between it and a skipped poll.
 
 A call through a **trait-typed receiver** (`HirCallTarget::TraitMethod`)
 has no single static callee, but the trait *contract* declares the method's
-`!` set — the union every implementer must honour. `check_trait_method_throws`
+`!` set — the union every declarer must honour. `check_trait_method_throws`
 reads the contract's `throws` off `HirTypeDef::Trait` and runs the same
 coverage check (`check_throws_set`, shared with the direct-call / `new` paths),
 so an exception cannot cross a trait-typed call unhandled even though the
@@ -184,10 +184,10 @@ because a call through a trait-typed receiver sees the contract's set and
 nothing else. It reuses the thrown chain's `names` (`HirProgram::thrown_chain`)
 deliberately — a stdlib trait
 synthesised from `stdlib_meta.bin` / `runtime_meta.bin` resolves its `throws`
-names to fresh `TypeId`s distinct from the ones the implementing class resolves,
+names to fresh `TypeId`s distinct from the ones the class that declares the trait resolves,
 so a `TypeId` comparison would spuriously reject every conforming stdlib impl
 (the synthesized-exception distinct-`TypeId` landmine). Coverage keying stays
-id-based; only this implementer-vs-contract subset comparison is name-based.
+id-based; only this declarer-vs-contract subset comparison is name-based.
 
 **Both sides of that comparison fail towards accepting, and the two are
 separate claims.** An implementation throw whose class name does not resolve
@@ -195,7 +195,7 @@ yields an empty chain and is skipped. A *contract* that declares throws none of
 which resolve is a contract this compilation could not read — not a contract
 that permits nothing — and is skipped too. Guarding only the implementation
 side makes an unreadable contract indistinguishable from an empty one, which
-rejects every conforming implementer rather than accepting a non-conforming
+rejects every conforming declarer rather than accepting a non-conforming
 one: the failure runs the opposite way from the one the name-based comparison
 was written to prevent, and looks the same from the outside.
 
@@ -213,7 +213,7 @@ trait cannot, since a lost contract rejects the conforming case too.
 | | Coverage check (`ThrownChain::is_covered`, thrown ↔ caught / `!` set) | Trait conformance (`impl_throws_within_contract`) |
 |---|---|---|
 | Compares by | `TypeId` (`ThrownChain::ids`, the `base` id-chain) | class **name** (`ThrownChain::names`) |
-| Why | aligned with codegen's *capture* by `TypeId` (`HirProgram::catch_closure`) — the two verdicts must never diverge | a stdlib trait's contract resolves its `throws` names to `TypeId`s distinct from the ones the implementing class resolves (fresh per `stdlib_meta.bin` decode); a `TypeId` comparison would spuriously reject every conforming stdlib impl |
+| Why | aligned with codegen's *capture* by `TypeId` (`HirProgram::catch_closure`) — the two verdicts must never diverge | a stdlib trait's contract resolves its `throws` names to `TypeId`s distinct from the ones the class that declares the trait resolves (fresh per `stdlib_meta.bin` decode); a `TypeId` comparison would spuriously reject every conforming stdlib impl |
 | Failure direction on an unresolved name | — (names are not compared here) | fails towards **accepting**: an unresolved implementation throw ⇒ empty chain, skipped; an unresolved *contract* throw ⇒ the whole contract is skipped (not treated as empty, which would reject every conformer) |
 | Pinned by | `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle` | `compile_pass/traits/impl_stdlib_trait_contract_throws.axle` + `compile_fail/exceptions/impl_throws_beyond_stdlib_trait_contract.axle` |
 

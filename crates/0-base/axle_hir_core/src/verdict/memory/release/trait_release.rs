@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 /// The role of a function in the release of `Trait` values.
 ///
 /// A release of a trait object runs the destructor of whichever class the
-/// object turns out to be, a `switch` over every implementer. Emitted at each
+/// object turns out to be, a `switch` over every declarer. Emitted at each
 /// release site it repeats the same arms, so sema gives each trait one function
 /// whose single statement is that release and rewrites every other site into a
 /// call. The statement is the same `DropTraitObject` in both places; the
@@ -28,7 +28,7 @@ pub enum TraitReleaseBody {
     #[default]
     Ordinary,
     /// The shared release function of a trait: its `DropTraitObject` is the
-    /// `switch` over the implementers, with the null guard the other sites no
+    /// `switch` over the declarers, with the null guard the other sites no
     /// longer carry.
     Dispatcher,
 }

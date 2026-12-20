@@ -69,7 +69,7 @@ and keeps no variant.
 | `E0023` | retired — was: abstract method in a non-abstract class | retired | `error/code.rs` header |
 | `E0024` | retired — was: non-abstract class leaves an inherited abstract method unimplemented | retired | `error/code.rs` header |
 | `E0025` | retired — was: call statically resolves to an abstract method | retired | `error/code.rs` header |
-| `E0026` | Class implements a trait but is missing one of its methods | live | `error/msg/oop.rs` |
+| `E0026` | Class declares a trait but is missing one of its methods | live | `error/msg/oop.rs` |
 | `E0027` | Static member reached with `.` instead of `::` | live | `error/msg/oop.rs` |
 | `E0028` | Cross-crate item exists but is not `pub` | live | `error/msg/name.rs` |
 | `E0029` | Class method signature does not match the trait contract | live | `error/msg/oop.rs` |
@@ -98,7 +98,7 @@ and keeps no variant.
 | `E0508` | Refcount imbalance. The count ran before the refcount nodes existed, so it could never fire. | reserved | `error/code.rs` |
 | `E0509` | A launch (`spawn`, `Thread::run`, `Thread::create`) is handed something the caller keeps: the address of a caller-local (`spawn fn(&local, …)`), or a borrowed object — a non-`own` parameter, the borrowed receiver, a field read out of either, a local bound to one. The task can outlive the caller's frame, so it would read freed storage. | live | `error/msg/concurrency.rs` |
 | `E0510` | Double consumption of the same handle — a `Future<T>` handle is a one-shot consumable, drained on the first `await f`, `f.timeout(ms)` or `await all fs`; through a copy, an array element, or a call that drains its parameter alike. | live | `error/msg/concurrency.rs` |
-| `E0511` | A local of a `Closeable`-implementing class, or an `own` parameter of one, is left without a `close()` on some path that ends its life (a `return`, a `break` / `continue` leaving its block, the end of its block). The runtime resource (file descriptor, socket, mutex guard, …) would leak on that path. | live | `error/msg/ownership.rs` |
+| `E0511` | A local of a class that declares `Closeable`, or an `own` parameter of one, is left without a `close()` on some path that ends its life (a `return`, a `break` / `continue` leaving its block, the end of its block). The runtime resource (file descriptor, socket, mutex guard, …) would leak on that path. | live | `error/msg/ownership.rs` |
 | `E0512` | Reserved slot — no factory mints it. `new T[n]` over a refcount- or destructor-bearing element type compiles safely: a refcount element always gets its per-element walk, a destructor-bearing one gets it against ownership evidence and leaks its elements without… | reserved | — |
 | `E0513` | A `borrowed` / `mut` reference binding escapes the owner that lent it — returned from the function, or stored into a field; an owning field read out of one (`m.store`) escapes the same way when stored. A borrow is a second-class reference: only `own` /… | live | `error/msg/ownership.rs` |
 | `E0514` | `drop p` where `p` is a parameter the callee only borrowed. The caller still owns the buffer and releases it at scope exit, so the callee's release is a double free the call site cannot learn about… | live | `error/msg/ownership.rs` |
@@ -109,17 +109,17 @@ and keeps no variant.
 | `E0602` | A `match type` arm marked `unsupported "msg"` is selected — either by a concrete scrutinee or at a generic instantiation. Raised in sema so the residual `Error` node never… | live | `error/msg/oop.rs` |
 | `E0603` | A generic free function call cannot infer a type parameter from its arguments — the parameter appears only in the return type (`fn make<T>() : T`) or in no inferable position,… | live | `error/msg/oop.rs` |
 | `E0604` | A generic collection (`ArrayList<T>` / `HashMap<K, V>`, reconstructed from a carried Axle body) is instantiated with an owned / heap class element that carries a destructor, or with a `struct` that holds an array, an object or a `Shared<T>`.… | live | `error/msg/oop.rs` |
-| `E0605` | A trait with no implementors anywhere in the program is used as a value type (parameter / field / return / local). Trait dispatch selects the concrete body by the receiver's… | live | `error/msg/oop.rs` |
+| `E0605` | A trait that no class declares anywhere in the program is used as a value type (parameter / field / return / local). Trait dispatch selects the concrete body by the receiver's… | live | `error/msg/oop.rs` |
 | `E0606` | retired — was: a class satisfying a bound by the shape of its methods and leaning on a trait default | retired | `error/code.rs` header |
 | `E0608` | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form is only meaningful for a generic… | live | `error/msg/oop.rs` |
 | `E0609` | An `exception` declaration names a trait after its base. A throwable is matched by `catch` through its `subclass_closure` and keeps its `__type_id` in a trailing slot, where trait dispatch reads a leading one… | live | `error/msg/oop.rs` |
-| `E0610` | A trait some call site dispatches through has a stdlib handle-class implementor. A handle class's instances are `i64` registry indices with no header for the dispatch switch to read,… | live | `error/msg/oop.rs` |
+| `E0610` | A trait some call site dispatches through has a stdlib handle-class declarer. A handle class's instances are `i64` registry indices with no header for the dispatch switch to read,… | live | `error/msg/oop.rs` |
 | `E0700` | A lambda the closure lowering does not cover — `async (params) => body` (the parser never builds one, so it is unreachable), one referencing `self`, or a nested capturing closure — is rejected at sema time with a span. Every other lambda lowers (non-capturing to `HirExprKind::FnValue`, capturing to `HirExprKind::Closure`). | live | `error/msg/unsupported.rs` |
 | `E0701` | Async block at expression position not yet implemented. `spawn fn(...)` and awaiting the `Future<T>` it mints are supported; `async { … }` blocks are not. | live | `error/msg/unsupported.rs` |
 | `E0705` | A type declaration (`class` / `exception` / `struct` / `enum` / `trait` / type alias) inside a function body, or a `use`, variable declaration or destructuring binding where a body statement cannot hold one — only nested `fn` is lifted to a top-level item. | live | `error/msg/unsupported.rs` |
 | `E0707` | Raw-pointer operation outside an `unsafe { … }` block — dereference of a `ptr<T>`, or a `i64 ↔ ptr<T>` cast. Confines the unchecked surface so it is grep-exhaustive in `unsafe`. | live | `error/msg/memory.rs` |
 | `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …) — a bounds-guard-skipping access — used outside an `unsafe { … }` block. Keeps the unchecked-index surface confined to `unsafe`, like E0707. | live | `error/msg/memory.rs` |
-| `E0709` | A trait-typed field (`source : Trait`, incl. `own` / `shared` spellings) whose trait has a genuine (non-box) class implementer. The field storage lowers to a plain object… | live | `error/msg/unsupported.rs` |
+| `E0709` | A trait-typed field (`source : Trait`, incl. `own` / `shared` spellings) whose trait has a genuine (non-box) class declarer. The field storage lowers to a plain object… | live | `error/msg/unsupported.rs` |
 | `E0710` | `spawn` cannot schedule a `#[axle_native]` function — the Rust-side ABI does not match the spawn thunk's argument unpack. | live | `error/msg/unsupported.rs` |
 | `E0711` | `spawn` cannot schedule a method on a stdlib handle class (the receiver is the class's `i64` registry handle, not an object pointer). | live | `error/msg/unsupported.rs` |
 | `E0712` | `spawn new T(...)` is not supported when `T` is a stdlib handle class — its constructor answers an `i64` registry handle, which the spawn thunk's constructor sequence does not build. | live | `error/msg/unsupported.rs` |
@@ -209,7 +209,7 @@ and keeps no variant.
 | `E0798` | A call that does not grant what its parameter claims: a place given to a `mut` parameter without `mut`, or to an `own` parameter (of an object, an array or a `Trait`) without `own`. The message names the word | live | `error/msg/ownership.rs` |
 | `E0799` | A `var` read out of a place without `copy`, then written in part: the write changes the copy only | live | `error/msg/ownership.rs` |
 | `E0800` | An `impl` block giving a trait the crate does not declare — the orphan rule: a block gives a trait of this crate to a type declared elsewhere | live | `error/msg/oop.rs` |
-| `E0801` | A method naming the trait it serves (`fn Score::v`) when the type implements no such trait, or the trait declares no such method | live | `error/msg/oop.rs` |
+| `E0801` | A method naming the trait it serves (`fn Score::v`) when the type declares no such trait, or the trait declares no such method | live | `error/msg/oop.rs` |
 | `E0804` | A call reaching a stdlib generic body that compares, hashes or orders a value with no word (a struct, a tuple, a `T[N]`): refused at the call, never left to codegen | live | `error/msg/oop.rs` |
 | `E0803` | A trait redeclaring a method of a trait it extends with another signature: a redeclaration restates the inherited contract | live | `error/msg/oop.rs` |
 | `E0802` | One plain member answering two implemented traits that both declare the method: each trait gets its own `fn Trait::m` | live | `error/msg/oop.rs` |
@@ -274,7 +274,7 @@ number in the table above is. A retired or reserved number here is never reused.
 - **A code whose reachable population is the standard library's own build has
   no `compile_fail` fixture, and step 4 above cannot be followed for it.**
   E0610 is the case: the shape it rejects — a trait dispatched to a handle-class
-  implementor — needs a source that *declares* the conformance, which only a
+  declarer — needs a source that *declares* the conformance, which only a
   stdlib module can do, and the handle→trait coercion is already refused in user
   code (E0001). Its guard is a pair of unit tests over the check
   (`hir_checks::trait_handle_dispatch`) asserting both directions: the dispatched

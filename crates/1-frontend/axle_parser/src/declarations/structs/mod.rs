@@ -190,7 +190,7 @@ impl Parser {
         }
     }
 
-    /// `: TraitA, TraitB`, or an empty list: `:` means "implements" on every
+    /// `: TraitA, TraitB`, or an empty list: `:` means "declares" on every
     /// declaration.
     pub(crate) fn parse_declared_traits(&mut self) -> Result<Vec<AxleType>, ParseError> {
         let mut traits = vec![];

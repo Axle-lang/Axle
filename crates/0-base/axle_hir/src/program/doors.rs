@@ -93,10 +93,10 @@ impl HirProgram {
     /// Install a reserved class's or exception's inheritance clause ahead of the
     /// rest of its definition.
     ///
-    /// The subtype relation (`class_implements`, the base chain) reads `base` and
+    /// The subtype relation (`class_declares_trait`, the base chain) reads `base` and
     /// `traits` off the type table while bodies are still being lowered, so a
     /// declaration lowered above the class would otherwise see a class that
-    /// implements nothing and refuse a valid coercion. Only those two fields are
+    /// declares nothing and refuse a valid coercion. Only those two fields are
     /// written; the slot stays a reservation until [`Self::set_type`]. A slot that
     /// is not a reserved class or exception is left untouched, and the answer
     /// says so: a clause that lands nowhere leaves the subtype relation short.

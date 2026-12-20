@@ -319,7 +319,7 @@ holds a pointer that is a run-time value, no name reaches it, and a store
 `self.b[i] = self.a[j]` gives one object a second holder the ledger was never
 asked about: both owners' teardowns release it. `ownership::sharing` answers
 that question per **family**, the set of kinds whose instances share one
-representation (a class and its descendants, the implementers of one dynamic
+representation (a class and its descendants, the declarers of one dynamic
 slot type), because one header has to serve every instance a slot can hold.
 Two sema producers file into this ledger, each with its own notion of a family:
 

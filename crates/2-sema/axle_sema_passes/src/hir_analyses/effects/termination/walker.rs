@@ -47,7 +47,7 @@ pub(super) struct TerminationWalker<'a> {
     /// element walks / `DropEnumPayload` owning fields).
     pub(super) dtor_lookup: &'a HashMap<TypeId, FunctionId>,
     /// The bodies a call through a trait-typed receiver can run, so a trait
-    /// call is an edge per implementer rather than an unknown callee.
+    /// call is an edge per declarer rather than an unknown callee.
     pub(super) trait_rows: &'a TraitRows,
     pub(super) addr_taken: &'a AddressTaken,
     pub(super) local: LocalTermination,
@@ -106,7 +106,7 @@ impl TerminationWalker<'_> {
     }
 
     /// Record the destructor edge of every concrete type a `Trait`
-    /// teardown can reach. The set is the analysis' implementer closure, so
+    /// teardown can reach. The set is the analysis' declarer closure, so
     /// this pass sees exactly the bodies codegen's `switch` arms call.
     fn record_trait_dtor_edges(&mut self, trait_id: TypeId) {
         let classes = self.program.trait_impl_closure(trait_id);
@@ -116,7 +116,7 @@ impl TerminationWalker<'_> {
     }
 
     /// Record the destructor edges a per-slot array cleanup can run: one
-    /// concrete class, or every implementer of a trait.
+    /// concrete class, or every declarer of a trait.
     fn record_element_dtor_edges(&mut self, cleanup: &ArrayElementCleanup) {
         match cleanup {
             ArrayElementCleanup::DtorThenFree(class) | ArrayElementCleanup::ValueDtor(class) => {
@@ -221,7 +221,7 @@ impl TerminationWalker<'_> {
     }
 
     /// Record a call through a trait-typed receiver as one edge per
-    /// implementer: the dispatch `switch` is closed over exactly those rows, so
+    /// declarer: the dispatch `switch` is closed over exactly those rows, so
     /// the call returns when each of them does. A slot whose rows are not known
     /// whole stays opaque, the direction that denies the proof.
     fn record_trait_slot(&mut self, trait_id: TypeId, method_index: u32) {

@@ -110,7 +110,7 @@ impl HirProgram {
     /// | the same type | yes |
     /// | two classes or exceptions | when one is the other's ancestor |
     /// | a struct or an enum, and any other type, a trait included | no: a value is copied, into a trait-typed name too, never shared with another type's storage |
-    /// | a trait, an alias, or an id this program does not hold, and a class | yes: a trait-typed name may hold any implementer, whatever its bases |
+    /// | a trait, an alias, or an id this program does not hold, and a class | yes: a trait-typed name may hold any declarer, whatever its bases |
     ///
     /// A base chain the walk cut short proves nothing about the levels it
     /// missed, and answers yes.

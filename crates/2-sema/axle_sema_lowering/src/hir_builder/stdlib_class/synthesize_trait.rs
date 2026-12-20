@@ -134,12 +134,12 @@ pub(in crate::hir_builder) fn synthesize_trait(
     Some(type_id)
 }
 
-/// Materialise every stdlib class that directly implements `iface_name`,
+/// Materialise every stdlib class that directly declares `iface_name`,
 /// so `trait_dispatch_rows` can build a dispatch row per concrete receiver.
 ///
 /// A dispatch may be the only mention of the trait (a decorator over
 /// a trait-typed field never names a concrete class), so nothing else
-/// pulls the implementors in. Called from the dispatch call site to stay
+/// pulls the declarers in. Called from the dispatch call site to stay
 /// scoped to this trait (no cascade into parents); already-registered
 /// classes are a no-op via `synthesize`.
 pub(in crate::hir_builder) fn synthesize_declarers(

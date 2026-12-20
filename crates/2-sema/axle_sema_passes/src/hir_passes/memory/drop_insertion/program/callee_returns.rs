@@ -4,7 +4,7 @@
 //! body's own (`returns_fresh`). A `TraitMethod` target names none: the
 //! receiver's run-time `__type_id` picks the body, so the call's verdict is the
 //! **weakest among every body dispatch may reach** — the caller is the result's
-//! sole owner only if each implementer hands it over.
+//! sole owner only if each declarer hands it over.
 //!
 //! Entry: the program (for the dispatch rows) and the verdict vector as proven
 //! so far. Exit: one answer per call target, which the return-path analysis, the
@@ -63,9 +63,9 @@ impl TraitDispatch {
     /// What a call through `target` hands back: the weakest verdict among the
     /// bodies dispatch may reach.
     ///
-    /// A target that does not name a trait method, a trait no class implements,
+    /// A target that does not name a trait method, a trait no class declares,
     /// and a row that lacks the body at `method_index` all answer `Unproven`: a
-    /// call whose implementer set is not fully known must not read as a vacuous
+    /// call whose declarer set is not fully known must not read as a vacuous
     /// proof.
     pub(in crate::hir_passes) fn storage(
         &self,

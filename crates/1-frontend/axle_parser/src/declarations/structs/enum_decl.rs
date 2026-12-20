@@ -78,7 +78,7 @@ impl Parser {
         }
     }
 
-    /// `: <traits…>`, the traits the enum implements, or an empty list. A
+    /// `: <traits…>`, the traits the enum declares, or an empty list. A
     /// primitive written after `:` is the representation in the place it used
     /// to take, refused by name with the `as` spelling.
     fn parse_enum_traits(&mut self) -> Result<Vec<String>, ParseError> {

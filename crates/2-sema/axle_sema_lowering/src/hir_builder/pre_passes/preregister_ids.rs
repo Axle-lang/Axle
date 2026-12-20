@@ -134,7 +134,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     ) {
         // The reservation is what says which circuit the name is on, so
         // `class_is_throwable` answers for a throwable declared below its use.
-        // No trait grafts: an exception implements none (E0609).
+        // No trait grafts: an exception declares none (E0609).
         let Some(id) = self.reserve_body_type(ctx, DeclaredKind::Exception, &e.name, span) else {
             return;
         };

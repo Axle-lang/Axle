@@ -1,10 +1,10 @@
 //! Grafting trait default method bodies onto an implementing struct or enum.
 //!
 //! Value-type sibling of [`super::trait_default`]. A `trait` method may carry
-//! a default body; a value type that implements the trait but omits the method
+//! a default body; a value type that declares the trait but omits the method
 //! inherits it. The default *body* stays on the AST `TraitDecl` (its
 //! `self.<method>()` / `self.<field>` references resolve only against a
-//! concrete implementer), so for each implementer that omits a defaulted
+//! concrete declarer), so for each declarer that omits a defaulted
 //! method a free `HirFunction` is recorded in `HirProgram::trait_default_impls`.
 //! The value→trait box shim reads that table (`trait_default_impl_for`) so a
 //! call through a trait-typed receiver reaches the grafted body, and

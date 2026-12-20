@@ -103,7 +103,7 @@ pub(crate) fn is_visible_here(ctx: &LowerCtx, sight: Sight) -> bool {
         // The two rungs below refuse on a missing owner rather than admit:
         // unattributable members are compiler-synthesised, so refusing costs an
         // untriggerable diagnostic while admitting would open them all.
-        // Matches the class being lowered or a subclass — trait implementers too.
+        // Matches the class being lowered or a subclass — trait declarers too.
         Visibility::Derived => match (declared_by, ctx.fn_ctx.current_class) {
             (Some(owner), Some(here)) => ctx.is_subclass_or_same(here, owner),
             _ => false,

@@ -22,7 +22,7 @@ supertrait it inherits from; a redeclaration keeps the inherited signature
 (`hir_checks::traits::trait_redeclared_methods`, E0803). The arms of the
 `switch` are the classes serving the *receiver's* trait
 (`HirProgram::trait_call_arms`): a value typed `InputStream` calling a slot
-`Closeable` declares reaches `InputStream` implementers only.
+`Closeable` declares reaches `InputStream` declarers only.
 
 The emitted `method_index` indexes the declaring
 trait's `trait_dispatch_rows` row, so losing that order is not a matter of
@@ -63,11 +63,11 @@ picking another equivalent body: it indexes another row
   method is the same in reservation and in fill.
 
   The reserved row carries the trait the reservation could name (a local trait
-  above the implementer, or a dependency trait), so `try_trait_default_method`
+  above the declarer, or a dependency trait), so `try_trait_default_method`
   reads the contract's signature and return type when the call is lowered
-  **above** the implementer and its graft body does not exist yet. A row whose
+  **above** the declarer and its graft body does not exist yet. A row whose
   trait the reservation could not name — a local trait declared below the
-  implementer — falls back to the graft function; a generic trait's contract is
+  declarer — falls back to the graft function; a generic trait's contract is
   not used, its specialised body being the authority.
 
   **A trait of a dependency crate** grafts the same way, for classes, structs and
@@ -83,7 +83,7 @@ picking another equivalent body: it indexes another row
   may mean nothing in the dependent crate.
 
   The body is lowered in the
-  implementer's crate against the trait's **resolved contract**
+  declarer's crate against the trait's **resolved contract**
   (`convert_dependency_default_method`: parameters, return and `throws` come
   from `HirTraitMethod`, so a type the dependent crate never imported still
   resolves).
@@ -92,7 +92,7 @@ picking another equivalent body: it indexes another row
   the method's own parameters and the methods and fields reached through them
   (`type_def/trait_default_carry.rs`); any other body — a free function, a type
   written by name, a local declaration — and a generic trait are refused with
-  E0026 `trait_default_not_carried` at the implementer, naming the trait, the
+  E0026 `trait_default_not_carried` at the declarer, naming the trait, the
   method and the construct. The reserved graft stays, so no second diagnostic
   about a short dispatch row follows.
 
@@ -212,7 +212,7 @@ service the contract:
   (`HirCallTarget::TraitMethod`) keeps the receiver a plain object
   pointer; codegen selects the row by the receiver's runtime `__type_id`
   and indexes it by `method_index` — no fat pointer, zero ABI change.
-  Every implementing class (including one that inherits the impl through
+  Every class that declares the trait (including one that inherits the impl through
   its base chain) gets its own row.
 
 ## Value→trait coercion (box-on-coercion)
@@ -270,7 +270,7 @@ box is a plain class, so E0609 is unaffected).
 
 A struct or enum trait **default** grafts exactly like a class default
 (`type_def::trait_default_value`): pass 1 reserves a `FunctionId` for each
-omitted defaulted method, pass 3 lowers its body against the implementer; the
+omitted defaulted method, pass 3 lowers its body against the declarer; the
 box shim then reaches it through `trait_default_impl_for`. The two value kinds
 differ only in the grafted body's receiver shape — a **struct** takes `self` by
 pointer (`convert_default_method` with `DefaultReceiver::Pointer`, like an
@@ -295,7 +295,7 @@ states:
 
 - each **concrete** struct / enum (not a template, and not an instantiation whose
   substitution still names a type parameter) naming the trait in its
-  `implements` closure, or given it by an impl block;
+  `traits` closure, or given it by an impl block;
 - each primitive given the trait by an impl block answering every contract
   method.
 
@@ -402,6 +402,6 @@ A `struct` or `enum` clause takes bare names, so type arguments on one are a par
 | A trait application reaching a slot of its own supertrait (`Sub<i32>` into a `Source<i32>` slot) | Judged by the reference's own arguments only (see the paragraph above): the supertrait edges are not followed | follow the supertrait edges there as `closure_args_of` does |
 | A contract slot that names a generic class on the trait's parameter (`Wrapper<E>`) | Not bound: the parameter is rewritten only where it stands alone as a leaf | a class-argument substitution in `HirType::with_type_params_bound` |
 | Stdlib trait default body that is not a self-referential primitive body | not grafted cross-crate: `default_body_graftable` refuses it | a shared id remapper for the carried body (see the `//!` of `type_def/trait_default.rs`) |
-| Dependency-crate trait default body that names anything but literals, `self`, its parameters and members reached through them; a generic dependency trait | refused with E0026 at the implementer (`trait_default_not_carried`) | resolve the body in the declaring crate's namespace (re-enter its name view) instead of the implementer's |
+| Dependency-crate trait default body that names anything but literals, `self`, its parameters and members reached through them; a generic dependency trait | refused with E0026 at the declarer (`trait_default_not_carried`) | resolve the body in the declaring crate's namespace (re-enter its name view) instead of the declarer's |
 | A generic class instance that omits a defaulted method | conformance does not judge it: the template's graft is typed in the template's parameters, so the instance's dispatch row stays short | graft per instantiation (`stdlib_class::instantiate`) |
 | A class declared above the `use` that imports a dependency trait | pass 1 walks in source order, so the graft is not reserved and conformance reports E0026 `trait_default_unavailable` | resolve the dependency imports before the class walk |

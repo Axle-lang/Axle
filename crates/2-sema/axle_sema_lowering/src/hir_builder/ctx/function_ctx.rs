@@ -106,7 +106,7 @@ pub(crate) struct FunctionCtx {
     pub(crate) lambda_depth: u32,
     /// The trait whose default body is being lowered, `None` elsewhere. A
     /// bare `self.m()` in `A`'s default means `A`'s `m` even when the
-    /// implementer answers `m` once per trait (`fn A::m`, `fn B::m`).
+    /// declarer answers `m` once per trait (`fn A::m`, `fn B::m`).
     pub(crate) serving_trait: Option<TypeId>,
 }
 

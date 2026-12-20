@@ -29,7 +29,7 @@ impl Parser {
         let generic_params = self.maybe_parse_generic_params()?;
 
         // `extends Base` names the base exception and `: Trait…` the traits it
-        // implements; with no `extends` it derives `exception_name::BASE`. The
+        // declares; with no `extends` it derives `exception_name::BASE`. The
         // root is the one declaration that cannot — a type never derives
         // itself — so it is base-less (`HirTypeDef::Exception { base: None }`).
         let written_base = self.parse_extends()?;

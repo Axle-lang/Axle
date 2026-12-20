@@ -1,4 +1,4 @@
-//! IR-text guard: a virtual call whose implementors cannot throw emits no
+//! IR-text guard: a virtual call whose declarers cannot throw emits no
 //! `axle_has_exception` poll.
 //!
 //! A trait call dispatches to a **closed** set of bodies. Codegen emits a
@@ -51,7 +51,7 @@ fn trait_dispatch_over_non_throwing_declarers_emits_no_poll() {
     );
 }
 
-/// The control. One implementor of the same trait throws; the poll must come
+/// The control. One declarer of the same trait throws; the poll must come
 /// back — including for the receiver that never throws at runtime, because
 /// the reachable *set* decides, not the path taken.
 #[test]

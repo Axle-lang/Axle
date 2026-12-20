@@ -34,7 +34,7 @@ use crate::error::SemanticError;
 
 /// The conventions the trait contracts a method honours impose on it.
 ///
-/// An implementer must spell `mut` where the contract does, whether or not its
+/// A declarer must spell `mut` where the contract does, whether or not its
 /// own body writes: `readBytes(mut buf)` on a stream that fills the buffer
 /// through a raw address is still the contract's `mut`, not a choice to flag.
 struct ContractConventions<'a> {

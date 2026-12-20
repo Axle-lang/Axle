@@ -685,7 +685,7 @@ src/
     mint/                                    121  (2 files)
       mod.rs                                   7
       node_id_alloc.rs                       114
-    model/                                  3586  (25 files)
+    model/                                  3584  (25 files)
       mod.rs                                  16
       bindings/                              484  (4 files)
         binding.rs                           258
@@ -702,13 +702,13 @@ src/
         function_windows.rs                   46
         lambda.rs                             20
         mod.rs                                13
-      type_defs/                             776  (7 files)
+      type_defs/                             774  (7 files)
         destructors.rs                        48
         dispatch_tables.rs                   104
         mod.rs                                10
         owned_children.rs                     45
         type_def.rs                          303
-        type_def_accessors.rs                228
+        type_def_accessors.rs                226
         type_def_param_abi.rs                 38
       value_types/                           683  (4 files)
         equality_shape.rs                    104
@@ -724,9 +724,9 @@ src/
         binding_queries.rs                   117
         mod.rs                                 5
         written_value.rs                      40
-      calls/                                 435  (5 files)
+      calls/                                 433  (5 files)
         accessor.rs                           77
-        call_resolve.rs                      241
+        call_resolve.rs                      239
         launch_storage.rs                     31
         mod.rs                                 9
         native_result.rs                      77
@@ -740,7 +740,7 @@ src/
         trait_call_arms.rs                    95
         trait_conformance.rs                 113
         trait_edges.rs                       126
-        trait_queries.rs                     113
+        trait_queries.rs                     117
         trait_slot.rs                        113
   query/                                    4050  (46 files)
     mod.rs                                    37

@@ -19,7 +19,7 @@ impl OwnershipFacts {
     ///
     /// A call through a trait slot runs one of the slot's bodies, chosen at run
     /// time, so its answer is the join over all of them: a precise verdict only
-    /// when every implementer agrees. A function value may be any function of
+    /// when every declarer agrees. A function value may be any function of
     /// the program. A constructor, a builtin and an extern run no body that
     /// could hand back a view of an argument: they allocate, compute, or return
     /// a raw address.

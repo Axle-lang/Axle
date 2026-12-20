@@ -524,10 +524,10 @@ fn mid(s : Sink, xs : i64[]) { s.take(xs); }      // which `take`?
 Which `take` runs is a run-time choice, but the set it is chosen from is closed:
 the call lowers to a `switch` over the trait's dispatch rows, whose default arm
 aborts. `axle_sema_facts::call::trait_rows::TraitRows` holds those rows (the
-implementing classes, plus the coercion boxes of header-less implementers), and
-the scan files one forwarding edge **per implementer**, for every argument, the
+classes that declare the trait, plus the coercion boxes of header-less declarers), and
+the scan files one forwarding edge **per declarer**, for every argument, the
 receiver included. The parameter then inherits the join of what each body does:
-kept if one implementer parks it, lent if all only read. `retains_arg` and
+kept if one declarer parks it, lent if all only read. `retains_arg` and
 `keep_of` answer a `TraitMethod` target the same way, over the same rows.
 
 **One question, three axes.** Who may hold an argument once the call returns is
@@ -536,7 +536,7 @@ answered as an `ArgumentHolders`: the callee (an `own` or parked parameter, an
 unresolved target, a builtin row that keeps), the coroutine frame of an `async`
 callee, and the owned container of a move-in slot. For a trait slot the three are
 **joined over every body together**, so one `async` or container-moving
-implementer is seen whichever axis the reader asks. `retains_arg`,
+declarer is seen whichever axis the reader asks. `retains_arg`,
 `retains_arg_async`, `moves_into_container`, `lends_arg` and `lends_address` are
 projections of it; no reader derives a narrower answer of its own.
 
@@ -572,7 +572,7 @@ costs an allocator round trip.
 the call's value cannot name the argument) is what a frame-confined buffer and a
 loop's arena scope trust, and both stamps are persisted with the node. A stdlib
 build compiles the library without the classes a user will write, so its trait
-slots are an **open** implementer set (`ImplementerSet::Open`): a later class can
+slots are an **open** declarer set (`ImplementerSet::Open`): a later class can
 keep the buffer behind a call whose placement was decided without it, and the
 frame slot or arena would be gone when it reads. A slot of such a build lends
 nothing; a named callee, read whole, still does. The other projections keep
@@ -580,14 +580,14 @@ joining the rows they can see, because their answer costs a heap tier or a
 leak, never a persisted placement.
 
 The receiver gets no exemption. A method may store its `self` in a longer-lived
-object (`reg.last = self;`), so a receiver read as "a borrow no implementer can
+object (`reg.last = self;`), so a receiver read as "a borrow no declarer can
 keep" is stack-promoted in its caller and named by the registry after the frame
-is gone (`compile_pass/memory/trait_receiver_parked_by_an_implementer_outlives_the_frame.axle`).
+is gone (`compile_pass/memory/trait_receiver_parked_by_a_declarer_outlives_the_frame.axle`).
 The other direction is as real: read as "kept by an unknown callee", an object
 lent to a trait-typed parameter is withheld from its owner's release and nobody
 frees it (`compile_pass/memory/trait_param_borrow_leaves_the_object_with_its_caller.axle`).
 
-A trait nobody implements, or a row that lacks the slot, is not a proof over
+A trait nobody declares, or a row that lacks the slot, is not a proof over
 zero bodies: `TraitRows::bodies` answers `None` and the site falls back to
 "retained". The cost is a value the caller keeps alive that it did not have to; the
 alternative is `main` releasing the buffer `Box.data` now owns, and the
@@ -606,7 +606,7 @@ actually parked comes back unretained — the double-free direction.
 
 A cycle in the call graph (recursion) settles rather than spins: `propagate`
 enqueues each node once. What the saturation cannot follow is a target it
-cannot resolve — a trait slot whose implementer set is not known whole, a
+cannot resolve — a trait slot whose declarer set is not known whole, a
 builtin, a lambda. A
 parameter forwarded only through one of those keeps whatever its own body
 settled, which loses a retention rather than inventing one; it is the same gap

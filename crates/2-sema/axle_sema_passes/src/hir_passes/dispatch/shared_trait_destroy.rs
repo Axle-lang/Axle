@@ -1,9 +1,9 @@
 //! One release function per trait, for `Trait` values.
 //!
-//! A `DropTraitObject` lowers to a `switch` over the trait's implementer
+//! A `DropTraitObject` lowers to a `switch` over the trait's declarer
 //! closure. Emitted at every release site it duplicates the same arms: a widget
 //! tree releases rows of `Widget[]` on every layout, and each synthesized
-//! destructor repeated a switch over the same hundred implementers.
+//! destructor repeated a switch over the same hundred declarers.
 //!
 //! This pass moves the switch into one function per trait and rewrites the
 //! sites to calls of it, so the arms exist once.
@@ -69,7 +69,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
     // Only a trait an actual release site names earns a function. A declared
     // trait nothing releases would add a trait-typed parameter that the late
-    // value-use check reads as a user value of a possibly implementor-less
+    // value-use check reads as a user value of a possibly declarer-less
     // trait (E0605), and a body the reachability probe would then drop.
     let mut released = ReleasedTraits::default();
     for f in &program.functions {
@@ -439,7 +439,7 @@ fn main() : i32 {
     }
 
     /// Each released trait gets its own release function, so a site releasing
-    /// one trait never runs the other trait's implementer switch.
+    /// one trait never runs the other trait's declarer switch.
     #[test]
     fn test_two_released_traits_each_get_their_own_destroy_function() {
         let source = r#"

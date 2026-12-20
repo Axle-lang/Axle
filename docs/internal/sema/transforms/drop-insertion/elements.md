@@ -117,10 +117,10 @@ checks.
 - a `TraitMethod` target names none — the receiver's run-time `__type_id` picks the
   body — so its verdict is the **weakest among every row of
   `HirProgram::trait_dispatch_rows`** for that trait, plus the coercion boxes
-  recorded in `trait_box_rows`. One implementer that hands back storage it still
+  recorded in `trait_box_rows`. One declarer that hands back storage it still
   owns (`return self.kept[0]`) makes the whole trait call unproven; a trait with
   no row, or a row missing the slot, is unproven too, because a call whose
-  implementer set is not fully known must not read as a vacuous proof. The rows
+  declarer set is not fully known must not read as a vacuous proof. The rows
   are re-derived (`axle_sema_facts::call::trait_rows::TraitRows`) rather than read off the
   program, because this pass runs before the analysis that fills that field.
 

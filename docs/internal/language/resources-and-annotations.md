@@ -1,11 +1,11 @@
 # Resources and container hints
 
-**What it is.** Two surface features: `Closeable`, a trait whose `close()` the compiler insists on, and `@upsert`, an annotation that tells the compiler which of a container's methods probe, read a slot or write one. **Why it matters.** A forgotten `close()` leaks a handle, and a keyed container written the ordinary way hashes and probes its key twice. **How to use it.** Implement `Closeable` on a type you own; put `@upsert` roles on a container's methods only when you can prove they match the roles.
+**What it is.** Two surface features: `Closeable`, a trait whose `close()` the compiler insists on, and `@upsert`, an annotation that tells the compiler which of a container's methods probe, read a slot or write one. **Why it matters.** A forgotten `close()` leaks a handle, and a keyed container written the ordinary way hashes and probes its key twice. **How to use it.** Declare `Closeable` on a type you own; put `@upsert` roles on a container's methods only when you can prove they match the roles.
 
 ## Resources that must be released
 
 `Closeable` is a **reserved trait name**, and `close` the reserved name of its
-release. A class that implements it owns
+release. A class that declares it owns
 something the compiler insists is released:
 
 ```axle
@@ -39,7 +39,7 @@ only the compiler names ([`../runtime/lang.md`](../runtime/lang.md)). `close()`
 releases the resource this check is about, and stays idempotent.
 
 Reserved means the compiler holds both names: they are part of the language, not
-of the library that declares them. Implement the trait to opt a type in; there
+of the library that declares them. Declare the trait to opt a type in; there
 is no way to nominate a different one.
 
 ## Telling the compiler what a container's methods do

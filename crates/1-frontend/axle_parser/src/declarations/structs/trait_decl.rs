@@ -2,7 +2,7 @@
 //!
 //! A trait method is introduced by `fn`. It is either signature-only —
 //! closed by `;`, a required obligation — or carries a default body
-//! `{ … }` offered to every implementer. A type declared elsewhere is given
+//! `{ … }` offered to every declarer. A type declared elsewhere is given
 //! the trait by a module-level `impl Trait for Type` block (`trait_impl`), so
 //! an `impl` written inside the body is refused and pointed there.
 

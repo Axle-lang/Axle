@@ -127,10 +127,10 @@ and the fix is to make the type satisfy the bound or to name the type argument.
 | E0604 | A generic stdlib collection (`HashMap` / `ArrayList` / `HashSet`, carried-body forms) is instantiated with a by-value owned or heap-class element | `generic collection element `{ty}` must be a value or primitive type` | `error/msg/oop.rs` (`generic_owned_element_unsupported`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`owned_element_in_carried_collection`) | `compile_fail/generics/owned_class_element_in_arraylist.axle` |
 | E0790 | A float is the key of a hashing collection (`HashMap<f64, V>`, `HashSet<f32>`) | `` `{collection}` cannot be keyed by `{ty}`: a float is not a reliable key `` | `error/msg/oop.rs` (`float_hash_key`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`float_key_in_hashing_collection`) | `compile_fail/generics/hashset_keyed_by_a_float.axle`, `compile_fail/generics/hashmap_keyed_by_a_float.axle` |
 | E0791 | A carried-body collection is instantiated with a `T \| null` over a `struct` or `enum` | `` `{collection}` cannot hold `{ty}`: a stored null and an absent entry would be the same answer `` | `error/msg/oop.rs` (`nullable_value_element`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`nullable_value_in_carried_collection`) | `compile_fail/generics/hashmap_value_nullable_struct.axle` |
-| E0605 | A trait with no implementing class at all is used as a value, parameter or field type | `trait `{name}` has no implementors and cannot be used as a value type` | `hir_checks/traits/value_trait_use.rs` (`trait_no_implementors`) | `compile_fail/oop/trait_no_implementor_value_type.axle` |
+| E0605 | A trait that no class declares is used as a value, parameter or field type | `trait `{name}` is declared by no class and cannot be used as a value type` | `hir_checks/traits/value_trait_use.rs` (`trait_no_declaring_class`) | `compile_fail/oop/trait_no_declarer_value_type.axle` |
 | E0608 | A non-generic free function is called with explicit type arguments | `function `{name}` is not generic but is called with type arguments` | `error/msg/oop.rs` (`type_args_on_non_generic`) | `compile_fail/generics/explicit_type_args_free_call.axle` |
-| E0609 | An `exception` declares a trait supertype | `throwable class `{class}` cannot implement trait `{trait_name}` — an exception class carries its runtime type tag in a different slot` | `error/msg/oop.rs` (`throwable_implements_trait`) | `compile_fail/oop/throwable_implements_trait.axle`, `compile_fail/derive/derive_on_exception_rejected.axle` |
-| E0610 | A trait some call site dispatches through has a stdlib handle-class implementor | `trait `{trait_name}` is dispatched here and `{class}` implements it, but `{class}` is a handle class` | `error/msg/oop.rs` (`handle_class_implements_trait`), `hir_checks/traits/trait_handle_dispatch.rs` | unit test `test_dispatched_trait_with_a_handle_implementor_is_rejected` in `hir_checks/traits/trait_handle_dispatch.rs` |
+| E0609 | An `exception` declares a trait supertype | `throwable class `{class}` cannot declare trait `{trait_name}` — an exception class carries its runtime type tag in a different slot` | `error/msg/oop.rs` (`throwable_declares_trait`) | `compile_fail/oop/throwable_declares_trait.axle`, `compile_fail/derive/derive_on_exception_rejected.axle` |
+| E0610 | A trait some call site dispatches through has a stdlib handle-class declarer | `trait `{trait_name}` is dispatched here and `{class}` declares it, but `{class}` is a handle class` | `error/msg/oop.rs` (`handle_class_declares_trait`), `hir_checks/traits/trait_handle_dispatch.rs` | unit test `test_dispatched_trait_with_a_handle_declarer_is_rejected` in `hir_checks/traits/trait_handle_dispatch.rs` |
 
 **E0601.** A bound is met by a class that declares `: Trait`, by a value type
 that lists it in its header, or by a primitive or value type equipped by an
@@ -159,7 +159,7 @@ track presence separately, or declare the element a `class`.
 type id, reading a row from the trait's dispatch table. A trait with no row has
 nowhere to dispatch (E0605). A stdlib handle class has no leading header for
 that switch to read, because its value is an `i64` handle, the address of a native box (E0610). The
-E0610 gate reads the pair, a dispatched trait and a handle implementor, not the
+E0610 gate reads the pair, a dispatched trait and a handle declarer, not the
 declaration, so a class that only declares `: Closeable` and is never dispatched
 through is accepted.
 

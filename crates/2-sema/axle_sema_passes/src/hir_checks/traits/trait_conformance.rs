@@ -200,7 +200,7 @@ impl TraitImplementer<'_> {
 }
 
 /// Every exception the implementing method declares must be covered by the
-/// trait contract's `throws` set — an implementer may not throw more than it
+/// trait contract's `throws` set — a declarer may not throw more than it
 /// promised.
 ///
 /// Comparison is **by name** (plus the name-based subclass chain), never by
@@ -216,7 +216,7 @@ impl TraitImplementer<'_> {
 /// **Both sides fail towards accepting.** An implementation throw whose class
 /// name does not resolve is skipped. A *contract* is judged only when every term
 /// in it resolves: the set is the whole permission, so one unreadable name would
-/// narrow it and reject a conforming implementer. `filter_map` drops silently,
+/// narrow it and reject a conforming declarer. `filter_map` drops silently,
 /// which is why the guard compares lengths rather than testing emptiness.
 fn impl_throws_within_contract(
     program: &HirProgram,
@@ -237,7 +237,7 @@ fn impl_throws_within_contract(
     })
 }
 
-/// Resolve `method` on any concrete implementer `type_id` — a class (through
+/// Resolve `method` on any concrete declarer `type_id` — a class (through
 /// its base chain), a struct / enum (its inherent `methods`), or a grafted
 /// trait default.
 ///
@@ -371,7 +371,7 @@ mod tests {
 
     /// `trait Source<T> { next(self) : T }` and `class Counter : Source<i32>`
     /// with `next(self) : i32`: the contract's `TypeParam(0)` is the `i32` the
-    /// class wrote, so the implementer conforms. Without the edge's arguments the
+    /// class wrote, so the declarer conforms. Without the edge's arguments the
     /// slot would compare an unbound parameter against `i32`.
     #[test]
     fn test_generic_trait_bound_by_edge_args_conforms() {
@@ -670,7 +670,7 @@ mod tests {
             "Greet",
             vec![contract("greet", vec![], HirType::I32)],
         ));
-        // An `exception` that provides the body but implements a trait must
+        // An `exception` that provides the body but declares a trait must
         // be rejected outright — the trailing-tag layout means a trait call
         // would misread its first user field as the RTTI tag.
         let greet_fn = p.push_function(method_fn("Boom", "greet", vec![], HirType::I32));
@@ -809,7 +809,7 @@ mod tests {
     /// class's own `HeapOwned<User(class_id)>` reference type — not a
     /// literal type match. Without this, every trait method that returns
     /// or accepts `Self` would spuriously fail conformance on every
-    /// implementer.
+    /// declarer.
     #[test]
     fn test_self_typed_contract_slot_matches_implementing_class_reference() {
         let mut p = HirProgram::new();
@@ -823,7 +823,7 @@ mod tests {
         // the trait contract.
         let self_contract = contract("clone", vec![], HirType::User(iface_id));
         p.push_type(iface("Cloneable", vec![self_contract]));
-        // The implementer's own `clone` really returns `HeapOwned<Widget>`.
+        // The declarer's own `clone` really returns `HeapOwned<Widget>`.
         let clone_fn = p.push_function(method_fn(
             "Widget",
             "clone",
@@ -846,7 +846,7 @@ mod tests {
     }
 
     /// A class method that throws a checked exception the trait contract
-    /// does not declare is rejected (E0029) — an implementer may not throw
+    /// does not declare is rejected (E0029) — a declarer may not throw
     /// more than the contract promises.
     #[test]
     fn test_impl_throws_beyond_contract_emits_e0029() {
@@ -980,7 +980,7 @@ mod tests {
         assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
     }
 
-    /// A `Self`-typed contract slot is honoured only by the implementer's own
+    /// A `Self`-typed contract slot is honoured only by the declarer's own
     /// reference type. A method returning a different class's reference is refused,
     /// which is what makes the `Self` relaxation a remap rather than a wildcard.
     #[test]
@@ -1165,7 +1165,7 @@ fn main() : i32 {
         assert!(codes.contains(&ErrorCode::E0609), "{codes:?}");
     }
 
-    /// The implementer throws a checked exception its contract does not name; the
+    /// The declarer throws a checked exception its contract does not name; the
     /// caller reads only the contract's `!` set through the trait, so it is refused.
     #[test]
     fn test_trait_conformance_impl_throwing_beyond_the_contract_is_e0029() {

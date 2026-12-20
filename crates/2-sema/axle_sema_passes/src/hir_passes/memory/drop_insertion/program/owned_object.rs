@@ -16,8 +16,8 @@
 //! destructor. A trait-typed value (`Trait`) is the same ownership with the
 //! class erased: the object is a heap allocation this scope owns, but which
 //! destructor runs is a runtime fact. It is released by dispatching on the
-//! object's `__type_id` over the trait's implementers — [`OwnedObjectKind::Trait`]
-//! carries the trait that names that implementer closure.
+//! object's `__type_id` over the trait's declarers — [`OwnedObjectKind::Trait`]
+//! carries the trait that names that declarer closure.
 //!
 //! # Entry / exit invariants
 //!
@@ -37,7 +37,7 @@ pub(in super::super) enum OwnedObjectKind {
     /// it has one, then the release of the allocation.
     Class,
     /// A `Trait` value: dispatch on the object's `__type_id` over the
-    /// trait's implementer closure, running the concrete class's destructor
+    /// trait's declarer closure, running the concrete class's destructor
     /// (when it has one) then releasing the object.
     Trait(TypeId),
 }

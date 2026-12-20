@@ -606,8 +606,8 @@ parser folds `own` and `shared` onto the single boolean `StructField.is_shared`
 (`axle_parser/src/declarations/structs/class.rs`), and `type_def::lower_field`
 reads neither of them — it builds `HirField { name, ty, span,
 visibility }`. The dangerous case is refused rather than miscompiled: a field
-whose trait has a real class implementer is rejected by
-`hir_checks::trait_field_gate` (E0709), a field with no implementer by E0605, and
+whose trait has a real class declarer is rejected by
+`hir_checks::trait_field_gate` (E0709), a field with no declarer by E0605, and
 a boxed-value field (§5.11.5) is allowed — memory-safe, conservative leak — and
 `compile_pass/oop/primitive_to_trait_value_escaping.axle` is the guard of this last
 partition.
@@ -661,7 +661,7 @@ file-only text wrappers (`BufferedReader` /
 (`trait_field_gate`, E0709).
 **Docs**: `docs/internal/sema/` (trait typing), `docs/internal/memory/` (field ownership).
 **Repro**: `source : own InputStream` parses; the qualifier is lost at lowering.
-A field whose trait has a class implementer → E0709; with no implementer → E0605.
+A field whose trait has a class declarer → E0709; with no declarer → E0605.
 **What blocks**: the three-valued ownership exists neither in the AST nor in
 `lower_field`; the owning slice requires a destructor dispatched by RTTI for
 `HeapOwned(User(trait))`, so the borrowed slice (leak accepted) goes first.
@@ -867,13 +867,13 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    - **Depends on**: none.
 
 9. **A trait default whose trait was not known at reservation.**
-   A graft row now carries the trait id the reservation could name — a local trait declared above the implementer, or a dependency trait — so a call lowered **above** the class reads the contract (return type, arity, coercions) instead of the placeholder function, which has no body yet. Two shapes still fall back to the reserved function's signature:
-   - a local trait declared **below** the implementer (pass 1 has no id for it when the graft is reserved);
+   A graft row now carries the trait id the reservation could name — a local trait declared above the declarer, or a dependency trait — so a call lowered **above** the class reads the contract (return type, arity, coercions) instead of the placeholder function, which has no body yet. Two shapes still fall back to the reserved function's signature:
+   - a local trait declared **below** the declarer (pass 1 has no id for it when the graft is reserved);
    - a stdlib trait whose name lookup misses (the trait is synthesized under a name the reservation does not see).
    A generic trait's contract is deliberately not used: the graft's specialised body is the authority.
    - **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default.rs` (`defaulted_grafts`), `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default_metadata.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default_value.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`.
    - **Docs**: `docs/internal/sema/typing/traits-and-generics/traits.md`.
-   - **What blocks**: a trait declared below its implementer has no id at pass 1; a name lookup for a stdlib trait is not the id table's answer.
+   - **What blocks**: a trait declared below its declarer has no id at pass 1; a name lookup for a stdlib trait is not the id table's answer.
    - **Guard**: `tests/samples/compile_pass/trait_default_call_above_class.axle` for the fixed shape.
    - **Size**: S.
    - **Depends on**: none.
@@ -2049,7 +2049,7 @@ sister task is the one that would end the wait freezes. It routes like the netwo
 caller's buffer, which a task unmounted in the middle of a wait could free under the worker;
 the network pays a copy today for the same reason.
 
-`Condition.waitFor` / `waitForMillis` is a trait with no implementor: without a queue beneath
+`Condition.waitFor` / `waitForMillis` is a trait with no declarer: without a queue beneath
 it, a `signal` would be lost between the release of the lock and the parking; it stays
 refusable as long as the lock/condition pair is not addressable.
 
@@ -2204,7 +2204,7 @@ wired the day a user `Mutex<T>` API arrives.
 
 ### 5.13 Socket streams are handles, and need not be
 
-The failure is now readable: E0610 refuses the pair "a trait that a call dispatches + a handle implementer", whereas the combination surfaced from `module.verify()` naming a mangled symbol and neither the class nor the trait. The refusal is on the **pair** and not on the declaration, because `: Closeable` on `Socket` is legitimate and carries the E0511 leak check.
+The failure is now readable: E0610 refuses the pair "a trait that a call dispatches + a handle declarer", whereas the combination surfaced from `module.verify()` naming a mangled symbol and neither the class nor the trait. The refusal is on the **pair** and not on the declaration, because `: Closeable` on `Socket` is legitimate and carries the E0511 leak check.
 
 What remains is to make the refusal moot for the two classes that trigger it. `SocketInputStream` / `SocketOutputStream` are classed as handles by `declares_native_instance_method`, and the reasoning is circular: their only native instance method is `rawHandle`, which exists **only** because the class is a handle (“a handle class *is* its `i64`, so a body cannot name its own receiver”). Their `read` / `readBytes` / `skip` are pure Axle.
 

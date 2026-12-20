@@ -223,7 +223,7 @@ impl<'a> HirFunctionBuilder<'a> {
     }
 
     /// Mark the body as a default of `trait_id`, so a bare call it makes
-    /// to a method the implementer answers once per trait reaches
+    /// to a method the declarer answers once per trait reaches
     /// `trait_id`'s member.
     pub(in super::super) fn serving_trait(mut self, trait_id: Option<TypeId>) -> Self {
         self.serving_trait = trait_id;

@@ -5,7 +5,7 @@
 //! reach is closed: codegen emits a `switch` over exactly these rows, keyed on
 //! the receiver's `__type_id`, whose default arm aborts. Holding the rows turns
 //! [`CallEdge::TraitSlot`](crate::call::edge::CallEdge::TraitSlot) from an unknown
-//! callee into ordinary edges, one per implementer.
+//! callee into ordinary edges, one per declarer.
 //!
 //! Entry: the class and trait tables `hir_builder` produced. Exit: a pure
 //! value. Two derivations over one program agree, which is what lets a pass
@@ -77,7 +77,7 @@ fn build_row(program: &HirProgram, class_id: TypeId, iface: TypeId) -> Option<Ve
 }
 
 /// Every row a trait call can reach, gathered by trait: the implementing
-/// classes plus the coercion boxes lowered for header-less implementers.
+/// classes plus the coercion boxes lowered for header-less declarers.
 ///
 /// The box rows come from [`HirProgram::trait_box_rows`] because their class
 /// rows only reach the class tables in a later analysis; a reader scheduled
