@@ -1,12 +1,14 @@
 //! `CoroCreate` lowering — the async call site.
 //!
-//! Calling an `async fn` runs nothing: allocate the coroutine frame
+//! Calling an `async fn` starts its work: allocate the coroutine frame
 //! (`axle_spawn_args_alloc(sizeof %__AsyncFrame$f)`), stamp
 //! `__state = ASYNC_STATE_START` into word 0, move the evaluated
 //! arguments into the parameter fields (1..=N — the frame layout is
-//! sema's contract, codegen transcribes the indices), and register
+//! sema's contract, codegen transcribes the indices), register
 //! the resume function with `axle_coro_create`, which hands back the
-//! `Future<T>` i64 handle.
+//! `Future<T>` i64 handle, and run the first segment with `axle_coro_start`:
+//! the body executes in the caller up to its first wait, so the handle only
+//! collects the result.
 
 use axle_common::abi::{symbol, ASYNC_STATE_START};
 use axle_common::IntBits;
@@ -23,6 +25,7 @@ use crate::alloc::dtor;
 use crate::concurrency::raw_alloc::alloc_raw_struct;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use crate::runtime::call_builder::RuntimeCall;
 use crate::{read, ProgramCodegen};
 
 /// Lower an async call site: evaluate the arguments, then build the frame.
@@ -127,10 +130,14 @@ pub(crate) fn build_coro_frame_and_register<'ctx, 'hir>(
             .and(result_dtor_ptr),
         labels::LL_CORO_CREATE_CALL,
     )?;
-    cg.call_basic_value(
+    let handle = cg.call_basic_value(
         call,
         msg::runtime_basic_call_returned_void(symbol::CORO_CREATE),
-    )
+    )?;
+    RuntimeCall::new(cg, symbol::CORO_START)
+        .arg(handle)
+        .build(labels::LL_CORO_START_CALL)?;
+    Ok(handle)
 }
 
 /// Null every owned frame field, so the teardown's release is a no-op until the

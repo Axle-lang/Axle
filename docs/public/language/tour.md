@@ -1628,14 +1628,14 @@ async fn fetch(x : i32) : i32 {
 }
 
 fn main() : i32 {
-    let f : Future<i32> = fetch(1);  // nothing runs yet
+    let f : Future<i32> = fetch(1);  // runs up to its first wait
     return await f;                  // pumps the machine → 11
 }
 ```
 
-Calling an `async fn` runs no code: it registers a coroutine state machine
-and returns a `Future<T>`. `await` drives the cooperative event loop until
-that machine resolves. Nothing is blocked while it waits — the loop is free
+Calling an `async fn` runs its body up to the first wait and returns a
+`Future<T>`. `await` drives the cooperative event loop until that machine
+resolves. Nothing is blocked while it waits — the loop is free
 to advance every other pending coroutine.
 
 ### Reading the verb

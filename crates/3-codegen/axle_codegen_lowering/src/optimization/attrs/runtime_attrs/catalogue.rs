@@ -752,7 +752,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // Registers a frame and returns a handle: reads the frame arg, writes
     // allocator-private table state, runs no user code. The summary reaches no
     // `other` memory, so a caller global load stays live across the create —
-    // unlike `axle_coro_await`, which drives resumed coroutines.
+    // unlike `axle_coro_start` and `axle_coro_await`, which run coroutine
+    // bodies.
     (
         sym::CORO_CREATE,
         RuntimeAttrSet {
@@ -819,6 +820,17 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             cold: true,
+            memory: MemoryEffect::Unknown,
+            ..STUB
+        },
+    ),
+    // Runs the first segment of a coroutine body on the caller's stack: user
+    // code that writes any memory and frees, and may loop. The body's
+    // exception is captured into the handle, so nothing unwinds out of it.
+    (
+        sym::CORO_START,
+        RuntimeAttrSet {
+            nounwind: true,
             memory: MemoryEffect::Unknown,
             ..STUB
         },
@@ -1141,6 +1153,7 @@ mod tests {
     fn test_drive_user_code_rows_take_the_unbounded_verdict_without_willreturn() {
         for symbol in [
             sym::AWAIT,
+            sym::CORO_START,
             sym::CORO_AWAIT,
             sym::CORO_WAIT_FOR,
             sym::JOIN_STEP,

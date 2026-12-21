@@ -479,7 +479,7 @@ pub const AWAIT: &str = "axle_await";
 // `await` → coroutine or stackful entry).
 /// `axle_coro_create(resume_ptr, frame_ptr, frame_size, frame_drops,
 /// frame_drop_count, result_kind, result_dtor) -> i64` — register a
-/// lazily-pumped coroutine: `resume` is the state-machine function
+/// coroutine, which runs nothing until [`CORO_START`]: `resume` is the state-machine function
 /// (`i64 (*mut u8)`), `frame` the heap frame whose word 0 is the `__state`
 /// field. `frame_drops` / `frame_drop_count` describe the per-slot release
 /// shapes for an early drop, `result_kind` and `result_dtor` the settled
@@ -489,6 +489,11 @@ pub const AWAIT: &str = "axle_await";
 /// once — by the loop when the machine finishes or throws, or by
 /// [`CORO_CANCEL`] when it is dropped unfinished.
 pub const CORO_CREATE: &str = "axle_coro_create";
+/// `axle_coro_start(handle) -> void` — run the first segment of the coroutine
+/// [`CORO_CREATE`] just registered, on the caller's stack, up to its first
+/// wait. The outcome (a result, a raised exception, or a parked machine) is
+/// filed under `handle`; nothing is raised at the call.
+pub const CORO_START: &str = "axle_coro_start";
 /// `axle_coro_await(handle) -> i64` — drive the event loop until the
 /// handle resolves and return the widened result. The coroutine engine
 /// behind the `axle_await` door; codegen calls it directly only from a

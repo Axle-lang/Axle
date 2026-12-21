@@ -118,6 +118,24 @@ pub(crate) fn run_one_round() -> bool {
     progressed
 }
 
+/// Run the first segment of the coroutine `id` now, on the caller's stack, up to
+/// its first wait, and file the outcome under its handle: a result, a captured
+/// exception, or a machine parked on what it waits for.
+///
+/// The call site of an `async fn` goes through here, so the body's statements
+/// before its first wait run at the call, in the caller's order. A row that is
+/// not a coroutine, or is already running, is left as it is.
+pub(crate) fn start_one(id: i64) {
+    let Some(coro) = with_tasks(|table| table.take_runnable_coro(id)).flatten() else {
+        return;
+    };
+    let outcome = resume_one(coro);
+    let cancelled = settle_pass(vec![(id, outcome)], CancelCheck::Check);
+    for gone in cancelled {
+        gone.release();
+    }
+}
+
 /// Resume one machine with the table released and tear its frame down when it
 /// finished or raised.
 fn resume_one(coro: RunnableCoro) -> ResumeOutcome {

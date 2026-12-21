@@ -354,14 +354,14 @@ src/
     env_layout.rs                             29
     mod.rs                                    30
     tests.rs                                 249  [test]
-  concurrency/                              3891  (25 files)
+  concurrency/                              3898  (25 files)
     abi64_map.rs                             111
     args_block.rs                            118
     args_plan.rs                             158
     array_drop.rs                            112
     await_op.rs                              243
     contract_tests.rs                        908  [test]
-    coro_create.rs                           160
+    coro_create.rs                           167
     discard.rs                               235
     discard_tests.rs                         368
     drop_table.rs                            219
@@ -492,12 +492,12 @@ src/
     prof_hooks.rs                            107
     return_policy.rs                          66
     tests.rs                                 969  [test]
-  labels/                                   1715  (21 files)
+  labels/                                   1716  (21 files)
     access.rs                                 43
     aggregates.rs                            166
     allocation.rs                            183
     builtins.rs                               80
-    concurrency.rs                           142
+    concurrency.rs                           143
     control_flow.rs                          128
     conversions.rs                            42
     exceptions.rs                             88
@@ -585,9 +585,9 @@ src/
     cmp/                                     360  (2 files)
       nullable.rs                            174
       strings.rs                             186
-  optimization/                             5924  (39 files)
+  optimization/                             5946  (39 files)
     mod.rs                                    28
-    attrs/                                  4221  (19 files)
+    attrs/                                  4243  (19 files)
       call_conv.rs                            72
       inline_hint.rs                          92
       memory_effect.rs                        66
@@ -603,12 +603,12 @@ src/
         nullness.rs                           49
         ref_attrs.rs                          48
         walk.rs                              128
-      runtime_attrs/                        3334  (5 files)
-        catalogue.rs                        1026
+      runtime_attrs/                        3356  (5 files)
+        catalogue.rs                        1038
         hoist_tests.rs                       189  [test]
         mod.rs                                27
         plan.rs                              217
-        plan_tests.rs                       2064
+        plan_tests.rs                       2074
     intrinsics/                              410  (6 files)
       assume.rs                               48
       fast_math.rs                            49

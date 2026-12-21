@@ -5,6 +5,7 @@
 //! ```text
 //!   axle_coro_create(resume, frame, size, drops, n,
 //!                     result_kind, result_dtor)      -> i64  register a machine
+//!   axle_coro_start(handle)                -> void  run the first segment now
 //!   axle_coro_await(handle)                -> i64   wait until done
 //!   axle_coro_is_done(handle)            -> bool  non-driving readiness peek
 //!   axle_coro_wait_for(handle, ms)       -> bool  wait with a deadline
@@ -34,7 +35,7 @@
 //!
 //! | Module | Contents |
 //! |---|---|
-//! | [`create`] | `axle_coro_create`, `axle_timer_create`, `axle_coro_is_done`, `saturating_deadline` |
+//! | [`create`] | `axle_coro_create`, `axle_coro_start`, `axle_timer_create`, `axle_coro_is_done`, `saturating_deadline` |
 //! | [`types`] | `CoroTask`, `ResultDrop`, `SlotDrop`, `THREAD_POLL_TICK`; re-exports `StashedException` and `RESUMING`/`PARK_DEP` from below |
 //! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
 //! | [`offload`] | `OffloadOutcome`, `register_offload`, the elastic worker pool |

@@ -79,8 +79,7 @@ These modifiers span **three orthogonal channels** — keep them distinct:
 ### `async fn`
 
 The body is rewritten into a coroutine state machine
-(`concurrency/async_lowering`). Calling it mints a `Future<T>` and
-runs nothing; `await` drives the cooperative event loop of the awaiting thread,
+(`concurrency/async_lowering`). Calling it runs the body up to its first wait and mints a `Future<T>`; `await` drives the cooperative event loop of the awaiting thread,
 where several machines interleave. Another thread runs its own loop over its own
 task table and reactor.
 

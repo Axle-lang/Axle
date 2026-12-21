@@ -12,10 +12,26 @@ use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, with_tasks};
 
 use super::types::{self, CoroTask, PARK_DEP, RESUMING};
+use crate::coro_round;
 
-/// Register a coroutine and return its `Future<T>` handle. Lazy: nothing runs
-/// until some `await` enters the event loop — once it does, every registered
-/// machine advances.
+/// Run the first segment of the coroutine `handle` on the caller's stack, up to
+/// its first wait. Called once by the call site, right after
+/// [`axle_coro_create`] returned `handle`; the outcome is filed under the handle,
+/// so a body that throws before it waits surfaces at the `await`, never here.
+///
+/// # Safety
+///
+/// `handle` is the one [`axle_coro_create`] just returned on this thread: the
+/// frame it names is whole and has not been resumed.
+#[no_mangle]
+pub unsafe extern "C" fn axle_coro_start(handle: i64) {
+    coro_round::start_one(handle);
+}
+
+/// Register a coroutine and return its `Future<T>` handle. Registering runs
+/// nothing: the call site follows it with [`axle_coro_start`], and every later
+/// `await` that enters the event loop advances the machine from where it
+/// stopped.
 ///
 /// `result_kind` is one of the `axle_common::abi::ASYNC_DROP_*`
 /// discriminants codegen reads off sema's `HirFunction::async_result_drop`;

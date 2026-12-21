@@ -331,6 +331,28 @@ impl TaskTable {
         }
     }
 
+    /// Take the one coroutine `id` for its first segment, marking it running.
+    /// `None` for anything else — a row that is not a coroutine, or one already
+    /// running. The id stays in the runnable queue: the next drain skips it
+    /// while it runs, and a settled row is no longer a coroutine there.
+    pub(crate) fn take_runnable_coro(&mut self, id: i64) -> Option<RunnableCoro> {
+        match self.map.get_mut(&id) {
+            Some(TaskEntry::Coro(c)) if !c.running => Some(RunnableCoro::taking(id, c)),
+            Some(
+                TaskEntry::Coro(_)
+                | TaskEntry::Thread(_)
+                | TaskEntry::Done { .. }
+                | TaskEntry::Timer { .. }
+                | TaskEntry::Io(_)
+                | TaskEntry::Offload(_)
+                | TaskEntry::Handoff { .. }
+                | TaskEntry::Stackful(_)
+                | TaskEntry::OnLoan,
+            )
+            | None => None,
+        }
+    }
+
     /// Drain the runnable coroutines under the caller's single borrow into
     /// `batch`, marking each `running = true` in place. `batch` is emptied
     /// first: it is this pass's batch, not a tail to append to. One pass: a
@@ -342,18 +364,7 @@ impl TaskTable {
         // batch, with no intermediate list of ids.
         let Self { runnable, map, .. } = self;
         batch.extend(runnable.drain(..).filter_map(|id| match map.get_mut(&id) {
-            Some(TaskEntry::Coro(c)) if !c.running => {
-                c.running = true;
-                Some(RunnableCoro {
-                    id,
-                    resume: c.resume,
-                    frame: c.frame,
-                    frame_size: c.frame_size,
-                    frame_drops: c.frame_drops,
-                    frame_drop_count: c.frame_drop_count,
-                    result_drop: c.result_drop,
-                })
-            }
+            Some(TaskEntry::Coro(c)) if !c.running => Some(RunnableCoro::taking(id, c)),
             Some(
                 TaskEntry::Coro(_)
                 | TaskEntry::Thread(_)

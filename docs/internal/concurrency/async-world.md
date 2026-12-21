@@ -10,8 +10,12 @@ coroutine costs a heap frame and no stack, so thousands can wait at once.
 its frame through `axle_coro_create`. The runtime's event loop resumes each
 machine until it next suspends or ends.
 
-Calling an `async fn` runs nothing. It registers a coroutine state machine
-in **this thread's** task table and returns a `Future<T>` handle. `await t`
+Calling an `async fn` registers a coroutine state machine in **this thread's**
+task table, runs its first segment at once on the caller's stack
+(`axle_coro_start`, up to the first wait), and returns a `Future<T>` handle.
+A body that never waits has finished when the call returns, and a throw before
+the first wait is held in the handle, surfacing at the `await` like any other.
+`await t`
 enters the cooperative **event loop** of the awaiting thread: every machine
 registered there advances round-robin, each running to its next suspension
 point, so N coroutines interleave on that one thread. Another OS thread runs
@@ -186,8 +190,9 @@ store i32 %arg, ptr (gep %frame, 1)
 %fut = call i64 @axle_coro_create(ptr @fetch, ptr %frame, i64 sizeof, …)
 ```
 
-The frame ownership transfers to the task table. The runtime calls
-`resume(frame)` each round; the `__state` field drives the dispatch.
+The frame ownership transfers to the task table. `axle_coro_start(%fut)` then
+calls `resume(frame)` once, on the caller's stack; the runtime calls it again
+each round, and the `__state` field drives the dispatch.
 
 See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
 

@@ -13,16 +13,18 @@ thread.
 
 ## How a coroutine works
 
-Calling an `async fn` **allocates a frame and returns immediately**. The body
-starts only when an `await` enters the event loop.
+Calling an `async fn` **starts its work**. The body runs in the caller, up to
+the first `await` that has to wait, and the call then returns the handle. A body
+that never waits has finished by then, and its handle is already resolved. The
+rest of a body that did wait runs when the thread next enters the event loop.
 
 This is where it differs from `spawn`. Both hand back the same `Future<T>`,
 but the two behave differently:
 
 | | `async fn` (coroutine) | `spawn f()` (task) |
 |---|---|---|
-| Starts running | when its thread next enters the event loop (any `await` on that thread) | at once, on a carrier |
-| If the thread never enters the loop | never runs | runs to its end anyway |
+| Starts running | at the call, in the caller, up to its first wait | at once, on a carrier |
+| If the thread never enters the loop | stops at its first wait | runs to its end anyway |
 | Frame | heap frame, moved by the state machine | its own stack |
 | Cancelled by `.timeout(ms)` | yes | no: the caller stops waiting |
 
@@ -34,7 +36,7 @@ async fn greet(name : string) : string {
 }
 
 fn main() : i32 {
-    let f : Future<string> = greet("world");   // registered: the body has not run
+    let f : Future<string> = greet("world");   // ran up to the sleep, then returned
     let s : string = await f;                  // the loop drives it to the end
     println(s);
     return 0;

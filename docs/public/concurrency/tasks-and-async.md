@@ -192,10 +192,11 @@ else, collect it". You get a real stack for it, a handle you settle with
 
 ### Async world: a state machine the loop drives
 
-An `async fn` body compiles to a **coroutine state machine**. Calling it does
-nothing except allocate a frame and return a `Future<T>`. The body starts only
-when an `await` enters the **event loop**. That loop is a scheduler on the
-calling thread, and it drives every live machine in round-robin.
+An `async fn` body compiles to a **coroutine state machine**. Calling it runs
+the body in the caller up to the first `await` that has to wait, then returns a
+`Future<T>`. The rest of the body runs when an `await` enters the **event loop**.
+That loop is a scheduler on the calling thread, and it drives every live machine
+in round-robin.
 
 When a machine reaches an `await`, it **suspends**. It saves its locals into the
 heap frame and yields to the scheduler, which picks up the next ready machine.

@@ -15,7 +15,7 @@ use axle_common::lang::exception_name;
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
 
 use super::consume::axle_coro_cancel;
-use super::create::axle_coro_create;
+use super::create::{axle_coro_create, axle_coro_start};
 use super::join::{
     axle_join_begin, axle_join_count, axle_join_finish, axle_join_results, axle_join_step,
 };
@@ -81,6 +81,79 @@ fn fresh_frame(words: i64) -> *mut u8 {
         *(f as *mut i64) = ASYNC_STATE_START;
         f
     }
+}
+
+/// Set by the first segment of [`marks_then_finishes`].
+static FIRST_SEGMENT_RAN: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn marks_then_finishes(frame: *mut u8) -> i64 {
+    FIRST_SEGMENT_RAN.store(true, Ordering::SeqCst);
+    // SAFETY: word 0 of the frame is the `__state` field.
+    unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
+    7
+}
+
+/// The first segment of a machine runs at `axle_coro_start`, before anything
+/// awaits it, and a machine that never waits is resolved by the time the call
+/// returns.
+#[test]
+fn test_coro_start_runs_the_first_segment_before_any_await() {
+    let _guard = serialize();
+    FIRST_SEGMENT_RAN.store(false, Ordering::SeqCst);
+    // SAFETY: a fresh frame of the size the machine reads, owned by the table.
+    unsafe {
+        let handle = axle_coro_create(
+            marks_then_finishes,
+            fresh_frame(1),
+            8,
+            ptr::null(),
+            0,
+            0,
+            None,
+        );
+        assert!(
+            !FIRST_SEGMENT_RAN.load(Ordering::SeqCst),
+            "registering a coroutine runs nothing"
+        );
+        axle_coro_start(handle);
+        assert!(
+            FIRST_SEGMENT_RAN.load(Ordering::SeqCst),
+            "the first segment did not run at the start"
+        );
+        assert!(
+            axle_coro_is_done(handle),
+            "a machine that never waits is resolved after its start"
+        );
+        assert_eq!(axle_coro_await(handle), 7);
+    }
+}
+
+/// A machine that yields at its first wait is left parked by the start, and the
+/// loop finishes it from where it stopped.
+#[test]
+fn test_coro_start_leaves_a_waiting_machine_for_the_loop() {
+    let _guard = serialize();
+    // SAFETY: frames of the sizes the two machines read, owned by the table.
+    unsafe {
+        let dep = axle_coro_create(one_state_resume, fresh_frame(1), 8, ptr::null(), 0, 0, None);
+        let frame = fresh_frame(3);
+        *(frame as *mut i64).add(2) = dep;
+        let outer = axle_coro_create(guarded_resume, frame, 24, ptr::null(), 0, 0, None);
+        axle_coro_start(outer);
+        assert!(
+            !axle_coro_is_done(outer),
+            "a machine that has more to do is not done after its first segment"
+        );
+        assert_eq!(axle_coro_await(outer), 42);
+    }
+}
+
+/// A handle that is no coroutine of this thread is left alone.
+#[test]
+fn test_coro_start_ignores_a_handle_that_is_no_coroutine() {
+    let _guard = serialize();
+    // SAFETY: the handle names nothing in this thread's table.
+    unsafe { axle_coro_start(0) };
 }
 
 #[test]

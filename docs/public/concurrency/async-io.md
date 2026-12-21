@@ -214,8 +214,8 @@ fn echoServer(port : i32) : void ! IOException {
     srv.bind();
     while (true) {
         let peer : Socket = await srv.acceptAsync();
-        echoClient(peer);   // registers a coroutine; does NOT await it here.
-                            // The loop drives it automatically.
+        echoClient(peer);   // runs up to its first wait, and is not awaited here.
+                            // The loop drives the rest automatically.
     }
 }
 
