@@ -57,7 +57,7 @@ fn acceptRound() : i32 ! IOException {
     await c;
     var got : i32 = 3;
     try {
-        got = a.timeout(5000);
+        got = await a.timeout(5000);
     } catch t : TimeoutException {
         return 3;
     }
@@ -75,7 +75,7 @@ fn readRound() : i32 ! IOException {
     await c;
     var got : i32 = 5;
     try {
-        got = r.timeout(5000);
+        got = await r.timeout(5000);
     } catch t : TimeoutException {
         got = 5;
     }

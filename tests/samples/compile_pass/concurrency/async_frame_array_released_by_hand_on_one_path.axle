@@ -32,12 +32,12 @@ async fn holds(v : i64, early : bool, naps : i64) : i64 {
 fn main() : i32 {
     try {
         let by_hand : Future<i64> = holds(7, true, 1);
-        if (by_hand.timeout(5000) != 7) {
+        if (await by_hand.timeout(5000) != 7) {
             return 1;
         }
 
         let by_scope : Future<i64> = holds(7, false, 1);
-        if (by_scope.timeout(5000) != 8) {
+        if (await by_scope.timeout(5000) != 8) {
             return 2;
         }
 
@@ -45,7 +45,7 @@ fn main() : i32 {
         for (i of 0..32) {
             try {
                 let slow : Future<i64> = holds(i as i64, i % 2 == 0, 10000);
-                let never : i64 = slow.timeout(1);
+                let never : i64 = await slow.timeout(1);
             } catch t : TimeoutException {
                 cancelled = cancelled + 1;
             }

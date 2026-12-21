@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(
             timeout_expr().suspension_point(),
             SuspensionKind::LeavesFrame,
-            "`.timeout(ms)` IS the await-with-deadline — the frame goes with it"
+            "`await h.timeout(ms)` is the await-with-deadline — the frame goes with it"
         );
     }
 

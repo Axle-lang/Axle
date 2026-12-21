@@ -68,7 +68,7 @@ on its block and traded with the thread's cells at the switch (see
 `concurrency/task/`).
 
 The reason: a drive loop can be reached from inside a coroutine resume (an
-unsegmented `f.timeout(ms)` or a ternary `await` stays inline in the machine).
+unsegmented `await f.timeout(ms)` or a ternary `await` stays inline in the machine).
 A task entered under that machine's id would have its own `axle_coro_is_done`
 record a park dependency for a machine that never awaited the handle.
 

@@ -77,9 +77,9 @@ fn main() : i32 {
 
         var echoed : i32 = 0;
         for (i of 0..4) {
-            echoed = echoed + clients[i].timeout(ROUND_TRIP_DEADLINE_MS);
+            echoed = echoed + await clients[i].timeout(ROUND_TRIP_DEADLINE_MS);
         }
-        let handled : i32 = handlers.timeout(ROUND_TRIP_DEADLINE_MS);
+        let handled : i32 = await handlers.timeout(ROUND_TRIP_DEADLINE_MS);
         srv.close();
 
         if (echoed != 4) { return 1; }

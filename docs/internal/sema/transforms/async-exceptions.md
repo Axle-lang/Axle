@@ -153,7 +153,7 @@ result cannot name that argument (see
 park-or-drive rule as `await`. It resolves to the value, or it throws
 `TimeoutException` when the deadline elapses. `TimeoutException` is declared in
 `crates/5-stdlib/axle_stdlib/axle/lang/lang.axle`. The expiry raises through the
-same post-call poll as any other throw, so a `try`/`catch` around `f.timeout(ms)`
+same post-call poll as any other throw, so a `try`/`catch` around `await f.timeout(ms)`
 catches it with no second channel.
 
 What happens to the work on expiry depends on the backing:

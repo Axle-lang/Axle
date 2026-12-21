@@ -52,7 +52,7 @@ fn viaAwait(ctr : Shared<Counter>) : i32 {
 fn viaTimeout(ctr : Shared<Counter>) : i32 {
     let f : Future<Payload> = spawn make(2, ctr);
     try {
-        let p : Payload = f.timeout(60000);
+        let p : Payload = await f.timeout(60000);
         return p.v;
     } catch e : TimeoutException {
         return 0;

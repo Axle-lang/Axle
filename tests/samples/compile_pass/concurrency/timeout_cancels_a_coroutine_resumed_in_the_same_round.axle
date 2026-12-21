@@ -27,7 +27,7 @@ async fn worker(started : AtomicI32, finished : AtomicI32) : i32 {
 
 async fn watcher(target : Future<i32>) : i32 {
     try {
-        let v : i32 = target.timeout(1);
+        let v : i32 = await target.timeout(1);
         return 1;
     } catch e : TimeoutException {
         return 0;

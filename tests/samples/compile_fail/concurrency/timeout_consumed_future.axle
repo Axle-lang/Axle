@@ -8,7 +8,7 @@ fn work() : i32 {
 
 fn main() : i32 {
     let f : Future<i32> = spawn work();
-    let a : i32 = f.timeout(2000);
-    let b : i32 = f.timeout(2000);
+    let a : i32 = await f.timeout(2000);
+    let b : i32 = await f.timeout(2000);
     return a + b;
 }

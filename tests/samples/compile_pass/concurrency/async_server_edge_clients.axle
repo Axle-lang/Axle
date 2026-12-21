@@ -131,9 +131,9 @@ fn main() : i32 {
 
         var ok : i32 = 0;
         for (i of 0..6) {
-            ok = ok + clients[i].timeout(ROUND_TRIP_DEADLINE_MS);
+            ok = ok + await clients[i].timeout(ROUND_TRIP_DEADLINE_MS);
         }
-        let accepted : i32 = served.timeout(ROUND_TRIP_DEADLINE_MS);
+        let accepted : i32 = await served.timeout(ROUND_TRIP_DEADLINE_MS);
         srv.close();
 
         // Five connections carried a payload (0..3 and 5); the silent one did

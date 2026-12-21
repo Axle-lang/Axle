@@ -21,7 +21,7 @@ fn main() : i32 {
         // Completion: the join reclaims its collector and nulls the slot.
         let fast : Future<i32>[] = [ linger(1, 1), linger(2, 1), linger(3, 1) ];
         let done : Future<i32[]> = Async::all(fast);
-        let got : i32[] = done.timeout(5000);
+        let got : i32[] = await done.timeout(5000);
         if (got[0] + got[1] + got[2] != 6) { return 1; }
 
         // Cancellation: every child out-sleeps the budget, so `.timeout`
@@ -30,8 +30,8 @@ fn main() : i32 {
         for (i of 0..32) {
             try {
                 let slow : Future<i32>[] = [ linger(1, 10000), linger(2, 10000) ];
-                let all : Future<i32[]> = Async::all(slow);
-                let never : i32[] = all.timeout(1);
+                let joined : Future<i32[]> = Async::all(slow);
+                let never : i32[] = await joined.timeout(1);
             } catch t : TimeoutException {
                 cancelled = cancelled + 1;
             }

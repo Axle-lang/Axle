@@ -80,7 +80,7 @@ fn inTheHoldersFrame(ctr : Shared<Counter>) : i32 {
     let g : Future<Node> = spawn child(h);
     var total : i32 = n.v;
     try {
-        let m : Node = g.timeout(60000);
+        let m : Node = await g.timeout(60000);
         total = total + m.v;
     } catch e : TimeoutException {
         return 5;

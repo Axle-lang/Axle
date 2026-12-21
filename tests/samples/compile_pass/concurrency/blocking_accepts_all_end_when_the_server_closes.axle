@@ -59,8 +59,8 @@ fn main() : i32 ! IOException {
 
     var accepted : i32 = 0;
     try {
-        accepted = accepted + first.timeout(3000);
-        accepted = accepted + second.timeout(3000);
+        accepted = accepted + await first.timeout(3000);
+        accepted = accepted + await second.timeout(3000);
     } catch t : TimeoutException {
         return 3;
     }

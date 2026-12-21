@@ -62,7 +62,7 @@ fn main() : i32 {
     // while its owned string is live; the cancel path frees it.
     let n : Future<i32> = never();
     try {
-        let g : i32 = n.timeout(20);
+        let g : i32 = await n.timeout(20);
         return 3;
     } catch e : TimeoutException {
         total = total + 1; // 42

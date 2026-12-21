@@ -1648,13 +1648,14 @@ whose verb blocks:
 
 | Handle | Mint | Consume | Also | Carried by |
 |---|---|---|---|---|
-| `Future<T>` | `spawn f(args)` | `await t` | `t.isAlive()` — non-driving peek · `t.timeout(ms)` — bounded wait, returns `T` | A stack from the thread's pool |
-| `Future<T>` | call an `async fn` | `await t` | `t.isAlive()` · `t.timeout(ms)` | A saved state machine on the heap |
+| `Future<T>` | `spawn f(args)` | `await t` | `t.isAlive()` — non-driving peek · `await t.timeout(ms)` — bounded wait, returns `T` | A stack from the thread's pool |
+| `Future<T>` | call an `async fn` | `await t` | `t.isAlive()` · `await t.timeout(ms)` | A saved state machine on the heap |
 | `Thread` | `Thread::run(f, args…)`, or `Thread::create(f, args…)` then `t.run()` | `t.join()` | `t.isAlive()` | A real platform thread |
 
-`t.timeout(ms)` is **not** an `await`: it waits for the handle with a
-deadline and returns the value directly, throwing `TimeoutException` on
-expiry. Writing `await t.timeout(ms)` is a type error. On expiry a coroutine
+`await t.timeout(ms)` waits for the handle with a deadline and returns the
+value, throwing `TimeoutException` on expiry. `.timeout(ms)` bounds the wait
+and `await` waits, so the call is written as the operand of an `await`: without
+it the call is refused (**E0728**). On expiry a coroutine
 is cancelled, while a `spawn`ed task runs on to its end with nobody waiting
 for its value.
 
@@ -1840,7 +1841,7 @@ states is enforced at compile time unless marked otherwise.
 | `Thread` without an import | Refused (undefined type) | `use std::concurrent::Thread;` — it is not a prelude word |
 | A short module spelling that matches two modules | Refused (**E0014**) | Write the full module path |
 | `Future` consumed with `.join()`, or `Thread` with `await` | Refused (**E0719**) | Use `await` on a `Future<T>`; `.join()` on a `Thread` |
-| `await` applied to `t.timeout(ms)` | Refused (type error) | `t.timeout(ms)` already yields the value |
+| `t.timeout(ms)` without an `await` | Refused (**E0728**) | Write `await t.timeout(ms)` |
 
 ---
 

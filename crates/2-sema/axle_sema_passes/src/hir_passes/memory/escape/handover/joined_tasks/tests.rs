@@ -224,7 +224,7 @@ fn test_joined_launch_a_timed_wait_is_not_a_join() {
         "fn probe() : i32 {
     let c : Cell = new Cell();
     let f : Future<i32> = spawn read(c);
-    return f.timeout(50) + c.n;
+    return await f.timeout(50) + c.n;
 }",
     );
     assert_eq!(verdict, AllocEscape::Escapes);

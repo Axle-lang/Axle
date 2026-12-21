@@ -270,9 +270,10 @@ pub enum ErrorCode {
     /// coroutine overhead for nothing.
     E0726,
     /// `await` on a non-`Future` operand — `await` peels `Future<T>` only, so
-    /// awaiting an already-resolved value (e.g. the result of
-    /// `fut.timeout(ms)`) or any non-awaitable would emit a coroutine resume
-    /// over a value with no future handle.
+    /// awaiting an already-resolved value or any non-awaitable would emit a
+    /// coroutine resume over a value with no future handle. Also a
+    /// `.timeout(ms)` that is not the operand of an `await`: the deadline
+    /// bounds a wait that nothing performs.
     E0728,
     /// `spawn` / `await` of a value whose result type cannot ride the uniform `i64` handle ABI —
     /// the spawn thunk widens the target's return to `i64` and `await` narrows it back, so a SIMD

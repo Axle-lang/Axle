@@ -91,7 +91,7 @@ fn completes() : i32 {
 
 fn cancel(f : Future<i32>) : i32 {
     try {
-        let never = f.timeout(1);
+        let never = await f.timeout(1);
         return 6;
     } catch t : TimeoutException {
         return 0;

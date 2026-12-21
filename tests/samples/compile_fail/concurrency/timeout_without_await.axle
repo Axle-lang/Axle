@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0728
+// `.timeout(ms)` bounds a wait, and `await` is the word that waits: a deadline
+// written without the `await` waits for nothing and is refused.
+async fn work() : i32 {
+    await Async::sleep(1);
+    return 7;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = work();
+    let v : i32 = f.timeout(100);
+    return v;
+}

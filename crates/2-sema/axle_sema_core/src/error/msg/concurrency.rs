@@ -56,8 +56,7 @@ impl SemanticError {
         "`await` needs a `Future<T>`, but this value is a `{found}`",
         label = "not a future",
         hint = "Only a call to an `async fn` or a `spawn` yields a `Future<T>`. A \
-                value that is already resolved, such as the result of \
-                `t.timeout(ms)`, needs no `await`."
+                value that is already resolved needs no `await`."
     );
 
     def_error!(
@@ -82,9 +81,17 @@ impl SemanticError {
     def_error!(
         timeout_arity(got: usize) = E0006,
         "`timeout` takes one argument, the time in milliseconds, but got {got}",
-        hint = "Write `t.timeout(500)` — it yields the handle's value, or \
+        hint = "Write `await t.timeout(500)` — it yields the handle's value, or \
                 throws `TimeoutException` on expiry (catch it with \
                 `try`/`catch`)."
+    );
+
+    def_error!(
+        timeout_without_await() = E0728,
+        "`.timeout(ms)` bounds a wait, and nothing here waits for it",
+        label = "a deadline with no `await`",
+        hint = "Write `await t.timeout(500)`: `await` is the one word that waits, \
+                and `.timeout(ms)` gives it the deadline."
     );
 
     def_error!(
@@ -107,7 +114,8 @@ impl SemanticError {
         future_method_not_found(method: &str) = E0001,
         "`Future<T>` has no method `{method}`",
         hint = "A future is consumed with `await`. Its other methods are the \
-                non-consuming `.isAlive()` and the bounded `.timeout(ms)`."
+                non-consuming `.isAlive()` and `.timeout(ms)`, the deadline an \
+                `await` waits for (`await t.timeout(ms)`)."
     );
 
     def_error!(

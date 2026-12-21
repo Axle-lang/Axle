@@ -459,7 +459,7 @@ The compiler enforces four rules:
   another task parks the *task* and gives its thread to the next one.
 - **Shared state is explicit.** `synchronized (x) { … }` for a section, atomics for a
   single value, channels to stream from one task to another.
-- **A handle is consumed once.** `await f`, `f.timeout(ms)` and `await Async::all(fs)` each
+- **A handle is consumed once.** `await f`, `await f.timeout(ms)` and `await Async::all(fs)` each
   consume it; `Async::all` turns an array of futures into one array of results,
   in order.
 

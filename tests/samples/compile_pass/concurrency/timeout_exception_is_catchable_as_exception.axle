@@ -16,7 +16,7 @@ fn main() : i32 {
     var caught : bool = false;
     try {
         let f : Future<i32> = never(10000);
-        let got : i32 = f.timeout(1);
+        let got : i32 = await f.timeout(1);
         return 1;
     } catch e : Exception {
         caught = true;

@@ -46,7 +46,7 @@ fn main() : i32 {
         try {
             try {
                 let slow : Future<i32> = throwsLater(keep, 10000);
-                let never : i32 = slow.timeout(1);
+                let never : i32 = await slow.timeout(1);
             } catch t : TimeoutException {
                 cancelled = cancelled + 1;
             }

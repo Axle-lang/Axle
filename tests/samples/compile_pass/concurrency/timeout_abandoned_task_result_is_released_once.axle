@@ -48,7 +48,7 @@ fn main() : i32 ! InterruptedException {
     let t : Future<Payload> = spawn late(ch, done, ctr);
     var expired : bool = false;
     try {
-        let p : Payload = t.timeout(10);
+        let p : Payload = await t.timeout(10);
         if (p.v != 0) { return 1; }
     } catch e : TimeoutException {
         expired = true;

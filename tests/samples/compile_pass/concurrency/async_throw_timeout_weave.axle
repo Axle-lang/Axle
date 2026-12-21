@@ -57,7 +57,7 @@ fn main() : i32 ! ArithmeticException {
     //    `.timeout()` raises a TimeoutException instead.
     let lateF : Future<i32> = throwsLate();
     try {
-        let g : i32 = lateF.timeout(20);
+        let g : i32 = await lateF.timeout(20);
         return 4; // unreachable (should time out)
     } catch e : TimeoutException {
         total = total + 1; // 31
@@ -67,7 +67,7 @@ fn main() : i32 ! ArithmeticException {
     //    so `.timeout()` re-raises the ArithmeticException, not a timeout.
     try {
         let h0 : Future<i32> = throwsSoon(0);
-        let h : i32 = h0.timeout(5000);
+        let h : i32 = await h0.timeout(5000);
         return 5; // unreachable (should re-raise)
     } catch e : ArithmeticException {
         total = total + 9; // 40

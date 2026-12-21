@@ -658,11 +658,11 @@ src/
     invariants.rs                            240
     mod.rs                                    26
     node_id_uniqueness.rs                     67
-  pretty/                                   1765  (8 files)
+  pretty/                                   1766  (8 files)
     mod.rs                                   193
-    hir_dump/                               1572  (7 files)
+    hir_dump/                               1573  (7 files)
       decisions.rs                           102
-      expr.rs                                349
+      expr.rs                                350
       forms.rs                               248
       loops.rs                                90
       mod.rs                                 324

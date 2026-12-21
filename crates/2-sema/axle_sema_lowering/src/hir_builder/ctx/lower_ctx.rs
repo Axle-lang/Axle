@@ -139,6 +139,13 @@ pub(crate) struct LowerCtx {
     /// The copy and transfer functions synthesised for the structs a `copy`
     /// or an `own` named, and the copies whose body is still owed.
     pub(crate) value_gestures: ValueGestureFns,
+
+    /// The span of the expression an `await` is currently lowering as its
+    /// operand. A `.timeout(ms)` call bounds a wait only when it is that
+    /// operand, so the method arm compares its own span against this one.
+    /// Written by `await_expr` around the lowering of its operand, `None`
+    /// everywhere else.
+    pub(in crate::hir_builder) awaited_operand: Option<axle_diagnostics::Span>,
 }
 
 impl LowerCtx {
@@ -158,6 +165,7 @@ impl LowerCtx {
             crate_ctx: CrateCtx::default(),
             current_module: Default::default(),
             value_gestures: ValueGestureFns::default(),
+            awaited_operand: None,
         }
     }
 

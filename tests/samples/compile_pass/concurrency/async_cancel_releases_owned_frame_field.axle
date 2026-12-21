@@ -35,7 +35,7 @@ fn main() : i32 {
         // Completion: the body runs its own release, and the teardown that
         // follows must not run a second one.
         let done : Future<i64> = holds(7, 1);
-        let got : i64 = done.timeout(5000);
+        let got : i64 = await done.timeout(5000);
         if (got != 21) { return 1; }
 
         // Cancellation: the body never reaches its release, so the frame
@@ -44,7 +44,7 @@ fn main() : i32 {
         for (i of 0..64) {
             try {
                 let slow : Future<i64> = holds(i as i64, 10000);
-                let never : i64 = slow.timeout(1);
+                let never : i64 = await slow.timeout(1);
             } catch t : TimeoutException {
                 cancelled = cancelled + 1;
             }

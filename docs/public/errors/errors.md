@@ -138,7 +138,7 @@ The catalogue is organised by concern, not by phase:
 | `E0719`         | Wrong concurrency verb — `.join()` on a `Future<T>`, which is consumed with `await`, or `await` on a `Thread`, which is consumed with `.join()`. Refused at compile time, in both directions |
 | `E0720`         | Top-level `const` / `let` with a missing or non-constant initialiser (the initialiser must be a literal, an operator over constants or the name of another constant; a call or a cycle is refused) |
 | `E0721`–`E0726` | Async structural gates inside an `async fn` body — `await` in a loop / in `defer`-`try`-`synchronized`, `async fn main`, arena use, async fn without any suspension point. (`E0724`, once `spawn` of an `async fn`, is retired — that composition is supported.) |
-| `E0728`–`E0729` | `await` of a non-`Future` value; `spawn` / `await` / `t.timeout(ms)` of a result type that cannot ride the uniform handle, or a `Future<T>` handed to `spawn` / `Thread::run` |
+| `E0728`–`E0729` | `await` of a non-`Future` value, or `.timeout(ms)` without its `await`; `spawn` / `await` / `await t.timeout(ms)` of a result type that cannot ride the uniform handle, or a `Future<T>` handed to `spawn` / `Thread::run` |
 | `E0730`–`E0734` | Lambdas and closures — uninferable parameter, non-scalar capture, write to a capture, a capturing closure into `spawn` (directly or in a field of a value handed to it) or live across an `await` (`E0734`) |
 | `E0738`–`E0739` | `Async::all` — operand is not a `Future<T>[]`; wrong argument count |
 | `E0735`–`E0737` | Array spread and concat — a `...` outside an array literal (`E0735`); an operand that is not a `T[]` (`E0736`); a copy of a `T[]` whose elements own a resource, which would create two owners (`E0737`) |
@@ -382,9 +382,9 @@ fn main() : i32 {
 (`Shared<UserClass>` of your own class is fine — the restriction is
 specific to stdlib handle classes.)
 
-### E0729 — you can only `spawn` / `await` / `t.timeout(ms)` a portable result
+### E0729 — you can only `spawn` / `await` / `await t.timeout(ms)` a portable result
 
-`spawn`, `await` and `t.timeout(ms)` carry a result across a task or coroutine
+`spawn`, `await` and `await t.timeout(ms)` carry a result across a task or coroutine
 boundary, so the result type must fit the uniform handle transport.
 
 Integers,
