@@ -149,6 +149,23 @@ pub(crate) struct RunnableCoro {
     pub(crate) result_drop: ResultDrop,
 }
 
+impl RunnableCoro {
+    /// `task`'s row as the round resumes it, marking the row running so no
+    /// second drain or cancel touches the frame meanwhile.
+    pub(crate) fn taking(id: i64, task: &mut CoroTask) -> Self {
+        task.running = true;
+        Self {
+            id,
+            resume: task.resume,
+            frame: task.frame,
+            frame_size: task.frame_size,
+            frame_drops: task.frame_drops,
+            frame_drop_count: task.frame_drop_count,
+            result_drop: task.result_drop,
+        }
+    }
+}
+
 /// A thread `Thread::create` prepared and nothing has started yet: the entry
 /// and the argument block `axle_thread_create` was handed, kept until the
 /// handle's `run()` launches them.

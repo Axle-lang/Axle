@@ -35,11 +35,11 @@ async fn fetch(x : i32) : i32 {
     let r : i32 = await partA(x);   // genuine suspension point
     return r + 1;
 }
-let f : Future<i32> = fetch(1);       // lazy — registers the machine
+let f : Future<i32> = fetch(1);       // runs up to its first wait
 let v : i32 = await f;                // pumps it on this thread
 ```
 
-Calling an `async fn` allocates the frame and returns at once; the body runs only when something awaits it. A `spawn`ed task is handed to a carrier immediately, whether or not anything awaits it.
+Calling an `async fn` allocates the frame and runs the body up to its first wait; the rest runs when something awaits it. A `spawn`ed task is handed to a carrier immediately, whether or not anything awaits it.
 
 | Handle | Consumed by | Peeked by |
 |---|---|---|

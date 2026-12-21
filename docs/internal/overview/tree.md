@@ -212,7 +212,7 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3749  (29 files)
+  abi/                                      3760  (29 files)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
@@ -238,10 +238,10 @@ src/
     stdlib_naming.rs                          54
     stdlib_symbol.rs                         132
     stdlib_text.rs                           109
-    symbol.rs                                668
+    symbol.rs                                673
     symbol_dispatch.rs                        40
-    runtime_fn/                              770  (2 files)
-      catalogue.rs                           634
+    runtime_fn/                              776  (2 files)
+      catalogue.rs                           640
       mod.rs                                 136
   target/                                   1001  (8 files)
     axis.rs                                   20
@@ -580,7 +580,7 @@ src/
 src/
   lib.rs                                      69
   pattern.rs                                 183
-  suspension.rs                              152
+  suspension.rs                              154
   build/                                     938  (8 files)
     id_refresh.rs                            119
     implicit_cast.rs                          73

@@ -389,6 +389,12 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     },
     RuntimeFnDef {
         axle_name: None,
+        llvm_symbol: symbol::CORO_START,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: None,
         llvm_symbol: symbol::CORO_AWAIT,
         params: &[ParamTy::I64],
         ret: ReturnTy::I64,

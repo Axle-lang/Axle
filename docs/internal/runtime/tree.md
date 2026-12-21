@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17983  (126 files)
+  concurrency/                             18045  (126 files)
     frame_pool.rs                            196
     refusal.rs                               203
     result_drop.rs                           127
@@ -184,20 +184,20 @@ src/
       send.rs                                 85
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4180  (23 files)
+    coro/                                   4214  (23 files)
       consume.rs                             259
-      create.rs                              144
+      create.rs                              145
       idle_park.rs                           176
       io.rs                                  111
       io_abandon.rs                          334
       io_poller.rs                           362
       io_poller_contract_tests.rs            792
       join.rs                                340
-      mod.rs                                  71
-      round.rs                               350
+      mod.rs                                  72
+      round.rs                               382
       scheduler.rs                            40
       task_wait_tests.rs                     245  [test]
-      tests.rs                               951  [test]
+      tests.rs                              1025  [test]
       types.rs                               130
       offload/                               710  (4 files)
         gate.rs                               54
@@ -265,16 +265,16 @@ src/
       entries.rs                             120
       registry.rs                            110
       tests.rs                               416  [test]
-    task/                                   1814  (10 files)
+    task/                                   1842  (10 files)
       context_state.rs                        74
       fault.rs                               117
       handle_bind.rs                         125
       mod.rs                                  18
       side.rs                                250
-      table.rs                               225
+      table.rs                               242
       table_abandon.rs                        90
       table_wake.rs                          147
-      table_write.rs                         372
+      table_write.rs                         383
       tcb.rs                                 396
     thread/                                 1391  (12 files)
       finish.rs                              126

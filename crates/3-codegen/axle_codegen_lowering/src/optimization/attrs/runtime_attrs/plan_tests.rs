@@ -305,6 +305,7 @@ fn coro_family_is_nounwind() {
         sym::SPAWN_ARGS_ALLOC,
         sym::SPAWN_ARGS_FREE,
         sym::CORO_CREATE,
+        sym::CORO_START,
         sym::CORO_AWAIT,
         sym::AWAIT,
         sym::CORO_IS_DONE,
@@ -1013,6 +1014,14 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
             },
         ),
         (
+            sym::CORO_START,
+            RuntimeAttrSet {
+                nounwind: true,
+                memory: unbounded,
+                ..STUB
+            },
+        ),
+        (
             sym::CORO_AWAIT,
             RuntimeAttrSet {
                 nounwind: true,
@@ -1518,6 +1527,7 @@ fn every_row_states_a_memory_verdict_and_every_refusal_is_named() {
         sym::TASK_SPAWN,
         sym::TASK_SPAWN_RELEASING,
         // Drives user code.
+        sym::CORO_START,
         sym::CORO_AWAIT,
         sym::AWAIT,
         sym::CORO_WAIT_FOR,

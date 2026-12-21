@@ -13,9 +13,10 @@ use crate::thread::{file_into_tasks, with_tasks};
 
 use super::types::{self, CoroTask, PARK_DEP, RESUMING};
 
-/// Register a coroutine and return its `Future<T>` handle. Lazy: nothing runs
-/// until some `await` enters the event loop — once it does, every registered
-/// machine advances.
+/// Register a coroutine and return its `Future<T>` handle. Registering runs
+/// nothing: the call site follows it with [`axle_coro_start`], and every later
+/// `await` that enters the event loop advances the machine from where it
+/// stopped.
 ///
 /// `result_kind` is one of the `axle_common::abi::ASYNC_DROP_*`
 /// discriminants codegen reads off sema's `HirFunction::async_result_drop`;

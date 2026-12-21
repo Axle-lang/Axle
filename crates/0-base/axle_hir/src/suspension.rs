@@ -32,8 +32,10 @@ impl HirExpr {
             HirExprKind::Spawn(_) => SuspensionKind::OwnsItsOwnFrame,
             HirExprKind::AsyncBlock(_) => SuspensionKind::IsAnotherBody,
 
-            // `CoroCreate` / `JoinCreate` register a machine without running
-            // it; `HandleIsDone` / `HandleIsAlive` only probe the task table.
+            // `CoroCreate` runs the callee's first segment as a machine of its
+            // own and returns; `JoinCreate` registers one without running it;
+            // `HandleIsDone` / `HandleIsAlive` only probe the task table.
+            // None gives the calling frame up.
             HirExprKind::IntLiteral(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)

@@ -5,6 +5,7 @@
 //! ```text
 //!   axle_coro_create(resume, frame, size, drops, n,
 //!                     result_kind, result_dtor)      -> i64  register a machine
+//!   axle_coro_start(handle)                -> void  run the first segment now
 //!   axle_coro_await(handle)                -> i64   wait until done
 //!   axle_coro_is_done(handle)            -> bool  non-driving readiness peek
 //!   axle_coro_wait_for(handle, ms)       -> bool  wait with a deadline

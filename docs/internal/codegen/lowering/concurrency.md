@@ -390,7 +390,7 @@ Nothing narrows it and nothing boxes it. The handle is waited on with `join()`
 
 ## Async world — `CoroCreate` lowering (`coro_create.rs`)
 
-Calling an `async fn` runs nothing. Sema's `async_lowering` transform
+Calling an `async fn` starts its work. Sema's `async_lowering` transform
 rewrote the call into `HirExprKind::CoroCreate { resume, frame_type,
 args }`; codegen transcribes it:
 
@@ -401,7 +401,14 @@ store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
 %fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof,
                                   ptr %frame_drops, i64 %frame_drop_count,
                                   i64 %result_kind, ptr %result_dtor)
+call void @axle_coro_start(i64 %fut)             ; first segment, on this stack
 ```
+
+`axle_coro_create` registers the machine and runs nothing. `axle_coro_start`
+then resumes it once, up to its first wait, and files the outcome under the
+handle: a result, an exception held for the `await`, or a parked machine. The
+join's `axle_coro_create` (`JoinCreate`) is not followed by a start: it only
+collects.
 
 | Argument | What it is |
 |---|---|
