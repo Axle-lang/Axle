@@ -263,7 +263,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§483` | A `match` pattern refuses a value `struct` while the class works | [`features.md`](features.md) |
 | `§484` | Memory surface: what remains after `share` / `unshare` / `new T[n]` | [`features.md`](features.md) |
 | `§486` | A cycle of strong `Shared<T>` references is not detected | [`features.md`](features.md) |
-| `§487` | A class reachable by two threads only through a global keeps a non-atomic refcount | [`features.md`](features.md) |
 | `§488` | A task that parks while holding a lock is seen by no one | [`features.md`](features.md) |
 | `§485` | Range types, numeric analysis and multidimensional iteration | [`features.md`](features.md) |
 | `§304` | At `-O1`, the inliner duplicates the live bounds and nothing folds them | [`perf.md`](perf.md) |

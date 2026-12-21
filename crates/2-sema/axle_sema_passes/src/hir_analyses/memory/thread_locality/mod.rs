@@ -36,6 +36,11 @@
 //! the declarers of a trait, the subclasses of a class. They hold fields the
 //! declared type does not show.
 //!
+//! A global is no seed: it is a folded constant (a non-constant initialiser is
+//! E0720, held by `tests/samples/compile_fail/globals/class_object_in_a_global_is_refused.axle`),
+//! so none holds a handle another thread could reach. The day one can, it is
+//! seeded here first.
+//!
 //! Anything not reached stays non-thread-local by default — the conservative
 //! direction is "keep the atomics", never "drop a needed one": a missed
 //! disqualification would be a data race, a missed promotion only costs a

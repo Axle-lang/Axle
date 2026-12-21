@@ -230,7 +230,6 @@ re-share it).
 | Feature | State | Detail or workaround |
 |---|---|---|
 | `unshare` of a shared array | Refused with **E0766**. | Keep the array in its shared handle; share a class that holds the array instead. |
-| Thread-locality through a global variable | The analysis reads signatures and field graphs, not globals. A class reachable from two threads only through a global is not seen as escaping. | Do not publish a `Shared<T>` handle through a global variable that another thread reads. Pass it through `spawn` or a `Thread` argument instead. |
 
 ## See also
 

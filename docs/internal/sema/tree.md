@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52867  (393 files)
+  hir_analyses/                            52872  (393 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -1091,7 +1091,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7582  (60 files)
+    memory/                                 7587  (60 files)
       abandoned_release.rs                    92
       address_taken.rs                       208
       array_count_check_downgrade.rs         180
@@ -1152,10 +1152,10 @@ src/
         source.rs                             72
         stamp.rs                              77
         walk.rs                              133
-      thread_locality/                      1007  (6 files)
+      thread_locality/                      1012  (6 files)
         cause.rs                              91
         field_types.rs                       172
-        mod.rs                                60
+        mod.rs                                65
         run.rs                                44
         seed.rs                              365
         stamp.rs                             275

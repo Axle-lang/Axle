@@ -812,7 +812,6 @@ on [Refcount and transitions](./refcount-and-transitions.md).
 
 | Feature | State | Detail or workaround |
 |---|---|---|
-| Sharing a handle through a global variable | The thread-locality analysis reads function signatures and class field graphs, not global variables. A class reachable from two threads only through a global keeps non-atomic counts. | Do not publish a `Shared<T>` handle through a global that another thread reads. Hand it over through `spawn` or a `Thread` argument instead. |
 | Automatic cycle detection | **Not implemented.** A cycle made only of `Shared<T>` edges leaks its storage and nothing reports it: breaking the cycle with a `Weak<T>` edge is the author's job. | Make the reference that points back toward the owner a `Weak<T>`. |
 | Shared arrays holding objects or strings | Refused with **E0766**: the elements must own nothing. | Share a class that holds the array; the class is then the shared value. |
 

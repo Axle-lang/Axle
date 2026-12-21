@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0720
+// A global is a folded constant, so no global can hold a class object or a
+// `Shared<T>` handle: nothing a second thread could reach through one exists,
+// and the thread-locality analysis has no global to seed. A language that lets a
+// global hold a handle has to seed it first.
+class Box {
+    pub n : i32 = 0;
+}
+
+var held : Shared<Box>[] = [];
+
+fn main() : i32 {
+    return 0;
+}

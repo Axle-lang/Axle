@@ -64,7 +64,6 @@
 | `§483` | A `match` pattern refuses a value `struct` while the class works | 🟠 | Language surface — types, syntax, ergonomics |
 | `§484` | Memory surface: what remains after `share` / `unshare` / `new T[n]` | — | Language surface — types, syntax, ergonomics |
 | `§485` | Range types, numeric analysis and multidimensional iteration | — | Language surface — types, syntax, ergonomics |
-| `§487` | A class reachable by two threads only through a global keeps a non-atomic refcount | 🟠 | Language surface — types, syntax, ergonomics |
 | `§488` | A task that parks while holding a lock is seen by no one | 🟡 | Language surface — types, syntax, ergonomics |
 | `§486` | A strong reference cycle of `Shared<T>` is not detected | 🟠 | Language surface — types, syntax, ergonomics |
 | `§263` | The failure must travel in the value flow, no longer in a per-thread state | 🟠 | Exceptions and errors |
@@ -1576,22 +1575,6 @@ reported unless an edge is `Weak<T>` or nullable and broken.
 of the same graph with a `Weak<T>` edge.
 
 **Size**: M. **Severity**: silent memory leak.
-
----
-
-### 487. A class reachable by two threads only through a global keeps a non-atomic refcount
-
-The "thread-local" election of a `Shared` class reads the signatures and the field
-graphs, not the global variables.
-
-**Repro**: a `Shared` class created in one thread, stored in a global, handled from a
-second thread. Its counter is a plain `load`/`add` and not a `lock`-prefixed one: a race
-on the count, hence a possible double release.
-
-**Guard**: an `ALLOC_BALANCED` `compile_pass` on two threads through a global, which must
-pass as atomic once the seeds of `thread_locality` are extended to globals.
-
-**Size**: M. **Severity**: memory corruption.
 
 ---
 
