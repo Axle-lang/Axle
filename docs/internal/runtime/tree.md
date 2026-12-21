@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             18046  (126 files)
+  concurrency/                             18045  (126 files)
     frame_pool.rs                            196
     refusal.rs                               203
     result_drop.rs                           127
@@ -184,9 +184,9 @@ src/
       send.rs                                 85
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4215  (23 files)
+    coro/                                   4214  (23 files)
       consume.rs                             259
-      create.rs                              160
+      create.rs                              145
       idle_park.rs                           176
       io.rs                                  111
       io_abandon.rs                          334
@@ -194,10 +194,10 @@ src/
       io_poller_contract_tests.rs            792
       join.rs                                340
       mod.rs                                  72
-      round.rs                               368
+      round.rs                               382
       scheduler.rs                            40
       task_wait_tests.rs                     245  [test]
-      tests.rs                              1024  [test]
+      tests.rs                              1025  [test]
       types.rs                               130
       offload/                               710  (4 files)
         gate.rs                               54

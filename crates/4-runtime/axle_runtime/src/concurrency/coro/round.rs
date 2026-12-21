@@ -136,6 +136,20 @@ pub(crate) fn start_one(id: i64) {
     }
 }
 
+/// Run the first segment of the coroutine `handle` on the caller's stack, up to
+/// its first wait. Called once by the call site, right after
+/// [`axle_coro_create`] returned `handle`; the outcome is filed under the handle,
+/// so a body that throws before it waits surfaces at the `await`, never here.
+///
+/// # Safety
+///
+/// `handle` is the one [`axle_coro_create`] just returned on this thread: the
+/// frame it names is whole and has not been resumed.
+#[no_mangle]
+pub unsafe extern "C" fn axle_coro_start(handle: i64) {
+    start_one(handle);
+}
+
 /// Resume one machine with the table released and tear its frame down when it
 /// finished or raised.
 fn resume_one(coro: RunnableCoro) -> ResumeOutcome {

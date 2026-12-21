@@ -35,7 +35,7 @@
 //!
 //! | Module | Contents |
 //! |---|---|
-//! | [`create`] | `axle_coro_create`, `axle_coro_start`, `axle_timer_create`, `axle_coro_is_done`, `saturating_deadline` |
+//! | [`create`] | `axle_coro_create`, `axle_timer_create`, `axle_coro_is_done`, `saturating_deadline` |
 //! | [`types`] | `CoroTask`, `ResultDrop`, `SlotDrop`, `THREAD_POLL_TICK`; re-exports `StashedException` and `RESUMING`/`PARK_DEP` from below |
 //! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
 //! | [`offload`] | `OffloadOutcome`, `register_offload`, the elastic worker pool |
