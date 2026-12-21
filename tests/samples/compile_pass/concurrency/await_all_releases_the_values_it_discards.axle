@@ -50,7 +50,7 @@ fn main() : i32 {
 
     try {
         let jobs : Future<Payload>[] = [ make(1, 1, ctr), fail(5), make(2, 1, ctr) ];
-        let got : Payload[] = await all jobs;
+        let got : Payload[] = await Async::all(jobs);
         return 1;
     } catch e : IllegalStateException {
     }

@@ -137,7 +137,7 @@ src/
     checked.rs                               131
     identity.rs                              374
     mod.rs                                     5
-  lower/                                    4263  (28 files)
+  lower/                                    4261  (28 files)
     mod.rs                                   204
     stmts.rs                                 423
     decls/                                  1765  (14 files)
@@ -155,12 +155,12 @@ src/
       types.rs                               168
       use_decl.rs                             67
       uses.rs                                235
-    exprs/                                  1123  (6 files)
-      atoms.rs                               122
+    exprs/                                  1121  (6 files)
+      atoms.rs                               121
       calls.rs                               346
       from_source.rs                         117
       matching.rs                             57
-      mod.rs                                 424
+      mod.rs                                 423
       patterns.rs                             57
     layout/                                  748  (6 files)
       align.rs                                33

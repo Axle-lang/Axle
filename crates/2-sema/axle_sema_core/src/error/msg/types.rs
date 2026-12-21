@@ -173,7 +173,7 @@ impl SemanticError {
     );
     def_error!(
         async_all_operand_not_future_array(found: &str) = E0738,
-        "`Async::all` / `await all` needs a `Future<T>[]`; `{found}` is not an array of futures",
+        "`Async::all` needs a `Future<T>[]`; `{found}` is not an array of futures",
         hint = "pass an array literal or variable whose element type is `Future<T>`."
     );
     def_error!(
@@ -291,7 +291,7 @@ impl SemanticError {
         generic_arg_future_handle(name: &str, position: usize) = E0001,
         "Type argument #{position} of `{name}` is a `Future<T>` handle, which a \
          generic container cannot hold",
-        hint = "Collect the handles in a `Future<T>[]` array: `await all fs` consumes \
+        hint = "Collect the handles in a `Future<T>[]` array: `await Async::all(fs)` consumes \
                 them together, `await fs[i]` one at a time."
     );
 

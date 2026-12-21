@@ -204,7 +204,7 @@ Split into six sub-modules:
 | `coro/io.rs` | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` |
 | `coro/offload/` | `OffloadOutcome` + its slot (`outcome.rs`), the worker pool (`pool.rs`), the first-call gate in front of the one production instance (`gate.rs`), and `register_offload` over the three (`mod.rs`) |
 | `coro/consume.rs` | what a wait asks of a handle (`consume_or_raise`, `try_consume` / `try_consume_raw`), and `axle_coro_cancel` |
-| `coro/join.rs` | the `await all` collector (`axle_join_begin` / `_step` / `_count` / `_results` / `_finish`) — see [`join-all.md`](join-all.md) |
+| `coro/join.rs` | the `Async::all` collector (`axle_join_begin` / `_step` / `_count` / `_results` / `_finish`) — see [`join-all.md`](join-all.md) |
 | `coro/create.rs` | `axle_coro_create`, `axle_timer_create`, `axle_coro_is_done` (the machine's readiness peek, and the compiler's re-entry guard); its tests are `coro/tests.rs` |
 
 ### The waits live with the carrier

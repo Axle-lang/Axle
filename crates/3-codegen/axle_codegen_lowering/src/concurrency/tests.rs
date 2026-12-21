@@ -268,7 +268,7 @@ fn test_widen_narrow_unportable_types_are_rejected_by_both_sides() {
 }
 
 /// The join-resume function is built under a state of its own: an arena cursor
-/// slot belonging to the frame that holds the `await all` must neither be read
+/// slot belonging to the frame that holds the join must neither be read
 /// from inside the resume function (a cross-function reference the verifier
 /// refuses) nor lost once the join is lowered.
 #[test]

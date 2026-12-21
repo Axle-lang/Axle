@@ -177,8 +177,8 @@ impl<'a> DoubleConsume<'a> {
 
 /// The expression whose elements a join drains. `build_join_create`
 /// normalises the operand to a fresh heap buffer — a single-spread
-/// `ArrayConcat` (`[ ...x ]`) — so `Async::all(x)` and `await all x` reach the
-/// walk as that buffer, never as `x`. Peel the spread back to the operand it
+/// `ArrayConcat` (`[ ...x ]`) — so `Async::all(x)` reaches the walk as that
+/// buffer, never as `x`. Peel the spread back to the operand it
 /// copies, or the element handles are never marked drained and a second join
 /// reads entries the first released.
 fn join_buffer_operand(futures: &HirExpr) -> &HirExpr {

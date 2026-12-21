@@ -108,7 +108,7 @@ an in-body `try`/`catch`.
 - `Async::sleep(ms) : Future<void>` is the base awaitable.
 - `t.timeout(ms)` resolves with a deadline or throws `TimeoutException`, caught
   by the same `try`/`catch`.
-- `Async::all(futures)` / `await all futures` joins a `Future<T>[]` into one
+- `Async::all(futures)` joins a `Future<T>[]` into one
   storable `Future<T[]>` (E0738 operand shape, E0739 arity).
 - The awaitable stdlib IO: `Socket.connectAsync` / `readAsync` / `writeAsync`
   and `ServerSocket.acceptAsync` arm the OS event queue behind `io_poller`

@@ -212,7 +212,7 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3750  (29 files)
+  abi/                                      3749  (29 files)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
@@ -238,7 +238,7 @@ src/
     stdlib_naming.rs                          54
     stdlib_symbol.rs                         132
     stdlib_text.rs                           109
-    symbol.rs                                669
+    symbol.rs                                668
     symbol_dispatch.rs                        40
     runtime_fn/                              770  (2 files)
       catalogue.rs                           634
@@ -288,18 +288,18 @@ src/
     type_alias.rs                              9
     use_decl.rs                               84
     variable.rs                               52
-  expression/                                731  (7 files)
+  expression/                                726  (7 files)
     lambda.rs                                 17
-    mod.rs                                   441
+    mod.rs                                   436
     number.rs                                 25
     operators.rs                             176
     parts.rs                                  24
     primitive.rs                              48
     tests.rs                                 209  [test]
-  visitor/                                   739  (4 files)
+  visitor/                                   736  (4 files)
     mod.rs                                    41
     walk_declarations.rs                     225
-    walk_expressions.rs                      293
+    walk_expressions.rs                      290
     walk_statements.rs                       180
 ```
 
@@ -325,7 +325,7 @@ src/
 src/
   error.rs                                   142
   lib.rs                                      60
-  messages.rs                                384
+  messages.rs                                388
   operator.rs                                 99
   patterns.rs                                283
   types.rs                                   364
@@ -354,7 +354,7 @@ src/
       trait_decl.rs                          132
       trait_impl.rs                          129
       type_alias.rs                           20
-  expressions/                              1955  (19 files)
+  expressions/                              1949  (19 files)
     alloc.rs                                 168
     array_literal.rs                          45
     infix.rs                                 181
@@ -370,8 +370,8 @@ src/
     primitive_type_tests.rs                   85  [test]
     strings.rs                               190
     struct_literal.rs                         88
-    suspension.rs                             66
-    tests.rs                                 582  [test]
+    suspension.rs                             60
+    tests.rs                                 614  [test]
     unary.rs                                  57
     unzeroed_array_tests.rs                   68  [test]
   messages/                                  112  (2 files)

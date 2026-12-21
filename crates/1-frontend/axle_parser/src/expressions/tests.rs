@@ -16,6 +16,38 @@ mod tests {
         parser.parse_expression().expect("Parse failed")
     }
 
+    fn parse_expr_err(source: &str) -> crate::error::ParseError {
+        let tokens = tokenize(source).expect("Lexer failed");
+        let mut parser = Parser::new(tokens);
+        parser
+            .parse_expression()
+            .expect_err("the form must be refused")
+    }
+
+    /// `await all xs` is not a form of the language: the refusal names the one
+    /// way to join a set of futures.
+    #[test]
+    fn test_await_all_is_refused_with_a_hint_naming_async_all() {
+        let error = parse_expr_err("await all xs");
+        assert_eq!(error.message, messages::ERR_AWAIT_ALL);
+        assert_eq!(error.hint.as_deref(), Some(messages::HINT_AWAIT_ALL));
+    }
+
+    /// A handle variable literally named `all` is an ordinary operand when
+    /// nothing that can start an expression follows it.
+    #[test]
+    fn test_await_of_a_variable_named_all_is_a_plain_await() {
+        let expr = parse_expr_ok("await all");
+        assert!(matches!(expr.kind, ExpressionKind::Await(_)));
+    }
+
+    /// The call spelling is the join.
+    #[test]
+    fn test_await_of_async_all_call_is_a_plain_await() {
+        let expr = parse_expr_ok("await Async::all(xs)");
+        assert!(matches!(expr.kind, ExpressionKind::Await(_)));
+    }
+
     #[test]
     fn test_integer_literal() {
         let expr = parse_expr_ok("42");

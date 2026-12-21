@@ -62,7 +62,7 @@ shows the server state:
 | **Code actions** | Quick-fix lightbulbs. *Replace with …* offers a near match for an undefined name (`E0002`). *Import …* adds the `use` line for a stdlib type. *Make it a `let`* turns a `var` nothing reassigns into a `let`. *Remove unused …* and *Prefix with `_`* deal with an unused name. |
 | **Folding & smart select** | Fold functions, types and blocks; `Shift+Alt+→` expands the selection through enclosing expressions. |
 | **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation and beside lambda parameters whose type is inferred, and parameter names at call sites. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
-| **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await all`, `@vectorize` / `@unroll` loops, `extern "C" fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
+| **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `Async::all`, `@vectorize` / `@unroll` loops, `extern "C" fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
 | **Tasks** | `axle: build`, `axle: run`, `axle: check`, `axle: bench`, `axle: profile` are surfaced under "Tasks: Run Task". `Ctrl+Shift+B` runs `axle build ${file}` by default. |
 
 ### Settings
@@ -189,7 +189,7 @@ Type the prefix and hit Tab. The most-used ones:
 | `match` / `matchm` | Two-arm / multi-arm `match` |
 | `try` / `throw` / `catche` | `try … catch`, a `throw`, and the inline-catch expression |
 | `defer` | `defer cleanup();` |
-| `spawn` / `awaitall` | A spawn + await pair / `await all` over `Future<T>[]` |
+| `spawn` / `awaitall` | A spawn + await pair / `Async::all` over `Future<T>[]` |
 | `sync` / `share` | `synchronized (lock) { … }` / `share new T(…)` |
 | `vfor` / `ufor` | `@vectorize` / `@unroll(n)` over a loop |
 | `doc` | Doc-comment skeleton |

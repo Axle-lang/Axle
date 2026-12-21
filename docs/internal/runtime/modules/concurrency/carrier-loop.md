@@ -130,7 +130,7 @@ The handle is minted once the stack is in hand, so a refused spawn spends no
 sequence number. Each refusal's message is `refusal::raise(Door::Spawn, …)`'s — `spawn: the
 platform refused to reserve a stack` — as every refusal of this runtime is:
 `concurrency/refusal.rs` holds one sentence per reason and one spelling per
-construct, so `await`, `await all`, `.timeout()`, `.join()` and the rest report
+construct, so `await`, `Async::all`, `.timeout()`, `.join()` and the rest report
 the same reason in the same words. The door is the caller's to name, because a
 symbol can serve two constructs: `axle_await` and `axle_coro_await` both answer
 for `await`, and the thread launch both `Thread::run` and a created thread's

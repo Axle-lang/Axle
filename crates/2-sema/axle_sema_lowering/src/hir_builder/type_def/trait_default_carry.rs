@@ -283,10 +283,9 @@ impl BodyShape<'_> {
             ExpressionKind::RefcountIncrement { .. } | ExpressionKind::RefcountDecrement { .. } => {
                 Some(CarryRefusal::Construct("a compiler-inserted refcount node"))
             }
-            ExpressionKind::Spawn(_)
-            | ExpressionKind::AsyncBlock(_)
-            | ExpressionKind::Await(_)
-            | ExpressionKind::AwaitAll(_) => Some(CarryRefusal::Construct("concurrency")),
+            ExpressionKind::Spawn(_) | ExpressionKind::AsyncBlock(_) | ExpressionKind::Await(_) => {
+                Some(CarryRefusal::Construct("concurrency"))
+            }
             ExpressionKind::StructInit { .. } => Some(CarryRefusal::Construct("a struct literal")),
             ExpressionKind::Spread(_) | ExpressionKind::ArrayRepeat { .. } => {
                 Some(CarryRefusal::Construct("an array constructor"))

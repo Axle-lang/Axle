@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// `await all` — one suspension point joining every `Future<i32>` in the array.
+// `await Async::all(..)` — one suspension point joining every `Future<i32>` in the array.
 // Each handle is driven concurrently under the same event loop; the join
 // collects their results in array order into a fresh `i32[]`.
 
@@ -9,7 +9,7 @@ async fn worker(x : i32) : i32 {
 }
 
 async fn run() : i32 {
-    let results : i32[] = await all [ worker(1), worker(2), worker(3) ];
+    let results : i32[] = await Async::all([ worker(1), worker(2), worker(3) ]);
     return results[0] + results[1] + results[2];
 }
 

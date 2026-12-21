@@ -46,8 +46,7 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::PreIncrement(_)
         | ExpressionKind::PreDecrement(_)
         | ExpressionKind::Spawn(_)
-        | ExpressionKind::Await(_)
-        | ExpressionKind::AwaitAll(_) => PREFIX_BINDING_POWER,
+        | ExpressionKind::Await(_) => PREFIX_BINDING_POWER,
         ExpressionKind::PostIncrement(_) | ExpressionKind::PostDecrement(_) => 28,
         ExpressionKind::FunctionCall { .. }
         | ExpressionKind::MethodCall { .. }

@@ -187,7 +187,7 @@ pub struct HirCoroCreate {
     pub args: Vec<HirExpr>,
 }
 
-/// `Async::all(futures)` / the mint half of `await all futures` payload —
+/// `Async::all(futures)` payload —
 /// registers a joined entry (a real `Future<T[]>` handle, fully
 /// storable, passable, awaitable later like any other `Future`) without
 /// suspending. `futures` is a materialised heap `Future<T>[]` buffer

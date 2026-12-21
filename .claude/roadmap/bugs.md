@@ -261,7 +261,7 @@ lowers `UNBALANCED_CEILING` by as many.
 
 ### §538 — A task, a launch or its result value is not released 🟡
 
-An object argument handed to a launch, a task result abandoned, cancelled or awaited by `await all`, a `Future` stored then abandoned on a path: one of them stays allocated. Several samples carry a name asserting the opposite (`…_is_released_once`) and yet count one more allocation than releases, which requires first checking whether the counter sees the release done in the runtime.
+An object argument handed to a launch, a task result abandoned, cancelled or awaited through `Async::all`, a `Future` stored then abandoned on a path: one of them stays allocated. Several samples carry a name asserting the opposite (`…_is_released_once`) and yet count one more allocation than releases, which requires first checking whether the counter sees the release done in the runtime.
 
 **Repro**: the 7 samples of `tests/samples/compile_pass/` that carry
 `// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released`, for example
@@ -1523,7 +1523,7 @@ The fifteen suspicions of the re-read were probed (`axle build -O 0/-O 2 --alloc
 | an array of strings returned by a call then indexed on return | `let words : string[] = mk(n); return words[0];` | -O0: 1 allocation, 0 releases | `OwnedStringArrays::of` (`axle_sema_passes/src/hir_passes/memory/string_acquire/owned_arrays.rs`) does not seed a local initialised by a call; it would need the verdict that proves the callee returns an array of its own (`drop_insertion/elements/owned_array_producers.rs`) |
 | an element of an owned array concatenated on return | `let words : string[] = [...]; return "x" + words[0];` | -O0: 1 allocation, 0 releases | a concatenation returns a fresh buffer, but exit retention keeps the array whose element is read into the returned value |
 
-A launch awaited by `await all` also leaves its argument behind: this is the family of §538.
+A launch awaited through `Async::all` also leaves its argument behind: this is the family of §538.
 
 **Guard**: each program in `compile_pass` with `// ALLOC_UNBALANCED:` under its family; a fix removes the marker and lowers `UNBALANCED_CEILING`.
 
@@ -2104,7 +2104,7 @@ When a timeout is set, the TLS layer applies it as the socket read and write tim
 
 Two IO operations hand out an owned value through that path (`crates/5-stdlib/axle_stdlib/native/net/async_ops.rs`): `ReadOp` returns an owned `AxleString` (`into_raw_i64`), and `AcceptOp` returns a handle registered with `handles::register_locked`, which owns the accepted socket. When such a future has settled `Done` and is then cancelled instead of awaited, the string or the socket descriptor is never released.
 
-**Guard**: A runtime test that registers an `IoPollable` completing with an owned string, lets it settle, cancels it, and asserts one release (red today); and an integration sample that runs N expired `await all([...]).timeout(ms)` over a socket pair and compares open descriptors before and after.
+**Guard**: A runtime test that registers an `IoPollable` completing with an owned string, lets it settle, cancels it, and asserts one release (red today); and an integration sample that runs N expired `Async::all([...]).timeout(ms)` over a socket pair and compares open descriptors before and after.
 **Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs`, `concurrency/coro/consume.rs`, `crates/5-stdlib/axle_stdlib/native/net/async_ops.rs`, `concurrency/coro/join.rs`
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.

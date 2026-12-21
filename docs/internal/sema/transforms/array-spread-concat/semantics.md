@@ -42,7 +42,7 @@ head = { 0 }            tail = { 5, 6 }          (both borrowed, untouched)
 ```
 
 Value: array building without a manual `new T[n]` + index loop; and it is
-the substrate `await all [f(), g()]` and `Async::all(futs)` reuse to
+the substrate `Async::all([f(), g()])` and `Async::all(futs)` reuse to
 materialise their `Future<T>[]` buffer (see [`../../../concurrency/join-all.md`](../../../concurrency/join-all.md)).
 
 ---

@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
-// `await Async::all(list)` — the stdlib-facade spelling — lowers to the
-// exact same `JoinCreate` node as the `await all` language sugar.
+// `await Async::all(list)` over a stored array mints one `JoinCreate` and
+// awaits it at once.
 
 async fn worker(x : i32) : i32 {
     await Async::sleep(1);

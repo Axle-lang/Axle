@@ -285,7 +285,7 @@ accept shape inside an `async fn` whose live frames stay bounded is open work.
 | [`async-world.md`](async-world.md) | `async fn`, coroutine state machines, event loop, `axle_coro_*` |
 | [`handle-space.md`](handle-space.md) | `TaskEntry`, per-thread `TaskTable`, the global handle counter, verb dispatch |
 | [`io-reactor.md`](io-reactor.md) | `IoPollable`, `PollInterest`, `io_poller`, the `native/net/sys` socket seam, offload workers |
-| [`join-all.md`](join-all.md) | `Async::all` / `await all` — the storable join (`JoinCreate`, `axle_join_*`) |
+| [`join-all.md`](join-all.md) | `Async::all` — the storable join (`JoinCreate`, `axle_join_*`) |
 
 The sema-side transforms are under
 [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
@@ -306,7 +306,7 @@ sema         — type-check, async_lowering transform (async fn → state machin
   ↓           async_check gates (E0721-E0726, E0767, E0769), double-await check (E0510)
 HIR          — HirType::Future, HirExprKind::Spawn / CoroCreate /
   ↓             Await / AwaitTimeout / HandleIsDone / HandleIsAlive /
-  ↓             JoinCreate (await all) / AsyncBlock (sema-rejected stub, E0701)
+  ↓             JoinCreate (Async::all) / AsyncBlock (sema-rejected stub, E0701)
 codegen      — spawn thunk + axle_task_spawn_releasing (stackful backing)
   ↓             axle_await (the one door) / axle_coro_create + resume fn (coroutine backing)
 runtime      — axle_runtime::{thread, carrier, carrier_registry, injector,
@@ -342,7 +342,7 @@ Gating a handle's **type or use**, in any body:
 | E0510 | Double consumption of a `Future<T>` handle — a second `await t` or `t.timeout(ms)` (linear-use analysis) |
 | E0769 | A task's handle leaves the function that launched it — returned, stored outside its locals, put in a struct, handed to a callee that keeps it — while the task borrows a local that function keeps (an argument the launch left `Lent`). Full rule: [`../errors/codes/concurrency.md`](../errors/codes/concurrency.md) |
 | E0734 | A capturing closure flows into `spawn`, or is held live across an `await` |
-| E0738 | `Async::all(x)` / `await all x` where `x` is not a `Future<T>[]` |
+| E0738 | `Async::all(x)` where `x` is not a `Future<T>[]` |
 | E0739 | `Async::all` called with anything other than exactly one argument |
 | E0701 | `async { … }` block at expression position (`HirExprKind::AsyncBlock`, unimplemented) |
 

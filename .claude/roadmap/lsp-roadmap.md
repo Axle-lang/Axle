@@ -31,7 +31,6 @@ test that holds the fix), **Size** (S / M / L) and **Depends on**.
 |---|---|---|
 | Lambda-capture `definition` | Not built (sema rewrites the read to `EnvCapture`) | M |
 | `documentHighlight` write for bare-local assignment | Partial (sema span missing) | S |
-| `await all` sugar resolves to `Await`, not `JoinCreate` | Blocked (sema span) | S |
 | Persistent `workspace/symbol` index | Not built | L |
 | Code actions E0014 / E0015 / E0016 | Not built | M |
 | Member completion on a `TypeParam` receiver | Blocked (sema bounds) | M |
@@ -78,21 +77,6 @@ test that holds the fix), **Size** (S / M / L) and **Depends on**.
       - **What blocks** the lvalue span stamp in sema.
       - **Guard** a highlight test where an assignment target is `WRITE`.
       - **Size** S · **Depends on** sema `HirLValue` span.
-
-- [ ] **`await all futures` (the sugar spelling) resolves to `Await`, never
-      to the nested `JoinCreate`.** Verified by
-      `hover.rs::tests::test_hover_at_await_all_sugar_currently_resolves_to_await`.
-      `await_all_expr` (`hir_builder/expr/dispatch/concurrency.rs`) gives the
-      wrapping `Await`, the `JoinCreate` and its internal `ArrayConcat` one
-      identical span; `SpanIndex::smallest_enclosing` then keeps the outermost.
-      The `Async::all(xs)` facade spellings are not affected.
-      - **Where** `crates/6-tools/axle_lsp/src/hover.rs`
-      - **Docs** `docs/internal/lsp/hover.md`, `docs/internal/lsp/identifier-spans.md`
-      - **What blocks** not fixable in `axle_lsp`: the span-index tie-break is
-        shared infrastructure. The fix is sema stamping `JoinCreate` (and its
-        `ArrayConcat`) with a span covering `all futures` only.
-      - **Guard** the existing test, flipped to expect `JoinCreate` once sema stamps it.
-      - **Size** S (sema) · **Depends on** sema concurrency lowering.
 
 - [ ] **Persistent `workspace/symbol` index.** `workspace_symbols.rs`
       substring-matches only the open project units (200-result cap). A file

@@ -354,7 +354,7 @@ src/
     env_layout.rs                             29
     mod.rs                                    30
     tests.rs                                 249  [test]
-  concurrency/                              3892  (25 files)
+  concurrency/                              3891  (25 files)
     abi64_map.rs                             111
     args_block.rs                            118
     args_plan.rs                             158
@@ -368,7 +368,7 @@ src/
     handed_release.rs                        184
     handover.rs                              151
     handover_tests.rs                        584  [test]
-    join_create.rs                           165
+    join_create.rs                           164
     join_narrow.rs                           109
     join_resume.rs                           323
     mod.rs                                    69

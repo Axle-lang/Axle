@@ -472,7 +472,7 @@ async fn make(v : i32) : Node {
 }
 
 fn main() : i32 {
-    let nodes : Node[] = await all [ make(1), make(2), make(3) ];
+    let nodes : Node[] = await Async::all([ make(1), make(2), make(3) ]);
     if (nodes[0].v + nodes[1].v + nodes[2].v != 6) { return 1; }
     return 0;
 }

@@ -1,6 +1,6 @@
-# `await all` / `Async::all` — join a set of futures into one storable handle
+# `Async::all` — join a set of futures into one storable handle
 
-**What.** `await all` and `Async::all`, which wait for a set of futures and return
+**What.** `Async::all`, which waits for a set of futures and returns
 their results as one array.
 
 **Why.** A program often launches many tasks and needs every result, and a plain
@@ -19,7 +19,7 @@ the coroutine machinery, so there is no second state machine to maintain.
 
 ## 1. Overview
 
-`Async::all(futures)` (and its language sugar `await all futures`) joins a
+`Async::all(futures)` joins a
 `Future<T>[]` into **one storable `Future<T[]>` handle** — mint it now,
 store it in a variable, pass it as an argument, return it from a function,
 await it whenever convenient, exactly like any other `Future<T>`:
@@ -39,10 +39,10 @@ fn main() : i32 {
 }
 ```
 
-Two surfaces, one lowering: `Async::all(futures)` (the facade, usable
-anywhere an expression is) and `await all futures` (contextual-keyword
-sugar for `await Async::all(futures)`). Both accept an array literal or a
-variable of type `Future<T>[]`.
+One door: `Async::all(futures)`, usable anywhere an expression is, and
+`await Async::all(futures)` to wait for the result at once. It accepts an array
+literal or a variable of type `Future<T>[]`. `await all futures` is refused by
+the parser with a hint naming `Async::all`.
 
 **Value**: N futures joined with a single wait, ergonomic result collection
 into `T[]`, and **no await-only restriction**: the mint (`Async::all`) and the
@@ -333,16 +333,13 @@ plain `TaskEntry::Coro`.
 ### 4.1 Grammar
 
 ```text
-await_all   ::= 'await' 'all' expression        // expression : Future<T>[]
-facade_all  ::= 'Async' '::' 'all' '(' expression ')'
+facade_all  ::= 'Async' '::' 'all' '(' expression ')'   // expression : Future<T>[]
 ```
 
-`all` is a **contextual keyword**, recognised only immediately after
-`await` and only when followed by a token that can start an expression
-(`parse_await_expr`'s `is_contextual_all`). The one theoretical collision —
-a `Future` variable literally named `all` written as `await all` with
-nothing after — falls through to a plain await, since `all` is then not
-followed by an expression.
+`parse_await_expr` refuses `await all <expression>` (an identifier `all` right
+after `await`, followed by a token that can start an expression) with
+`ERR_AWAIT_ALL` and a hint naming `Async::all`. A `Future` variable literally
+named `all`, written as `await all` with nothing after, is a plain await.
 
 ### 4.2 `Async::all` is a compiler intrinsic, not a native
 
@@ -352,7 +349,7 @@ followed by an expression.
 (the same "`name == "Shared"` / `"Weak"`" special-case style `share`
 uses), which calls
 `hir_builder::expr::dispatch::calls::intrinsics::async_call::build_join_create` — the
-single helper both `Async::all(x)` and `await all x` fund through. Because
+single helper `Async::all(x)` goes through. Because
 `Async` already resolves as a real class (for `sleep`), `is_static_receiver`
 already accepts the `Async::` scoped-call form; the `async_call` dispatch
 simply intercepts `all` ahead of the generic static-method resolution path.
@@ -381,15 +378,15 @@ teardown, alongside the collector box's release.
 
 | Stage | Crate | What it carries |
 |---|---|---|
-| Lexer | `axle_lexer` | none — `all` is a contextual keyword, no new token |
-| Parser | `axle_parser` | `parse_await_expr` recognises contextual `all` → `ExpressionKind::AwaitAll` |
-| AST | `axle_ast` | new `ExpressionKind::AwaitAll(Box<Expression>)` (+ visitor, + `axle_fmt`) |
-| AST→HIR | `axle_sema_lowering` | `hir_builder::expr::dispatch::concurrency::await_all_expr` (the sugar) and `calls::intrinsics::async_call::build_join_create` (both surfaces) build `HirExprKind::JoinCreate` wrapped in an ordinary `Await` |
+| Lexer | `axle_lexer` | none — `all` is an ordinary identifier |
+| Parser | `axle_parser` | `parse_await_expr` refuses `await all <expr>` and parses the call spelling as an ordinary `Await` of a call |
+| AST | `axle_ast` | no node of its own: an ordinary call under `ExpressionKind::Await` |
+| AST→HIR | `axle_sema_lowering` | `calls::intrinsics::async_call::build_join_create` builds `HirExprKind::JoinCreate`; an `await` around the call is the ordinary `Await` |
 | Check | `hir_checks::async_check` | `JoinCreate` joins the no-gate arm (a mint, not a suspension); the wrapping `Await` is gated exactly like any other await (E0721/E0722); E0729 portability reused via `HirType::is_handle_portable` |
 | Sema fix-up | `hir_builder::expr::mem::collections::is_scalar_elem` | `Future<_>` classified as a scalar (buffer-scalar) element, so a spread/concat of `Future<T>` handles needs no `Shared`-style refcount handling |
 | Codegen | `axle_codegen_lowering::concurrency::join_create` | `join_create` (the mint) + the synthesised join-resume function; dispatcher arm. No new consume-side lowerer — `await_op::{await_expr, handle_is_done, await_timeout}` handle a joined `Future<T[]>` unmodified |
 | Runtime/ABI | `axle_runtime::coro::join` + `axle_common::abi` | `axle_join_{begin,step,count,results,finish}` (+ `symbol::JOIN_{BEGIN,STEP,COUNT,RESULTS,FINISH}`, `JOIN_STEP_{PENDING,DONE,THREW}`, `symbol::JOIN_RESUME_PREFIX`/`join_resume_name`); `coro::consume::{try_consume_raw, ConsumeRaw}`, `StashedException::restash` |
-| Stdlib | `axle_stdlib` (`concurrent.axle`) | one doc-comment line on `Async` mentioning `Async::all` / `await all`; no declared signature (it is a compiler intrinsic, above) |
+| Stdlib | `axle_stdlib` (`concurrent.axle`) | one doc-comment line on `Async` mentioning `Async::all`; no declared signature (it is a compiler intrinsic, above) |
 | Samples | `tests/samples` | `compile_pass` + `compile_fail` (listed below) |
 
 ---
@@ -398,10 +395,10 @@ teardown, alongside the collector box's release.
 
 | Code | Factory | Trigger |
 |---|---|---|
-| E0738 | `async_all_operand_not_future_array(found)` | `Async::all(x)` / `await all x` where `x` is not `Future<T>[]` (not an array, or wrong element type) |
+| E0738 | `async_all_operand_not_future_array(found)` | `Async::all(x)` where `x` is not `Future<T>[]` (not an array, or wrong element type) |
 | E0739 | `async_all_arity(count)` | `Async::all` called with the wrong number of arguments — it takes exactly one (the futures array) |
 
-Reused: **E0729** (`T` must be handle-portable — `handle_type_not_portable("Async::all", …)`), **E0721/E0722** (an `await all` suspension in a loop / protected scope, exactly like a bare `await`), **E0510** (double-await on a stored `Future<T[]>` — the existing linear-use walker tracks any `Future<_>`-typed local/param uniformly; a joined handle needs no dedicated code).
+Reused: **E0729** (`T` must be handle-portable — `handle_type_not_portable("Async::all", …)`), **E0721/E0722** (an `await Async::all(..)` suspension in a loop / protected scope, exactly like a bare `await`), **E0510** (double-await on a stored `Future<T[]>` — the existing linear-use walker tracks any `Future<_>`-typed local/param uniformly; a joined handle needs no dedicated code).
 
 **No "must be awaited directly" restriction.** `Async::all` is fully
 storable, so no code gates where its handle is awaited. E0738 is the
@@ -413,11 +410,11 @@ its own distinct E0739.
 ## 7. Tests & samples
 
 **`tests/samples/compile_pass/concurrency/`** (compile-AND-run corpus)
-- `await_all_basic.axle` — `await all [ w(1), w(2), w(3) ]`, exit 0.
+- `await_all_basic.axle` — `await Async::all([ w(1), w(2), w(3) ])`, exit 0.
 - `await_all_stored_future.axle` — **the storability proof**: `Async::all`'s
   result stored in a `let`, passed as an argument to another `async fn`,
   awaited only there.
-- `await_all_facade.axle` — `await Async::all(list)` matches `await all list`.
+- `await_all_facade.axle` — `await Async::all(list)` over a stored array.
 - `await_all_throws_first.axle` — two futures both throw; the slower one
   (array index 0) wins over the faster one (index 1) — proves array-order,
   not settle-order.
@@ -438,8 +435,8 @@ its own distinct E0739.
   finish call that carries the collector alone.
 
 **`tests/samples/compile_fail/concurrency/`**
-- `async_all_not_array.axle` (`await all 5`) → E0738.
-- `async_all_wrong_elem.axle` (`await all` of `i32[]`) → E0738.
+- `async_all_not_array.axle` (`await Async::all(5)`) → E0738.
+- `async_all_wrong_elem.axle` (`await Async::all(xs)` over an `i32[]`) → E0738.
 
 ---
 

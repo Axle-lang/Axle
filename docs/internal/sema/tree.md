@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50983  (299 files)
+  hir_builder/                             50954  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -397,9 +397,9 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22186  (136 files)
+    expr/                                  22159  (136 files)
       layout_query.rs                        161
-      mod.rs                                 404
+      mod.rs                                 402
       tests.rs                               328  [test]
       thin_fn.rs                             191
       access_grp/                           1034  (7 files)
@@ -454,10 +454,10 @@ src/
           pattern_lower.rs                   448
           pattern_variant.rs                 153
           tests.rs                           845  [test]
-      dispatch/                             7223  (57 files)
-        concurrency.rs                       160
+      dispatch/                             7198  (57 files)
+        concurrency.rs                       136
         mod.rs                                 6
-        calls/                              7057  (55 files)
+        calls/                              7056  (55 files)
           called_method.rs                    20
           method.rs                          438
           mod.rs                              47
@@ -469,8 +469,8 @@ src/
             resolution.rs                    203
             return_ty.rs                      88
             signature.rs                     244
-          intrinsics/                       2942  (24 files)
-            async_call.rs                    105
+          intrinsics/                       2941  (24 files)
+            async_call.rs                    104
             checked_narrow.rs                156
             integer_intents.rs               109
             mod.rs                            26
@@ -672,13 +672,13 @@ src/
       mod.rs                                  30
       names.rs                               367
       signatures.rs                          287
-    type_def/                               3732  (19 files)
+    type_def/                               3730  (19 files)
       alias.rs                                22
       class.rs                               274
       class_inherit.rs                       231
       class_methods.rs                       287
       enum_.rs                               261
-      field_default.rs                       245
+      field_default.rs                       244
       layout.rs                               78
       layout_decl.rs                          73
       mod.rs                                 145
@@ -686,7 +686,7 @@ src/
       supertypes.rs                           77
       trait_def.rs                           170
       trait_default.rs                       231
-      trait_default_carry.rs                 318
+      trait_default_carry.rs                 317
       trait_default_metadata.rs              232
       trait_default_value.rs                 267
       trait_impl.rs                          369

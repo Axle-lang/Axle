@@ -28,8 +28,8 @@
  * `await`ing it parks the coroutine cooperatively on the event loop
  * (other machines keep running) — unlike the prelude `sleep(ms)` of
  * `std/sys`, which pauses the whole frame that calls it and so is refused in
- * an `async fn`. `Async::all(futures)` (or `await all futures`)
- * joins a `Future<T>[]` into one storable `Future<T[]>` handle.
+ * an `async fn`. `Async::all(futures)` joins a
+ * `Future<T>[]` into one storable `Future<T[]>` handle.
  */
 class Async {
     /**

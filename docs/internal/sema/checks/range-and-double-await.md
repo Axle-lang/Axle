@@ -177,7 +177,7 @@ on a `Future<T>` (which has no such verb) are both E0719 — caught on the
 verb itself, before this check.
 
 A third consuming form drains many handles at once: `Async::all(fs)` /
-`await all fs` (`HirExprKind::JoinCreate`) drains every element of `fs` when
+`await Async::all(fs)` (`HirExprKind::JoinCreate`) drains every element of `fs` when
 it mints the join — each element of an array literal, or every element of an
 array binding.
 
@@ -196,7 +196,7 @@ a callee drains).
   the flow records `g` as a copy of `f`'s owner, so `await f; await g;` is
   E0510. Writing a binding a fresh value hands its old handle to the bindings
   that copied it.
-- **Elements.** `fs[c]` at a constant index is its own slot; `await all fs`
+- **Elements.** `fs[c]` at a constant index is its own slot; `await Async::all(fs)`
   drains the whole array, after which any element — constant index or not —
   is drained; `fs[i]` at a run-time index is refused only once the whole
   array is. Writing `fs[c] = …` refills that slot.

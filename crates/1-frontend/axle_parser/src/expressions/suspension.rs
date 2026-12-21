@@ -11,36 +11,30 @@ use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
 
-/// The contextual keyword of `await all <expr>`.
+/// The word after `await` that starts the refused `await all <expr>` form.
 const WORD_ALL: &str = "all";
 
 impl Parser {
-    /// Parse `await expr` — block until the handle resolves — or the
-    /// `await all <expr>` sugar that joins every handle in `<expr>`.
+    /// Parse `await expr` — block until the handle resolves.
     ///
-    /// `all` is a **contextual** keyword, recognised only right after `await`
-    /// and only when an expression follows. A handle variable literally named
-    /// `all`, written as `await all` with nothing after, is the plain await.
+    /// `await all <expr>` is refused with a hint naming `Async::all`, the one
+    /// way to join a set of futures. A handle variable literally named `all`,
+    /// written as `await all` with nothing after, is the plain await.
     pub(super) fn parse_await_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
         self.advance();
-        let joins_all = self.is_contextual_all();
-        if joins_all {
-            self.advance();
+        if self.starts_await_all() {
+            return Err(self.error_hint(messages::ERR_AWAIT_ALL, messages::HINT_AWAIT_ALL));
         }
         let handle = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
         let span = start.merge(self.previous_span());
-        let kind = match joins_all {
-            true => ExpressionKind::AwaitAll(handle),
-            false => ExpressionKind::Await(handle),
-        };
-        Ok(self.make_expr(kind, span))
+        Ok(self.make_expr(ExpressionKind::Await(handle), span))
     }
 
-    /// `true` when the cursor is on the contextual `all`: an identifier spelled
-    /// `all` followed by a token that can start an expression. A terminator
-    /// right after (`;`, `)`, `}`, `]`, `,`, end of input) means `all` stands
-    /// alone as an ordinary operand.
-    fn is_contextual_all(&self) -> bool {
+    /// `true` when the cursor is on an identifier spelled `all` followed by a
+    /// token that can start an expression. A terminator right after (`;`, `)`,
+    /// `}`, `]`, `,`, end of input) means `all` stands alone as an ordinary
+    /// operand.
+    fn starts_await_all(&self) -> bool {
         matches!(self.peek(), Token::Identifier(name) if name == WORD_ALL)
             && !matches!(
                 self.peek_ahead(1),

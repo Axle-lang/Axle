@@ -38,8 +38,8 @@ use crate::stackfmt::StackStr;
 pub(crate) enum Door {
     /// `await h`, whichever backing the handle holds.
     Await,
-    /// `await all hs` / `Async::all(hs)`.
-    AwaitAll,
+    /// `Async::all(hs)`.
+    AsyncAll,
     /// `h.timeout(ms)`.
     Timeout,
     /// `t.join()` on a `Thread`.
@@ -61,7 +61,7 @@ impl Door {
     pub(crate) const fn spelling(self) -> &'static str {
         match self {
             Door::Await => "await",
-            Door::AwaitAll => "await all",
+            Door::AsyncAll => "Async::all",
             Door::Timeout => ".timeout()",
             Door::Join => ".join()",
             Door::Spawn => "spawn",
@@ -248,7 +248,7 @@ mod tests {
 
     const DOORS: [Door; 9] = [
         Door::Await,
-        Door::AwaitAll,
+        Door::AsyncAll,
         Door::Timeout,
         Door::Join,
         Door::Spawn,

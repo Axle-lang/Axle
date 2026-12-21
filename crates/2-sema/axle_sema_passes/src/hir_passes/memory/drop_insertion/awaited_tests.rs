@@ -184,7 +184,7 @@ fn main() : i32 { return consume(share new Counter()) - 7; }
     assert_eq!(released, 0, "an unproven store leaves the field unproven");
 }
 
-/// The element cleanup of the `string[]` an `await all` binds in `joined`.
+/// The element cleanup of the `string[]` an `Async::all` join binds in `joined`.
 fn joined_string_cleanup(source: &str) -> Option<ArrayElementCleanup> {
     let program = tests::analyze_code_uninlined(source);
     let f = function(&program, "joined");
@@ -198,7 +198,7 @@ fn joined_string_cleanup(source: &str) -> Option<ArrayElementCleanup> {
     })
 }
 
-/// `await all` over tasks proven to mint their strings owns every string in
+/// `await Async::all(..)` over tasks proven to mint their strings owns every string in
 /// its result: the array's teardown frees each one.
 #[test]
 fn test_drop_insertion_join_of_owned_strings_frees_each_slot() {
@@ -206,7 +206,7 @@ fn test_drop_insertion_join_of_owned_strings_frees_each_slot() {
         "fn word(i : i32) : string { return \"w\" + \"x\"; }
 fn joined() : i32 {
     let fs : Future<string>[] = [ spawn word(1), spawn word(2) ];
-    let r : string[] = await all fs;
+    let r : string[] = await Async::all(fs);
     return r.length as i32;
 }
 fn main() : i32 { return joined() - 2; }
@@ -226,7 +226,7 @@ fn makeNamed() : Named { return new Named(\"a\" + \"b\"); }
 fn joined() : i32 {
     var n : Named = makeNamed();
     let fs : Future<string>[] = [ spawn nameOf(n) ];
-    let r : string[] = await all fs;
+    let r : string[] = await Async::all(fs);
     return (r.length + n.s.length) as i32;
 }
 fn main() : i32 { return joined() - 3; }

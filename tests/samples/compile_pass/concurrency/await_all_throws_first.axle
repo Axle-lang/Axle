@@ -23,7 +23,7 @@ async fn failer(id : i32, delay : i32) : i32 ! IllegalStateException {
 fn main() : i32 {
     try {
         let jobs : Future<i32>[] = [ failer(0, 15), failer(1, 1) ];
-        let r : i32[] = await all jobs;
+        let r : i32[] = await Async::all(jobs);
         return 1; // unreachable — one of the two always throws
     } catch e : IllegalStateException {
         if (e.message == "first-by-order") {
