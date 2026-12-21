@@ -21,8 +21,8 @@ Two ways to start work share the `i64` handle space and the handle type
 
 | Way to mint | Handle | Consuming verb | Peeking verb | Backed by |
 |---|---|---|---|---|
-| `spawn fn(args)` | `Future<T>` | `await t`, `t.timeout(ms)` | `t.isAlive()` | stackful task on a pooled stack (`axle_task_*`) |
-| call an `async fn` | `Future<T>` | `await t`, `t.timeout(ms)` | `t.isAlive()` | per-thread cooperative event loop (`axle_coro_*`) |
+| `spawn fn(args)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | stackful task on a pooled stack (`axle_task_*`) |
+| call an `async fn` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | per-thread cooperative event loop (`axle_coro_*`) |
 | `Thread` | `Thread` | `t.join()` | `t.isAlive()` | a platform thread (`axle_thread_await`) |
 
 **One verb per handle kind.** `await` is the verb for a `Future<T>` and `.join()`
@@ -41,9 +41,9 @@ Nothing in the HIR discriminates between them, so codegen has no fact to
 re-derive (CONV-001).
 
 **A `Future<T>` handle is one-shot.** E0510 covers a double consumption, by
-`await t` or `t.timeout(ms)`.
+`await t` or `await t.timeout(ms)`.
 
-## `t.timeout(ms)`
+## `await t.timeout(ms)`
 
 One method on the single `Future<T>` type, waiting on either backing:
 
@@ -336,10 +336,10 @@ Gating a handle's **type or use**, in any body:
 
 | Code | Trigger |
 |---|---|
-| E0728 | `await` of a non-`Future` operand |
-| E0729 | `spawn` / `await` / `t.timeout(ms)` / `Async::all` of a result type that cannot ride the `i64` handle ABI (`HirType::is_handle_portable`). A synchronous `Thread::run` / `Thread::create` entry's result never crosses a slot — the worker releases it when the entry owns it, and leaves it alone otherwise — so the gate does not apply to it; an `async fn` entry's result crosses its coroutine's own handle and is gated. Also: a launch operand that holds a `Future<T>` handle anywhere inside it (`spawn f(h)`, `Thread::run(f, h)`), because a handle is a key into the table of the carrier that minted it |
+| E0728 | `await` of a non-`Future` operand, or a `.timeout(ms)` that is not an `await`'s operand |
+| E0729 | `spawn` / `await` / `await t.timeout(ms)` / `Async::all` of a result type that cannot ride the `i64` handle ABI (`HirType::is_handle_portable`). A synchronous `Thread::run` / `Thread::create` entry's result never crosses a slot — the worker releases it when the entry owns it, and leaves it alone otherwise — so the gate does not apply to it; an `async fn` entry's result crosses its coroutine's own handle and is gated. Also: a launch operand that holds a `Future<T>` handle anywhere inside it (`spawn f(h)`, `Thread::run(f, h)`), because a handle is a key into the table of the carrier that minted it |
 | E0719 | Wrong consumption verb (`await` on a thread handle, `.join()` on a `Future<T>` handle) |
-| E0510 | Double consumption of a `Future<T>` handle — a second `await t` or `t.timeout(ms)` (linear-use analysis) |
+| E0510 | Double consumption of a `Future<T>` handle — a second `await t` or `await t.timeout(ms)` (linear-use analysis) |
 | E0769 | A task's handle leaves the function that launched it — returned, stored outside its locals, put in a struct, handed to a callee that keeps it — while the task borrows a local that function keeps (an argument the launch left `Lent`). Full rule: [`../errors/codes/concurrency.md`](../errors/codes/concurrency.md) |
 | E0734 | A capturing closure flows into `spawn`, or is held live across an `await` |
 | E0738 | `Async::all(x)` where `x` is not a `Future<T>[]` |

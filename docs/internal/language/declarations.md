@@ -105,7 +105,7 @@ an in-body `try`/`catch`.
 **The awaitables.**
 
 - `Async::sleep(ms) : Future<void>` is the base awaitable.
-- `t.timeout(ms)` resolves with a deadline or throws `TimeoutException`, caught
+- `await t.timeout(ms)` resolves with a deadline or throws `TimeoutException`, caught
   by the same `try`/`catch`.
 - `Async::all(futures)` joins a `Future<T>[]` into one
   storable `Future<T[]>` (E0738 operand shape, E0739 arity).

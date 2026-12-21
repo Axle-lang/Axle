@@ -435,8 +435,8 @@ use std::dns::dnsResolveAsync;
 
 async fn reliableResolve(host : string) : string {
     try {
-        // `.timeout(ms)` IS the await-with-deadline: no extra `await` needed.
-        return dnsResolveAsync(host).timeout(5000);
+        // `.timeout(ms)` gives the `await` its deadline.
+        return await dnsResolveAsync(host).timeout(5000);
     } catch e : TimeoutException {
         return "";
     } catch e : IOException {

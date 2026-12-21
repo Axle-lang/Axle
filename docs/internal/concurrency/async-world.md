@@ -57,7 +57,7 @@ alike.
 ## A drive loop nested inside a resume
 
 A drive loop can be reached from inside a coroutine resume: an unsegmented
-`f.timeout(ms)` or a ternary `await` stays inline in the machine's body rather
+`await f.timeout(ms)` or a ternary `await` stays inline in the machine's body rather
 than becoming a state. Two independent mechanisms keep the enclosing machine's
 park dependency intact across such a nested drive:
 
@@ -478,7 +478,7 @@ A bare `try`/`catch` around an `await` catches it inline (E0722 narrowed). See
 ## Double-await check (E0510)
 
 A `Future<T>` handle is a one-shot consumable, drained on its
-first consumption — `await f` or `f.timeout(ms)`, the two forms that reach
+first consumption — `await f` or `await f.timeout(ms)`, the two forms that reach
 the runtime's `axle_await` door. `hir_checks::double_await` walks each
 function with branch- and loop-aware state: `if` arms are joined by
 intersecting their exit sets, and a loop **replays its body** once over the
@@ -509,7 +509,7 @@ correction went.
 and it clamps rather than wraps, so a delay past the clock's representable end
 parks effectively forever instead of resolving at once.
 
-### `t.timeout(ms)`
+### `await t.timeout(ms)`
 
 It lowers to `axle_coro_wait_for(t, ms)` + branch: if it returns `false`
 (deadline hit), emit `axle_coro_cancel(t)` then `axle_raise_timeout`. Every

@@ -11,7 +11,7 @@ async fn work(ms : i32, v : i32) : i32 {
 
 async fn guarded(ms : i32) : i32 {
     try {
-        return work(ms, 7).timeout(250); // ms>250 expires -> TimeoutException
+        return await work(ms, 7).timeout(250); // ms>250 expires -> TimeoutException
     } catch e : TimeoutException {
         return 100;
     }

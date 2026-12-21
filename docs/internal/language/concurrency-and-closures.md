@@ -43,12 +43,12 @@ Calling an `async fn` allocates the frame and runs the body up to its first wait
 
 | Handle | Consumed by | Peeked by |
 |---|---|---|
-| `Future<T>`, whichever backing minted it | `await t`, `t.timeout(ms)` | `.isAlive()` |
+| `Future<T>`, whichever backing minted it | `await t`, `await t.timeout(ms)` | `.isAlive()` |
 | `Thread` | `.join()` | `.isAlive()` |
 
 - **Wrong verb.** A `Future<T>` has **no** `.join()`, and a `Thread` is not awaited. Pointing either verb at the other handle is **E0719** (`await_on_thread.axle` holds the `Thread` form). At run time the same mismatch raises `IllegalStateException`: `axle_coro_wait_for` does so for an OS-thread handle (`crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs`).
-- **One-shot.** E0510 covers a second consumption of a `Future<T>`, by `await f` or `f.timeout(ms)`. Both drain the handle. `.isAlive()` does not consume. Samples: `await_consumed_future.axle`, `timeout_consumed_future.axle`.
-- **Timeout.** `f.timeout(ms)` waits on either backing. On expiry it raises `TimeoutException`. A coroutine is cancelled. A spawned task cannot be stopped from outside, so it runs on to its end and its outcome is released rather than handed to anyone.
+- **One-shot.** E0510 covers a second consumption of a `Future<T>`, by `await f` or `await f.timeout(ms)`. Both drain the handle. `.isAlive()` does not consume. Samples: `await_consumed_future.axle`, `timeout_consumed_future.axle`.
+- **Timeout.** `await f.timeout(ms)` waits on either backing. On expiry it raises `TimeoutException`. A coroutine is cancelled. A spawned task cannot be stopped from outside, so it runs on to its end and its outcome is released rather than handed to anyone.
 - **What an `async fn` body refuses.** The same shapes are legal in an ordinary function, which is what `spawn` runs:
 
 | Code | Refuses, inside an `async fn` body | Sample (under `tests/samples/compile_fail/concurrency/`) |

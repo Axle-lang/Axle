@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50954  (299 files)
+  hir_builder/                             50976  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -384,20 +384,20 @@ src/
       propagate.rs                           146
       scope.rs                               266
       tests.rs                               310  [test]
-    ctx/                                    1796  (12 files)
+    ctx/                                    1804  (12 files)
       callable.rs                            112
       crate_ctx.rs                            91
       diagnostics.rs                         126
       function_ctx.rs                        156
       generics.rs                            207
-      lower_ctx.rs                           422
+      lower_ctx.rs                           430
       mod.rs                                  28
       options.rs                              95
       scope_doors.rs                         128
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22159  (136 files)
+    expr/                                  22173  (136 files)
       layout_query.rs                        161
       mod.rs                                 402
       tests.rs                               328  [test]
@@ -454,10 +454,10 @@ src/
           pattern_lower.rs                   448
           pattern_variant.rs                 153
           tests.rs                           845  [test]
-      dispatch/                             7198  (57 files)
-        concurrency.rs                       136
+      dispatch/                             7212  (57 files)
+        concurrency.rs                       143
         mod.rs                                 6
-        calls/                              7056  (55 files)
+        calls/                              7063  (55 files)
           called_method.rs                    20
           method.rs                          438
           mod.rs                              47
@@ -469,14 +469,14 @@ src/
             resolution.rs                    203
             return_ty.rs                      88
             signature.rs                     244
-          intrinsics/                       2941  (24 files)
+          intrinsics/                       2948  (24 files)
             async_call.rs                    104
             checked_narrow.rs                156
             integer_intents.rs               109
             mod.rs                            26
             primitives.rs                    175
             shared_call.rs                   158
-            task_methods.rs                   92
+            task_methods.rs                   99
             unchecked_index.rs               207
             weak_call.rs                      29
             word_access.rs                   170
@@ -1802,19 +1802,19 @@ src/
   assignability/                             630  (2 files)
     mod.rs                                   324
     rules.rs                                 306
-  error/                                    5346  (31 files)
-    code.rs                                  487
+  error/                                    5355  (31 files)
+    code.rs                                  488
     code_wire.rs                              62
     diag.rs                                  193
     mod.rs                                    25
-    msg/                                    4579  (27 files)
+    msg/                                    4587  (27 files)
       access.rs                              264
       annotation.rs                          245
       arith.rs                               155
       async_rules.rs                         158
       bounded.rs                              94
       bounds.rs                               56
-      concurrency.rs                         142
+      concurrency.rs                         150
       conversion.rs                           49
       exception.rs                           137
       flow.rs                                438

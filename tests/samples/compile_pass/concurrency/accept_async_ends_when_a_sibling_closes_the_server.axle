@@ -45,7 +45,7 @@ fn main() : i32 ! IOException {
     await c;
     var got : i32 = 1;
     try {
-        got = a.timeout(5000);
+        got = await a.timeout(5000);
     } catch t : TimeoutException {
         return 3;
     }

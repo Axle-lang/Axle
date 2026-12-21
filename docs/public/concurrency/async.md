@@ -280,8 +280,9 @@ coroutine and let the event loop do other work. No thread is blocked.
 
 ## Timeouts
 
-`.timeout(ms)` is `await` with a deadline, on either backing. If the handle
-resolves in time, you get its value. If the deadline passes, `TimeoutException`
+`await h.timeout(ms)` is `await` with a deadline, on either backing: `.timeout(ms)`
+bounds the wait and `await` is the word that waits. Written without `await`,
+it is refused (**E0728**). If the handle resolves in time, you get its value. If the deadline passes, `TimeoutException`
 is thrown and the handle is spent. The work itself differs by backing: a
 coroutine is cancelled, while a `spawn`ed task is never stopped. The caller
 stops waiting, the task runs to its end, and its value is dropped.
@@ -296,7 +297,7 @@ fn slowSum(n : i32) : i32 {
 fn main() : i32 {
     let f : Future<i32> = spawn slowSum(100000000);
     try {
-        return f.timeout(50);              // the value, if it lands in 50 ms
+        return await f.timeout(50);        // the value, if it lands in 50 ms
     } catch e : TimeoutException {
         return -1;                         // the task runs on; nobody waits
     }

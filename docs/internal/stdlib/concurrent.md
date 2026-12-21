@@ -39,8 +39,8 @@ The atomic classes are the exception to the native hop: they are lowered in plac
 
 | Way to mint | Handle | Consume | Backed by |
 |---|---|---|---|
-| `spawn fn(args)` | `Future<T>` | `await t`, `t.isAlive()`, `t.timeout(ms)` | stackful task on a pooled stack (`axle_task_*`) |
-| call an `async fn` | `Future<T>` | `await t`, `t.isAlive()`, `t.timeout(ms)` | cooperative event loop, one per thread (`axle_coro_*`) |
+| `spawn fn(args)` | `Future<T>` | `await t`, `t.isAlive()`, `await t.timeout(ms)` | stackful task on a pooled stack (`axle_task_*`) |
+| call an `async fn` | `Future<T>` | `await t`, `t.isAlive()`, `await t.timeout(ms)` | cooperative event loop, one per thread (`axle_coro_*`) |
 | `Thread::run(f, args…)` | `Thread` | `t.join()`, `t.isAlive()` | OS thread (`axle_thread_*`) |
 | `Thread::create(f, args…)` | `Thread`, unstarted | `t.run()` starts it, then `t.join()`, `t.isAlive()` | OS thread (`axle_thread_create`, started by `start_created_thread`) |
 
@@ -51,7 +51,7 @@ The atomic classes are the exception to the native hop: they are lowered in plac
 - `await f1; await f2; …` advances **all** in-flight futures registered on this thread. Promise.all semantics fall out of that. A thousand sleepers of the same duration finish in the time of one, on a single thread.
 - `Async::all(futures)` joins a `Future<T>[]` into one storable `Future<T[]>`. It waits for all of them, and the first exception **by array index** wins.
 - **One error channel: exceptions.** A `throw` in an `async fn` re-raises at the awaiting site. A bare `try` / `catch` (no `finally`) around an `await` catches it *inside* the async body, the NodeJS model (see `../sema/transforms/async-exceptions.md`).
-- `t.timeout(ms)` resolves to the value when the future finishes in time. On expiry it cancels the future and throws `TimeoutException`, which the same `try` / `catch` catches as any other async throw. It waits on either backing. On expiry:
+- `await t.timeout(ms)` resolves to the value when the future finishes in time. On expiry it cancels the future and throws `TimeoutException`, which the same `try` / `catch` catches as any other async throw. It waits on either backing. On expiry:
   - a coroutine is cancelled;
   - a `spawn`ed task owns a stack and may hold a lock, so it cannot be stopped from outside. The handle is given up instead: the task runs on to its end, and its outcome is released rather than handed to anyone.
 - **Structural gates**, all scoped to an `async fn` **body**:

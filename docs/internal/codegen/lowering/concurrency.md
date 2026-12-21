@@ -503,7 +503,7 @@ The resume function is the rewritten `async fn` itself:
 | Node | Runtime entry | Source verb |
 |---|---|---|
 | `HirExprKind::Await` | `axle_await` (the one consuming door) | `await t` |
-| `HirExprKind::AwaitTimeout` | `axle_coro_wait_for` then `axle_await` | `t.timeout(ms)` |
+| `HirExprKind::AwaitTimeout` | `axle_coro_wait_for` then `axle_await` | `await t.timeout(ms)` |
 | `HirExprKind::HandleIsDone` | `axle_coro_is_done` (non-consuming readiness peek) | the async machine's re-entry guard |
 | `HirExprKind::HandleIsAlive` | `axle_task_is_alive` (non-consuming liveness peek) | `t.isAlive()` |
 
@@ -578,7 +578,7 @@ post-call unwind check (`exceptions::emit_post_call_unwind_check`)
 diverts the throwing path to the unwind landing pad before any box is
 dereferenced.
 
-On `t.timeout(ms)` the expiry edge's raised
+On `await t.timeout(ms)` the expiry edge's raised
 `TimeoutException` is routed through the same post-call check on the
 merge path; the consume edge was already polled before its narrow, so it
 reaches the merge exception-free.
@@ -687,7 +687,7 @@ open.
 
 | Not a join | Why |
 |---|---|
-| `f.timeout(ms)` | the deadline may fire with the task still running |
+| `await f.timeout(ms)` | the deadline may fire with the task still running |
 | `f.isAlive()`, `f.isDone()` | they observe, they wait for nothing |
 | an `await` under a conditional value, a short-circuit's right operand, a closure | it may not run |
 | an `await` of a rebound future | it may name another launch |

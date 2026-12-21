@@ -29,7 +29,14 @@ pub(super) fn is_stdlib_thread(ctx: &LowerCtx, id: TypeId) -> bool {
 /// `await future` — block until the future resolves. The one consumption verb
 /// for every handle, whatever backing minted it.
 pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span) -> HirExpr {
+    let enclosing_operand = ctx.awaited_operand.replace(future.span);
     let handle = convert_expression(ctx, future);
+    ctx.awaited_operand = enclosing_operand;
+    // `await h.timeout(ms)` lowered to the bounded wait itself: the deadline
+    // form is the one consumption, so it is not awaited a second time.
+    if matches!(handle.kind, HirExprKind::AwaitTimeout(_)) {
+        return handle;
+    }
     // An operand that failed to lower was reported where it failed; a second
     // refusal here would name `<type error>` as the thing awaited.
     if matches!(handle.kind, HirExprKind::Error) || matches!(handle.ty, HirType::Error) {

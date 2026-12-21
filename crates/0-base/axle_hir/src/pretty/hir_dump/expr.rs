@@ -298,6 +298,7 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             let _ = write!(out, ".{IS_ALIVE_METHOD}()");
         }
         HirExprKind::AwaitTimeout(at) => {
+            let _ = write!(out, "{AWAIT_KEYWORD} ");
             write_expr(out, program, &at.future);
             let _ = write!(out, ".{TIMEOUT_METHOD}(");
             write_expr(out, program, &at.millis);

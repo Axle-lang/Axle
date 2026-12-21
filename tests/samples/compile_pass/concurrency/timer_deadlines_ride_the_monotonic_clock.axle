@@ -56,7 +56,7 @@ fn main() : i32 {
     if (now() - started > 20_000) { return 5; }
 
     try {
-        let unreachable : i32 = afterUnreachableDelay().timeout(60);
+        let unreachable : i32 = await afterUnreachableDelay().timeout(60);
         return 4;
     } catch e : TimeoutException {
         return 0;

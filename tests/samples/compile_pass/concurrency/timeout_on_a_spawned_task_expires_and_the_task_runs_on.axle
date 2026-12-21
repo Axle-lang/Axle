@@ -27,7 +27,7 @@ fn waits(ch : UnboundedChannel, done : UnboundedChannel) : i32 ! InterruptedExce
 
 fn main() : i32 ! InterruptedException {
     let q : Future<i32> = spawn quick();
-    let fast : i32 = q.timeout(60000);
+    let fast : i32 = await q.timeout(60000);
     if (fast != 40) { return 1; }
 
     let ch : UnboundedChannel = new UnboundedChannel();
@@ -35,7 +35,7 @@ fn main() : i32 ! InterruptedException {
     let t : Future<i32> = spawn waits(ch, done);
     var expired : bool = false;
     try {
-        let v : i32 = t.timeout(10);
+        let v : i32 = await t.timeout(10);
         if (v != 0) { return 2; }
     } catch e : TimeoutException {
         expired = true;

@@ -46,7 +46,7 @@ The whole `Future<T>` surface is three calls:
 | Call | What it does |
 |---|---|
 | `await t` on a `Future<T>` | waits for the task to end and yields its result. A task that awaits parks and hands its carrier back |
-| `t.timeout(ms)` on a `Future<T>` | the same wait, bounded. On expiry `TimeoutException` is thrown. A spawned task keeps running, with nobody waiting for it |
+| `await t.timeout(ms)` on a `Future<T>` | the same wait, bounded. On expiry `TimeoutException` is thrown. A spawned task keeps running, with nobody waiting for it |
 | `t.isAlive()` on a `Future<T>` | a non-consuming peek. It never parks |
 
 The other way a task yields to a sibling is a wait on a primitive, described
