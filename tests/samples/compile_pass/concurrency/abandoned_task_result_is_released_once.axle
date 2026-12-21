@@ -43,10 +43,20 @@ class Payload {
     }
 }
 
-fn late(ch : UnboundedChannel, done : UnboundedChannel, ctr : Shared<Counter>) : Payload ! InterruptedException {
+fn receiveLate(ch : UnboundedChannel, done : UnboundedChannel, ctr : Shared<Counter>) : Payload ! InterruptedException {
     let v : i32 = ch.receive();
     done.send(v);
     return new Payload(v, ctr);
+}
+
+// The task is abandoned, so nothing could receive what it raises: it answers
+// for its own failure.
+fn late(ch : UnboundedChannel, done : UnboundedChannel, ctr : Shared<Counter>) : Payload {
+    try {
+        return receiveLate(ch, done, ctr);
+    } catch e : InterruptedException {
+        return new Payload(0, ctr);
+    }
 }
 
 // The handle is bound and never read again: no `await` names it, so nothing

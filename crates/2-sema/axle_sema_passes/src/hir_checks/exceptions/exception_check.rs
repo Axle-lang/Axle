@@ -18,7 +18,9 @@
 //! `Lambda` and `Import` targets carry no static error set.
 //!
 //! A `spawn f()` or a call to an `async fn` charges nothing at the launch: the
-//! callee's set travels with the `Future` handle (`handle_origins`).
+//! callee's set travels with the `Future` handle (`handle_origins`). A handle
+//! that dies unconsumed is the exception: nobody receives what its callee
+//! declares, so the launch is charged unconditionally (`abandoned_handles`).
 //!
 //! ## Coverage is decided by `TypeId`, aligned with codegen's catch
 //!
@@ -46,6 +48,7 @@ use axle_hir::query::indices::TypeIndices;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
+mod abandoned_handles;
 mod throwable_operands;
 
 use crate::error::SemanticError;
@@ -76,6 +79,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             errors,
         };
         visitor.visit_block(&f.body);
+        visitor.charge_unread(f);
         // A body's trailing expression is the function's value when the
         // result type is a handle's, so it leaves the frame like a `return`.
         if carries_handle(&f.return_type) {
@@ -96,6 +100,9 @@ enum ChargeSite {
     Consumed,
     /// A launched callee's handle leaves the function: no `catch` of it covers.
     Leaving,
+    /// A launched callee's handle dies unconsumed: nothing receives its
+    /// exception, so neither a `catch` nor the function's own `!` set covers it.
+    Abandoned,
 }
 
 struct ExceptionVisitor<'a> {
@@ -132,6 +139,10 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             }
             HirStmtKind::Return(Some(value)) => {
                 self.charge_leaving(value);
+                walk_hir_stmt(self, stmt);
+            }
+            HirStmtKind::Expression(value) => {
+                self.charge_discarded(value);
                 walk_hir_stmt(self, stmt);
             }
             _ => walk_hir_stmt(self, stmt),
@@ -321,11 +332,14 @@ impl<'a> ExceptionVisitor<'a> {
             // at every level of `thrown`'s base chain. One id-chain drives coverage
             // and the checked-family verdict. The reported name is the callee's.
             let chain = self.program.thrown_chain(thrown);
-            let frames: &[HashSet<TypeId>] = match site {
-                ChargeSite::Call | ChargeSite::Consumed => &self.catch_stack,
-                ChargeSite::Leaving => &[],
+            let covered = match site {
+                ChargeSite::Call | ChargeSite::Consumed => {
+                    chain.is_covered(self.own, &self.catch_stack)
+                }
+                ChargeSite::Leaving => chain.is_covered(self.own, &[]),
+                ChargeSite::Abandoned => false,
             };
-            if chain.is_covered(self.own, frames) {
+            if covered {
                 continue;
             }
             let callee = user_facing_callee(callee_name);
@@ -337,6 +351,9 @@ impl<'a> ExceptionVisitor<'a> {
                     SemanticError::unhandled_exception_from_await(callee, &name, span)
                 }
                 ChargeSite::Leaving => SemanticError::handle_exception_escapes(callee, &name, span),
+                ChargeSite::Abandoned => {
+                    SemanticError::handle_exception_abandoned(callee, &name, span)
+                }
             });
         }
     }
@@ -399,6 +416,62 @@ mod tests {
     fn e0005_count(body: &str) -> usize {
         let (_hir, errors) = analyze_code_recovering(&format!("{BOOM}{body}"));
         errors.iter().filter(|e| e.code == ErrorCode::E0005).count()
+    }
+
+    /// The runtime discards the exception of an abandoned task, so a launch
+    /// dropped on the spot charges what its callee declares, whatever the
+    /// function declares or catches.
+    #[test]
+    fn test_exception_check_discarded_launch_of_a_throwing_task_emits_e0005() {
+        let body = "fn main() : i32 ! IllegalStateException {\n\
+                        spawn boom(1);\n\
+                        return 0;\n\
+                    }\n";
+        assert_eq!(e0005_count(body), 1);
+    }
+
+    /// A handle bound and never read dies with the frame: the same loss.
+    #[test]
+    fn test_exception_check_unread_handle_of_a_throwing_task_emits_e0005() {
+        let body = "fn main() : i32 {\n\
+                        let f = spawn boom(1);\n\
+                        return 0;\n\
+                    }\n";
+        assert_eq!(e0005_count(body), 1);
+    }
+
+    /// One path out reaches the handle unread: that path loses the exception.
+    #[test]
+    fn test_exception_check_handle_read_on_one_path_only_emits_e0005() {
+        let body = "fn run(wait : bool) : i32 ! IllegalStateException {\n\
+                        let f = spawn boom(1);\n\
+                        if (wait) { return await f; }\n\
+                        return 0;\n\
+                    }\n";
+        assert_eq!(e0005_count(body), 1);
+    }
+
+    /// A call to an `async fn` is a launch too.
+    #[test]
+    fn test_exception_check_discarded_async_call_emits_e0005() {
+        let body = "fn main() : i32 {\n\
+                        later(1);\n\
+                        return 0;\n\
+                    }\n";
+        assert_eq!(e0005_count(body), 1);
+    }
+
+    /// A body that declares nothing has nothing to lose: dropping its handle
+    /// stays free of ceremony.
+    #[test]
+    fn test_exception_check_discarded_launch_of_a_quiet_task_is_clean() {
+        let body = "fn quiet(v : i32) : i32 { return v; }\n\
+                    fn main() : i32 {\n\
+                        spawn quiet(1);\n\
+                        let f = spawn quiet(2);\n\
+                        return 0;\n\
+                    }\n";
+        assert_eq!(e0005_count(body), 0);
     }
 
     /// `throw make()` where `make` itself declares the thrown class: the throw

@@ -70,6 +70,7 @@ where the handle goes:
 |---|---|---|
 | consumed in the function that minted it | the consuming verb | the catch frames there, and the function's own `!` set |
 | leaving that function — returned (by `return` or the body's tail), passed to a call, stored into a field, through a pointer or into an element of anything but a local, put in a struct | where it leaves | the function's own `!` set **alone**: no `catch` of it stands where the handle is consumed |
+| dying unconsumed — a launch discarded as a statement, or a local some path out of the function reaches without reading it | the statement, or the local's declaration | nothing: no `catch` and no `!` set covers it, because the runtime discards the exception of an abandoned task |
 
 So the launch charges nothing: a `try` around the `await` alone covers the
 task (`compile_pass/concurrency/spawned_throw_caught_around_the_await_alone.axle`),
@@ -77,6 +78,21 @@ and a `try` around the launch covers nothing once the handle leaves it
 (`compile_fail/exceptions/future_returned_out_of_its_try.axle`,
 `compile_fail/exceptions/async_call_returned_out_of_its_try.axle`,
 `compile_fail/exceptions/future_handed_to_a_helper_inside_a_try.axle`).
+
+A handle that dies unconsumed is charged unconditionally
+(`exception_check/abandoned_handles.rs`): the runtime lets the abandoned task
+run to its end and discards what it raised (`AbandonedOutcome::release`), so
+no frame could ever receive it. A launch whose callee declares nothing charges
+nothing, and a body that must run unattended catches what it can raise and
+declares nothing. The unread-local half asks the question E0769 asks
+(`handle_flow::handles_unread_at_exit`, `Unread::SomePath`), so the two checks
+agree on which handles are lost. Samples:
+`compile_fail/concurrency/spawn_discarded_of_a_throwing_task_loses_its_exception.axle`,
+`spawn_handle_never_read_loses_its_exception.axle`,
+`handle_read_on_one_path_only_loses_its_exception.axle`,
+`async_call_dropped_loses_its_exception.axle`; passing twins
+`compile_pass/concurrency/dropped_task_that_declares_nothing_is_allowed.axle`
+and `task_exception_received_where_the_handle_is_awaited.axle`.
 
 `handle_origins` traces, per function, which launches each local holds
 handles from: a flow-insensitive union over every write into the local (a

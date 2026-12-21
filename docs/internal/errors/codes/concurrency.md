@@ -162,7 +162,9 @@ Not refused:
 - an abandoned task that borrows nothing. Its result is released instead:
   drop-insertion stamps a `HirStmtKind::CancelFutureHandle` on a `Future<T>` local
   **no path leaving the frame reads**, and codegen lowers it to `axle_coro_cancel`,
-  which abandons the task so the result it settles is released.
+  which abandons the task so the result it settles is released. What the task
+  *raises* is not released: when its function declares an exception, the loss is
+  refused by **E0005** (`exception_check/abandoned_handles.rs`).
 
 A handle any path reads — handed on, stored, returned — is not stamped: it is
 left to that owner, and leaks where another path abandons it (see

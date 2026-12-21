@@ -11,7 +11,11 @@
 //! - **leaving that frame** — returned, passed to a call, stored anywhere but
 //!   a local of the frame or an element of one, put in a struct or a tuple —
 //!   against the function's own `!` set alone: the frame cannot see where the
-//!   handle will be consumed, so no `catch` of its own covers it.
+//!   handle will be consumed, so no `catch` of its own covers it;
+//! - **dying unconsumed** — discarded as a statement, or a local some path out
+//!   of the frame reaches unread — against nothing: the runtime discards what
+//!   an abandoned task raised, so neither a `catch` nor the function's own `!`
+//!   set can stand for it.
 //!
 //! A handle the frame did not mint — a parameter, a field read — carries
 //! nothing here: the frame that let it go answered for it. A call to a plain
@@ -39,6 +43,8 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::query::indices::TypeIndices;
 use axle_hir::stmt::{HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+
+use crate::hir_analyses::shared::handle_flow::{self, Unread};
 
 /// What the launches a handle is made of stand for — the one axis on which the
 /// readers of [`HandleOrigins`] differ. The tracing through locals, elements,
@@ -173,6 +179,30 @@ impl<O: Copy + Eq + Hash> HandleOrigins<O> {
     /// unordered.
     pub(in crate::hir_checks) fn of_local(&self, local: LocalId) -> impl Iterator<Item = O> + '_ {
         self.by_local.get(&local).into_iter().flatten().copied()
+    }
+
+    /// The handle locals of `f` that stand for at least one launch and that some
+    /// path out of the function reaches without reading, in id order.
+    ///
+    /// E0769 and the abandoned-handle charge of `exception_check` both ask this
+    /// question, so they agree on which handles are lost.
+    pub(in crate::hir_checks) fn unread_at_exit<L>(
+        &self,
+        launches: &L,
+        f: &HirFunction,
+    ) -> Vec<LocalId>
+    where
+        L: LaunchOrigins<Origin = O>,
+    {
+        let mints = |value: &HirExpr| {
+            carries_handle(&value.ty) && !self.reached(launches, value).is_empty()
+        };
+        let mut handles: Vec<LocalId> =
+            handle_flow::handles_unread_at_exit(f, &mints, Unread::SomePath)
+                .into_iter()
+                .collect();
+        handles.sort();
+        handles
     }
 
     /// The origins of every launch the handle `expr` evaluates to may stand

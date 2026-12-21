@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0005
+// The handle is awaited when `wait` holds and abandoned otherwise: the path
+// that skips the `await` loses the exception, so the function is refused even
+// though another path receives it.
+
+use std::lang::IllegalStateException;
+
+fn boom(v : i32) : i32 ! IllegalStateException {
+    if (v > 0) {
+        throw IllegalStateException("lost");
+    }
+    return v;
+}
+
+fn run(wait : bool) : i32 ! IllegalStateException {
+    let handle = spawn boom(1);
+    if (wait) {
+        return await handle;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

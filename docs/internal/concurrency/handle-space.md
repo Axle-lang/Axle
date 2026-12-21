@@ -199,6 +199,10 @@ the old one first. A handle whose row is already gone when the cancel does run â
 one a `.timeout` gave up first, or `0` â€” is skipped by the runtime, so the
 release runs at most once.
 
+The exception an abandoned task raised is discarded with the rest of its outcome,
+so sema refuses a dropped handle whose launch declares one (E0005,
+`hir_checks/exceptions/exception_check/abandoned_handles.rs`).
+
 A handle held in a `Future<T>[]` element is outside the tracked set: the release
 is registered per scalar local, and the walk cannot name one element of a
 buffer, so a partly-drained array leaks its unread elements rather than

@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// The handle is consumed under a `try`, on every path: the exception the task
+// declares reaches the `catch` and nothing is lost.
+
+use std::lang::IllegalStateException;
+
+fn boom(v : i32) : i32 ! IllegalStateException {
+    if (v > 0) {
+        throw IllegalStateException("received");
+    }
+    return v;
+}
+
+fn main() : i32 {
+    let handle = spawn boom(1);
+    try {
+        return await handle;
+    } catch e : IllegalStateException {
+        return 0;
+    }
+}

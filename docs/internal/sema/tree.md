@@ -1180,7 +1180,7 @@ src/
         walk/                                301  (2 files)
           alias.rs                           128
           control.rs                         173
-  hir_checks/                              13990  (94 files)
+  hir_checks/                              14102  (95 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1189,18 +1189,18 @@ src/
     mod.rs                                    56
     unsupported_features.rs                  152
     zero_init_owner.rs                        91
-    concurrency/                            1812  (12 files)
+    concurrency/                            1833  (12 files)
       async_check.rs                          95
       closure_capture.rs                     207
       double_await.rs                         27
-      handle_origins.rs                      376
+      handle_origins.rs                      406
       mod.rs                                  15
       type_reach.rs                          139
-      async_check/                           953  (5 files)
+      async_check/                           944  (5 files)
         async_callee_name.rs                  56
         async_cleanup.rs                     101
         async_rules.rs                       428
-        lent_launch.rs                       368
+        lent_launch.rs                       359
         tests.rs                            1151  [test]
       double_await/                            0  (1 files)
         tests.rs                             940  [test]
@@ -1210,11 +1210,12 @@ src/
       mod.rs                                  48
       no_constructor.rs                       56
       rules.rs                                92
-    exceptions/                              599  (4 files)
-      exception_check.rs                     380
+    exceptions/                              690  (5 files)
+      exception_check.rs                     397
       mod.rs                                  11
       type_circuit.rs                         88
-      exception_check/                       120  (1 files)
+      exception_check/                       194  (2 files)
+        abandoned_handles.rs                  74
         throwable_operands.rs                120
     ffi/                                     426  (5 files)
       bounded_foreign.rs                      37
@@ -1801,12 +1802,12 @@ src/
   assignability/                             630  (2 files)
     mod.rs                                   324
     rules.rs                                 306
-  error/                                    5336  (31 files)
+  error/                                    5346  (31 files)
     code.rs                                  487
     code_wire.rs                              62
     diag.rs                                  193
     mod.rs                                    25
-    msg/                                    4569  (27 files)
+    msg/                                    4579  (27 files)
       access.rs                              264
       annotation.rs                          245
       arith.rs                               155
@@ -1815,7 +1816,7 @@ src/
       bounds.rs                               56
       concurrency.rs                         142
       conversion.rs                           49
-      exception.rs                           127
+      exception.rs                           137
       flow.rs                                438
       globals.rs                              41
       integer_intent.rs                       25
