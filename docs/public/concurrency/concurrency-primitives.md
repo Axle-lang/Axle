@@ -99,7 +99,7 @@ and `tryReceive`. An unbounded channel's `send` never has to wait either.
 > **Note**: a wait ends with `InterruptedException` when the primitive is
 > closed under it. A channel closed while a task waits on it ends the wait
 > that way, and so does a primitive whose owner released it. The verbs that
-> declare `InterruptedException` (`waitFor`, `waitForWithTimeout`, `acquire`,
+> declare `InterruptedException` (`waitFor`, `waitForMillis`, `acquire`,
 > `send`, `receive`) raise it. A permit or a count that was already available
 > still wins over the closure.
 
@@ -568,7 +568,7 @@ fn main() : i32 ! InterruptedException {
 |---|---|---|---|
 | `countDown()` | `() : void` | none | decrements; at zero the latch opens |
 | `waitFor()` | `() : void` | `InterruptedException` | parks the task until the count reaches zero |
-| `waitForWithTimeout(ms)` | `(i64) : bool` | `InterruptedException` | `false` on timeout instead of waiting forever |
+| `waitForMillis(ms)` | `(i64) : void` | `InterruptedException`, `TimeoutException` | throws `TimeoutException` once the deadline passes |
 | `getCount()` | `() : i32` | none | the current count |
 
 `waitFor()` parks the calling task until the counter hits zero. The tasks that

@@ -79,6 +79,15 @@ pub(super) fn raise_null_handle_as_interrupted(class: &str) {
     );
 }
 
+/// Raise a wait whose deadline passed as the `TimeoutException` the waiting
+/// verb declares.
+pub(super) fn raise_deadline_expired(class: &str) {
+    AxleException::raise(
+        exception_name::TIMEOUT,
+        &format!("a wait on {class} reached its deadline"),
+    );
+}
+
 /// Raise a wait ended by the primitive's closure as the
 /// `InterruptedException` the waiting verb declares.
 pub(super) fn raise_closed_as_interrupted(class: &str) {
