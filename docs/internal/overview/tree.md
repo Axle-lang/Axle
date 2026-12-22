@@ -926,8 +926,8 @@ src/
       sets.rs                                334
       spec.rs                                126
       tests.rs                               909  [test]
-  graph/                                    2183  (14 files)
-    cfg.rs                                   185
+  graph/                                    2214  (14 files)
+    cfg.rs                                   216
     dominators.rs                            322
     mod.rs                                    19
     structured.rs                            324

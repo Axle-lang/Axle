@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52872  (393 files)
+  hir_analyses/                            52863  (393 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -965,7 +965,7 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   53
-    effects/                                4191  (37 files)
+    effects/                                4182  (37 files)
       arena_usage.rs                          49
       body_stamps.rs                          38
       call_effects.rs                        378
@@ -977,7 +977,7 @@ src/
       hash_key_usage.rs                       97
       may_throw.rs                           359
       mod.rs                                  24
-      nofree.rs                              295
+      nofree.rs                              286
       purity.rs                              375
       tail_call.rs                           207
       tail_expr.rs                            75
@@ -1850,7 +1850,7 @@ src/
   lib.rs                                      63
   scope.rs                                   142
   test_support.rs                             40  [test]
-  call/                                     2551  (14 files)
+  call/                                     2544  (14 files)
     mod.rs                                    27
     writes.rs                                286
     writes_tests.rs                          519
@@ -1864,8 +1864,8 @@ src/
       mod.rs                                   5
       resolve.rs                             322
       trait_rows.rs                          134
-    suspending/                              424  (3 files)
-      derive.rs                              105
+    suspending/                              417  (3 files)
+      derive.rs                               98
       mod.rs                                 275
       seed.rs                                 44
   cfg/                                       915  (4 files)

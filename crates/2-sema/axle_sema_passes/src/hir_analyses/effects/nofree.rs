@@ -54,7 +54,6 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_sema_decisions::recording;
 use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_sema_facts::call::sites::CallSites;
-use axle_sema_kernel::dataflow;
 
 use crate::hir_analyses::purity;
 
@@ -87,19 +86,11 @@ pub(crate) fn run(program: &mut HirProgram) {
 
     let (seeds, causes) = free_seeds(program, &sites);
 
-    // Node **positions** throughout, never `FunctionId.0`: `preds()` is indexed
+    // Node **positions** throughout, never `FunctionId.0`: the graph is indexed
     // by position, the two coincide only because ids are minted densely, and
     // mixing them carries a taint to whichever function sits at that row rather
     // than panicking. The ids come back once, at the end, off the payloads.
-    let callers = sites.graph.preds();
-    let may_free_nodes = dataflow::propagate(seeds, |g| {
-        callers
-            .get(g as usize)
-            .map_or(&[][..], |c| c.as_slice())
-            .iter()
-            .map(|&n| n as u32)
-            .collect::<Vec<_>>()
-    });
+    let may_free_nodes = sites.graph.reaching(seeds);
     let may_free: HashSet<FunctionId> = may_free_nodes
         .iter()
         .filter_map(|&n| sites.graph.nodes().get(n as usize).copied())
