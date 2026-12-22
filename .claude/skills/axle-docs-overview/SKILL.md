@@ -43,4 +43,6 @@ Canonical companions: `ARCHITECTURE.md` (pipeline, 39 crates, L0–L4, R-01…R-
 ## Keeping the repo honest
 
 - @docs/internal/overview/doc-integrity.md — what keeps this tree true: CONV-035, `axle_doccheck` (links, anchors, backticked paths, `file.rs:120` citations, closed-namespace names) and the mesh/coverage readings.
+- @docs/internal/overview/doctrine.md — why a green check is a claim: the rules for a test, a gate, an analysis or a removal, each with the bug behind it.
+- @docs/internal/overview/writing-docs.md — how a page is written.
 - @docs/internal/overview/watchdogs.md — every gate under `tools/watchdogs/`, what each holds, and the harness that proves each still looks for something.
