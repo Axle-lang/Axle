@@ -69,6 +69,11 @@ A `mutable` binding is underlined, an `abstract` class or method is underlined, 
 | tasks | run configurations, produced from a `.axle` file or an `axle.toml` |
 | `axle.tasks.enable`, `axle.statusBar.enable` | none |
 
+## See also
+
+- [`vscode-extension.md`](vscode-extension.md) — the reference client this plugin mirrors.
+- [`capabilities.md`](capabilities.md) — what the server answers, method by method.
+
 ## Limits
 
 - The server registers type hierarchy and the `.axle` file watchers dynamically in `initialized`; the plugin relies on LSP4IJ honouring dynamic registration.

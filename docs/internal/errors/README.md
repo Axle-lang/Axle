@@ -123,6 +123,7 @@ a form tools (the LSP) can act on without parsing prose:
 - [`codes/`](codes/) — per-family detail: [types & members](codes/types-and-members.md), [ownership & bounds](codes/ownership-and-bounds.md), [concurrency](codes/concurrency.md), [closures & arrays](codes/closures-and-arrays.md), [SIMD](codes/simd.md), [unimplemented](codes/unimplemented.md), [internal & codegen](codes/internal-and-codegen.md)
 - [`../sema/checks/`](../sema/checks/) — the checks that emit the sema codes
 - [`../codegen/README.md`](../codegen/README.md) — the `CodegenError` variants
+- [`../frontend/parse-errors.md`](../frontend/parse-errors.md) — the diagnostics raised before a HIR exists.
 
 ## Limits / Uncabled
 

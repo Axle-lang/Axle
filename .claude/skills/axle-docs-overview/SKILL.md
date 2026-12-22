@@ -36,6 +36,8 @@ Canonical companions: `ARCHITECTURE.md` (pipeline, 39 crates, L0–L4, R-01…R-
 - @docs/internal/overview/kernels/domains.md — the abstract domains: the interval lattice, the difference-bound constraints, the bounds oracle.
 - @docs/internal/overview/kernels/graph.md — control-flow graphs and the dominance oracle over caller-minted node ids.
 - @docs/internal/overview/kernels/ir-builder.md — the guarded LLVM construction kernel `axle_codegen` builds its lowerers on.
+- @docs/internal/overview/kernels/codegen-core.md — `axle_codegen_kernel`: the back-end mechanisms that name neither Axle nor LLVM (scoped caches, the dense id map, the release walk above a floor).
+- @docs/internal/overview/kernels/vectorize.md — whether a counted loop becomes lanes, answered with a plan or the one reason it stays scalar.
 - @docs/internal/sema/ownership-engine.md — exactly-once release: the ledger that makes a double free unrepresentable at L0.
 
 ## Keeping the repo honest

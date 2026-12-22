@@ -260,6 +260,7 @@ Three properties hold the tables to their word:
 - [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md) — exhaustiveness invariant codegen side
 - [`../../lsp/identifier-spans.md`](../../lsp/identifier-spans.md) — identifier-span guarantees (callee_span / name_span / HirTypeDef.span) and the LSP consumers
 - `crates/0-base/axle_hir/README.md` — HIR variants (step 2)
+- [`match-lowering.md`](match-lowering.md) — how a `match` and its patterns reach the HIR.
 
 ## Limits / Uncabled
 

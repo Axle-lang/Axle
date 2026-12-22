@@ -82,6 +82,7 @@ Tests: `crates/6-tools/axle_lsp/tests/lints.rs`, plus `diagnostics_exact.rs` for
 - [`capabilities.md`](capabilities.md): the diagnostics and codeAction rows.
 - [`../errors/README.md`](../errors/README.md): why these two are not sema warnings.
 - [`identifier-spans.md`](identifier-spans.md): the spans the lints report.
+- [`project-model.md`](project-model.md) — the unit a file is analysed in, siblings included.
 
 ## Limits / Uncabled
 

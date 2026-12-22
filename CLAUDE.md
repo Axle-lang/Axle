@@ -241,6 +241,10 @@ The skills index the whole tree, and each family answers one question:
 | a **job** (a feature, a diagnostic, a leak, a commit) | `axle-guide-<task>` | the procedure, the doctrine pages, the traps |
 | a **sweep** | `axle-guide-bug-hunt` or `axle-guide-perf-hunt`, then one `axle-hunt-*` / `axle-perf-*` map per region | the method, the report format, the agent brief |
 
+The large routers (`axle-docs-sema`, `-codegen`, `-memory`, `-runtime`) open on a
+**Start from the question** table: find the row that reads like the task, open
+its page, and follow that page's *See also* before opening a `.rs`.
+
 To *locate* anything, start with `axle-guide-findery` (rule 13). To *ask the
 compiler* — one function's HIR or IR, why a pass refused, what a body leaves
 unreleased — use the MCP tools (`axle-guide-mcp`) instead of rereading a dump;

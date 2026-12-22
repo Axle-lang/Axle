@@ -90,6 +90,7 @@ string/section-merging flag, not cross-module LTO.
 - [`../README.md`](../README.md) — the runtime index and linkage shape
 - [`memory.md`](memory.md) — the refcount and string leaves this folds
 - [`../../codegen/optimization/overview.md`](../../codegen/optimization/overview.md) — where the fold sits among the other optimisations
+- [`../migration-to-axle.md`](../migration-to-axle.md) — which Rust natives could be written in Axle instead of folded.
 
 ## Limits / Uncabled
 

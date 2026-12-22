@@ -970,6 +970,7 @@ Readers of the fact:
 - [`keywords.md`](keywords.md) — why `borrowed` / `mut` don't cause escape
 - [`../tiers/stack.md`](../tiers/stack.md) — what the stack enables
 - [`flow-lattice.md`](flow-lattice.md) — E0501-E0506 use-after-move post-escape
+- [`../../sema/transforms/factory-inline.md`](../../sema/transforms/factory-inline.md) — how an allocation behind a call becomes visible to the analysis.
 
 ## Limits / Uncabled
 

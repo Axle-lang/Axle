@@ -137,3 +137,8 @@ arithmetic that wraps by design (`mersenne_modulo`, the precheck sums of
 - A fission of a loop (`array_idioms`) copies the header's range into the bulk op
   and keeps the header in the residual loop: the copy takes fresh node ids, or the
   program holds two nodes under one id.
+
+## See also
+
+- [`range.md`](range.md) — the interpreter whose ranges prove the fit.
+- [`div-guard.md`](div-guard.md) — the same question asked of a division.

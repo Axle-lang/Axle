@@ -168,6 +168,7 @@ went wrong.
 - [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — the statement and expression dispatchers
 - [`../optimization/metadata.md`](../optimization/metadata.md) — the `!prof` and `!unpredictable` catalogue
 - [`../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll`](../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll) — the unroll stamp
+- [`../../sema/lowering/match-lowering.md`](../../sema/lowering/match-lowering.md) — the sema half: where each `HirPattern` comes from.
 
 ## Limits / Uncabled
 

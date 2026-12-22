@@ -17,6 +17,20 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 - @docs/internal/codegen/pipeline/dispatch/contract.md — exhaustiveness, the adding-a-variant checklist, and the addressing unpackers.
 - @docs/internal/codegen/pipeline/dispatch/routing.md — the routing tables: which `HirExprKind` / `HirStmtKind` goes where.
 
+## Start from the question
+
+| You ask | Open |
+|---|---|
+| I add an HIR variant: what must I touch? | @docs/internal/codegen/pipeline/dispatch/contract.md |
+| How do I emit an instruction, a branch or a φ safely? | @docs/internal/codegen/pipeline/ir-kernel.md |
+| Why does the length guard read this length? | @docs/internal/codegen/lowering/memory/length-source.md |
+| Where is a field in its struct, and is the child inline? | @docs/internal/codegen/types/field-layout.md |
+| How do `is` and trait dispatch know the class? | @docs/internal/codegen/types/rtti-tag.md |
+| What runs on `break`, `continue`, `return`? | @docs/internal/codegen/lowering/scope-exit.md |
+| Why was this loop not turned into a memset, or not unrolled? | @docs/internal/codegen/lowering/bulk-idioms.md, then @docs/internal/codegen/lowering/loop-metadata.md |
+| Where does the inlined stdlib or runtime body come from? | @docs/internal/codegen/pipeline/bitcode-fold.md |
+| A Windows link misses a library? | @docs/internal/codegen/binary/system-libs.md |
+
 ## Lowering, by construct
 
 - @docs/internal/codegen/lowering/calls.md — how a value crosses a call boundary: argument marshalling, ABI types, call conventions.
@@ -26,8 +40,23 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 - @docs/internal/codegen/lowering/memory/allocation.md — how the sema-stamped allocation strategy determines IR emission and the construct-in-place cases.
 - @docs/internal/codegen/lowering/memory/addressing.md — field and index GEP emission, and the guards around each.
 - @docs/internal/codegen/lowering/memory/lifecycle.md — release, cleanup, ownership transitions, and the sema-synthesised array statements.
+- @docs/internal/codegen/lowering/memory/array-layout.md — the array header, the literal fill, and the one element size.
+- @docs/internal/codegen/lowering/memory/length-source.md — the three ways a length reaches a bounds guard.
+- @docs/internal/codegen/lowering/memory/address-of.md — `&place`, and the payload address of a `Shared<T>`.
+- @docs/internal/codegen/lowering/memory/transitions.md — `share`, `unshare` and the `Weak<T>` operations.
+- @docs/internal/codegen/lowering/memory/prefetch-hint.md — the gather's cache hint and its run-time size test.
+- @docs/internal/codegen/lowering/bulk-idioms.md — `ArrayFill` / `ArrayCopy` / `ArrayMove` as one bulk call.
+- @docs/internal/codegen/lowering/loop-metadata.md — `!llvm.loop` from a directive sema stamped.
+- @docs/internal/codegen/lowering/scope-exit.md — the edges that leave a scope and the cleanups each runs.
+- @docs/internal/codegen/lowering/narrow-checked.md — `narrowChecked<T>(x)`: a cast that is control flow.
+- @docs/internal/codegen/lowering/narrow-convert.md — `T::from`, `T::clamp`, `char::from`: neither trap nor wrap.
 - @docs/internal/codegen/lowering/exceptions.md — the polling MVP: throw / catch lowering and class registration.
 - @docs/internal/codegen/lowering/concurrency.md — spawn thunk, coroutine create, and how the consumption verb is dispatched.
+
+## The IR kernel and the folded bitcode
+
+- @docs/internal/codegen/pipeline/ir-kernel.md — `cg.ir()`: the one carrier every lowerer emits through, and its doors.
+- @docs/internal/codegen/pipeline/bitcode-fold.md — how a user module receives the stdlib and runtime bodies it calls.
 
 ## LLVM annotations
 
@@ -42,6 +71,8 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 ## Types, names, labels
 
 - @docs/internal/codegen/types/type-mapping.md — the single place `HirType` becomes the kernel's LLVM type.
+- @docs/internal/codegen/types/field-layout.md — a field's slot in the struct, and the child stored inside its parent.
+- @docs/internal/codegen/types/rtti-tag.md — the hidden `__type_id` word: its place, its width, its three doors.
 - @docs/internal/codegen/types/naming.md — `qualify` / `ctor_of` / `dtor_of` / `llvm_name`; names are never hand-mangled.
 - @docs/internal/codegen/types/labels.md — `labels/` carries every LLVM label string; no labelled literal lives outside it.
 
@@ -57,6 +88,7 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 - @docs/internal/codegen/binary/codegen-units.md — one program, several object files: the unit plan and the workers.
 - @docs/internal/codegen/binary/linker.md — the linker chosen by **target**, and the in-process `lld` path.
 - @docs/internal/codegen/binary/lib-lookup.md — how the precompiled Axle staticlibs are located.
+- @docs/internal/codegen/binary/system-libs.md — the import libraries of a Windows link and what a machine without them is told.
 - @docs/internal/codegen/binary/target.md — `Target`: the one OS / architecture value of a build, who resolves it and the knobs derived from it.
 
 ## Introspection

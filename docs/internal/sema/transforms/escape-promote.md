@@ -373,6 +373,7 @@ The limits are listed in the Limits / Uncabled section at the end of this page.
 - [`../../memory/ownership/escape-analysis.md`](../../memory/ownership/escape-analysis.md): the concept
 - [`../../memory/tiers/stack.md`](../../memory/tiers/stack.md): the stack tier
 - [`slot-class.md`](slot-class.md): the storage class that follows the promotion
+- [`factory-inline.md`](factory-inline.md) — the row that turns a factory call into an allocation this pass can judge.
 
 ## Limits / Uncabled
 

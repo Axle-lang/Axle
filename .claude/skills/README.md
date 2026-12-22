@@ -140,5 +140,7 @@ Load `axle-guide-perf-hunt` first, then the layer's map.
 
 - **Description**: one paragraph, *what it covers* then *"Use when …"*. It is what the matcher sees on every turn: name the nouns a request would contain (the tool, the crate, the error, the symptom).
 - **Body**: where to look first (`@path` links the doccheck-style gate resolves), the relations that are not obvious from the code, the procedure, the traps, the tests that prove the work, and what to do next. No design content copied from a page.
+- **A router that names more than a screen of pages opens on a question table** (*Start from the question*): one row per question or symptom, in the words of someone who does not know the page exists yet, then the one or two pages that answer it.
+- **Every page of an area is named by its router.** A page added under `docs/internal/` gets its line in the same commit: a page no skill names is a page nobody opens.
 - Every `@path` must exist. Check with a link pass before committing; a skill that points at a deleted page is a wrong claim held with confidence.
 - No dates, counts that rot, or measured figures; no process-document pointers into code.

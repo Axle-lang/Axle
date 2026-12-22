@@ -15,6 +15,23 @@ workaround.
 - @docs/internal/sema/tree.md — factual inventory: every module, its size and the pipeline stage it belongs to. Answers *where* a decision lives before *why*.
 - @docs/internal/sema/analyses/lowering-stamps.md — the central page: the family of analyses whose only job is to stamp a field so codegen need not re-derive it.
 
+## Start from the question
+
+| You ask | Open |
+|---|---|
+| Which pass runs when, and what does it require? | @docs/internal/sema/transforms/overview.md |
+| Which field is stamped by whom? | @docs/internal/sema/analyses/lowering-stamps.md |
+| Why was my value released twice, or not at all? | @docs/internal/sema/transforms/drop-insertion/ledger.md, then @docs/internal/sema/transforms/drop-insertion/exits.md |
+| Why does a move under an `if` need a run-time flag? | @docs/internal/sema/transforms/drop-insertion/drop-flags.md |
+| What happens to the value a store replaces? | @docs/internal/sema/transforms/drop-insertion/reclaim.md, then @docs/internal/sema/transforms/drop-insertion/elements.md |
+| Why did this bounds check survive? | @docs/internal/sema/analyses/value-range/range.md, then @docs/internal/sema/analyses/value-range/bounds-redundancy.md |
+| Why does this `+` still check for overflow? | @docs/internal/sema/analyses/value-range/arith-fit.md |
+| Why does a call in a loop block the hoist? | @docs/internal/sema/analyses/effects/stable-callees.md, then @docs/internal/sema/analyses/effects/callee-writes.md |
+| Can this function raise, free, or fail to return? | @docs/internal/sema/analyses/effects/may-throw.md, then @docs/internal/sema/analyses/effects/purity.md, then @docs/internal/sema/analyses/effects/termination.md |
+| Who frees this `string`? | @docs/internal/sema/analyses/effects/returns-owned-string.md, then @docs/internal/sema/analyses/effects/ffi-string-ownership.md |
+| Which lowering does `obj.method(…)` take? | @docs/internal/sema/lowering/method-call-dispatch.md |
+| Why is this function missing from the binary? | @docs/internal/sema/transforms/reach.md |
+
 ## Pipeline
 
 - @docs/internal/sema/pipeline/overview.md — `SemaPipeline` staged orchestration: what runs before lowering, before checks, after checks.
@@ -26,6 +43,7 @@ workaround.
 - @docs/internal/sema/lowering/ast-to-hir-contract.md — what sema guarantees when it hands a `HirProgram` to codegen.
 - @docs/internal/sema/lowering/lower-ctx.md — `LowerCtx`: the shared state of the AST → HIR walk and why its fields are what they are.
 - @docs/internal/sema/lowering/type-resolution.md — `AxleType` → `HirType`: the lookup tables, scope env, and the freeze.
+- @docs/internal/sema/lowering/method-call-dispatch.md — the order in which `obj.method(args)` and `obj.field` pick a lowering.
 - @docs/internal/sema/lowering/match-lowering.md — how `match value { … }` becomes `HirExprKind::Match`, and each AST `Pattern` a `HirPattern`.
 - @docs/internal/sema/lowering/int-eval.md — the compile-time integer evaluator (folding, overflow reporting, its limits).
 - @docs/internal/sema/lowering/value-gestures.md — `copy a` and `own a` on a struct: the per-struct functions they lower to, the copy shape of each field type, and where a missing gesture is found.
@@ -45,6 +63,14 @@ workaround.
 
 - @docs/internal/sema/analyses/shape.md — the six structural analyses (`arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `template_body`, `hash_key_usage`).
 - @docs/internal/sema/analyses/effects.md — `may_throw`, purity and termination, and how each result is keyed.
+- @docs/internal/sema/analyses/effects/may-throw.md — which exception classes can leave each function.
+- @docs/internal/sema/analyses/effects/purity.md — the memory effect, `no_free` and `no_sync`.
+- @docs/internal/sema/analyses/effects/termination.md — whether a loop or a call is proved to end.
+- @docs/internal/sema/analyses/effects/callee-writes.md — what a call writes in its caller's memory.
+- @docs/internal/sema/analyses/effects/stable-callees.md — the call gate of `loop_bounds_hoist`.
+- @docs/internal/sema/analyses/effects/cold-fn.md — cold functions and cold `if` arms.
+- @docs/internal/sema/analyses/effects/returns-owned-string.md — which functions hand back a fresh `string` buffer.
+- @docs/internal/sema/analyses/effects/ffi-string-ownership.md — which locals own a buffer that came from native code.
 - @docs/internal/sema/analyses/object-layout.md — `field_inline` + `field_layout`: which owned children sit inside their parent, and the order of the rest.
 - @docs/internal/sema/analyses/tail-call-inline.md — `tail_call` + `inline_decision`.
 - @docs/internal/sema/analyses/slot-preserving.md — can running a function change which storage a previously-obtained slot index designates.
@@ -56,6 +82,8 @@ workaround.
 - @docs/internal/sema/analyses/value-range/interval-domain.md — the L0 interval lattice the interpreter runs over.
 - @docs/internal/sema/analyses/value-range/range.md — the forward abstract interpreter that elides array bounds checks.
 - @docs/internal/sema/analyses/value-range/bounds-dom.md — `bounds_dom`: the same field written from a dominance proof rather than a value proof.
+- @docs/internal/sema/analyses/value-range/bounds-redundancy.md — an earlier, wider guard that covers a later one.
+- @docs/internal/sema/analyses/value-range/arith-fit.md — whether an integer operation stays inside its type.
 - @docs/internal/sema/analyses/value-range/div-guard.md — the signed div/mod guard elision and the set of nodes it marks safe.
 - @docs/internal/sema/analyses/relational.md — guard elision that reasons **between variables** rather than per value.
 - @docs/internal/sema/analyses/relational/domain.md — the kernel difference-bound domain.
@@ -84,6 +112,18 @@ workaround.
 - @docs/internal/sema/transforms/monotonic-break.md — the early-exit rewrite `for { if (!flag) … }` → `for { if (flag) break; … }`.
 - @docs/internal/sema/transforms/gather-prefetch.md — anticipating the one load the hardware cannot.
 - @docs/internal/sema/transforms/slot-class.md — annotating each parameter and local with its final `SlotClass`.
+- @docs/internal/sema/transforms/drop-insertion.md — where every release comes from; the entry to the pages below.
+- @docs/internal/sema/transforms/drop-insertion/ledger.md — which releases exist, and how a storage gets exactly one.
+- @docs/internal/sema/transforms/drop-insertion/exits.md — which releases run when control leaves a block, a loop or a function.
+- @docs/internal/sema/transforms/drop-insertion/unwind.md — what a raising site must release, and what waits for an outer `try`.
+- @docs/internal/sema/transforms/drop-insertion/drop-flags.md — a release that depends on the path taken.
+- @docs/internal/sema/transforms/drop-insertion/reclaim.md — the value a store replaces in a field or a local.
+- @docs/internal/sema/transforms/drop-insertion/elements.md — the value a store replaces in an array.
+- @docs/internal/sema/transforms/drop-insertion/match-and-value-blocks.md — `match` arms, value blocks and payload binders.
+- @docs/internal/sema/transforms/drop-insertion/off-ledger.md — `Shared<T>` and `Future<T>` handles, decided apart.
+- @docs/internal/sema/transforms/own-arg-temps.md — naming an owned temporary so a release can be filed.
+- @docs/internal/sema/transforms/local-nullability.md — which bindings may hold a null their type denies.
+- @docs/internal/sema/transforms/reach.md — the bodies a program cannot reach, dropped before the passes walk them.
 - @docs/internal/sema/transforms/async-lowering.md — `async fn` → coroutine state machine (normalise, frame, rewrite, segments).
 - @docs/internal/sema/transforms/async-exceptions.md — `try` / `catch` across a suspension point, and the single exception channel.
 

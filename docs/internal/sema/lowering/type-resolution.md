@@ -150,3 +150,4 @@ members named, and the class's instantiation rebinds them (same page).
 - [`stdlib-class-synthesis.md`](stdlib-class-synthesis.md) — builtin class resolution
 - [`../typing/assignability.md`](../typing/assignability.md) — promotion / coercion
 - [`lower-ctx.md`](lower-ctx.md) — LowerCtx hosts IdTable + ScopeEnv
+- [`method-call-dispatch.md`](method-call-dispatch.md) — the order in which a method call picks its lowering.

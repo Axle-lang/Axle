@@ -143,3 +143,8 @@ a second time.
 | the solver against the round engine, exhaustively | `axle_sema_kernel/src/dataflow/conjunctive.rs` |
 
 Guard: `cargo test -p axle_sema_passes --lib nullability` and `cargo test -p axle_sema --test pipeline nullability`.
+
+## See also
+
+- [`../typing/nullable-narrowing.md`](../typing/nullable-narrowing.md) — the typed counterpart: `T | null` narrowed to `T`.
+- [`../analyses/lowering-stamps/abi.md`](../analyses/lowering-stamps/abi.md) — the `nonnull` attribute the verdict becomes.

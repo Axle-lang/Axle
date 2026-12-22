@@ -144,6 +144,7 @@ Extending it is one row plus its synthesiser file.
 - [`console.md`](console.md) — `Console` typed stdio
 - [`../stdlib/lang.md`](../stdlib/lang.md) — the exception cascade extending these roots
 - [`../sema/checks/exception-and-return.md`](../sema/checks/exception-and-return.md) — checked-exception enforcement
+- [`migration-to-axle.md`](migration-to-axle.md) — what else of the runtime could live on the `.axle` side.
 
 ## Limits / Uncabled
 

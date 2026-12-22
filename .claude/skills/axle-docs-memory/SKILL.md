@@ -13,6 +13,19 @@ No GC, no user-facing borrow checker: ownership is two prefix keywords plus
 - @docs/internal/memory/README.md — the model on one page: the four tiers table, the one HIR variant per tier, and the navigation into `tiers/`, `ownership/`, `runtime/`.
 - @docs/internal/memory/philosophy.md — why no GC (p99 tail latency) and why no borrow checker, with what replaces each.
 
+## Start from the question
+
+| You ask | Open |
+|---|---|
+| Which tier did this allocation get, and why? | @docs/internal/memory/tiers/overview.md, then @docs/internal/memory/ownership/escape-analysis.md |
+| Freed twice, or read after its release? | @docs/internal/memory/runtime/exit-chain.md, then @docs/internal/sema/transforms/drop-insertion/ledger.md |
+| Never released? | @docs/internal/memory/runtime/destructors.md, then @docs/internal/sema/transforms/drop-insertion/off-ledger.md |
+| Leaked or freed twice only when something throws? | @docs/internal/memory/runtime/propagated-exception.md, then @docs/internal/memory/runtime/unwind-floor.md |
+| Who releases an argument given to `spawn`, `await` or a `Thread`? | @docs/internal/memory/runtime/task-and-thread-results.md |
+| What does a class without a `drop()` release? | @docs/internal/memory/runtime/synthesised-destructors.md |
+| What do `drop x;` and `defer` do, and in which order? | @docs/internal/memory/runtime/explicit-drop.md, then @docs/internal/memory/runtime/defer.md |
+| Who owns a struct, its copy, or an array of structs? | @docs/internal/memory/ownership/aggregates.md |
+
 ## Tiers
 
 - @docs/internal/memory/tiers/overview.md — the four tiers side by side, and the tier decision as a stamped HIR variant.
@@ -28,12 +41,20 @@ No GC, no user-facing borrow checker: ownership is two prefix keywords plus
 - @docs/internal/memory/ownership/keywords.md — the two optional parameter prefix keywords and what the default (borrowed, read-only) means.
 - @docs/internal/memory/ownership/escape-analysis.md — how the compiler decides which `new T(...)` can live on the stack, and where the pass runs in the order.
 - @docs/internal/memory/ownership/flow-lattice.md — the branch-aware fixpoint over typed bindings that catches use-after-move, double-move and refcount imbalance (E0501–E0506).
+- @docs/internal/memory/ownership/aggregates.md — one owner per struct, the written copy and transfer; partly implemented, its opening says which part.
 - @docs/internal/memory/ownership/transitions.md — `own ↔ Shared<T>` crossings: why they are explicit operations with a typed HIR form rather than an implicit conversion.
 
 ## Runtime side
 
 - @docs/internal/memory/runtime/allocator-routing.md — sema decides the tier, codegen reaches the symbol: the routing table from HIR variant to allocator.
 - @docs/internal/memory/runtime/destructors.md — auto-invoked destructors, LIFO `defer`, RAII, and the synthetic `__dtor` a `drop()` member compiles to.
+- @docs/internal/memory/runtime/synthesised-destructors.md — the destructor sema writes for a class that owns fields and has no `drop()`.
+- @docs/internal/memory/runtime/exit-chain.md — the ordered cleanup at a `return`, at the end of a body and at a `throw` that leaves.
+- @docs/internal/memory/runtime/defer.md — `defer` and `try (resource)`: a release written next to its acquisition.
+- @docs/internal/memory/runtime/explicit-drop.md — `drop x;`, `drop a[i];`, `drop h.buf;`: ending a life before the scope exit.
+- @docs/internal/memory/runtime/propagated-exception.md — the releases owed when an exception leaves the frame.
+- @docs/internal/memory/runtime/unwind-floor.md — the bounded release when a `try` of the same function catches.
+- @docs/internal/memory/runtime/task-and-thread-results.md — the arguments a launch hands over and the value it hands back.
 - @docs/internal/memory/runtime/block-cache.md — the thread-local size-classed LIFO recycler that intercepts matching `alloc` / `free` pairs.
 - @docs/internal/memory/runtime/abi-attributes.md — the LLVM parameter attributes (`nonnull`, `noundef`, `noalias`, `readonly`, `writeonly`, `nocapture`) sema computes and codegen stamps.
 
