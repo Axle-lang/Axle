@@ -29,6 +29,8 @@ before changing either.
 | Page | What it answers |
 |---|---|
 | [`drop-insertion/ledger.md`](drop-insertion/ledger.md) | which release statements exist (the vocabulary), how a storage backing receives one release (`ReleasePlan`, the filing door, `Origin`), the six withholdings, and the reassignment rules that move a release between names |
+| [`drop-insertion/release-owner.md`](drop-insertion/release-owner.md) | who owes the release of each allocation and each store, on which exits, and the floor that refuses a site without an answer |
+| [`drop-insertion/withholdings.md`](drop-insertion/withholdings.md) | the six reasons a binding does not own what it names, and who releases it instead |
 | [`drop-insertion/exits.md`](drop-insertion/exits.md) | when control leaves a block, loop or function, which releases run and in what order: the exit frames (`ExitFrames`), the keep and read sets of an exit, the batch order, the never-returning call, and the return path |
 | [`drop-insertion/reclaim.md`](drop-insertion/reclaim.md) | the value a store displaces for an owned **field** (`field_store`, `Decline`), an owned **local** (the floor and the flow refinement), and a **string accumulator** |
 | [`drop-insertion/drop-flags.md`](drop-insertion/drop-flags.md) | what counts as storage a binding solely owns (`FreshStorage`), and the drop flag a local carries when it leaves only on some paths: candidates, stores, splits, parting members |
@@ -91,7 +93,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 
 - **Answers.** the release verdict of every owned allocation and store: what
   each producer proved as kernel facts, and the one answer filed per site
-  ([`ledger.md`](drop-insertion/ledger.md#who-owes-a-site-the-decision))
+  ([`release-owner.md`](drop-insertion/release-owner.md#who-owes-a-site-the-decision))
 - **Files.** `facts`, `heap_site`, `sites`, `store_sites`, `table`
 
 **Folder.** `walk/`

@@ -174,7 +174,7 @@ or one field's real address, and no fact reachable here is stated about either.
 | Component | Why the element address cannot hurt it |
 |---|---|
 | the scope | it keys lengths on bindings |
-| `range::eval` | answers `Interval::top()` for every `Index` read except one from a **sealed table** (`sealed_tables`, see [`../analyses/value-range/range.md`](../analyses/value-range/range.md#element-intervals-of-sealed-tables)). That fact is a property of the whole function body, not a scope fact, and `&arr[i]` is one of the occurrences that unseals the table, so the pointer cannot move a cell under it. |
+| `range::eval` | answers `Interval::top()` for every `Index` read except one from a **sealed table** (`sealed_tables`, see [`../analyses/value-range/range.md`](../analyses/value-range/sealed-tables.md)). That fact is a property of the whole function body, not a scope fact, and `&arr[i]` is one of the occurrences that unseals the table, so the pointer cannot move a cell under it. |
 | `bounds_dom` | its signature has no element leaf (`Base` and `Idx` bottom out at `Local` / `Param` / literal), which is also why its `target_invalidates` lets an element store through |
 
 A fact keyed on an element or a field *value* **in the scope** — an interval for

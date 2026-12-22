@@ -6,7 +6,7 @@
 
 **How.** Sema decides each classification and stamps it on `HirParameter.abi_attrs`. This folder reads those stamps and transcribes them to LLVM. The one exception is the pointee size and alignment, which codegen reads from the pointee's class layout and only when the non-null stamp holds.
 
-`axle_codegen_lowering/src/optimization/attrs/param_attrs/` — the parameter-position half of a function's [`FnAttrPlan`](../../overview/kernels/ir-builder.md).
+`axle_codegen_lowering/src/optimization/attrs/param_attrs/` — the parameter-position half of a function's [`FnAttrPlan`](../../overview/kernels/ir-emission.md).
 
 The folder splits into sub-modules by the evidence each reads:
 

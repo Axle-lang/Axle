@@ -122,7 +122,7 @@ type to a `FieldCleanup`, and `field_cleanup_stmts_with_receiver` builds the sta
 
 The element cleanup of a `T[]` field is the same `ArrayElementCleanup` a local array gets, `ValueDtor` included: a
 field holding an array of structs runs each struct's destructor on its slot's address before the buffer is freed
-([`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md#element-cleanup-walk)). The one exception is a `T[][]`
+([`../tiers/element-cleanup-walk.md`](../tiers/element-cleanup-walk.md)). The one exception is a `T[][]`
 field: the destructor grants no `ElementOwnership::buffers` evidence, so it frees the outer buffer and leaves the
 inner ones to the class's own `drop()`, which may free them by hand.
 
@@ -340,5 +340,5 @@ container takes a payload with no other owner.
 
 - [`destructors.md`](destructors.md): index and the teardown mechanisms side by side.
 - [`explicit-drop.md`](explicit-drop.md): the same release written by hand, and what it leaves empty.
-- [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md#element-cleanup-walk): the element walk and its dispositions.
+- [`../tiers/element-cleanup-walk.md`](../tiers/element-cleanup-walk.md): the element walk and its dispositions.
 - [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md): the destructor invoked at strong count zero.

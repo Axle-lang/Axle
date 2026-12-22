@@ -20,7 +20,9 @@ The split is fixed by rule **R-09**:
 | [`kernels/induction.md`](kernels/induction.md) | Induction algebra: `Poly`, `Recurrence` (`invariant + Σ stride · j`), the span a group of indices covers, and the wrap argument that makes one precheck exact |
 | [`kernels/domains.md`](kernels/domains.md) | The interval lattice (`axle_interval`, range analysis), the `relational` zone domain, the `bounds` obligation oracle, proof justification via `provenance` |
 | [`kernels/annotations.md`](kernels/annotations.md) | The annotation engine: `Registry` of `Spec`s (name, sites, value shape), `resolve` — one walk yielding the values a site states and the typed `Refusal`s |
-| [`kernels/ir-builder.md`](kernels/ir-builder.md) | The LLVM kernel: `FnBuilder` with guarded IR construction, the `regions` that open and close a control-flow shape, `bounds` / `IndexProof`, `AbiLayout`, `attr_plan`, `abi64` |
+| [`kernels/ir-builder.md`](kernels/ir-builder.md) | The LLVM kernel: `FnBuilder` with guarded IR construction, `Addr`, and the `bounds` guard that mints the `InBounds` claim |
+| [`kernels/ir-regions.md`](kernels/ir-regions.md) | The control-flow shapes: `diamond`, `counted_loop`, `cond_branch`, `fast_path`, `tag_switch`, `synth_fn`, and the `Cond` a branch may test |
+| [`kernels/ir-emission.md`](kernels/ir-emission.md) | From a built function to a file: `call_args`, metadata, `AbiLayout`, globals, `attr_plan`, `abi64`, atomics, the target machine, the pass run and `emit` |
 | [`kernels/codegen-core.md`](kernels/codegen-core.md) | The back end's neutral core: the scoped caches, the dense id map, the release walk above a floor, the builtin router. No dependency, so nothing in it can name LLVM |
 
 The split of responsibility, as a picture:

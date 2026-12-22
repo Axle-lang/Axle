@@ -18,6 +18,10 @@ No GC, no user-facing borrow checker: ownership is two prefix keywords plus
 | You ask | Open |
 |---|---|
 | Which tier did this allocation get, and why? | @docs/internal/memory/tiers/overview.md, then @docs/internal/memory/ownership/escape-analysis.md |
+| Does the callee keep my argument, or may I release it? | @docs/internal/memory/ownership/call-retention.md |
+| May the caller release what this call returned? | @docs/internal/memory/ownership/fresh-call-results.md |
+| Who frees the elements of an array? | @docs/internal/memory/tiers/element-cleanup-walk.md |
+| Who frees an array passed as an argument? | @docs/internal/memory/tiers/parameter-buffer-release.md |
 | Freed twice, or read after its release? | @docs/internal/memory/runtime/exit-chain.md, then @docs/internal/sema/transforms/drop-insertion/ledger.md |
 | Never released? | @docs/internal/memory/runtime/destructors.md, then @docs/internal/sema/transforms/drop-insertion/off-ledger.md |
 | Leaked or freed twice only when something throws? | @docs/internal/memory/runtime/propagated-exception.md, then @docs/internal/memory/runtime/unwind-floor.md |
@@ -35,11 +39,17 @@ No GC, no user-facing borrow checker: ownership is two prefix keywords plus
 - @docs/internal/memory/tiers/arena.md — the thread-local bump allocator: 64 KiB chunks, its freelist, and the reset-to-mark protocol that keeps a reset O(chunks since mark).
 - @docs/internal/memory/tiers/shared-refcount.md — `Shared<T>`: atomic strong refcount, the 16-byte header, and when sema reaches for it.
 - @docs/internal/memory/tiers/dynamic-arrays.md — `new T[count]` / `drop arr`: the libc-backed contiguous buffer under every dynamic array.
+- @docs/internal/memory/tiers/element-cleanup-walk.md — the release each element gets before the buffer is freed, and the evidence it needs.
+- @docs/internal/memory/tiers/parameter-buffer-release.md — who frees a buffer a parameter names, borrowed or `own`.
+- @docs/internal/memory/tiers/inline-array-stores.md — a `T[N]` value stored into a `T[]` or `T[N]` slot: header or none.
 
 ## Ownership
 
 - @docs/internal/memory/ownership/keywords.md — the two optional parameter prefix keywords and what the default (borrowed, read-only) means.
 - @docs/internal/memory/ownership/escape-analysis.md — how the compiler decides which `new T(...)` can live on the stack, and where the pass runs in the order.
+- @docs/internal/memory/ownership/arena-promotion.md — which escaping allocation joins the arena, and which stays on the heap.
+- @docs/internal/memory/ownership/call-retention.md — whether the callee keeps an argument past the call.
+- @docs/internal/memory/ownership/fresh-call-results.md — when a call's result is the only owner of its storage.
 - @docs/internal/memory/ownership/flow-lattice.md — the branch-aware fixpoint over typed bindings that catches use-after-move, double-move and refcount imbalance (E0501–E0506).
 - @docs/internal/memory/ownership/aggregates.md — one owner per struct, the written copy and transfer; partly implemented, its opening says which part.
 - @docs/internal/memory/ownership/transitions.md — `own ↔ Shared<T>` crossings: why they are explicit operations with a typed HIR form rather than an implicit conversion.

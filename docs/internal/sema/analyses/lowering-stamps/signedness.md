@@ -160,7 +160,7 @@ the whole body (`range::collect::collect_rewritten_params`).
 
 The same tour also publishes the conditional return summaries of free functions and
 class methods (`shared/return_summary.rs`, see
-[`../value-range/range.md`](../value-range/range.md#conditional-return-summaries)),
+[`../value-range/range.md`](../value-range/return-summaries.md)),
 including when there is no seed to apply.
 
 The pass runs after `range`, which fills the call-argument intervals it reads, and after

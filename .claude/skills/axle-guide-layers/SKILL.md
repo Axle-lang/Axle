@@ -47,6 +47,7 @@ the projection from the HIR onto the domain.
 - @docs/internal/overview/kernels.md — what each kernel holds, and the ownership boundary in full.
 - @docs/internal/overview/kernels/pass-scheduler.md — schedule, `requires` / `forbids` edges, and the `PassTier` each pass declares.
 - @docs/internal/overview/kernels/ir-builder.md — the guarded builder that is the single door to IR construction, so a raw builder is rejected.
+- @docs/internal/overview/kernels/ir-regions.md, @docs/internal/overview/kernels/ir-emission.md — the regions and the emission doors of the same kernel.
 - @docs/internal/overview/kernels/domains.md, @docs/internal/overview/kernels/dataflow.md — the abstract domains and the fixpoint engines a consumer projects onto.
 - @docs/internal/sema/ownership-engine.md — the exactly-once release ledger, and why the opposite failure is unreportable.
 

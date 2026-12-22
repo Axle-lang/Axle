@@ -387,7 +387,8 @@ of `null`, never a release. The table of cases is in
 ## See also
 
 - [`../drop-insertion.md`](../drop-insertion.md): the index of the pass.
-- [`ledger.md`](ledger.md): the withholdings and the filing door these flags guard.
+- [`withholdings.md`](withholdings.md): the body-wide withholdings a flag refines to a path.
+- [`ledger.md`](ledger.md): the filing door these flags guard.
 - [`reclaim.md`](reclaim.md): the reclaim of a reassigned local, which stands aside for a flagged name.
 - [`../../../memory/runtime/explicit-drop.md`](../../../memory/runtime/explicit-drop.md): the `drop` statement and the stores after it.
 - [`../../../concurrency/async-world.md`](../../../concurrency/async-world.md): the departure-flag teardown of a coroutine.

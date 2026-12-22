@@ -34,8 +34,10 @@ adjusting the last one to compensate.
 - @docs/internal/memory/tiers/heap.md — the default `new T(...)` path and its deterministic teardown.
 - @docs/internal/memory/tiers/huge-alloc.md — why a statically large allocation swaps `malloc` for the huge-page allocator.
 - @docs/internal/memory/tiers/dynamic-arrays.md — `new T[count]` / `drop arr`, the buffer under every dynamic array.
+- @docs/internal/memory/tiers/element-cleanup-walk.md, @docs/internal/memory/tiers/parameter-buffer-release.md — who frees the elements, and who frees a buffer a parameter names.
 - @docs/internal/memory/tiers/shared-refcount.md — `Shared<T>`: the header, the atomic strong count, and when sema reaches for it.
 - @docs/internal/memory/ownership/escape-analysis.md — the pass that decides stack versus heap, and where it sits in the order.
+- @docs/internal/memory/ownership/call-retention.md, @docs/internal/memory/ownership/fresh-call-results.md — what a call keeps of its arguments, and what its result owns.
 - @docs/internal/sema/transforms/escape-promote.md — the code face of that decision.
 
 ## A leak, a double-free, an unbalanced refcount

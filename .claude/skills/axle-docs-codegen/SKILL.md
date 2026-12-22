@@ -22,11 +22,13 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 | You ask | Open |
 |---|---|
 | I add an HIR variant: what must I touch? | @docs/internal/codegen/pipeline/dispatch/contract.md |
-| How do I emit an instruction, a branch or a φ safely? | @docs/internal/codegen/pipeline/ir-kernel.md |
+| How do I emit an instruction, a branch or a φ safely? | @docs/internal/codegen/pipeline/ir-kernel.md, then @docs/internal/overview/kernels/ir-regions.md |
 | Why does the length guard read this length? | @docs/internal/codegen/lowering/memory/length-source.md |
 | Where is a field in its struct, and is the child inline? | @docs/internal/codegen/types/field-layout.md |
 | How do `is` and trait dispatch know the class? | @docs/internal/codegen/types/rtti-tag.md |
 | What runs on `break`, `continue`, `return`? | @docs/internal/codegen/lowering/scope-exit.md |
+| Who frees a caught exception, and when does `finally` run? | @docs/internal/codegen/lowering/catch-and-finally.md |
+| What runs between a failing call and its `catch`? | @docs/internal/codegen/lowering/unwind-edges.md |
 | Why was this loop not turned into a memset, or not unrolled? | @docs/internal/codegen/lowering/bulk-idioms.md, then @docs/internal/codegen/lowering/loop-metadata.md |
 | Where does the inlined stdlib or runtime body come from? | @docs/internal/codegen/pipeline/bitcode-fold.md |
 | A Windows link misses a library? | @docs/internal/codegen/binary/system-libs.md |
@@ -50,8 +52,10 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 - @docs/internal/codegen/lowering/scope-exit.md — the edges that leave a scope and the cleanups each runs.
 - @docs/internal/codegen/lowering/narrow-checked.md — `narrowChecked<T>(x)`: a cast that is control flow.
 - @docs/internal/codegen/lowering/narrow-convert.md — `T::from`, `T::clamp`, `char::from`: neither trap nor wrap.
-- @docs/internal/codegen/lowering/exceptions.md — the polling MVP: throw / catch lowering and class registration.
-- @docs/internal/codegen/lowering/concurrency.md — spawn thunk, coroutine create, and how the consumption verb is dispatched.
+- @docs/internal/codegen/lowering/exceptions.md — the two transports, `throw`, the post-call check and class registration.
+- @docs/internal/codegen/lowering/catch-and-finally.md — the dispatch chain, the caught object, and `finally` on every exit.
+- @docs/internal/codegen/lowering/unwind-edges.md — what a failing poll runs before its terminator, and which sites share it.
+- @docs/internal/codegen/lowering/concurrency.md — the spawn thunk, and who releases each argument of a launch.
 
 ## The IR kernel and the folded bitcode
 
@@ -64,7 +68,10 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 - @docs/internal/codegen/optimization/attrs-fn.md — function attributes: `alwaysinline`, `cold`, `nounwind`, `willreturn`, `memory(...)`.
 - @docs/internal/codegen/optimization/attrs-param.md — parameter attributes: `noalias`, `nonnull`, `nocapture`, `readonly`, `writeonly`, `dereferenceable`.
 - @docs/internal/codegen/optimization/runtime-attrs.md — the keyed table of pre-defined attributes for each runtime function declaration.
-- @docs/internal/codegen/optimization/metadata.md — `!tbaa`, `!range`, `!invariant.load`, `!nonnull`, `!dereferenceable`, `!noundef`, `!align`, `!prof`, `distinct !{}`, fast-math.
+- @docs/internal/codegen/optimization/metadata.md — `!range`, `!invariant.load`, `!nonnull`, `!dereferenceable`, `!noundef`, `!align`, `distinct !{}`, fast-math.
+- @docs/internal/codegen/optimization/tbaa.md — which access may carry an alias tag, and which tag it gets.
+- @docs/internal/codegen/optimization/tbaa-struct-path.md — the alias tag of a user field.
+- @docs/internal/codegen/optimization/branch-weights.md — `!prof` weights and the `!unpredictable` hint.
 - @docs/internal/codegen/optimization/lifetime-fn.md — `llvm.lifetime.start` / `.end` around allocas.
 - @docs/internal/codegen/optimization/const-div.md — constant divisor strength reduction and division-guard elision.
 

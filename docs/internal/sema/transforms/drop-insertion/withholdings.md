@@ -1,0 +1,121 @@
+# `drop_insertion`: withholdings
+
+**What.** The six reasons a binding does not own the value it names. They are recorded before the walk, and each one names who releases the value instead.
+
+**Why.** A withheld backing has to be known before any claim is filed, so that the ledger refuses a claim on it without each walker repeating the test. Withholding is order-independent for that reason.
+
+**How.** Pre-walks of the body collect the facts before any claim exists: moved out, released by hand, index escaped, consumed by a transition, caller owned, and displaced field value. A `let` that hands its value on later in its block is held back by the departure rule, the one exception to a body-wide answer.
+
+## The six withholdings
+
+Each reason is recorded **before** the walk and carries its name (`Withheld`, in
+`ledger/release/vocab.rs`):
+
+| # | Reason | Who releases instead |
+|---|---|---|
+| 1 | moved out | the new holder |
+| 2 | released by hand | the author's `drop` |
+| 3 | consumed by a transition | the transition's own lowering |
+| 4 | handle index escaped | a holder no name in the HIR reaches |
+| 5 | caller owned | the caller, at the call site |
+| 6 | displaced field value | nobody: a declared leak, with its reason |
+
+`Withheld::is_answered_by_a_flag` is true for moved out and consumed by a transition
+only. Those are the two a drop flag can stand in for, because the value leaves through
+a door the walk marks.
+
+### 1. Moved out
+
+Passed as an `own` argument, stored into a longer-lived place, or spawned. The new
+holder releases it.
+
+- A name that leaves only as an `own` argument of an unconditionally evaluated call
+  gets the release of a value stored into it afterwards back from
+  `bindings/hand_release`, with the same block rule as a `drop` (see
+  [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md)).
+- A local owning fresh storage that leaves only under a branch is **not** withheld: it
+  carries a drop flag (`bindings/drop_flags`, [`drop-flags.md`](drop-flags.md)) and its
+  release is filed and guarded by the flag.
+  - Fresh storage is an allocation, a call's handed-over result, or the binding of an
+    `own` parameter handed on along some paths only.
+  - The doors are an `own` argument, a constructor argument, a store into a field, a
+    slot or through a pointer, and an enum payload
+    ([`drop-flags.md`](drop-flags.md#the-doors)).
+- A local owning fresh storage that leaves later in its own block is not withheld for
+  the whole body either: see
+  [the frame owns it until it leaves](#the-frame-owns-it-until-it-leaves).
+
+### 2. Released by hand
+
+A `drop local` the author wrote (or a handle closed by hand). A second release of the
+same handle would be a double free.
+
+- The release itself is lowered by `bindings/explicit_free` through the scope exit's
+  own chooser, and empties the field or slot it names (see
+  [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md)).
+- The withholding belongs to the backing the `drop` freed: a later store of a fresh
+  object into the name `rebind`s it onto a new backing, filed and registered by
+  `bindings/hand_release` under the block rule that page states.
+
+### 3. Consumed by a transition
+
+An `own ↔ Shared` transition (`share`, `unshare`) reclaims the operand in its own
+lowering. A `share` on some paths only is a door a drop flag answers for, like a move
+(`Withheld::is_answered_by_a_flag`): the name's release is filed and guarded.
+
+### 4. Handle index escaped
+
+A stdlib handle whose registry index the body read out as a bare `i64`
+(`inp.rawHandle()`). That index has a holder that no name in the HIR reaches, so the
+scope releases nothing.
+
+### 5. Caller owned
+
+A parameter whose convention is not `own`. Its owner is the caller, who releases it at
+the call site.
+
+A borrowed parameter copied into a `var` the body overwrites with a value it owns (or one
+a pass writes) is named through an entry binding that starts on this withheld backing and leaves it at a qualifying store, filed
+by `bindings/caller_owned_params` (see
+[`dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md)).
+
+### 6. Displaced field value
+
+A value that a field store displaces and that `field_store` declines to release. The
+decline reason is recorded with it.
+
+### The frame owns it until it leaves
+
+`let t = new Leaf(x); risky(); return t;` (or `h.a = t`, or `keep(t)` into an `own`
+parameter) hands `t` on, and read for the whole body that departure leaves the frame
+owing no release. That is right after the departure and wrong before it: a raise in
+`risky()`, or an early `return` above it, abandons a value nobody else has seen.
+
+`bindings/departing` names such a binding: a `let` that is a statement of a block,
+whose initialiser delivers storage the body solely owns, that has no release today
+(moved out, or an allocation that escapes), and that a later statement of its block
+may hand on. Its release is filed at the declaration on every exit, and the walk
+withholds it again (`moved out`) just before the first statement of the block that may
+hand it on.
+
+| A statement keeps the binding here when every appearance is | Anything else is a departure |
+|---|---|
+| a field or element read whose value names no storage | a bare read, an alias, a store of it |
+| a store into one of its fields or elements | a field read that yields a pointer (`return t.child`) |
+| an argument the callee only lends (`OwnershipFacts::lends_arg`) | any `spawn`, `async` block, coroutine, closure or lambda in the statement |
+
+Left with the body-wide answer:
+
+- an allocation whose constructor parks its receiver (it left at its declaration);
+- a name a drop flag serves;
+- one dropped by hand;
+- one stored into again;
+- a binding no later statement of its block may hand on (the escape verdict stands);
+- every binding of an `async` body.
+
+## See also
+
+- [`ledger.md`](ledger.md): the filing door a withheld backing is refused at, and the vocabulary of the releases that remain.
+- [`release-owner.md`](release-owner.md): who owes the release of each allocation, including the bindings a withholding leaves to a holder.
+- [`drop-flags.md`](drop-flags.md): the flags that answer a move or a transition on some paths.
+- [`../drop-insertion.md`](../drop-insertion.md): the index and the combined limits.

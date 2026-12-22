@@ -19,12 +19,12 @@ workaround.
 
 | You ask | Open |
 |---|---|
-| Which pass runs when, and what does it require? | @docs/internal/sema/transforms/overview.md |
 | Which field is stamped by whom? | @docs/internal/sema/analyses/lowering-stamps.md |
-| Why was my value released twice, or not at all? | @docs/internal/sema/transforms/drop-insertion/ledger.md, then @docs/internal/sema/transforms/drop-insertion/exits.md |
+| Why was my value released twice, or not at all? | @docs/internal/sema/transforms/drop-insertion/release-owner.md, then @docs/internal/sema/transforms/drop-insertion/withholdings.md |
 | Why does a move under an `if` need a run-time flag? | @docs/internal/sema/transforms/drop-insertion/drop-flags.md |
 | What happens to the value a store replaces? | @docs/internal/sema/transforms/drop-insertion/reclaim.md, then @docs/internal/sema/transforms/drop-insertion/elements.md |
 | Why did this bounds check survive? | @docs/internal/sema/analyses/value-range/range.md, then @docs/internal/sema/analyses/value-range/bounds-redundancy.md |
+| Why did the check survive on a container's own storage? | @docs/internal/sema/analyses/relational/invariants.md, then @docs/internal/sema/analyses/relational/arraylist-size-cap.md |
 | Why does this `+` still check for overflow? | @docs/internal/sema/analyses/value-range/arith-fit.md |
 | Why does a call in a loop block the hoist? | @docs/internal/sema/analyses/effects/stable-callees.md, then @docs/internal/sema/analyses/effects/callee-writes.md |
 | Can this function raise, free, or fail to return? | @docs/internal/sema/analyses/effects/may-throw.md, then @docs/internal/sema/analyses/effects/purity.md, then @docs/internal/sema/analyses/effects/termination.md |
@@ -81,6 +81,9 @@ workaround.
 - @docs/internal/sema/analyses/value-range.md — the shared idea behind the range and div-guard analyses: a safety guard is dead when sema can prove the fact it checks.
 - @docs/internal/sema/analyses/value-range/interval-domain.md — the L0 interval lattice the interpreter runs over.
 - @docs/internal/sema/analyses/value-range/range.md — the forward abstract interpreter that elides array bounds checks.
+- @docs/internal/sema/analyses/value-range/sealed-tables.md — the element interval of a table only its own name reaches.
+- @docs/internal/sema/analyses/value-range/return-summaries.md — the bound a function publishes for its callers.
+- @docs/internal/sema/analyses/value-range/nonneg-values.md — the non-negative values codegen turns into `assume`s and unsigned divisions.
 - @docs/internal/sema/analyses/value-range/bounds-dom.md — `bounds_dom`: the same field written from a dominance proof rather than a value proof.
 - @docs/internal/sema/analyses/value-range/bounds-redundancy.md — an earlier, wider guard that covers a later one.
 - @docs/internal/sema/analyses/value-range/arith-fit.md — whether an integer operation stays inside its type.
@@ -89,7 +92,9 @@ workaround.
 - @docs/internal/sema/analyses/relational/domain.md — the kernel difference-bound domain.
 - @docs/internal/sema/analyses/relational/dataflow.md — the CFG and the forward must-dataflow with polarised assume-nodes.
 - @docs/internal/sema/analyses/relational/interprocedural.md — entry facts and the whole-program fixpoint.
-- @docs/internal/sema/analyses/relational/invariants.md — class invariants (e.g. container positivity) and the two-stage engine that computes them.
+- @docs/internal/sema/analyses/relational/invariants.md — class invariants and the two-stage engine that computes them.
+- @docs/internal/sema/analyses/relational/positivity.md — the `cap >= 1` floor of a container.
+- @docs/internal/sema/analyses/relational/arraylist-size-cap.md — `len <= cap` of a growing `ArrayList`.
 - @docs/internal/sema/analyses/relational/limits.md — measured limits of the sweep and the remaining gap.
 - @docs/internal/sema/analyses/conditional-fault-elision.md — the general mechanism: eliding `null` / `throw` / bounds cost via a relational proof.
 
@@ -114,6 +119,8 @@ workaround.
 - @docs/internal/sema/transforms/slot-class.md — annotating each parameter and local with its final `SlotClass`.
 - @docs/internal/sema/transforms/drop-insertion.md — where every release comes from; the entry to the pages below.
 - @docs/internal/sema/transforms/drop-insertion/ledger.md — which releases exist, and how a storage gets exactly one.
+- @docs/internal/sema/transforms/drop-insertion/release-owner.md — who owes the release of each allocation and each store.
+- @docs/internal/sema/transforms/drop-insertion/withholdings.md — the six reasons a binding does not own what it names.
 - @docs/internal/sema/transforms/drop-insertion/exits.md — which releases run when control leaves a block, a loop or a function.
 - @docs/internal/sema/transforms/drop-insertion/unwind.md — what a raising site must release, and what waits for an outer `try`.
 - @docs/internal/sema/transforms/drop-insertion/drop-flags.md — a release that depends on the path taken.

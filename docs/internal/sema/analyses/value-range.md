@@ -26,7 +26,10 @@ re-derives anything: it reads a field and either emits the guard or does not.
 
 | Page | Covers |
 |---|---|
-| [`value-range/range.md`](value-range/range.md) | forward abstract interpreter over an integer-interval lattice; elides array bounds checks on provably-bounded indices; conditional return summaries; threshold widening for loop fixpoints |
+| [`value-range/range.md`](value-range/range.md) | forward abstract interpreter over an integer-interval lattice; elides array bounds checks on provably-bounded indices; threshold widening for loop fixpoints |
+| [`value-range/sealed-tables.md`](value-range/sealed-tables.md) | the element interval of a local table only its own name reaches: `count[table[i]]` in bounds from the table's stores |
+| [`value-range/return-summaries.md`](value-range/return-summaries.md) | the premise and result each function publishes, and how a call site checks the premise |
+| [`value-range/nonneg-values.md`](value-range/nonneg-values.md) | the proven non-negative values codegen reads as `assume`s and as unsigned `div` / `rem` |
 | [`value-range/interval-domain.md`](value-range/interval-domain.md) | the kernel lattice, transfer functions, index fitness, divisor predicates |
 | [`value-range/div-guard.md`](value-range/div-guard.md) | signed `div`/`mod` UB guard elision (literal divisors + interval-backed variable divisors via `positive_range`) |
 | [`value-range/arith-fit.md`](value-range/arith-fit.md) | the window obligation of an integer `+ - *`: the meaning a node carries, the verdict the range and precheck passes stamp, the one codegen table that reads both |
