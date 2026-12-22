@@ -20,11 +20,11 @@ section covers it.
 | `const` (file-scope constant) | [Language tour → Variables](./tour.md#variables) |
 | `fn` (free function) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `class` / `trait` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
-| `class Foo extends Base : Trait` (base class, implemented traits) | [OOP recipe → Class header](../recipes/oop.md#class-header-class-foo-extends-base--trait) |
-| A trait as a type (`r : Reader`, `Reader[]`) | [OOP recipe → a trait name is a type](../recipes/oop.md#a-trait-name-is-a-type) |
-| Default trait method bodies | [OOP recipe → Default method bodies](../recipes/oop.md#default-method-bodies) |
-| `impl` blocks (a trait for a type declared elsewhere) | [OOP recipe → impl blocks](../recipes/oop.md#impl-blocks-a-trait-for-a-type-declared-elsewhere) |
-| `when T is Bound` (conditional method group) | [OOP recipe → when T is Bound](../recipes/oop.md#when-t-is-bound-conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods--when-t-is-bound) |
+| `class Foo extends Base : Trait` (base class, implemented traits) | [Traits in classes → Class header](../recipes/traits-in-classes.md#class-header-class-foo-extends-base--trait) |
+| A trait as a type (`r : Reader`, `Reader[]`) | [Traits in classes → a trait name is a type](../recipes/traits-in-classes.md#a-trait-name-is-a-type) |
+| Default trait method bodies | [Traits in classes → Default method bodies](../recipes/traits-in-classes.md#default-method-bodies) |
+| `impl` blocks (a trait for a type declared elsewhere) | [Traits in classes → impl blocks](../recipes/traits-in-classes.md#impl-blocks-a-trait-for-a-type-declared-elsewhere) |
+| `when T is Bound` (conditional method group) | [Traits in classes → when T is Bound](../recipes/traits-in-classes.md#when-t-is-bound-conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods--when-t-is-bound) |
 | `<T : A + B>` generic bounds | [Generics and traits → Generic bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `match` (value pattern match, exhaustive) | [Pattern matching](./pattern-matching.md) · [Language tour → Control flow](./tour.md#control-flow) |
 | Patterns (literal, binding, range, or, struct, enum, `null`, `_`, const, guard) | [Pattern matching → The pattern kinds](./pattern-matching.md#the-pattern-kinds) |
@@ -179,7 +179,7 @@ section covers it.
 | `E0700`, `E0701`, `E0705` | Unimplemented features: a lambda capturing `self` or nested in a capturing lambda (E0700), an `async { … }` block (E0701), a nested type declaration (E0705). `E0702`–`E0704` are unused | [Language tour → Lambdas](./tour.md#lambdas) · [Limits / Uncabled](./tour.md#limits--uncabled) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access, outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
-| `E0787` | `new unzeroed T[n]` outside an `unsafe { }` block | [Reading compiler errors](../errors/errors.md#e0787--new-unzeroed-outside-an-unsafe-block) |
+| `E0787` | `new unzeroed T[n]` outside an `unsafe { }` block | [Reading compiler errors](../errors/task-and-memory-diagnostics.md#e0787--new-unzeroed-outside-an-unsafe-block) |
 | `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0719`, `E0721`–`E0726`, `E0728`–`E0729`, `E0767`, `E0769` | Concurrency verbs + async structural gates + handle portability + an `async fn` reaching a frame that parks + a task outliving a value it borrows | [Reading compiler errors](../errors/errors.md#code-ranges) |

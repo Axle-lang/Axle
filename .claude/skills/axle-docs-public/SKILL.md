@@ -21,15 +21,15 @@ plus the CHANGELOG.
 | Memory and ownership | `memory/{memory,shared,escape-and-promotion,refcount-and-transitions}.md` | `memory/` |
 | Vectorisation | `vectorisation/{simd,annotations,simd-cpu-dispatch}.md` | `simd/` |
 | Optimisations | `optimisations/{README,memory-placement,bounds-checks,arithmetic,inlining-and-lto,atomics,llvm-attributes}.md` | `sema/analyses/`, `codegen/optimization/` |
-| Concurrency | `concurrency/{tasks-and-async,tasks,async,async-io,concurrency-primitives}.md` | `concurrency/` |
-| Errors and exceptions | `errors/{errors,error-handling,exception-dispatch}.md` | `errors/`, `language/exceptions.md` |
+| Concurrency | `concurrency/{tasks-and-async,tasks,async,coroutines,futures,async-io,concurrency-primitives,concurrency-primitive-reference}.md` | `concurrency/` |
+| Errors and exceptions | `errors/{errors,declaration-diagnostics,task-and-memory-diagnostics,error-handling,exception-dispatch}.md` | `errors/`, `language/exceptions.md` |
 | Interop (C / FFI) | `interop/{ffi,exporting}.md` | `language/interop-and-crates.md` |
-| Recipes | `recipes/{README,collections,oop,io-files,strings-text,numeric-time,cli-system}.md` | `stdlib/` |
+| Recipes | `recipes/{README,collections,oop,traits-in-classes,runtime-type-tests,io-files,strings-text,numeric-time,cli-system,concurrency}.md` | `stdlib/` |
 | Compiler internals | `internals/{README,loop-and-idiom-rewrites,inlining-and-tail-calls,runtime-inlining}.md` | `sema/transforms/`, `runtime/` |
 | Toolchain | `toolchain/{cli,manifest}.md` | `overview/ports.md`, `overview/profiler.md`, `fmt/` |
 | Standard library | `stdlib/overview.md`, `stdlib/reference/*` | `stdlib/` |
 
-`errors/errors.md` carries the E0xxx table users read; `language/concept-index.md`
+`errors/errors.md` carries the E0xxx table users read, `errors/{declaration,task-and-memory}-diagnostics.md` the worked examples; `language/concept-index.md`
 is the "I want to do X → which page" index. When a feature lands, these two are
 the pages most often forgotten.
 

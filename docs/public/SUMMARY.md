@@ -49,10 +49,13 @@
 - [The async world](./concurrency/async.md)
 - [Async I/O — sockets and HTTP](./concurrency/async-io.md)
 - [Concurrency primitives](./concurrency/concurrency-primitives.md)
+- [Channels, latches, semaphores and atomics](./concurrency/concurrency-primitive-reference.md)
 
 # Errors and exceptions
 
 - [Reading compiler errors](./errors/errors.md)
+- [Declaration and trait diagnostics](./errors/declaration-diagnostics.md)
+- [Task, ownership and copy diagnostics](./errors/task-and-memory-diagnostics.md)
 - [Error handling](./errors/error-handling.md)
 - [Exception dispatch](./errors/exception-dispatch.md)
 
@@ -66,6 +69,8 @@
 - [Overview](./recipes/README.md)
 - [Collections](./recipes/collections.md)
 - [Object-oriented programming](./recipes/oop.md)
+- [Traits in classes](./recipes/traits-in-classes.md)
+- [Runtime type tests](./recipes/runtime-type-tests.md)
 - [Files and I/O](./recipes/io-files.md)
 - [Strings and text](./recipes/strings-text.md)
 - [Numeric and time](./recipes/numeric-time.md)
